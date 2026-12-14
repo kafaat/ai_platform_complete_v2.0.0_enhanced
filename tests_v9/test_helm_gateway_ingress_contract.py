@@ -375,10 +375,41 @@ def test_network_policy_admits_gateway_only_workloads_from_gateway_and_callers()
 # ── 2. real nginx with the chart's gateway files ────────────────────────────────
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+# HELM-GATEWAY-TEST-FREE-PORT-RACE-01: a port found by binding port 0 and closing the
+# socket is free only at that moment. The kernel could give it again to the next listener
+# of the same config, and another process could take it before nginx bound it. So every
+# port nginx listens on is bound here, kept bound, and handed to nginx, which adopts the
+# sockets listed in its NGINX environment variable (the mechanism of its binary upgrade)
+# instead of binding them again. nginx makes the sockets it creates non-blocking and
+# assumes the ones it adopts already are, so they are made non-blocking here.
+
+
+def _listening_sockets(count: int) -> list[socket.socket]:
+    """``count`` non-blocking sockets listening on distinct free local ports, for nginx to
+    inherit."""
+    sockets: list[socket.socket] = []
+    try:
+        for _ in range(count):
+            sock = socket.socket()
+            sockets.append(sock)
+            sock.bind(("127.0.0.1", 0))
+            sock.listen(128)
+            sock.setblocking(False)
+    except BaseException:
+        for sock in sockets:
+            sock.close()
+        raise
+    return sockets
+
+
+def _closed_udp_port() -> int:
+    """A local UDP port nothing listens on, for a DNS resolver that must not answer.
+
+    It cannot stay bound (then something would listen), so it is released. Another
+    process that opened it could only receive a DNS query, never a gateway route."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
 
 
 _ECHO = (
@@ -388,14 +419,15 @@ _ECHO = (
 )
 
 
-def _test_upstreams(workloads: list[str], *, auth_addr: str | None = None) -> str:
+def _test_upstreams(workloads: list[str], ports: list[int], *, auth_addr: str | None = None) -> str:
     """The chart's upstream names, each served by an in-process stub server.
 
+    ``ports`` are the stub auth's port, then one port per workload in ``workloads`` order.
     ``auth_addr`` replaces the stub auth with a host name nothing resolves (the resolver
     points at a closed local port), as in a namespace where auth is not deployed."""
-    auth_port = _free_port()
+    auth_port, *workload_ports = ports
     lines = [
-        f"resolver 127.0.0.1:{_free_port()} valid=10s ipv6=off;",
+        f"resolver 127.0.0.1:{_closed_udp_port()} valid=10s ipv6=off;",
         "resolver_timeout 1s;",
         f'map $host $sahool_auth_addr {{ default "{auth_addr or f"127.0.0.1:{auth_port}"}"; }}',
         f"""server {{ listen 127.0.0.1:{auth_port};
@@ -409,8 +441,7 @@ def _test_upstreams(workloads: list[str], *, auth_addr: str | None = None) -> st
   location / {{ {_ECHO.format(name="auth")} }}
 }}""",
     ]
-    for name in workloads:
-        port = _free_port()
+    for name, port in zip(workloads, workload_ports, strict=True):
         lines.append(f"upstream {_upstream_name(name)} {{ server 127.0.0.1:{port}; }}")
         lines.append(
             f"server {{ listen 127.0.0.1:{port}; location / {{ {_ECHO.format(name=name)} }} }}"
@@ -419,23 +450,40 @@ def _test_upstreams(workloads: list[str], *, auth_addr: str | None = None) -> st
 
 
 def _run_gateway(tmp: Path, auth_addr: str | None = None):
-    port = _free_port()
     conf = (GATEWAY_FILES / "nginx.conf").read_text(encoding="utf-8")
     assert "listen 8080;" in conf, "the gateway listens on 8080 (values gateway.port)"
-    conf = conf.replace("listen 8080;", f"listen 127.0.0.1:{port};").replace("/tmp/", f"{tmp}/")
-    (tmp / "nginx.conf").write_text(conf, encoding="utf-8")
-    for rel in ("routes.conf", "proxy_params.conf"):
-        shutil.copy(GATEWAY_FILES / rel, tmp / rel)
     workloads = sorted(_production_values()["workloads"])
-    (tmp / "upstreams.conf").write_text(
-        _test_upstreams(workloads, auth_addr=auth_addr), encoding="utf-8"
-    )
-    cmd = ["nginx", "-p", str(tmp), "-c", str(tmp / "nginx.conf")]
-    check = subprocess.run(cmd + ["-t"], capture_output=True, text=True, encoding="utf-8")
-    assert check.returncode == 0, f"nginx -t rejected the chart gateway config:\n{check.stderr}"
-    log = (tmp / "stderr.log").open("w", encoding="utf-8")
-    proc = subprocess.Popen(cmd + ["-g", "daemon off;"], stdout=subprocess.DEVNULL, stderr=log)
+    sockets = _listening_sockets(2 + len(workloads))
     try:
+        port, *stub_ports = (sock.getsockname()[1] for sock in sockets)
+        conf = conf.replace("listen 8080;", f"listen 127.0.0.1:{port};")
+        (tmp / "nginx.conf").write_text(conf.replace("/tmp/", f"{tmp}/"), encoding="utf-8")
+        for rel in ("routes.conf", "proxy_params.conf"):
+            shutil.copy(GATEWAY_FILES / rel, tmp / rel)
+        (tmp / "upstreams.conf").write_text(
+            _test_upstreams(workloads, stub_ports, auth_addr=auth_addr), encoding="utf-8"
+        )
+        cmd = ["nginx", "-p", str(tmp), "-c", str(tmp / "nginx.conf")]
+        check = subprocess.run(cmd + ["-t"], capture_output=True, text=True, encoding="utf-8")
+        assert check.returncode == 0, f"nginx -t rejected the chart gateway config:\n{check.stderr}"
+        fds = [sock.fileno() for sock in sockets]
+        log = (tmp / "stderr.log").open("w", encoding="utf-8")
+        proc = subprocess.Popen(
+            cmd + ["-g", "daemon off;"],
+            stdout=subprocess.DEVNULL,
+            stderr=log,
+            pass_fds=fds,
+            env={**os.environ, "NGINX": "".join(f"{fd};" for fd in fds)},
+        )
+    finally:
+        for sock in sockets:
+            sock.close()
+    try:
+        status, body = _get(port, "/gateway/healthz")
+        assert (status, body) == (200, "ok"), (
+            f"port {port} must be answered by the gateway itself, not {status} {body!r}\n"
+            + (tmp / "stderr.log").read_text(encoding="utf-8")
+        )
         yield port
     finally:
         proc.terminate()
@@ -618,6 +666,119 @@ def test_gateway_starts_without_auth_and_fails_verified_routes_closed(
         f"the self-verifying platform surface must keep serving: {status} {body}"
     )
     assert "tenant=[]" in body, f"no identity header without verification: {body}"
+
+
+class _LowestFreePortSocket(socket.socket):
+    """A kernel that hands out the lowest free port, so a port released by ``close()`` is
+    the next one given out. Linux usually picks another port, which is why the reuse
+    behind HELM-GATEWAY-TEST-FREE-PORT-RACE-01 failed CI only now and then. The range is
+    below Linux's ephemeral range, so ports the kernel picks for other tests never land in
+    it."""
+
+    def bind(self, address):
+        host, port = address
+        if port != 0:
+            return super().bind(address)
+        for candidate in range(20000, 30000):
+            try:
+                return super().bind((host, candidate))
+            except OSError:
+                continue
+        raise OSError("no free local port between 20000 and 30000")
+
+
+def test_gateway_owns_its_port_when_the_kernel_reuses_released_ports(tmp_path, monkeypatch) -> None:
+    """HELM-GATEWAY-TEST-FREE-PORT-RACE-01: in CI run 49361725644 the gateway's port was
+    also given to a stub upstream; the stub came first in the config, so nginx made it the
+    port's default server and it answered the gateway's requests with the forged headers
+    (``200 sahool-raster-service /api/v1/fields tenant=[tenant-evil] ...``). Each port
+    the gateway and its stubs listen on must stay distinct when the kernel reuses a
+    released port at once."""
+    if shutil.which("nginx") is None:
+        pytest.skip("nginx binary not installed")
+    monkeypatch.setattr(socket, "socket", _LowestFreePortSocket)
+    run = _run_gateway(tmp_path)
+    port = next(run)
+    try:
+        monkeypatch.undo()
+        status, body = _get(port, "/gateway/healthz")
+        assert (status, body) == (200, "ok"), f"port {port} answered as {body!r}, not the gateway"
+        status, body = _get(port, "/api/v1/fields", {"Authorization": "Bearer any", **_FORGED})
+        assert status == 200 and body.startswith("sahool-platform /api/v1/fields "), (
+            f"the gateway must route /api/v1/fields to sahool-platform: {status} {body}"
+        )
+        assert "tenant=[]" in body and "role=[]" in body, f"identity must be cleared: {body}"
+    finally:
+        run.close()
+
+
+def test_sockets_handed_to_nginx_are_non_blocking() -> None:
+    """nginx assumes the sockets it adopts are non-blocking, like the ones it creates. With
+    a blocking one, each worker that loses the race for a new connection blocks in
+    ``accept4()`` together with the requests it is already proxying. Before this check,
+    that timed out 1 to 4 tests of this file in 15 of 19 local runs."""
+    sockets = _listening_sockets(2)
+    try:
+        assert [os.get_blocking(sock.fileno()) for sock in sockets] == [False, False]
+    finally:
+        for sock in sockets:
+            sock.close()
+
+
+def test_gateway_ports_stay_held_until_nginx_adopts_them(tmp_path, monkeypatch) -> None:
+    """HELM-GATEWAY-TEST-FREE-PORT-RACE-01, the other half: while nginx starts, no other
+    process (another xdist worker) may be able to bind a port its config listens on, and
+    nginx must serve the sockets the test holds rather than bind those ports again once
+    they are released."""
+    if shutil.which("nginx") is None:
+        pytest.skip("nginx binary not installed")
+    real_popen = subprocess.Popen
+
+    def bindable(port: int) -> bool:
+        with socket.socket() as rival:
+            try:
+                rival.bind(("127.0.0.1", port))
+            except OSError:
+                return False
+            return True
+
+    def answers_http(port: int) -> bool:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+                conn.sendall(b"GET /gateway/healthz HTTP/1.0\r\nHost: localhost\r\n\r\n")
+                return conn.makefile("rb").readline().startswith(b"HTTP/1.")
+        except OSError:
+            return False
+
+    def popen_checking_every_listen_port(cmd, **kwargs):
+        if "-t" in cmd:  # `nginx -t` (run through Popen) binds nothing
+            return real_popen(cmd, **kwargs)
+        ports = [
+            int(found)
+            for conf in ("nginx.conf", "upstreams.conf")
+            for found in re.findall(
+                r"listen 127\.0\.0\.1:(\d+);", (tmp_path / conf).read_text(encoding="utf-8")
+            )
+        ]
+        free = [port for port in ports if bindable(port)]
+        assert not free, f"ports {free} were free for another process as nginx started"
+        proc = real_popen(cmd, **kwargs)
+        # The test still holds every socket here, so only an nginx that adopted them can
+        # answer on them; an nginx binding the ports itself is still waiting to retry.
+        unserved = [port for port in ports if not answers_http(port)]
+        if unserved:
+            proc.terminate()
+            proc.wait(timeout=10)
+        assert not unserved, f"nginx did not serve the held sockets of ports {unserved}"
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", popen_checking_every_listen_port)
+    run = _run_gateway(tmp_path)
+    try:
+        port = next(run)
+        assert _get(port, "/gateway/healthz") == (200, "ok")
+    finally:
+        run.close()
 
 
 # ── 3. helm template with the production overlay ───────────────────────────────
