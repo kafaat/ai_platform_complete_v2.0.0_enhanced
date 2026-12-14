@@ -15,21 +15,21 @@
     "capabilities_mapped": 78,
     "capabilities_unmapped": 3,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8091,
+    "files_scanned": 8093,
     "files_by_kind": {
       "backend": 1337,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2302,
-      "tests": 2925,
-      "web": 620
+      "tests": 2926,
+      "web": 621
     },
-    "unmapped_artifacts": 3871,
+    "unmapped_artifacts": 3873,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
       "python_functional": 4437,
-      "raw": 3654
+      "raw": 3656
     },
     "test_dependency_files": 2257,
     "test_dependency_edges": 6299,
@@ -36148,6 +36148,14 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/lib/aquiferPlanEvidence.test.ts",
+      "kind": "tests"
+    },
+    {
+      "path": "frontend/src/lib/aquiferPlanEvidence.ts",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/lib/authScreens.test.ts",
       "kind": "tests"
     },
@@ -58046,7 +58054,7 @@
         {
           "source": "services/decision-service/persistence.py",
           "kind": "import",
-          "line": 29
+          "line": 37
         }
       ],
       "unresolved": []
@@ -106581,7 +106589,7 @@
         {
           "source": "services/soil-service/test_soil_canonical_duplicate_identity.py",
           "kind": "source_read",
-          "line": 48
+          "line": 71
         }
       ],
       "unresolved": []

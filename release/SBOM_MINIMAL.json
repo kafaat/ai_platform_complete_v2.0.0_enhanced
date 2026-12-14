@@ -20895,7 +20895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "677845e7fbdaf12c36455bf7d10c67d862abe3b664f69b509d6e98bbf86c6233"
+          "content": "0b40b49e0e380fdd6538e9bd6fd109e6915352e94433e88696ded6a21b150c0e"
         }
       ],
       "name": "services/decision-service/persistence.py",
@@ -21145,7 +21145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "27622e7c07e0d49c77ca51d6e031537fd7d71a993bbfe0590268be3110ca7432"
+          "content": "45ed42370ef974747a9f95674ceffb4e863dba2fa5a6c9e642741d6f5f37b801"
         }
       ],
       "name": "services/decision-service/tests/test_decision_evidence_completeness.py",
