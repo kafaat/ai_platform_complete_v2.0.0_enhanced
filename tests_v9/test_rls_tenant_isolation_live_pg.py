@@ -576,9 +576,7 @@ def test_service_module_scope_keeps_lazy_imports_and_restores_siblings(
     old_path = sys.path[:]
 
     def run():
-        with _load_service_module(
-            "farmland_rls_probe_module", str(tmp_path / "probe.py")
-        ) as probe:
+        with _load_service_module("farmland_rls_probe_module", str(tmp_path / "probe.py")) as probe:
             assert probe.read() == "owner-service"
             if raise_inside:
                 raise RuntimeError("scope exit")

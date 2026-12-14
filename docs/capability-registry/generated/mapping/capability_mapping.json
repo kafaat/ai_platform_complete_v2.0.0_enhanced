@@ -32,9 +32,9 @@
       "raw": 3649
     },
     "test_dependency_files": 2257,
-    "test_dependency_edges": 6300,
+    "test_dependency_edges": 6299,
     "test_dependency_bounded_files": 1321,
-    "test_dependency_unresolved_relations": 603
+    "test_dependency_unresolved_relations": 604
   },
   "capabilities": [
     {
@@ -103077,23 +103077,23 @@
       "bounded": false,
       "unbounded_reasons": [
         "reads_repository_data_file",
+        "tree_wide_scan",
         "unresolved_dynamic_relation"
       ],
       "edges": [
         {
           "source": "services/soil-service/p1_store.py",
-          "kind": "loader",
-          "line": 565
-        },
-        {
-          "source": "services/soil-service/p1_store.py",
           "kind": "source_read",
-          "line": 565
+          "line": 606
         }
       ],
       "unresolved": [
         {
-          "line": 611,
+          "line": 541,
+          "call": "spec_from_file_location"
+        },
+        {
+          "line": 653,
           "import": "api"
         }
       ]
