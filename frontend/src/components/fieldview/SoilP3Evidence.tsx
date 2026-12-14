@@ -3,6 +3,7 @@ import { useAuthStore, useAuthSessionQueryIdentity } from '../../hooks/useAuth';
 import { getAccessToken, getAuthScope } from '../../lib/authStorage';
 import { soilApi } from '../../services/api/client';
 import { T } from '../ds';
+import { referenceClauseLimit } from './referenceClauseLimit';
 
 type RecordValue = Record<string, unknown>;
 const record = (value: unknown): RecordValue =>
@@ -232,6 +233,7 @@ export default function SoilP3Evidence({ fieldId }: { fieldId?: string | null })
             <div>نافذة السريان: {text(standard.effective_from)} — {text(standard.effective_to)}</div>
             <div>الاعتماد المحلي: مرجعي فقط — لا اعتماد محلي</div>
             <div>مصدر البند: {text(limit.source)}</div>
+            <div>الحد المرجعي المحفوظ: {referenceClauseLimit(limit) ?? 'غير متاح'}</div>
             <div>طريقة القياس المطلوبة: {method}</div>
             <div>المعايرة الإقليمية: {calibration}</div>
             {typeof observed.value === 'number' && Number.isFinite(observed.value) &&
