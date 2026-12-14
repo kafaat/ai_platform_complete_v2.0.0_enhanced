@@ -33,10 +33,22 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-const cases: { name: string; useRead: () => UseQueryResult<unknown, Error>; endpoint: string }[] = [
+const cases: { name: string; useRead: () => UseQueryResult<unknown>; endpoint: string }[] = [
   { name: 'review queue', useRead: () => useDecisionReviewQueue(), endpoint: '/api/v1/decisions/review-queue' },
   { name: 'agronomic evidence', useRead: () => useDecisionAgronomicEvidence('decision-1'), endpoint: '/api/v1/decisions/decision-1/agronomic-evidence' },
 ];
+const boundReads = [...cases, { name: 'pending approvals', useRead: () => usePendingAgentApprovals(), endpoint: '/api/ai-agronomist/approvals/pending' }];
+
+it.each(boundReads)('sends the $name read under the scope it was issued for, not the one stored when it leaves', async ({ useRead, endpoint }) => {
+  const { wrapper, get } = setup();
+  const { result } = renderHook(useRead, { wrapper });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  // Only the stored tenant moves; the in-memory session, and so the hook, stays as it was.
+  sessionStorage.setItem('sahool_tenant_id', 'tenant-b');
+  await act(async () => { await result.current.refetch(); });
+  expect(get.mock.calls.map(([url, config]) => [url, config?.expectedAuthScope])).toEqual(
+    Array(2).fill([endpoint, JSON.stringify(['tenant-a', '17'])]));
+});
 
 it.each(cases)('scopes $name to tenant, account, role and login without retaining the previous result', async ({ useRead, endpoint }) => {
   const { wrapper, client, get } = setup();
@@ -94,6 +106,7 @@ it('binds the pending agent approvals read to its session and sends nothing whil
   const { wrapper, get } = setup();
   const { result } = renderHook(({ on }) => usePendingAgentApprovals(on), { wrapper, initialProps: { on: false } });
   expect(result.current.fetchStatus).toBe('idle');
+  await act(async () => { await result.current.refetch(); });
   expect(get).not.toHaveBeenCalled();
   const live = renderHook(() => usePendingAgentApprovals(), { wrapper });
   await waitFor(() => expect(live.result.current.isSuccess).toBe(true));

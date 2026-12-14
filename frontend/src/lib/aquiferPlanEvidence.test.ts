@@ -46,9 +46,9 @@ describe('owner aquifer budget evidence in energy planning', () => {
     ['authority ref', s => { s.aquifer_allocation.periods[0].authority_ref = ''; }],
     ['gap', s => { s.aquifer_allocation.periods[1].window_start = '2026-12-14T12:01:00Z'; }],
     ['overlap', s => { s.aquifer_allocation.periods[1].window_start = start; }],
-    ['truncated window', s => { s.aquifer_allocation.periods.pop(); }],
+    ['truncated window', s => { s.aquifer_allocation.periods.pop(); s.aquifer_allocation.remaining_m3 = '540.000000'; }],
     ['unbounded amount', s => { s.aquifer_allocation.remaining_m3 = '1e999'; }],
-    ['negative amount', s => { s.aquifer_allocation.periods[0].remaining_m3 = '-1'; }],
+    ['negative amount', s => { s.aquifer_allocation.periods[0].remaining_m3 = s.aquifer_allocation.remaining_m3 = '-1'; }],
     ['wrong rule', s => { s.aquifer_allocation.binding_rule = 'sum'; }],
     ['unzoned start', s => { s.aquifer_allocation.window_start = '2026-12-14T00:00:00'; }],
     ['uppercase plan digest', s => { s.aquifer_allocation.digest = s.source_digests.aquifer_allocation_digest = 'A'.repeat(64); }],
@@ -70,6 +70,12 @@ describe('owner aquifer budget evidence in energy planning', () => {
     s.aquifer_allocation.periods[0].remaining_m3 = '0E-6';
     s.aquifer_allocation.periods[1].remaining_m3 = '540.000000';
     expect(readAquiferPlanEvidence(s, 'pivot-a')).toMatchObject({ kind: 'available', remaining: '0E-6' });
+  });
+  it('orders period figures as numbers, not as text', () => {
+    const s = fixture();
+    s.aquifer_allocation.periods[0].remaining_m3 = s.aquifer_allocation.remaining_m3 = '9.000000';
+    s.aquifer_allocation.periods[1].remaining_m3 = '10.000000';
+    expect(readAquiferPlanEvidence(s, 'pivot-a')).toMatchObject({ kind: 'available', remaining: '9.000000' });
   });
   it('accepts the smallest period written in another Decimal form and keeps the plan text', () => {
     const s = fixture(); s.aquifer_allocation.periods[1].remaining_m3 = '0.000000';
