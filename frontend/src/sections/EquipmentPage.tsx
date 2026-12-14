@@ -402,7 +402,8 @@ function EquipmentSession() {
               <span className="text-sm font-semibold" style={{ color: T.ink }}>سجلّ صيانة: {selected.name}</span>
               <StatusBadge status={selected.status} />
             </div>
-            {mutable && <LogMaintenanceForm equipment={selected} />}
+            {/* An unsaved draft belongs to this equipment, never to the next selection. */}
+            {mutable && <LogMaintenanceForm key={selected.equipment_id} equipment={selected} />}
           </div>
           <div className="text-[11px] mb-3" style={{ color: T.muted }}>
             تاريخ الشراء: {fmtDate(selected.purchase_date)} · ساعات التشغيل: {Number(selected.operating_hours ?? 0).toLocaleString('en-US')}
