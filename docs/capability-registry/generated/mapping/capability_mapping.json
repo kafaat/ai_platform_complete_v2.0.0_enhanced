@@ -15,26 +15,26 @@
     "capabilities_mapped": 78,
     "capabilities_unmapped": 3,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8103,
+    "files_scanned": 8110,
     "files_by_kind": {
       "backend": 1340,
       "database": 392,
       "governance": 92,
       "mobile": 427,
       "other": 2305,
-      "tests": 2931,
-      "web": 616
+      "tests": 2933,
+      "web": 621
     },
-    "unmapped_artifacts": 3869,
+    "unmapped_artifacts": 3875,
     "ambiguous_artifacts": 281,
     "files_by_reading": {
       "python_functional": 4449,
-      "raw": 3654
+      "raw": 3661
     },
     "test_dependency_files": 2264,
-    "test_dependency_edges": 6355,
+    "test_dependency_edges": 6352,
     "test_dependency_bounded_files": 1326,
-    "test_dependency_unresolved_relations": 607
+    "test_dependency_unresolved_relations": 608
   },
   "capabilities": [
     {
@@ -18354,6 +18354,14 @@
           ]
         },
         {
+          "path": "frontend/src/hooks/useApi.maintenanceSession.test.tsx",
+          "score": 14,
+          "signals": [
+            "path:Maintenance",
+            "content:Maintenance"
+          ]
+        },
+        {
           "path": "frontend/src/lib/inspectionMaintenancePlan.ts",
           "score": 14,
           "signals": [
@@ -18433,7 +18441,7 @@
         "routes": 0,
         "database": 9,
         "events": 1,
-        "web": 4,
+        "web": 5,
         "mobile": 1,
         "tests": 4,
         "governance": 0,
@@ -35435,6 +35443,10 @@
       "kind": "tests"
     },
     {
+      "path": "frontend/src/components/approvals/DecisionEvidencePanel.trace.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/approvals/DecisionEvidencePanel.tsx",
       "kind": "web"
     },
@@ -35812,6 +35824,14 @@
     },
     {
       "path": "frontend/src/components/fieldview/ZoneVraEntryCard.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/components/fieldview/referenceClauseLimit.test.ts",
+      "kind": "tests"
+    },
+    {
+      "path": "frontend/src/components/fieldview/referenceClauseLimit.ts",
       "kind": "web"
     },
     {
@@ -36239,6 +36259,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/hooks/useApi.decisionEvidenceSession.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/hooks/useApi.harvestTraceabilityCache.test.tsx",
       "kind": "web"
     },
@@ -36456,6 +36480,14 @@
     },
     {
       "path": "frontend/src/lib/approvalsConsole.ts",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/lib/aquiferPlanEvidence.test.ts",
+      "kind": "tests"
+    },
+    {
+      "path": "frontend/src/lib/aquiferPlanEvidence.ts",
       "kind": "web"
     },
     {
@@ -58440,7 +58472,7 @@
         {
           "source": "services/decision-service/persistence.py",
           "kind": "import",
-          "line": 29
+          "line": 37
         }
       ],
       "unresolved": []
@@ -103813,33 +103845,23 @@
       "bounded": false,
       "unbounded_reasons": [
         "reads_repository_data_file",
+        "tree_wide_scan",
         "unresolved_dynamic_relation"
       ],
       "edges": [
         {
           "source": "services/soil-service/p1_store.py",
-          "kind": "loader",
-          "line": 565
-        },
-        {
-          "source": "services/soil-service/p1_store.py",
           "kind": "source_read",
-          "line": 565
-        },
-        {
-          "source": "services/soil-service/soil_store.py",
-          "kind": "loader",
-          "line": 568
-        },
-        {
-          "source": "services/soil-service/soil_store.py",
-          "kind": "source_read",
-          "line": 568
+          "line": 606
         }
       ],
       "unresolved": [
         {
-          "line": 615,
+          "line": 541,
+          "call": "spec_from_file_location"
+        },
+        {
+          "line": 653,
           "import": "api"
         }
       ]
@@ -107329,7 +107351,7 @@
         {
           "source": "services/soil-service/test_soil_canonical_duplicate_identity.py",
           "kind": "source_read",
-          "line": 48
+          "line": 71
         }
       ],
       "unresolved": []

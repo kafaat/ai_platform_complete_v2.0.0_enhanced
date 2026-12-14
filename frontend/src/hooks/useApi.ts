@@ -107,7 +107,7 @@ import {
   type ZoneSamplingPlanResult, type DailyAiBriefResult,
 } from '../services/api';
 import { useAuthQueryIdentity, useAuthSessionQueryIdentity, useAuthStore, UNAUTH_TENANT_KEY } from './useAuth';
-import { getAuthScope } from '../lib/authStorage';
+import { getAccessToken, getAuthScope } from '../lib/authStorage';
 import { useDashboardKPIs } from './useIndicators';
 import { buildSoilWorkspaceSummary, type SoilWorkspaceSummary } from '../lib/soilWorkspace';
 import { unwrapList } from '../lib/paginated';
@@ -1970,12 +1970,13 @@ import type {
 
 /** WX-10.8 authoritative queue. A 503 is intentionally surfaced; mirror mode is not an empty queue. */
 export function useDecisionReviewQueue(enabled = true): UseQueryResult<DecisionReviewQueueResponse, Error> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<DecisionReviewQueueResponse, Error>({
-    queryKey: ['decision-review-queue'],
-    queryFn: () => kongApi.get('/api/v1/decisions/review-queue')
-      .then(r => r.data as DecisionReviewQueueResponse),
+    queryKey: ['decision-review-queue', identity],
+    queryFn: identity !== null && enabled ? ({ signal }) => kongApi.get('/api/v1/decisions/review-queue', { signal })
+      .then(r => r.data as DecisionReviewQueueResponse) : skipToken,
     staleTime: 15_000,
-    enabled,
+    enabled: enabled && identity !== null,
     retry: false,
   });
 }
@@ -1985,20 +1986,23 @@ export function useDecisionReviewQueue(enabled = true): UseQueryResult<DecisionR
 export function useDecisionAgronomicEvidence(
   decisionId: string | null,
 ): UseQueryResult<DecisionAgronomicEvidence, Error> {
+  const identity = useAuthSessionQueryIdentity();
   return useQuery<DecisionAgronomicEvidence, Error>({
-    queryKey: ['decision-agronomic-evidence', decisionId],
-    queryFn: () => kongApi.get(`/api/v1/decisions/${decisionId}/agronomic-evidence`)
-      .then(r => r.data as DecisionAgronomicEvidence),
+    queryKey: ['decision-agronomic-evidence', identity, decisionId],
+    queryFn: identity !== null && decisionId ? ({ signal }) => kongApi.get(`/api/v1/decisions/${decisionId}/agronomic-evidence`, { signal })
+      .then(r => r.data as DecisionAgronomicEvidence) : skipToken,
     staleTime: 60_000,
-    enabled: Boolean(decisionId),
+    enabled: Boolean(decisionId) && identity !== null,
     retry: false,
   });
 }
 
 /** Approve/reject a pending candidate. The decision-service owns and proves the transition. */
 export function useReviewDecisionCandidate(): ReturnType<typeof useMutation<DecisionReviewResult, Error, DecisionReviewInput>> {
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
   return useMutation<DecisionReviewResult, Error, DecisionReviewInput>({
-    mutationFn: ({ decisionId, action, reason, candidateLineageId, decisionValueDigest, idempotencyKey }) => kongApi
+    mutationFn: ({ decisionId, action, reason, candidateLineageId, decisionValueDigest, idempotencyKey }) => runScopedSessionMutation(scope, token, options => kongApi
       .post(`/api/v1/decisions/${encodeURIComponent(decisionId)}/review`, {
         action,
         reason,
@@ -2007,8 +2011,11 @@ export function useReviewDecisionCandidate(): ReturnType<typeof useMutation<Deci
         decision_value_digest: decisionValueDigest,
         idempotency_key: idempotencyKey,
         policy_version: 'wx-10.8-reviewer-ui-v1',
-      })
-      .then(r => r.data as DecisionReviewResult),
+      }, options)
+      .then(r => r.data as DecisionReviewResult), 'Decision review'),
+    // Never queue a review for a later authenticated session.
+    networkMode: 'always',
+    retry: false,
   });
 }
 
@@ -2027,10 +2034,14 @@ export function usePendingAgentApprovals(enabled = true): UseQueryResult<Pending
 
 /** اعتماد/رفض طلب أداة وكيل — الموافِق المسجَّل هو هويّة البوّابة (SEC-3.1) لا الـbody. */
 export function useDecideAgentApproval(): ReturnType<typeof useMutation<unknown, Error, { approval: PendingAgentApproval; decision: 'approve' | 'deny'; reason?: string }>> {
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
   return useMutation<unknown, Error, { approval: PendingAgentApproval; decision: 'approve' | 'deny'; reason?: string }>({
-    mutationFn: ({ approval, decision, reason }) => kongApi
-      .post(`/api/ai-agronomist/approvals/${decision}`, { approval, reason })
-      .then(r => r.data),
+    mutationFn: ({ approval, decision, reason }) => runScopedSessionMutation(scope, token, options => kongApi
+      .post(`/api/ai-agronomist/approvals/${decision}`, { approval, reason }, options)
+      .then(r => r.data), 'Agent approval'),
+    networkMode: 'always',
+    retry: false,
   });
 }
 
@@ -2927,32 +2938,64 @@ export function useAddInventoryBatch(): UseMutationResult<unknown, Error, { item
 // لا fallback وهميّ: عند الخطأ (503 DB مُعطَّلة / 403 RBAC / انقطاع) يُرفض
 // الاستعلام لتعرض الواجهة حالة صادقة بدل بيانات معدّات/تكلفة مُلفَّقة.
 export function useEquipment(): UseQueryResult<Equipment[]> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<Equipment[]>({
-    queryKey: QK.equipment(tid),
-    queryFn:  () => fetchEquipment(),
-    staleTime:2 * 60_000,
-    retry:    false,
+    queryKey: [...QK.equipment(tid), 'list', scope?.identity],
+    queryFn: scope ? ({ signal }) => fetchEquipment({ signal, expectedAuthScope: scope.authScope }) : skipToken,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    enabled: scope !== null,
   });
 }
 
 export function useMaintenance(equipmentId: string): UseQueryResult<MaintenanceRecord[]> {
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useQuery<MaintenanceRecord[]>({
-    queryKey: QK.maintenance(tid, equipmentId),
-    queryFn:  () => fetchMaintenance(equipmentId),
-    staleTime:60_000,
-    retry:    false,
-    enabled:  !!equipmentId,
+    // The owner redacts inspection references by current field visibility, not just tenant.
+    // Keep the existing equipment/maintenance prefix for all mutation invalidations.
+    queryKey: [...QK.maintenance(tid, equipmentId), scope?.identity],
+    queryFn: scope && equipmentId ? ({ signal }) => fetchMaintenance(equipmentId, { signal, expectedAuthScope: scope.authScope }) : skipToken,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    enabled: Boolean(scope && equipmentId),
   });
 }
 
 // تسجيل معدّة جديدة — يُبطِل كاش قائمة المعدّات للمستأجِر الحاليّ.
+async function runScopedSessionMutation<T>(
+  scope: ReturnType<typeof usePrecisionScope>, token: string | null,
+  send: (options: { signal: AbortSignal; expectedAuthScope: string }) => Promise<T>,
+  command = 'Equipment',
+): Promise<T> {
+  if (!scope || !token) throw new Error(`${command} session unavailable`);
+  const matches = () => {
+    const state = useAuthStore.getState();
+    return state.isAuthenticated && !state.isDemoMode && state.token === token &&
+      state.tenantId === scope.identity[0] && (state.user?.id ?? state.user?.email ?? null) === scope.identity[1] &&
+      (state.user?.role ?? null) === scope.identity[2] && getAuthScope() === scope.authScope && getAccessToken() === token;
+  };
+  if (!matches()) throw new Error(`${command} session changed`);
+  const controller = new AbortController();
+  const unsubscribe = useAuthStore.subscribe(() => { if (!matches()) controller.abort(); });
+  try {
+    const result = await send({ signal: controller.signal, expectedAuthScope: scope.authScope });
+    // Aborting a client request does not roll back an already committed owner command.
+    if (controller.signal.aborted || !matches()) throw new Error(`${command} session changed`);
+    return result;
+  } finally { unsubscribe(); }
+}
+
 export function useCreateEquipment(): UseMutationResult<Equipment, Error, EquipmentCreateInput> {
   const qc  = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useMutation<Equipment, Error, EquipmentCreateInput>({
-    mutationFn: (payload) => createEquipment(payload),
+    mutationFn: (payload) => runScopedSessionMutation(scope, token, options => createEquipment(payload, options)),
     onSuccess:  () => { qc.invalidateQueries({ queryKey: QK.equipment(tid) }); },
   });
 }
@@ -2963,9 +3006,11 @@ export function useLogMaintenance(
   equipmentId: string,
 ): UseMutationResult<MaintenanceRecord, Error, MaintenanceCreateInput> {
   const qc  = useQueryClient();
-  const tid = useAuthStore((s) => s.tenantId) ?? 'default';
+  const scope = usePrecisionScope();
+  const token = useAuthStore(s => s.token);
+  const tid = scope?.identity[0] ?? UNAUTH_TENANT_KEY;
   return useMutation<MaintenanceRecord, Error, MaintenanceCreateInput>({
-    mutationFn: (payload) => logMaintenance(equipmentId, payload),
+    mutationFn: (payload) => runScopedSessionMutation(scope, token, options => logMaintenance(equipmentId, payload, options)),
     onSuccess:  () => {
       qc.invalidateQueries({ queryKey: QK.maintenance(tid, equipmentId) });
       qc.invalidateQueries({ queryKey: QK.equipment(tid) });
