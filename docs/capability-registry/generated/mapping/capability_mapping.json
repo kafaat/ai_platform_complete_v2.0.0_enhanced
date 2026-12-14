@@ -32,7 +32,7 @@
       "raw": 3654
     },
     "test_dependency_files": 2264,
-    "test_dependency_edges": 6353,
+    "test_dependency_edges": 6355,
     "test_dependency_bounded_files": 1326,
     "test_dependency_unresolved_relations": 607
   },
@@ -103825,11 +103825,21 @@
           "source": "services/soil-service/p1_store.py",
           "kind": "source_read",
           "line": 565
+        },
+        {
+          "source": "services/soil-service/soil_store.py",
+          "kind": "loader",
+          "line": 568
+        },
+        {
+          "source": "services/soil-service/soil_store.py",
+          "kind": "source_read",
+          "line": 568
         }
       ],
       "unresolved": [
         {
-          "line": 611,
+          "line": 615,
           "import": "api"
         }
       ]
