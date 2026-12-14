@@ -15,21 +15,21 @@
     "capabilities_mapped": 78,
     "capabilities_unmapped": 3,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8086,
+    "files_scanned": 8088,
     "files_by_kind": {
       "backend": 1337,
       "database": 388,
       "governance": 92,
       "mobile": 427,
       "other": 2302,
-      "tests": 2924,
-      "web": 616
+      "tests": 2925,
+      "web": 617
     },
-    "unmapped_artifacts": 3867,
+    "unmapped_artifacts": 3869,
     "ambiguous_artifacts": 278,
     "files_by_reading": {
       "python_functional": 4437,
-      "raw": 3649
+      "raw": 3651
     },
     "test_dependency_files": 2257,
     "test_dependency_edges": 6300,
@@ -36121,6 +36121,14 @@
     },
     {
       "path": "frontend/src/lib/approvalsConsole.ts",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/lib/aquiferPlanEvidence.test.ts",
+      "kind": "tests"
+    },
+    {
+      "path": "frontend/src/lib/aquiferPlanEvidence.ts",
       "kind": "web"
     },
     {
