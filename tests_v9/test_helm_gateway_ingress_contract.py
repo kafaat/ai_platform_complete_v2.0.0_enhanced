@@ -380,11 +380,13 @@ def test_network_policy_admits_gateway_only_workloads_from_gateway_and_callers()
 # of the same config, and another process could take it before nginx bound it. So every
 # port nginx listens on is bound here, kept bound, and handed to nginx, which adopts the
 # sockets listed in its NGINX environment variable (the mechanism of its binary upgrade)
-# instead of binding them again.
+# instead of binding them again. nginx makes the sockets it creates non-blocking and
+# assumes the ones it adopts already are, so they are made non-blocking here.
 
 
 def _listening_sockets(count: int) -> list[socket.socket]:
-    """``count`` sockets listening on distinct free local ports, for nginx to inherit."""
+    """``count`` non-blocking sockets listening on distinct free local ports, for nginx to
+    inherit."""
     sockets: list[socket.socket] = []
     try:
         for _ in range(count):
@@ -392,6 +394,7 @@ def _listening_sockets(count: int) -> list[socket.socket]:
             sockets.append(sock)
             sock.bind(("127.0.0.1", 0))
             sock.listen(128)
+            sock.setblocking(False)
     except BaseException:
         for sock in sockets:
             sock.close()
@@ -707,6 +710,19 @@ def test_gateway_owns_its_port_when_the_kernel_reuses_released_ports(tmp_path, m
         assert "tenant=[]" in body and "role=[]" in body, f"identity must be cleared: {body}"
     finally:
         run.close()
+
+
+def test_sockets_handed_to_nginx_are_non_blocking() -> None:
+    """nginx assumes the sockets it adopts are non-blocking, like the ones it creates. With
+    a blocking one, each worker that loses the race for a new connection blocks in
+    ``accept4()`` together with the requests it is already proxying. Before this check,
+    that timed out 1 to 4 tests of this file in 15 of 19 local runs."""
+    sockets = _listening_sockets(2)
+    try:
+        assert [os.get_blocking(sock.fileno()) for sock in sockets] == [False, False]
+    finally:
+        for sock in sockets:
+            sock.close()
 
 
 def test_gateway_ports_stay_held_until_nginx_adopts_them(tmp_path, monkeypatch) -> None:
