@@ -55,11 +55,21 @@ describe('owner aquifer budget evidence in energy planning', () => {
     ['uppercase period pin', s => { s.aquifer_allocation.periods[0].budget_digest = 'B'.repeat(64); }],
     ['uppercase period digest', s => { s.aquifer_allocation.periods[1].digest = 'C'.repeat(64); }],
     ['plan figure above the smallest period', s => { s.aquifer_allocation.remaining_m3 = '540.000000'; }],
+    ['plan figure equal to a later, larger period', s => {
+      s.aquifer_allocation.periods[0].remaining_m3 = '1.000000';
+      s.aquifer_allocation.remaining_m3 = s.aquifer_allocation.periods[1].remaining_m3 = '540.000000';
+    }],
     ['plan figure below every period', s => { s.aquifer_allocation.periods[1].remaining_m3 = '1.000000'; }],
   ];
   it.each(cases)('rejects invalid %s', (_name, mutate) => {
     const s = fixture(); mutate(s);
     expect(readAquiferPlanEvidence(s, 'pivot-a')).toEqual({ kind: 'invalid' });
+  });
+  it('finds the smallest period when it comes first', () => {
+    const s = fixture();
+    s.aquifer_allocation.periods[0].remaining_m3 = '0E-6';
+    s.aquifer_allocation.periods[1].remaining_m3 = '540.000000';
+    expect(readAquiferPlanEvidence(s, 'pivot-a')).toMatchObject({ kind: 'available', remaining: '0E-6' });
   });
   it('accepts the smallest period written in another Decimal form and keeps the plan text', () => {
     const s = fixture(); s.aquifer_allocation.periods[1].remaining_m3 = '0.000000';

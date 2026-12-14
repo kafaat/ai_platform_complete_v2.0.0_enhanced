@@ -77,7 +77,20 @@ it.each(cases)('binds each $name request to the session it was issued for', asyn
   ]);
 });
 
-it('binds the pending agent approvals read to its session and sends nothing without one', async () => {
+it('sends no pending approvals request without a session, even on a manual refetch', async () => {
+  const { wrapper, get } = setup();
+  act(() => {
+    sessionStorage.clear();
+    useAuthStore.setState(useAuthStore.getInitialState());
+  });
+  const { result } = renderHook(() => usePendingAgentApprovals(), { wrapper });
+  expect(result.current.fetchStatus).toBe('idle');
+  await act(async () => { await result.current.refetch(); });
+  expect(get).not.toHaveBeenCalled();
+  expect(result.current.data).toBeUndefined();
+});
+
+it('binds the pending agent approvals read to its session and sends nothing while disabled', async () => {
   const { wrapper, get } = setup();
   const { result } = renderHook(({ on }) => usePendingAgentApprovals(on), { wrapper, initialProps: { on: false } });
   expect(result.current.fetchStatus).toBe('idle');

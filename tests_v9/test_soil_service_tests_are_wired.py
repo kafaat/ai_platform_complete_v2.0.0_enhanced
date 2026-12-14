@@ -110,7 +110,7 @@ def test_pytest_continuation_and_exact_file_arguments() -> None:
     assert _named(text) == {"services/soil-service/test_live.py"}
 
 
-@pytest.mark.parametrize("option", sorted(EXCLUDING))
+@pytest.mark.parametrize("option", ["--deselect", "--ignore", "--ignore-glob"])
 def test_an_excluded_file_is_not_counted_as_run(option: str) -> None:
     left_out = "services/soil-service/tests/test_left_out.py"
     kept = "services/soil-service/tests/test_kept.py"
