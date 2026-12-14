@@ -47,6 +47,7 @@ function assessment(withTrace: boolean, calibration: unknown = false, method = '
           evidence: { limit: withTrace ? {
             source: 'synthetic-source/chapter-2', required_method: method,
             calibrated_for_region: calibration,
+            limit_kind: 'max', unit: 'dS/m', upper: 4, upper_inclusive: false,
           } : {} },
         }],
       },
@@ -65,6 +66,7 @@ describe('stored P3 reference trace in the field card', () => {
     expect(screen.getByText(/2020-01-01.*2025-01-01/)).toBeTruthy();
     expect(screen.getByText(/synthetic-source\/chapter-2/)).toBeTruthy();
     expect(screen.getByText(/saturated_paste/)).toBeTruthy();
+    expect(screen.getByText('الحد المرجعي المحفوظ: < 4 dS/m')).toBeTruthy();
     expect(screen.getByText('المعايرة الإقليمية: غير معاير للمنطقة')).toBeTruthy();
     expect(screen.getByText('الاعتماد المحلي: مرجعي فقط — لا اعتماد محلي')).toBeTruthy();
   });
@@ -88,6 +90,7 @@ describe('stored P3 reference trace in the field card', () => {
     expect(screen.getByText('تاريخ التقييم المرجعي: غير متاح')).toBeTruthy();
     expect(screen.getByText(/السريان في تاريخ التقييم غير متاح/)).toBeTruthy();
     expect(screen.getByText('مصدر البند: غير متاح')).toBeTruthy();
+    expect(screen.getByText('الحد المرجعي المحفوظ: غير متاح')).toBeTruthy();
     expect(screen.getByText('المعايرة الإقليمية: غير متاح')).toBeTruthy();
     expect(screen.getByText('الاعتماد المحلي: مرجعي فقط — لا اعتماد محلي')).toBeTruthy();
   });
