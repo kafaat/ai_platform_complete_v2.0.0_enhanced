@@ -27,7 +27,7 @@
     "service": "ai_agronomist",
     "domain": "AI Advisor",
     "python_files": 44,
-    "python_loc": 10158,
+    "python_loc": 10171,
     "tests": 1,
     "routes": 15,
     "main": "services/ai_agronomist/main.py",
