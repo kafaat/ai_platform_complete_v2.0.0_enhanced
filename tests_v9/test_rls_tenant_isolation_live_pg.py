@@ -554,7 +554,7 @@ def _load_service_module(name: str, rel: str):
 
 
 @pytest.mark.asyncio
-async def test_the_real_soil_p1_writer_sets_the_name_its_policy_reads():
+async def test_the_real_soil_p1_writer_sets_the_name_its_policy_reads(monkeypatch):
     """الكاتبُ الحقيقيّ لعائلة `app.current_tenant_id` — لا جملةٌ منسوخةٌ منه.
 
     الإدراجُ تحت FORCE يمرّ من WITH CHECK **فقط** إن ضبط الكاتبُ الاسمَ الذي تقرؤه السياسة
@@ -563,6 +563,10 @@ async def test_the_real_soil_p1_writer_sets_the_name_its_policy_reads():
     نصّاً بلا codec — عطلٌ آخر مقيس، خارج هذا الصنف.)
     """
     p1_store = _load_service_module("soil_p1_store_rls_probe", "services/soil-service/p1_store.py")
+    # القارئُ يستورد جارَه `soil_store` عند النداء لا عند التحميل، والمحمِّلُ أعلاه يُزيل مجلّد
+    # الخدمة من المسار بعد التحميل. فيُسجَّل الجارُ الحقيقيّ باسمه لمدّة هذا الاختبار وحده.
+    soil_store = _load_service_module("soil_store", "services/soil-service/soil_store.py")
+    monkeypatch.setitem(sys.modules, "soil_store", soil_store)
     tag = f"gucp1-{uuid.uuid4().hex[:10]}"
     admin = await asyncpg.connect(_ADMIN_DSN)
     pool = await asyncpg.create_pool(_APP_DSN, min_size=1, max_size=1)

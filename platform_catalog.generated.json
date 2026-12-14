@@ -16055,6 +16055,7 @@
           "inspection_handoffs",
           "management_zone_sets",
           "management_zones",
+          "scouting_draft_replay_receipts",
           "scouting_task_drafts",
           "scouting_verification_assessments",
           "scouting_verification_links",
@@ -18249,7 +18250,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "6d7fa7ae57a766398ccea01ed40856f8dd0efe20bbc089016e797c859a82f5b9",
+  "fingerprint": "37eb3e3892ad8148a72ba71b08e97851c431d497fea0db5404cbd567fc88a9b8",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18303,16 +18304,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1270,
+      "edge_count": 1272,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 50,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 697,
+        "READS": 698,
         "ROUTES_TO": 87,
-        "WRITES": 429
+        "WRITES": 430
       }
     },
     "u3_wiring_ownership": {

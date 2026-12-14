@@ -285,6 +285,7 @@ scout_plant_tissue_samples,v269_scout_plant_tissue_chain.sql,255,True,True,True,
 scout_specialist_credential_events,v270_scout_specialist_credential_attestations.sql,256,True,True,True,1,True,False,2,1
 scout_tissue_custody_events,v269_scout_plant_tissue_chain.sql,255,True,True,True,1,True,False,1,1
 scout_treatment_review_events,v271_scout_treatment_review_events.sql,257,True,True,True,1,True,False,1,1
+scouting_draft_replay_receipts,v306_scouting_draft_replay_receipts.sql,292,True,True,True,3,True,False,1,1
 scouting_pins,v94_scouting_pins.sql,99,True,True,True,2,True,False,7,3
 scouting_task_drafts,v305_advisor_scouting_drafts.sql,291,True,True,True,3,True,False,1,1
 scouting_verification_assessments,v289_scouting_verification_bridge.sql,275,True,True,True,2,True,False,2,1

@@ -982,7 +982,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 634,
+      "evidence_count": 635,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1133,6 +1133,7 @@
         "services/edge-inference/models/pest_detector.py",
         "services/edge-inference/models/yield_estimator.py",
         "services/edge-inference/tests/test_model_artifact_gate_endpoints.py",
+        "services/field-management-service/fm_scouting_drafts.py",
         "services/field-management-service/main.py",
         "services/field-segmentation/exg_preprocess.py",
         "services/field-segmentation/main.py",
@@ -1903,7 +1904,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 476,
+      "evidence_count": 477,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -1983,6 +1984,7 @@
         "migrations/v303_stress_cohort_calibration_review.down.sql",
         "migrations/v303_stress_cohort_calibration_review.sql",
         "migrations/v305_advisor_scouting_drafts.sql",
+        "migrations/v306_scouting_draft_replay_receipts.sql",
         "migrations/v50_soil_lab_tests.sql",
         "migrations/v51_review_round2_fixes.sql",
         "migrations/v53_field_state_projection.sql",
@@ -3092,7 +3094,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 468,
+      "evidence_count": 471,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3147,6 +3149,8 @@
         "migrations/v302_irrigation_raw_calibration_activation.sql",
         "migrations/v303_stress_cohort_calibration_review.down.sql",
         "migrations/v303_stress_cohort_calibration_review.sql",
+        "migrations/v306_scouting_draft_replay_receipts.down.sql",
+        "migrations/v306_scouting_draft_replay_receipts.sql",
         "migrations/v46_lifecycle_event_sync.sql",
         "migrations/v49_zone_key_recommendation_outcomes.sql",
         "migrations/v51_review_round2_fixes.sql",
@@ -3568,6 +3572,7 @@
         "shared/contracts/forms/schema_v1.py",
         "shared/contracts/ingest/dedup_resolution.py",
         "shared/contracts/ingest/ingest_handler.py",
+        "shared/contracts/remote_sensing/scouting_draft.py",
         "shared/contracts/soil/__init__.py",
         "shared/contracts/soil/observation.py",
         "shared/contracts/soil/p2.py",
@@ -3651,6 +3656,7 @@
         "services/decision-service/tests/test_wx11_6_registry_activation_boundary.py",
         "services/edge-inference/models/pest_detector.py",
         "services/edge-inference/tests/test_model_artifact_gate_endpoints.py",
+        "services/field-management-service/fm_scouting_drafts.py",
         "services/indicators-service/main.py",
         "services/knowledge-graph/main.py",
         "services/mcp_servers/generic_context_server.py",
@@ -3694,11 +3700,10 @@
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py",
-        "services/sahool-platform/api/irrigation_decision_evidence_chain.py",
-        "services/sahool-platform/api/irrigation_engineering_workspace.py"
+        "services/sahool-platform/api/irrigation_decision_evidence_chain.py"
       ],
       "source_evidence_count": 934,
-      "target_evidence_count": 634,
+      "target_evidence_count": 635,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3809,7 +3814,7 @@
         "services/sahool-platform/core/outcome_reconciler.py",
         "services/sahool-platform/core/work_order_from_recommendation.py"
       ],
-      "source_evidence_count": 634,
+      "source_evidence_count": 635,
       "target_evidence_count": 228,
       "static_supported": true,
       "runtime_verified": false
@@ -3922,7 +3927,7 @@
         "shared/ai/recommendation_runtime/human_review_repository.py"
       ],
       "source_evidence_count": 228,
-      "target_evidence_count": 476,
+      "target_evidence_count": 477,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3971,7 +3976,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 476,
+      "source_evidence_count": 477,
       "target_evidence_count": 54,
       "static_supported": true,
       "runtime_verified": false
@@ -4182,7 +4187,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 73,
-      "target_evidence_count": 468,
+      "target_evidence_count": 471,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4192,5 +4197,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "1c5e7429eb75e01d0f60369e77357ae5ba250a8635e5264035e4bcdef4799022"
+  "content_sha256": "d8bb9567b797fcee15522bf119c4b1df7b4e5ae634d2ba9efbdcd03992f55608"
 }

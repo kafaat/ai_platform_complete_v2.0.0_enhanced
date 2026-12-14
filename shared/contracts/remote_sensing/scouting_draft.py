@@ -67,6 +67,13 @@ class DraftApprovalRequest(ScoutingDraftModel):
     scope: DraftScope
 
 
+class DraftApprovalIntake(ScoutingDraftModel):
+    """Owner-signed request with the exact legacy id for a read-only replay lookup."""
+
+    request: DraftApprovalRequest
+    legacy_approval_id: ApprovalId
+
+
 class DraftApprovalClaim(ScoutingDraftModel):
     tenant_id: UUID
     approval_id: ApprovalId

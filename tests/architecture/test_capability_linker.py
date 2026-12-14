@@ -428,3 +428,35 @@ def test_outside_git_without_a_signed_manifest_the_linker_refuses(monkeypatch, t
         assert "fail closed" in str(exc)
     else:
         raise AssertionError("discover_files() walked the raw tree outside git")
+
+
+def test_scouting_keeps_discovered_live_owner_witnesses_when_test_links_are_capped(
+    monkeypatch, tmp_path
+):
+    module = _load_module()
+    registry, generated = _minimal_repo(tmp_path)
+    _configure(module, tmp_path, registry, generated)
+    data = json.loads(registry.read_text(encoding="utf-8"))
+    data["capabilities"][0]["id"] = "OPS-003"
+    registry.write_text(json.dumps(data), encoding="utf-8")
+    generic_tests = [f"tests_v9/test_scouting_{index:02}.py" for index in range(26)]
+    witnesses = [
+        "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
+        "tests_v9/test_scouting_verification_bridge_live_pg.py",
+        "tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py",
+    ]
+    (tmp_path / "tests_v9").mkdir()
+    for path in generic_tests + witnesses:
+        (tmp_path / path).write_text("def test_scouting(): pass\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--apply"])
+
+    assert module.main() == 0
+    capability = json.loads(registry.read_text(encoding="utf-8"))["capabilities"][0]
+    assert capability["tests"] == sorted(generic_tests[:22] + witnesses)
+    assert capability["evidence_truncated"]["tests"] == 4
+
+    (tmp_path / witnesses[0]).unlink()
+    assert module.main() == 0
+    capability = json.loads(registry.read_text(encoding="utf-8"))["capabilities"][0]
+    assert capability["tests"] == sorted(generic_tests[:23] + witnesses[1:])
+    assert capability["evidence_truncated"]["tests"] == 3

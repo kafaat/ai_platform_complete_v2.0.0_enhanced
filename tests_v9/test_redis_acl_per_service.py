@@ -350,8 +350,14 @@ def _wire_command(method: str) -> str | None:
     return sent[0].lower() if sent else None
 
 
-def _evidenced_wire_command(method: str, arguments: str) -> str | None:
-    if method != "execute_command":
+def _evidenced_wire_command(
+    method: str, arguments: str, *, advisor_connection: bool = False
+) -> str | None:
+    if advisor_connection:
+        connection, separator, arguments = arguments.partition(",")
+        if not separator or connection.strip() != "connection":
+            raise ValueError("Advisor ACL evidence must name its pinned Redis connection")
+    elif method != "execute_command":
         return _wire_command(method)
     # The client forwards the literal directly, so a synthesized argument would
     # replace the verb and make this check validate the wrong command.
@@ -380,7 +386,7 @@ def _evidence_problems(server: str, name: str, user: dict) -> list[str]:
     }
     problems = []
     for ev in user["evidence"]:
-        calls = _evidenced_calls(ev["needle"])
+        calls = _evidenced_calls(ev["needle"], source_path=ev["path"])
         if ev.get("granted", True) is False and not calls:
             problems.append(
                 f"{name}: {ev['path']} معلَّمٌ granted:false وإبرتُه لا تستدعي أمراً — "
@@ -453,14 +459,21 @@ _COUNTER_CALL = re.compile(
 _CODE_ROOTS = ("services", "shared", "bots", "agents")
 
 
-def _evidenced_calls(needle: str) -> list[tuple[str, str, str]]:
+def _evidenced_calls(needle: str, *, source_path: str | None = None) -> list[tuple[str, str, str]]:
     """استدعاءات العميل وأوامرها الفعلية على السلك في سطر الشاهد."""
     calls = []
     for call in _CLIENT_CALL.finditer(needle):
         receiver, method = call.groups()
         if receiver in _NOT_A_CLIENT:
             continue
-        wire = _evidenced_wire_command(method, needle[call.end() :])
+        advisor_connection = (
+            receiver == "self"
+            and method == "_command"
+            and source_path == "services/ai_agronomist/agent_stores.py"
+        )
+        wire = _evidenced_wire_command(
+            method, needle[call.end() :], advisor_connection=advisor_connection
+        )
         if wire is not None:
             calls.append((receiver, method, wire))
     return calls
@@ -596,6 +609,20 @@ def test_wire_command_reads_the_library_not_the_method_name():
     assert _evidenced_wire_command("execute_command", "'WAITAOF', 1, 0, timeout") == "waitaof"
     with pytest.raises(ValueError, match="literal Redis wire command"):
         _evidenced_wire_command("execute_command", "command, key")
+    for verb in ("WATCH", "EXEC", "WAITAOF"):
+        assert (
+            _evidenced_wire_command("_command", f'connection, "{verb}"', advisor_connection=True)
+            == verb.lower()
+        )
+    pinned_call = 'self._command(connection, "WAITAOF", 1, 0, timeout)'
+    assert _evidenced_calls(pinned_call, source_path="services/ai_agronomist/agent_stores.py") == [
+        ("self", "_command", "waitaof")
+    ]
+    assert _evidenced_calls(pinned_call, source_path="services/another_service/main.py") == []
+    with pytest.raises(ValueError, match="literal Redis wire command"):
+        _evidenced_wire_command("_command", "connection, *command", advisor_connection=True)
+    with pytest.raises(ValueError, match="pinned Redis connection"):
+        _evidenced_wire_command("_command", 'other, "EXEC"', advisor_connection=True)
 
 
 _REDIS_CLIENT = re.compile(r"^\s*(?:import redis|from redis\b)|\bfrom_url\(|aioredis", re.M)
@@ -893,7 +920,9 @@ def test_live_counters_increment_through_redis_py_as_their_user(live_server):
         for evidence in user["evidence"]:
             if evidence.get("granted", True) is False:
                 continue
-            for _, method, wire in _evidenced_calls(evidence["needle"]):
+            for _, method, wire in _evidenced_calls(
+                evidence["needle"], source_path=evidence["path"]
+            ):
                 if wire in _COUNTER_COMMANDS:
                     calls.add((method, wire))
 

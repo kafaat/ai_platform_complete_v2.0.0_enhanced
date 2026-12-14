@@ -82,7 +82,7 @@
     },
     {
       "kind": "app",
-      "line": 101,
+      "line": 107,
       "module": "services.ai_agronomist.main",
       "node_id": "services.ai_agronomist.main:app",
       "route_count": 13,
@@ -91,7 +91,7 @@
     },
     {
       "kind": "router",
-      "line": 52,
+      "line": 53,
       "module": "services.ai_agronomist.scouting_drafts",
       "node_id": "services.ai_agronomist.scouting_drafts:router",
       "route_count": 2,
@@ -217,7 +217,7 @@
     },
     {
       "kind": "router",
-      "line": 51,
+      "line": 52,
       "module": "services.field-management-service.fm_scouting_drafts",
       "node_id": "services.field-management-service.fm_scouting_drafts:reviewer_router",
       "route_count": 1,
@@ -226,7 +226,7 @@
     },
     {
       "kind": "router",
-      "line": 50,
+      "line": 51,
       "module": "services.field-management-service.fm_scouting_drafts",
       "node_id": "services.field-management-service.fm_scouting_drafts:router",
       "route_count": 2,
@@ -2551,7 +2551,7 @@
     },
     {
       "expression": "scouting_drafts.router",
-      "line": 119,
+      "line": 125,
       "module": "services/ai_agronomist/main.py",
       "prefix": null,
       "resolved": true,
@@ -3333,7 +3333,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "ecd3753593ab43d5231665d8a46dd7191c2ccb62eb2499e38d5529378f44c387",
+  "inventory_sha256": "603d398bb00601151a43b287f7075f6ec607c5fbd17ca6a3db4da36d54b83215",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {

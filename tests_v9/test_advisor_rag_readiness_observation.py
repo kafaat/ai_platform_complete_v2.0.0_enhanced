@@ -1,11 +1,14 @@
 """The Advisor reports the RAG owner's readiness evidence without exposing raw diagnostics."""
 
 import json
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 import pytest
 
 from services.ai_agronomist import main
+from services.ai_agronomist.agent_stores import RedisAdvisorRequestStore
 
 pytestmark = pytest.mark.unit
 
@@ -165,3 +168,40 @@ async def test_missing_owner_readiness_does_not_publish_its_failure_text(monkeyp
     assert response.status_code == 503
     assert response.json()["detail"]["details"]["rag"]["reason"] == "owner_unavailable"
     assert _PRIVATE not in response.text
+
+
+@pytest.mark.parametrize(
+    ("reply", "failure", "expect_ready"),
+    [
+        ([1, 0], None, True),
+        ([0, 0], None, False),
+        ([1], None, False),
+        (None, OSError(_PRIVATE), False),
+    ],
+)
+async def test_readyz_measures_aof_without_disabling_the_configured_replay_protocol(
+    monkeypatch, reply, failure, expect_ready
+):
+    execute = Mock(return_value=reply, side_effect=failure)
+    store = RedisAdvisorRequestStore(SimpleNamespace(execute_command=execute))
+    monkeypatch.setattr(main, "_ADVISOR_REQUEST_STORE", store)
+
+    response = await _readiness(monkeypatch, httpx.Response(200, json=_PROOF))
+
+    assert response.status_code == (200 if expect_ready else 503)
+    payload = response.json() if expect_ready else response.json()["detail"]
+    assert payload["dependencies"]["request_replay_aof"] is expect_ready
+    assert payload["details"]["request_replay_aof"] == (
+        {"status": "ready"}
+        if expect_ready
+        else {"status": "unavailable", "reason": "aof_unconfirmed"}
+    )
+    execute.assert_called_once()
+    command, local, replicas, timeout_ms = execute.call_args.args
+    assert (command, local, replicas) == ("WAITAOF", 1, 0)
+    assert 0 < timeout_ms <= 2000
+    assert _PRIVATE not in response.text
+
+    liveness = await main.healthz()
+    assert liveness["status"] == "ok" and liveness["request_replay_supported"] is True
+    execute.assert_called_once()

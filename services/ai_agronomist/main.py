@@ -15,7 +15,13 @@ from shared.security.gateway_deps import require_authenticated_user, require_tru
 from shared.tracing import configure_tracing
 
 from . import ai_generation, approval, scouting_drafts
-from .advisor_request import AdvisorQuery, AdvisorReplayKey, run_advisor_request
+from .advisor_request import (
+    AdvisorQuery,
+    AdvisorReplayKey,
+    OwnerWriteGate,
+    owner_writes,
+    run_advisor_request,
+)
 from .agent_stores import build_advisor_request_store, build_approval_store, build_audit_store
 from .ai_evidence_runtime import (
     FIELD_ID_PATTERN,  # noqa: F401 — compatibility export for callers of main
@@ -473,19 +479,29 @@ def _rag_observation(rag: dict[str, Any], *, owner_ready: bool, ready: bool) -> 
     return {"status": status, **observation, "reason": reason}
 
 
+async def _replay_aof_ready() -> bool | None:
+    store = _ADVISOR_REQUEST_STORE
+    return None if store is None else await asyncio.to_thread(store.aof_available)
+
+
 @app.get("/readyz")
 async def readyz() -> dict[str, Any]:
     async with httpx.AsyncClient() as client:
-        (rag_owner_ok, rag), (kg_ok, _), (guard_ok, _) = await asyncio.gather(
+        (rag_owner_ok, rag), (kg_ok, _), (guard_ok, _), replay_aof_ok = await asyncio.gather(
             _get_json(client, f"{RAG_BASE_URL.rstrip('/')}/readyz"),
             _get_json(client, f"{KNOWLEDGE_GRAPH_URL.rstrip('/')}/readyz"),
             _get_json(client, f"{GUARDRAILS_URL.rstrip('/')}/readyz"),
+            _replay_aof_ready(),
         )
     # Operational readiness is measured separately from authority cutover.
     rag_ok = rag_owner_ok and rag_operational_ready(rag)
     deps = {"rag": rag_ok, "knowledge_graph": kg_ok, "guardrails": guard_ok}
+    if replay_aof_ok is not None:
+        deps["request_replay_aof"] = replay_aof_ok
     details = {name: {"status": "ready" if ok else "unavailable"} for name, ok in deps.items()}
     details["rag"] = _rag_observation(rag, owner_ready=rag_owner_ok, ready=rag_ok)
+    if replay_aof_ok is False:
+        details["request_replay_aof"]["reason"] = "aof_unconfirmed"
     body = {"service": "ai-agronomist", "dependencies": deps, "details": details}
     if not all(deps.values()):
         raise HTTPException(503, {"status": "not_ready", **body})
@@ -510,15 +526,18 @@ async def _build_evidence_response(
         if x_user_id:
             actor_headers["X-User-Id"] = x_user_id
 
-    async def run_advisor() -> dict[str, Any]:
+    async def run_advisor(before_owner_write: OwnerWriteGate | None = None) -> dict[str, Any]:
         return await _build_evidence_response_runtime(
             req,
             endpoint_mode=endpoint_mode,
             x_tenant_id=x_tenant_id,
             x_agent_token=x_agent_token,
             actor_headers=actor_headers,
-            save_agent_tool_audit=_save_agent_tool_audit,
-            save_pending_approval=stamp_requester(_save_pending_approval, x_user_id),
+            **owner_writes(
+                before_owner_write,
+                save_agent_tool_audit=_save_agent_tool_audit,
+                save_pending_approval=stamp_requester(_save_pending_approval, x_user_id),
+            ),
         )
 
     return await run_advisor_request(

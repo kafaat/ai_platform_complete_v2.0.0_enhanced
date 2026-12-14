@@ -7190,7 +7190,7 @@
         "mobile": true,
         "production": false,
         "runtime": false,
-        "runtime_instrumentation": false,
+        "runtime_instrumentation": true,
         "unit_tests": true,
         "web": true
       },
@@ -7241,7 +7241,7 @@
           "type": "runtime"
         },
         {
-          "present": false,
+          "present": true,
           "source": "capabilities/generated/capability_runtime_evidence.csv",
           "type": "runtime_instrumentation"
         },
@@ -7256,7 +7256,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 9,
+      "evidence_score": 10,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
@@ -7268,6 +7268,7 @@
         "services/scout-ingest-service/tests/test_media_live.py",
         "tests_v9/test_api_writes_persist_live_pg.py",
         "tests_v9/test_field_task_scouting_anomaly_live_pg.py",
+        "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
         "tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py",
         "tests_v9/test_scouting_verification_bridge_live_pg.py"
       ],
@@ -7387,6 +7388,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_scout_photo_mobile_wiring_contract.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -11660,6 +11666,7 @@
         "tests_v9/test_rls_tenant_isolation_live_pg.py",
         "tests_v9/test_rls_write_isolation_integration.py",
         "tests_v9/test_rs_anomaly_pg_isolation_integration.py",
+        "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
         "tests_v9/test_soil_runtime_certification_integration.py",
         "tests_v9/test_v197_external_submissions_rls_live.py",
         "tests_v9/test_v198_ingest_resolver_owner_live.py",
@@ -12059,6 +12066,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_scout_photo_evidence_contract.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",

@@ -115,6 +115,25 @@ async def _run(monkeypatch) -> dict:
                 headers=_signed(tenant_b, "GET", state_path, "supervisor-agent"),
             )
             out["b_on_b"] = (r.status_code, r.text[:300])
+            projection_query = "SELECT version, recomputed_at FROM field_state WHERE field_id = $1"
+            before_advice = await admin.fetchrow(projection_query, field_b)
+            assert before_advice is not None, (
+                "the ordinary field query must create the owner projection"
+            )
+            for _ in range(2):
+                advisor_read = await client.get(
+                    state_path,
+                    params={"tenant_id": tenant_b, "projection_read_only": "true"},
+                    headers=_signed(tenant_b, "GET", state_path, "ai_agronomist"),
+                )
+                assert advisor_read.status_code == 200, advisor_read.text[:300]
+                advisory_state = advisor_read.json()
+                assert advisory_state["field_id"] == field_b
+                assert advisory_state["projection_mode"] == "read_only"
+            after_advice = await admin.fetchrow(projection_query, field_b)
+            assert after_advice == before_advice, (
+                "repeated advisor reads must not restamp the owner row"
+            )
             r = await client.get(
                 state_path,
                 params={"tenant_id": tenant_a},

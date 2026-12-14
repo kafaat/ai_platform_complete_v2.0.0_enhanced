@@ -1551,7 +1551,7 @@ jobs:
           PYMARKET
           market_pid=$!
           trap 'kill "$market_pid" 2>/dev/null || true; wait "$market_pid" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl --noproxy '*' --fail --silent http://127.0.0.1:8094/healthz > /dev/null; then
               break
             fi
@@ -1839,7 +1839,7 @@ jobs:
           COVERAGE_FILE: .coverage.integration-auth
         # The opt-in v289 bridge also exercises real FM PostgreSQL and the real vegetation
         # SQLite receiver via ASGI; its fixture enforces SELECT-only farm grants.
-        run: pytest -v -m integration -rs tests_v9/test_field_task_inspection_live_pg.py tests_v9/test_scouting_verification_bridge_live_pg.py tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs tests_v9/test_field_task_inspection_live_pg.py tests_v9/test_scouting_verification_bridge_live_pg.py tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py tests_v9/test_scouting_draft_receipts_rls_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # FM-INSPECTION-PRE-V292-NO-CI-LANE-01: production runs this code before v292 is applied, so
       # the legacy journey is certified on a database migrated with the manifest minus v292 (the
       # canonical runner, every other migration in order, RLS hardening last). The switch fails
