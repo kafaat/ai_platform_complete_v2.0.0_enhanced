@@ -92,7 +92,8 @@ class LabContextCard extends StatelessWidget {
 
 String _value(Object? v) {
   if (v == null) return kNotMeasured;
-  if (v is num) return fmtNumber(v, decimals: 2);
+  // Lab readings are measurements, not rounded dashboard summaries.
+  if (v is num) return v.isFinite ? v.toString() : kNotMeasured;
   if (v is Map || v is List) return v.toString();
   final s = v.toString();
   return s.isEmpty ? kNotMeasured : s;

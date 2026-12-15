@@ -154,6 +154,58 @@ void main() {
     expect(read.queryParameters['sample_id'], 'canonical-1');
   });
 
+  for (final (raw, expected) in <(Object?, String)>[
+    (0.004, '0.004'),
+    (0.0000123, '0.0000123'),
+    (-0.004, '-0.004'),
+    (0, '0'),
+    ('0.0040', '0.0040'),
+    (null, 'غير مقيس'),
+    ('', 'غير مقيس'),
+  ]) {
+    testWidgets('canonical and legacy readings preserve value: $raw', (t) async {
+      bigScreen(t);
+      final a = FakeAdapter((o) async {
+        if (o.path == '/api/v1/fields/f1/lab-context') {
+          return const FakeReply(200, {});
+        }
+        if (o.path == '/api/v1/lab/samples') {
+          return FakeReply(200, [{
+            'sample_id': 'precision-1',
+            'field_id': 'f1',
+            'kind': 'soil',
+            'status': 'published',
+            if (o.queryParameters['include_review'] == true)
+              'review': {'results': [{
+                'result_id': 'precision-result',
+                'analyte': 'trace_element',
+                'value_json': raw,
+                'unit': 'mg/kg',
+                'method_code': 'lab-method',
+                'quality_status': 'approved',
+              }]},
+          }]);
+        }
+        if (o.path == '/api/v1/fields/f1/soil-lab-tests') {
+          return FakeReply(200, [{
+            'test_id': 'precision-archive',
+            'field_id': 'f1',
+            'status': 'published',
+            'result': {'trace_element_legacy': raw},
+          }]);
+        }
+        return const FakeReply(404, {});
+      });
+      await t.pumpWidget(host(LabResultsScreen(fieldId: 'f1', api: apiFor(a))));
+      await t.pumpAndSettle();
+      expect(find.text(expected), findsNWidgets(2));
+      expect(find.text('الوحدة: mg/kg'), findsOneWidget);
+      expect(find.text('طريقة القياس: lab-method'), findsOneWidget);
+      expect(find.text('قيمة معتمدة'), findsOneWidget);
+      expect(find.text(kUnitsNotProvided), findsOneWidget);
+    });
+  }
+
   testWidgets('unreviewed and missing values stay qualified even when the archive fails', (t) async {
     bigScreen(t);
     final a = FakeAdapter((o) async {
