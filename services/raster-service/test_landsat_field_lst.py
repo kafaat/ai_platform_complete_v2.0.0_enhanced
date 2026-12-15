@@ -494,7 +494,11 @@ def test_partial_scene_direction(tmp_path, monkeypatch, calibrated, name):
         stats["valid_pixels"],
         stats["nodata_pixels"],
     )
-    assert got == (full, scene, full - scene, valid, full - valid), (name, got, (full, scene, valid))
+    assert got == (full, scene, full - scene, valid, full - valid), (
+        name,
+        got,
+        (full, scene, valid),
+    )
     assert th["scene_coverage_fraction"] == pytest.approx(scene / full)
     assert ("field_partially_outside_scene" in th["limitations"]) == (scene < full)
 
@@ -542,7 +546,9 @@ def _set_partial_geometry(req, monkeypatch, ext, holes):
     def g(ring):
         return [GRID * p for p in ring]
 
-    req.clip_polygon_geojson = transform_geom(CRS, "EPSG:4326", mapping(Polygon(g(ext), [g(h) for h in holes])))
+    req.clip_polygon_geojson = transform_geom(
+        CRS, "EPSG:4326", mapping(Polygon(g(ext), [g(h) for h in holes]))
+    )
 
     async def saved(field_id, tenant_id):
         assert (field_id, tenant_id) == ("fld_a", TENANT)
@@ -560,12 +566,19 @@ def test_partial_scene_shape(tmp_path, monkeypatch, calibrated, name):
     stats, _, _, _ = ctx._process_precomputed_pixels(req, "probe2")
     full, scene, valid = _expected_partial_shape(ext, holes)
     th = stats["thermal"]
-    got = (th.get("field_pixels"), th.get("scene_field_pixels"), stats["valid_pixels"], stats["nodata_pixels"])
+    got = (
+        th.get("field_pixels"),
+        th.get("scene_field_pixels"),
+        stats["valid_pixels"],
+        stats["nodata_pixels"],
+    )
     assert got == (full, scene, valid, full - valid), (name, got, (full, scene, valid))
     assert th.get("field_support_version") == "landsat-c2-requested-grid-coverage/1"
 
 
-@pytest.mark.parametrize("limit,refused", [(6, True), (8, False)], ids=["below-full-window", "at-full-window"])
+@pytest.mark.parametrize(
+    "limit,refused", [(6, True), (8, False)], ids=["below-full-window", "at-full-window"]
+)
 def test_ceiling_counts_the_full_requested_window(tmp_path, monkeypatch, limit, refused):
     # left case: full native window 2x4 = 8 pixels, scene window 2x2 = 4.
     ctx, req, _ = make_case(tmp_path, monkeypatch, False)
@@ -576,7 +589,9 @@ def test_ceiling_counts_the_full_requested_window(tmp_path, monkeypatch, limit, 
 
         with pytest.raises(HTTPException) as ei:
             ctx._process_precomputed_pixels(req, "ceiling")
-        assert getattr(ei.value, "status_code", None) == 413 and "window_too_large" in str(ei.value.detail)
+        assert getattr(ei.value, "status_code", None) == 413 and "window_too_large" in str(
+            ei.value.detail
+        )
     else:
         stats, _, _, _ = ctx._process_precomputed_pixels(req, "ceiling")
         assert stats["thermal"]["field_pixels"] == 8
