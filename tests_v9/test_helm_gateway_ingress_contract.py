@@ -25,6 +25,7 @@ Three layers, so the contract is enforced in every environment:
 from __future__ import annotations
 
 import copy
+import http.client
 import importlib.util
 import os
 import re
@@ -482,11 +483,17 @@ def _run_gateway(tmp: Path, auth_addr: str | None = None):
     try:
         try:
             status, body = _get(port, "/gateway/healthz")
-        except AssertionError as no_answer:
-            # nginx that dies at start leaves nothing listening: say why it died, from its
-            # own stderr, instead of only that the port never answered.
+        except (AssertionError, OSError, http.client.HTTPException) as no_answer:
+            # nginx that dies at start leaves nothing listening, or resets a request queued
+            # on a socket it inherited; one that hangs times the request out. Say why, from
+            # its own exit code and stderr, instead of a bare refusal, reset or timeout.
+            try:
+                exit_code = proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                exit_code = None
             raise AssertionError(
-                f"{no_answer} (nginx exit code {proc.poll()})\n"
+                f"gateway did not answer on {port}: {type(no_answer).__name__}: {no_answer}"
+                f" (nginx exit code {exit_code})\n"
                 + (tmp / "stderr.log").read_text(encoding="utf-8")
             ) from None
         assert (status, body) == (200, "ok"), (
@@ -790,26 +797,33 @@ def test_gateway_ports_stay_held_until_nginx_adopts_them(tmp_path, monkeypatch) 
         run.close()
 
 
-def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("holds_sockets", [False, True], ids=["refused", "reset"])
+def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
+    tmp_path, monkeypatch, holds_sockets
+) -> None:
     """The gateway fixture checks that nginx answers ``/gateway/healthz`` before handing
     out its port. When nginx exits at start, that check must fail there, with nginx's own
-    stderr, rather than hand out a port nothing listens on and leave a later request to
-    report only that the port never answered."""
+    exit code and stderr, rather than hand out a port nothing listens on, or fail with a
+    bare error. Two ways it dies: before the readiness request, so the port refuses it
+    (``refused``); or holding the sockets it inherited, so the request queued on one is
+    reset when it closes them a moment before it exits (``reset``, a ``ConnectionResetError``
+    that ``_get`` lets through, raised while the process is still running)."""
     if shutil.which("nginx") is None:
         pytest.skip("nginx binary not installed")
     real_popen = subprocess.Popen
     marker = "stand-in nginx exited at start"
+    write = f"import os, sys, time; sys.stderr.write({marker!r}); sys.stderr.flush()"
 
     def nginx_that_exits_at_start(cmd, **kwargs):
         if "-t" in cmd:  # `nginx -t` (run through Popen) still checks the real config
             return real_popen(cmd, **kwargs)
-        stand_in = [
-            sys.executable,
-            "-I",
-            "-c",
-            f"import sys; sys.stderr.write({marker!r}); sys.exit(1)",
-        ]
-        return real_popen(stand_in, **kwargs)
+        if holds_sockets:  # once the readiness request is queued, close the sockets, then exit
+            close = "[os.close(int(fd)) for fd in os.environ['NGINX'].split(';') if fd]"
+            program = f"{write}; time.sleep(0.5); {close}; time.sleep(0.3); sys.exit(3)"
+        else:  # inherits nothing, so the ports refuse once the test closes its sockets
+            kwargs["pass_fds"] = ()
+            program = f"{write}; sys.exit(3)"
+        return real_popen([sys.executable, "-I", "-c", program], **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", nginx_that_exits_at_start)
     run = _run_gateway(tmp_path)
@@ -819,7 +833,7 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(tmp_path, monkey
     finally:
         run.close()
     assert marker in str(caught.value), f"nginx's stderr is missing from: {caught.value}"
-    assert "exit code 1" in str(caught.value), f"nginx's exit code is missing from: {caught.value}"
+    assert "exit code 3" in str(caught.value), f"nginx's exit code is missing from: {caught.value}"
 
 
 # ── 3. helm template with the production overlay ───────────────────────────────
