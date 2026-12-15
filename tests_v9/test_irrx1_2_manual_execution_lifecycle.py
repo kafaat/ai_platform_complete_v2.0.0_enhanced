@@ -355,6 +355,4 @@ def test_owner_window_matches_instants_not_timestamp_spelling():
         planned_start="2026-12-14T22:00:00+03:00",
         planned_end="2026-12-15T00:00:00+03:00",
     )
-    assert m.approved_plan_violation(
-        row, state, now=datetime(2026, 12, 14, 20, tzinfo=UTC)
-    ) is None
+    assert m.approved_plan_violation(row, state, now=datetime(2026, 12, 14, 20, tzinfo=UTC)) is None
