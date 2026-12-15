@@ -232,10 +232,18 @@ async def test_with_the_composer_flag_off_nothing_is_composed(monkeypatch):
     assert b.blocked and "AGRONOMIC_CONTEXT_COMPOSE_ENABLED" in b.detail["composer"]
 
 
+def _without_soil_profile(monkeypatch):
+    import api.canonical_soil_state as soil_state
+
+    missing, _ = _calls(None)
+    monkeypatch.setattr(soil_state, "resolve_canonical_soil_state", missing)
+
+
 @pytest.mark.asyncio
 async def test_the_cultivar_and_crop_come_from_their_owners_and_the_cutoff_bounds_vegetation(
     monkeypatch,
 ):
+    _without_soil_profile(monkeypatch)
     monkeypatch.setenv("AGRONOMIC_CONTEXT_COMPOSE_ENABLED", "1")
     monkeypatch.setenv("DECISION_REQUIRE_AGRONOMIC_CONTEXT", "1")
     compose, composed = _calls(_CTX_OK)
@@ -254,6 +262,7 @@ async def test_the_cultivar_and_crop_come_from_their_owners_and_the_cutoff_bound
 
 @pytest.mark.asyncio
 async def test_composer_violations_are_reported_not_hidden(monkeypatch):
+    _without_soil_profile(monkeypatch)
     monkeypatch.setenv("AGRONOMIC_CONTEXT_COMPOSE_ENABLED", "1")
     monkeypatch.setenv("DECISION_REQUIRE_AGRONOMIC_CONTEXT", "1")
     refused = HTTPException(

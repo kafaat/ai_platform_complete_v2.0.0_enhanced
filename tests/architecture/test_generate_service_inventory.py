@@ -25,6 +25,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ci" / "generate_service_inventory.py"
 
@@ -218,3 +220,87 @@ def test_service_inventory_has_registry_identity_for_all_source_directories():
     erp = next(row for row in rows if row.service == "odoo-bridge")
     assert erp.component_id == "erp-bridge"
     assert erp.architecture_domain == "erp-projection"
+
+
+def _registry_fixture(tmp_path, monkeypatch, services, components):
+    """A tmp tree with the given service directories and registry components."""
+    import json
+
+    mod = _load_module()
+    root = tmp_path / "services"
+    for name in services:
+        (root / name).mkdir(parents=True)
+        (root / name / "main.py").write_text("x = 1\n", encoding="utf-8")
+    registry = tmp_path / "docs/architecture/component_registry.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(json.dumps({"components": components}), encoding="utf-8")
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    monkeypatch.setattr(mod, "SERVICES", root)
+    monkeypatch.setattr(mod, "UNMOUNTED_REFERENCE_FILES", set())
+    return mod
+
+
+def _component(path, domain="fields-internal", kind="service"):
+    return {"source_path": path, "domain": domain, "component_kind": kind}
+
+
+def test_a_service_missing_from_the_registry_is_refused_by_name(tmp_path, monkeypatch):
+    """A service directory with no registry entry must stop generation, naming the path.
+
+    It must never fall back to a name-derived identity (review of #1860: a
+    ``registry.get(path, fallback)`` mutation passed every test).
+    """
+    mod = _registry_fixture(
+        tmp_path,
+        monkeypatch,
+        ["field-service", "zz-new-service"],
+        {"field-service": _component("services/field-service")},
+    )
+    with pytest.raises(ValueError, match="services/zz-new-service"):
+        mod.discover()
+
+
+def test_two_components_with_one_source_path_are_refused(tmp_path, monkeypatch):
+    mod = _registry_fixture(
+        tmp_path,
+        monkeypatch,
+        ["field-service"],
+        {
+            "field-service": _component("services/field-service"),
+            "field-service-copy": _component("services/field-service", domain="other"),
+        },
+    )
+    with pytest.raises(ValueError, match="duplicate architecture component source path"):
+        mod.discover()
+
+
+def test_display_label_falls_back_to_the_registry_domain_only_when_unclassified(
+    tmp_path, monkeypatch
+):
+    """An unclassified name shows the registry domain; a classified one keeps its label.
+
+    Identity (id, architecture domain, kind) always comes from the registry, even when
+    the registry id differs from the directory name.
+    """
+    mod = _registry_fixture(
+        tmp_path,
+        monkeypatch,
+        ["zz-plain-service", "knowledge-graph"],
+        {
+            "zz-registry-id": _component(
+                "services/zz-plain-service", domain="zz-domain", kind="adapter"
+            ),
+            "knowledge-graph": _component("services/knowledge-graph", domain="knowledge"),
+        },
+    )
+    rows = {r.service: r for r in mod.discover()[0]}
+    plain = rows["zz-plain-service"]
+    assert mod.domain_for("zz-plain-service") == "Unclassified / Support"
+    assert plain.domain == "zz-domain"
+    assert (plain.component_id, plain.architecture_domain, plain.component_kind) == (
+        "zz-registry-id",
+        "zz-domain",
+        "adapter",
+    )
+    assert rows["knowledge-graph"].domain == mod.DOMAIN_MAP["knowledge"]
+    assert rows["knowledge-graph"].architecture_domain == "knowledge"
