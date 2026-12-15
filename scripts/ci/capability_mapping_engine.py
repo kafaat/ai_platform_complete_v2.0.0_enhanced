@@ -716,6 +716,39 @@ def _constant_loader_paths(tree: ast.Module, rel: str):
                 if not part.is_absolute() and ".." not in part.parts:
                     return base / part
         if isinstance(expr, ast.Call) and not expr.keywords:
+            if isinstance(expr.func, ast.Attribute):
+                method = expr.func.attr
+                if method == "with_name" and len(expr.args) == 1:
+                    base = evaluate(expr.func.value)
+                    arg = expr.args[0]
+                    if (
+                        base
+                        and base.name
+                        and isinstance(arg, ast.Constant)
+                        and isinstance(arg.value, str)
+                    ):
+                        if arg.value not in {"", ".", ".."} and "/" not in arg.value:
+                            return base.with_name(arg.value)
+                if ast.unparse(expr.func.value) == "os.path" and expr.args:
+                    base = evaluate(expr.args[0])
+                    if base is None:
+                        return None
+                    if method == "dirname" and len(expr.args) == 1 and base.parts:
+                        return base.parent
+                    if method in {"abspath", "realpath", "normpath"} and len(expr.args) == 1:
+                        return base
+                    if method == "join":
+                        for arg in expr.args[1:]:
+                            if not isinstance(arg, ast.Constant) or not isinstance(arg.value, str):
+                                return None
+                            part = PurePosixPath(arg.value)
+                            if part.is_absolute():
+                                return None
+                            for component in part.parts:
+                                if component == ".." and not base.parts:
+                                    return None
+                                base = base.parent if component == ".." else base / component
+                        return base
             if (
                 isinstance(expr.func, ast.Name)
                 and expr.func.id in {"Path", "str"}
@@ -739,6 +772,71 @@ def _constant_loader_paths(tree: ast.Module, rel: str):
                     paths[target.id] = result
                     assigned[target.id] = stmt.lineno
     return evaluate
+
+
+def _glob_imports(first, parents, evaluate, roots, index):
+    """Expand only a direct module stem from a known, nonrecursive Python glob."""
+    if not isinstance(first, ast.JoinedStr) or len(first.values) != 2:
+        return []
+    prefix, slot = first.values
+    if not isinstance(prefix, ast.Constant) or not prefix.value.endswith("."):
+        return []
+    if not isinstance(slot, ast.FormattedValue) or slot.conversion != -1 or slot.format_spec:
+        return []
+    field = slot.value
+    if (
+        not isinstance(field, ast.Attribute)
+        or field.attr != "stem"
+        or not isinstance(field.value, ast.Name)
+    ):
+        return []
+    loop = parents.get(first)
+    while isinstance(loop, (ast.Call, ast.Assign, ast.Expr)):
+        loop = parents.get(loop)
+    if (
+        not isinstance(loop, ast.For)
+        or not isinstance(loop.target, ast.Name)
+        or loop.target.id != field.value.id
+    ):
+        return []
+    if any(
+        isinstance(n, ast.Name) and n.id == field.value.id and not isinstance(n.ctx, ast.Load)
+        for stmt in loop.body
+        for n in ast.walk(stmt)
+    ):
+        return []
+    glob = loop.iter
+    if (
+        isinstance(glob, ast.Call)
+        and isinstance(glob.func, ast.Name)
+        and glob.func.id == "sorted"
+        and len(glob.args) == 1
+    ):
+        glob = glob.args[0]
+    if not (
+        isinstance(glob, ast.Call)
+        and isinstance(glob.func, ast.Attribute)
+        and glob.func.attr == "glob"
+        and len(glob.args) == 1
+        and not glob.keywords
+        and isinstance(glob.args[0], ast.Constant)
+        and glob.args[0].value == "*.py"
+    ):
+        return []
+    directory = evaluate(glob.func.value)
+    parts = prefix.value[:-1].split(".")
+    if not directory or not all(p.isidentifier() for p in parts):
+        return []
+    matches = {(root or PurePosixPath()).joinpath(*parts) for root in roots}
+    if {d for d in matches if d.as_posix() in index.dirs} != {directory}:
+        return []
+    return sorted(
+        f
+        for f in index.files
+        if f.startswith(directory.as_posix() + "/")
+        and f.endswith(".py")
+        and PurePosixPath(f).parent == directory
+    )
 
 
 def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | None:
@@ -845,7 +943,11 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             calls_by_name.setdefault(node.func.id, []).append(node)
-    path_from_file = _constant_loader_paths(tree, rel) if pending else None
+    path_from_file = (
+        _constant_loader_paths(tree, rel)
+        if pending or "import_module" in text or "path" in text
+        else None
+    )
     for call, function in pending:
         if _call_name(call) == "spec_from_file_location" and path_from_file:
             location = (
@@ -901,6 +1003,34 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
     #    the repository root. A non-literal ``import_module`` is an unresolved relation.
     import_roots = [PurePosixPath(d) for d in referenced_dirs]
     roots = [*import_roots, test_dir, *[p for p in test_dir.parents if str(p) != "."], None]
+    # Collect explicit search paths only from direct statements, including
+    # pytest fixtures in the same scope. Do not infer roots from a basename.
+    prepends = []
+    if path_from_file:
+        for stmt in ast.walk(tree):
+            if not isinstance(stmt, ast.Expr) or not isinstance(stmt.value, ast.Call):
+                continue
+            call = stmt.value
+            if not isinstance(call.func, ast.Attribute) or call.keywords:
+                continue
+            if (
+                call.func.attr == "insert"
+                and ast.unparse(call.func) == "sys.path.insert"
+                and len(call.args) == 2
+                and isinstance(call.args[0], ast.Constant)
+                and call.args[0].value == 0
+            ):
+                directory = path_from_file(call.args[1])
+            elif (
+                call.func.attr == "syspath_prepend"
+                and ast.unparse(call.func) == "monkeypatch.syspath_prepend"
+                and len(call.args) == 1
+            ):
+                directory = path_from_file(call.args[0])
+            else:
+                continue
+            if directory and directory.as_posix() in index.dirs:
+                prepends.append((parents[stmt], stmt.lineno, directory))
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and node.id in _TREE_WIDE_MODULES:
             unbounded.add("subprocess")
@@ -928,7 +1058,17 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
             if isinstance(first, ast.Constant) and isinstance(first.value, str):
                 modules = [(first.value, [], node.lineno)]
             else:
-                unresolved.append({"line": node.lineno, "call": "import_module"})
+                targets = (
+                    _glob_imports(first, parents, path_from_file, roots, index)
+                    if path_from_file
+                    else []
+                )
+                if targets:
+                    for target in targets:
+                        add_edge(target, "import", node.lineno)
+                    unbounded.add("tree_wide_scan")
+                else:
+                    unresolved.append({"line": node.lineno, "call": "import_module"})
         for dotted, names, line in modules:
             if not dotted or dotted.startswith("."):
                 continue
@@ -968,6 +1108,48 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
                             add_edge(child, "import", line)
                     unbounded.add("shared_test_helper")
                     continue
+            if prepends and top not in sys.stdlib_module_names:
+                explicit = {
+                    directory
+                    for scope, start, directory in prepends
+                    if scope is parents[node]
+                    and start < line
+                    and _module_file(directory, dotted, index)
+                }
+                if len(explicit) == 1:
+                    directory = next(iter(explicit))
+                    add_edge(_module_file(directory, dotted, index), "import", line)
+                    for sub in names:
+                        child = _module_file(directory, f"{dotted}.{sub}", index)
+                        if child:
+                            add_edge(child, "import", line)
+                    unbounded.add("shared_test_helper")
+                    continue
+            # A namespace directory may have no __init__.py. Resolve every
+            # named member in one place or keep the whole relation unknown.
+            if names and top not in sys.stdlib_module_names:
+                candidates = set(roots)
+                if (
+                    index.platform_bootstrap
+                    and top in {"api", "core"}
+                    and rel.startswith(("tests/", "tests_v9/"))
+                ):
+                    candidates.add(PurePosixPath("services/sahool-platform"))
+                children = {
+                    root: [_module_file(root, f"{dotted}.{sub}", index) for sub in names]
+                    for root in candidates
+                    if (root or PurePosixPath()).joinpath(*dotted.split(".")).as_posix()
+                    in index.dirs
+                }
+                if len(children) == 1:
+                    root, matches = next(iter(children.items()))
+                    if all(matches):
+                        for child in matches:
+                            add_edge(child, "import", line)
+                        if root not in roots:
+                            add_edge("conftest.py", "import", line)
+                        unbounded.add("shared_test_helper")
+                        continue
             if top in index.module_names and top not in sys.stdlib_module_names:
                 unresolved.append({"line": line, "import": dotted})
 

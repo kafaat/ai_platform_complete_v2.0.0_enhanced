@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -79,7 +80,18 @@ def _psql(url: str, sql: str | None = None, file: Path | None = None, capture: b
         cmd += ["-c", sql]
     result = subprocess.run(cmd, capture_output=capture, text=True, check=False)
     if result.returncode != 0:
-        raise RuntimeError((result.stderr or result.stdout or "").strip())
+        message = (result.stderr or result.stdout or "").strip()
+        # DB-NAME-05: correct only the two known diagnostics in the runner.
+        # The registered migration and its checksum must remain unchanged.
+        if file == MIGRATIONS_DIR / "v183_decision_lineage_integrity_hardening.sql":
+            message = re.sub(
+                r"(?m)^(?P<prefix>(?:psql:.*?:[0-9]+: )?ERROR:[ \t]+)v182"
+                r"(?= (?:cannot govern [0-9]+ orphan review_decisions without tenant_id"
+                r"|found [0-9]+ orphan lifecycle rows; reconcile before promotion)$)",
+                r"\g<prefix>v183",
+                message,
+            )
+        raise RuntimeError(message)
     return (result.stdout or "").strip()
 
 

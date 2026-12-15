@@ -562,3 +562,94 @@ spec = spec_from_file_location("wx", SERVICE / "gdd.py")
 """
     result = ENGINE.extract_test_dependencies("tests_v9/test_t.py", src, _INDEX)
     assert result["unresolved"] == [{"line": 4, "call": "spec_from_file_location"}]
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "Path(__file__).with_name('gdd.py')",
+        "os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'weather-service', 'gdd.py')",
+        "os.path.join(os.path.dirname(__file__), '..', 'weather-service', 'gdd.py')",
+    ],
+)
+def test_sibling_loader_retains_floor(expr):
+    result = _relations(
+        "services/weather-service/test_x.py", f"spec_from_file_location('m', {expr})"
+    )
+    assert not result["bounded"] and not result["unresolved"]
+    assert ("services/weather-service/gdd.py", "loader") in _edges(result)
+
+
+@pytest.mark.parametrize(
+    "tail", ["'/tmp/gdd.py'", "src", "'../../../services/weather-service/gdd.py'"]
+)
+def test_untrusted_or_untracked_loader_paths_remain_unknown(tail):
+    result = _relations(
+        "tests_v9/test_t.py",
+        f"spec_from_file_location('m', os.path.join(os.path.dirname(__file__), {tail}))",
+    )
+    assert result["unresolved"]
+
+
+def test_namespace_package_requires_all_imported_children():
+    idx = ENGINE.repo_index(["tools/eo/run.py", "tools/eo/stac.py", "tools/__init__.py"])
+
+    def scan(names):
+        return ENGINE.extract_test_dependencies(
+            "tests/test_x.py", "from tools.eo import " + names, idx
+        )
+
+    good = scan("run, stac")
+    assert not good["bounded"] and not good["unresolved"]
+    assert {e["source"] for e in good["edges"]} == {"tools/eo/run.py", "tools/eo/stac.py"}
+    assert scan("run, unknown")["unresolved"]
+    assert scan("*")["unresolved"]
+
+
+def test_dynamic_router_import_requires_matching_loop_and_package():
+    idx = ENGINE.repo_index(
+        [
+            "services/w/routers/a.py",
+            "services/w/routers/nested/b.py",
+            "services/w/routers/__init__.py",
+        ]
+    )
+    source = """D = Path(__file__).parent / 'routers'
+for f in sorted(D.glob('*.py')):
+    if f.name == '__init__.py':
+        continue
+    mod = importlib.import_module(f'routers.{f.stem}')
+"""
+
+    def scan(s):
+        return ENGINE.extract_test_dependencies("services/w/test_w.py", s, idx)
+
+    good = scan(source)
+    assert not good["bounded"] and not good["unresolved"]
+    assert ("services/w/routers/a.py", "import") in _edges(good)
+    assert ("services/w/routers/nested/b.py", "import") not in _edges(good)
+    for bad in [
+        source.replace("routers.", "other."),
+        source.replace("f.stem", "x.stem"),
+        source.replace("D.glob", "D.rglob"),
+        source.replace("    mod", "    f = other\n    mod"),
+    ]:
+        assert scan(bad)["unresolved"]
+
+
+def test_explicit_import_directory_is_scoped_and_ordered():
+    src = """ROOT = Path(__file__).resolve().parents[1]
+D = os.path.join(os.path.dirname(__file__), '..', 'services', 'weather-service')
+def check():
+    sys.path.insert(0, str(D))
+    import gdd
+"""
+    good = _relations("tests_v9/test_t.py", src)
+    assert ("services/weather-service/gdd.py", "import") in _edges(good)
+    assert not good["unresolved"] and not good["bounded"]
+    for bad in [
+        src.replace("    import gdd", "def other():\n    import gdd"),
+        src.replace("    sys.", "    import gdd\n    sys."),
+        src.replace("sys.path", "plugin.path"),
+    ]:
+        assert _relations("tests_v9/test_t.py", bad)["unresolved"]
