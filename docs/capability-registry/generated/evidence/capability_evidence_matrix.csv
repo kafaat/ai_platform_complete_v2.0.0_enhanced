@@ -32,9 +32,9 @@ IRR-004,Water balance,irrigation,2,2,aligned,4,True,True,True,False,False,False,
 IRR-005,Irrigation recommendation,irrigation,3,2,declared_above_evidence,6,True,True,True,False,True,False,False,True,False,True,False,False
 IRR-006,Irrigation scheduling,irrigation,3,3,aligned,5,True,False,True,False,True,False,False,True,True,False,False,False
 IRR-007,Pump and valve control,irrigation,3,2,declared_above_evidence,5,True,False,True,True,False,False,False,True,False,True,False,False
-IRR-008,Execution verification,irrigation,3,1,declared_above_evidence,1,True,False,False,False,False,False,False,False,False,False,False,False
+IRR-008,Execution verification,irrigation,3,1,declared_above_evidence,4,True,True,False,False,True,False,False,True,False,False,False,False
 IRR-009,Water suitability multi-hazard,irrigation,2,2,aligned,7,True,True,True,True,True,True,False,True,False,False,False,False
-IRR-010,Leaching and drainage safety,irrigation,2,1,declared_above_evidence,2,True,False,True,False,False,False,False,False,False,False,False,False
+IRR-010,Leaching and drainage safety,irrigation,2,2,aligned,4,True,True,True,False,False,False,False,True,False,False,False,False
 OPS-001,Task management,operations,3,3,aligned,8,True,False,True,True,True,False,True,True,True,True,False,False
 OPS-002,Work orders,operations,3,3,aligned,8,True,True,True,True,True,True,False,True,True,False,False,False
 OPS-003,Scouting,operations,2,3,evidence_above_declared,10,True,True,True,True,True,True,True,True,True,True,False,False
@@ -42,7 +42,7 @@ OPS-004,Field forms,operations,3,3,aligned,9,True,True,True,True,True,True,True,
 OPS-005,Offline mobile,operations,3,3,aligned,9,True,True,True,True,True,True,True,True,True,False,False,False
 OPS-006,Equipment registry,operations,3,1,declared_above_evidence,4,True,True,True,False,False,False,True,False,False,False,False,False
 OPS-007,Maintenance,operations,3,3,aligned,9,True,True,True,True,True,True,True,True,True,False,False,False
-OPS-008,Workforce and worker identity,operations,3,1,declared_above_evidence,2,True,False,False,False,False,False,False,False,False,True,False,False
+OPS-008,Workforce and worker identity,operations,3,1,declared_above_evidence,4,True,True,True,False,False,False,False,False,False,True,False,False
 PA-001,Management zones,precision,3,3,aligned,8,True,True,True,True,True,True,False,True,True,False,False,False
 PA-002,Variable rate prescription,precision,3,1,declared_above_evidence,3,True,True,True,False,False,False,False,False,False,False,False,False
 PA-003,Yield map ingestion,precision,0,2,evidence_above_declared,6,True,True,True,True,True,False,False,True,False,False,False,False
@@ -68,7 +68,7 @@ SEC-008,Secrets and production fail-closed,security,3,1,declared_above_evidence,
 SOIL-001,Soil profile,soil,3,3,aligned,7,True,True,True,True,True,False,False,True,True,False,False,False
 SOIL-002,Soil sampling,soil,3,3,aligned,9,True,True,True,True,True,True,True,True,True,False,False,False
 SOIL-003,Laboratory results,soil,3,3,aligned,7,True,True,True,True,False,False,True,True,True,False,False,False
-SOIL-004,pH EC SOM nutrients,soil,3,1,declared_above_evidence,5,True,True,True,True,True,False,False,False,False,False,False,False
+SOIL-004,pH EC SOM nutrients,soil,3,1,declared_above_evidence,4,True,True,True,True,False,False,False,False,False,False,False,False
 SOIL-005,Soil water properties,soil,3,1,declared_above_evidence,4,True,True,False,False,True,False,False,False,True,False,False,False
 WX-001,Current weather,weather,3,2,declared_above_evidence,3,True,False,True,False,False,False,False,True,False,False,False,False
 WX-002,Weather forecast,weather,3,3,aligned,9,True,True,True,True,True,True,True,True,True,False,False,False

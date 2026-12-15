@@ -6370,7 +6370,9 @@
     {
       "assessed_maturity": 1,
       "assessment_reasons": [
-        "documentation_only"
+        "repository_implementation_present",
+        "runtime_not_verified_caps_maturity_at_3",
+        "production_not_certified_caps_maturity_below_5"
       ],
       "assurance_records": [
         {
@@ -6396,16 +6398,16 @@
       "domain": "irrigation",
       "evidence": {
         "api": false,
-        "backend": false,
+        "backend": true,
         "database": false,
         "documentation": true,
-        "events": false,
+        "events": true,
         "integration_tests": false,
         "mobile": false,
         "production": false,
         "runtime": false,
         "runtime_instrumentation": false,
-        "unit_tests": false,
+        "unit_tests": true,
         "web": false
       },
       "evidence_records": [
@@ -6415,7 +6417,7 @@
           "type": "api"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "backend"
         },
@@ -6430,7 +6432,7 @@
           "type": "documentation"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "events"
         },
@@ -6460,7 +6462,7 @@
           "type": "runtime_instrumentation"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "unit_tests"
         },
@@ -6470,7 +6472,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 1,
+      "evidence_score": 4,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
@@ -6484,9 +6486,23 @@
       "production_certified": false,
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
-      "test_evidence_attribution": [],
+      "test_evidence_attribution": [
+        {
+          "evidence_type": "unit",
+          "path": "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_canonical_as_applied_irrigation.py",
+          "signal": "pytest.mark.unit"
+        }
+      ],
       "title": "Execution verification",
-      "unit_test_paths": []
+      "unit_test_paths": [
+        "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
+        "tests_v9/test_canonical_as_applied_irrigation.py"
+      ]
     },
     {
       "assessed_maturity": 2,
@@ -6699,9 +6715,10 @@
       ]
     },
     {
-      "assessed_maturity": 1,
+      "assessed_maturity": 2,
       "assessment_reasons": [
         "repository_implementation_present",
+        "exposed_surface_and_test_evidence",
         "runtime_not_verified_caps_maturity_at_3",
         "production_not_certified_caps_maturity_below_5"
       ],
@@ -6729,7 +6746,7 @@
       "domain": "irrigation",
       "evidence": {
         "api": true,
-        "backend": false,
+        "backend": true,
         "database": false,
         "documentation": true,
         "events": false,
@@ -6738,7 +6755,7 @@
         "production": false,
         "runtime": false,
         "runtime_instrumentation": false,
-        "unit_tests": false,
+        "unit_tests": true,
         "web": false
       },
       "evidence_records": [
@@ -6748,7 +6765,7 @@
           "type": "api"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "backend"
         },
@@ -6793,7 +6810,7 @@
           "type": "runtime_instrumentation"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "unit_tests"
         },
@@ -6803,7 +6820,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 2,
+      "evidence_score": 4,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
@@ -6812,14 +6829,28 @@
       },
       "integration_test_paths": [],
       "learning_linked": false,
-      "maturity_alignment": "declared_above_evidence",
-      "maturity_delta": -1,
+      "maturity_alignment": "aligned",
+      "maturity_delta": 0,
       "production_certified": false,
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
-      "test_evidence_attribution": [],
+      "test_evidence_attribution": [
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_persisted_canonical_writers.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_agronomic_state_production_consumers.py",
+          "signal": "pytest.mark.unit"
+        }
+      ],
       "title": "Leaching and drainage safety",
-      "unit_test_paths": []
+      "unit_test_paths": [
+        "services/sahool-platform/tests/test_persisted_canonical_writers.py",
+        "tests_v9/test_agronomic_state_production_consumers.py"
+      ]
     },
     {
       "assessed_maturity": 3,
@@ -8213,7 +8244,9 @@
     {
       "assessed_maturity": 1,
       "assessment_reasons": [
-        "documentation_only"
+        "repository_implementation_present",
+        "runtime_not_verified_caps_maturity_at_3",
+        "production_not_certified_caps_maturity_below_5"
       ],
       "assurance_records": [
         {
@@ -8238,8 +8271,8 @@
       "declared_maturity": 3,
       "domain": "operations",
       "evidence": {
-        "api": false,
-        "backend": false,
+        "api": true,
+        "backend": true,
         "database": false,
         "documentation": true,
         "events": false,
@@ -8253,12 +8286,12 @@
       },
       "evidence_records": [
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "api"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "backend"
         },
@@ -8313,7 +8346,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 2,
+      "evidence_score": 4,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
@@ -13988,7 +14021,7 @@
         "backend": true,
         "database": true,
         "documentation": true,
-        "events": true,
+        "events": false,
         "integration_tests": false,
         "mobile": false,
         "production": false,
@@ -14019,7 +14052,7 @@
           "type": "documentation"
         },
         {
-          "present": true,
+          "present": false,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "events"
         },
@@ -14059,7 +14092,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 5,
+      "evidence_score": 4,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
@@ -15839,10 +15872,10 @@
   "source_mapping": "docs/capability-registry/generated/mapping/capability_mapping.json",
   "source_registry": "docs/capability-registry/generated/capability_registry.json",
   "summary": {
-    "aligned": 38,
-    "average_assessed_maturity": 2.17,
+    "aligned": 39,
+    "average_assessed_maturity": 2.19,
     "capability_count": 81,
-    "declared_above_evidence": 35,
+    "declared_above_evidence": 34,
     "evidence_above_declared": 8,
     "production_certified": 0,
     "promotion_preconditions_satisfied": 0,

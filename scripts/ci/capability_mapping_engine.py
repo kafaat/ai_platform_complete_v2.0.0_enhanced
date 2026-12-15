@@ -1036,8 +1036,39 @@ def db_items(rel: str, text: str) -> list[str]:
     ]
 
 
+def _non_event_literals(text: str) -> set[tuple[int, int]]:
+    """Python source positions of schema declarations and diagnostic field labels."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return set()
+    positions = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if not any(isinstance(t, ast.Name) and t.id == "SCHEMA_VERSION" for t in targets):
+                continue
+            literal = node.value
+        elif isinstance(node, ast.Call) and len(node.args) >= 2:
+            if not isinstance(node.func, ast.Name) or node.func.id not in {
+                "_finite_nonnegative",
+                "_aware",
+                "_digest",
+            }:
+                continue
+            literal = node.args[1]
+            if not isinstance(literal, ast.Constant) or ast.unparse(node.args[0]) != literal.value:
+                continue
+        else:
+            continue
+        if isinstance(literal, ast.Constant) and isinstance(literal.value, str):
+            positions.add((literal.lineno, literal.col_offset))
+    return positions
+
+
 def event_items(rel: str, text: str) -> list[str]:
     out = []
+    ignored = None
     for m in SUBJECT_RE.finditer(text):
         value = m.group(1)
         if any(
@@ -1056,7 +1087,17 @@ def event_items(rel: str, text: str) -> list[str]:
                 "execution",
             )
         ):
-            out.append(f"{value} @ {rel}:{text.count(chr(10), 0, m.start()) + 1}")
+            if re.fullmatch(r"v[0-9]+_[a-zA-Z0-9_]+[.]sql", value):
+                continue
+            line = text.count(chr(10), 0, m.start()) + 1
+            if rel.endswith(".py"):
+                if ignored is None:
+                    ignored = _non_event_literals(text)
+                start = text.rfind(chr(10), 0, m.start()) + 1
+                column = len(text[start : m.start()].encode("utf-8"))
+                if (line, column) in ignored:
+                    continue
+            out.append(f"{value} @ {rel}:{line}")
     return out
 
 

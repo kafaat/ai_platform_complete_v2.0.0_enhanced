@@ -156,3 +156,20 @@ def test_domain_terms_preserve_distinct_receipt_and_application_evidence():
             for c in caps
         }
         assert scores[expected] >= max(8, max(scores.values()) - 3), (expected, path, scores)
+
+
+def test_event_extraction_distinguishes_schema_and_labels_from_emissions():
+    engine = _engine()
+    source = (
+        'SCHEMA_VERSION: str = "irrigation.result.v1"\n'
+        'path = "v178_irrigation_truth.sql"\n'
+        'label = "تربة"; _finite_nonnegative(soil.depth_cm, "soil.depth_cm")\n'
+        '_digest(soil.evidence_digest, "soil.evidence_digest")\n'
+        '_aware(soil.sampled_at, "soil.sampled_at")\n'
+        'publish("irrigation.result.v1")\n'
+        'publish("soil.depth_cm")\n'
+    )
+    assert engine.event_items("service.py", source) == [
+        "irrigation.result.v1 @ service.py:6",
+        "soil.depth_cm @ service.py:7",
+    ]
