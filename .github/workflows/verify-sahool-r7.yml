@@ -1,0 +1,28 @@
+name: Verify sahool-r7 generated files
+on:
+  push:
+    branches: ['fix/verify-sahool-r7-008f7573']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 2
+      - name: Apply reviewed diff to pinned parent and publish only the expected tree
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "13930f77c06275187169006d2e6231805fdbbc0c"
+          test "$(git rev-parse HEAD:reviewed.patch)" = "166b310dc21cb0401302d6ee85915337d2ca3fe5"
+          git show HEAD:reviewed.patch > "$RUNNER_TEMP/reviewed.patch"
+          git checkout --detach 13930f77c06275187169006d2e6231805fdbbc0c
+          git apply --index "$RUNNER_TEMP/reviewed.patch"
+          test "$(git write-tree)" = "008f7573475f6c4291b8912f188a92d99a3b7288"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "fix: sahool-r7 generated evidence and release checksums"
+          test "$(git rev-parse HEAD^{tree})" = "008f7573475f6c4291b8912f188a92d99a3b7288"
+          git push origin HEAD:refs/heads/fix/sahool-r7-capability-closure-20261215
