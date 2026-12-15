@@ -37475,7 +37475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6824937bd7b7fc81f5d75870052292faf4f0161956f92746ed9a724932b4729c"
+          "content": "e8b01e36ff727539dfb807b46c4cb7e7e6d462d706c5b4243f69104a758a433d"
         }
       ],
       "name": "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
@@ -38045,7 +38045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "804926dba940d24f10df63db58edfccff5c203d14e87d4deb53852bb7c60a753"
+          "content": "ddc1c4e310179a5f1413f5e64953defbfe4b4a1eaba844b9cb3c0b838cdd243e"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_ac1_binding.py",
