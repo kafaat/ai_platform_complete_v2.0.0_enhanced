@@ -15,7 +15,7 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8120,
+    "files_scanned": 8121,
     "files_by_kind": {
       "backend": 1340,
       "database": 392,
@@ -23,13 +23,13 @@
       "mobile": 427,
       "other": 2311,
       "tests": 2935,
-      "web": 623
+      "web": 624
     },
     "unmapped_artifacts": 3873,
     "ambiguous_artifacts": 287,
     "files_by_reading": {
       "python_functional": 4451,
-      "raw": 3669
+      "raw": 3670
     },
     "test_dependency_files": 2271,
     "test_dependency_edges": 6874,
@@ -4203,6 +4203,14 @@
           ]
         },
         {
+          "path": "frontend/src/components/fieldview/FarmerMetricsCard.provenance.test.tsx",
+          "score": 14,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
           "path": "frontend/src/components/fieldview/FarmerMetricsCard.test.tsx",
           "score": 14,
           "signals": [
@@ -5561,7 +5569,7 @@
         "routes": 47,
         "database": 100,
         "events": 29,
-        "web": 21,
+        "web": 22,
         "mobile": 35,
         "tests": 78,
         "governance": 0,
@@ -62593,7 +62601,7 @@
         {
           "source": "services/raster-service/landsat_st.py",
           "kind": "import",
-          "line": 357
+          "line": 392
         },
         {
           "source": "services/raster-service/raster_api_models.py",
@@ -62608,7 +62616,7 @@
         {
           "source": "services/raster-service/raster_settings.py",
           "kind": "import",
-          "line": 247
+          "line": 282
         },
         {
           "source": "services/raster-service/stac_search.py",
