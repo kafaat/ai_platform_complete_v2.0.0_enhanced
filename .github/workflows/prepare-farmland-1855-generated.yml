@@ -5,8 +5,8 @@ on:
 permissions:
   contents: read
 env:
-  BASE: b2a6e06b9e1e9316b3f81d815fa5f942bb809208
-  SEED: 7c371c9186d2c7d5de4487c0a019475ad90a36fe
+  BASE: 3b33094860b02e62867aaef0a84ebe15e5f44cdc
+  SEED: 2579898e435c34f0abeccacd49e69cfb008efa92
   PYTHONDONTWRITEBYTECODE: '1'
   EXPECTED_PATHS: |
     services/sahool-platform/api/irrigation_source_binding.py
@@ -66,7 +66,7 @@ jobs:
           test -z "$(git status --porcelain)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: verified-farmland-1855-7c371c91
+          name: verified-farmland-1855-2579898e
           path: ${{ runner.temp }}/verified/
           if-no-files-found: error
           retention-days: 7
