@@ -5,6 +5,7 @@ import hashlib
 from pathlib import Path
 
 import db_persist
+import landsat_st
 import numpy as np
 import pytest
 import raster_api_models as models
@@ -13,7 +14,7 @@ import rasterio
 import stac_search
 from rasterio.transform import from_origin
 from rasterio.warp import transform_geom
-from shapely.geometry import Polygon, box, mapping
+from shapely.geometry import Point, Polygon, box, mapping
 
 TENANT = "ce76dba6-2f31-44bd-afbd-3c2169c433d5"
 OTHER = "db07980d-e9d7-4fc4-b721-d55f1ddfc15c"
@@ -441,3 +442,140 @@ def test_receipt_states_emissivity_source_and_absent_uncertainty(tmp_path, monke
     assert thermal["emissivity_source"] == "ASTER_GED"
     assert thermal["uncertainty_k"] is None
     assert "st_qa_uncertainty_not_read" in thermal["limitations"]
+
+
+# Regression probes ported from independent lab receipt 1866-v1.
+# Native-grid pixel-centre expectations are independent of landsat_st.read.
+PARTIAL_VALID = np.ones((5, 5), bool)
+PARTIAL_VALID[1:4, 1:4] = False
+PARTIAL_VALID[1, 1] = PARTIAL_VALID[2, 2] = PARTIAL_VALID[3, 3] = True
+PARTIAL_VALID[3, 3] = False  # cloudy in QA
+
+PARTIAL_DIRECTIONS = {
+    "left": (-1.95, 0.05, 1.95, 1.95),
+    "right": (3.05, 0.05, 6.95, 1.95),
+    "top": (0.05, -1.95, 1.95, 1.95),
+    "bottom": (0.05, 3.05, 1.95, 6.95),
+    "top_left_corner": (-1.95, -1.95, 1.95, 1.95),
+    "bottom_right_corner": (3.05, 3.05, 6.95, 6.95),
+    "inside_control": (1.05, 1.05, 2.95, 2.95),
+}
+
+
+def _expected_partial_direction(c0, r0, c1, r1):
+    cols = [c for c in range(-10, 15) if c0 < c + 0.5 < c1]
+    rows = [r for r in range(-10, 15) if r0 < r + 0.5 < r1]
+    cells = [(r, c) for r in rows for c in cols]
+    scene = [(r, c) for r, c in cells if 0 <= r < 5 and 0 <= c < 5]
+    valid = [(r, c) for r, c in scene if PARTIAL_VALID[r, c]]
+    return len(cells), len(scene), len(valid)
+
+
+@pytest.mark.parametrize("calibrated", [False, True], ids=["DN", "kelvin"])
+@pytest.mark.parametrize("name", list(PARTIAL_DIRECTIONS))
+def test_partial_scene_direction(tmp_path, monkeypatch, calibrated, name):
+    ctx, req, _ = make_case(tmp_path, monkeypatch, calibrated)
+    c0, r0, c1, r1 = PARTIAL_DIRECTIONS[name]
+    ring = [GRID * p for p in box(c0, r0, c1, r1).exterior.coords]
+    req.clip_polygon_geojson = transform_geom(CRS, "EPSG:4326", mapping(Polygon(ring)))
+
+    async def saved(field_id, tenant_id):
+        return {"geometry": req.clip_polygon_geojson, "revision": 4}
+
+    monkeypatch.setattr(db_persist, "fetch_field_geometry_with_revision", saved)
+    stats, _, _, _ = ctx._process_precomputed_pixels(req, "probe")
+    full, scene, valid = _expected_partial_direction(c0, r0, c1, r1)
+    th = stats["thermal"]
+    got = (
+        th.get("field_pixels"),
+        th.get("scene_field_pixels"),
+        th.get("outside_scene_field_pixels"),
+        stats["valid_pixels"],
+        stats["nodata_pixels"],
+    )
+    assert got == (full, scene, full - scene, valid, full - valid), (name, got, (full, scene, valid))
+    assert th["scene_coverage_fraction"] == pytest.approx(scene / full)
+    assert ("field_partially_outside_scene" in th["limitations"]) == (scene < full)
+
+
+PARTIAL_SHAPES = {
+    # L-shapes: the in-scene part differs from the outside part, so a wrong offset is visible.
+    "left_L": ([(-1.95, 0.05), (1.95, 0.05), (1.95, 0.95), (-0.95, 0.95), (-0.95, 1.95), (-1.95, 1.95)], []),
+    "top_L": ([(0.05, -1.95), (1.95, -1.95), (1.95, -1.05), (0.95, -1.05), (0.95, 1.95), (0.05, 1.95)], []),
+    "right_L": ([(3.05, 0.05), (6.95, 0.05), (6.95, 1.95), (5.95, 1.95), (5.95, 0.95), (3.05, 0.95)], []),
+    "bottom_L": ([(0.05, 3.05), (0.95, 3.05), (0.95, 5.95), (1.95, 5.95), (1.95, 6.95), (0.05, 6.95)], []),
+    "left_hole_outside": (list(box(-1.95, 0.05, 1.95, 1.95).exterior.coords), [list(box(-1.9, 1.1, -1.1, 1.9).exterior.coords)]),
+    # Edge crosses column 1 without covering its centre: pixel-centre rule excludes it.
+    "edge_touch": (list(box(-1.95, 0.05, 1.4, 1.95).exterior.coords), []),
+}
+
+
+def _expected_partial_shape(ext, holes):
+    poly = Polygon(ext, holes)
+    cells = [(r, c) for r in range(-10, 15) for c in range(-10, 15) if poly.contains(Point(c + 0.5, r + 0.5))]
+    scene = [(r, c) for r, c in cells if 0 <= r < 5 and 0 <= c < 5]
+    return len(cells), len(scene), sum(1 for r, c in scene if PARTIAL_VALID[r, c])
+
+
+def _set_partial_geometry(req, monkeypatch, ext, holes):
+    def g(ring):
+        return [GRID * p for p in ring]
+
+    req.clip_polygon_geojson = transform_geom(CRS, "EPSG:4326", mapping(Polygon(g(ext), [g(h) for h in holes])))
+
+    async def saved(field_id, tenant_id):
+        return {"geometry": req.clip_polygon_geojson, "revision": 4}
+
+    monkeypatch.setattr(db_persist, "fetch_field_geometry_with_revision", saved)
+
+
+@pytest.mark.parametrize("calibrated", [False, True], ids=["DN", "kelvin"])
+@pytest.mark.parametrize("name", list(PARTIAL_SHAPES))
+def test_partial_scene_shape(tmp_path, monkeypatch, calibrated, name):
+    ctx, req, _ = make_case(tmp_path, monkeypatch, calibrated)
+    ext, holes = PARTIAL_SHAPES[name]
+    _set_partial_geometry(req, monkeypatch, ext, holes)
+    stats, _, _, _ = ctx._process_precomputed_pixels(req, "probe2")
+    full, scene, valid = _expected_partial_shape(ext, holes)
+    th = stats["thermal"]
+    got = (th.get("field_pixels"), th.get("scene_field_pixels"), stats["valid_pixels"], stats["nodata_pixels"])
+    assert got == (full, scene, valid, full - valid), (name, got, (full, scene, valid))
+    assert th.get("field_support_version") == "landsat-c2-requested-grid-coverage/1"
+
+
+@pytest.mark.parametrize("limit,refused", [(6, True), (8, False)], ids=["below-full-window", "at-full-window"])
+def test_ceiling_counts_the_full_requested_window(tmp_path, monkeypatch, limit, refused):
+    # left case: full native window 2x4 = 8 pixels, scene window 2x2 = 4.
+    ctx, req, _ = make_case(tmp_path, monkeypatch, False)
+    _set_partial_geometry(req, monkeypatch, list(box(-1.95, 0.05, 1.95, 1.95).exterior.coords), [])
+    monkeypatch.setattr(landsat_st.raster_settings, "RASTER_MAX_READ_BAND_PIXELS", limit)
+    if refused:
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as ei:
+            ctx._process_precomputed_pixels(req, "ceiling")
+        assert getattr(ei.value, "status_code", None) == 413 and "window_too_large" in str(ei.value.detail)
+    else:
+        stats, _, _, _ = ctx._process_precomputed_pixels(req, "ceiling")
+        assert stats["thermal"]["field_pixels"] == 8
+
+
+def test_support_version_is_part_of_product_identity(tmp_path, monkeypatch):
+    _, req, feat = make_case(tmp_path, monkeypatch, False)
+    contract = stac_search.landsat_unique_payload(feat)["thermal_contract"]
+
+    def key():
+        return landsat_st.product_identity(
+            req.tenant_id,
+            req.field_id,
+            req.clip_polygon_geojson,
+            req.geometry_revision,
+            req.provider,
+            req.scene_id,
+            contract,
+            True,
+        ).key()
+
+    before = key()
+    monkeypatch.setattr(landsat_st, "FIELD_SUPPORT_VERSION", "lab-probe-other-version")
+    assert key() != before
