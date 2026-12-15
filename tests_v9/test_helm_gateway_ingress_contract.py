@@ -807,14 +807,20 @@ def test_gateway_ports_stay_held_until_nginx_adopts_them(tmp_path, monkeypatch) 
         run.close()
 
 
-# How the stand-in nginx fails, its exit code, and what the readiness check must say.
+# How the stand-in nginx fails, its exit code, and what the readiness check must say. Each
+# row fails one condition of the check (the request raised, nginx exited, the answer is not
+# 200 "ok") while the others pass, once for each kind of exception, exit and answer.
 _STAND_IN_FAILURES = [
     ("refused", 3, ""),  # its port is free: a concurrent test may take it, so any cause
     ("answered-after-exit", 4, "answered 200 'ok', after nginx exited"),
-    ("reset", 5, "ConnectionResetError"),
-    ("not-http", 6, "BadStatusLine"),
-    ("hangs", None, "TimeoutError"),
-    ("wrong-answer", None, "answered 200 'not ok', not 200 'ok'"),
+    ("answered-after-stop", 0, "answered 200 'ok', after nginx exited"),  # nginx on SIGTERM
+    ("answered-after-kill", -9, "answered 200 'ok', after nginx exited"),
+    ("reset", 5, "ConnectionResetError: "),  # an OSError
+    ("not-http", 6, "BadStatusLine: not http"),  # an http.client.HTTPException
+    ("hangs", None, "TimeoutError: "),  # an OSError while nginx still runs
+    ("raises-other", None, "UnexpectedError: in the readiness request"),  # any other exception
+    ("wrong-body", None, "answered 200 'ok, not ok', not 200 'ok'"),
+    ("wrong-status", None, "answered 202 'ok', not 200 'ok'"),
 ]
 
 
@@ -829,25 +835,35 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
     happened, with nginx's own exit code and stderr, rather than hand out a port nginx
     does not serve, or fail with a bare error. A stand-in nginx holds the gateway's port
     until it exits, as nginx does, and the test never reaps it, as nothing reaps nginx
-    before the check. It fails in six ways:
+    before the check. Like nginx, it writes its last stderr line just before it exits.
+    It fails in ten ways:
 
     - ``refused``: it exits before the readiness request, so its port refuses it;
-    - ``answered-after-exit``: it exits once the request is queued, and another listener
-      on the same socket then answers 200 "ok", as another test's gateway on it would;
+    - ``answered-after-exit``, ``-stop`` and ``-kill``: it exits with code 4, with code 0
+      (as nginx does when stopped) or by SIGKILL once the request is queued, and another
+      listener on the same socket then answers 200 "ok", as another test's gateway would;
     - ``reset``: it takes the request and closes it unread, which resets it, then exits;
     - ``not-http``: it answers with something that is not HTTP, then exits;
     - ``hangs``: it never answers, so the request times out while it runs;
-    - ``wrong-answer``: it answers 200 "not ok" and keeps running.
+    - ``raises-other``: it answers 200 "ok", then the request raises an exception of a
+      kind the network does not raise;
+    - ``wrong-body`` and ``wrong-status``: it answers 200 "ok, not ok" or 202 "ok" and
+      keeps running.
+
+    An nginx that has exited and answers wrongly fails two conditions; which one the check
+    names is left open.
     """
     if shutil.which("nginx") is None:
         pytest.skip("nginx binary not installed")
-    if death in ("refused", "answered-after-exit") and not hasattr(os, "waitid"):
+    if death.startswith(("refused", "answered-after")) and not hasattr(os, "waitid"):
         pytest.skip("waiting for the stand-in without reaping it needs os.waitid")
     real_popen = subprocess.Popen
     marker = "stand-in nginx failed at start"
+    last_line = "stand-in nginx stops here"
 
-    def reply(body: bytes) -> bytes:
-        return b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s" % (
+    def reply(body: bytes, status: bytes = b"200 OK") -> bytes:
+        return b"HTTP/1.1 %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s" % (
+            status,
             len(body),
             body,
         )
@@ -856,24 +872,37 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
     # gateway's socket is the first one it inherits; it is non-blocking, hence the timeout.
     start = (
         "import os, select, socket, sys, time; "
-        f"sys.stderr.buffer.write(b'\\xff' + {marker!r}.encode()); sys.stderr.buffer.flush(); "
+        f"sys.stderr.buffer.write(b'\\xff' + {marker!r}.encode() + b'\\n'); "
+        "sys.stderr.buffer.flush(); "
         "gateway = socket.socket(fileno=int(os.environ['NGINX'].split(';')[0])); "
         "gateway.settimeout(10)"
     )
+    last = f"sys.stderr.write({last_line!r} + '\\n'); sys.stderr.flush()"
     take = "request, _ = gateway.accept(); request.recv(1, socket.MSG_PEEK)"  # it has arrived
     read = f"{take}; request.recv(65536)"  # all of it: urllib sends it in one segment
+    queued = "select.select([gateway], [], [], 10)"
     programs = {
-        "refused": f"{start}; sys.exit(3)",
-        "answered-after-exit": f"{start}; select.select([gateway], [], [], 10); sys.exit(4)",
-        "reset": f"{start}; {take}; request.close(); time.sleep(0.3); sys.exit(5)",
+        "refused": f"{start}; {last}; sys.exit(3)",
+        "answered-after-exit": f"{start}; {queued}; {last}; sys.exit(4)",
+        "answered-after-stop": f"{start}; {queued}; {last}; sys.exit(0)",
+        "answered-after-kill": f"{start}; {queued}; {last}; os.kill(os.getpid(), 9)",
+        "reset": f"{start}; {take}; request.close(); time.sleep(0.3); {last}; sys.exit(5)",
         "not-http": (
             f"{start}; {read}; request.sendall(b'not http\\r\\n\\r\\n'); request.close(); "
-            "time.sleep(0.3); sys.exit(6)"
+            f"time.sleep(0.3); {last}; sys.exit(6)"
         ),
-        "hangs": f"{start}; time.sleep(60)",
-        "wrong-answer": (
-            f"{start}; {read}; request.sendall({reply(b'not ok')!r}); request.close(); "
+        "hangs": f"{start}; {last}; time.sleep(60)",
+        "raises-other": (
+            f"{start}; {last}; {read}; request.sendall({reply(b'ok')!r}); request.close(); "
             "time.sleep(60)"
+        ),
+        "wrong-body": (
+            f"{start}; {last}; {read}; request.sendall({reply(b'ok, not ok')!r}); "
+            "request.close(); time.sleep(60)"
+        ),
+        "wrong-status": (
+            f"{start}; {last}; {read}; request.sendall({reply(b'ok', b'202 Accepted')!r}); "
+            "request.close(); time.sleep(60)"
         ),
     }
     stop = threading.Event()
@@ -899,7 +928,7 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
         proc = real_popen([sys.executable, "-I", "-c", programs[death]], **kwargs)
         if death == "refused":  # dead before the readiness request, and left unreaped
             os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
-        if death == "answered-after-exit":
+        if death.startswith("answered-after"):
             # Another listener on the gateway's own socket. It keeps the port bound, so no
             # other process can take it, and takes the request the stand-in left queued.
             listener = socket.socket(fileno=os.dup(kwargs["pass_fds"][0]))
@@ -910,7 +939,18 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
             other.start()
         return proc
 
+    class UnexpectedError(Exception):
+        pass
+
+    real_get = _get
+
+    def get_that_raises(*args, **kwargs):
+        real_get(*args, **kwargs)  # the stand-in has started and answered "ok"
+        raise UnexpectedError("in the readiness request")
+
     monkeypatch.setattr(subprocess, "Popen", nginx_that_fails_at_start)
+    if death == "raises-other":
+        monkeypatch.setitem(globals(), "_get", get_that_raises)
     run = _run_gateway(tmp_path)
     try:
         with pytest.raises(AssertionError) as caught:
@@ -922,7 +962,8 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
             other.join(timeout=15)
             listener.close()
     message = str(caught.value)
-    assert marker in message, f"nginx's stderr is missing from: {message}"
+    for line in ("�" + marker, last_line):
+        assert line in message, f"nginx's stderr ({line!r}) is missing from: {message}"
     assert f"nginx exit code {exit_code})" in message, (
         f"nginx's exit code is missing from: {message}"
     )
