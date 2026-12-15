@@ -1642,6 +1642,38 @@ async def test_governed_reservation_rechecks_origin_after_activation(live, monke
     assert dispatches == []
 
 
+async def test_governed_reservation_rechecks_field_binding_after_activation(live, monkeypatch):
+    from api import irrigation_activation_gate as gate
+
+    target, _ = await _seed_governed_canal(live)
+    dispatches = []
+
+    async def enforce(**kwargs):
+        await live["admin"].execute(
+            "INSERT INTO field_irrigation_source_assignments "
+            "(tenant_id, field_id, water_source_id, valid_from) VALUES ($1,$2,$3,$4)",
+            live["tenant"],
+            target,
+            live["source"],
+            VALID_FROM,
+        )
+        return {"enforced": True, "gate_state": "enabled"}
+
+    async def request_dispatch(self, conn, **kwargs):
+        dispatches.append(kwargs["evaluation_id"])
+        return "aquifer-cert"
+
+    monkeypatch.setenv("IRR_F01_RESERVATION_ENFORCE_ACTIVATION", "1")
+    monkeypatch.setattr(gate, "enforce_or_raise", enforce)
+    monkeypatch.setattr(_Port, "request_dispatch", request_dispatch)
+    with pytest.raises(ValueError, match="^AQUIFER_FIELD_SOURCE_BINDING_REQUIRED$"):
+        await _reserve_governed(
+            live, target_id=target, start=PERIOD_START + HOUR, flow="10", ref="rebound-field"
+        )
+    assert await _written(live) == (0, 0)
+    assert dispatches == []
+
+
 @pytest.mark.parametrize("change", ["node_binding", "source_type"])
 async def test_governed_reservation_locks_canal_origin_until_commit(live, monkeypatch, change):
     target, surface_source = await _seed_governed_canal(live)
