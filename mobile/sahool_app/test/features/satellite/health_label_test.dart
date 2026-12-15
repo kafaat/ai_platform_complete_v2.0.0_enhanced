@@ -4,6 +4,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sahool_app/features/satellite/data/satellite_models.dart';
 
 void main() {
+  test('preserves actual MSAVI identity and legacy SAVI key separately', () {
+    final snapshot = IndicatorSnapshot.fromJson('f1', {
+      'indices': {
+        'savi': {
+          'value': 0.42,
+          'actual_indicator': 'msavi',
+          'formula_ref': 'raster_quality.INDICATOR_FORMULAS.msavi',
+        },
+        'ndvi': {'value': 0.5},
+      },
+    });
+    final reading = snapshot.reading('savi')!;
+    expect(reading.id, 'savi');
+    expect(reading.value, 0.42);
+    expect(reading.actualIndicator, 'msavi');
+    expect(reading.displayIndicator, 'msavi');
+    expect(reading.formulaRef, 'raster_quality.INDICATOR_FORMULAS.msavi');
+    expect(snapshot.reading('ndvi')!.displayIndicator, 'ndvi');
+  });
+
   test('keeps the greenness semantics and abstention from the analyze response', () {
     final snap = IndicatorSnapshot.fromJson('f1', {
       'indices': {

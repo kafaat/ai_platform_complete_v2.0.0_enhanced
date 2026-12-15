@@ -1,3 +1,5 @@
+import type { NdviProvenance } from './fieldSignals';
+
 // FieldView 4-Metric Farmer View — مستوحى من Kisan360/Farmonaut: يبسّط حالة الحقل
 // إلى أربعة مؤشّرات يفهمها الفلاح فوراً — خضرة الغطاء · الماء/الرطوبة · التغذية/النيتروجين
 // · خطر الطقس — بدل عرض كلّ المؤشّرات الخام. التفاصيل تبقى اختياريّة في الشاشات الأخرى.
@@ -14,11 +16,13 @@ export interface FarmerMetric {
   status: FarmerMetricStatus;
   value: string;
   reason: string;
+  provenance?: string;
 }
 
 export interface FarmerMetricsInput {
   /** NDVI الحيّ (0..1). */
   ndvi?: number | null;
+  ndviProvenance?: NdviProvenance | null;
   /** رطوبة التربة % من أحدث قراءة جهاز. */
   soilMoisturePct?: number | null;
   /** حالة النيتروجين من توصية التربة. */
@@ -34,14 +38,25 @@ const STATUS_ORDER: Record<FarmerMetricStatus, number> = { risk: 0, watch: 1, un
 // تتبع ذلك؛ العتبات والحالات باقية كما هي (مراجعتها قرار زراعيّ منفصل).
 const GREENNESS_LABEL = 'خضرة الغطاء (NDVI)';
 
-function healthMetric(ndvi?: number | null): FarmerMetric {
+function ndviProvenanceLabel(p?: NdviProvenance | null): string {
+  const unknown = 'غير متاح';
+  return [
+    `المصدر: ${p?.source ?? unknown}`,
+    `تاريخ الرصد: ${p?.acquiredAt ?? unknown}`,
+    `درجة الجودة: ${p?.qualityScore ?? unknown}`,
+    `البكسلات الصالحة: ${p?.validPixelPct == null ? unknown : p.validPixelPct + '%'}`,
+  ].join(' · ');
+}
+
+function healthMetric(ndvi?: number | null, metadata?: NdviProvenance | null): FarmerMetric {
   if (ndvi == null || !Number.isFinite(ndvi)) {
     return { key: 'health', label: GREENNESS_LABEL, status: 'unknown', value: '—', reason: 'لا يوجد NDVI حيّ للحقل بعد.' };
   }
+  const provenance = ndviProvenanceLabel(metadata);
   const v = `NDVI ${ndvi.toFixed(2)}`;
-  if (ndvi >= 0.6) return { key: 'health', label: GREENNESS_LABEL, status: 'good', value: v, reason: 'غطاء أخضر كثيف.' };
-  if (ndvi >= 0.35) return { key: 'health', label: GREENNESS_LABEL, status: 'watch', value: v, reason: 'غطاء أخضر متوسّط — NDVI وحده لا يشخّص الصحّة؛ راقب الحقل.' };
-  return { key: 'health', label: GREENNESS_LABEL, status: 'risk', value: v, reason: 'غطاء أخضر ضعيف — قد يعني طوراً مبكّراً أو إجهاداً؛ يلزم فحص ميدانيّ.' };
+  if (ndvi >= 0.6) return { key: 'health', label: GREENNESS_LABEL, status: 'good', value: v, provenance, reason: 'غطاء أخضر كثيف — NDVI وحده لا يشخّص الصحّة.' };
+  if (ndvi >= 0.35) return { key: 'health', label: GREENNESS_LABEL, status: 'watch', value: v, provenance, reason: 'غطاء أخضر متوسّط — NDVI وحده لا يشخّص الصحّة؛ راقب الحقل.' };
+  return { key: 'health', label: GREENNESS_LABEL, status: 'risk', value: v, provenance, reason: 'غطاء أخضر ضعيف — قد يعني طوراً مبكّراً أو إجهاداً؛ يلزم فحص ميدانيّ.' };
 }
 
 function waterMetric(pct?: number | null): FarmerMetric {
@@ -78,7 +93,7 @@ function weatherMetric(w?: FarmerMetricsInput['weather']): FarmerMetric {
 
 export function buildFarmerMetrics(input: FarmerMetricsInput): FarmerMetric[] {
   return [
-    healthMetric(input.ndvi),
+    healthMetric(input.ndvi, input.ndviProvenance),
     waterMetric(input.soilMoisturePct),
     nutritionMetric(input.nitrogenStatus),
     weatherMetric(input.weather),

@@ -263,6 +263,8 @@ class PestDetectResult {
     this.alertAr,
     this.modelVersion,
     this.syncStatus,
+    this.syncRejectionHttpStatus,
+    this.syncRejectionDisposition,
     this.inferenceMs,
   });
 
@@ -270,7 +272,29 @@ class PestDetectResult {
   final String? alertAr;
   final String? modelVersion;
   final String? syncStatus;
+  final int? syncRejectionHttpStatus;
+  final String? syncRejectionDisposition;
   final double? inferenceMs;
+
+  String? get syncLabelAr {
+    if (syncRejectionDisposition == 'dead_letter' || syncStatus == 'rejected') {
+      return 'رفض الخادم تسجيل النتيجة؛ ليست بانتظار إعادة المزامنة';
+    }
+    switch (syncStatus) {
+      case 'synced':
+        return 'سُجّلت النتيجة على الخادم';
+      case 'queued':
+        return 'النتيجة بانتظار المزامنة على الحافّة';
+      case 'not_synced_identity':
+        return 'لم تُرسل النتيجة: هوية الجهاز غير متاحة';
+      case 'not_synced_no_tenant':
+        return 'لم تُرسل النتيجة: هوية المستأجر غير متاحة';
+      case null:
+        return null;
+      default:
+        return 'حالة المزامنة غير معروفة';
+    }
+  }
 
   /// حارس شكل: detections يجب أن تكون قائمة (غيابها خطأ لا «لا آفات»).
   factory PestDetectResult.fromJson(Map<String, dynamic> j) {
@@ -295,11 +319,16 @@ class PestDetectResult {
       );
     }
     final alert = j['alert_ar']?.toString();
+    final rejection = j['sync_rejection'];
+    final rejectionStatus = rejection is Map ? rejection['http_status'] : null;
+    final disposition = rejection is Map ? rejection['disposition'] : null;
     return PestDetectResult(
       detections: dets,
       alertAr: (alert == null || alert.trim().isEmpty) ? null : alert,
       modelVersion: j['model_version']?.toString(),
       syncStatus: j['sync_status']?.toString(),
+      syncRejectionHttpStatus: rejectionStatus is int ? rejectionStatus : null,
+      syncRejectionDisposition: disposition is String ? disposition : null,
       inferenceMs: (j['inference_time_ms'] as num?)?.toDouble(),
     );
   }

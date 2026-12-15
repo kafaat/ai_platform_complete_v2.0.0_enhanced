@@ -1,6 +1,8 @@
 # Database Contract Graph
 
 > Static repository evidence only; PostgreSQL was not started.
+> has_tenant_id records initial CREATE or direct manifest ADD declarations, not the live schema.
+> policy_count counts historical CREATE POLICY declarations, not effective policies.
 
 ## Summary
 
@@ -9,7 +11,7 @@
 - **manifest_missing_count**: 0
 - **unlisted_sql_count**: 0
 - **tables**: 369
-- **tenant_tables**: 350
+- **tenant_tables**: 352
 - **rls_enabled**: 239
 - **rls_forced**: 220
 - **tenant_rls_gaps**: 139
