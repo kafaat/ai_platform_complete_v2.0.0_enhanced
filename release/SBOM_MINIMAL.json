@@ -22205,7 +22205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1315c1ccfcdf0c7ba275c37a7b24fb256b844a546a4d877228be7edbccd2a9f5"
+          "content": "bf6da82335255da04cb19de56cc8ce329b03b9884d8c506346286c941d61232c"
         }
       ],
       "name": "services/field-management-service/fm_scouting_tasks.py",
@@ -22325,7 +22325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ed77064bc0f34b444520806dc15635dea573f8557f74eb49879abdd80ebeb01e"
+          "content": "42cf13f6c84e0b4e38d10c5e666037b0955034a89e043ba6effe24f57db82be7"
         }
       ],
       "name": "services/field-management-service/tests/test_scouting_tasks_unit.py",
@@ -29435,7 +29435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "59a43b72cc0aab1a2dbb849474ef71348752eaddc5485822169a6129406a9af7"
+          "content": "200a1c81c8111a8156ef9dd0ef34615802d77ecc4133f52df476b5946b93edc6"
         }
       ],
       "name": "services/sahool-platform/api/routers/automation.py",
@@ -31475,7 +31475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2e5b8f9e7207d657bcf50f7dbb91cea149e82f1c72788a594fb2b2f3aee0b3b4"
+          "content": "738d8d054bb7312dcbfb4c9d56709f6b14fdf277b7e3da4352701499a8723b30"
         }
       ],
       "name": "services/sahool-platform/api/weather_automation.py",

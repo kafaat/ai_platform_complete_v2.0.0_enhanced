@@ -799,3 +799,58 @@ runpy.run_path(str(Path(main.__file__)))
     assert ("services/auth/main.py", "loader") in _edges(found)
     assert not found["bounded"] and not found["unresolved"]
     assert _relations("tests_v9/test_t.py", src + "main=unknown")["unresolved"]
+
+
+def _finite_paths(body):
+    index = ENGINE.repo_index(["svc/a.py", "svc/b.py"])
+    result = ENGINE.extract_test_dependencies(
+        "tests/test_import.py", "ROOT = Path(__file__).resolve().parents[1]\n" + body, index
+    )
+    assert not result["bounded"]
+    return {e["source"] for e in result["edges"] if e["kind"] == "loader"}, result["unresolved"]
+
+
+def test_caller_local_root_is_single_assignment():
+    body = """
+def _read(rel):
+    spec_from_file_location('test', ROOT / rel)
+def test_case():
+    folder = 'svc'
+    _read(f'{folder}/a.py')
+"""
+    assert _finite_paths(body) == ({"svc/a.py"}, [])
+    assert _finite_paths(body.replace("    _read(", "    folder = choose()\n    _read("))[1]
+
+
+def test_both_conditional_filenames_must_exist():
+    body = """
+def test_case(flag):
+    root = ROOT / 'svc'
+    name = 'a' if flag else 'b'
+    spec_from_file_location('test', root / f'{name}.py')
+"""
+    assert _finite_paths(body) == ({"svc/a.py", "svc/b.py"}, [])
+    assert _finite_paths(body.replace("else 'b'", "else 'missing'"))[1]
+
+
+def test_dependency_dictionary_is_exhaustive_or_unresolved():
+    body = """
+def _read(*, deps=None):
+    for alias, location in (deps or {}).items():
+        spec_from_file_location(alias, location)
+_read(deps={'a': ROOT / 'svc/a.py', 'b': ROOT / 'svc/b.py'})
+"""
+    assert _finite_paths(body) == ({"svc/a.py", "svc/b.py"}, [])
+    for extra in ("_read(deps=unknown)", "_read(**kwargs)", "_read(deps={'c': runtime()})"):
+        assert _finite_paths(body + extra)[1]
+
+
+def test_loop_local_filename_is_resolved_for_every_item():
+    body = """
+def test_case():
+    for name in ('a', 'b'):
+        file = ROOT / 'svc' / (name + '.py')
+        spec_from_file_location(name, file)
+"""
+    assert _finite_paths(body) == ({"svc/a.py", "svc/b.py"}, [])
+    assert _finite_paths(body.replace("'b'", "runtime()"))[1]

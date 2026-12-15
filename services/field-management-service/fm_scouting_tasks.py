@@ -29,7 +29,7 @@ import hashlib
 import json
 import re
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -183,7 +183,8 @@ async def store_create(
         tenant,
         req.field_id,
         SEVERITY_PRIORITY[req.priority],
-        deadline.date() if deadline else None,
+        # Use the same day boundary as request_digest for equivalent offsets.
+        recommended_date_utc(req),
         SOURCE_EVENT_TYPE,
         service,
         req.anomaly_ref,
@@ -363,3 +364,9 @@ def build_router(require_tenant: Callable[..., str], connect: Connect) -> APIRou
         }
 
     return router
+
+
+def recommended_date_utc(req: ScoutingTaskRequest) -> date | None:
+    """Match the UTC instant used for replay identity. No deadline keeps the database default."""
+    deadline = req.verification_deadline
+    return deadline.astimezone(UTC).date() if deadline is not None else None

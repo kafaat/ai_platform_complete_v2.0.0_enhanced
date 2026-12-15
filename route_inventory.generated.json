@@ -1154,7 +1154,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_tasks.py",
-    "line": 275,
+    "line": 276,
     "method": "POST",
     "path": "/internal/field-tasks/scouting",
     "function": "create_scouting_task"
@@ -1162,7 +1162,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_tasks.py",
-    "line": 323,
+    "line": 324,
     "method": "GET",
     "path": "/internal/field-tasks/scouting",
     "function": "list_scouting_tasks"
@@ -3586,7 +3586,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 144,
+    "line": 146,
     "method": "GET",
     "path": "/api/v1/automation/weather/cached",
     "function": "weather_cached_endpoint"
@@ -3594,7 +3594,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 163,
+    "line": 165,
     "method": "GET",
     "path": "/api/v1/automation/weather/status",
     "function": "weather_automation_status_endpoint"
@@ -3602,7 +3602,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 178,
+    "line": 180,
     "method": "POST",
     "path": "/api/v1/automation/imagery/register-field",
     "function": "imagery_register_field_endpoint"
@@ -3610,7 +3610,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 209,
+    "line": 211,
     "method": "GET",
     "path": "/api/v1/automation/imagery/status",
     "function": "imagery_automation_status_endpoint"
@@ -3618,7 +3618,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 227,
+    "line": 229,
     "method": "POST",
     "path": "/api/v1/automation/alerts/run",
     "function": "automation_run_alerts_endpoint"

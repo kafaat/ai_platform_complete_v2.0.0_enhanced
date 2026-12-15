@@ -75,7 +75,7 @@ medium,auth,function,register_failure,services/auth/mfa_crypto.py,222,0,review_b
 medium,auth,function,consume_refresh_token,services/auth/session_tokens.py,142,0,review_before_delete,False,False,False
 medium,decision-service,function,now_iso,services/decision-service/persistence.py,87,0,review_before_delete,False,False,False
 medium,edge-inference,function,model_capability,services/edge-inference/model_artifact_gate.py,60,0,review_before_delete,False,False,False
-medium,field-management-service,function,build_router,services/field-management-service/fm_scouting_tasks.py,269,0,review_before_delete,False,False,False
+medium,field-management-service,function,build_router,services/field-management-service/fm_scouting_tasks.py,270,0,review_before_delete,False,False,False
 medium,gis-workflow-service,function,assemble_print_map_svg,services/gis-workflow-service/svg_print_map.py,82,0,review_before_delete,False,False,False
 medium,mcp-servers,class,NDVIRequest,services/mcp_servers/sentinel_hub_server.py,177,0,review_before_delete,False,False,False
 medium,odoo-bridge,class,OdooConfigResponse,services/odoo-bridge/main.py,206,0,review_before_delete,False,False,False

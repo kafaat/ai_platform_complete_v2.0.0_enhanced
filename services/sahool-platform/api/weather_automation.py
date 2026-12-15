@@ -297,7 +297,7 @@ class WeatherAutomation:
 
     async def register_location_on_tenant_connection(
         self, conn, *, lat: float, lon: float, field_id: str | None
-    ) -> None:
+    ) -> bool:
         """إدراجُ الموقع على اتّصالٍ يملكه المُستدعي (سياق المستأجِر، RLS v73).
 
         مسارُ الطلب (`POST /automation/weather/register`) يكتب هنا لا عبر
@@ -305,15 +305,15 @@ class WeatherAutomation:
         (`sahool_jobs`، BYPASSRLS) — فكان `field_id` غيرُ المُتحقَّق منه يتجاوز سياسة
         `v73` و`DO UPDATE` يسرق ارتباطَ موقعِ مستأجِرٍ آخر. `DO NOTHING` للعلّة نفسها
         الموثَّقة في `register_on_connection`. ولا تُمَسّ الذاكرة: يُحدِّثها المُستدعي
-        بعد الالتزام.
+        بعد الالتزام إذا أُضيف صف جديد فقط.
         """
-        await self._insert_location_if_absent(conn, lat, lon, field_id)
+        return await self._insert_location_if_absent(conn, lat, lon, field_id)
 
     async def _insert_location_if_absent(
         self, conn, lat: float, lon: float, field_id: str | None
-    ) -> None:
+    ) -> bool:
         """Both callers supply their own connection. Never replace a cell's first association."""
-        await conn.execute(
+        status = await conn.execute(
             "INSERT INTO weather_automation_locations "
             "(location_key, lat, lon, field_id) VALUES ($1,$2,$3,$4) "
             "ON CONFLICT (location_key) DO NOTHING",
@@ -322,6 +322,7 @@ class WeatherAutomation:
             lon,
             field_id,
         )
+        return status == "INSERT 0 1"
 
     def unregister_location(self, lat: float, lon: float) -> bool:
         k = self._key(lat, lon)

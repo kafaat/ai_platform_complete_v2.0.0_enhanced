@@ -122,14 +122,16 @@ async def weather_register_endpoint(
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_owned(conn, user, field_id)
-            await weather_automation.register_location_on_tenant_connection(
+            inserted = await weather_automation.register_location_on_tenant_connection(
                 conn, lat=lat, lon=lon, field_id=field_id
             )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("تسجيل موقع الطقس", e) from e
-    weather_automation.register_location(lat, lon, field_id)
+    # A conflict preserves the original association, which may be invisible here.
+    if inserted:
+        weather_automation.register_location(lat, lon, field_id)
     return {
         "registered": True,
         "lat": lat,

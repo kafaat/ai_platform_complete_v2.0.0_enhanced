@@ -892,6 +892,65 @@ def _argument_value(expr, env, evaluate):
     return evaluate(expr)
 
 
+def _caller_constants(caller, call, env, evaluate):
+    """Only single, preceding assignments directly in a caller's body."""
+    if caller is None or evaluate is None:
+        return env, evaluate
+    writes = Counter()
+    for node in ast.walk(caller):
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            writes[node.id] += 1
+        elif isinstance(node, ast.arg):
+            writes[node.arg] += 1
+        elif isinstance(node, ast.alias):
+            writes[node.asname or node.name.split(".")[0]] += 1
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            writes[node.name] += 1
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            writes[node.name] += 1
+        elif isinstance(node, (ast.Global, ast.Nonlocal, ast.Match)):
+            return env, evaluate
+    strings = dict(env)
+    paths = {}
+
+    def local(expr):
+        if isinstance(expr, ast.Name) and expr.id in writes:
+            return paths.get(expr.id)
+        if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div):
+            base = local(expr.left)
+            tail = _string_value(expr.right, strings)
+            if (
+                base
+                and tail
+                and not PurePosixPath(tail).is_absolute()
+                and ".." not in PurePosixPath(tail).parts
+            ):
+                return base / tail
+            return None
+        if any(isinstance(n, ast.Name) and n.id in writes for n in ast.walk(expr)):
+            return None
+        return evaluate(expr)
+
+    for stmt in caller.body:
+        if stmt.end_lineno >= call.lineno:
+            break
+        if (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+        ):
+            key = stmt.targets[0].id
+            if writes[key] != 1 or key in env:
+                continue
+            if isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
+                strings[key] = stmt.value.value
+            elif isinstance(stmt.value, ast.BinOp) and isinstance(stmt.value.op, ast.Div):
+                path = local(stmt.value)
+                if path:
+                    paths[key] = path
+    return strings, local
+
+
 def _literal_invocations(tree, function, parents, evaluate=None):
     """Only direct calls of a unique private helper. Escaping names stay unknown."""
     if not function or parents.get(function) is not tree or function.decorator_list:
@@ -933,10 +992,91 @@ def _literal_invocations(tree, function, parents, evaluate=None):
                 bound.setdefault(key, default)
             caller = _enclosing_function(call, parents)
             for env in _parameter_rows(tree, caller) or [{}]:
+                env, scoped = _caller_constants(caller, call, env, evaluate)
                 calls.append(
-                    {key: _argument_value(value, env, evaluate) for key, value in bound.items()}
+                    {key: _argument_value(value, env, scoped) for key, value in bound.items()}
                 )
     return calls
+
+
+def _dependency_dict_targets(tree, fn, expr, parents, evaluate, index):
+    """Trace for alias, path in (deps or {}).items() with literal keyword maps."""
+    if not isinstance(expr, ast.Name) or not fn or parents.get(fn) is not tree:
+        return set()
+    loop = parents.get(expr)
+    while loop and loop is not fn and not isinstance(loop, ast.For):
+        loop = parents.get(loop)
+    if not (
+        isinstance(loop, ast.For)
+        and isinstance(loop.target, ast.Tuple)
+        and len(loop.target.elts) == 2
+        and isinstance(loop.target.elts[1], ast.Name)
+        and loop.target.elts[1].id == expr.id
+        and isinstance(loop.iter, ast.Call)
+        and not loop.iter.args
+        and not loop.iter.keywords
+        and isinstance(loop.iter.func, ast.Attribute)
+        and loop.iter.func.attr == "items"
+    ):
+        return set()
+    source = loop.iter.func.value
+    if not (
+        isinstance(source, ast.BoolOp)
+        and isinstance(source.op, ast.Or)
+        and len(source.values) == 2
+        and isinstance(source.values[0], ast.Name)
+        and isinstance(source.values[1], ast.Dict)
+        and not source.values[1].keys
+    ):
+        return set()
+    key = source.values[0].id
+    if not any(
+        a.arg == key and isinstance(default, ast.Constant) and default.value is None
+        for a, default in zip(fn.args.kwonlyargs, fn.args.kw_defaults, strict=True)
+    ):
+        return set()
+    if any(
+        n is not loop.target.elts[1]
+        and isinstance(n, ast.Name)
+        and n.id in {key, expr.id}
+        and not isinstance(n.ctx, ast.Load)
+        for n in ast.walk(fn)
+    ):
+        return set()
+    if any(
+        isinstance(n, ast.Name) and n.id == key and not isinstance(parents.get(n), ast.BoolOp)
+        for n in ast.walk(fn)
+    ):
+        return set()
+    if not _literal_invocations(tree, fn, parents):
+        return set()
+    found = set()
+    for call in ast.walk(tree):
+        if not (
+            isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Name)
+            and call.func.id == fn.name
+        ):
+            continue
+        for kw in call.keywords:
+            if kw.arg != key:
+                continue
+            if not isinstance(kw.value, ast.Dict):
+                return set()
+            names = set()
+            for alias, value in zip(kw.value.keys, kw.value.values, strict=True):
+                if (
+                    not isinstance(alias, ast.Constant)
+                    or not isinstance(alias.value, str)
+                    or alias.value in names
+                ):
+                    return set()
+                names.add(alias.value)
+                path = evaluate(value)
+                if not path or path.suffix != ".py" or path.as_posix() not in index.files:
+                    return set()
+                found.add(path.as_posix())
+    return found
 
 
 def _scoped_loader_targets(tree, function, location, parents, rel, index):
@@ -971,11 +1111,23 @@ def _scoped_loader_targets(tree, function, location, parents, rel, index):
             cols = scope.target.elts if isinstance(scope.target, ast.Tuple) else [scope.target]
             if all(isinstance(col, ast.Name) and bindings[col.id] == 1 for col in cols):
                 loop_rows = _constant_rows(tree, [col.id for col in cols], scope.iter)
+                if loop_rows:
+                    for stmt in scope.body:
+                        if stmt.end_lineno >= location.lineno:
+                            break
+                        if (
+                            isinstance(stmt, ast.Assign)
+                            and len(stmt.targets) == 1
+                            and isinstance(stmt.targets[0], ast.Name)
+                        ):
+                            assigns[stmt.targets[0].id] = stmt
             break
         scope = parents.get(scope)
 
-    def resolve(values):
+    def resolve(values, branch=None):
         def fold(node):
+            if isinstance(node, ast.IfExp) and branch is not None:
+                return fold(node.body if branch else node.orelse)
             if isinstance(node, ast.Name):
                 if node.id in values and node.id in local and bindings[node.id] == 1 and loop_rows:
                     return ast.Constant(values[node.id])
@@ -1033,6 +1185,15 @@ def _scoped_loader_targets(tree, function, location, parents, rel, index):
         return target.as_posix()
 
     try:
+        # An exhaustive pair is safe only when there is a single choice. Never
+        # keep just the branch whose file happened to exist.
+        if sum(isinstance(n, ast.IfExp) for n in ast.walk(function)) == 1 and any(
+            isinstance(n, ast.Name)
+            and n.id in assigns
+            and isinstance(assigns[n.id].value, ast.IfExp)
+            for n in ast.walk(location)
+        ):
+            return {resolve({}, True), resolve({}, False)}
         if loop_rows:
             return {resolve(row) for row in loop_rows}
         if rows := _parameter_rows(tree, function):
@@ -1440,6 +1601,10 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
             if len(call.args) > slot:
                 expr = call.args[slot]
                 resolved = _scoped_loader_targets(tree, function, expr, parents, rel, index)
+                if not resolved and slot == 1:
+                    resolved = _dependency_dict_targets(
+                        tree, function, expr, parents, path_from_file, index
+                    )
                 if not resolved and slot == 0:
                     direct = path_from_file(expr)
                     if direct and direct.suffix == ".py" and direct.as_posix() in index.files:
