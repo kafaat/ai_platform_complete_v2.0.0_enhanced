@@ -25,7 +25,6 @@ Three layers, so the contract is enforced in every environment:
 from __future__ import annotations
 
 import copy
-import http.client
 import importlib.util
 import os
 import re
@@ -33,6 +32,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -483,28 +483,39 @@ def _run_gateway(tmp: Path, auth_addr: str | None = None):
     try:
         try:
             status, body = _get(port, "/gateway/healthz")
-        except (AssertionError, OSError, http.client.HTTPException) as no_answer:
-            # nginx that dies at start leaves nothing listening, or resets a request queued
-            # on a socket it inherited; one that hangs times the request out. Say why, from
-            # its own exit code and stderr, instead of a bare refusal, reset or timeout.
-            try:
-                exit_code = proc.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                exit_code = None
-            raise AssertionError(
-                f"gateway did not answer on {port}: {type(no_answer).__name__}: {no_answer}"
-                f" (nginx exit code {exit_code})\n"
-                + (tmp / "stderr.log").read_text(encoding="utf-8")
-            ) from None
+        except Exception as no_answer:
+            raise _not_serving(
+                proc, tmp, port, f"{type(no_answer).__name__}: {no_answer}"
+            ) from no_answer
+        if proc.poll() is not None:
+            raise _not_serving(proc, tmp, port, f"answered {status} {body!r}, but nginx has exited")
         assert (status, body) == (200, "ok"), (
             f"port {port} must be answered by the gateway itself, not {status} {body!r}\n"
-            + (tmp / "stderr.log").read_text(encoding="utf-8")
+            + (tmp / "stderr.log").read_text(encoding="utf-8", errors="replace")
         )
         yield port
     finally:
         proc.terminate()
         proc.wait(timeout=10)
         log.close()
+
+
+def _not_serving(proc: subprocess.Popen, tmp: Path, port: int, what: str) -> AssertionError:
+    """Why nginx is not serving on ``port``, from its own exit code and stderr.
+
+    nginx that dies at start resets a request queued on a socket it inherited, or leaves
+    the port to whatever binds it next: nothing, so the request is refused, or another
+    listener, whose answer is not the gateway's even when it is "ok". nginx that hangs
+    times the request out. Each of these is reported with nginx's exit code (``None``
+    while it still runs) and stderr, instead of a bare error or another listener's answer."""
+    try:
+        exit_code = proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        exit_code = None
+    return AssertionError(
+        f"nginx is not serving on {port}: {what} (nginx exit code {exit_code})\n"
+        + (tmp / "stderr.log").read_text(encoding="utf-8", errors="replace")
+    )
 
 
 @pytest.fixture
@@ -797,43 +808,93 @@ def test_gateway_ports_stay_held_until_nginx_adopts_them(tmp_path, monkeypatch) 
         run.close()
 
 
-@pytest.mark.parametrize("holds_sockets", [False, True], ids=["refused", "reset"])
+@pytest.mark.parametrize(
+    ("death", "exit_code"),
+    [("refused", 3), ("answered-after-exit", 4), ("reset", 5), ("still-running", None)],
+)
 def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
-    tmp_path, monkeypatch, holds_sockets
+    tmp_path, monkeypatch, death, exit_code
 ) -> None:
     """The gateway fixture checks that nginx answers ``/gateway/healthz`` before handing
-    out its port. When nginx exits at start, that check must fail there, with nginx's own
-    exit code and stderr, rather than hand out a port nothing listens on, or fail with a
-    bare error. Two ways it dies: before the readiness request, so the port refuses it
-    (``refused``); or holding the sockets it inherited, so the request queued on one is
-    reset when it closes them a moment before it exits (``reset``, a ``ConnectionResetError``
-    that ``_get`` lets through, raised while the process is still running)."""
+    out its port. When nginx fails at start, that check must fail there, with nginx's own
+    exit code and stderr, rather than hand out a port nginx does not serve, or fail with a
+    bare error. A stand-in nginx fails in four ways:
+
+    - ``refused``: it exits before the readiness request, so the port it leaves refuses it;
+    - ``answered-after-exit``: as ``refused``, but something else answers 200 "ok" on that
+      port, as another test's gateway that took it would;
+    - ``reset``: it takes the readiness request and closes it unread, which resets it
+      (``_get`` lets the ``ConnectionResetError`` through), then exits a moment later;
+    - ``still-running``: as ``reset``, but it keeps running, so it has no exit code yet.
+    """
     if shutil.which("nginx") is None:
         pytest.skip("nginx binary not installed")
     real_popen = subprocess.Popen
-    marker = "stand-in nginx exited at start"
-    write = f"import os, sys, time; sys.stderr.write({marker!r}); sys.stderr.flush()"
+    marker = "stand-in nginx failed at start"
+    # Its stderr starts with a byte that is not UTF-8, which must not hide the rest.
+    start = (
+        "import os, socket, sys, time; "
+        f"sys.stderr.buffer.write(b'\\xff' + {marker!r}.encode()); sys.stderr.buffer.flush()"
+    )
+    # Wait for the readiness request on the gateway's socket, the first one inherited
+    # (the sockets are non-blocking, hence the timeout), and close it unread: a reset.
+    reset = (
+        "fd = int(os.environ['NGINX'].split(';')[0]); "
+        "gateway = socket.socket(fileno=fd); gateway.settimeout(10); "
+        "request, _ = gateway.accept(); request.recv(1, socket.MSG_PEEK); request.close()"
+    )
+    programs = {
+        "refused": f"{start}; sys.exit(3)",
+        "answered-after-exit": f"{start}; sys.exit(4)",
+        "reset": f"{start}; {reset}; time.sleep(0.3); sys.exit(5)",
+        "still-running": f"{start}; {reset}; time.sleep(60)",
+    }
+    stop = threading.Event()
+    others: list[tuple[socket.socket, threading.Thread]] = []
 
-    def nginx_that_exits_at_start(cmd, **kwargs):
+    def answer_ok(listener: socket.socket) -> None:
+        listener.settimeout(0.05)
+        while not stop.is_set():
+            try:
+                conn, _ = listener.accept()
+            except TimeoutError:
+                continue
+            with conn:
+                request = b""
+                while b"\r\n\r\n" not in request and (chunk := conn.recv(4096)):
+                    request += chunk
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+
+    def nginx_that_fails_at_start(cmd, **kwargs):
         if "-t" in cmd:  # `nginx -t` (run through Popen) still checks the real config
             return real_popen(cmd, **kwargs)
-        if holds_sockets:  # once the readiness request is queued, close the sockets, then exit
-            close = "[os.close(int(fd)) for fd in os.environ['NGINX'].split(';') if fd]"
-            program = f"{write}; time.sleep(0.5); {close}; time.sleep(0.3); sys.exit(3)"
-        else:  # inherits nothing, so the ports refuse once the test closes its sockets
-            kwargs["pass_fds"] = ()
-            program = f"{write}; sys.exit(3)"
-        return real_popen([sys.executable, "-I", "-c", program], **kwargs)
+        proc = real_popen([sys.executable, "-I", "-c", programs[death]], **kwargs)
+        if death in ("refused", "answered-after-exit"):
+            proc.wait(timeout=10)  # dead before the readiness request, as nginx failing at once
+        if death == "answered-after-exit":
+            # Another listener on the gateway's socket. It keeps the port bound, so no
+            # other process can take it and answer, or not, in its place.
+            listener = socket.socket(fileno=os.dup(kwargs["pass_fds"][0]))
+            other = threading.Thread(target=answer_ok, args=(listener,), daemon=True)
+            others.append((listener, other))
+            other.start()
+        return proc
 
-    monkeypatch.setattr(subprocess, "Popen", nginx_that_exits_at_start)
+    monkeypatch.setattr(subprocess, "Popen", nginx_that_fails_at_start)
     run = _run_gateway(tmp_path)
     try:
         with pytest.raises(AssertionError) as caught:
             next(run)
     finally:
         run.close()
+        stop.set()
+        for listener, other in others:
+            other.join(timeout=5)
+            listener.close()
     assert marker in str(caught.value), f"nginx's stderr is missing from: {caught.value}"
-    assert "exit code 3" in str(caught.value), f"nginx's exit code is missing from: {caught.value}"
+    assert f"nginx exit code {exit_code})" in str(caught.value), (
+        f"nginx's exit code is missing from: {caught.value}"
+    )
 
 
 # ── 3. helm template with the production overlay ───────────────────────────────
