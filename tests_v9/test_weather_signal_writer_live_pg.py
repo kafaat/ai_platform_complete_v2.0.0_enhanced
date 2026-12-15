@@ -121,13 +121,17 @@ def _with_credentials(dsn: str, user: str, password: str) -> str:
 
 
 class Live:
-    """Throwaway roles: a writer, a reader, and a reader that is a NOINHERIT writer member."""
+    """Throwaway roles: a writer, a reader, a reader that is a NOINHERIT writer member, and a
+    reader that is a NOINHERIT member of a NOLOGIN group holding INSERT/DELETE."""
 
     def __init__(self):
         suffix = uuid.uuid4().hex[:10]
         self.writer = f"wsw_{suffix}"
         self.reader = f"wsr_{suffix}"
         self.member = f"wsm_{suffix}"
+        self.group = f"wsg_{suffix}"
+        self.grouped = f"wsq_{suffix}"
+        self.created: list[str] = []
         self.tenant = str(uuid.uuid4())
         self.other_tenant = str(uuid.uuid4())
         self.field = f"wsf-{suffix}"
@@ -136,28 +140,43 @@ class Live:
 
     async def __aenter__(self):
         self.admin = await asyncpg.connect(ADMIN_DSN)
-        for role in (self.writer, self.reader, self.member):
+        try:
+            await self._create_roles()
+        except BaseException:
+            await self.__aexit__(None, None, None)
+            raise
+        return self
+
+    async def _create_roles(self):
+        for role in (self.writer, self.reader, self.member, self.grouped):
             password = uuid.uuid4().hex
             await self.admin.execute(
                 f"CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}' "
                 "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;"
                 f'GRANT USAGE ON SCHEMA public TO "{role}";'
             )
+            self.created.append(role)
             self.dsn[role] = _with_credentials(ADMIN_DSN, role, password)
+        await self.admin.execute(
+            f'CREATE ROLE "{self.group}" NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT'
+        )
+        self.created.append(self.group)
         await self.admin.execute(
             f'GRANT SELECT, INSERT, DELETE ON weather_signals TO "{self.writer}";'
             f'GRANT SELECT ON weather_signals, field_weather_overlay TO "{self.reader}";'
             f'GRANT SELECT ON weather_signals, field_weather_overlay TO "{self.member}";'
             f'GRANT "{self.writer}" TO "{self.member}";'
+            f'GRANT INSERT, DELETE ON weather_signals TO "{self.group}";'
+            f'GRANT SELECT ON weather_signals, field_weather_overlay TO "{self.grouped}";'
+            f'GRANT "{self.group}" TO "{self.grouped}";'
         )
         flags = await self.admin.fetch(
             "SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = ANY($1::text[])",
-            [self.writer, self.reader, self.member],
+            self.created,
         )
-        assert len(flags) == 3 and not any(r["rolsuper"] or r["rolbypassrls"] for r in flags), (
+        assert len(flags) == 5 and not any(r["rolsuper"] or r["rolbypassrls"] for r in flags), (
             "the engine roles must be NOSUPERUSER NOBYPASSRLS here"
         )
-        return self
 
     async def __aexit__(self, *exc):
         try:
@@ -167,7 +186,7 @@ class Live:
             )
         finally:
             try:
-                for role in (self.member, self.reader, self.writer):
+                for role in reversed(self.created):
                     await self.admin.execute(
                         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1",
                         role,
@@ -334,7 +353,9 @@ def test_another_tenant_on_the_same_field_id_does_not_wait():
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("case", ["blank", "spaces", "same_as_jobs", "reader_is_writer_member"])
+@pytest.mark.parametrize(
+    "case", ["blank", "spaces", "same_as_jobs", "reader_is_writer_member", "reader_in_write_group"]
+)
 def test_run_refuses_a_writer_that_is_not_separate(case, monkeypatch):
     async def scenario():
         async with Live() as live:
@@ -345,16 +366,21 @@ def test_run_refuses_a_writer_that_is_not_separate(case, monkeypatch):
 
             monkeypatch.setattr(live.engine, "_serve", no_serve)
             monkeypatch.setenv("SAHOOL_STARTUP_CONNECT_DEADLINE_SECONDS", "2")
-            jobs = live.dsn[live.member if case == "reader_is_writer_member" else live.reader]
+            jobs = live.dsn[
+                {"reader_is_writer_member": live.member, "reader_in_write_group": live.grouped}.get(
+                    case, live.reader
+                )
+            ]
             writer = {
                 "blank": "",
                 "spaces": "   ",
                 "same_as_jobs": jobs,
                 "reader_is_writer_member": live.dsn[live.writer],
+                "reader_in_write_group": live.dsn[live.writer],
             }[case]
             monkeypatch.setattr(live.engine, "JOBS_DSN", jobs)
             monkeypatch.setenv("WEATHER_SIGNAL_WRITER_DATABASE_URL", writer)
-            if case == "reader_is_writer_member":
+            if case in ("reader_is_writer_member", "reader_in_write_group"):
                 with pytest.raises(RuntimeError, match="separation failed"):
                     await live.engine.run()
             else:

@@ -486,7 +486,7 @@
     "architecture_domain": "weather-truth",
     "component_kind": "worker",
     "python_files": 2,
-    "python_loc": 349,
+    "python_loc": 357,
     "tests": 0,
     "routes": 0,
     "main": "services/weather-signal-engine/src/main.py",
