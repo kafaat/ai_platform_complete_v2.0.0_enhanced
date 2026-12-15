@@ -538,3 +538,27 @@ def test_pytest_platform_imports_require_tracked_bootstrap_and_stay_unbounded():
     assert scan(files, "broken (")["unresolved"]
     local = scan([*files, "tests_v9/api/__init__.py"], bootstrap)
     assert {e["source"] for e in local["edges"]} == {"tests_v9/api/__init__.py"}
+
+
+@pytest.mark.parametrize(
+    "base", ["Path(__file__).resolve().parents[1]", "Path(__file__).parent.parent"]
+)
+def test_loader_location_resolves_named_service_path_without_narrowing_selection(base):
+    src = f"""ROOT = {base}
+SERVICE = ROOT / "services" / "weather-service"
+spec = spec_from_file_location("wx", location=SERVICE / "gdd.py")
+"""
+    result = ENGINE.extract_test_dependencies("tests_v9/test_t.py", src, _INDEX)
+    assert ("services/weather-service/gdd.py", "loader") in _edges(result)
+    assert not result["bounded"] and not result["unresolved"]
+
+
+@pytest.mark.parametrize("extra", ["SERVICE = other", "def f(SERVICE): pass", "del SERVICE"])
+def test_loader_does_not_infer_shadowed_service_paths(extra):
+    src = f"""ROOT = Path(__file__).resolve().parents[1]
+SERVICE = ROOT / "services" / "weather-service"
+{extra}
+spec = spec_from_file_location("wx", SERVICE / "gdd.py")
+"""
+    result = ENGINE.extract_test_dependencies("tests_v9/test_t.py", src, _INDEX)
+    assert result["unresolved"] == [{"line": 4, "call": "spec_from_file_location"}]

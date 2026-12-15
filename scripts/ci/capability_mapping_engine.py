@@ -678,6 +678,69 @@ def _standalone_path_literal(value: str) -> bool:
     return "/" in value or bool(re.search(r"\.[A-Za-z0-9]{1,5}$", value))
 
 
+def _constant_loader_paths(tree: ast.Module, rel: str):
+    """Trace module-level paths from __file__ without executing test code."""
+    bindings: Counter[str] = Counter()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            bindings[node.id] += 1
+        elif isinstance(node, ast.arg):
+            bindings[node.arg] += 1
+        elif isinstance(node, ast.alias):
+            bindings[node.asname or node.name.split(".")[0]] += 1
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bindings[node.name] += 1
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            bindings[node.name] += 1
+    paths: dict[str, PurePosixPath] = {}
+    assigned: dict[str, int] = {}
+    if not bindings["__file__"]:
+        paths["__file__"] = PurePosixPath(rel)
+
+    def evaluate(expr: ast.AST) -> PurePosixPath | None:
+        if isinstance(expr, ast.Name):
+            return paths.get(expr.id) if assigned.get(expr.id, 0) < expr.lineno else None
+        if isinstance(expr, ast.Attribute) and expr.attr == "parent":
+            base = evaluate(expr.value)
+            return base.parent if base and base.parts else None
+        if isinstance(expr, ast.Subscript) and isinstance(expr.value, ast.Attribute):
+            if expr.value.attr == "parents" and isinstance(expr.slice, ast.Constant):
+                base = evaluate(expr.value.value)
+                i = expr.slice.value
+                if base and type(i) is int and 0 <= i < len(base.parents):
+                    return base.parents[i]
+        if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div):
+            base = evaluate(expr.left)
+            if base and isinstance(expr.right, ast.Constant) and isinstance(expr.right.value, str):
+                part = PurePosixPath(expr.right.value)
+                if not part.is_absolute() and ".." not in part.parts:
+                    return base / part
+        if isinstance(expr, ast.Call) and not expr.keywords:
+            if (
+                isinstance(expr.func, ast.Name)
+                and expr.func.id in {"Path", "str"}
+                and len(expr.args) == 1
+            ):
+                return evaluate(expr.args[0])
+            if (
+                isinstance(expr.func, ast.Attribute)
+                and expr.func.attr == "resolve"
+                and not expr.args
+            ):
+                return evaluate(expr.func.value)
+        return None
+
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+            target = stmt.targets[0]
+            if isinstance(target, ast.Name) and bindings[target.id] == 1:
+                result = evaluate(stmt.value)
+                if result:
+                    paths[target.id] = result
+                    assigned[target.id] = stmt.lineno
+    return evaluate
+
+
 def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | None:
     """Static test → repository-source relations of one Python test file.
 
@@ -782,7 +845,21 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             calls_by_name.setdefault(node.func.id, []).append(node)
+    path_from_file = _constant_loader_paths(tree, rel) if pending else None
     for call, function in pending:
+        if _call_name(call) == "spec_from_file_location" and path_from_file:
+            location = (
+                call.args[1]
+                if len(call.args) > 1
+                else next((kw.value for kw in call.keywords if kw.arg == "location"), None)
+            )
+            source = path_from_file(location) if location else None
+            if source and source.suffix == ".py" and source.as_posix() in index.files:
+                add_edge(source.as_posix(), "loader", call.lineno)
+                # The location is known, but importing a module by path can still
+                # change runtime state. Keep the existing conservative test floor.
+                unbounded.add("dynamic_loader")
+                continue
         targets: list[tuple[str, int]] = []
         helper_calls = calls_by_name.get(function.name, []) if function is not None else []
         params = (
