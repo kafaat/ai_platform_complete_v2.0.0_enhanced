@@ -63,7 +63,15 @@ async def _target_field_id(conn: Any, *, tenant_id: UUID, target_type: str, targ
 
 
 async def _validate_unbudgeted_origin(
-    conn: Any, tenant_id: UUID, project_id: UUID, origin_id: UUID, origin_type: str
+    conn: Any,
+    tenant_id: UUID,
+    project_id: UUID,
+    origin_id: UUID,
+    origin_type: str,
+    *,
+    field_id: str,
+    start: datetime,
+    end: datetime,
 ) -> None:
     # PostgreSQL holds these locks through the caller's commit. Protect both the
     # node's source ID and the linked source's classification from concurrent edits.
@@ -71,13 +79,22 @@ async def _validate_unbudgeted_origin(
     if node is None:
         raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
     source_id = node["water_source_id"]
-    if source_id is None:
-        return
-    source_type = await conn.fetchval(LOCK_ORIGIN_SOURCE_SQL, tenant_id, source_id)
-    if source_type is None:
-        raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
-    if source_type == "well":
+    if source_id is not None:
+        source_type = await conn.fetchval(LOCK_ORIGIN_SOURCE_SQL, tenant_id, source_id)
+        if source_type is None:
+            raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
+        if source_type == "well":
+            raise ValueError("AQUIFER_FIELD_SOURCE_BINDING_REQUIRED")
+    # The activation round trip and advisory-lock wait may have changed the field
+    # binding since initial resolution. Never admit a newly budgeted field using
+    # the previously unbudgeted resource set.
+    blocker = await aquifer_allocation_blocker(
+        conn, field_id, tenant_id=str(tenant_id), start=start, end=end
+    )
+    if blocker == AQUIFER_ALLOCATION_UNVERIFIED:
         raise ValueError("AQUIFER_FIELD_SOURCE_BINDING_REQUIRED")
+    if blocker is not None:
+        raise ValueError("WATER_SOURCE_BINDING_UNRESOLVED")
 
 
 async def reserve_authoritative_intent(
@@ -156,6 +173,9 @@ async def reserve_authoritative_intent(
             project_id,
             resolved.path_node_ids[0],
             resolved.node_types[0],
+            field_id=field_id,
+            start=requested_start,
+            end=requested_end,
         )
     return await reserve_and_request_dispatch_db(
         conn,
