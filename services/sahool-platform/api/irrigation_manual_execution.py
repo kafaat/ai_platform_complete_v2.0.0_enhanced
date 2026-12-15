@@ -268,6 +268,26 @@ def approved_plan_violation(
             return "EXECUTED_TIMES_REQUIRED"
         if executed_from < valid_from or executed_until > valid_until:
             return "EXECUTED_OUTSIDE_APPROVED_WINDOW"
+    # The local projection is not the authority for the execution window. v190
+    # checks those columns at INSERT, but its UPDATE guard protects only the
+    # four provenance identifiers. Re-read the owner fields before any action.
+    if state.get("operation_type") != "manual_irrigation":
+        return "APPROVED_PLAN_OPERATION_MISMATCH"
+    if state.get("plan_state") != "planned":
+        return "APPROVED_PLAN_STATE_MISMATCH"
+    try:
+        owner_from = datetime.fromisoformat(state["planned_start"])
+        owner_until = datetime.fromisoformat(state["planned_end"])
+    except (KeyError, TypeError, ValueError):
+        return "APPROVED_PLAN_WINDOW_UNVERIFIED"
+    if (
+        owner_from.utcoffset() is None
+        or owner_until.utcoffset() is None
+        or owner_until <= owner_from
+    ):
+        return "APPROVED_PLAN_WINDOW_UNVERIFIED"
+    if (valid_from, valid_until) != (owner_from, owner_until):
+        return "APPROVED_PLAN_WINDOW_MISMATCH"
     return None
 
 
@@ -313,4 +333,8 @@ async def live_plan_recheck(
         "plan_digest": state["plan_digest"],
         "decision_value_digest": state["decision_value_digest"],
         "review_state": state["review_state"],
+        "operation_type": state["operation_type"],
+        "plan_state": state["plan_state"],
+        "planned_start": state["planned_start"],
+        "planned_end": state["planned_end"],
     }
