@@ -810,9 +810,9 @@ def test_gateway_ports_stay_held_until_nginx_adopts_them(tmp_path, monkeypatch) 
 # How the stand-in nginx fails, its exit code, and what the readiness check must say. Each
 # row but ``refused`` and ``raises-after-exit`` fails one condition of the check (the request
 # raised, nginx exited, the answer is not 200 "ok") while the others pass, once for each kind
-# of exception, exit and answer. Those two fail the first two. ``refused`` is nginx dead
-# before the request. ``raises-after-exit`` raises what ``refused`` raises when its port stays
-# free, but it holds the port until the request is over, so no concurrent test can answer.
+# of exception, exit and answer. Those two fail the first two conditions. ``refused`` is
+# nginx dead before the request. ``raises-after-exit`` raises what ``refused`` raises when its
+# port stays free, but holds the port until the request is over, so no other test can answer.
 _STAND_IN_FAILURES = [
     ("refused", 3, ""),  # its port is free: a concurrent test may take it, so any true cause
     ("answered-after-exit", 4, "answered 200 'ok', after nginx exited"),
