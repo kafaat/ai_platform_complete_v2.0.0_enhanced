@@ -325,7 +325,14 @@ def registry_by_source_path() -> dict[str, tuple[str, dict]]:
         (ROOT / "docs/architecture/component_registry.json").read_text(encoding="utf-8")
     )
     by_path = {}
+    identities = {name.casefold(): name for name in registry["components"]}
     for component_id, entry in registry["components"].items():
+        for alias in (component_id, *entry.get("deployment_units", []), *entry.get("aliases", [])):
+            if not isinstance(alias, str) or not alias.strip() or alias != alias.strip():
+                raise ValueError(f"invalid component alias for {component_id}")
+            owner = identities.setdefault(alias.casefold(), component_id)
+            if owner != component_id:
+                raise ValueError(f"duplicate component alias {alias}: {owner} and {component_id}")
         path = entry["source_path"]
         if path in by_path:
             raise ValueError(f"duplicate architecture component source path: {path}")

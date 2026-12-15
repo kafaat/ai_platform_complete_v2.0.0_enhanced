@@ -653,3 +653,82 @@ def check():
         src.replace("sys.path", "plugin.path"),
     ]:
         assert _relations("tests_v9/test_t.py", bad)["unresolved"]
+
+
+def test_local_path_helper_folds_only_tracked_literal_calls():
+    src = """ROOT = Path(__file__).resolve().parents[1]
+def load(name, ignore=None):
+    path = ROOT / 'services' / 'weather-service' / f'{name}.py'
+    return spec_from_file_location('module', path)
+load(name='gdd')
+"""
+    found = _relations("tests_v9/test_t.py", src)
+    assert ("services/weather-service/gdd.py", "loader") in _edges(found)
+    assert not found["bounded"] and not found["unresolved"]
+    for other in [
+        "load(dynamic)",
+        "load('missing')",
+        "load(**kwargs)",
+        "alias = load",
+        "load = other",
+    ]:
+        assert _relations("tests_v9/test_t.py", src + other)["unresolved"]
+    assert _relations(
+        "tests_v9/test_t.py", src.replace("    return", "    path = unknown\n    return")
+    )["unresolved"]
+
+
+def test_local_path_assignments_are_specific_to_the_enclosing_test():
+    src = """def test_a():
+    directory = Path(__file__).parents[1] / "services" / "weather-service"
+    spec_from_file_location("x", directory / "gdd.py")
+def test_b():
+    directory = unknown
+    spec_from_file_location("y", directory / "gdd.py")
+"""
+    found = _relations("tests_v9/test_t.py", src)
+    assert ("services/weather-service/gdd.py", "loader") in _edges(found)
+    assert found["unresolved"] == [{"line": 6, "call": "spec_from_file_location"}]
+
+
+def test_import_helper_records_explicit_external_names_and_rejects_mixed_calls():
+    src = """def _require(module):
+    return importlib.import_module(module)
+_require("httpx")
+_require("fastapi")
+"""
+    found = _relations("tests_v9/test_t.py", src)
+    assert found["external_imports"] == ["fastapi", "httpx"]
+    assert not found["bounded"] and not found["unresolved"] and not found["edges"]
+    for other in [
+        "_require(dynamic)",
+        "_require('gdd')",
+        "_require('.local')",
+        "callback = _require",
+    ]:
+        assert _relations("tests_v9/test_t.py", src + other)["unresolved"]
+
+
+def test_guarded_path_import_requires_matching_condition_and_scope():
+    text = """import os, sys
+d = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'services', 'weather-service'))
+if d not in sys.path:
+    sys.path.insert(0,d)
+import gdd
+"""
+    result = _relations("tests_v9/test_t.py", text)
+    assert ("services/weather-service/gdd.py", "import") in _edges(result)
+    assert not result["bounded"]
+    assert _relations("tests_v9/test_t.py", text.replace("if d ", "if other "))["unresolved"]
+
+
+def test_path_arguments_do_not_guess_a_missing_target():
+    src = """import pathlib
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+def load(path):
+    return spec_from_file_location('x', path)
+load(ROOT / 'services' / 'weather-service' / 'gdd.py')
+"""
+    found = _relations("tests_v9/test_t.py", src)
+    assert ("services/weather-service/gdd.py", "loader") in _edges(found)
+    assert _relations("tests_v9/test_t.py", src + "load(unknown)")["unresolved"]

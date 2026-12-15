@@ -366,3 +366,18 @@ def test_display_label_falls_back_to_the_registry_domain_only_when_unclassified(
     )
     assert rows["knowledge-graph"].domain == mod.DOMAIN_MAP["knowledge"]
     assert rows["knowledge-graph"].architecture_domain == "knowledge"
+
+
+@pytest.mark.parametrize("collision", ["a", "ALPHA", "beta"])
+def test_canonical_identity_rejects_overlapping_names(tmp_path, monkeypatch, collision):
+    mod = _load_module()
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    registry = tmp_path / "docs/architecture/component_registry.json"
+    registry.parent.mkdir(parents=True)
+    components = {
+        "a": {"source_path": "services/a", "deployment_units": ["alpha"], "aliases": ["beta"]},
+        "b": {"source_path": "services/b", "deployment_units": [collision]},
+    }
+    registry.write_text(json.dumps({"components": components}), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate component alias"):
+        mod.registry_by_source_path()

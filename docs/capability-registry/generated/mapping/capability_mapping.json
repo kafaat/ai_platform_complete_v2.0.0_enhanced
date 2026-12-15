@@ -32,9 +32,9 @@
       "raw": 3670
     },
     "test_dependency_files": 2271,
-    "test_dependency_edges": 6874,
+    "test_dependency_edges": 6991,
     "test_dependency_bounded_files": 1321,
-    "test_dependency_unresolved_relations": 165
+    "test_dependency_unresolved_relations": 79
   },
   "capabilities": [
     {
@@ -57588,16 +57588,27 @@
       "test": ".claude/skills/adaptive-test-accelerator/tests/test_contracts.py",
       "bounded": false,
       "unbounded_reasons": [
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "tree_wide_scan"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 16,
-          "call": "spec_from_file_location"
+          "source": ".claude/skills/adaptive-test-accelerator/scripts/checkpoint_runner.py",
+          "kind": "loader",
+          "line": 16
+        },
+        {
+          "source": ".claude/skills/adaptive-test-accelerator/scripts/duration_planner.py",
+          "kind": "loader",
+          "line": 16
+        },
+        {
+          "source": ".claude/skills/adaptive-test-accelerator/scripts/resource_profile.py",
+          "kind": "loader",
+          "line": 16
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": ".claude/skills/work-continuation/tests/test_contracts.py",
@@ -57854,11 +57865,21 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "dynamic_loader",
         "reads_repository_data_file",
-        "subprocess",
-        "unresolved_dynamic_relation"
+        "subprocess"
       ],
       "edges": [
+        {
+          "source": "firmware/esp32_mesh_gateway/test/gen_cmd_auth_v2_vectors.py",
+          "kind": "loader",
+          "line": 42
+        },
+        {
+          "source": "services/actuator-service/actuator_runtime.py",
+          "kind": "loader",
+          "line": 42
+        },
         {
           "source": "services/actuator-service/actuator_runtime.py",
           "kind": "source_read",
@@ -57866,8 +57887,18 @@
         },
         {
           "source": "services/actuator-service/cmd_signing_v2.py",
+          "kind": "loader",
+          "line": 42
+        },
+        {
+          "source": "services/actuator-service/cmd_signing_v2.py",
           "kind": "source_read",
           "line": 49
+        },
+        {
+          "source": "services/actuator-service/command_delivery.py",
+          "kind": "loader",
+          "line": 42
         },
         {
           "source": "services/actuator-service/command_delivery.py",
@@ -57880,12 +57911,7 @@
           "line": 764
         }
       ],
-      "unresolved": [
-        {
-          "line": 42,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "services/actuator-service/test_dedup_compensation.py",
@@ -60334,21 +60360,21 @@
       "test": "services/local-ai-rag/test_rag_offline_guards.py",
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
+        {
+          "source": "services/local-ai-rag/main.py",
+          "kind": "loader",
+          "line": 50
+        },
         {
           "source": "services/local-ai-rag/main.py",
           "kind": "source_read",
           "line": 49
         }
       ],
-      "unresolved": [
-        {
-          "line": 50,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "services/model-registry-adapter/tests/test_claim_recovery.py",
@@ -70357,9 +70383,14 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
+        {
+          "source": "services/indicators-service/main.py",
+          "kind": "loader",
+          "line": 184
+        },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
@@ -70381,16 +70412,7 @@
           "line": 28
         }
       ],
-      "unresolved": [
-        {
-          "line": 184,
-          "call": "spec_from_file_location"
-        },
-        {
-          "line": 252,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "services/sahool-platform/tests/test_indicators_dashboard.py",
@@ -72282,14 +72304,24 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "reads_repository_data_file"
       ],
       "edges": [
         {
           "source": "scripts/ci/decision_sor_shadow_promotion_gate.py",
           "kind": "source_read",
           "line": 13
+        },
+        {
+          "source": "services/decision-service/main.py",
+          "kind": "loader",
+          "line": 23
+        },
+        {
+          "source": "services/sahool-platform/api/decision_sor_mode.py",
+          "kind": "loader",
+          "line": 23
         },
         {
           "source": "services/sahool-platform/api/decision_sor_mode.py",
@@ -72302,12 +72334,7 @@
           "line": 15
         }
       ],
-      "unresolved": [
-        {
-          "line": 23,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "services/sahool-platform/tests/test_p0_4_decision_sor_staging_probe_guard.py",
@@ -75923,7 +75950,7 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -75960,14 +75987,14 @@
           "source": "services/sahool-platform/api/water_ledger_inputs.py",
           "kind": "import",
           "line": 15
+        },
+        {
+          "source": "services/weather-service/et0.py",
+          "kind": "loader",
+          "line": 225
         }
       ],
-      "unresolved": [
-        {
-          "line": 225,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "services/sahool-platform/tests/test_water_twin_sensor_join.py",
@@ -80391,15 +80418,16 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 27,
-          "call": "spec_from_file_location"
+          "source": "services/sahool-platform/api/irrigation_activation_gate.py",
+          "kind": "loader",
+          "line": 27
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests/irrigation/test_irrigation_capacity_reservation.py",
@@ -80496,15 +80524,21 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 28,
-          "call": "spec_from_file_location"
+          "source": "services/sahool-platform/api/irrigation_capacity_reservation.py",
+          "kind": "loader",
+          "line": 28
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_reservation_adapter.py",
+          "kind": "loader",
+          "line": 28
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests/irrigation/test_irrigation_reservation_lifecycle_worker.py",
@@ -81284,15 +81318,26 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 21,
-          "call": "spec_from_file_location"
+          "source": "services/sahool-platform/core/field_context_coordinator.py",
+          "kind": "loader",
+          "line": 21
+        },
+        {
+          "source": "services/sahool-platform/core/guardrails.py",
+          "kind": "loader",
+          "line": 21
+        },
+        {
+          "source": "services/sahool-platform/core/mcp_tool_registry.py",
+          "kind": "loader",
+          "line": 21
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests/test_guardrail_metrics.py",
@@ -82690,22 +82735,36 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "dynamic_loader",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
+          "source": "services/agriai-engine/evidence_bundle.py",
+          "kind": "loader",
+          "line": 19
+        },
+        {
+          "source": "services/agriai-engine/main.py",
+          "kind": "loader",
+          "line": 19
+        },
+        {
+          "source": "services/agriai-engine/profit_planner.py",
+          "kind": "loader",
+          "line": 19
+        },
+        {
           "source": "services/agriai-engine/replay.py",
           "kind": "loader",
-          "line": 308
+          "line": 19
+        },
+        {
+          "source": "services/agriai-engine/wofost_adapter.py",
+          "kind": "loader",
+          "line": 19
         }
       ],
-      "unresolved": [
-        {
-          "line": 19,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_agronomic_replay_shape.py",
@@ -83698,9 +83757,9 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "dynamic_loader",
         "subprocess",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "tree_wide_scan"
       ],
       "edges": [
         {
@@ -83714,21 +83773,22 @@
           "line": 37
         },
         {
+          "source": "services/field-segmentation/main.py",
+          "kind": "loader",
+          "line": 236
+        },
+        {
+          "source": "services/raster-service/routers/observability.py",
+          "kind": "loader",
+          "line": 201
+        },
+        {
           "source": "shared/dependency_readiness.py",
           "kind": "import",
           "line": 92
         }
       ],
-      "unresolved": [
-        {
-          "line": 201,
-          "call": "spec_from_file_location"
-        },
-        {
-          "line": 236,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_ai_tool_executor_v55.py",
@@ -84597,22 +84657,22 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "shared_test_helper",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "shared_test_helper"
       ],
       "edges": [
+        {
+          "source": "services/auth/main.py",
+          "kind": "loader",
+          "line": 93
+        },
         {
           "source": "tests_v9/service_module.py",
           "kind": "import",
           "line": 84
         }
       ],
-      "unresolved": [
-        {
-          "line": 93,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_auth_admin_stepup_mfa.py",
@@ -84644,22 +84704,22 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "shared_test_helper",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "shared_test_helper"
       ],
       "edges": [
+        {
+          "source": "services/auth/main.py",
+          "kind": "loader",
+          "line": 72
+        },
         {
           "source": "tests_v9/service_module.py",
           "kind": "import",
           "line": 63
         }
       ],
-      "unresolved": [
-        {
-          "line": 72,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_auth_audit_log_inputs.py",
@@ -84745,22 +84805,22 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "shared_test_helper",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "shared_test_helper"
       ],
       "edges": [
+        {
+          "source": "services/auth/main.py",
+          "kind": "loader",
+          "line": 45
+        },
         {
           "source": "tests_v9/service_module.py",
           "kind": "import",
           "line": 28
         }
       ],
-      "unresolved": [
-        {
-          "line": 45,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_auth_e2e.py",
@@ -87009,15 +87069,16 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 39,
-          "call": "spec_from_file_location"
+          "source": "services/raster-service/object_store.py",
+          "kind": "loader",
+          "line": 39
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_cdse_catalog_hardening_20260626.py",
@@ -87510,9 +87571,9 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "dynamic_loader",
         "reads_repository_data_file",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "tree_wide_scan"
       ],
       "edges": [
         {
@@ -87521,9 +87582,19 @@
           "line": 71
         },
         {
+          "source": "scripts/ci/ci_invoked_locale_preamble_guard.py",
+          "kind": "loader",
+          "line": 25
+        },
+        {
           "source": "scripts/ci/claim_base_guard.py",
           "kind": "source_read",
           "line": 80
+        },
+        {
+          "source": "scripts/ci/guard_catalogue.py",
+          "kind": "loader",
+          "line": 25
         },
         {
           "source": "scripts/ci/guard_catalogue.py",
@@ -87546,19 +87617,14 @@
           "line": 70
         }
       ],
-      "unresolved": [
-        {
-          "line": 25,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_ci_path_membership_portability.py",
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -87567,17 +87633,27 @@
           "line": 78
         },
         {
+          "source": "scripts/ci/generate_service_inventory.py",
+          "kind": "loader",
+          "line": 39
+        },
+        {
+          "source": "scripts/ci/health_readiness_schema_guard.py",
+          "kind": "loader",
+          "line": 39
+        },
+        {
+          "source": "scripts/ci/tenant_guc_scope_guard.py",
+          "kind": "loader",
+          "line": 39
+        },
+        {
           "source": "services/auth/main.py",
           "kind": "source_read",
           "line": 151
         }
       ],
-      "unresolved": [
-        {
-          "line": 39,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_ci_unbounded_wait_guard.py",
@@ -87946,45 +88022,55 @@
       "test": "tests_v9/test_compose_auth_sink_guard.py",
       "bounded": false,
       "unbounded_reasons": [
+        "dynamic_loader",
         "reads_repository_data_file",
-        "subprocess",
-        "unresolved_dynamic_relation"
+        "subprocess"
       ],
       "edges": [
         {
           "source": "scripts/ci/compose_auth_sink_guard.py",
+          "kind": "loader",
+          "line": 42
+        },
+        {
+          "source": "scripts/ci/compose_auth_sink_guard.py",
           "kind": "source_read",
           "line": 35
+        },
+        {
+          "source": "scripts/ci/compose_surface.py",
+          "kind": "loader",
+          "line": 42
         }
       ],
-      "unresolved": [
-        {
-          "line": 42,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_compose_no_default_secrets_guard.py",
       "bounded": false,
       "unbounded_reasons": [
+        "dynamic_loader",
         "reads_repository_data_file",
-        "subprocess",
-        "unresolved_dynamic_relation"
+        "subprocess"
       ],
       "edges": [
         {
           "source": "scripts/ci/compose_no_default_secrets_guard.py",
+          "kind": "loader",
+          "line": 34
+        },
+        {
+          "source": "scripts/ci/compose_no_default_secrets_guard.py",
           "kind": "source_read",
           "line": 28
+        },
+        {
+          "source": "scripts/ci/compose_surface.py",
+          "kind": "loader",
+          "line": 34
         }
       ],
-      "unresolved": [
-        {
-          "line": 34,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_compose_odoo_db_separation.py",
@@ -88815,10 +88901,15 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "tree_wide_scan"
       ],
       "edges": [
+        {
+          "source": "scripts/ci/cross_service_path_contract_guard.py",
+          "kind": "loader",
+          "line": 34
+        },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
           "kind": "source_read",
@@ -88855,12 +88946,7 @@
           "line": 100
         }
       ],
-      "unresolved": [
-        {
-          "line": 34,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_crs_service_shared.py",
@@ -89201,7 +89287,8 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file"
+        "reads_repository_data_file",
+        "tree_wide_scan"
       ],
       "edges": [
         {
@@ -89510,18 +89597,24 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "dynamic_loader",
         "reads_repository_data_file",
         "subprocess",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "tree_wide_scan"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 49,
-          "call": "spec_from_file_location"
+          "source": "services/decision-service/cutover.py",
+          "kind": "loader",
+          "line": 49
+        },
+        {
+          "source": "services/decision-service/staging_probe.py",
+          "kind": "loader",
+          "line": 49
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_deeptest_runtime_fixes_20261206.py",
@@ -89811,9 +89904,13 @@
     },
     {
       "test": "tests_v9/test_digital_twin_season_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -89842,12 +89939,7 @@
           "line": 95
         }
       ],
-      "unresolved": [
-        {
-          "line": 46,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_disease_field_state_feed.py",
@@ -89976,8 +90068,8 @@
       "test": "tests_v9/test_e2e_cdse_to_element84_switch_v31_4.py",
       "bounded": false,
       "unbounded_reasons": [
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "tree_wide_scan"
       ],
       "edges": [
         {
@@ -89986,45 +90078,22 @@
           "line": 501
         },
         {
+          "source": "services/raster-service/raster_cdse_processing.py",
+          "kind": "loader",
+          "line": 744
+        },
+        {
           "source": "services/raster-service/stac_search.py",
           "kind": "import",
           "line": 127
+        },
+        {
+          "source": "services/raster-service/stac_search.py",
+          "kind": "loader",
+          "line": 222
         }
       ],
-      "unresolved": [
-        {
-          "line": 222,
-          "call": "spec_from_file_location"
-        },
-        {
-          "line": 312,
-          "call": "spec_from_file_location"
-        },
-        {
-          "line": 430,
-          "call": "spec_from_file_location"
-        },
-        {
-          "line": 551,
-          "call": "spec_from_file_location"
-        },
-        {
-          "line": 744,
-          "call": "spec_from_file_location"
-        },
-        {
-          "line": 823,
-          "call": "spec_from_file_location"
-        },
-        {
-          "line": 1014,
-          "call": "spec_from_file_location"
-        },
-        {
-          "line": 1072,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_e2e_findings_regressions.py",
@@ -90224,31 +90293,53 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 27,
-          "call": "spec_from_file_location"
+          "source": "services/edge-inference/models/pest_detector.py",
+          "kind": "loader",
+          "line": 27
+        },
+        {
+          "source": "services/edge-inference/models/yield_estimator.py",
+          "kind": "loader",
+          "line": 27
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_edge_model_artifact_integrity.py",
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "tree_wide_scan"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 39,
-          "call": "spec_from_file_location"
+          "source": "services/edge-inference/download_models.py",
+          "kind": "loader",
+          "line": 39
+        },
+        {
+          "source": "services/edge-inference/model_artifact_gate.py",
+          "kind": "loader",
+          "line": 39
+        },
+        {
+          "source": "services/edge-inference/models/pest_detector.py",
+          "kind": "loader",
+          "line": 39
+        },
+        {
+          "source": "services/edge-inference/models/yield_estimator.py",
+          "kind": "loader",
+          "line": 39
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_edge_model_digest_contract.py",
@@ -90388,9 +90479,14 @@
     },
     {
       "test": "tests_v9/test_edge_sync_tenant_per_request_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi",
+        "httpx"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -90409,12 +90505,7 @@
           "line": 96
         }
       ],
-      "unresolved": [
-        {
-          "line": 44,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_element84_legacy_inventory.py",
@@ -90727,15 +90818,21 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 21,
-          "call": "spec_from_file_location"
+          "source": "services/odoo-bridge/erp_provider.py",
+          "kind": "loader",
+          "line": 21
+        },
+        {
+          "source": "services/odoo-bridge/erp_runtime.py",
+          "kind": "loader",
+          "line": 21
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_erp_sync_schema_honesty.py",
@@ -90987,10 +91084,16 @@
         "directory_reference",
         "dynamic_loader",
         "reads_repository_data_file",
+        "shared_test_helper",
         "tree_wide_scan",
         "unresolved_dynamic_relation"
       ],
       "edges": [
+        {
+          "source": "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
+          "kind": "import",
+          "line": 46
+        },
         {
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "loader",
@@ -90998,10 +91101,6 @@
         }
       ],
       "unresolved": [
-        {
-          "line": 46,
-          "import": "irrigation_dispatch_relay_worker"
-        },
         {
           "line": 240,
           "import": "worker_heartbeat"
@@ -91684,10 +91783,25 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "reads_repository_data_file"
       ],
       "edges": [
+        {
+          "source": "scripts/ops/farm_access_backfill.py",
+          "kind": "loader",
+          "line": 352
+        },
+        {
+          "source": "scripts/ops/farm_access_common.py",
+          "kind": "loader",
+          "line": 352
+        },
+        {
+          "source": "scripts/ops/farm_access_diff.py",
+          "kind": "loader",
+          "line": 352
+        },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
@@ -91744,28 +91858,29 @@
           "line": 706
         }
       ],
-      "unresolved": [
-        {
-          "line": 352,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_farm_book_corrections_and_categories.py",
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "tree_wide_scan"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 44,
-          "call": "spec_from_file_location"
+          "source": "services/sahool-platform/core/farm_costing.py",
+          "kind": "loader",
+          "line": 44
+        },
+        {
+          "source": "services/sahool-platform/core/simple_farm_book.py",
+          "kind": "loader",
+          "line": 44
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_farm_book_receipt_field.py",
@@ -93349,9 +93464,14 @@
     },
     {
       "test": "tests_v9/test_field_task_on_api_field_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi",
+        "httpx"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -93380,26 +93500,36 @@
           "line": 89
         }
       ],
-      "unresolved": [
-        {
-          "line": 36,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_field_task_scouting_anomaly_live_pg.py",
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "reads_repository_data_file"
       ],
       "edges": [
         {
           "source": "services/field-management-service/main.py",
+          "kind": "loader",
+          "line": 95
+        },
+        {
+          "source": "services/field-management-service/main.py",
           "kind": "source_read",
           "line": 53
+        },
+        {
+          "source": "services/vegetation-analysis-service/anomaly_engine.py",
+          "kind": "loader",
+          "line": 95
+        },
+        {
+          "source": "services/vegetation-analysis-service/ground_verification_bridge.py",
+          "kind": "loader",
+          "line": 95
         },
         {
           "source": "shared/security/service_tenant_assertion.py",
@@ -93407,12 +93537,7 @@
           "line": 259
         }
       ],
-      "unresolved": [
-        {
-          "line": 95,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_field_terrain_foundation_v31_2.py",
@@ -94241,23 +94366,28 @@
       "test": "tests_v9/test_generated_write_targets.py",
       "bounded": false,
       "unbounded_reasons": [
+        "dynamic_loader",
         "reads_repository_data_file",
-        "subprocess",
-        "unresolved_dynamic_relation"
+        "subprocess"
       ],
       "edges": [
         {
           "source": "scripts/ci/generated_write_targets.py",
+          "kind": "loader",
+          "line": 34
+        },
+        {
+          "source": "scripts/ci/generated_write_targets.py",
           "kind": "source_read",
           "line": 107
+        },
+        {
+          "source": "scripts/ci/resolve_merge_conflicts.py",
+          "kind": "loader",
+          "line": 34
         }
       ],
-      "unresolved": [
-        {
-          "line": 34,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_georag_metadata_boundary.py",
@@ -94441,9 +94571,14 @@
     },
     {
       "test": "tests_v9/test_governed_learning_review_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi",
+        "httpx"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -94462,12 +94597,7 @@
           "line": 131
         }
       ],
-      "unresolved": [
-        {
-          "line": 45,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_guard_catalogue.py",
@@ -95878,9 +96008,14 @@
     },
     {
       "test": "tests_v9/test_internal_tenant_assertion_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi",
+        "httpx"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -95904,12 +96039,7 @@
           "line": 43
         }
       ],
-      "unresolved": [
-        {
-          "line": 35,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_internal_tenant_assertion_w0_05.py",
@@ -96029,12 +96159,17 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "dynamic_loader",
         "reads_repository_data_file",
         "shared_test_helper",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "tree_wide_scan"
       ],
       "edges": [
+        {
+          "source": "services/auth/main.py",
+          "kind": "loader",
+          "line": 42
+        },
         {
           "source": "services/auth/routers/invitations.py",
           "kind": "source_read",
@@ -96046,12 +96181,7 @@
           "line": 101
         }
       ],
-      "unresolved": [
-        {
-          "line": 42,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_iot_devices.py",
@@ -96693,21 +96823,21 @@
       "test": "tests_v9/test_irrx1_pcert_real_postgres.py",
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
+        {
+          "source": "tests_v9/test_manual_irrigation_plan_readback.py",
+          "kind": "loader",
+          "line": 296
+        },
         {
           "source": "tests_v9/test_manual_irrigation_plan_readback.py",
           "kind": "source_read",
           "line": 297
         }
       ],
-      "unresolved": [
-        {
-          "line": 296,
-          "call": "run_path"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_isolated_runtime_gate.py",
@@ -97037,45 +97167,63 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 24,
-          "call": "spec_from_file_location"
+          "source": "services/knowledge-graph/kg_store.py",
+          "kind": "loader",
+          "line": 24
+        },
+        {
+          "source": "services/knowledge-graph/main.py",
+          "kind": "loader",
+          "line": 24
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_kg_edges_bounded_read.py",
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 33,
-          "call": "spec_from_file_location"
+          "source": "services/knowledge-graph/kg_store.py",
+          "kind": "loader",
+          "line": 33
+        },
+        {
+          "source": "services/knowledge-graph/main.py",
+          "kind": "loader",
+          "line": 33
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_kg_global_reference_only.py",
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 169,
-          "call": "spec_from_file_location"
+          "source": "services/knowledge-graph/kg_store.py",
+          "kind": "loader",
+          "line": 169
+        },
+        {
+          "source": "services/knowledge-graph/main.py",
+          "kind": "loader",
+          "line": 169
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_kg_postgres_backend_unit.py",
@@ -97536,10 +97684,14 @@
     },
     {
       "test": "tests_v9/test_ledger_season_currency_governance_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "reads_repository_data_file"
       ],
       "edges": [
         {
@@ -97583,12 +97735,7 @@
           "line": 737
         }
       ],
-      "unresolved": [
-        {
-          "line": 42,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_lexicographic_irrigation_mpc.py",
@@ -98178,21 +98325,26 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
+        {
+          "source": "services/mcp_servers/market_server.py",
+          "kind": "loader",
+          "line": 39
+        },
         {
           "source": "services/mcp_servers/shared/__init__.py",
           "kind": "import",
           "line": 62
+        },
+        {
+          "source": "services/mcp_servers/shared/oauth_middleware.py",
+          "kind": "loader",
+          "line": 39
         }
       ],
-      "unresolved": [
-        {
-          "line": 39,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_master_data.py",
@@ -98409,10 +98561,20 @@
       "test": "tests_v9/test_mcp_weather_archive_host.py",
       "bounded": false,
       "unbounded_reasons": [
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "tree_wide_scan"
       ],
       "edges": [
+        {
+          "source": "services/mcp_servers/shared/oauth_middleware.py",
+          "kind": "loader",
+          "line": 104
+        },
+        {
+          "source": "services/mcp_servers/shared/streamable_http.py",
+          "kind": "loader",
+          "line": 104
+        },
         {
           "source": "services/mcp_servers/weather_server.py",
           "kind": "import",
@@ -98424,32 +98586,32 @@
           "line": 34
         }
       ],
-      "unresolved": [
-        {
-          "line": 104,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_mcp_weather_et0_engine_delegation.py",
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
+        {
+          "source": "services/mcp_servers/shared/oauth_middleware.py",
+          "kind": "loader",
+          "line": 57
+        },
+        {
+          "source": "services/mcp_servers/shared/streamable_http.py",
+          "kind": "loader",
+          "line": 57
+        },
         {
           "source": "services/mcp_servers/weather_server.py",
           "kind": "import",
           "line": 73
         }
       ],
-      "unresolved": [
-        {
-          "line": 57,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_measured_on_carried_stamp.py",
@@ -98516,21 +98678,36 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
           "source": "mosquitto/device_acl.py",
+          "kind": "loader",
+          "line": 25
+        },
+        {
+          "source": "mosquitto/device_acl.py",
           "kind": "source_read",
           "line": 34
+        },
+        {
+          "source": "services/actuator-service/actuator_runtime.py",
+          "kind": "loader",
+          "line": 25
+        },
+        {
+          "source": "services/actuator-service/device_telemetry.py",
+          "kind": "loader",
+          "line": 25
+        },
+        {
+          "source": "services/actuator-service/mqtt_transport.py",
+          "kind": "loader",
+          "line": 25
         }
       ],
-      "unresolved": [
-        {
-          "line": 25,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_mfa_crypto_v29_5.py",
@@ -98708,21 +98885,21 @@
       "test": "tests_v9/test_modbus_decoder_20260703.py",
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
           "source": "services/soil-service/main.py",
           "kind": "import",
           "line": 132
+        },
+        {
+          "source": "services/soil-service/modbus_decoder.py",
+          "kind": "loader",
+          "line": 27
         }
       ],
-      "unresolved": [
-        {
-          "line": 27,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_model_promotion_ack_live_pg.py",
@@ -99292,22 +99469,22 @@
       "test": "tests_v9/test_no_manual_backup_files_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "subprocess",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "subprocess"
       ],
       "edges": [
+        {
+          "source": "scripts/ci/no_manual_backup_files_guard.py",
+          "kind": "loader",
+          "line": 30
+        },
         {
           "source": "services/weather-service/main.py",
           "kind": "source_read",
           "line": 97
         }
       ],
-      "unresolved": [
-        {
-          "line": 30,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_no_merge_conflict_markers_guard.py",
@@ -99771,9 +99948,9 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "dynamic_loader",
         "reads_repository_data_file",
-        "subprocess",
-        "unresolved_dynamic_relation"
+        "subprocess"
       ],
       "edges": [
         {
@@ -99797,6 +99974,16 @@
           "line": 453
         },
         {
+          "source": "services/qdrant-seed/seed.py",
+          "kind": "loader",
+          "line": 613
+        },
+        {
+          "source": "services/rag-retrieval/main.py",
+          "kind": "loader",
+          "line": 587
+        },
+        {
           "source": "services/sahool-platform/api/ai_provider_config.py",
           "kind": "loader",
           "line": 454
@@ -99807,16 +99994,7 @@
           "line": 454
         }
       ],
-      "unresolved": [
-        {
-          "line": 587,
-          "call": "spec_from_file_location"
-        },
-        {
-          "line": 613,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_open_meteo_key_scope.py",
@@ -101064,72 +101242,84 @@
     },
     {
       "test": "tests_v9/test_pool_shutdown_followups_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi"
+      ],
       "bounded": false,
       "unbounded_reasons": [
+        "dynamic_loader",
         "reads_repository_data_file",
-        "subprocess",
-        "unresolved_dynamic_relation"
+        "subprocess"
       ],
       "edges": [],
-      "unresolved": [
-        {
-          "line": 236,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_pool_single_owner_audit.py",
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "dynamic_loader",
         "subprocess",
         "unresolved_dynamic_relation"
       ],
       "edges": [
         {
+          "source": "services/decision-service/persistence.py",
+          "kind": "loader",
+          "line": 63
+        },
+        {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
           "line": 256
+        },
+        {
+          "source": "services/vegetation-analysis-service/anomaly_store_pg.py",
+          "kind": "loader",
+          "line": 63
         }
       ],
       "unresolved": [
         {
           "line": 60,
           "call": "spec_from_file_location"
-        },
-        {
-          "line": 63,
-          "call": "spec_from_file_location"
         }
       ]
     },
     {
       "test": "tests_v9/test_pool_single_owner_live_pg.py",
+      "external_imports": [
+        "fastapi"
+      ],
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "dynamic_loader",
         "unresolved_dynamic_relation"
       ],
       "edges": [
         {
+          "source": "services/decision-service/persistence.py",
+          "kind": "loader",
+          "line": 41
+        },
+        {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
           "line": 201
+        },
+        {
+          "source": "services/vegetation-analysis-service/anomaly_store_pg.py",
+          "kind": "loader",
+          "line": 41
         }
       ],
       "unresolved": [
         {
           "line": 38,
           "call": "spec_from_file_location"
-        },
-        {
-          "line": 41,
-          "call": "spec_from_file_location"
-        },
-        {
-          "line": 183,
-          "call": "import_module"
         }
       ]
     },
@@ -103102,16 +103292,22 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "tree_wide_scan"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 39,
-          "call": "spec_from_file_location"
+          "source": "services/raster-service/raster_security_context.py",
+          "kind": "loader",
+          "line": 39
+        },
+        {
+          "source": "services/raster-service/raster_settings.py",
+          "kind": "loader",
+          "line": 39
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_raster_reflectance_scaling.py",
@@ -103249,21 +103445,26 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
+        {
+          "source": "services/raster-tiler-service/main.py",
+          "kind": "loader",
+          "line": 41
+        },
+        {
+          "source": "shared/runtime_identity.py",
+          "kind": "loader",
+          "line": 41
+        },
         {
           "source": "shared/runtime_identity.py",
           "kind": "source_read",
           "line": 31
         }
       ],
-      "unresolved": [
-        {
-          "line": 41,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_raster_topographic_qa_guard.py",
@@ -105963,15 +106164,21 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 33,
-          "call": "spec_from_file_location"
+          "source": "scripts/architecture/s5_decision_live_closure_receipt.py",
+          "kind": "loader",
+          "line": 33
+        },
+        {
+          "source": "scripts/architecture/s5_decision_live_closure_receipt_guard.py",
+          "kind": "loader",
+          "line": 33
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_sahool_brain_forensic.py",
@@ -106065,9 +106272,9 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "dynamic_loader",
         "reads_repository_data_file",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "tree_wide_scan"
       ],
       "edges": [
         {
@@ -106081,6 +106288,11 @@
           "line": 243
         },
         {
+          "source": "services/sam2-inference/main.py",
+          "kind": "loader",
+          "line": 92
+        },
+        {
           "source": "services/sam2-inference/sam2_runtime.py",
           "kind": "loader",
           "line": 22
@@ -106091,12 +106303,7 @@
           "line": 18
         }
       ],
-      "unresolved": [
-        {
-          "line": 92,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_sam2_live_gpu_gate.py",
@@ -106644,9 +106851,13 @@
     },
     {
       "test": "tests_v9/test_season_state_sources_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -106690,12 +106901,7 @@
           "line": 106
         }
       ],
-      "unresolved": [
-        {
-          "line": 53,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_season_supersession_boundary_live_pg.py",
@@ -107382,37 +107588,41 @@
       "test": "tests_v9/test_sim_pcse_flag_and_safety.py",
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "shared_test_helper"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 23,
-          "import": "wofost_adapter"
+          "source": "services/agriai-engine/wofost_adapter.py",
+          "kind": "import",
+          "line": 23
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_simulation_capability_contract.py",
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "shared_test_helper"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 21,
-          "import": "sim_crop_registry"
+          "source": "services/agriai-engine/sim_crop_registry.py",
+          "kind": "import",
+          "line": 21
         },
         {
-          "line": 22,
-          "import": "simulation_capability"
+          "source": "services/agriai-engine/simulation_capability.py",
+          "kind": "import",
+          "line": 22
         },
         {
-          "line": 23,
-          "import": "simulation_io"
+          "source": "services/agriai-engine/simulation_io.py",
+          "kind": "import",
+          "line": 23
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_simulation_single_truth_guard.py",
@@ -107489,10 +107699,14 @@
     },
     {
       "test": "tests_v9/test_soil_hydraulic_projection_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "httpx"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "shared_test_helper",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "shared_test_helper"
       ],
       "edges": [
         {
@@ -107511,12 +107725,7 @@
           "line": 35
         }
       ],
-      "unresolved": [
-        {
-          "line": 47,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_soil_ingest_atomic.py",
@@ -107827,17 +108036,28 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "dynamic_loader",
         "reads_repository_data_file",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "tree_wide_scan"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 74,
-          "call": "spec_from_file_location"
+          "source": "services/soil-service/jsonb_values.py",
+          "kind": "loader",
+          "line": 74
+        },
+        {
+          "source": "services/soil-service/plan_copy_store.py",
+          "kind": "loader",
+          "line": 74
+        },
+        {
+          "source": "services/soil-service/plan_origin.py",
+          "kind": "loader",
+          "line": 74
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_soil_sampling_planner_v61.py",
@@ -107916,7 +108136,7 @@
       "test": "tests_v9/test_soil_science_20260703.py",
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -107930,17 +108150,22 @@
           "line": 301
         },
         {
+          "source": "services/soil-service/soil_science.py",
+          "kind": "loader",
+          "line": 28
+        },
+        {
           "source": "services/soil-service/soilgrids_client.py",
           "kind": "import",
           "line": 264
+        },
+        {
+          "source": "services/soil-service/soilgrids_client.py",
+          "kind": "loader",
+          "line": 28
         }
       ],
-      "unresolved": [
-        {
-          "line": 28,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_soil_service_tests_are_wired.py",
@@ -108687,22 +108912,22 @@
       "test": "tests_v9/test_tenant_guc_name_convergence_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "reads_repository_data_file"
       ],
       "edges": [
+        {
+          "source": "scripts/ci/tenant_guc_name_convergence_guard.py",
+          "kind": "loader",
+          "line": 35
+        },
         {
           "source": "scripts/ci/tenant_guc_name_convergence_guard.py",
           "kind": "source_read",
           "line": 217
         }
       ],
-      "unresolved": [
-        {
-          "line": 35,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_tenant_guc_scope_guard.py",
@@ -109214,21 +109439,36 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
+        {
+          "source": "services/sahool-platform/api/routers/trials.py",
+          "kind": "loader",
+          "line": 27
+        },
+        {
+          "source": "services/sahool-platform/api/trial_engine.py",
+          "kind": "loader",
+          "line": 27
+        },
+        {
+          "source": "services/sahool-platform/api/trial_models.py",
+          "kind": "loader",
+          "line": 27
+        },
+        {
+          "source": "tests_v9/test_roadmap_phase23.py",
+          "kind": "loader",
+          "line": 27
+        },
         {
           "source": "tests_v9/test_roadmap_phase23.py",
           "kind": "source_read",
           "line": 59
         }
       ],
-      "unresolved": [
-        {
-          "line": 27,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_trial_randomization_integrity.py",
@@ -109840,17 +110080,28 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "dynamic_loader",
         "subprocess",
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "tree_wide_scan"
       ],
-      "edges": [],
-      "unresolved": [
+      "edges": [
         {
-          "line": 47,
-          "call": "spec_from_file_location"
+          "source": "tools/uwrp_learning_candidate/experience-collector/scripts/experience_journal.py",
+          "kind": "loader",
+          "line": 47
+        },
+        {
+          "source": "tools/uwrp_learning_candidate/improvement-engine/scripts/draft_proposals.py",
+          "kind": "loader",
+          "line": 47
+        },
+        {
+          "source": "tools/uwrp_learning_candidate/skill-regression-lab/scripts/compare_trials.py",
+          "kind": "loader",
+          "line": 47
         }
-      ]
+      ],
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_v10_modules.py",
@@ -110047,11 +110298,13 @@
     },
     {
       "test": "tests_v9/test_v238_actuator_delivery_state_live_pg.py",
+      "external_imports": [
+        "asyncpg"
+      ],
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "dynamic_loader",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -110060,12 +110313,7 @@
           "line": 215
         }
       ],
-      "unresolved": [
-        {
-          "line": 50,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_v239_detection_provenance_live_pg.py",
@@ -110172,8 +110420,8 @@
       "test": "tests_v9/test_v25_audit_followups.py",
       "bounded": false,
       "unbounded_reasons": [
-        "tree_wide_scan",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "tree_wide_scan"
       ],
       "edges": [
         {
@@ -110197,6 +110445,11 @@
           "line": 201
         },
         {
+          "source": "services/soil-service/soilgrids_cache.py",
+          "kind": "loader",
+          "line": 249
+        },
+        {
           "source": "services/soil-service/soilgrids_client.py",
           "kind": "loader",
           "line": 45
@@ -110207,19 +110460,14 @@
           "line": 46
         }
       ],
-      "unresolved": [
-        {
-          "line": 249,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_v25_seed_and_raster_quality.py",
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -110233,17 +110481,17 @@
           "line": 102
         },
         {
+          "source": "services/qdrant-seed/seed.py",
+          "kind": "loader",
+          "line": 19
+        },
+        {
           "source": "services/raster-service/raster_indicator_product.py",
           "kind": "import",
           "line": 71
         }
       ],
-      "unresolved": [
-        {
-          "line": 19,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_v26_season_payload_and_dates_contract.py",
@@ -110644,22 +110892,27 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "subprocess",
-        "unresolved_dynamic_relation"
+        "dynamic_loader",
+        "subprocess"
       ],
       "edges": [
+        {
+          "source": "services/video-processor/zlmedia_client.py",
+          "kind": "loader",
+          "line": 33
+        },
+        {
+          "source": "shared/logging_config.py",
+          "kind": "loader",
+          "line": 33
+        },
         {
           "source": "shared/logging_config.py",
           "kind": "source_read",
           "line": 126
         }
       ],
-      "unresolved": [
-        {
-          "line": 33,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_visual_fixme_baseline_guard.py",
@@ -111104,21 +111357,26 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
+        {
+          "source": "services/decision-service/persistence.py",
+          "kind": "loader",
+          "line": 26
+        },
+        {
+          "source": "services/sahool-platform/core/capabilities.py",
+          "kind": "loader",
+          "line": 26
+        },
         {
           "source": "services/sahool-platform/core/capabilities.py",
           "kind": "source_read",
           "line": 22
         }
       ],
-      "unresolved": [
-        {
-          "line": 26,
-          "call": "spec_from_file_location"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_w5_rag_baseline_tool.py",
@@ -111876,9 +112134,14 @@
     },
     {
       "test": "tests_v9/test_weather_save_point_in_field_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi",
+        "httpx"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -111907,12 +112170,7 @@
           "line": 95
         }
       ],
-      "unresolved": [
-        {
-          "line": 40,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_weather_service_real_contract_gate_routes.py",
@@ -112342,9 +112600,14 @@
     },
     {
       "test": "tests_v9/test_work_order_field_task_link_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi",
+        "httpx"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -112373,12 +112636,7 @@
           "line": 104
         }
       ],
-      "unresolved": [
-        {
-          "line": 42,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_work_order_from_recommendation_rbac.py",
@@ -112807,9 +113065,14 @@
     },
     {
       "test": "tests_v9/test_yield_estimate_tenant_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi",
+        "httpx"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -112833,12 +113096,7 @@
           "line": 88
         }
       ],
-      "unresolved": [
-        {
-          "line": 36,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_yield_field_state_feed.py",
@@ -112863,9 +113121,14 @@
     },
     {
       "test": "tests_v9/test_yield_server_features_live_pg.py",
+      "external_imports": [
+        "asyncpg",
+        "fastapi",
+        "httpx"
+      ],
       "bounded": false,
       "unbounded_reasons": [
-        "unresolved_dynamic_relation"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -112899,12 +113162,7 @@
           "line": 124
         }
       ],
-      "unresolved": [
-        {
-          "line": 48,
-          "call": "import_module"
-        }
-      ]
+      "unresolved": []
     },
     {
       "test": "tests_v9/test_zone_sampling_behavior_v66.py",

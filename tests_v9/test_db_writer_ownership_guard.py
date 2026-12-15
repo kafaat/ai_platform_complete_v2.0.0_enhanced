@@ -891,3 +891,53 @@ def test_operation_drift_in_known_file(tmp_path, monkeypatch, change):
     _save_scope_contract(document)
     assert MOD.write_sites() == {"ledger::probe-service": [path]}
     assert any("operation" in p for p in MOD.legacy_scope_findings())
+
+
+def test_transition_operations_stay_in_reviewed_callables():
+    """Detect same-file moves which leave the table/verb count unchanged.
+
+    These are regression expectations, never permissions. Drop each legacy
+    expectation on cutover together with its observed site in db_ownership.
+    """
+    import ast
+
+    actual = []
+    for table, meta in MOD.load_contract().items():
+        scope = meta.get("legacy_write_scope")
+        if not scope:
+            continue
+        for path in scope["observed_operations"]:
+            rel = Path(path)
+            tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+            parents = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+            for literal in ast.walk(tree):
+                if not isinstance(literal, ast.Constant) or not isinstance(literal.value, str):
+                    continue
+                for key, verb in MOD._write_operations(rel, literal):
+                    if key.split("::")[0] != table:
+                        continue
+                    node = literal
+                    while node in parents and not isinstance(
+                        node, (ast.FunctionDef, ast.AsyncFunctionDef)
+                    ):
+                        node = parents[node]
+                    actual.append((table, verb, getattr(node, "name", "module")))
+    assert sorted(actual) == sorted(
+        [
+            ("fields", "INSERT", "_insert_field_within_tx"),
+            ("fields", "DELETE", "delete_field_row"),
+            ("fields", "UPDATE", "_build_versioned_update"),
+            ("fields", "UPDATE", "revert_field_geometry"),
+            ("field_tasks", "INSERT", "store_create"),
+            ("field_tasks", "INSERT", "assign_pin_inspection"),
+            ("field_tasks", "UPDATE", "_transition"),
+            ("field_tasks", "INSERT", "create_field_task_from_work_order"),
+            ("field_tasks", "INSERT", "weather_create_task_from_operation_plan"),
+            ("field_tasks", "UPDATE", "update_task"),
+            ("weather_automation_cache", "INSERT", "_persist_cache"),
+            ("weather_automation_locations", "INSERT", "_persist_location"),
+            ("weather_automation_locations", "INSERT", "register_location_on_tenant_connection"),
+            ("weather_signals", "DELETE", "module"),
+            ("weather_signals", "INSERT", "module"),
+        ]
+    )
