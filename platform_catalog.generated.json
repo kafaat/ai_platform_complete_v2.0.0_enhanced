@@ -15598,10 +15598,8 @@
       },
       "consumes": {
         "services": [
-          "sahool-edge",
-          "sahool-sentinel-hub-mcp",
-          "sahool-weather-mcp",
-          "sahool-wofost-mcp"
+          "edge-inference",
+          "mcp_servers"
         ]
       },
       "deployment_units": [
@@ -15678,10 +15676,10 @@
       "consumes": {
         "services": [
           "auth",
+          "field-management-service",
           "guardrails-engine",
           "knowledge-graph",
           "rag-retrieval",
-          "sahool-field-management",
           "sahool-ollama",
           "sahool-platform",
           "sahool-vllm-jais"
@@ -16009,10 +16007,10 @@
       },
       "consumes": {
         "services": [
+          "ai_agronomist",
           "auth",
-          "sahool-ai-agronomist",
           "sahool-platform",
-          "sahool-vegetation-analysis"
+          "vegetation-analysis-service"
         ]
       },
       "deployment_units": [
@@ -16426,8 +16424,8 @@
       },
       "consumes": {
         "services": [
+          "field-management-service",
           "rag-retrieval",
-          "sahool-field-management",
           "sahool-ollama"
         ]
       },
@@ -17040,10 +17038,10 @@
       "consumes": {
         "services": [
           "decision-service",
+          "field-management-service",
           "indicators-service",
-          "sahool-field-management",
           "sahool-platform",
-          "sahool-vegetation-analysis"
+          "vegetation-analysis-service"
         ]
       },
       "deployment_units": [
@@ -17104,6 +17102,7 @@
       },
       "consumes": {
         "services": [
+          "ai_agronomist",
           "decision-service",
           "field-segmentation",
           "indicators-service",
@@ -17111,10 +17110,9 @@
           "rag-retrieval",
           "raster-service",
           "raster-tiler-service",
-          "sahool-ai-agronomist",
           "sahool-ollama",
-          "sahool-scout-ingest",
           "sahool-vllm-jais",
+          "scout-ingest-service",
           "soil-service",
           "weather-service"
         ]
@@ -17471,7 +17469,7 @@
         ]
       },
       "runtime": {
-        "compose_reachable": false,
+        "compose_reachable": true,
         "compose_services": [
           "sahool-scout-ingest",
           "sahool-scout-ingest-projection"
@@ -17603,10 +17601,7 @@
       "consumes": {
         "services": [
           "local-ai-rag",
-          "sahool-market-mcp",
-          "sahool-sentinel-hub-mcp",
-          "sahool-weather-mcp",
-          "sahool-wofost-mcp"
+          "mcp_servers"
         ]
       },
       "deployment_units": [
@@ -17765,9 +17760,9 @@
       "consumes": {
         "services": [
           "decision-service",
+          "field-management-service",
           "indicators-service",
           "raster-service",
-          "sahool-field-management",
           "sahool-platform"
         ]
       },
@@ -17824,8 +17819,8 @@
       },
       "consumes": {
         "services": [
-          "sahool-edge",
-          "sahool-field-management",
+          "edge-inference",
+          "field-management-service",
           "sahool-zlmediakit"
         ]
       },
@@ -18250,11 +18245,13 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "37eb3e3892ad8148a72ba71b08e97851c431d497fea0db5404cbd567fc88a9b8",
+  "fingerprint": "134fae78dd09059eb9df51251a4faa1cc755432e8f5ba76b15b152ff05971dcf",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
+      "ai_agronomist",
       "auth",
+      "field-management-service",
       "frontend",
       "guardrails-engine",
       "indicators-service",
@@ -18264,19 +18261,19 @@
       "raster-service",
       "realtime-session",
       "remote-sensing-workspace-bff",
-      "sahool-ai-agronomist",
-      "sahool-field-management",
       "sahool-platform",
-      "sahool-scout-ingest",
-      "sahool-vegetation-analysis",
+      "scout-ingest-service",
       "supervisor-agent",
       "tts-service",
+      "vegetation-analysis-service",
       "video-processor",
       "weather-service"
     ],
     "upstream_components": [
       "agriai-engine",
+      "ai_agronomist",
       "auth",
+      "field-management-service",
       "frontend",
       "guardrails-engine",
       "indicators-service",
@@ -18286,14 +18283,12 @@
       "raster-service",
       "realtime-session",
       "remote-sensing-workspace-bff",
-      "sahool-ai-agronomist",
-      "sahool-field-management",
       "sahool-platform",
-      "sahool-scout-ingest",
       "sahool-soil",
-      "sahool-vegetation-analysis",
+      "scout-ingest-service",
       "supervisor-agent",
       "tts-service",
+      "vegetation-analysis-service",
       "video-processor",
       "weather-service"
     ]
@@ -18304,11 +18299,11 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1272,
+      "edge_count": 1287,
       "failures": [],
       "passed": true,
       "relation_counts": {
-        "CALLS": 50,
+        "CALLS": 65,
         "CONSUMES": 4,
         "EMITS": 3,
         "READS": 698,

@@ -112,6 +112,8 @@ class IndicatorReading {
     required this.value,
     this.unit,
     this.estimated = false,
+    this.actualIndicator,
+    this.formulaRef,
   });
 
   final String id;
@@ -122,6 +124,11 @@ class IndicatorReading {
 
   /// true حين المصدر تقدير لا raster حقيقيّ.
   final bool estimated;
+
+  /// الهوية الحسابية التي صرّح بها الخادم؛ id يبقى مفتاح العقد المتوافق.
+  final String? actualIndicator;
+  final String? formulaRef;
+  String get displayIndicator => actualIndicator ?? id;
 }
 
 /// تصنيف الغطاء كما يُصدره الخادم (health.*). خدمة الغطاء تُعلن صراحةً أنّ تصنيف
@@ -177,6 +184,8 @@ class IndicatorSnapshot {
               value: _num(v['value']),
               unit: _displayUnit(unit),
               estimated: v['estimated'] == true,
+              actualIndicator: _optionalString(v['actual_indicator']),
+              formulaRef: _optionalString(v['formula_ref']),
             ),
           );
           final at = DateTime.tryParse('${v['data_available_at'] ?? ''}');
@@ -194,6 +203,9 @@ class IndicatorSnapshot {
             id: '${m['id'] ?? m['name'] ?? ''}',
             value: _num(m['value']),
             unit: _displayUnit(m['unit']),
+            estimated: m['estimated'] == true,
+            actualIndicator: _optionalString(m['actual_indicator']),
+            formulaRef: _optionalString(m['formula_ref']),
           ),
         );
       }
@@ -250,3 +262,6 @@ String? _displayUnit(Object? unit) {
   if (unit == 'm2/m2') return 'م²/م²';
   return unit;
 }
+
+String? _optionalString(dynamic value) =>
+    value is String && value.trim().isNotEmpty ? value.trim() : null;

@@ -64,3 +64,25 @@ export function ndviFromCurrentResponse(data: unknown): number | null {
   }
   return finite(d.mean_ndvi);
 }
+
+/** Provenance for the same observation whose NDVI is displayed; absent fields stay absent. */
+export interface NdviProvenance {
+  source: string | null;
+  acquiredAt: string | null;
+  qualityScore: number | null;
+  validPixelPct: number | null;
+}
+
+export function ndviProvenanceFromCurrentResponse(data: unknown): NdviProvenance | null {
+  if (ndviFromCurrentResponse(data) == null) return null;
+  const d = data as Record<string, unknown>;
+  if (d.available !== true) return null;
+  const nonempty = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null;
+  const pct = finite(d.valid_pixel_pct);
+  return {
+    source: nonempty(d.data_source),
+    acquiredAt: nonempty(d.acquisition_date),
+    qualityScore: finite(d.quality_score),
+    validPixelPct: pct != null && pct >= 0 && pct <= 100 ? pct : null,
+  };
+}

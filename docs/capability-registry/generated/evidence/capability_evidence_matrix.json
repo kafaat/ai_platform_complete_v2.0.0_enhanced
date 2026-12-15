@@ -9892,6 +9892,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "mobile/sahool_app/test/features/satellite/health_label_test.dart",
+          "signal": "filename:_test."
+        },
+        {
+          "evidence_type": "unit",
           "path": "mobile/sahool_app/test/features/satellite/satellite_screen_test.dart",
           "signal": "filename:_test."
         },
@@ -10315,6 +10320,7 @@
       "unit_test_paths": [
         "mobile/sahool_app/test/core/theme_tokens_test.dart",
         "mobile/sahool_app/test/features/satellite/field_indicators_cubit_test.dart",
+        "mobile/sahool_app/test/features/satellite/health_label_test.dart",
         "mobile/sahool_app/test/features/satellite/satellite_screen_test.dart",
         "services/indicators-service/tests/test_observation_store.py",
         "services/raster-service/test_acquisition_date_provenance.py",

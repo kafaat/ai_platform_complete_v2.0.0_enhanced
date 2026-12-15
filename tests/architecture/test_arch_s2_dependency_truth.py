@@ -181,3 +181,62 @@ def test_s2_resource_edges_are_typed_not_ambiguous_component_edges():
             assert edge["to_kind"] == "resource", edge
         if edge["relation"] == "CALLS":
             assert edge["from_kind"] == edge["to_kind"] == "component", edge
+
+
+def test_s2_canonicalizes_registry_deployment_units():
+    mod = _load()
+    registry = mod.load_component_registry()
+    known = set(registry["components"])
+    canonical = mod.make_canonicalizer(mod.load_overrides(), known, registry["components"])
+    for cid, entry in registry["components"].items():
+        assert canonical(cid) == cid
+        for unit in entry.get("deployment_units", []):
+            assert canonical(unit) == cid
+    assert canonical("sahool-odoo-bridge") == "erp-bridge"
+    assert canonical("external-unregistered") == "external-unregistered"
+
+
+def test_s2_rejects_conflicting_deployment_aliases():
+    import pytest
+
+    mod = _load()
+    registry = {"a": {"deployment_units": ["same-unit"]}, "b": {"deployment_units": ["same-unit"]}}
+    with pytest.raises(ValueError, match="alias"):
+        mod.make_canonicalizer({"canonical_aliases": {}}, set(registry), registry)
+
+
+def test_s2_real_compose_url_dependency_targets():
+    mod = _load()
+    result = mod.build()
+    registry = mod.load_component_registry()
+    units = {
+        unit: cid
+        for cid, entry in registry["components"].items()
+        for unit in entry.get("deployment_units", [])
+    }
+    import re
+
+    expected = set()
+    for unit, svc in mod._compose_services().items():
+        if unit not in units:
+            continue
+        env = svc.get("environment") or {}
+        env_items = (
+            env.items() if isinstance(env, dict) else (x.split("=", 1) for x in env if "=" in x)
+        )
+        for key, value in env_items:
+            m = re.search(r"https?://([a-z0-9-]+)[:/]", str(value))
+            if (
+                key.endswith("_URL")
+                and m
+                and m.group(1) in units
+                and units[unit] != units[m.group(1)]
+            ):
+                expected.add((units[unit], units[m.group(1)]))
+    actual = {
+        (e["from"], e["to"])
+        for e in result["graph"]["edges"]
+        if e["relation"] == "CALLS" and e["resource"] == "compose-env-url"
+    }
+    assert expected, "fixture must exercise declared unit targets"
+    assert expected <= actual, sorted(expected - actual)

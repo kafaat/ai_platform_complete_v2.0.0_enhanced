@@ -163,6 +163,24 @@ def test_inventory_composes_empty_path_and_omits_test_routes(tmp_path, monkeypat
     )
     monkeypatch.setattr(mod, "UNMOUNTED_REFERENCE_FILES", {"services/field-service/example.py"})
     (tests / "fixture.py").write_text("@app.get('/probe')\ndef probe(): pass\n", encoding="utf-8")
+    import json
+
+    registry = tmp_path / "docs/architecture/component_registry.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(
+        json.dumps(
+            {
+                "components": {
+                    "field-service": {
+                        "source_path": "services/field-service",
+                        "domain": "fields",
+                        "component_kind": "service",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
     monkeypatch.setattr(mod, "ROOT", tmp_path)
     monkeypatch.setattr(mod, "SERVICES", service.parent)
     services, routes = mod.discover()
@@ -180,3 +198,23 @@ def test_domain_key_must_start_a_name_token():
     module = _load_module()
     assert module.domain_for("knowledge-graph") == module.DOMAIN_MAP["knowledge"]
     assert module.domain_for("edge-inference") == module.DOMAIN_MAP["edge"]
+
+
+def test_service_inventory_has_registry_identity_for_all_source_directories():
+    import json
+
+    mod = _load_module()
+    components = json.loads(
+        (ROOT / "docs/architecture/component_registry.json").read_text(encoding="utf-8")
+    )["components"]
+    rows, _ = mod.discover()
+    by_path = {v["source_path"]: (k, v) for k, v in components.items()}
+    for row in rows:
+        key, entry = by_path[f"services/{row.service}"]
+        assert row.component_id == key
+        assert row.architecture_domain == entry["domain"]
+        assert row.component_kind == entry["component_kind"]
+        assert row.domain != "Unclassified / Support"
+    erp = next(row for row in rows if row.service == "odoo-bridge")
+    assert erp.component_id == "erp-bridge"
+    assert erp.architecture_domain == "erp-projection"

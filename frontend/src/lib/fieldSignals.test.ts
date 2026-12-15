@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildFarmerMetrics } from './fieldFarmerMetrics';
 import { evaluateWaterBrain } from './fieldWaterBrain';
-import { farmerWeatherFromDay, forecastRainSum, ndviFromCurrentResponse } from './fieldSignals';
+import { farmerWeatherFromDay, forecastRainSum, ndviFromCurrentResponse, ndviProvenanceFromCurrentResponse } from './fieldSignals';
 
 // AG-01 / AG-02 (terminology audit 2026-12-04): MapHub read keys no producer emits, so the
 // weather-risk card was always "unknown", forecast rain was fabricated as 0 mm (water brain
@@ -58,5 +58,35 @@ describe('ndviFromCurrentResponse', () => {
     expect(ndviFromCurrentResponse({ ndvi: { current: 0.5 }, available: false })).toBeNull();
     expect(ndviFromCurrentResponse(null)).toBeNull();
     expect(ndviFromCurrentResponse({ ndvi: { current: Number.NaN } })).toBeNull();
+  });
+});
+
+describe('NDVI provenance for FarmerMetricsCard', () => {
+  const observation = {
+    available: true, ndvi: { current: 0.7 }, data_source: 'raster-service',
+    acquisition_date: '2026-12-10', quality_score: 0.82, valid_pixel_pct: 94.5,
+  };
+  it('carries source, observation date, quality and valid pixels to the metric', () => {
+    const ndvi = ndviFromCurrentResponse(observation);
+    const ndviProvenance = ndviProvenanceFromCurrentResponse(observation);
+    const metric = buildFarmerMetrics({ ndvi, ndviProvenance })[0];
+    expect(metric.provenance).toContain('raster-service');
+    expect(metric.provenance).toContain('2026-12-10');
+    expect(metric.provenance).toContain('0.82');
+    expect(metric.provenance).toContain('94.5%');
+    expect(metric.reason).toContain('لا يشخّص');
+  });
+  it('does not present absent observations as measured', () => {
+    const unavailable = { ...observation, available: false };
+    expect(ndviFromCurrentResponse(unavailable)).toBeNull();
+    expect(ndviProvenanceFromCurrentResponse(unavailable)).toBeNull();
+    expect(ndviProvenanceFromCurrentResponse({ ndvi: 0 })).toBeNull();
+    expect(buildFarmerMetrics({ ndvi: 0 })[0].provenance).toContain('غير متاح');
+  });
+  it('keeps invalid metadata unknown while preserving valid zero', () => {
+    expect(ndviProvenanceFromCurrentResponse({ ...observation, quality_score: 0, valid_pixel_pct: 0 }))
+      .toMatchObject({ qualityScore: 0, validPixelPct: 0 });
+    expect(ndviProvenanceFromCurrentResponse({ ...observation, quality_score: NaN, valid_pixel_pct: 101 }))
+      .toMatchObject({ qualityScore: null, validPixelPct: null });
   });
 });

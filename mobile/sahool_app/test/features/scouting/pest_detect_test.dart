@@ -142,12 +142,32 @@ void main() {
       expect(find.textContaining('pest-v2'), findsOneWidget);
     });
 
+    testWidgets('permanent rejection is not shown as queued', (t) async {
+      await open(t, (o) async => const FakeReply(200, {
+        'detections': [],
+        'sync_status': 'rejected',
+        'sync_rejection': {'http_status': 422, 'disposition': 'dead_letter'},
+      }));
+      expect(find.textContaining('رفض الخادم تسجيل النتيجة'), findsOneWidget);
+      expect(find.textContaining('النتيجة بانتظار المزامنة'), findsNothing);
+    });
+
+    testWidgets('unknown sync state is not shown as queued', (t) async {
+      await open(t, (o) async => const FakeReply(200, {
+        'detections': [],
+        'sync_status': 'future_state',
+      }));
+      expect(find.textContaining('حالة المزامنة غير معروفة'), findsOneWidget);
+      expect(find.textContaining('النتيجة بانتظار المزامنة'), findsNothing);
+    });
+
     testWidgets('no detections is said plainly', (t) async {
       await open(
         t,
         (o) async =>
             const FakeReply(200, {'detections': [], 'sync_status': 'queued'}),
       );
+      expect(find.textContaining('النتيجة بانتظار المزامنة'), findsOneWidget);
       expect(
         find.textContaining('لم يكتشف النموذج آفات فوق عتبة الدرجة'),
         findsOneWidget,
