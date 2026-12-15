@@ -3206,6 +3206,17 @@
         ]
       },
       {
+        "capability_id": "SAT-009",
+        "score": 33,
+        "signals": [
+          "content:cloud optimized geotiff",
+          "content:cog",
+          "content:raster tile",
+          "content:tilejson",
+          "explicit_id"
+        ]
+      },
+      {
         "capability_id": "WX-009",
         "score": 32,
         "signals": [
@@ -3213,17 +3224,6 @@
           "content:downy mildew",
           "content:late blight",
           "content:stripe rust",
-          "explicit_id"
-        ]
-      },
-      {
-        "capability_id": "SOIL-005",
-        "score": 32,
-        "signals": [
-          "content:field capacity",
-          "content:soil water holding",
-          "content:total available water",
-          "content:wilting point",
           "explicit_id"
         ]
       }

@@ -595,13 +595,30 @@ def _path_parts(node: ast.AST) -> list[str] | None:
     return None
 
 
+def _platform_bootstrap(source: str) -> bool:
+    """Recognize only the reviewed root conftest path installation, never run it."""
+    expected = ast.parse("""
+ROOT = Path(__file__).resolve().parent
+for path in (ROOT, ROOT / "services" / "sahool-platform"):
+    path_str = str(path)
+    if path_str not in sys.path:
+        sys.path.insert(0, path_str)
+""")
+    try:
+        actual = ast.parse(source)
+    except SyntaxError:
+        return False
+    return ast.dump(ast.Module(body=actual.body[-2:], type_ignores=[])) == ast.dump(expected)
+
+
 class _RepoIndex(NamedTuple):
     files: frozenset[str]
     dirs: frozenset[str]
     module_names: frozenset[str]
+    platform_bootstrap: bool = False
 
 
-def repo_index(tracked: Iterable[str]) -> _RepoIndex:
+def repo_index(tracked: Iterable[str], *, bootstrap: str = "") -> _RepoIndex:
     files = frozenset(tracked)
     dirs: set[str] = set()
     names: set[str] = set()
@@ -612,7 +629,12 @@ def repo_index(tracked: Iterable[str]) -> _RepoIndex:
                 dirs.add(parent.as_posix())
         if pure.suffix == ".py":
             names.add(pure.parent.name if pure.name == "__init__.py" else pure.stem)
-    return _RepoIndex(files, frozenset(dirs), frozenset(names))
+    return _RepoIndex(
+        files,
+        frozenset(dirs),
+        frozenset(names),
+        "conftest.py" in files and _platform_bootstrap(bootstrap),
+    )
 
 
 def _resolve_path(parts: list[str], test_dir: PurePosixPath, index: _RepoIndex) -> str | None:
@@ -850,6 +872,25 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
                     unbounded.add("shared_test_helper")
                 continue
             top = dotted.split(".")[0]
+            # The root pytest fixture supplies these top-level packages. This
+            # fallback never replaces an explicit local match. Shared bootstrap
+            # tests remain in the conservative selection floor.
+            if (
+                index.platform_bootstrap
+                and top in {"api", "core"}
+                and rel.startswith(("tests/", "tests_v9/"))
+            ):
+                platform = PurePosixPath("services/sahool-platform")
+                parent = _module_file(platform, dotted, index)
+                if parent and (platform / top / "__init__.py").as_posix() in index.files:
+                    add_edge(parent, "import", line)
+                    add_edge("conftest.py", "import", line)
+                    for sub in names:
+                        child = _module_file(platform, f"{dotted}.{sub}", index)
+                        if child:
+                            add_edge(child, "import", line)
+                    unbounded.add("shared_test_helper")
+                    continue
             if top in index.module_names and top not in sys.stdlib_module_names:
                 unresolved.append({"line": line, "import": dotted})
 
@@ -1036,7 +1077,7 @@ def db_items(rel: str, text: str) -> list[str]:
     ]
 
 
-def _non_event_literals(text: str) -> set[tuple[int, int]]:
+def _non_event_literals(text: str, *, test_module: bool = False) -> set[tuple[int, int]]:
     """Python source positions of schema declarations and diagnostic field labels."""
     try:
         tree = ast.parse(text)
@@ -1044,6 +1085,29 @@ def _non_event_literals(text: str) -> set[tuple[int, int]]:
         return set()
     positions = set()
     for node in ast.walk(tree):
+        # Exclude only the specific occurrence. A publish call may legitimately
+        # use the same string elsewhere, even on the same line.
+        if isinstance(node, ast.keyword) and node.arg == "required_capabilities":
+            if isinstance(node.value, (ast.List, ast.Tuple, ast.Set)):
+                positions.update(
+                    (v.lineno, v.col_offset) for v in node.value.elts if isinstance(v, ast.Constant)
+                )
+        if (
+            isinstance(node, ast.Compare)
+            and isinstance(node.left, ast.Attribute)
+            and node.left.attr == "code"
+        ):
+            positions.update(
+                (v.lineno, v.col_offset) for v in node.comparators if isinstance(v, ast.Constant)
+            )
+        if test_module and isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values, strict=True):
+                if (
+                    isinstance(key, ast.Constant)
+                    and key.value == "event_type"
+                    and isinstance(value, ast.Constant)
+                ):
+                    positions.add((value.lineno, value.col_offset))
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if not any(isinstance(t, ast.Name) and t.id == "SCHEMA_VERSION" for t in targets):
@@ -1092,7 +1156,7 @@ def event_items(rel: str, text: str) -> list[str]:
             line = text.count(chr(10), 0, m.start()) + 1
             if rel.endswith(".py"):
                 if ignored is None:
-                    ignored = _non_event_literals(text)
+                    ignored = _non_event_literals(text, test_module=is_test_module(rel))
                 start = text.rfind(chr(10), 0, m.start()) + 1
                 column = len(text[start : m.start()].encode("utf-8"))
                 if (line, column) in ignored:
@@ -1210,7 +1274,11 @@ def build() -> dict:
     inventory = Counter()
     readings = Counter()
     test_dependencies: list[dict] = []
-    index = repo_index(_tracked_files())
+    bootstrap = ROOT / "conftest.py"
+    index = repo_index(
+        _tracked_files(),
+        bootstrap=bootstrap.read_text(encoding="utf-8") if bootstrap.is_file() else "",
+    )
     files = list(iter_files())
     for p in files:
         rel = p.relative_to(ROOT).as_posix()

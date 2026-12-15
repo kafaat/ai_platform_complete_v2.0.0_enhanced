@@ -513,3 +513,28 @@ def test_functional_text_is_identical_across_python_tokenizers():
     assert ENGINE.python_functional_text(source, fixture_data=True) == (
         "x = f\"a{b!r:>{w}}c{f'{d}'}\" \n rows = [ { : } , ] \n "
     )
+
+
+def test_pytest_platform_imports_require_tracked_bootstrap_and_stay_unbounded():
+    bootstrap = (ROOT / "conftest.py").read_text(encoding="utf-8")
+    files = [
+        "conftest.py",
+        "services/sahool-platform/api/__init__.py",
+        "services/sahool-platform/api/weather.py",
+        "tests_v9/test_usage.py",
+    ]
+
+    def scan(paths, source):
+        index = ENGINE.repo_index(paths, bootstrap=source)
+        return ENGINE.extract_test_dependencies(
+            "tests_v9/test_usage.py", "from api import weather", index
+        )
+
+    found = scan(files, bootstrap)
+    assert found["unresolved"] == [] and not found["bounded"]
+    assert {e["source"] for e in found["edges"]} == set(files[:-1])
+    assert scan(files[1:], bootstrap)["unresolved"]
+    assert scan(files, bootstrap.replace("sys.path.insert", "other.insert"))["unresolved"]
+    assert scan(files, "broken (")["unresolved"]
+    local = scan([*files, "tests_v9/api/__init__.py"], bootstrap)
+    assert {e["source"] for e in local["edges"]} == {"tests_v9/api/__init__.py"}

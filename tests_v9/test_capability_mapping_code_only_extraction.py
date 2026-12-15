@@ -173,3 +173,17 @@ def test_event_extraction_distinguishes_schema_and_labels_from_emissions():
         "irrigation.result.v1 @ service.py:6",
         "soil.depth_cm @ service.py:7",
     ]
+
+
+def test_permissions_failure_codes_and_fixture_types_are_not_publications():
+    engine = _engine()
+    source = (
+        'tool(required_capabilities=["weather.read"])\n'
+        'if failure.code == "weather.stale": pass\n'
+        'row = {"event_type": "weather.rain"}\n'
+        'publish("weather.read")\n'
+    )
+    assert engine.event_items("tests_v9/test_events.py", source) == [
+        "weather.read @ tests_v9/test_events.py:4"
+    ]
+    assert "weather.rain @ service.py:3" in engine.event_items("service.py", source)
