@@ -1,0 +1,133 @@
+name: Prepare Farmland 1871 formatting and exact-head generated evidence
+on:
+  push:
+    branches: [ci/prepare-farmland-1871-generated-20261215]
+    paths: [.github/workflows/prepare-farmland-1871-generated.yml]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  SEED: ee77f997e8205a68503e9f8037a11c440cfe8538
+  BASE: cbfd0fe8f8bf4eb2c51fdfaf2442ddcacc09d236
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ee77f997e8205a68503e9f8037a11c440cfe8538
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install official generator dependencies
+        run: |
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0
+      - name: Verify pinned source and base without altering either ref
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git cat-file -e "$BASE^{commit}"
+          git merge-base --is-ancestor "$BASE" "$SEED"
+          test "$(git diff --name-only "$BASE" "$SEED")" = "services/raster-service/test_landsat_field_lst.py"
+          test -z "$(git status --porcelain)"
+          git diff --exit-code "$SEED" "$BASE" -- scripts/ci/verify_all_generated.py scripts/release/build_release_bundle.py
+          git status --porcelain
+          git rev-parse HEAD 'HEAD^{tree}'
+      - name: Regenerate and validate exact seed only
+        run: |
+          set -euo pipefail
+          git show "$SEED:services/raster-service/test_landsat_field_lst.py" > "$RUNNER_TEMP/old-test.py"
+          ruff format services/raster-service/test_landsat_field_lst.py
+          ruff check services/raster-service/test_landsat_field_lst.py
+          ruff format --check services/raster-service/test_landsat_field_lst.py
+          python -c 'import ast,sys; assert ast.dump(ast.parse(open(sys.argv[1]).read()), include_attributes=False)==ast.dump(ast.parse(open(sys.argv[2]).read()), include_attributes=False)' "$RUNNER_TEMP/old-test.py" services/raster-service/test_landsat_field_lst.py
+          python -m scripts.ci.verify_all_generated --fix
+          python scripts/release/build_release_bundle.py --root .
+          python -m scripts.ci.verify_all_generated --check
+          python scripts/release/validate_release_package.py --root .
+          git add -A
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e ':(exclude)frontend/src/lib/platformCatalog.generated.ts' ':(exclude)services/raster-service/test_landsat_field_lst.py'
+          git diff --cached --check
+          git diff --cached --stat
+          mkdir -p "$RUNNER_TEMP/verified"
+          git diff --cached --binary --full-index > "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/verified/paths.txt"
+          git diff --cached --name-only -z | tar --null -T - -czf "$RUNNER_TEMP/verified/changed-files.tar.gz"
+          printf 'seed=%s\nbase_observed=%s\nseed_tree=%s\ngenerated_tree=%s\n' "$SEED" "$BASE" "$(git rev-parse 'HEAD^{tree}')" "$(git write-tree)" > "$RUNNER_TEMP/verified/identity"
+          (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt changed-files.tar.gz identity > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-farmland-1871
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish_candidate:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ee77f997e8205a68503e9f8037a11c440cfe8538
+          fetch-depth: 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verified-farmland-1871
+          path: ${{ runner.temp }}/verified
+      - name: Publish verified formatting and generated objects to the exact draft ref
+        env:
+          TARGET: test/farmland-lst-1866-probes-20261215
+        run: |
+          set -euo pipefail
+          test "$TARGET" = "test/farmland-lst-1866-probes-20261215"
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test -z "$(git status --porcelain)"
+          git config core.hooksPath /dev/null
+          cd "$RUNNER_TEMP/verified"
+          sha256sum --strict -c SHA256SUMS
+          grep -Fx "seed=$SEED" identity
+          grep -Fx "base_observed=$BASE" identity
+          grep -Fx "seed_tree=$(git -C "$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}')" identity
+          expected_tree="$(sed -n 's/^generated_tree=//p' identity)"
+          [[ "$expected_tree" =~ ^[0-9a-f]{40}$ ]]
+          cd "$GITHUB_WORKSPACE"
+          git apply --check --index "$RUNNER_TEMP/verified/generated.patch"
+          git apply --index "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --check
+          git diff --cached --name-only | LC_ALL=C sort > "$RUNNER_TEMP/actual-paths"
+          cat > "$RUNNER_TEMP/allowed-paths" <<'EOF'
+          SERVICE_REGISTRY.md
+          services/raster-service/test_landsat_field_lst.py
+          docs/capability-registry/generated/impact/impact_index_summary.json
+          docs/capability-registry/generated/management/management_manifest.json
+          docs/capability-registry/generated/mapping/capability_mapping.json
+          docs/capability-registry/generated/mapping/mapping_manifest.json
+          execution-audit/generated/.audit.sha256
+          execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
+          execution-audit/generated/execution_audit_summary.json
+          execution-audit/generated/execution_dependency_audit.json
+          governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
+          release/FILE_CHECKSUMS.sha256
+          release/SAHOOL_RELEASE_MANIFEST_20260626.json
+          release/SBOM_MINIMAL.json
+          service_inventory.csv
+          service_inventory.generated.json
+          EOF
+          LC_ALL=C sort -o "$RUNNER_TEMP/allowed-paths" "$RUNNER_TEMP/allowed-paths"
+          test -s "$RUNNER_TEMP/actual-paths"
+          test -z "$(LC_ALL=C comm -23 "$RUNNER_TEMP/actual-paths" "$RUNNER_TEMP/allowed-paths")"
+          test "$(git write-tree)" = "$expected_tree"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin "refs/heads/$TARGET" | cut -f1)" = "$SEED"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore(farmland): format #1871 tests and regenerate official artifacts'
+          test "$(git rev-parse 'HEAD^{tree}')" = "$expected_tree"
+          git push origin "HEAD:refs/heads/$TARGET"
+          test "$(git ls-remote origin "refs/heads/$TARGET" | cut -f1)" = "$(git rev-parse HEAD)"
+          git rev-parse HEAD 'HEAD^{tree}'
