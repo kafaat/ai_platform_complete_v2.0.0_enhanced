@@ -157,6 +157,10 @@
       "category": "C",
       "why": "اسم بديل لخلفيّة تحديد المعدّل؛ نفس الافتراضيّ 'memory'؛ routers/weather.py:298."
     },
+    "WEATHER_SIGNAL_WRITER_DATABASE_URL": {
+      "category": "C",
+      "why": "عنوان اختياري خاص بالبيئة لفصل قارئ التراكبات عن كاتب الإشارات. غيابه يبقي المسار الحالي مع تحذير. يتحقق services/weather-signal-engine/src/main.py من اختلاف الدور وصلاحياته قبل الجاهزية. لا تضبط قيمة فارغة ولا تنسخ عنوان المهام."
+    },
     "WHATSAPP_TOKEN": {
       "category": "B",
       "why": "سرّ WhatsApp من مدير الأسرار إنتاجاً؛ غيابه=قناة معطَّلة بصدق؛ يجب ألّا يظهر في compose؛ core/alert_delivery.py."
