@@ -24,7 +24,7 @@ const _readings = [
   IndicatorReading(id: 'water_stress', value: null),
 ];
 
-Backend backend() => Backend({
+Backend backend({Map<String, dynamic>? health}) => Backend({
   '/api/v1/fields': (_) => ok([
     {'field_id': 'f1', 'farm_id': '', 'name_ar': 'حقل البنّ', 'crop': 'بنّ'},
     {'field_id': 'f2', 'farm_id': '', 'name_ar': 'حقل الذرة', 'crop': 'ذرة'},
@@ -40,7 +40,7 @@ Backend backend() => Backend({
       'ndvi': {'value': 0.62, 'unit': 'dimensionless'},
       'ndwi': {'value': null, 'unit': 'dimensionless'},
     },
-    'health': {'status': 'fair', 'label_ar': 'مقبول'},
+    'health': health ?? {'status': 'fair', 'label_ar': 'مقبول'},
   }),
   '/api/raster/v1/fields/f1/timeseries': (o) => ok({
     'available': true,
@@ -52,6 +52,47 @@ Backend backend() => Backend({
 });
 
 void main() {
+  testWidgets('combined health payload without note_ar still shows the abstention', (t) async {
+    final b = backend(health: {
+      'status': 'good',
+      'label_ar': 'جيد',
+      'semantics': 'canopy_greenness_and_moisture_index',
+      'agronomic_health_assessed': false,
+      'abstention_reason': 'crop_stage_and_season_context_unavailable',
+    });
+    await t.pumpWidget(host(SatelliteScreen(
+      api: SatelliteApi(b.client),
+      fieldsApi: FieldsApi(b.client),
+      role: () => AppRole.viewer,
+    )));
+    await t.pumpAndSettle();
+    expect(find.text('خضرة الغطاء النباتيّ'), findsOneWidget);
+    expect(find.textContaining('لم تُقيَّم صحّة المحصول لغياب مرحلة النموّ والموسم.'), findsOneWidget);
+  });
+
+  testWidgets('a SAVI compatibility key displays its declared MSAVI value identity', (t) async {
+    final snap = IndicatorSnapshot.fromJson('f1', {
+      'indices': {
+        'savi': {
+          'value': 0.55,
+          'actual_indicator': 'msavi',
+          'formula_ref': 'raster_quality.INDICATOR_FORMULAS.msavi',
+        },
+      },
+    });
+    await t.pumpWidget(host(
+      IndicatorTilesGrid(
+        readings: snap.readings,
+        options: const [IndexOption(id: 'savi', nameAr: 'SAVI')],
+      ),
+      scaffold: true,
+    ));
+    expect(find.text('MSAVI (تعديل التربة الذاتيّ)'), findsOneWidget);
+    expect(find.text('SAVI'), findsNothing);
+    expect(find.textContaining('القيمة MSAVI؛ وردت باسم SAVI.'), findsOneWidget);
+    expect(find.textContaining('raster_quality.INDICATOR_FORMULAS.msavi'), findsOneWidget);
+  });
+
   testWidgets('indicator grid does not overflow at textScale 1.3 on 360dp', (
     t,
   ) async {

@@ -486,23 +486,103 @@ def test_a_permanent_platform_rejection_is_reported_rejected_not_queued(
     """R3 RS-EDGE-01: the rejected envelope goes to dead-letter, which process_queue never
     retries; answering ``queued`` told the caller it would still be synced."""
     module, sync = _online_edge_whose_platform_answers(monkeypatch, tmp_path, status_code)
-    response = _pest(TestClient(module.app), _signed("/v1/inference/pest-detect"))
+    client = TestClient(module.app)
+    response = _pest(client, _signed("/v1/inference/pest-detect"))
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["sync_status"] == "rejected", payload
     assert payload["sync_rejection"] == {"http_status": status_code, "disposition": "dead_letter"}
     assert _queued(tmp_path) == [], "a rejected envelope is still in the retry queue"
     assert sync.dead_letter_size() == 1
+    health = client.get("/healthz").json()
+    assert health["queue_size"] == 0
+    assert health["dead_letter_size"] == 1
+    assert health["sync_review_required"] is True
+    retried = []
+
+    async def _record_send(_client, item):
+        retried.append(item)
+
+    monkeypatch.setattr(sync, "_send", _record_send)
+    retriggered = client.post("/v1/sync/trigger", headers=_HEADERS)
+    assert retriggered.status_code == 200
+    assert retriggered.json()["synced_items"] == 0
+    assert retriggered.json()["dead_letter_size"] == 1
+    assert retriggered.json()["sync_review_required"] is True
+    assert retried == [], "a manual queue trigger automatically resent a permanent rejection"
 
 
 def test_a_transient_platform_failure_is_still_reported_queued(monkeypatch, tmp_path):
     module, sync = _online_edge_whose_platform_answers(monkeypatch, tmp_path, 503)
-    response = _pest(TestClient(module.app), _signed("/v1/inference/pest-detect"))
+    client = TestClient(module.app)
+    response = _pest(client, _signed("/v1/inference/pest-detect"))
     assert response.status_code == 200, response.text
     assert response.json()["sync_status"] == "queued", response.json()
     assert "sync_rejection" not in response.json()
     assert len(_queued(tmp_path)) == 1, "a retryable failure must stay in the retry queue"
     assert sync.dead_letter_size() == 0
+    health = client.get("/healthz").json()
+    assert health["queue_size"] == 1
+    assert health["dead_letter_size"] == 0
+    assert health["sync_review_required"] is False
+    recovered = []
+
+    async def _accepted(_client, item):
+        recovered.append(item)
+
+    monkeypatch.setattr(sync, "_send", _accepted)
+    done = client.post("/v1/sync/trigger", headers=_HEADERS).json()
+    assert done["synced_items"] == 1
+    assert done["remaining_queue"] == done["dead_letter_size"] == 0
+    assert done["sync_review_required"] is False
+    assert len(recovered) == 1
+
+
+@pytest.mark.parametrize("status_code", [400, 404, 409, 422, 503])
+def test_yield_sync_reports_the_same_rejection_or_retry_contract(
+    monkeypatch, tmp_path, status_code
+):
+    module, _sync = _online_edge_whose_platform_answers(monkeypatch, tmp_path, status_code)
+    monkeypatch.setattr(
+        module, "get_yield_estimator", lambda _bundle: _StubEstimator({"yield_kg_ha": 2500.0})
+    )
+    client = TestClient(module.app)
+    response = client.post(
+        "/v1/inference/yield-estimate",
+        files=[("files", ("leaf.jpg", io.BytesIO(b"\xff\xd8\xff"), "image/jpeg"))],
+        data={"image_count": "1", "field_id": "field-unit", "crop": "wheat"},
+        headers=_signed("/v1/inference/yield-estimate"),
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    health = client.get("/healthz").json()
+    rejected = status_code != 503
+    assert payload["sync_status"] == ("rejected" if rejected else "queued")
+    if rejected:
+        assert payload["sync_rejection"] == {
+            "http_status": status_code,
+            "disposition": "dead_letter",
+        }
+    else:
+        assert "sync_rejection" not in payload
+    assert health["queue_size"] == (0 if rejected else 1)
+    assert health["dead_letter_size"] == (1 if rejected else 0)
+    assert health["sync_review_required"] is rejected
+
+
+def test_health_reports_retry_and_dead_letter_counts_separately_even_offline(monkeypatch, tmp_path):
+    module, sync = _online_edge_whose_platform_answers(monkeypatch, tmp_path, 422)
+    client = TestClient(module.app)
+    assert _pest(client, _signed("/v1/inference/pest-detect")).status_code == 200
+    sync.queue_result("pest_detect", {"field_id": "field-unit"}, tenant_id=_TENANT_B)
+    monkeypatch.setattr(module, "OFFLINE_MODE", True)
+    health = client.get("/healthz").json()
+    assert health["queue_size"] == health["dead_letter_size"] == 1
+    assert health["sync_review_required"] is True
+    reply = client.post("/v1/sync/trigger", headers=_HEADERS).json()
+    assert reply["status"] == "offline"
+    assert reply["remaining_queue"] == reply["dead_letter_size"] == 1
+    assert reply["sync_review_required"] is True
 
 
 class _FakeOnnxSession:

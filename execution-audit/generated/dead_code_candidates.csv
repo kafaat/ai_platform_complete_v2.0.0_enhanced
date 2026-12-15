@@ -7,8 +7,8 @@ high,raster-service,function,_require_layer_tenant,services/raster-service/raste
 high,raster-service,function,_require_layer_tenant_authorized,services/raster-service/raster_main_runtime.py,93,0,review_before_delete,False,False,False
 high,sahool-platform,function,_min_conf,services/sahool-platform/core/crop_inference.py,42,0,review_before_delete,False,False,False
 high,sahool-platform,class,_Day,services/sahool-platform/tests/test_season_spatial_provenance.py,95,0,review_before_delete,False,False,False
-low,auth,function,tenant_header_middleware,services/auth/main.py,427,0,review_before_delete,False,True,False
-low,decision-service,function,_service_token_guard,services/decision-service/main.py,173,0,review_before_delete,False,True,False
+low,auth,function,tenant_header_middleware,services/auth/main.py,432,0,review_before_delete,False,True,False
+low,decision-service,function,_service_token_guard,services/decision-service/main.py,174,0,review_before_delete,False,True,False
 low,decision-service,function,_require_live_when_certifying,services/decision-service/tests/test_eligibility_assessment_live_pg.py,119,0,review_before_delete,False,False,True
 low,decision-service,function,mirror_runtime,services/decision-service/tests/test_p4_decision_service_runtime.py,12,0,review_before_delete,False,False,True
 low,decision-service,function,_clean_policy_env,services/decision-service/tests/test_sod_single_operator_self_approval.py,32,0,review_before_delete,False,False,True
@@ -72,6 +72,7 @@ medium,ai-agronomist,class,PolicyEngine,services/ai_agronomist/policy_engine.py,
 medium,ai-agronomist,function,tool_allowed,services/ai_agronomist/policy_envelope.py,190,0,review_before_delete,False,False,False
 medium,auth,function,verify_recovery_code,services/auth/mfa_crypto.py,209,0,review_before_delete,False,False,False
 medium,auth,function,register_failure,services/auth/mfa_crypto.py,222,0,review_before_delete,False,False,False
+medium,auth,function,consume_refresh_token,services/auth/session_tokens.py,142,0,review_before_delete,False,False,False
 medium,decision-service,function,now_iso,services/decision-service/persistence.py,87,0,review_before_delete,False,False,False
 medium,edge-inference,function,model_capability,services/edge-inference/model_artifact_gate.py,60,0,review_before_delete,False,False,False
 medium,field-management-service,function,build_router,services/field-management-service/fm_scouting_tasks.py,269,0,review_before_delete,False,False,False

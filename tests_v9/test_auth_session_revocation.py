@@ -63,7 +63,8 @@ def test_mutating_endpoints_revoke_sessions(endpoint):
 
 def test_refresh_token_registered_in_user_set():
     body = _func(_src(), "create_refresh_token")
-    assert "refreshset" in body and "sadd" in body, "refresh tokens غير مُسجَّلة في مجموعة المستخدم"
+    assert "await store_refresh_token(" in body
+    assert "previous_token=previous_token" in body
 
 
 # ── (B) سلوكيّ — يتخطّى بلا تبعيّات auth ──
@@ -93,6 +94,26 @@ class _FakeRedis:
 
     async def smembers(self, k):
         return set(self.sets.get(k, set()))
+
+    async def eval(self, script, numkeys, *args):
+        # Dependency double for pre-existing auth tests. Real Lua atomicity and failures
+        # are tested against Redis in test_auth_refresh_atomic_redis.py.
+        if "sahool.refresh.revoke-user.v1" in script:
+            assert numkeys == 1
+            tokens = self.sets.pop(args[0], set())
+            for token in tokens:
+                self.kv.pop(f"sahool:refresh:{token}", None)
+            return len(tokens)
+        assert "sahool.refresh.store-and-rotate.v1" in script and numkeys == 3
+        old, new, index, value, _ttl, token, previous = args
+        if (previous and self.kv.get(old) != value) or new in self.kv:
+            return 0
+        if previous:
+            self.kv.pop(old, None)
+            self.sets.setdefault(index, set()).discard(previous)
+        self.kv[new] = value
+        self.sets.setdefault(index, set()).add(token)
+        return 1
 
     # D02 — أنبوبٌ مُعامَلاتيّ: بديلُ `GETDEL` لنسخ Redis القديمة. يُعيد
     # `[value, deleted_count]`، و**العدَدُ** هو ما يفصل الفائزَ عن الخاسر.

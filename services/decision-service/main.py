@@ -70,6 +70,7 @@ from persistence import (
     get_execution_plan_state,
     latest_vegetation_snapshot,
     list_decision_records,
+    list_dispatch_decisions,
     list_inflight_execution_requests,
     list_queued_execution_requests,
     list_review_queue,
@@ -1128,16 +1129,29 @@ async def record_dispatch(
 
 
 @app.get("/v1/dispatch/decisions")
-def list_dispatch(
+async def list_dispatch(
     field_id: str | None = None,
     limit: int = Query(50, ge=1, le=200),
     x_tenant_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
+    tenant = _tenant(x_tenant_id)
+    if not sor_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "dispatch_read_not_authoritative",
+                "message": "Dispatch history is unavailable while decision-service is mirror-only.",
+                "system_of_record": "sahool-platform",
+            },
+        )
+    result = await list_dispatch_decisions(tenant_id=tenant, field_id=field_id, limit=limit)
     return {
-        "tenant_id": _tenant(x_tenant_id),
+        "tenant_id": tenant,
         "field_id": field_id,
         "limit": limit,
-        "decisions": [],
+        "authoritative": True,
+        "read_only": True,
+        **result,
     }
 
 

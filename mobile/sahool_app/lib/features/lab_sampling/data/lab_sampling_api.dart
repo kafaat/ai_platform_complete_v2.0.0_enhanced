@@ -3,6 +3,8 @@
 //
 // المصدر (services/sahool-platform/api/routers/soil_sampling.py):
 //   GET  /api/v1/lab/samples?field_id=          → [lab_samples row]
+//   GET  /api/v1/lab/samples?field_id=&sample_id=&include_review=true
+//                                              → [row + review.results] (قيم ووحدات وحالة مراجعة)
 //   POST /api/v1/lab/samples                    → row (FIELD_EDIT؛ لا يقرأ Idempotency-Key بعد)
 //   POST /api/v1/lab/samples/{id}/transition    → row (target_status + location/condition_notes/seal_id)
 //   GET  /api/v1/fields/{id}/lab-context        → أعلام القرار (لا قيم)
@@ -28,6 +30,45 @@ class LabSamplingApi {
       query: {if (fieldId != null) 'field_id': fieldId},
     );
     return asJsonList(r).map(LabSample.fromJson).toList();
+  }
+
+  Future<LabSampleResults> getSampleResults({
+    required String fieldId,
+    required String sampleId,
+  }) async {
+    final r = await _client.get(
+      samplesPath,
+      query: {
+        'field_id': fieldId,
+        'sample_id': sampleId,
+        'include_review': true,
+      },
+    );
+    final rows = asJsonList(r);
+    if (rows.length != 1) {
+      throw const FormatException('لم يُرجع المختبر العيّنة المطلوبة وحدها.');
+    }
+    final result = LabSampleResults.fromJson(rows.single);
+    if (result.sample.sampleId != sampleId || result.sample.fieldId != fieldId) {
+      throw const FormatException('نتيجة المختبر لا تطابق الحقل والعيّنة المطلوبين.');
+    }
+    return result;
+  }
+
+  Future<List<LabSampleResults>> listSampleResults(String fieldId) async {
+    final samples = await listSamples(fieldId: fieldId);
+    final results = <LabSampleResults>[];
+    // قراءة المالك تتطلّب sample_id؛ طلبات متسلسلة دون اندفاع غير محدود لكلّ العيّنات.
+    for (final sample in samples) {
+      if (sample.fieldId != fieldId || sample.sampleId.isEmpty) {
+        throw const FormatException('قائمة المختبر لا تطابق الحقل المطلوب.');
+      }
+      results.add(await getSampleResults(
+        fieldId: fieldId,
+        sampleId: sample.sampleId,
+      ));
+    }
+    return results;
   }
 
   Future<LabSample> createSample(

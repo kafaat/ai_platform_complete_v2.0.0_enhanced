@@ -74,6 +74,13 @@ FakeAdapter labAdapter({List<Map<String, dynamic>>? samples}) {
   return FakeAdapter((o) async {
     switch ((o.method, o.path)) {
       case ('GET', '/api/v1/lab/samples'):
+        if (o.queryParameters['include_review'] == true) {
+          return FakeReply(200, [
+            for (final row in rows)
+              if (row['sample_id'] == o.queryParameters['sample_id'])
+                {...row, 'review': {'results': []}},
+          ]);
+        }
         return FakeReply(200, rows);
       case ('GET', '/api/v1/fields/f1/lab-context'):
         return const FakeReply(200, {
@@ -107,6 +114,74 @@ FakeAdapter labAdapter({List<Map<String, dynamic>>? samples}) {
 }
 
 void main() {
+  testWidgets('canonical results stay visible when the legacy archive is empty', (t) async {
+    bigScreen(t);
+    final a = FakeAdapter((o) async {
+      if (o.path == '/api/v1/fields/f1/lab-context') {
+        return const FakeReply(200, {
+          'soil_lab_ready_for_fertilizer': true,
+          'water_lab_available': false,
+        });
+      }
+      if (o.path == '/api/v1/lab/samples') {
+        return FakeReply(200, [{
+          'sample_id': 'canonical-1', 'field_id': 'f1', 'kind': 'soil',
+          'status': 'published', 'sampled_on': '2026-12-01',
+          if (o.queryParameters['include_review'] == true)
+            'review': {'results': [{
+              'result_id': 'result-1', 'analyte': 'available_phosphorus',
+              'value_json': 12.5, 'unit': 'mg/kg', 'method_code': 'olsen',
+              'observed_at': '2026-12-02', 'quality_status': 'approved',
+            }]},
+        }]);
+      }
+      if (o.path == '/api/v1/fields/f1/soil-lab-tests') {
+        return const FakeReply(200, []);
+      }
+      return const FakeReply(404, {});
+    });
+    await t.pumpWidget(host(LabResultsScreen(fieldId: 'f1', api: apiFor(a))));
+    await t.pumpAndSettle();
+    expect(find.text('12.5'), findsOneWidget);
+    expect(find.text('الوحدة: mg/kg'), findsOneWidget);
+    expect(find.text('طريقة القياس: olsen'), findsOneWidget);
+    expect(find.text('قيمة معتمدة'), findsOneWidget);
+    expect(find.text('مرجع النتيجة: result-1'), findsOneWidget);
+    expect(find.text('لا سجلّات في الأرشيف القديم'), findsOneWidget);
+    expect(find.textContaining('لا يعرض التطبيق قيمها بعد'), findsNothing);
+    final read = a.requests.singleWhere((r) => r.queryParameters['include_review'] == true);
+    expect(read.queryParameters['field_id'], 'f1');
+    expect(read.queryParameters['sample_id'], 'canonical-1');
+  });
+
+  testWidgets('unreviewed and missing values stay qualified even when the archive fails', (t) async {
+    bigScreen(t);
+    final a = FakeAdapter((o) async {
+      if (o.path == '/api/v1/fields/f1/lab-context') {
+        return const FakeReply(200, {'soil_lab_ready_for_fertilizer': false});
+      }
+      if (o.path == '/api/v1/lab/samples') {
+        return FakeReply(200, [{
+          'sample_id': 's-2', 'field_id': 'f1', 'kind': 'water', 'status': 'result_received',
+          if (o.queryParameters['include_review'] == true)
+            'review': {'results': [{
+              'result_id': 'r-2', 'analyte': 'irrigation_water', 'value_json': null,
+              'unit': null, 'method_code': null, 'quality_status': 'unreviewed',
+            }]},
+        }]);
+      }
+      return const FakeReply(503, {'detail': 'legacy unavailable'});
+    });
+    await t.pumpWidget(host(LabResultsScreen(fieldId: 'f1', api: apiFor(a))));
+    await t.pumpAndSettle();
+    expect(find.text('بانتظار المراجعة'), findsOneWidget);
+    expect(find.text('الوحدة: غير مُبلّغة'), findsOneWidget);
+    expect(find.text('طريقة القياس: غير مُبلّغة'), findsOneWidget);
+    expect(find.text('غير مقيس'), findsOneWidget);
+    expect(find.text('قيمة معتمدة'), findsNothing);
+    expect(find.text('لا سجلّات في الأرشيف القديم'), findsNothing);
+  });
+
   testWidgets('samples list: status, Arabic date, depth, context warnings', (
     t,
   ) async {

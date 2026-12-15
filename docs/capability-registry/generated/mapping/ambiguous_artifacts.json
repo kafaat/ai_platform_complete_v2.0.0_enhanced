@@ -3576,6 +3576,28 @@
     ]
   },
   {
+    "path": "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 10,
+        "signals": [
+          "content:rls",
+          "content:row level security"
+        ]
+      },
+      {
+        "capability_id": "IRR-008",
+        "score": 8,
+        "signals": [
+          "content:as applied irrigation",
+          "content:irrigation receipt"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/decision-service/tests/test_s5_exec_01_outcome_record_idempotency.py",
     "kind": "tests",
     "candidates": [
@@ -3660,6 +3682,28 @@
         "signals": [
           "content:Execution request",
           "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/field-management-service/fm_task_inspection.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "OPS-008",
+        "score": 10,
+        "signals": [
+          "content:inspection assignees",
+          "content:inspector roles"
+        ]
+      },
+      {
+        "capability_id": "OPS-003",
+        "score": 8,
+        "signals": [
+          "content:Scouting",
+          "dedup:Scouting=scouting"
         ]
       }
     ]
@@ -4386,6 +4430,51 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/canonical_as_applied_irrigation.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "PA-004",
+        "score": 14,
+        "signals": [
+          "path:as applied",
+          "content:as applied"
+        ]
+      },
+      {
+        "capability_id": "IRR-008",
+        "score": 14,
+        "signals": [
+          "path:as applied irrigation",
+          "content:as applied irrigation"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/api/canonical_salinity_state.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "IRR-010",
+        "score": 16,
+        "signals": [
+          "content:leaching feasible",
+          "content:leaching fraction",
+          "content:leaching requirement"
+        ]
+      },
+      {
+        "capability_id": "IRR-009",
+        "score": 14,
+        "signals": [
+          "path:salinity",
+          "content:salinity"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/api/canonical_vri_prescription.py",
     "kind": "backend",
     "candidates": [
@@ -4576,6 +4665,28 @@
         "signals": [
           "content:lab result",
           "content:laboratory"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/api/persisted_canonical_repositories.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "IRR-010",
+        "score": 12,
+        "signals": [
+          "content:leaching feasible",
+          "content:leaching fraction"
+        ]
+      },
+      {
+        "capability_id": "SEC-001",
+        "score": 11,
+        "signals": [
+          "content:rls",
+          "content:Tenant RLS"
         ]
       }
     ]
@@ -6234,6 +6345,28 @@
         "signals": [
           "content:rls",
           "path:tenant isolation"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_canonical_as_applied_irrigation.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "PA-004",
+        "score": 14,
+        "signals": [
+          "path:as applied",
+          "content:as applied"
+        ]
+      },
+      {
+        "capability_id": "IRR-008",
+        "score": 14,
+        "signals": [
+          "path:as applied irrigation",
+          "content:as applied irrigation"
         ]
       }
     ]

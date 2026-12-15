@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -139,8 +141,16 @@ async def test_row_write_failure_preserves_cursor_and_rolls_back(monkeypatch):
 
 
 # ── ERP-K-01 / ERP-K-02: field-cost export outcome, retry class and row claim ──
+class ProcessCrash(BaseException):
+    """Abrupt process loss; unlike a transport exception it bypasses normal recovery."""
+
+
 class CostLedger:
-    """In-memory ``field_cost_ledger`` that honours the row-claim predicate and row locks."""
+    """Committed DB state, independent of each connection's uncommitted changes.
+
+    A restarted worker sees only committed rows/attempts. The fake ERP below holds its
+    own state, so rolling a DB transaction back cannot undo an accepted external entry.
+    """
 
     def __init__(self, *ledger_ids):
         self.rows = {
@@ -158,26 +168,54 @@ class CostLedger:
             for lid in ledger_ids
         }
         self.locked: set = set()
+        self.attempts: dict = {}
+        self.next_attempt = 1
+        self.crash_on_commit_status = None
+        self.reject_intent_write = False
 
     def connection(self):
         return CostConnection(self)
+
+    def restart(self):
+        restarted = CostLedger()
+        restarted.rows = deepcopy(self.rows)
+        restarted.attempts = deepcopy(self.attempts)
+        restarted.next_attempt = self.next_attempt
+        return restarted
 
 
 class CostConnection:
     def __init__(self, ledger):
         self.ledger = ledger
         self.held: set = set()
+        self.staged_rows = {}
+        self.staged_attempts = {}
+        self.inside_transaction = False
 
     def transaction(self):
         connection = self
 
         class Transaction:
             async def __aenter__(self):
+                assert not connection.inside_transaction
+                connection.inside_transaction = True
                 return self
 
-            async def __aexit__(self, *exc):
-                connection.ledger.locked -= connection.held
-                connection.held.clear()
+            async def __aexit__(self, kind, value, traceback):
+                try:
+                    if kind is None:
+                        if connection.ledger.crash_on_commit_status in {
+                            row["odoo_sync_status"] for row in connection.staged_rows.values()
+                        }:
+                            raise ProcessCrash("connection lost before local commit")
+                        connection.ledger.rows.update(deepcopy(connection.staged_rows))
+                        connection.ledger.attempts.update(deepcopy(connection.staged_attempts))
+                finally:
+                    connection.ledger.locked -= connection.held
+                    connection.held.clear()
+                    connection.staged_rows.clear()
+                    connection.staged_attempts.clear()
+                    connection.inside_transaction = False
                 return False
 
         return Transaction()
@@ -186,6 +224,28 @@ class CostConnection:
         return [dict(r) for r in self.ledger.rows.values() if r["odoo_sync_status"] == "pending"]
 
     async def fetchrow(self, sql, *args):
+        assert self.inside_transaction
+        if "INSERT INTO odoo_sync_log" in sql:
+            if self.ledger.reject_intent_write:
+                raise RuntimeError("intent storage unavailable")
+            log_id = self.ledger.next_attempt
+            self.ledger.next_attempt += 1
+            self.staged_attempts[log_id] = {
+                "id": log_id,
+                "sahool_id": args[0],
+                "status": "reconciliation_required",
+                "details": json.loads(args[1]),
+            }
+            return {"id": log_id}
+        if "FROM odoo_sync_log" in sql:
+            return next(
+                (
+                    deepcopy(a)
+                    for a in self.ledger.attempts.values()
+                    if a["sahool_id"] == args[0] and a["status"] == "reconciliation_required"
+                ),
+                None,
+            )
         if "FOR UPDATE SKIP LOCKED" not in sql:
             raise AssertionError(f"unclaimed per-row read: {sql}")
         row = self.ledger.rows.get(args[0])
@@ -195,11 +255,30 @@ class CostConnection:
         self.held.add(args[0])
         return dict(row)
 
+    async def fetchval(self, sql, *args):
+        assert "odoo_sync_status='failed'" in sql
+        return sum(r["odoo_sync_status"] == "failed" for r in self.ledger.rows.values())
+
     async def execute(self, sql, *args):
+        assert self.inside_transaction
+        if "UPDATE odoo_sync_log" in sql:
+            attempt = deepcopy(self.ledger.attempts[args[2]])
+            assert attempt["status"] == "reconciliation_required"
+            attempt.update(status=args[0], details=json.loads(args[1]))
+            self.staged_attempts[args[2]] = attempt
+            return "UPDATE 1"
         if "odoo_sync_status='synced'" in sql:
-            self.ledger.rows[args[1]].update(odoo_sync_status="synced", odoo_entry_id=args[0])
+            lid, status, receipt = args[1], "synced", args[0]
+        elif "odoo_sync_status='pending'" in sql:
+            lid, status, receipt = args[0], "pending", None
         elif "odoo_sync_status='failed'" in sql:
-            self.ledger.rows[args[0]]["odoo_sync_status"] = "failed"
+            lid, status, receipt = args[0], "failed", None
+        else:
+            raise AssertionError(f"unexpected write: {sql}")
+        row = deepcopy(self.staged_rows.get(lid, self.ledger.rows[lid]))
+        row.update(odoo_sync_status=status, odoo_entry_id=receipt)
+        self.staged_rows[lid] = row
+        return "UPDATE 1"
 
     async def __aenter__(self):
         return self
@@ -229,7 +308,9 @@ def _cost_runtime(monkeypatch, ledger, provider):
 @pytest.mark.asyncio
 async def test_rejected_cost_row_fails_the_costs_step_instead_of_succeeding(monkeypatch):
     ledger = CostLedger("ledger-ok", "ledger-rejected")
-    push = AsyncMock(side_effect=lambda cost: cost["ledger_id"] == "ledger-ok")
+    push = AsyncMock(
+        side_effect=lambda cost: "ACC-JV-OK" if cost["ledger_id"] == "ledger-ok" else False
+    )
     runtime, _ = _cost_runtime(
         monkeypatch, ledger, SimpleNamespace(name="erpnext", push_field_cost=push)
     )
@@ -239,7 +320,10 @@ async def test_rejected_cost_row_fails_the_costs_step_instead_of_succeeding(monk
     )
 
     assert result["status"] == "failed", result
-    assert result["steps"]["costs"] == {"status": "failed", "error": "FieldCostRowsFailed"}
+    assert result["steps"]["costs"] == {
+        "status": "failed",
+        "error": "FieldCostReconciliationRequired",
+    }
     assert ledger.rows["ledger-ok"]["odoo_sync_status"] == "synced"
     assert ledger.rows["ledger-rejected"]["odoo_sync_status"] == "failed"
 
@@ -293,7 +377,7 @@ async def test_overlapping_cost_exports_push_each_row_once(monkeypatch):
     async def slow_push(cost):
         calls.append(cost["ledger_id"])
         await gate.wait()
-        return True
+        return "ACC-JV-ONCE"
 
     runtime, _ = _cost_runtime(
         monkeypatch, ledger, SimpleNamespace(name="erpnext", push_field_cost=slow_push)
@@ -303,10 +387,13 @@ async def test_overlapping_cost_exports_push_each_row_once(monkeypatch):
     second = asyncio.ensure_future(runtime.sync_field_costs_to_odoo())
     await asyncio.sleep(0)
     gate.set()
-    await asyncio.gather(first, second)
+    outcomes = await asyncio.gather(first, second, return_exceptions=True)
 
     assert calls == ["ledger-1"]
     assert ledger.rows["ledger-1"]["odoo_sync_status"] == "synced"
+    assert outcomes[0] is None
+    # While the first receipt is unknown, the overlapping run must not claim completion.
+    assert isinstance(outcomes[1], runtime.FieldCostReconciliationRequired)
 
 
 @pytest.mark.asyncio
@@ -327,3 +414,158 @@ async def test_erpnext_push_returns_the_journal_entry_name():
     provider._get_client = AsyncMock(return_value=provider._client)
 
     assert await provider.push_field_cost({"amount": 5, "ledger_id": "l-1"}) == "ACC-JV-2026-00007"
+
+
+class ExternalERP:
+    """An accepted write persists independently of the local DB and worker lifetime."""
+
+    name = "erpnext"
+
+    def __init__(self, ledger):
+        self.ledger = ledger
+        self.entries = []
+        self.after_accept = None
+
+    async def push_field_cost(self, cost):
+        # This assertion is about committed storage, not a pending SQL UPDATE/row lock.
+        assert self.ledger.rows[cost["ledger_id"]]["odoo_sync_status"] == "failed"
+        intent = next(iter(self.ledger.attempts.values()))
+        assert intent["status"] == "reconciliation_required"
+        assert intent["details"]["operation_id"] and intent["details"]["payload_sha256"]
+        receipt = f"ACC-JV-{len(self.entries) + 1}"
+        self.entries.append({"receipt": receipt, "cost": deepcopy(cost)})
+        if self.after_accept:
+            raise self.after_accept
+        return receipt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("loss", ["process", "transport", "commit"])
+async def test_accepted_external_cost_is_never_blindly_replayed_after_restart(monkeypatch, loss):
+    ledger = CostLedger("ledger-1")
+    provider = ExternalERP(ledger)
+    if loss == "process":
+        provider.after_accept = ProcessCrash("worker lost after provider acceptance")
+    elif loss == "transport":
+        provider.after_accept = TimeoutError("reply lost after provider acceptance")
+    else:
+        ledger.crash_on_commit_status = "synced"
+    runtime, _ = _cost_runtime(monkeypatch, ledger, provider)
+
+    expected = runtime.FieldCostRowsFailed if loss == "transport" else ProcessCrash
+    with pytest.raises(expected):
+        await runtime.sync_field_costs_to_odoo()
+    assert len(provider.entries) == 1
+    assert ledger.rows["ledger-1"]["odoo_sync_status"] == "failed"
+    assert ledger.rows["ledger-1"]["odoo_entry_id"] is None
+    intent = next(iter(ledger.attempts.values()))
+    assert intent["status"] == "reconciliation_required"
+
+    restarted = ledger.restart()
+    provider.ledger = restarted
+    provider.after_accept = None
+    recovered, _ = _cost_runtime(monkeypatch, restarted, provider)
+    with pytest.raises(recovered.FieldCostReconciliationRequired):
+        await recovered.sync_field_costs_to_odoo()
+    assert len(provider.entries) == 1
+    assert restarted.attempts == ledger.attempts
+    assert intent["details"]["operation_id"] == recovered._field_cost_operation_id(
+        "erpnext", restarted.rows["ledger-1"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_unsettled_attempt_blocks_a_blind_pending_reset(monkeypatch):
+    ledger = CostLedger("ledger-1")
+    provider = ExternalERP(ledger)
+    provider.after_accept = ProcessCrash("reply lost")
+    runtime, _ = _cost_runtime(monkeypatch, ledger, provider)
+    with pytest.raises(ProcessCrash):
+        await runtime.sync_field_costs_to_odoo()
+    restarted = ledger.restart()
+    restarted.rows["ledger-1"]["odoo_sync_status"] = "pending"
+    provider.ledger = restarted
+    provider.after_accept = None
+    recovered, _ = _cost_runtime(monkeypatch, restarted, provider)
+    with pytest.raises(recovered.FieldCostReconciliationRequired):
+        await recovered.sync_field_costs_to_odoo()
+    assert len(provider.entries) == 1
+    assert len(restarted.attempts) == 1
+    assert restarted.rows["ledger-1"]["odoo_sync_status"] == "failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["intent_write", "commit"])
+async def test_failed_intent_persistence_prevents_external_send_and_allows_safe_retry(
+    monkeypatch, failure
+):
+    ledger = CostLedger("ledger-1")
+    ledger.reject_intent_write = failure == "intent_write"
+    ledger.crash_on_commit_status = "failed" if failure == "commit" else None
+    provider = ExternalERP(ledger)
+    runtime, _ = _cost_runtime(monkeypatch, ledger, provider)
+    with pytest.raises(ProcessCrash if failure == "commit" else RuntimeError):
+        await runtime.sync_field_costs_to_odoo()
+    assert provider.entries == []
+    assert ledger.attempts == {}
+    assert ledger.rows["ledger-1"]["odoo_sync_status"] == "pending"
+    restarted = ledger.restart()
+    provider.ledger = restarted
+    recovered, _ = _cost_runtime(monkeypatch, restarted, provider)
+    await recovered.sync_field_costs_to_odoo()
+    assert len(provider.entries) == 1
+    assert restarted.rows["ledger-1"]["odoo_entry_id"] == "erpnext:ACC-JV-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("receipt", [True, None, "", "  "])
+async def test_success_without_a_provider_receipt_stays_unsettled(monkeypatch, receipt):
+    ledger = CostLedger("ledger-1")
+    push = AsyncMock(return_value=receipt)
+    runtime, _ = _cost_runtime(
+        monkeypatch, ledger, SimpleNamespace(name="erpnext", push_field_cost=push)
+    )
+    with pytest.raises(runtime.FieldCostReconciliationRequired):
+        await runtime.sync_field_costs_to_odoo()
+    assert ledger.rows["ledger-1"]["odoo_sync_status"] == "failed"
+    assert ledger.rows["ledger-1"]["odoo_entry_id"] is None
+    with pytest.raises(runtime.FieldCostReconciliationRequired):
+        await runtime.sync_field_costs_to_odoo()
+    assert push.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{}, {"data": {}}, {"data": {"name": " "}}])
+async def test_erpnext_accepted_response_without_name_is_an_unknown_outcome(body):
+    mod = load("erp_provider")
+    provider = mod.ERPNextProvider(
+        "https://erp.example.test",
+        "synthetic",
+        "synthetic",
+        expense_account="Expense",
+        credit_account="Cash",
+        company="Synthetic Co",
+    )
+    provider._client = SimpleNamespace(
+        post=AsyncMock(return_value=SimpleNamespace(status_code=201, json=lambda: body))
+    )
+    with pytest.raises(mod.ERPWriteOutcomeUnknown, match="receipt_missing"):
+        await provider.push_field_cost({"amount": 5, "ledger_id": "l-1"})
+
+
+@pytest.mark.asyncio
+async def test_odoo_created_line_id_is_the_receipt():
+    mod = load("erp_provider")
+    client = SimpleNamespace(call=AsyncMock(return_value=812))
+    assert await mod.OdooProvider(client).push_field_cost({"amount": 5}) == "812"
+
+
+@pytest.mark.asyncio
+async def test_disabled_provider_never_marks_a_cost_exported(monkeypatch):
+    ledger = CostLedger("ledger-1")
+    provider = load("erp_provider").NullProvider()
+    runtime, _ = _cost_runtime(monkeypatch, ledger, provider)
+    with pytest.raises(runtime.FieldCostRowsFailed):
+        await runtime.sync_field_costs_to_odoo()
+    assert ledger.rows["ledger-1"]["odoo_sync_status"] == "pending"
+    assert ledger.attempts == {}

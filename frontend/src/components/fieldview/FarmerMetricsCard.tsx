@@ -1,6 +1,7 @@
 import { Sprout, Droplets, FlaskConical, CloudSun } from 'lucide-react';
 import { buildFarmerMetrics, type FarmerMetric, type FarmerMetricKey, type FarmerMetricsInput } from '../../lib/fieldFarmerMetrics';
-import { T } from '../ds';
+import { ndviAbstentionNote, type CurrentNdviSignal } from '../../lib/fieldSignals';
+import { T } from '../ds/tokens';
 
 const ICONS: Record<FarmerMetricKey, typeof Sprout> = {
   health: Sprout,
@@ -15,6 +16,32 @@ const TONE: Record<FarmerMetric['status'], { border: string; bg: string; fg: str
   risk: { border: '#7f1d1d', bg: 'rgba(239,68,68,.12)', fg: '#fca5a5', chip: 'خطر' },
   unknown: { border: '#334155', bg: 'rgba(51,65,85,.18)', fg: '#94a3b8', chip: 'غير متاح' },
 };
+
+function NdviEvidence({ observation }: { observation?: CurrentNdviSignal | null }) {
+  const c = observation?.classification;
+  return (
+    <div className="text-[11px] leading-5 space-y-1" style={{ color: T.muted }}>
+      <p data-testid="ndvi-abstention">{ndviAbstentionNote(observation)}</p>
+      {c?.noteAr && <p>{c.noteAr}</p>}
+      {observation?.warningAr && <p role="status">{observation.warningAr}</p>}
+      {observation?.realData === false && observation.value != null && <p>المصدر لا يصنّف هذه القيمة كرصد مباشر.</p>}
+      <details>
+        <summary className="cursor-pointer font-bold">مصدر NDVI وجودته</summary>
+        <dl aria-label="مصدر NDVI وجودته" className="space-y-1 mt-1">
+          <div><dt className="inline">المصدر: </dt><dd className="inline">{observation?.source ?? 'غير مُبلّغ'}</dd></div>
+          <div><dt className="inline">جودة البيانات: </dt><dd className="inline">{observation?.qualityScore == null ? 'غير مُبلّغة' : `${Math.round(observation.qualityScore * 100)}%`}</dd></div>
+          <div><dt className="inline">البكسلات الصالحة: </dt><dd className="inline">{observation?.validPixelPct == null ? 'غير مُبلّغة' : `${observation.validPixelPct}%`}</dd></div>
+          <div><dt className="inline">تاريخ الرصد: </dt><dd className="inline">{observation?.acquisitionDate ?? 'غير مُبلّغ'}</dd></div>
+          {observation?.dataAvailableAt && <div><dt className="inline">إتاحة البيانات: </dt><dd className="inline">{observation.dataAvailableAt}</dd></div>}
+          {observation?.sceneId && <div><dt className="inline">المشهد: </dt><dd className="inline break-all">{observation.sceneId}</dd></div>}
+          {observation?.algorithmVersion && <div><dt className="inline">نسخة التحليل: </dt><dd className="inline">{observation.algorithmVersion}</dd></div>}
+          {observation?.qaMaskVersion && <div><dt className="inline">نسخة قناع الجودة: </dt><dd className="inline">{observation.qaMaskVersion}</dd></div>}
+          {observation?.unavailableReason && <div><dt className="inline">سبب عدم الإتاحة: </dt><dd className="inline break-all">{observation.unavailableReason}</dd></div>}
+        </dl>
+      </details>
+    </div>
+  );
+}
 
 /** عرض الفلاح: أربعة مؤشّرات كبيرة سهلة القراءة للحقل النشط. */
 export default function FarmerMetricsCard(props: FarmerMetricsInput) {
@@ -42,7 +69,7 @@ export default function FarmerMetricsCard(props: FarmerMetricsInput) {
               </div>
               <div className="text-lg font-extrabold" style={{ color: T.ink }}>{m.value}</div>
               <div className="text-[11px] leading-4 mt-auto" style={{ color: T.muted }}>{m.reason}</div>
-              {m.provenance && <div className="text-[11px] leading-4" style={{ color: T.muted }}>{m.provenance}</div>}
+              {m.key === 'health' && <NdviEvidence observation={props.ndviObservation} />}
             </article>
           );
         })}

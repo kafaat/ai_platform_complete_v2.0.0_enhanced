@@ -3,23 +3,23 @@
 
 قرار المستخدم: بعد توحيد VPD/ET0 على البدائيّات المشتركة، يُمنع أيّ **تنفيذ جديد** لصيغة
 ضغط البخار المشبع (Tetens/FAO-56 Eq.11) أو نواة Penman-Monteith/Hargreaves خارج محرّك
-الطقس — فلا تنتشر الصيغة وتنجرف بصمت. **الإغلاق الكامل تحقّق (Zero-Legacy LOCKED):** كلّ
-نوى ET0 في المنصّة رُحِّلت لاستهلاك منتج المحرّك، و``temporary_legacy_allowlist`` فُرِّغت
-وأُقفِلت — إعادة إضافة أيّ مدخل إرثيّ = فشل CI بالتصميم (الرَّاتشِت النهائيّ).
+الطقس — فلا تنتشر الصيغة وتنجرف بصمت. ``temporary_legacy_allowlist`` فارغة ومقفلة.
+المسح يشمل ``shared`` أيضاً: نسخة Hargreaves في محاكي WOFOST تصل إليها المنصّة عبر
+what-if. هي استثناء إعادة إنتاج موجود، مثبت ببصمة AST لدالة واحدة واختبارات تماثل؛
+ليس الملف كله مستثنى، ولا يعني ذلك وجود منتج ET0 تشغيلي ثانٍ.
 
 يمزج فحصاً نصّيّاً للبصمة الرياضيّة مع فحص AST لتعريفات الدوالّ (لا Regex فقط):
   • بصمة SVP النصّيّة: ملفّ يحوي كلا الثابتين ``0.6108`` و``17.27``.
   • AST: تعريف دالّة ``_svp`` / يحوي ``penman_monteith`` / ``hargreaves`` في الاسم.
 
-المسموح: القانونيّ (``services/weather-service/*``) + **allowlist مؤقّتة موثَّقة**
-(``docs/architecture/weather_engine_formula_allowlist.json``: path/owner/expires/purpose).
-أيّ ملفّ آخر (عدا الاختبارات) ⇒ CI أحمر. تُحذف مدخلات الـallowlist عند ترحيل المستهلكين
-(حينها يصير وجود الصيغة في الملفّ القديم فشلاً — هذا الرَّاتشِت المقصود).
+المسموح: القانونيّ (``services/weather-service/*``) والدالة المقيدة وحدها في المحاكي.
+صيغة أخرى أو تغيير غير مسجل في الدالة ⇒ CI أحمر. نجاح الحارس ليس معايرة زراعية.
 """
 
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -46,6 +46,8 @@ _HARGREAVES_MARKERS = ("0.0023", "17.8")
 # نوى GDD اليوميّة (WS-C.1c): تعريف دالّة بأحد هذه الأسماء = نواة حساب GDD مستقلّة.
 # السياسة (عتبات/جداول محاصيل بلا دالّة نواة) لا تُكتشَف — مسموحة داخل Season.
 _GDD_KERNEL_NAMES = ("gdd_daily", "daily_gdd", "gdd_day")
+_SIMULATOR_PATH = "shared/wofost/engine.py"
+_SIMULATOR_FUNCTION = "hargreaves_et0"
 
 
 def _load_allowlist() -> tuple[str, set[str]]:
@@ -86,6 +88,36 @@ def _defines_weather_formula(text: str) -> bool:
     return False
 
 
+def _without_recorded_simulator(text: str) -> str:
+    """Exclude only the recorded pre-existing kernel, never the whole shared module.
+
+    The AST digest ignores comments/docstrings but pins executable code. A changed or
+    duplicated function remains in the scan and fails. Numerical parity is independently
+    exercised by tests_v9/test_wofost_hargreaves_matches_canonical.py.
+    """
+    cfg = json.loads(_ALLOWLIST.read_text(encoding="utf-8"))
+    recorded = cfg.get("reproducible_simulator", {})
+    if recorded.get("path") != _SIMULATOR_PATH or recorded.get("function") != _SIMULATOR_FUNCTION:
+        return text
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return text
+    kernels = [
+        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == _SIMULATOR_FUNCTION
+    ]
+    if len(kernels) != 1:
+        return text
+    kernel = kernels[0]
+    if ast.get_docstring(kernel) is not None:
+        kernel.body = kernel.body[1:]
+    digest = hashlib.sha256(ast.dump(kernel, include_attributes=False).encode()).hexdigest()
+    if digest != recorded.get("executable_ast_sha256"):
+        return text
+    tree.body.remove(kernel)
+    return ast.unparse(tree)
+
+
 def scan() -> tuple[list[str], bool]:
     canonical, legacy = _load_allowlist()
     allowed = {canonical, *legacy}
@@ -95,7 +127,7 @@ def scan() -> tuple[list[str], bool]:
         rel = p.relative_to(_ROOT).as_posix()
         if "__pycache__" in rel or "/tests/" in rel or Path(rel).name.startswith("test_"):
             continue
-        if not rel.startswith(("services/", "bots/", "agents/")):
+        if not rel.startswith(("services/", "bots/", "agents/", "shared/")):
             continue
         try:
             text = p.read_text(encoding="utf-8", errors="ignore")
@@ -106,6 +138,8 @@ def scan() -> tuple[list[str], bool]:
             if rel == canonical and _has_svp_fingerprint(text):
                 canonical_ok = True
             continue
+        if rel == _SIMULATOR_PATH:
+            text = _without_recorded_simulator(text)
         hit = (
             _has_svp_fingerprint(text)
             or _has_hargreaves_fingerprint(text)
@@ -146,7 +180,10 @@ def main() -> int:
         )
         return 1
     assert len(legacy) == 0, "Zero-Legacy invariant violated (temporary_legacy_allowlist non-empty)"
-    print("weather_engine_formula_guard_ok (canonical + 0 temporary-legacy — Zero-Legacy LOCKED)")
+    print(
+        "weather_engine_formula_guard_ok (services/bots/agents/shared; canonical + pinned "
+        "simulator kernel; 0 temporary-legacy — Zero-Legacy LOCKED)"
+    )
     return 0
 
 

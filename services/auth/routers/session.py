@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials
 from jwt import InvalidIssuerError, PyJWTError
 from pydantic import BaseModel
-from session_tokens import consume_refresh_token
+from session_tokens import session_tenant_id
 from starlette.responses import JSONResponse
 
 from shared.security.access_tokens import decode_access_token
@@ -165,7 +165,7 @@ async def login(req: main.LoginRequest, request: Request, response: Response):
         )
 
     await main.clear_failed_logins(req.email)  # ✅ reset on success
-    tid = str(row["tenant_id"]) if row["tenant_id"] else f"tenant_{row['id']}"
+    tid = session_tenant_id(row["id"], row["tenant_id"])
     token, jti = main.create_access_token(
         row["id"], row["email"], row["role"], row["full_name"], tid
     )
@@ -194,25 +194,15 @@ async def refresh_token(req: main.RefreshRequest, request: Request, response: Re
     """✅ NEW: Refresh access token using refresh token."""
     if not main._redis:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Refresh tokens require Redis")
-    # ── D02: استهلاكٌ **ذرّيّ** قبل أيّ عمل ───────────────────────────────────
-    #
-    # **العطل:** كان التدويرُ `get` ثمّ `delete` منفصلَين. فطلبان متزامنان يقرآن
-    # القيمةَ القديمةَ نفسَها ثمّ يمضيان معاً إلى استجابتين ناجحتين بتوكنين جديدين
-    # مختلفين **للجلسة نفسِها**. والحذفُ يُرجِع `1` للأوّل و`0` للثاني — لكنّ أحداً
-    # لم يكن يقرأ ذلك الرقم، فالفائزُ لم يكن محسوماً.
-    #
-    # `consume_refresh_token` تحسمه: `GETDEL` عمليّةٌ واحدة؛ وبلا دعمها يُستعاض
-    # بأنبوبٍ مُعامَلاتيٍّ يقرأ **عدَدَ المحذوف** لا وجودَ القيمة. وبذلك سقطت الحاجةُ
-    # إلى `revoke_refresh_token` أدناه — الاستهلاكُ تمّ هنا.
-    #
-    # **حدُّ صدقٍ مُعلَن:** يُثبِت ذرّيّةَ **الاستهلاك** وحدَه. لا ذرّيّةَ السلسلة كلّها
-    # (إنشاءُ الجديد وفهرستُه وإبطالُ العائلة)، ولا كشفَ إعادةِ الاستعمال بعد
-    # التدوير، ولا معالجةَ انقطاعِ الشبكة بعد نجاحٍ خادميّ — وتلك بقيّةُ شرط الإغلاق
-    # في D02، **لم تُنفَّذ في هذه الشريحة**.
-    value = await consume_refresh_token(main._redis, req.refresh_token)
+    # Read before account validation; a database/signing failure must not consume the
+    # predecessor. create_refresh_token later compares and replaces this exact value
+    # atomically with the new token and user index, so only one concurrent caller wins.
+    value = await main._redis.get(f"sahool:refresh:{req.refresh_token}")
     if not value:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token غير صالح أو منتهي")
 
+    if isinstance(value, bytes):
+        value = value.decode()
     user_id_str, tenant_id = value.split(":", 1)
     user_id = int(user_id_str)
 
@@ -221,23 +211,26 @@ async def refresh_token(req: main.RefreshRequest, request: Request, response: Re
             "SELECT id, email, role, full_name, tenant_id, active, mfa_enabled FROM users WHERE id=$1",
             user_id,
         )
-    if not row or not row["active"]:
-        # التوكنُ استُهلِك سلفاً بالقراءة الذرّيّة؛ لا حذفَ ثانٍ (وحذفُ مفتاحٍ غائبٍ
-        # كان يُخفي أنّ الاستهلاكَ وقع في موضعٍ آخر).
+    if not row or not row["active"] or session_tenant_id(row["id"], row["tenant_id"]) != tenant_id:
+        await main.revoke_refresh_token(req.refresh_token)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "المستخدم غير نشط")
 
     if main._mfa_required_but_missing(row["role"], row["mfa_enabled"]):
+        await main.revoke_refresh_token(req.refresh_token)
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "MFA enrollment required; sign in with your password",
             headers={"X-MFA-Enrollment-Required": "true"},
         )
 
-    # التدوير: القديمُ استُهلِك ذرّيّاً أعلاه، فلا يبقى إلّا إصدارُ الجديد.
-    new_refresh = await main.create_refresh_token(user_id, tenant_id)
     token, jti = main.create_access_token(
         row["id"], row["email"], row["role"], row["full_name"], tenant_id
     )
+    new_refresh = await main.create_refresh_token(
+        user_id, tenant_id, previous_token=req.refresh_token
+    )
+    if new_refresh is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token غير صالح أو منتهي")
 
     # جدّد كوكي مصادقة البلاطات كي يبقى صالحاً مع تجديد التوكن (وإلّا انتهت مع انتهاء JWT).
     main.set_tile_auth_cookie(response, token, request)

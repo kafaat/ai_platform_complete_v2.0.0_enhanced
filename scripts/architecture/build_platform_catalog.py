@@ -569,21 +569,28 @@ def load_overrides() -> dict:
 # ── U1: canonical naming ─────────────────────────────────────────
 
 
-def make_canonicalizer(overrides: dict, known: set[str], registry_components: dict | None = None):
+def make_canonicalizer(overrides: dict, known: set[str], registry: dict | None = None):
     """U1: alias → canonical. The ``sahool-`` compose/DNS prefix is presentation,
     not identity — but it is stripped ONLY when doing so lands on a known
-    component (``sahool-platform`` is itself a real component and must survive)."""
+    component (``sahool-platform`` is itself a real component and must survive).
+    Deployment aliases come from the canonical component registry, including
+    many deployment units for one component. Conflicting declarations are errors,
+    never a last-writer-wins alias that silently sends an edge to the wrong owner.
+    """
+    if registry is None:
+        registry = load_component_registry()
+    components = registry.get("components", registry)
     aliases = dict(overrides["canonical_aliases"])
-    components = registry_components or {}
-    known = known | set(components)
-    # Deployment-unit identity is already declared in the component registry
-    # and independently checked against measured build sources by S2.
-    for cid, entry in sorted(components.items()):
+    for cid, entry in components.items():
         for unit in entry.get("deployment_units", []):
-            prior = aliases.get(unit)
-            if (prior is not None and prior != cid) or (unit in known and unit != cid):
-                raise ValueError(f"conflicting deployment alias {unit!r} for {cid!r}")
+            previous = aliases.get(unit, unit if unit in components else cid)
+            if previous != cid:
+                raise ValueError(f"ambiguous deployment alias {unit!r}: {previous!r} vs {cid!r}")
             aliases[unit] = cid
+    for alias, cid in aliases.items():
+        if alias in components and alias != cid:
+            raise ValueError(f"ambiguous canonical alias {alias!r}: {alias!r} vs {cid!r}")
+    known = known | set(components)
 
     def canonical(name: str | None) -> str | None:
         if not name:
@@ -1197,7 +1204,7 @@ def build() -> dict[str, object]:
     known = {s["service"] for s in services}
     known |= set(overrides["canonical_aliases"].values())
     known |= {e["component_id"] for e in overrides["extra_components"]}
-    canonical = make_canonicalizer(overrides, known, reg_components)
+    canonical = make_canonicalizer(overrides, known, registry)
     routes = _load_json("route_inventory.generated.json")
     routes = routes if isinstance(routes, list) else routes["routes"]
     mounts = {

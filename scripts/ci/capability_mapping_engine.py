@@ -187,9 +187,18 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "IRR-005": ("irrigation recommendation",),
     "IRR-006": ("irrigation schedule",),
     "IRR-007": ("irrigation execution", "pump command", "valve command"),
-    "IRR-008": ("irrigation receipt", "execution verification"),
+    "IRR-008": (
+        "irrigation receipt",
+        "execution verification",
+        "as applied irrigation",
+    ),
     "IRR-009": ("water suitability", "sodium adsorption ratio", "sodicity", "salinity"),
-    "IRR-010": ("leaching requirement", "drainage requirement"),
+    "IRR-010": (
+        "leaching requirement",
+        "drainage requirement",
+        "leaching feasible",
+        "leaching fraction",
+    ),
     "IRR-011": ("irrigation learning", "irrigation calibration"),
     "PA-001": ("management zone", "productivity zone"),
     "PA-002": ("variable rate", "prescription map"),
@@ -204,7 +213,7 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "OPS-005": ("offline sync", "sync queue"),
     "OPS-006": ("farm equipment", "machinery"),
     "OPS-007": ("equipment maintenance", "maintenance record"),
-    "OPS-008": ("workforce", "operator assignment"),
+    "OPS-008": ("workforce", "operator assignment", "inspection assignees", "inspector roles"),
     "DEC-001": ("decision evidence", "evidence packet"),
     "DEC-002": ("decision candidate", "candidate recommendation"),
     "DEC-003": ("approval workflow", "decision approval"),
@@ -326,6 +335,19 @@ def norm(s: str) -> str:
 # or the content — only when one of its context words occurs in the same file's
 # functional text. Default-deny for the ambiguous reading, not a deny-list of technical
 # phrases, which could never be complete.
+# Workflow-specific phrases are implementation evidence in executable code
+# and tests. A schema naming a receipt column does not verify an execution.
+WORKFLOW_TERMS: dict[str, tuple[str, ...]] = {
+    # Execution receipts must concern actual irrigation, not generic worker jobs.
+    "as applied irrigation": ("verification status", "receipt digest", "verified as applied truth"),
+    # Fertilizer leaching alone is not a drainage-safety assessment.
+    "leaching feasible": ("drainage",),
+    "leaching fraction": ("drainage",),
+    # Human inspection assignment is distinct from background worker identity.
+    "inspection assignees": ("inspector roles", "assigned to"),
+    "inspector roles": ("inspection assignees", "assigned to"),
+}
+
 CONTEXTUAL_TERMS: dict[str, tuple[str, ...]] = {
     "inventory": (
         "stock",
@@ -1057,6 +1079,11 @@ def score_blob(
     # title repeated the alias and the same word was scored twice.
     saturation = 8 if len(terms) == 1 else 6
     for t, spellings in terms:
+        if t in WORKFLOW_TERMS:
+            if not rel.endswith(".py") or not rel.startswith(("services/", "tests/", "tests_v9/")):
+                continue
+            if not _has_context(hay, WORKFLOW_TERMS[t]):
+                continue
         context = CONTEXTUAL_TERMS.get(t)
         if context and not _has_context(hay, context):
             continue

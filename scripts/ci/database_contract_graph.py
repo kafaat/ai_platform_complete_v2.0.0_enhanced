@@ -26,28 +26,20 @@ SKIP = {
     ".ruff_cache",
 }
 CREATE_RE = re.compile(
-    r'CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:public|core)\.)?"?([a-zA-Z_][\w$]*)"?',
+    r'CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:public|core)\.)?"?([a-zA-Z_][\w$]*)"?(?=\s|\(|$)',
     re.I,
 )
-TENANT_RE = re.compile(r"\btenant_id\b", re.I)
-# Deliberately bounded: direct ADD COLUMN declarations in manifest SQL.
-# Not migration execution, conditional/dynamic SQL evaluation, or live schema truth.
-TENANT_ADD_RE = re.compile(
-    r'^\s*ALTER\s+TABLE\s+(?:ONLY\s+)?(?:(?:public|core)\.)?"?([\w$]+)"?'
-    r'\s+ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?tenant_id"?(?=\s)',
-    re.I | re.M,
-)
-ENABLE_RE = re.compile(
-    r'ALTER\s+TABLE\s+(?:ONLY\s+)?(?:(?:public|core)\.)?"?([\w$]+)"?\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY',
-    re.I,
-)
-FORCE_RE = re.compile(
-    r'ALTER\s+TABLE\s+(?:ONLY\s+)?(?:(?:public|core)\.)?"?([\w$]+)"?\s+FORCE\s+ROW\s+LEVEL\s+SECURITY',
-    re.I,
+ALTER_TABLE_RE = re.compile(
+    r'ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:(?:public|core)\.)?"?([\w$]+)"?\s+([^;]*)(?:;|$)',
+    re.I | re.S,
 )
 POLICY_RE = re.compile(
     r'CREATE\s+POLICY\s+"?([\w$]+)"?\s+ON\s+(?:(?:public|core)\.)?"?([\w$]+)"?(.*?)(?=;)',
     re.I | re.S,
+)
+DROP_POLICY_RE = re.compile(
+    r'DROP\s+POLICY\s+(?:IF\s+EXISTS\s+)?"?([\w$]+)"?\s+ON\s+(?:(?:public|core)\.)?"?([\w$]+)"?(?=\s|;|$)',
+    re.I,
 )
 TABLE_REF_RE = re.compile(
     r'\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+(?:(?:public|core)\.)?"?([a-zA-Z_][\w$]*)"?', re.I
@@ -166,6 +158,91 @@ def manifest_entries():
     return entries
 
 
+def literal_ddl_text(text: str) -> str:
+    """Blank SQL strings without shifting evidence positions; retain literal DO code.
+
+    Function bodies and EXECUTE strings are not schema effects at definition time.
+    DO bodies are scanned as declarations only: their branches are not evaluated.
+    """
+    out = list(text)
+    i = 0
+
+    def blank(start, end):
+        out[start:end] = ["\n" if c == "\n" else " " for c in text[start:end]]
+
+    while i < len(text):
+        if text[i] == "'":
+            escapes = i > 0 and text[i - 1] in "eE" and (i < 2 or not text[i - 2].isalnum())
+            end = i + 1
+            while end < len(text):
+                if escapes and text[end] == "\\":
+                    end += 2
+                elif text.startswith("''", end):
+                    end += 2
+                elif text[end] == "'":
+                    end += 1
+                    break
+                else:
+                    end += 1
+            blank(i, min(end, len(text)))
+            i = end
+        elif text[i] == '"':
+            # Quoted identifiers are code, not string literals.
+            i += 1
+            while i < len(text):
+                if text.startswith('""', i):
+                    i += 2
+                elif text[i] == '"':
+                    i += 1
+                    break
+                else:
+                    i += 1
+        elif text[i] == "$" and (tag := _DOLLAR_TAG_RE.match(text, i)):
+            closing = text.find(tag.group(), tag.end())
+            end = len(text) if closing == -1 else closing + len(tag.group())
+            if closing != -1 and re.search(r"\bDO(?:\s+LANGUAGE\s+\w+)?\s*$", text[:i], re.I):
+                blank(i, tag.end())
+                out[tag.end() : closing] = literal_ddl_text(text[tag.end() : closing])
+                blank(closing, end)
+            else:
+                blank(i, end)
+            i = end
+        else:
+            i += 1
+    return "".join(out)
+
+
+def top_level_clauses(text: str) -> list[str]:
+    """Split comma-separated columns/actions, preserving nested expression commas."""
+    depth = 0
+    start = 0
+    clauses = []
+    for i, char in enumerate(text):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif char == "," and depth == 0:
+            clauses.append(text[start:i].strip())
+            start = i + 1
+    return clauses + [text[start:].strip()]
+
+
+def tenant_at_creation(body: str) -> bool | None:
+    body = body.lstrip()
+    if not body.startswith("("):
+        return None  # CREATE TABLE AS/LIKE is not resolved by this bounded parser.
+    depth = 0
+    for i, char in enumerate(body):
+        depth += (char == "(") - (char == ")")
+        if depth == 0:
+            return any(
+                re.match(r'^"?tenant_id"?\s+\w', clause, re.I)
+                for clause in top_level_clauses(body[1:i])
+            )
+    return None
+
+
 def scan():
     entries = manifest_entries()
     pos = {n: i for i, n in enumerate(entries)}
@@ -176,46 +253,101 @@ def scan():
     manifest_missing = [n for n in entries if not (MIG / n).exists()]
     unlisted = [p.name for p in sql_files if p.name not in pos and not p.name.endswith(".down.sql")]
     tables = {}
-    enables = set()
-    forces = set()
-    policies = []
-    tenant_add_declarations = {}
+    enables = {}
+    forces = {}
+    policies = {}
+    policy_declarations = []
+    policy_history = []
+    procedural_sources = []
+    dynamic_sql_sources = []
     for p in sql_files:
-        text = strip_sql_comments(p.read_text(encoding="utf-8", errors="ignore"))
-        for m in CREATE_RE.finditer(text):
-            t = m.group(1).lower()
-            segment = text[
-                m.start() : text.find(";", m.start()) + 1
-                if text.find(";", m.start()) != -1
-                else m.start() + 4000
-            ]
-            tables.setdefault(
-                t,
-                {
-                    "table": t,
-                    "created_in": p.name,
-                    "manifest_position": pos.get(p.name),
-                    "has_tenant_id_at_initial_create": bool(TENANT_RE.search(segment)),
-                    "code_readers": set(),
-                    "code_writers": set(),
-                },
+        raw = strip_sql_comments(p.read_text(encoding="utf-8", errors="ignore"))
+        text = literal_ddl_text(raw)
+        projected = p.name in pos and not p.name.endswith(".down.sql")
+        if re.search(r"\bDO\s+(?:LANGUAGE\s+\w+\s+)?\$", raw, re.I):
+            procedural_sources.append(p.name)
+        if re.search(r"\bEXECUTE\b", raw, re.I):
+            dynamic_sql_sources.append(p.name)
+        events = sorted(
+            (m.start(), kind, m)
+            for kind, pattern in (
+                ("create_table", CREATE_RE),
+                ("alter_table", ALTER_TABLE_RE),
+                ("create_policy", POLICY_RE),
+                ("drop_policy", DROP_POLICY_RE),
             )
-        if p.name in pos:
-            for t in TENANT_ADD_RE.findall(text):
-                tenant_add_declarations.setdefault(t.lower(), []).append(p.name)
-        enables |= {x.lower() for x in ENABLE_RE.findall(text)}
-        forces |= {x.lower() for x in FORCE_RE.findall(text)}
-        for m in POLICY_RE.finditer(text):
-            body = m.group(3)
-            policies.append(
-                {
-                    "name": m.group(1),
-                    "table": m.group(2).lower(),
-                    "has_using": bool(re.search(r"\bUSING\s*\(", body, re.I)),
-                    "has_with_check": bool(re.search(r"\bWITH\s+CHECK\s*\(", body, re.I)),
-                    "source": p.name,
-                }
-            )
+            for m in pattern.finditer(text)
+        )
+        for offset, kind, m in events:
+            evidence = {
+                "source": p.name,
+                "line": text.count("\n", 0, offset) + 1,
+                "in_manifest_projection": projected,
+            }
+            if kind == "create_table":
+                t = m.group(1).lower()
+                end = text.find(";", m.end())
+                tenant = tenant_at_creation(text[m.end() : end if end != -1 else None])
+                tables.setdefault(
+                    t,
+                    {
+                        "table": t,
+                        "created_in": p.name,
+                        "manifest_position": pos.get(p.name),
+                        "has_tenant_id_at_creation": tenant,
+                        "has_tenant_id": tenant if projected else None,
+                        "tenant_column_history": [
+                            {**evidence, "action": "create", "has_tenant_id": tenant}
+                        ],
+                        "code_readers": set(),
+                        "code_writers": set(),
+                    },
+                )
+            elif kind == "alter_table":
+                t = m.group(1).lower()
+                for action in top_level_clauses(m.group(2)):
+                    tenant = re.match(
+                        r'^(ADD|DROP)\s+(?:COLUMN\s+)?(?:IF\s+(?:NOT\s+)?EXISTS\s+)?"?tenant_id"?(?=\s|$)',
+                        action,
+                        re.I,
+                    )
+                    if tenant and t in tables:
+                        present = tenant.group(1).upper() == "ADD"
+                        tables[t]["tenant_column_history"].append(
+                            {
+                                **evidence,
+                                "action": tenant.group(1).lower(),
+                                "has_tenant_id": present,
+                            }
+                        )
+                        if projected:
+                            tables[t]["has_tenant_id"] = present
+                    rls = re.fullmatch(
+                        r"(ENABLE|DISABLE|FORCE|NO\s+FORCE)\s+ROW\s+LEVEL\s+SECURITY", action, re.I
+                    )
+                    if rls and projected:
+                        command = " ".join(rls.group(1).upper().split())
+                        if command in {"ENABLE", "DISABLE"}:
+                            enables[t] = command == "ENABLE"
+                        else:
+                            forces[t] = command == "FORCE"
+            else:
+                policy = {**evidence, "name": m.group(1).lower(), "table": m.group(2).lower()}
+                key = (policy["table"], policy["name"])
+                if kind == "create_policy":
+                    body = m.group(3)
+                    policy.update(
+                        {
+                            "has_using": bool(re.search(r"\bUSING\s*\(", body, re.I)),
+                            "has_with_check": bool(re.search(r"\bWITH\s+CHECK\s*\(", body, re.I)),
+                        }
+                    )
+                    policy_declarations.append(policy)
+                    if projected:
+                        policies[key] = policy
+                elif projected:
+                    policies.pop(key, None)
+                policy_history.append({**policy, "action": kind.removesuffix("_policy")})
     roots = [ROOT / "services", ROOT / "shared", ROOT / "sahool-platform"]
     for p in walk_files(roots, {".py", ".sql", ".ts", ".tsx", ".js"}):
         text = p.read_text(encoding="utf-8", errors="ignore")
@@ -234,25 +366,35 @@ def scan():
             ):
                 tables[t]["code_readers"].add(rel)
     policy_by = {}
-    for p in policies:
+    for p in policies.values():
         policy_by.setdefault(p["table"], []).append(p)
+    declaration_counts = {}
+    for p in policy_declarations:
+        declaration_counts[p["table"]] = declaration_counts.get(p["table"], 0) + 1
     rows = []
     for t, d in sorted(tables.items()):
         ps = policy_by.get(t, [])
-        add_sources = list(dict.fromkeys(tenant_add_declarations.get(t, [])))
-        tenant = d["has_tenant_id_at_initial_create"] or bool(add_sources)
+        tenant = d["has_tenant_id"]
         rows.append(
             {
                 **d,
-                "has_tenant_id": tenant,
-                "tenant_id_add_declarations": add_sources,
                 "code_readers": sorted(d["code_readers"]),
                 "code_writers": sorted(d["code_writers"]),
-                "rls_enabled": t in enables,
-                "rls_forced": t in forces,
-                "policy_count": len(ps),
+                "rls_enabled": enables.get(t, False),
+                "rls_forced": forces.get(t, False),
+                "policy_count": declaration_counts.get(t, 0),
+                "surviving_policy_count": len(ps),
+                "has_tenant_id_at_initial_create": d["has_tenant_id_at_creation"],
+                "tenant_id_add_declarations": list(
+                    dict.fromkeys(
+                        e["source"]
+                        for e in d["tenant_column_history"]
+                        if e["action"] == "add" and e["in_manifest_projection"]
+                    )
+                ),
+                "policy_declaration_count": declaration_counts.get(t, 0),
                 "write_policy_with_check": any(x["has_with_check"] for x in ps),
-                "tenant_rls_gap": bool(tenant and (t not in enables or t not in forces)),
+                "tenant_rls_gap": bool(tenant and (not enables.get(t) or not forces.get(t))),
             }
         )
     summary = {
@@ -261,24 +403,51 @@ def scan():
         "manifest_missing_count": len(manifest_missing),
         "unlisted_sql_count": len(unlisted),
         "tables": len(rows),
-        "tenant_tables": sum(r["has_tenant_id"] for r in rows),
+        "tenant_tables": sum(r["has_tenant_id"] is True for r in rows),
+        "tenant_column_unknown": sum(r["has_tenant_id"] is None for r in rows),
         "rls_enabled": sum(r["rls_enabled"] for r in rows),
         "rls_forced": sum(r["rls_forced"] for r in rows),
         "tenant_rls_gaps": sum(r["tenant_rls_gap"] for r in rows),
-        "policies": len(policies),
+        "policies": len(policy_declarations),
+        "surviving_policies": len(policies),
+        "policy_declarations": len(policy_declarations),
         "runtime_verified": False,
         "production_certified": False,
     }
     return {
-        "schema_version": 1,
-        "metric_semantics": {
-            "has_tenant_id": "static_create_or_manifest_add_declaration_not_live_schema",
-            "policy_count": "historical_create_policy_declaration_count",
-        },
+        "schema_version": 2,
         "summary": summary,
+        "projection": {
+            "mode": "manifest_order_literal_named_ddl",
+            "ordered_sources": [
+                n for n in entries if not n.endswith(".down.sql") and (MIG / n).exists()
+            ],
+            "excluded_sources": sorted(
+                p.name for p in sql_files if p.name not in pos or p.name.endswith(".down.sql")
+            ),
+            "complete_schema_replay": False,
+            "procedural_sources": procedural_sources,
+            "dynamic_sql_sources": dynamic_sql_sources,
+            "limitations": [
+                "Static literal declarations only; PostgreSQL and migration success were not verified.",
+                "DO branches are not evaluated; EXECUTE strings and function bodies are not projected.",
+                "Only named CREATE TABLE, tenant ADD/DROP COLUMN, RLS toggles and CREATE/DROP POLICY are modeled.",
+                "Table/policy renames, DROP TABLE, ALTER POLICY, dynamic identifiers and other schemas require live catalog reconciliation.",
+                "Unlisted and down SQL is declaration census only, never appended to the manifest projection.",
+            ],
+        },
+        "diagnostic_errata": "database-audit/diagnostic_errata.json",
         "manifest": {"entries": entries, "missing": manifest_missing, "unlisted_sql": unlisted},
         "tables": rows,
-        "policies": sorted(policies, key=lambda x: (x["table"], x["name"], x["source"])),
+        "metric_semantics": {
+            "policy_count": "historical_create_policy_declaration_count",
+            "surviving_policy_count": "literal_manifest_create_drop_projection",
+            "has_tenant_id": "static_manifest_create_add_drop_projection",
+        },
+        "policies": policy_declarations,
+        "surviving_policies": sorted(policies.values(), key=lambda x: (x["table"], x["name"])),
+        "policy_declarations": policy_declarations,
+        "policy_history": policy_history,
     }
 
 
@@ -294,12 +463,15 @@ def render(data):
             "table",
             "created_in",
             "manifest_position",
+            "has_tenant_id_at_creation",
             "has_tenant_id",
-            "has_tenant_id_at_initial_create",
-            "tenant_id_add_declarations",
             "rls_enabled",
             "rls_forced",
+            "has_tenant_id_at_initial_create",
+            "tenant_id_add_declarations",
+            "surviving_policy_count",
             "policy_count",
+            "policy_declaration_count",
             "write_policy_with_check",
             "tenant_rls_gap",
             "code_reader_count",
@@ -320,8 +492,10 @@ def render(data):
             "# Database Contract Graph",
             "",
             "> Static repository evidence only; PostgreSQL was not started.",
-            "> has_tenant_id records initial CREATE or direct manifest ADD declarations, not the live schema.",
-            "> policy_count counts historical CREATE POLICY declarations, not effective policies.",
+            "> `has_tenant_id` follows literal CREATE/ALTER declarations in MANIFEST order; creation-time evidence is separate.",
+            "> `policy_count` counts historical CREATE declarations. `surviving_policy_count` counts surviving named policies after literal DROP/CREATE, not historical declarations or verified live policies.",
+            "> Unlisted/down SQL does not change the projection. Dynamic SQL and procedural branches require live reconciliation.",
+            "> [Field semantics and limits](../../docs/architecture/DATABASE_STATIC_METADATA.md) · [Historical diagnostic errata](../diagnostic_errata.json)",
             "",
             "## Summary",
             "",

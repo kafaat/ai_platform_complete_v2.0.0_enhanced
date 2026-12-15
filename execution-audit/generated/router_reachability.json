@@ -100,7 +100,7 @@
     },
     {
       "kind": "app",
-      "line": 406,
+      "line": 411,
       "module": "services.auth.main",
       "node_id": "services.auth.main:app",
       "route_count": 1,
@@ -154,7 +154,7 @@
     },
     {
       "kind": "router",
-      "line": 16,
+      "line": 17,
       "module": "services.auth.routers.registration",
       "node_id": "services.auth.routers.registration:router",
       "route_count": 2,
@@ -181,7 +181,7 @@
     },
     {
       "kind": "router",
-      "line": 37,
+      "line": 38,
       "module": "services.auth.routers.tenants",
       "node_id": "services.auth.routers.tenants:router",
       "route_count": 1,
@@ -199,7 +199,7 @@
     },
     {
       "kind": "app",
-      "line": 143,
+      "line": 144,
       "module": "services.decision-service.main",
       "node_id": "services.decision-service.main:app",
       "route_count": 74,
@@ -325,7 +325,7 @@
     },
     {
       "kind": "app",
-      "line": 970,
+      "line": 1048,
       "module": "services.local-ai-rag.main",
       "node_id": "services.local-ai-rag.main:app",
       "route_count": 5,
@@ -3333,7 +3333,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "484088f9dc740d8c24fcbfb4b93cac7ce38eee1f75f054cf7ace8fd21b5dc5dc",
+  "inventory_sha256": "ddc0dbcddd0f0488c98a3fb6b18bd5c13f7d5c6b84a4db659a83bb69a95aec02",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -3419,7 +3419,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 16,
+      "line": 17,
       "module": "services.auth.routers.registration",
       "node_id": "services.auth.routers.registration:router",
       "route_count": 2,
@@ -3449,7 +3449,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 37,
+      "line": 38,
       "module": "services.auth.routers.tenants",
       "node_id": "services.auth.routers.tenants:router",
       "route_count": 1,

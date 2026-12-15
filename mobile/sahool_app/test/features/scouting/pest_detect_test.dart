@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sahool_app/features/scouting/data/device_sources.dart';
+import 'package:sahool_app/features/scouting/data/scouting_models.dart';
 import 'package:sahool_app/features/scouting/presentation/pest_detect_cubit.dart';
 import 'package:sahool_app/features/scouting/presentation/pest_detect_screen.dart';
 
@@ -30,6 +31,37 @@ const _detected = FakeReply(200, {
 
 void main() {
   group('PestDetectCubit', () {
+    test('a permanent sync rejection is a completed detection and cannot be retried', () async {
+      final (api, adapter) = fakeApi((o) async => const FakeReply(200, {
+        'detections': [], 'sync_status': 'rejected',
+        'sync_rejection': {'http_status': 422, 'disposition': 'dead_letter'},
+      }));
+      final c = PestDetectCubit(
+        field: sanaaField, api: api, photos: FakePhotos(photo: jpegPhoto()),
+        connectivity: connectivity(online: true),
+      );
+      await c.captureAndDetect();
+      final result = (c.state as PestDetectDone).result;
+      expect(result.syncRejected, isTrue);
+      expect(result.syncRejection!.httpStatus, 422);
+      expect(result.syncRejection!.disposition, 'dead_letter');
+      await c.retry();
+      expect(adapter.requests, hasLength(1));
+      expect(c.state, isA<PestDetectDone>());
+      await c.close();
+    });
+
+    test('only queued means retry pending; missing identity and unknown states do not', () {
+      for (final state in ['not_synced_identity', 'not_synced_no_tenant', 'future_state', null]) {
+        final result = PestDetectResult.fromJson({'detections': [], 'sync_status': state});
+        expect(result.syncLabelAr, isNot(contains('بانتظار')));
+        expect(result.syncLabelAr, isNot(contains('سُجّلت')));
+      }
+      final queued = PestDetectResult.fromJson({'detections': [], 'sync_status': 'queued'});
+      expect(queued.syncLabelAr, contains('بانتظار إعادة محاولة'));
+      expect(queued.syncRejected, isFalse);
+    });
+
     test('sends field_id and the field crop in the multipart form', () async {
       final (api, adapter) = fakeApi((o) async => _detected);
       final c = PestDetectCubit(
@@ -148,8 +180,8 @@ void main() {
         'sync_status': 'rejected',
         'sync_rejection': {'http_status': 422, 'disposition': 'dead_letter'},
       }));
-      expect(find.textContaining('رفض الخادم تسجيل النتيجة'), findsOneWidget);
-      expect(find.textContaining('النتيجة بانتظار المزامنة'), findsNothing);
+      expect(find.textContaining('رفضت المنصّة مزامنة النتيجة'), findsOneWidget);
+      expect(find.textContaining('النتيجة بانتظار إعادة محاولة المزامنة'), findsNothing);
     });
 
     testWidgets('unknown sync state is not shown as queued', (t) async {
@@ -157,8 +189,8 @@ void main() {
         'detections': [],
         'sync_status': 'future_state',
       }));
-      expect(find.textContaining('حالة المزامنة غير معروفة'), findsOneWidget);
-      expect(find.textContaining('النتيجة بانتظار المزامنة'), findsNothing);
+      expect(find.textContaining('حالة مزامنة النتيجة غير مُبلّغة أو غير معروفة'), findsOneWidget);
+      expect(find.textContaining('النتيجة بانتظار إعادة محاولة المزامنة'), findsNothing);
     });
 
     testWidgets('no detections is said plainly', (t) async {
@@ -167,11 +199,26 @@ void main() {
         (o) async =>
             const FakeReply(200, {'detections': [], 'sync_status': 'queued'}),
       );
-      expect(find.textContaining('النتيجة بانتظار المزامنة'), findsOneWidget);
+      expect(find.textContaining('النتيجة بانتظار إعادة محاولة المزامنة'), findsOneWidget);
       expect(
         find.textContaining('لم يكتشف النموذج آفات فوق عتبة الدرجة'),
         findsOneWidget,
       );
+      expect(find.textContaining('بانتظار إعادة محاولة المزامنة'), findsOneWidget);
+    });
+
+    testWidgets('permanent rejection displays manual review and never pending retry', (t) async {
+      await open(t, (o) async => const FakeReply(200, {
+        'detections': [], 'sync_status': 'rejected',
+        'sync_rejection': {'http_status': 409, 'disposition': 'dead_letter'},
+      }));
+      expect(find.text('رفضت المنصّة مزامنة النتيجة'), findsOneWidget);
+      expect(find.textContaining('HTTP 409'), findsOneWidget);
+      expect(find.textContaining('ليست في طابور إعادة المحاولة'), findsOneWidget);
+      expect(find.textContaining('لن تُعاد المزامنة تلقائيًّا'), findsOneWidget);
+      expect(find.textContaining('بانتظار المزامنة'), findsNothing);
+      expect(find.textContaining('بانتظار إعادة محاولة'), findsNothing);
+      expect(find.text('إعادة المحاولة'), findsNothing);
     });
 
     testWidgets('"اسأل المستشار" opens the advisor route with the field', (

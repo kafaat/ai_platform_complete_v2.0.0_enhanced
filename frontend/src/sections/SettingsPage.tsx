@@ -624,7 +624,8 @@ function TeamMembersRoles({ Section, inputCls, inputSty }: {
 // ═══════════════════════════════════════════════════════════════
 // AccountVerification — تأكيد البريد/الهاتف (تحقّق ناعم عبر OTP).
 // تدفّق: اطلب رمزاً → أدخل ٦ أرقام → تأكيد ⇒ يُعلَّم الحساب verified_*.
-// ربط حيّ مع auth-service (/auth/verify/*). التسليم STUB خادميّاً (سجلّ).
+// ربط مع auth-service (/auth/verify/*): إتاحة القناة وإيصال delivered من الخادم.
+// خادم أقدم لا يعلن القنوات ⇒ البريد فقط؛ لا طلب هاتف بلا قدرة صريحة.
 // الحالات صادقة عبر apiErrorMessage — لا حجب للدخول (تحقّق ناعم).
 // ═══════════════════════════════════════════════════════════════
 function AccountVerification({ Section, Row, inputCls, inputSty }: {
@@ -650,7 +651,22 @@ function AccountVerification({ Section, Row, inputCls, inputSty }: {
     return () => { alive = false; };
   }, []);
 
+  const unavailableReason = (channel: VerifyChannel): string | null => {
+    const declared = status?.unavailable_channels?.[channel];
+    if (declared) return declared.message || 'قناة التحقّق غير متاحة حاليًّا';
+    const channels = status?.supported_channels;
+    const supported = Array.isArray(channels)
+      ? channels.includes(channel)
+      : channel === 'email';
+    if (supported) return null;
+    return channel === 'phone'
+      ? 'تأكيد الهاتف غير متاح حتى ربط رقم هاتف موثوق بالحساب'
+      : 'تأكيد البريد غير متاح حاليًّا';
+  };
+
   const handleRequest = async (channel: VerifyChannel) => {
+    const unavailable = unavailableReason(channel);
+    if (unavailable) { setErr(unavailable); return; }
     setBusy(true); setErr(''); setSentMsg('');
     try {
       const result = await requestVerification(channel);
@@ -673,11 +689,18 @@ function AccountVerification({ Section, Row, inputCls, inputSty }: {
 
   const handleConfirm = async () => {
     if (!activeChannel) return;
+    const unavailable = unavailableReason(activeChannel);
+    if (unavailable) { setErr(unavailable); return; }
     if (code.trim().length !== 6) { setErr('أدخل الرمز المكوّن من ٦ أرقام'); return; }
     setBusy(true); setErr('');
     try {
-      await confirmVerification(activeChannel, code.trim());
+      const result = await confirmVerification(activeChannel, code.trim());
+      if (result.verified !== true) {
+        setErr(result.message || 'لم يُؤكَّد التحقّق من الخادم');
+        return;
+      }
       setStatus(prev => ({
+        ...prev,
         verified_email: activeChannel === 'email' ? true : (prev?.verified_email ?? false),
         verified_phone: activeChannel === 'phone' ? true : (prev?.verified_phone ?? false),
       }));
@@ -704,7 +727,9 @@ function AccountVerification({ Section, Row, inputCls, inputSty }: {
         <span className="flex items-center gap-2 text-sm" style={{ color: T.ink }}>
           <Icon className="w-4 h-4" style={{ color: T.muted }} /> {label}
         </span>
-        {verified ? (
+        {unavailableReason(channel) ? (
+          <span className="text-xs" style={{ color: T.muted }}>غير متاح</span>
+        ) : verified ? (
           <span className="flex items-center gap-1 text-xs" style={{ color: T.greenDark }}>
             <BadgeCheck className="w-4 h-4" /> مُتحقَّق منه
           </span>
@@ -713,14 +738,15 @@ function AccountVerification({ Section, Row, inputCls, inputSty }: {
         )}
       </div>
 
+      {unavailableReason(channel) && <p className="text-xs" style={{ color: T.muted }}>{unavailableReason(channel)}</p>}
       {!verified && activeChannel !== channel && (
-        <Button full={false} onClick={() => handleRequest(channel)} disabled={busy} style={{ padding: '8px 12px', fontSize: 12 }}>
+        <Button full={false} onClick={() => handleRequest(channel)} disabled={busy || unavailableReason(channel) != null} style={{ padding: '8px 12px', fontSize: 12 }}>
           {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Icon className="w-3.5 h-3.5" />}
           {channel === 'email' ? 'تأكيد البريد' : 'تأكيد الهاتف'}
         </Button>
       )}
 
-      {!verified && activeChannel === channel && (
+      {!verified && activeChannel === channel && !unavailableReason(channel) && (
         <Row label="رمز التحقّق" hint="٦ أرقام، صالح ١٠ دقائق">
           <div className="flex gap-2">
             <input value={code}

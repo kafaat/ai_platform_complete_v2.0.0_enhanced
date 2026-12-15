@@ -225,14 +225,27 @@ def _python_sources(base: Path):
         yield rel, tree
 
 
-def _write_keys(rel: Path, tree: ast.AST):
+def _write_operations(rel: Path, tree: ast.AST):
     service = _service_of(rel)
     for sql in _sql_literals(tree):
         for match in _WRITE.finditer(sql):
-            yield f"{_matched_table(match).lower()}::{service}"
+            key = f"{_matched_table(match).lower()}::{service}"
+            yield key, match.group().split()[0].upper()
+
+
+def _write_keys(rel: Path, tree: ast.AST):
+    for key, _ in _write_operations(rel, tree):
+        yield key
+
+
+OperationCounts = dict[str, dict[str, dict[str, int]]]
 
 
 def write_sites(root: Path | None = None) -> dict[str, list[str]]:
+    return _write_inventory(root)[0]
+
+
+def _write_inventory(root: Path | None = None) -> tuple[dict[str, list[str]], OperationCounts]:
     """{"<جدول>::<خدمة>": [ملفّات]} لكلّ كتابةٍ **مقيسة** — مأذونةً كانت أو لا.
 
     **المسحُ واحدٌ والترشيحُ بعدَه، عمداً.** كان هذا المسحُ يُسقِط المأذونَ به في
@@ -252,15 +265,20 @@ def write_sites(root: Path | None = None) -> dict[str, list[str]]:
     منه بالمواضع والدليل في `excluded_write_sites()`. و«مجهول» يبقى داخل النطاق.
     """
     base = ROOT if root is None else root
+    counts: OperationCounts = {}
     found: dict[str, set[str]] = {}
     for rel, tree in _python_sources(base):
         # PostgreSQL ownership contract: only positive SQLite-only evidence excludes a file.
         # Unknown is deliberately in-scope; absence of a driver import is not an exemption.
         if _db_backend(tree) == "sqlite":
             continue
-        for key in _write_keys(rel, tree):
-            found.setdefault(key, set()).add(rel.as_posix())
-    return {key: sorted(files) for key, files in sorted(found.items())}
+        for key, operation in _write_operations(rel, tree):
+            path = rel.as_posix()
+            found.setdefault(key, set()).add(path)
+            table = key.split("::", 1)[0]
+            bucket = counts.setdefault(table, {}).setdefault(path, {})
+            bucket[operation] = bucket.get(operation, 0) + 1
+    return {key: sorted(files) for key, files in sorted(found.items())}, counts
 
 
 def excluded_write_sites(
@@ -346,6 +364,95 @@ def _baseline() -> dict[str, list[str]]:
     return json.loads(BASELINE.read_text(encoding="utf-8")).get("violations", {})
 
 
+def legacy_scope_findings(
+    contract: dict[str, Any] | None = None,
+    sites: dict[str, list[str]] | None = None,
+) -> list[str]:
+    """Check observed transition debt without adding a writer permission or waiver.
+
+    The same write_sites scanner supplies the evidence. Exact file membership
+    catches growth within an already-baselined table/service pair as well as a
+    retired path left in the transition description. Runtime ownership remains
+    unresolved until the owner cutover and database acceptance are completed.
+    """
+    contract = load_contract() if contract is None else contract
+    scanned, counts = _write_inventory()
+    sites = scanned if sites is None else sites
+    problems = []
+    for table, meta in sorted(contract.items()):
+        if not isinstance(meta, dict) or "legacy_write_scope" not in meta:
+            continue
+        prefix = f"legacy_write_scope: {table}:"
+        scope = meta["legacy_write_scope"]
+        if not isinstance(scope, dict):
+            problems.append(f"{prefix} expected a non-authorizing observation object")
+            continue
+        if (
+            scope.get("status") != "pending_owner_cutover"
+            or scope.get("authorizes_writes") is not False
+        ):
+            problems.append(
+                f"{prefix} observation must remain pending and must not authorize writes"
+            )
+        if meta.get("writers") != [meta.get("owner")] or meta.get("mirror") is not None:
+            problems.append(
+                f"{prefix} observation cannot broaden writers or grant a mirror exception"
+            )
+        if scope.get("evidence_scope") != "python_sql_literals":
+            problems.append(f"{prefix} evidence scope must match the scanner")
+        for field in ("finding_ids", "closure_criteria"):
+            values = scope.get(field)
+            if (
+                not isinstance(values, list)
+                or not values
+                or not all(isinstance(value, str) and value.strip() for value in values)
+            ):
+                problems.append(f"{prefix} missing or invalid {field}")
+        declared = scope.get("observed_writer_sites")
+        if (
+            not isinstance(declared, dict)
+            or not declared
+            or not all(
+                isinstance(writer, str)
+                and writer
+                and isinstance(files, list)
+                and files
+                and all(isinstance(path, str) and path for path in files)
+                and len(files) == len(set(files))
+                for writer, files in declared.items()
+            )
+        ):
+            problems.append(f"{prefix} invalid observed_writer_sites")
+            continue
+        expected_counts = scope.get("observed_operations")
+        actual_counts = counts.get(table, {})
+        if not (
+            isinstance(expected_counts, dict)
+            and expected_counts
+            and all(
+                isinstance(ops, dict)
+                and ops
+                and all(type(n) is int and n > 0 for n in ops.values())
+                for ops in expected_counts.values()
+            )
+        ):
+            problems.append(f"{prefix} invalid observed_operations")
+        elif expected_counts != actual_counts:
+            problems.append(f"{prefix} SQL operation counts changed: {actual_counts}")
+        observed = {
+            key.split("::", 1)[1]: files
+            for key, files in sites.items()
+            if key.split("::", 1)[0] == table
+        }
+        for writer in sorted(set(declared) | set(observed)):
+            expected, actual = set(declared.get(writer, [])), set(observed.get(writer, []))
+            if actual - expected:
+                problems.append(f"{prefix} new sites for {writer}: {sorted(actual - expected)}")
+            if expected - actual:
+                problems.append(f"{prefix} stale sites for {writer}: {sorted(expected - actual)}")
+    return problems
+
+
 def findings() -> list[str]:
     current, base = survey(), _baseline()
     out: list[str] = []
@@ -357,6 +464,7 @@ def findings() -> list[str]:
         out.append(f"مدخلٌ بائتٌ في الأساس لم يعد منحرفاً — احذفه: {key}")
     out.extend(triage_drift())
     out.extend(read_findings())
+    out.extend(legacy_scope_findings())
     return out
 
 
@@ -534,6 +642,10 @@ def triage_rows(
                 "freshness": "historical_snapshot",
             },
         }
+        if "legacy_write_scope" in meta:
+            # Observation is surfaced alongside measured writers; it never enters
+            # _write_allowed and never turns a triaged violation into a resolution.
+            rows[key]["legacy_write_scope"] = meta["legacy_write_scope"]
     return rows
 
 

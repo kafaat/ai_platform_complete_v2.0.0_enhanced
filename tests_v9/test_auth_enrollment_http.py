@@ -93,6 +93,25 @@ class FakeRedis:
     async def smembers(self, k):
         return self.sets.get(k, set())
 
+    async def eval(self, script, numkeys, *args):
+        # Only the storage dependency is doubled; the native Lua witness is separate.
+        if "sahool.refresh.revoke-user.v1" in script:
+            assert numkeys == 1
+            tokens = self.sets.pop(args[0], set())
+            for token in tokens:
+                self.kv.pop(f"sahool:refresh:{token}", None)
+            return len(tokens)
+        assert "sahool.refresh.store-and-rotate.v1" in script and numkeys == 3
+        old, new, index, value, _ttl, token, previous = args
+        if (previous and self.kv.get(old) != value) or new in self.kv:
+            return 0
+        if previous:
+            self.kv.pop(old, None)
+            self.sets.setdefault(index, set()).discard(previous)
+        self.kv[new] = value
+        self.sets.setdefault(index, set()).add(token)
+        return 1
+
 
 _GUARDED_COLUMNS = ("password_hash", "role", "tenant_id")
 

@@ -11,10 +11,10 @@
 نفسِها**. والحذفُ يُرجِع ``1`` للأوّل و``0`` للثاني — **لكنّ أحداً لم يكن يقرأ
 ذلك الرقم**، فالفائزُ لم يكن محسوماً.
 
-**حدُّ صدقٍ مُعلَن:** هذا يُثبِت ذرّيّةَ **الاستهلاك** وحدَه. لا يُثبِت ذرّيّةَ
-السلسلة كلّها (إنشاءُ التوكن الجديد وفهرستُه وإبطالُ العائلة)، ولا يكشف إعادةَ
-الاستعمال بعد التدوير، ولا يعالج انقطاعَ الشبكة بعد نجاحٍ خادميّ. تلك بقيّةُ
-شرط الإغلاق في D02 وهي **لم تُنفَّذ في هذه الشريحة**.
+التدوير الحالي في مسار الجلسة يثبت الاستهلاك والإصدار وفهرس المستخدم بعملية Redis
+ذرية واحدة، بعد التحقق من الحساب. يبقى consume_once للمستهلكات أحادية الاستخدام.
+**حد صدق:** لم يُنفذ سجل عائلات لكشف إعادة الاستعمال ولا استعادة الرد المفقود بعد
+نجاح Redis؛ نجاح المعاملة وحده لا يثبت هذين الشرطين.
 """
 
 from __future__ import annotations
@@ -24,6 +24,101 @@ from collections.abc import Coroutine
 from typing import Any
 
 from fastapi import HTTPException, status
+
+_MAX_REFRESH_TTL_SECONDS = 2_147_483_647
+
+
+def session_tenant_id(user_id: int, tenant_id: object | None) -> str:
+    """Use the same account identity when issuing and renewing a session.
+
+    Existing accounts may have a NULL tenant and were issued the legacy per-user
+    identity. Preserve that contract, but derive it from the current account row so
+    assigning a real tenant invalidates a predecessor issued for the old identity.
+    """
+    return str(tenant_id) if tenant_id else f"tenant_{user_id}"
+
+
+# Validate the set type before deleting the predecessor: Redis Lua is atomic but a
+# runtime error does not roll back earlier writes. TTL and collision checks also happen
+# before mutation. The existing Redis deployment is a single primary, not Redis Cluster.
+_STORE_REFRESH_LUA = """
+-- sahool.refresh.store-and-rotate.v1
+local index_type = redis.call('TYPE', KEYS[3]).ok
+if index_type ~= 'none' and index_type ~= 'set' then
+    return redis.error_reply('refresh index has an invalid type')
+end
+if ARGV[4] ~= '' and redis.call('GET', KEYS[1]) ~= ARGV[1] then
+    return 0
+end
+if redis.call('EXISTS', KEYS[2]) ~= 0 then return 0 end
+local index_ttl = redis.call('TTL', KEYS[3])
+if ARGV[4] ~= '' then
+    redis.call('DEL', KEYS[1])
+    redis.call('SREM', KEYS[3], ARGV[4])
+end
+redis.call('SETEX', KEYS[2], ARGV[2], ARGV[1])
+redis.call('SADD', KEYS[3], ARGV[3])
+if index_ttl ~= -1 then
+    redis.call('EXPIRE', KEYS[3], math.max(index_ttl, tonumber(ARGV[2])))
+end
+return 1
+"""
+
+_REVOKE_USER_REFRESH_LUA = """
+-- sahool.refresh.revoke-user.v1
+local tokens = redis.call('SMEMBERS', KEYS[1])
+for _, token in ipairs(tokens) do
+    redis.call('DEL', 'sahool:refresh:' .. token)
+end
+redis.call('DEL', KEYS[1])
+return #tokens
+"""
+
+
+async def revoke_user_refresh_tokens(redis: Any, user_id: int) -> None:
+    """Delete the current indexed tokens atomically with the index.
+
+    A rotation cannot insert a successor between SMEMBERS and DEL and leave it alive
+    without its revocation index. This is user-wide refresh revocation, not a family ledger.
+    """
+    if redis is None:
+        raise RuntimeError("Refresh token storage unavailable")
+    await redis.eval(_REVOKE_USER_REFRESH_LUA, 1, f"sahool:user:refreshset:{user_id}")
+
+
+async def store_refresh_token(
+    redis: Any,
+    *,
+    token: str,
+    user_id: int,
+    tenant_id: str,
+    ttl: int,
+    previous_token: str | None = None,
+) -> bool:
+    """Atomically register a token, or replace its still-valid predecessor and index.
+
+    A concurrent rotation/revocation returns False without issuing an unindexed token.
+    Storage errors propagate; the caller must not return a successful token response.
+    """
+    if redis is None:
+        raise RuntimeError("Refresh token storage unavailable")
+    # Bound seconds before entering Lua: a huge positive Python integer can overflow
+    # Redis's absolute millisecond expiry after DEL, and Lua errors do not roll back.
+    if isinstance(ttl, bool) or not isinstance(ttl, int) or not 0 < ttl <= _MAX_REFRESH_TTL_SECONDS:
+        raise ValueError("Refresh token TTL must be positive, bounded seconds")
+    return bool(
+        await redis.eval(
+            _STORE_REFRESH_LUA,
+            3,
+            f"sahool:refresh:{previous_token or token}",
+            f"sahool:refresh:{token}",
+            f"sahool:user:refreshset:{user_id}",
+            f"{user_id}:{tenant_id}",
+            ttl,
+            token,
+            previous_token or "",
+        )
+    )
 
 
 async def revoke_access_jti(redis: Any, jti: str, exp: int | float | str, *, now: float) -> None:

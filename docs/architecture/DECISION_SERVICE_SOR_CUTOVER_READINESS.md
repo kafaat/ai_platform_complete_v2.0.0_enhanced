@@ -21,6 +21,16 @@ It makes the cutover mechanically auditable.
 | Staging SoR | `DECISION_SERVICE_SOR_ENABLED=true` | `decision-service` | `persisted=true`, `authoritative=true` after DB write |
 | Production SoR | `DECISION_SERVICE_SOR_ENABLED=true` | `decision-service` | same as staging, with platform as BFF |
 
+## Dispatch history reads
+
+`GET /v1/dispatch/decisions` reads the same `dispatch_decisions` ledger written by
+`persist_dispatch_decision` when SoR is enabled. The query binds the current tenant in a
+read-only transaction, filters the tenant and optional field, and returns at most 200
+rows in a stable newest-first order. A successful empty list means no matching rows were
+read. Mirror mode returns HTTP 503 with `dispatch_read_not_authoritative`; it does not
+invent an empty authoritative history. This read path does not promote the service,
+change the platform writer, authorize dispatch, or execute a command.
+
 ## WX-10.7 review layer
 
 - The reviewer/policy transition (`pending_approval → approved|rejected`) is carried by the
