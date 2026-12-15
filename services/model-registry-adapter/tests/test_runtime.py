@@ -127,7 +127,8 @@ REGISTRY_DEFAULTS = {
     "MODEL_REGISTRY_BACKEND": "http",
     "MODEL_REGISTRY_URL": "",
     "MODEL_REGISTRY_TOKEN": "",
-    "MODEL_REGISTRY_DRY_RUN": "true",
+    "MODEL_REGISTRY_PRODUCTION_WRITES_ENABLED": "",
+    "MODEL_REGISTRY_DRY_RUN": "",
 }
 _FLAT_DEFAULT = re.compile(r"\$\{(?P<name>[A-Z0-9_]+):-(?P<default>[^${}?]*)\}")
 
@@ -139,6 +140,7 @@ def _configured(monkeypatch, **overrides):
         "MODEL_REGISTRY_BACKEND": "http",
         "MODEL_REGISTRY_URL": "http://registry.local",
         "MODEL_REGISTRY_TOKEN": "tok",
+        "MODEL_REGISTRY_PRODUCTION_WRITES_ENABLED": None,
         "MODEL_REGISTRY_DRY_RUN": "true",
         **overrides,
     }
@@ -170,6 +172,40 @@ def test_a_configured_adapter_refuses_to_start_without_registry_setting(
 def test_a_configured_adapter_with_registry_settings_passes_validation(monkeypatch):
     _configured(monkeypatch)
     adapter.validate_runtime()
+
+
+@pytest.mark.parametrize(
+    ("enabled", "legacy", "expected"),
+    [
+        (None, None, False),
+        ("", "", False),
+        ("false", None, False),
+        ("true", None, True),
+        (None, "true", False),
+        (None, "false", True),
+        ("true", "false", True),
+        ("false", "true", False),
+    ],
+)
+def test_production_permission_has_a_truthful_name_and_compatible_alias(
+    monkeypatch, enabled, legacy, expected
+):
+    _configured(
+        monkeypatch, MODEL_REGISTRY_PRODUCTION_WRITES_ENABLED=enabled, MODEL_REGISTRY_DRY_RUN=legacy
+    )
+    assert adapter.production_writes_enabled() is expected
+
+
+@pytest.mark.parametrize(
+    ("enabled", "legacy"),
+    [("true", "true"), ("false", "false"), ("tru", None), (None, "disable")],
+)
+def test_ambiguous_production_settings_refuse_startup(monkeypatch, enabled, legacy):
+    _configured(
+        monkeypatch, MODEL_REGISTRY_PRODUCTION_WRITES_ENABLED=enabled, MODEL_REGISTRY_DRY_RUN=legacy
+    )
+    with pytest.raises(adapter.RegistryError):
+        adapter.validate_runtime()
 
 
 def test_an_unconfigured_adapter_keeps_its_existing_refusals(monkeypatch):

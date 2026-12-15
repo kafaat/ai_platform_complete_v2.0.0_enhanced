@@ -276,3 +276,54 @@ def test_the_bound_accepts_an_alternation_of_prefixes(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     # يقف عند `v196_late.sql` رغم أنّها ليست البادئة الأولى في التناوب.
     assert log.read_text(encoding="utf-8").split() == ["migrations/v190.sql"]
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        "cannot govern 3 orphan review_decisions without tenant_id",
+        "found 7 orphan lifecycle rows; reconcile before promotion",
+    ],
+)
+def test_v183_shell_diagnostic_keeps_failure_and_context(tmp_path, detail):
+    name = "v183_decision_lineage_integrity_hardening.sql"
+    _workspace(tmp_path, [name, "after.sql"], greedy_psql=False)
+    (tmp_path / "psql").write_text(
+        f"""#!/bin/bash
+echo stdout
+echo 'psql:migrations/{name}:19: ERROR:  v182 {detail}' >&2
+echo 'CONTEXT: v182 {detail}' >&2
+echo 'ERROR:  v182 other' >&2
+exit 3
+""",
+        encoding="utf-8",
+    )
+    result = _run(tmp_path)
+    assert result.returncode == 3
+    assert "stdout" in result.stdout and "migration_manifest_applied" not in result.stdout
+    assert result.stderr.splitlines() == [
+        f"psql:migrations/{name}:19: ERROR:  v183 {detail}",
+        f"CONTEXT: v182 {detail}",
+        "ERROR:  v182 other",
+    ]
+
+
+def test_v183_known_labels_match_registered_exceptions():
+    import hashlib
+    import json
+    import re
+
+    record = json.loads(
+        (ROOT / "database-audit/diagnostic_errata.json").read_text(encoding="utf-8")
+    )
+    path = ROOT / record["source_file"]
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == record["source_sha256"]
+    wrong = [
+        (i, m[1])
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if (m := re.search(r"RAISE EXCEPTION '(v[0-9]+ [^']+)'", line))
+        and not m[1].startswith(path.name.split("_")[0] + " ")
+    ]
+    assert wrong == [
+        (entry["source_line"], entry["observed_diagnostic"]) for entry in record["entries"]
+    ]

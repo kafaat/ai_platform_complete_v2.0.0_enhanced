@@ -236,3 +236,37 @@ async def test_cached_weather_of_a_tracked_cell_and_for_the_platform_operator(mo
     monkeypatch.setattr(automation, "_is_platform_operator", lambda user: True)
     out = await automation.weather_cached_endpoint(lat=15.111, lon=44.111, user=_user())
     assert out["found"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("warm", [True, False])
+async def test_weather_conflict_never_publishes_the_losing_field(wired, monkeypatch, warm):
+    if warm:
+        wired.wa.register_location(15.0, 44.0, "first")
+    before = dict(wired.wa._locations)
+
+    async def conflict(sql, *args):
+        assert "DO NOTHING" in sql
+        return "INSERT 0 0"
+
+    monkeypatch.setattr(wired.conn, "execute", conflict)
+    out = await wired.mod.weather_register_endpoint(
+        lat=15.0001, lon=44.0001, field_id="f-own", user=_user()
+    )
+    assert out["registered"] is True
+    assert out["field_id"] == "f-own"
+    assert wired.wa._locations == before
+
+
+@pytest.mark.asyncio
+async def test_weather_commit_failure_never_publishes_location(wired, monkeypatch):
+    @asynccontextmanager
+    async def fail_commit(user):
+        yield wired.conn
+        raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(wired.mod, "tenant_connection", fail_commit)
+    with pytest.raises(HTTPException) as exc:
+        await wired.mod.weather_register_endpoint(lat=15, lon=44, field_id="f-own", user=_user())
+    assert exc.value.status_code == 503
+    assert wired.wa.registered_count() == 0

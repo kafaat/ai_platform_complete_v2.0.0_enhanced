@@ -20,6 +20,8 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from tests_v9.service_module import import_repo_module
+
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
 
@@ -185,7 +187,12 @@ def test_precomputed_raster_rejects_nodata_but_keeps_measured_zero(monkeypatch, 
     from rasterio.transform import from_origin
 
     module = load_service(monkeypatch, "raster-service", "raster_pixel_processing")
-    from raster_api_models import IndicatorKind, ProcessRequest, SourceFormat
+    _checked_raster_api_models = import_repo_module(
+        "raster_api_models", "services/raster-service/raster_api_models.py"
+    )
+    IndicatorKind = _checked_raster_api_models.IndicatorKind
+    ProcessRequest = _checked_raster_api_models.ProcessRequest
+    SourceFormat = _checked_raster_api_models.SourceFormat
 
     path = tmp_path / "input.tif"
     values = np.full((13, 23), 0 if valid else -9999, dtype="float32")

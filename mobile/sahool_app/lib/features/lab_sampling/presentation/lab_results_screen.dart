@@ -2,11 +2,10 @@
 // نتائج المختبر للحقل بما يتيحه الخادم فعلاً:
 //   • سياق المختبر (lab-context): جاهزيّة التربة للتسميد، توفّر تحليل الماء،
 //     العوائق والتحذيرات — أعلام بلا قيم.
-//   • أرشيف فحوص التربة القديم (soil-lab-tests، مُجمَّد للقراءة منذ W1-03): قيم `result`
-//     كما خُزّنت. النتائج الحديثة (soil_lab_results عبر /api/v1/lab/*) لا تظهر فيه، فلا
-//     يقول فراغُه إنّ الحقل بلا نتائج (R3 FM-02).
-// لا وحدات ولا نطاقات مرجعيّة يخترعها التطبيق: الخادم لا يعيدها في أيّ قراءة،
-// فنقول ذلك صراحةً.
+//   • نتائج العيّنات من GET /lab/samples?sample_id=&include_review=true:
+//     قيم دورة المراجعة الحالية، مع الوحدة والطريقة وحالة الاعتماد كما يُصدرها المالك.
+//   • أرشيف فحوص التربة القديم منفصل (soil-lab-tests، مُجمَّد للقراءة منذ W1-03).
+// الغياب أو تعذّر قراءة النتائج لا يُستبدلان بصفر أو نجاح الأرشيف.
 import 'package:flutter/material.dart';
 import 'package:sahool_app/core/network/api_exception.dart';
 import 'package:sahool_app/core/theme/sahool_tokens.dart';
@@ -19,8 +18,7 @@ import '../data/lab_sampling_api.dart';
 
 const String kLegacyArchiveHeader = 'أرشيف فحوص التربة القديم';
 const String kLegacyArchiveEmpty =
-    'لا يضمّ هذا الأرشيف نتائج العيّنات الحديثة، ولا يعرض التطبيق قيمها بعد: '
-    'حالة كلّ عيّنة على بطاقتها، وجاهزيّة النتائج في البطاقة أعلاه.';
+    'هذا الأرشيف منفصل عن نتائج العيّنات الحالية المعروضة أعلاه؛ فراغه لا يعني غيابها.';
 
 const String kUnitsNotProvided =
     'الوحدات والنطاقات المرجعيّة لكلّ قيمة غير متاحة بعد من الخادم — تُعرَض القيم كما سُجّلت.';
@@ -110,7 +108,10 @@ class LabResultsScreen extends StatefulWidget {
 }
 
 class _LabResultsScreenState extends State<LabResultsScreen> {
-  late Future<(LabContext?, ApiException?, List<Map<String, dynamic>>)> _future;
+  late Future<(
+    LabContext?, ApiException?, List<LabSampleResults>,
+    List<Map<String, dynamic>>, ApiException?
+  )> _future;
 
   LabSamplingApi get _api => widget.api ?? LabSamplingApi.instance;
 
@@ -120,8 +121,10 @@ class _LabResultsScreenState extends State<LabResultsScreen> {
     _future = _load();
   }
 
-  Future<(LabContext?, ApiException?, List<Map<String, dynamic>>)>
-  _load() async {
+  Future<(
+    LabContext?, ApiException?, List<LabSampleResults>,
+    List<Map<String, dynamic>>, ApiException?
+  )> _load() async {
     LabContext? ctx;
     ApiException? ctxErr;
     try {
@@ -129,9 +132,16 @@ class _LabResultsScreenState extends State<LabResultsScreen> {
     } catch (e) {
       ctxErr = ApiException.from(e);
     }
-    // سجلّ الفحوص هو المحتوى الرئيسيّ: فشله يُعرَض كخطأ الشاشة.
-    final tests = await _api.listSoilLabTests(widget.fieldId);
-    return (ctx, ctxErr, tests);
+    // النتائج القانونية هي المحتوى الرئيسيّ: فشلها خطأ، لا قائمة فارغة ولا fallback.
+    final samples = await _api.listSampleResults(widget.fieldId);
+    var tests = <Map<String, dynamic>>[];
+    ApiException? archiveErr;
+    try {
+      tests = await _api.listSoilLabTests(widget.fieldId);
+    } catch (e) {
+      archiveErr = ApiException.from(e);
+    }
+    return (ctx, ctxErr, samples, tests, archiveErr);
   }
 
   @override
@@ -149,18 +159,35 @@ class _LabResultsScreenState extends State<LabResultsScreen> {
             onRetry: () => setState(() => _future = _load()),
           );
         }
-        final (ctx, ctxErr, tests) = snap.data!;
+        final (ctx, ctxErr, samples, tests, archiveErr) = snap.data!;
         final t = context.tokens;
         return ListView(
           padding: const EdgeInsets.all(SahoolSpacing.page),
           children: [
             LabContextCard(ctx: ctx, error: ctxErr),
+            const ListSectionHeader('نتائج العيّنات الحالية'),
+            const Text(
+              'القيم من دورة مراجعة كلّ عيّنة، ووحداتها وطرقها كما سُجّلت. '
+              'القيمة التي تنتظر المراجعة ليست نتيجة معتمدة؛ النطاقات المرجعيّة غير مُبلّغة.',
+            ),
+            if (samples.isEmpty)
+              const EmptyState(
+                title: 'لا عيّنات مختبر مسجّلة لهذا الحقل',
+                message: 'يمكن تسجيل عيّنة من صفحة عيّنات المختبر.',
+                icon: Icons.science_outlined,
+              ),
+            for (final sample in samples) _SampleResultsCard(sample),
             const ListSectionHeader(kLegacyArchiveHeader),
             Text(
               kUnitsNotProvided,
               style: context.textStyles.bodySmall?.copyWith(color: t.muted),
             ),
-            if (tests.isEmpty)
+            if (archiveErr != null)
+              ErrorState(
+                error: archiveErr,
+                onRetry: () => setState(() => _future = _load()),
+              )
+            else if (tests.isEmpty)
               const EmptyState(
                 title: 'لا سجلّات في الأرشيف القديم',
                 message: kLegacyArchiveEmpty,
@@ -172,6 +199,53 @@ class _LabResultsScreenState extends State<LabResultsScreen> {
       },
     ),
   );
+}
+
+class _SampleResultsCard extends StatelessWidget {
+  const _SampleResultsCard(this.record);
+  final LabSampleResults record;
+
+  @override
+  Widget build(BuildContext context) {
+    final sample = record.sample;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(top: SahoolSpacing.md),
+      child: SectionCard(
+        title: '${sample.isSoil ? 'عيّنة تربة' : 'عيّنة ماء'} — ${sample.barcode ?? sample.sampleId}',
+        icon: Icons.biotech_outlined,
+        trailing: StatusChip(label: sample.status?.labelAr ?? sample.statusRaw),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('تاريخ العيّنة: ${fmtIsoDate(sample.sampledOn)}'),
+            if (record.results.isEmpty)
+              const Text('لا قيم قابلة للعرض في دورة المراجعة الحالية لهذه العيّنة.'),
+            for (final result in record.results)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: SahoolSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(result.analyte, style: context.textStyles.titleSmall),
+                    Text(_value(result.value), style: context.textStyles.titleMedium),
+                    Text('الوحدة: ${result.unit ?? 'غير مُبلّغة'}'),
+                    Text('طريقة القياس: ${result.methodCode ?? 'غير مُبلّغة'}'),
+                    Text('تاريخ القياس: ${fmtIsoDate(result.observedAt)}'),
+                    Text('مرجع النتيجة: ${result.resultId}'),
+                    StatusChip(
+                      label: result.qualityLabelAr,
+                      tone: result.qualityStatus == 'approved'
+                          ? StatusTone.success
+                          : StatusTone.warning,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _TestCard extends StatelessWidget {

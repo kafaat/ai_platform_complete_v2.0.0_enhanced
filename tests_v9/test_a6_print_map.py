@@ -17,6 +17,8 @@ import sys
 
 import pytest
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = pytest.mark.unit
 
 _GIS = os.path.abspath(
@@ -27,9 +29,9 @@ for p in (_GIS, _RAS):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import bulletin_figure as bf  # noqa: E402
-import gis_boundaries_read as gbr  # noqa: E402
-import svg_print_map as spm  # noqa: E402
+bf = import_repo_module("bulletin_figure", "services/gis-workflow-service/bulletin_figure.py")
+gbr = import_repo_module("gis_boundaries_read", "services/raster-service/gis_boundaries_read.py")
+spm = import_repo_module("svg_print_map", "services/gis-workflow-service/svg_print_map.py")
 
 _SRC = {
     "source": "HDX/OCHA Yemen COD-AB",

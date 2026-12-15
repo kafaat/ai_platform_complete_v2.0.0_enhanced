@@ -28,7 +28,7 @@ import importlib.util
 import os
 import sys
 import uuid
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -326,6 +326,31 @@ def test_concurrent_copies_of_one_request_store_one_task(monkeypatch):
                 "exactly one copy created the task; the others replayed it"
             )
             assert len(await live.rows(anomaly["anomaly_ref"])) == 1, "one row in the table"
+
+    asyncio.run(scenario())
+
+
+def test_the_stored_recommended_date_is_the_utc_day_of_the_deadline(monkeypatch):
+    """A deadline after local midnight at +03:00 stores the UTC day (lab and review S02).
+
+    request_digest identifies a replay by the UTC instant, so the stored date must use the same
+    day. Reverting the INSERT argument to ``deadline.date()`` stores 2026-11-18 and fails here.
+    """
+
+    async def scenario():
+        async with Live(monkeypatch) as live:
+            anomaly = {
+                **live.anomaly(observation="obs_utc_day"),
+                "verification_deadline": "2026-11-18T01:30:00+03:00",
+            }
+            first = await live.send(anomaly, _key(anomaly))
+            assert first.persisted is True, first
+            rows = await live.rows(anomaly["anomaly_ref"])
+            assert len(rows) == 1, f"one stored task, got {len(rows)}"
+            assert rows[0]["recommended_date"] == date(2026, 11, 17), dict(rows[0])
+            assert rows[0]["verification_deadline"] == datetime(2026, 11, 17, 22, 30, tzinfo=UTC), (
+                dict(rows[0])
+            )
 
     asyncio.run(scenario())
 

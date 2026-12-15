@@ -754,7 +754,10 @@
             "incr",
             "incrby",
             "sadd",
-            "smembers"
+            "smembers",
+            "eval",
+            "type",
+            "srem"
           ],
           "keys": [
             "sahool:refresh:*",
@@ -773,109 +776,79 @@
           "evidence": [
             {
               "path": "services/auth/main.py",
-              "line": 385,
+              "line": 391,
               "needle": "await _redis.ping()",
               "why": "PING"
             },
             {
-              "path": "services/auth/main.py",
-              "line": 626,
-              "needle": "await _redis.setex(key, REFRESH_EXPIRE_DAYS * 86400, f\"{user_id}:{tenant_id}\")",
-              "why": "SETEX sahool:refresh:*"
-            },
-            {
-              "path": "services/auth/main.py",
-              "line": 629,
-              "needle": "await _redis.sadd(setkey, token)",
-              "why": "SADD sahool:user:refreshset:*"
-            },
-            {
-              "path": "services/auth/main.py",
-              "line": 630,
-              "needle": "await _redis.expire(setkey, REFRESH_EXPIRE_DAYS * 86400)",
-              "why": "EXPIRE"
-            },
-            {
               "path": "services/auth/session_tokens.py",
-              "line": 37,
+              "line": 117,
               "needle": "await redis.setex(f\"sahool:jti:revoked:{jti}\", ttl, \"1\")",
               "why": "SETEX denylist (revoke_access_jti, called from main.revoke_jti)"
             },
             {
               "path": "services/auth/main.py",
-              "line": 642,
+              "line": 652,
               "needle": "return await _redis.exists(f\"sahool:jti:revoked:{jti}\") > 0",
               "why": "EXISTS"
             },
             {
               "path": "services/auth/main.py",
-              "line": 665,
+              "line": 675,
               "needle": "f\"sahool:user:token_floor:{user_id}\"",
               "why": "key token floor"
             },
             {
               "path": "services/auth/main.py",
-              "line": 677,
+              "line": 687,
               "needle": "floor = await _redis.get(f\"sahool:user:token_floor:{sub}\")",
               "why": "GET"
             },
             {
               "path": "services/auth/main.py",
-              "line": 692,
-              "needle": "tokens = await _redis.smembers(setkey)",
-              "why": "SMEMBERS"
-            },
-            {
-              "path": "services/auth/main.py",
-              "line": 695,
-              "needle": "await _redis.delete(*keys)",
-              "why": "DEL sahool:refresh:*"
-            },
-            {
-              "path": "services/auth/main.py",
-              "line": 747,
+              "line": 752,
               "needle": "ttl = await _redis.ttl(key)",
               "why": "TTL"
             },
             {
               "path": "services/auth/main.py",
-              "line": 745,
+              "line": 750,
               "needle": "f\"sahool:lockout:{email}\"",
               "why": "key lockout"
             },
             {
               "path": "services/auth/main.py",
-              "line": 757,
+              "line": 762,
               "needle": "f\"sahool:attempts:{email}\"",
               "why": "key attempts"
             },
             {
               "path": "services/auth/main.py",
-              "line": 777,
+              "line": 782,
               "needle": "f\"sahool:ip_rate:{ip}\"",
               "why": "key ip rate"
             },
             {
               "path": "services/auth/main.py",
-              "line": 967,
+              "line": 972,
               "needle": "key = f\"sahool:otp_rate:{channel}:{user_id}\"",
               "why": "key otp rate"
             },
             {
               "path": "services/auth/main.py",
-              "line": 758,
+              "line": 763,
               "needle": "count = await _redis.execute_command(\"INCR\", key)",
               "why": "Literal INCR on the failed-login counter. redis-py's incr() sends INCRBY key 1 (upstream lab receipt main-98f7bc2c-redis-acl-v1)."
             },
             {
               "path": "services/auth/main.py",
-              "line": 778,
+              "line": 783,
               "needle": "count = await _redis.execute_command(\"INCR\", key)",
               "why": "Literal INCR on the auth IP rate counter."
             },
             {
               "path": "services/auth/main.py",
-              "line": 968,
+              "line": 973,
               "needle": "count = await _redis.execute_command(\"INCR\", key)",
               "why": "Literal INCR on the OTP request rate counter."
             },
@@ -893,7 +866,7 @@
             },
             {
               "path": "services/auth/session_tokens.py",
-              "line": 76,
+              "line": 156,
               "needle": "return await getdel(key)",
               "why": "GETDEL (the MULTI/EXEC fallback is unreachable with redis-py, which has getdel)"
             },
@@ -908,8 +881,57 @@
               "line": 245,
               "needle": "attempts = int(await client.execute_command(\"INCR\", counter))",
               "why": "Literal INCR on the enrollment proof attempt counter. redis-py's incr() sends INCRBY key 1 (upstream lab receipt main-98f7bc2c-redis-acl-v1)."
+            },
+            {
+              "path": "services/auth/session_tokens.py",
+              "line": 73,
+              "needle": "await redis.eval(",
+              "why": "EVAL for atomic refresh transactions"
+            },
+            {
+              "path": "services/auth/session_tokens.py",
+              "line": 33,
+              "needle": "local index_type = redis.call('TYPE', KEYS[3]).ok",
+              "why": "TYPE before any refresh transaction mutation"
+            },
+            {
+              "path": "services/auth/session_tokens.py",
+              "line": 46,
+              "needle": "redis.call('SETEX', KEYS[2], ARGV[2], ARGV[1])",
+              "why": "SETEX refresh replacement"
+            },
+            {
+              "path": "services/auth/session_tokens.py",
+              "line": 47,
+              "needle": "redis.call('SADD', KEYS[3], ARGV[3])",
+              "why": "SADD active refresh index"
+            },
+            {
+              "path": "services/auth/session_tokens.py",
+              "line": 44,
+              "needle": "redis.call('SREM', KEYS[3], ARGV[4])",
+              "why": "SREM consumed refresh index member"
+            },
+            {
+              "path": "services/auth/session_tokens.py",
+              "line": 49,
+              "needle": "redis.call('EXPIRE', KEYS[3], math.max(index_ttl, tonumber(ARGV[2])))",
+              "why": "EXPIRE index without shortening existing lifetime"
+            },
+            {
+              "path": "services/auth/session_tokens.py",
+              "line": 56,
+              "needle": "local tokens = redis.call('SMEMBERS', KEYS[1])",
+              "why": "SMEMBERS atomic refresh revocation"
+            },
+            {
+              "path": "services/auth/session_tokens.py",
+              "line": 58,
+              "needle": "redis.call('DEL', 'sahool:refresh:' .. token)",
+              "why": "DEL current refresh tokens"
             }
-          ]
+          ],
+          "note": "Refresh issue, replacement/index maintenance and user-wide refresh revocation use Redis Lua atomically. EVAL, TYPE and SREM are scoped to the existing auth key families; no new key pattern or administrative command is granted. Apply the Redis ACL before deploying auth using these scripts. Refresh family reuse detection and lost-response recovery remain unimplemented."
         },
         "sahool-platform-denylist": {
           "service": "sahool-platform",

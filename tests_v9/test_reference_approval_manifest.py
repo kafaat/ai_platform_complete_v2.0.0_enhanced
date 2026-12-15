@@ -23,6 +23,7 @@ from shared.ai.reference_approvals import (
     validate_manifest,
 )
 from shared.ai.seed_claims import partition_generation_references
+from tests_v9.service_module import import_repo_module
 
 pytestmark = pytest.mark.unit
 
@@ -394,7 +395,7 @@ def test_candidate_tool_reads_payload_exports_and_writes_no_approval(tmp_path, c
 
 def test_candidate_tool_lists_the_whole_seed_corpus_as_unapproved(monkeypatch, capsys):
     tool = _candidate_tool()
-    import seed
+    seed = import_repo_module("seed", "services/qdrant-seed/seed.py")
 
     monkeypatch.setattr(seed, "SEED_TENANT_ID", "research-test")
     monkeypatch.setattr(seed, "_load_provenance_manifest", lambda: {})

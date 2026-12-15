@@ -1,4 +1,4 @@
-import type { NdviProvenance } from './fieldSignals';
+import type { CurrentNdviSignal, NdviProvenance } from './fieldSignals';
 
 // FieldView 4-Metric Farmer View — مستوحى من Kisan360/Farmonaut: يبسّط حالة الحقل
 // إلى أربعة مؤشّرات يفهمها الفلاح فوراً — خضرة الغطاء · الماء/الرطوبة · التغذية/النيتروجين
@@ -22,6 +22,7 @@ export interface FarmerMetric {
 export interface FarmerMetricsInput {
   /** NDVI الحيّ (0..1). */
   ndvi?: number | null;
+  ndviObservation?: CurrentNdviSignal | null;
   ndviProvenance?: NdviProvenance | null;
   /** رطوبة التربة % من أحدث قراءة جهاز. */
   soilMoisturePct?: number | null;
@@ -93,7 +94,14 @@ function weatherMetric(w?: FarmerMetricsInput['weather']): FarmerMetric {
 
 export function buildFarmerMetrics(input: FarmerMetricsInput): FarmerMetric[] {
   return [
-    healthMetric(input.ndvi, input.ndviProvenance),
+    input.ndviObservation
+      ? healthMetric(input.ndviObservation.value, {
+          source: input.ndviObservation.source,
+          acquiredAt: input.ndviObservation.acquisitionDate,
+          qualityScore: input.ndviObservation.qualityScore,
+          validPixelPct: input.ndviObservation.validPixelPct,
+        })
+      : healthMetric(input.ndvi, input.ndviProvenance),
     waterMetric(input.soilMoisturePct),
     nutritionMetric(input.nitrogenStatus),
     weatherMetric(input.weather),

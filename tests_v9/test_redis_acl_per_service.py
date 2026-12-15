@@ -812,6 +812,7 @@ def _dryrun(admin, user: str, *cmd: str) -> str:
 
 #: كيف يُستدعى كلُّ أمرٍ ممنوح على مفتاحٍ/قناة — لـ``ACL DRYRUN`` (لا يُنفَّذ شيء).
 _KEYED = {
+    "type": ["{k}"],
     "get": ["{k}"],
     "set": ["{k}", "v"],
     "setex": ["{k}", "10", "v"],
@@ -1102,7 +1103,7 @@ def test_live_denials_are_real_noperm_for_command_key_and_channel(live_server):
 
 @pytest.mark.integration
 def test_live_scripts_are_held_to_the_callers_acl(live_server):
-    """``EVAL`` الممنوح لـraster لا يتجاوز ACL: سكربتُ القفل يعمل على نمطه، و``flushall`` فيه يُرفَض."""
+    """Authorized raster/auth scripts work inside their ACL; other commands/keys remain denied."""
     import redis
 
     server, port, admin = live_server
@@ -1112,8 +1113,53 @@ def test_live_scripts_are_held_to_the_callers_acl(live_server):
         for name, user in users.items():
             with _login(port, name, _password_for(user["password_env"])) as client:
                 assert client.ping()
-                with pytest.raises(redis.exceptions.NoPermissionError):
-                    client.eval("return 1", 0)
+                if name != "sahool-auth":
+                    with pytest.raises(redis.exceptions.NoPermissionError):
+                        client.eval("return 1", 0)
+                    continue
+                source = runpy.run_path(str(ROOT / "services/auth/session_tokens.py"))
+                script = source["_STORE_REFRESH_LUA"]
+                index = "sahool:user:refreshset:7"
+                assert (
+                    client.eval(
+                        script,
+                        3,
+                        "sahool:refresh:old",
+                        "sahool:refresh:old",
+                        index,
+                        "7:tenant-a",
+                        60,
+                        "old",
+                        "",
+                    )
+                    == 1
+                )
+                assert (
+                    client.eval(
+                        script,
+                        3,
+                        "sahool:refresh:old",
+                        "sahool:refresh:new",
+                        index,
+                        "7:tenant-a",
+                        60,
+                        "new",
+                        "old",
+                    )
+                    == 1
+                )
+                assert client.smembers(index) == {"new"}
+                assert client.eval(source["_REVOKE_USER_REFRESH_LUA"], 1, index) == 1
+                assert client.get("sahool:refresh:new") is None
+                for script_body, keys in [
+                    ("return redis.call('flushall')", []),
+                    ("return redis.call('get', KEYS[1])", ["outside-auth:fixture"]),
+                ]:
+                    with pytest.raises(
+                        redis.exceptions.ResponseError,
+                        match="(?i)can.t run|can.t access|permission|NOPERM",
+                    ):
+                        client.eval(script_body, len(keys), *keys)
         return
     u = users["sahool-raster-service"]
     client = _login(port, "sahool-raster-service", _password_for(u["password_env"]))

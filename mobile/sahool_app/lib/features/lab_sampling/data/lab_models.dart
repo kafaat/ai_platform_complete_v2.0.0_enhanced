@@ -185,6 +185,80 @@ class LabSample {
   );
 }
 
+/// قيمة من دورة مراجعة العيّنة القانونية (review.results)، بوحدتها وطريقتها كما وردتا.
+/// وجود القيمة لا يعني اعتمادها؛ quality_status مستقلة عن حالة العيّنة.
+class LabResultReading {
+  const LabResultReading({
+    required this.resultId,
+    required this.analyte,
+    required this.value,
+    this.unit,
+    this.methodCode,
+    this.observedAt,
+    this.qualityStatus,
+  });
+
+  final String resultId;
+  final String analyte;
+  final Object? value;
+  final String? unit;
+  final String? methodCode;
+  final String? observedAt;
+  final String? qualityStatus;
+
+  String get qualityLabelAr => switch (qualityStatus) {
+    'approved' => 'قيمة معتمدة',
+    'unreviewed' => 'بانتظار المراجعة',
+    'rejected' => 'قيمة مرفوضة',
+    'superseded' => 'استُبدلت بنتيجة أحدث',
+    _ => qualityStatus ?? 'حالة المراجعة غير مُبلّغة',
+  };
+
+  factory LabResultReading.fromJson(Map<String, dynamic> j) {
+    final id = _str(j['result_id']);
+    final analyte = _str(j['analyte']);
+    if (id == null || analyte == null || !j.containsKey('value_json')) {
+      throw const FormatException('نتيجة مختبر بلا معرّف أو مؤشّر أو حقل قيمة.');
+    }
+    return LabResultReading(
+      resultId: id,
+      analyte: analyte,
+      value: j['value_json'],
+      unit: _str(j['unit']),
+      methodCode: _str(j['method_code']),
+      observedAt: _str(j['observed_at']),
+      qualityStatus: _str(j['quality_status']),
+    );
+  }
+}
+
+class LabSampleResults {
+  const LabSampleResults({required this.sample, required this.results});
+  final LabSample sample;
+  final List<LabResultReading> results;
+
+  factory LabSampleResults.fromJson(Map<String, dynamic> j) {
+    final sample = LabSample.fromJson(j);
+    final review = j['review'];
+    final results = review is Map ? review['results'] : null;
+    if (sample.sampleId.isEmpty || sample.fieldId.isEmpty ||
+        (sample.kind != 'soil' && sample.kind != 'water') || results is! List) {
+      // خادم أقدم لا يرسل review ليس إثباتاً أن العيّنة بلا نتائج.
+      throw const FormatException('استجابة المختبر لا تضمّ نتائج مراجعة العيّنة.');
+    }
+    return LabSampleResults(
+      sample: sample,
+      results: [
+        for (final result in results)
+          if (result is Map)
+            LabResultReading.fromJson(result.cast<String, dynamic>())
+          else
+            throw const FormatException('شكل نتيجة المختبر غير صالح.'),
+      ],
+    );
+  }
+}
+
 /// سياق المختبر للحقل (core/lab_sampling.lab_decision_context): أعلام فقط —
 /// الخادم لا يعيد قيم التحليل ولا وحداتها ولا نطاقاتها المرجعيّة هنا.
 class LabContext {

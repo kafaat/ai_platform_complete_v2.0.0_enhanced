@@ -2512,6 +2512,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/SettingsVerification.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/sections/SetupCabin.fieldSetup.test.tsx",
     "kind": "web"
   },
@@ -6580,10 +6584,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/agronomic_state_consumers.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/ai_provider_config.py",
     "kind": "backend"
   },
@@ -6933,10 +6933,6 @@
   },
   {
     "path": "services/sahool-platform/api/irrigation_closed_loop_learning.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
     "kind": "backend"
   },
   {
@@ -9924,10 +9920,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_persisted_canonical_writers.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_pest_escalation_flow.py",
     "kind": "tests"
   },
@@ -11764,10 +11756,6 @@
     "kind": "tests"
   },
   {
-    "path": "tests_v9/test_agronomic_state_production_consumers.py",
-    "kind": "tests"
-  },
-  {
     "path": "tests_v9/test_ai_advice_persistence_and_grounding_honesty.py",
     "kind": "tests"
   },
@@ -12005,6 +11993,10 @@
   },
   {
     "path": "tests_v9/test_auth_redis_acl_fixture.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_auth_refresh_atomic_redis.py",
     "kind": "tests"
   },
   {
@@ -14081,6 +14073,10 @@
   },
   {
     "path": "tests_v9/test_qualification_suite.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_r5_ui_response_contracts.py",
     "kind": "tests"
   },
   {

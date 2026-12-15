@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from tests_v9.service_module import import_repo_module
 from tests_v9.test_tts_tenant_policy_gate import _BODY, _bearer, _client, _load
 
 pytestmark = [pytest.mark.unit, pytest.mark.security]
@@ -15,7 +16,7 @@ def test_no_store_bypasses_both_cache_operations(monkeypatch, no_store, cached):
     main, _, _ = _load(monkeypatch)
     from types import SimpleNamespace
 
-    import routers.tts as routes
+    routes = import_repo_module("routers.tts", "services/tts-service/routers/tts.py")
 
     chosen = SimpleNamespace(
         name=main.DEFAULT_PROVIDER_NAME, external=False, media_type="audio/wav"
@@ -60,7 +61,7 @@ def test_local_stream_is_no_store_and_bypasses_cache(monkeypatch):
     main, _, _ = _load(monkeypatch)
     from types import SimpleNamespace
 
-    import routers.tts as routes
+    routes = import_repo_module("routers.tts", "services/tts-service/routers/tts.py")
 
     chosen = SimpleNamespace(name="piper", external=False, media_type="audio/wav")
     monkeypatch.setattr(routes, "_provider_allowed_by_policy", AsyncMock(return_value=chosen))

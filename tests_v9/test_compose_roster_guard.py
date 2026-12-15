@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -138,8 +140,10 @@ def test_roster_loader_preserves_explicit_overrides_of_yaml_merge_keys(guard, tm
 
 
 def test_path3_preflight_reexports_the_shared_compose_loader(guard):
-    import path3_environment_preflight
-    from compose_yaml import DataLoader
+    path3_environment_preflight = import_repo_module(
+        "path3_environment_preflight", "scripts/ci/path3_environment_preflight.py"
+    )
+    DataLoader = import_repo_module("compose_yaml", "scripts/ci/compose_yaml.py").DataLoader
 
     assert guard.DataLoader is DataLoader
     assert path3_environment_preflight.DataLoader is DataLoader

@@ -48,6 +48,256 @@ def test_me_retains_nullable_description_contract(auth_session):
     assert asyncio.run(session.me(user)) == {**user, "email": None}
 
 
+@pytest.mark.parametrize("endpoint", ["verify_request", "verify_confirm"])
+def test_unbound_phone_is_explicitly_unsupported_before_any_side_effect(
+    auth_session, monkeypatch, endpoint
+):
+    from types import SimpleNamespace
+
+    main, _ = auth_session
+    verification = importlib.import_module("routers.email_verify")
+
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("unsupported phone verification must not touch storage or delivery")
+
+    for name in ("check_ip_rate", "check_otp_request_rate", "send_otp", "audit_log"):
+        monkeypatch.setattr(main, name, forbidden)
+    monkeypatch.setattr(main, "_redis", None)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            getattr(verification, endpoint)(
+                SimpleNamespace(channel="phone", code="123456"), None, {"sub": "7"}
+            )
+        )
+    assert exc.value.status_code == 501
+    assert exc.value.detail["code"] == "phone_verification_unavailable"
+    assert exc.value.detail["supported"] is False
+
+
+@pytest.mark.parametrize("legacy_phone_flag", [False, True])
+def test_verification_status_advertises_actual_supported_channels(
+    auth_session, monkeypatch, legacy_phone_flag
+):
+    from contextlib import asynccontextmanager
+
+    main, _ = auth_session
+    verification = importlib.import_module("routers.email_verify")
+
+    class Connection:
+        async def fetchrow(self, sql, user_id):
+            assert user_id == 7
+            return {"verified_email": False, "verified_phone": legacy_phone_flag}
+
+    @asynccontextmanager
+    async def acquire():
+        yield Connection()
+
+    monkeypatch.setattr(main, "_acquire", acquire)
+    result = asyncio.run(verification.verify_status({"sub": "7"}))
+    assert result["supported_channels"] == ["email"]
+    assert result["unavailable_channels"]["phone"]["supported"] is False
+    assert result["verified_email"] is False
+    assert result["verified_phone"] is False
+
+
+def test_email_verification_keeps_its_delivered_contract(auth_session, monkeypatch):
+    from types import SimpleNamespace
+
+    from starlette.requests import Request
+
+    main, _ = auth_session
+    verification = importlib.import_module("routers.email_verify")
+    calls = []
+
+    async def no_op(*args):
+        pass
+
+    class Redis:
+        async def setex(self, key, ttl, code):
+            calls.append(("stored", key, code))
+
+    async def send(channel, destination, code):
+        calls.append(("sent", channel, destination, code))
+        return True
+
+    for name in ("check_ip_rate", "check_otp_request_rate", "audit_log"):
+        monkeypatch.setattr(main, name, no_op)
+    monkeypatch.setattr(main, "_redis", Redis())
+    monkeypatch.setattr(main, "send_otp", send)
+    request = Request({"type": "http", "headers": [], "client": ("127.0.0.1", 1)})
+    result = asyncio.run(
+        verification.verify_request(
+            SimpleNamespace(channel="email"),
+            request,
+            {"sub": "7", "email": "fixture@example.invalid"},
+        )
+    )
+    assert result["delivered"] is True
+    assert calls[0][0] == "stored"
+    assert calls[1][1:3] == ("email", "fixture@example.invalid")
+    assert calls[0][2] == calls[1][3]
+
+
+@pytest.mark.parametrize("failure", ["account_read", "access_signing"])
+def test_refresh_preparation_failure_preserves_the_existing_token(
+    auth_session, monkeypatch, failure
+):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from starlette.responses import Response
+
+    main, session = auth_session
+
+    class Redis:
+        value = "7:tenant-a"
+
+        async def get(self, key):
+            assert key == "sahool:refresh:old"
+            return self.value
+
+    class Connection:
+        async def fetchrow(self, sql, user_id):
+            if failure == "account_read":
+                raise ConnectionError("synthetic account store failure")
+            return dict(
+                id=7,
+                email="fixture@example.invalid",
+                role="farmer",
+                full_name="Fixture",
+                tenant_id="tenant-a",
+                active=True,
+                mfa_enabled=False,
+            )
+
+    @asynccontextmanager
+    async def acquire():
+        yield Connection()
+
+    def signing_failure(*args):
+        raise ConnectionError("synthetic signing failure")
+
+    redis = Redis()
+    monkeypatch.setattr(main, "_redis", redis)
+    monkeypatch.setattr(main, "_acquire", acquire)
+    monkeypatch.setattr(main, "create_access_token", signing_failure)
+    with pytest.raises(ConnectionError):
+        asyncio.run(session.refresh_token(SimpleNamespace(refresh_token="old"), None, Response()))
+    assert redis.value == "7:tenant-a"
+
+
+@pytest.mark.parametrize(
+    "issued_tenant,current_tenant,accepted",
+    [
+        (None, None, True),
+        ("tenant-a", "tenant-a", True),
+        (None, "tenant-a", False),
+        ("tenant-a", None, False),
+        ("tenant-a", "tenant-b", False),
+    ],
+)
+def test_login_refresh_preserves_current_account_tenant_identity(
+    auth_session, monkeypatch, issued_tenant, current_tenant, accepted
+):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from starlette.requests import Request
+    from starlette.responses import Response
+
+    main, session = auth_session
+    row = dict(
+        id=7,
+        email="fixture@example.invalid",
+        role="farmer",
+        full_name="Fixture",
+        tenant_id=issued_tenant,
+        active=True,
+        password_hash="fixture-hash",
+        mfa_enabled=False,
+    )
+    refresh_issues = []
+    revoked = []
+
+    class Connection:
+        async def fetchrow(self, sql, *args):
+            return row
+
+    @asynccontextmanager
+    async def acquire():
+        yield Connection()
+
+    async def no_op(*args, **kwargs):
+        return None
+
+    async def issue_refresh(user_id, tenant_id, *, previous_token=None):
+        refresh_issues.append((user_id, tenant_id, previous_token))
+        return "old" if previous_token is None else "next"
+
+    async def revoke(token):
+        revoked.append(token)
+
+    expected_tenant = issued_tenant or "tenant_7"
+
+    class Redis:
+        async def get(self, key):
+            assert key == "sahool:refresh:old"
+            return f"7:{expected_tenant}"
+
+    monkeypatch.setattr(main, "_acquire", acquire)
+    monkeypatch.setattr(main, "_redis", Redis())
+    monkeypatch.setattr(main, "verify_password", lambda *_: True)
+    monkeypatch.setattr(main, "_mfa_required_but_missing", lambda *_: False)
+    monkeypatch.setattr(main, "set_tile_auth_cookie", lambda *_: None)
+    monkeypatch.setattr(main, "create_refresh_token", issue_refresh)
+    monkeypatch.setattr(main, "revoke_refresh_token", revoke)
+    for name in ("check_ip_rate", "check_lockout", "clear_failed_logins", "audit_log"):
+        monkeypatch.setattr(main, name, no_op)
+    request = Request({"type": "http", "headers": [], "client": ("127.0.0.1", 1)})
+    login = asyncio.run(
+        session.login(
+            SimpleNamespace(email=row["email"], password="fixture-password"), request, Response()
+        )
+    )
+    assert login.tenant_id == expected_tenant
+    assert refresh_issues == [(7, expected_tenant, None)]
+    row["tenant_id"] = current_tenant
+    call = session.refresh_token(SimpleNamespace(refresh_token="old"), request, Response())
+    if accepted:
+        refreshed = asyncio.run(call)
+        assert refreshed.tenant_id == expected_tenant
+        assert refresh_issues[-1] == (7, expected_tenant, "old")
+        assert revoked == []
+    else:
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(call)
+        assert exc.value.status_code == 401
+        assert len(refresh_issues) == 1
+        assert revoked == ["old"]
+
+
+@pytest.mark.parametrize("ttl", [0, -1, True, 2**63, 2**100])
+@pytest.mark.usefixtures("auth_session")
+def test_refresh_ttl_is_rejected_before_any_redis_mutation(ttl):
+    tokens = importlib.import_module("session_tokens")
+
+    class Redis:
+        async def eval(self, *args):
+            raise AssertionError("invalid expiry must be rejected before any Redis mutation")
+
+    with pytest.raises(ValueError, match="bounded seconds"):
+        asyncio.run(
+            tokens.store_refresh_token(
+                Redis(),
+                token="new",
+                user_id=7,
+                tenant_id="tenant-a",
+                ttl=ttl,
+                previous_token="old",
+            )
+        )
+
+
 class _RedisExpiryRecorder:
     def __init__(self):
         self.calls = []

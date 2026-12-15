@@ -17,6 +17,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from test_scouting_verification_bridge_live_pg import _WHY, ROOT, BridgeLive, asyncpg, run
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(bool(_WHY), reason=f"declared skip (not a pass): {_WHY}"),
@@ -445,7 +447,10 @@ def test_lost_reply_reconciles_a_durable_receipt_but_refuses_corruption(
 ):
     async def target():
         async with BridgeLive(monkeypatch, tmp_path) as live:
-            from fm_verification_client import VerificationRemoteError
+            VerificationRemoteError = import_repo_module(
+                "fm_verification_client",
+                "services/field-management-service/fm_verification_client.py",
+            ).VerificationRemoteError
 
             assert (await live.link()).status_code == 200
             await live.approve_inspection()
@@ -811,7 +816,10 @@ def test_an_exhausted_delivery_reconciles_a_receipt_without_sending_again(monkey
     # The operator path out of delivery_exhausted: a read-only check against the owner.
     async def target():
         async with BridgeLive(monkeypatch, tmp_path) as live:
-            from fm_verification_client import VerificationRemoteError
+            VerificationRemoteError = import_repo_module(
+                "fm_verification_client",
+                "services/field-management-service/fm_verification_client.py",
+            ).VerificationRemoteError
 
             await _ready(live)
             actual_complete = live.remote_client.complete
@@ -991,7 +999,10 @@ def test_failed_context_reads_never_use_up_the_delivery(monkeypatch, tmp_path):
     # relinking refuses an exhausted row, so it stayed stuck after the owner recovered.
     async def target():
         async with BridgeLive(monkeypatch, tmp_path) as live:
-            from fm_verification_client import VerificationRemoteError
+            VerificationRemoteError = import_repo_module(
+                "fm_verification_client",
+                "services/field-management-service/fm_verification_client.py",
+            ).VerificationRemoteError
 
             await _ready(live)
             original = live.remote_client.context
@@ -1141,7 +1152,10 @@ def test_a_refused_read_after_an_unknown_send_keeps_the_uncertainty(monkeypatch,
     # applied, and `refused` would let relinking block it. The row is left exactly as it was.
     async def target():
         async with BridgeLive(monkeypatch, tmp_path) as live:
-            from fm_verification_client import VerificationRemoteError
+            VerificationRemoteError = import_repo_module(
+                "fm_verification_client",
+                "services/field-management-service/fm_verification_client.py",
+            ).VerificationRemoteError
 
             await _ready(live)
             actual_complete = live.remote_client.complete

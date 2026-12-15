@@ -28,6 +28,8 @@ from test_scout_photo_evidence_contract import (  # noqa: F401 — ``media`` is 
     read,
 )
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = pytest.mark.unit
 
 EVENT = UUID("11111111-1111-4111-8111-111111111111")
@@ -36,7 +38,7 @@ SEASON = UUID("33333333-3333-4333-8333-333333333333")
 
 
 def _event(**overrides):
-    import media_api
+    media_api = import_repo_module("media_api", "services/scout-ingest-service/media_api.py")
 
     body = {"event_id": EVENT, "action": "link", "season_id": SEASON}
     body.update(overrides)
@@ -69,13 +71,13 @@ def _json(**overrides):
     ],
 )
 def test_a_malformed_link_request_is_refused_with_a_stable_code(overrides, code):
-    import media_api
+    media_api = import_repo_module("media_api", "services/scout-ingest-service/media_api.py")
 
     assert media_api.season_link_refusal(_event(**overrides)) == (code, None)
 
 
 def test_a_valid_request_passes_with_its_reason_trimmed():
-    import media_api
+    media_api = import_repo_module("media_api", "services/scout-ingest-service/media_api.py")
 
     assert media_api.season_link_refusal(_event()) == (None, None)
     revision = _event(previous_event_id=PREVIOUS, reason="  corrected season  ")
@@ -85,7 +87,7 @@ def test_a_valid_request_passes_with_its_reason_trimmed():
 
 
 def test_a_retry_matches_only_when_every_immutable_field_agrees():
-    import media_api
+    media_api = import_repo_module("media_api", "services/scout-ingest-service/media_api.py")
 
     data = _event(previous_event_id=PREVIOUS, reason="corrected")
     row = {
@@ -109,7 +111,7 @@ def test_a_retry_matches_only_when_every_immutable_field_agrees():
 
 
 def test_the_season_context_names_authority_only_for_a_human_accepted_season():
-    import media_api
+    media_api = import_repo_module("media_api", "services/scout-ingest-service/media_api.py")
 
     now = datetime.now(UTC)
     link = {
@@ -135,7 +137,7 @@ def test_the_season_context_names_authority_only_for_a_human_accepted_season():
 
 
 def test_role_sets_are_narrower_than_upload():
-    import media_api
+    media_api = import_repo_module("media_api", "services/scout-ingest-service/media_api.py")
 
     assert media_api.CONTEXT_ROLES == media_api.WRITE_ROLES - {"worker"}
     assert media_api.SEASON_LINK_ROLES == {"owner", "admin", "manager", "agronomist", "expert"}
@@ -144,7 +146,7 @@ def test_role_sets_are_narrower_than_upload():
 
 
 def test_the_season_link_flag_is_off_by_default(monkeypatch):
-    import media_api
+    media_api = import_repo_module("media_api", "services/scout-ingest-service/media_api.py")
 
     monkeypatch.delenv("SCOUT_MEDIA_SEASON_LINK_ENABLED", raising=False)
     assert media_api.season_bridge_enabled() is False

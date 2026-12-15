@@ -7,6 +7,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "architecture" / "build_platform_catalog.py"
 
@@ -181,6 +183,76 @@ def test_s2_resource_edges_are_typed_not_ambiguous_component_edges():
             assert edge["to_kind"] == "resource", edge
         if edge["relation"] == "CALLS":
             assert edge["from_kind"] == edge["to_kind"] == "component", edge
+
+
+def test_compose_dependency_aliases_reach_their_canonical_components():
+    """SERVICE-NAMING-01: known deployment aliases used to lose 14 CALLS pairs."""
+    graph = _load().build()["graph"]
+    calls = {
+        (e["from"], e["to"])
+        for e in graph["edges"]
+        if e["relation"] == "CALLS" and e["resource"] == "compose-env-url"
+    }
+    expected = {
+        ("agriai-engine", "edge-inference"),
+        ("agriai-engine", "mcp_servers"),
+        ("ai_agronomist", "field-management-service"),
+        ("field-management-service", "ai_agronomist"),
+        ("field-management-service", "vegetation-analysis-service"),
+        ("local-ai-rag", "field-management-service"),
+        ("remote-sensing-workspace-bff", "field-management-service"),
+        ("remote-sensing-workspace-bff", "vegetation-analysis-service"),
+        ("sahool-platform", "ai_agronomist"),
+        ("sahool-platform", "scout-ingest-service"),
+        ("supervisor-agent", "mcp_servers"),
+        ("vegetation-analysis-service", "field-management-service"),
+        ("video-processor", "edge-inference"),
+        ("video-processor", "field-management-service"),
+    }
+    assert expected <= calls, sorted(expected - calls)
+    unresolved = {e["to"] for e in graph["edges"] if e["to_kind"] == "runtime_upstream"}
+    assert not unresolved & {
+        "runtime-upstream://sahool-ai-agronomist",
+        "runtime-upstream://sahool-field-management",
+        "runtime-upstream://sahool-scout-ingest",
+        "runtime-upstream://sahool-vegetation-analysis",
+    }
+
+
+def test_canonicalizer_uses_declared_units_without_guessing_unknown_hosts(monkeypatch):
+    mod = _load()
+    registry = {
+        "components": {
+            "sahool-platform": {"deployment_units": ["sahool-platform", "worker-unit"]},
+            "mcp_servers": {"deployment_units": ["weather-tool", "market-tool"]},
+        }
+    }
+    monkeypatch.setattr(mod, "load_component_registry", lambda: registry)
+    canonical = mod.make_canonicalizer({"canonical_aliases": {}}, set(registry["components"]))
+    assert canonical("weather-tool") == "mcp_servers"
+    assert canonical("market-tool") == "mcp_servers"
+    assert canonical("worker-unit") == "sahool-platform"
+    assert canonical("sahool-platform") == "sahool-platform"
+    assert canonical("sahool-unknown-host") == "sahool-unknown-host"
+
+
+@pytest.mark.parametrize("conflict", ["another_unit", "canonical_id", "explicit_alias"])
+def test_ambiguous_deployment_aliases_fail_closed(monkeypatch, conflict):
+    mod = _load()
+    components = {
+        "first": {"deployment_units": ["unit-a"]},
+        "second": {"deployment_units": []},
+    }
+    aliases = {}
+    if conflict == "another_unit":
+        components["second"]["deployment_units"] = ["unit-a"]
+    elif conflict == "canonical_id":
+        components["second"]["deployment_units"] = ["first"]
+    else:
+        aliases["unit-a"] = "second"
+    monkeypatch.setattr(mod, "load_component_registry", lambda: {"components": components})
+    with pytest.raises(ValueError, match="ambiguous.*alias"):
+        mod.make_canonicalizer({"canonical_aliases": aliases}, set(components))
 
 
 def test_s2_canonicalizes_registry_deployment_units():

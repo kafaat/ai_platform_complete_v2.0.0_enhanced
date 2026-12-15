@@ -15,6 +15,8 @@ import sys
 
 import pytest
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = pytest.mark.unit
 
 RASTER = os.path.join(os.path.dirname(__file__), "..", "services", "raster-service")
@@ -68,19 +70,21 @@ def test_latest_consults_db_and_returns_newest_not_stale_rehydrate(rm, monkeypat
         fake_fetch,
         raising=False,
     )
-    import db_persist as _dbp
+    _dbp = import_repo_module("db_persist", "services/raster-service/db_persist.py")
 
     monkeypatch.setattr(_dbp, "fetch_latest_asset", fake_fetch)
     # phase30/31: main لم يعُد يعرّف object_store كسمة مباشرة؛ نُرقّع الوحدة ذاتها
     # (نفس singleton الذي يستعمله layer_lookup.resolve_field_layer).
-    import object_store
+    object_store = import_repo_module("object_store", "services/raster-service/object_store.py")
 
     monkeypatch.setattr(object_store, "exists_locally", lambda *_a, **_k: True)
 
     # Phase 27: مُغلِّف main._resolve_field_layer أُزيل؛ المنطق يعيش في
     # raster_field_runtime._resolve_field_layer الذي يشارك نفس سجلّات
     # raster_runtime_state (LAYERS/FIELD_LAYERS) وContextVar المستأجِر التي رطّبها rm.
-    import raster_field_runtime as rfr
+    rfr = import_repo_module(
+        "raster_field_runtime", "services/raster-service/raster_field_runtime.py"
+    )
 
     # ١) رطّب تاريخاً محدّداً قديماً (يملأ الذاكرة).
     old = asyncio.run(rfr._resolve_field_layer(field, "ndvi", "2026-05-01"))

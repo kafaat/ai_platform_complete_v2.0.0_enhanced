@@ -93,7 +93,8 @@ class PestDetectCubit extends Cubit<PestDetectState> {
   /// يعيد إرسال الصورة الأخيرة (بعد فشل عابر) بلا التقاط جديد.
   Future<void> retry() async {
     final p = _last;
-    if (p == null || busy) return;
+    // اكتمل الاستدلال حتى لو رُفضت المزامنة نهائيًّا؛ لا نعيد الصورة أو الغلاف عندها.
+    if (p == null || busy || state is PestDetectDone) return;
     if (!_connectivity.isOnline) {
       emit(const PestDetectOffline());
       return;

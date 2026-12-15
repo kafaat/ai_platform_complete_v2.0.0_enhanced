@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = pytest.mark.unit
 SPEC = importlib.util.spec_from_file_location(
     "tts_chunk_critical_speech",
@@ -102,7 +104,7 @@ def test_valid_http_chunk_has_full_context_receipt_and_never_touches_cache(monke
     from tests_v9.test_tts_tenant_policy_gate import _bearer, _client, _load
 
     main, _, _ = _load(monkeypatch)
-    import routers.tts as routes
+    routes = import_repo_module("routers.tts", "services/tts-service/routers/tts.py")
 
     chosen = SimpleNamespace(name="piper", external=False, media_type="audio/wav")
     monkeypatch.setattr(routes, "_provider_allowed_by_policy", AsyncMock(return_value=chosen))

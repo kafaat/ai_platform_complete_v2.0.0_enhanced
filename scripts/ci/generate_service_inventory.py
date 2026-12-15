@@ -285,6 +285,15 @@ def domain_for(service: str) -> str:
     return "Unclassified / Support"
 
 
+def display_domain_for(service: str, registry) -> str:
+    """Use the canonical domain only when the name has no display label."""
+    label = domain_for(service)
+    if label != "Unclassified / Support":
+        return label
+    entry = registry.get(f"services/{service}")
+    return entry[1]["domain"] if entry else "Unclassified / Support"
+
+
 def risk_for(service: str, routes: int, tests: int, loc: int) -> str:
     if service == "sahool-platform" or loc > 50000 or routes > 250:
         return "critical-core-concentration"
@@ -316,7 +325,14 @@ def registry_by_source_path() -> dict[str, tuple[str, dict]]:
         (ROOT / "docs/architecture/component_registry.json").read_text(encoding="utf-8")
     )
     by_path = {}
+    identities = {name.casefold(): name for name in registry["components"]}
     for component_id, entry in registry["components"].items():
+        for alias in (component_id, *entry.get("deployment_units", []), *entry.get("aliases", [])):
+            if not isinstance(alias, str) or not alias.strip() or alias != alias.strip():
+                raise ValueError(f"invalid component alias for {component_id}")
+            owner = identities.setdefault(alias.casefold(), component_id)
+            if owner != component_id:
+                raise ValueError(f"duplicate component alias {alias}: {owner} and {component_id}")
         path = entry["source_path"]
         if path in by_path:
             raise ValueError(f"duplicate architecture component source path: {path}")
@@ -365,9 +381,7 @@ def discover() -> tuple[list[ServiceRow], list[RouteRow]]:
                 f"{rel(svc_dir)} has no entry in docs/architecture/component_registry.json; "
                 "add one with this exact source_path (no name-based fallback)"
             ) from None
-        display_domain = domain_for(svc_dir.name)
-        if display_domain == "Unclassified / Support":
-            display_domain = component["domain"]
+        display_domain = display_domain_for(svc_dir.name, registry)
         service_rows.append(
             ServiceRow(
                 service=svc_dir.name,

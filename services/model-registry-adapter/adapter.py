@@ -100,15 +100,37 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def validate_runtime() -> None:
+def production_writes_enabled() -> bool:
+    """Explicit production permission; neither spelling simulates staging writes.
+
+    MODEL_REGISTRY_DRY_RUN is retained as an inverse compatibility alias. Conflicting
+    settings and malformed booleans are refused rather than silently granting writes.
+    """
+    settings = {
+        name: os.getenv(name, "").strip().lower()
+        for name in ("MODEL_REGISTRY_PRODUCTION_WRITES_ENABLED", "MODEL_REGISTRY_DRY_RUN")
+    }
+    for name, value in settings.items():
+        if value and value not in TRUTHY | {"0", "false", "no", "off"}:
+            raise RegistryError(f"{name} must be a boolean")
+    enabled, legacy = settings.values()
+    if enabled and legacy and (enabled in TRUTHY) == (legacy in TRUTHY):
+        raise RegistryError("conflicting production write settings for model registry")
+    if enabled:
+        return enabled in TRUTHY
+    return bool(legacy) and legacy not in TRUTHY
+
+
+def validate_runtime(target_environment: str | None = None) -> None:
     backend = os.getenv("MODEL_REGISTRY_BACKEND", "http")
     if backend != "http":
         raise RegistryError("only MODEL_REGISTRY_BACKEND=http is certified")
-    if (
-        os.getenv("SAHOOL_ENV", "").lower() == "production"
-        and os.getenv("MODEL_REGISTRY_DRY_RUN", "true").lower() in TRUTHY
-    ):
-        raise RegistryError("MODEL_REGISTRY_DRY_RUN must be false in production")
+    enabled = production_writes_enabled()
+    environments = {os.getenv("SAHOOL_ENV", "").strip().lower()}
+    if target_environment is not None:
+        environments.add(target_environment.strip().lower())
+    if "production" in environments and not enabled:
+        raise RegistryError("MODEL_REGISTRY_PRODUCTION_WRITES_ENABLED must be true in production")
     # F-R03: Compose passes the registry settings as plain `${NAME:-}` (it interpolates inactive
     # profiles too, and a guarded required form is not portable across Compose versions), so the
     # requirement lives here: an adapter with an identity never runs against no registry, in any

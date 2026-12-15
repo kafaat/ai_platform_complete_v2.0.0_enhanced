@@ -4,7 +4,7 @@ import SettingsPage from './SettingsPage';
 import { AlertSystemPage } from './AlertSystemPage';
 import SimpleFarmBookPage from './SimpleFarmBookPage';
 const mocks = vi.hoisted(() => ({
-  ack: vi.fn(), verify: vi.fn(), post: vi.fn(), get: vi.fn(),
+  ack: vi.fn(), verify: vi.fn(), verificationStatus: vi.fn(), confirm: vi.fn(), post: vi.fn(), get: vi.fn(),
   user: {id:1,tenant_id:'tenant-a',role:'owner',email:'fixture@example.invalid'},
 }));
 vi.mock('../hooks/useAuth', () => ({ useAuthStore: (selector?: (x: unknown) => unknown) => selector ? selector({user:mocks.user}) : {user:mocks.user} }));
@@ -20,14 +20,19 @@ vi.mock('../hooks/useApi', () => ({
 vi.mock('./NotificationSettingsPage',()=>({default:()=>null}));
 vi.mock('../components/sharing/SharingPanel',()=>({default:()=>null}));
 vi.mock('../services/api',()=>({
-  getVerificationStatus:()=>Promise.resolve({verified_email:false,verified_phone:false}),
+  getVerificationStatus:mocks.verificationStatus,
   requestVerification:mocks.verify,
+  confirmVerification:mocks.confirm,
   apiErrorMessage:(_e:unknown,fallback:string)=>fallback,
 }));
 vi.mock('../services/api/client',()=>({kongApi:{post:mocks.post,get:mocks.get}}));
 
 afterEach(cleanup);
-beforeEach(()=>{vi.clearAllMocks();mocks.user.tenant_id='tenant-a';mocks.get.mockResolvedValue({data:{items:[],summary:null}});});
+beforeEach(()=>{
+ vi.clearAllMocks();mocks.user.tenant_id='tenant-a';mocks.get.mockResolvedValue({data:{items:[],summary:null}});
+ mocks.verificationStatus.mockResolvedValue({verified_email:false,verified_phone:false});
+ mocks.confirm.mockResolvedValue({channel:'email',verified:true});
+});
 describe('source audit root repairs',()=>{
  it('does not offer disconnected locale, basemap or API-key settings',()=>{
   render(<SettingsPage/>);
@@ -38,9 +43,13 @@ describe('source audit root repairs',()=>{
  it('does not claim OTP delivery when backend reports delivered=false',async()=>{
   mocks.verify.mockResolvedValue({delivered:false,message:'التسليم غير متاح'});
   render(<SettingsPage/>);fireEvent.click(screen.getByText('الأمان'));
-  fireEvent.click(await screen.findByRole('button',{name:'تأكيد الهاتف'}));
+  const phone=await screen.findByRole('button',{name:'تأكيد الهاتف'});
+  expect(phone).toBeDisabled();
+  fireEvent.click(phone);
+  expect(mocks.verify).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'تأكيد البريد'}));
   expect(await screen.findByText('التسليم غير متاح')).toBeInTheDocument();
-  expect(screen.queryByText(/أُرسل رمز التحقّق إلى هاتفك/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/أُرسل رمز التحقّق/)).not.toBeInTheDocument();
  });
  it('keeps alert active and reports a failed acknowledgement once',()=>{
   mocks.ack.mockImplementation((_id,cb)=>cb.onError());render(<AlertSystemPage/>);

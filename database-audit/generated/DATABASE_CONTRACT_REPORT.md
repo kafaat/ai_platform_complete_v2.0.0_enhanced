@@ -1,8 +1,10 @@
 # Database Contract Graph
 
 > Static repository evidence only; PostgreSQL was not started.
-> has_tenant_id records initial CREATE or direct manifest ADD declarations, not the live schema.
-> policy_count counts historical CREATE POLICY declarations, not effective policies.
+> `has_tenant_id` follows literal CREATE/ALTER declarations in MANIFEST order; creation-time evidence is separate.
+> `policy_count` counts historical CREATE declarations. `surviving_policy_count` counts surviving named policies after literal DROP/CREATE, not historical declarations or verified live policies.
+> Unlisted/down SQL does not change the projection. Dynamic SQL and procedural branches require live reconciliation.
+> [Field semantics and limits](../../docs/architecture/DATABASE_STATIC_METADATA.md) · [Historical diagnostic errata](../diagnostic_errata.json)
 
 ## Summary
 
@@ -12,10 +14,13 @@
 - **unlisted_sql_count**: 0
 - **tables**: 369
 - **tenant_tables**: 352
-- **rls_enabled**: 239
+- **tenant_column_unknown**: 0
+- **rls_enabled**: 237
 - **rls_forced**: 220
 - **tenant_rls_gaps**: 139
-- **policies**: 250
+- **policies**: 242
+- **surviving_policies**: 235
+- **policy_declarations**: 242
 - **runtime_verified**: False
 - **production_certified**: False
 
@@ -114,7 +119,7 @@
 - `market_sales_listings` — enabled=False, forced=False, policies=0
 - `master_data` — enabled=False, forced=False, policies=0
 - `ndvi_timeseries` — enabled=True, forced=False, policies=0
-- `notification_preferences` — enabled=True, forced=False, policies=1
+- `notification_preferences` — enabled=False, forced=False, policies=0
 - `offline_synced_operations` — enabled=False, forced=False, policies=0
 - `processing_jobs` — enabled=True, forced=False, policies=0
 - `raster_assets` — enabled=True, forced=False, policies=1
@@ -154,7 +159,7 @@
 - `task_cost_history` — enabled=False, forced=False, policies=1
 - `task_expense_links` — enabled=False, forced=False, policies=1
 - `trueup_calibrations` — enabled=True, forced=False, policies=1
-- `users` — enabled=True, forced=False, policies=2
+- `users` — enabled=False, forced=False, policies=0
 - `weather_alerts` — enabled=False, forced=False, policies=0
 - `weather_observations` — enabled=True, forced=False, policies=0
 - `weather_signals` — enabled=False, forced=False, policies=0
