@@ -406,3 +406,60 @@ def test_run_serves_a_separate_reader_and_writer(monkeypatch):
             assert len(served) == 1 and served[0] is not None, "split mode serves the writer pool"
 
     asyncio.run(scenario())
+
+
+# Each variant gives the reader a way to write weather_signals (or to read past RLS) other
+# than the writer role itself (lab 1873-v1: R7, R8, R9, M3, M4 and the three remaining bypasses). The reader is a
+# NOINHERIT login role, so every grant through a membership is reachable only by SET ROLE.
+_READER_WRITE_PATHS = {
+    "truncate": ['GRANT TRUNCATE ON weather_signals TO "{x}"'],
+    "column_update": ['GRANT UPDATE (payload) ON weather_signals TO "{x}"'],
+    "bypassrls": ['ALTER ROLE "{x}" BYPASSRLS'],
+    # Not a write path, but SET ROLE to it reads every tenant's signals past the RLS policy.
+    "bypassrls_member": ['CREATE ROLE "{m}" NOLOGIN NOINHERIT BYPASSRLS', 'GRANT "{m}" TO "{x}"'],
+    "nested_member": [
+        'CREATE ROLE "{m}" NOLOGIN NOINHERIT',
+        'GRANT "{w}" TO "{m}"',
+        'GRANT "{m}" TO "{x}"',
+    ],
+    "admin_option": ['GRANT "{w}" TO "{x}" WITH ADMIN OPTION'],
+    "second_writer": [
+        'CREATE ROLE "{m}" NOLOGIN NOINHERIT',
+        'GRANT INSERT ON weather_signals TO "{m}"',
+        'GRANT "{m}" TO "{x}"',
+    ],
+    "write_all_data": ['GRANT pg_write_all_data TO "{x}"'],
+    "superuser_member": ['CREATE ROLE "{m}" NOLOGIN SUPERUSER', 'GRANT "{m}" TO "{x}"'],
+}
+
+
+@pytest.mark.parametrize("path", sorted(_READER_WRITE_PATHS))
+def test_verify_role_split_refuses_a_reader_with_any_write_path(path):
+    async def scenario():
+        async with Live() as live:
+            suffix = uuid.uuid4().hex[:10]
+            x, m = f"wsx_{suffix}", f"wsy_{suffix}"
+            password = uuid.uuid4().hex
+            await live.admin.execute(
+                f"CREATE ROLE \"{x}\" LOGIN PASSWORD '{password}' "
+                "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;"
+                f'GRANT USAGE ON SCHEMA public TO "{x}";'
+                f'GRANT SELECT ON weather_signals, field_weather_overlay TO "{x}";'
+            )
+            live.created.append(x)
+            for statement in _READER_WRITE_PATHS[path]:
+                if statement.startswith('CREATE ROLE "{m}"'):
+                    live.created.append(m)
+                await live.admin.execute(statement.format(x=x, m=m, w=live.writer))
+            reader = await asyncpg.connect(
+                _with_credentials(ADMIN_DSN, x, password), statement_cache_size=0
+            )
+            writer = await asyncpg.connect(live.dsn[live.writer], statement_cache_size=0)
+            try:
+                with pytest.raises(RuntimeError, match="separation failed"):
+                    await live.engine.verify_role_split(reader, writer)
+            finally:
+                await reader.close()
+                await writer.close()
+
+    asyncio.run(scenario())
