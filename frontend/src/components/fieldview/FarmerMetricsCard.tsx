@@ -42,6 +42,7 @@ export default function FarmerMetricsCard(props: FarmerMetricsInput) {
               </div>
               <div className="text-lg font-extrabold" style={{ color: T.ink }}>{m.value}</div>
               <div className="text-[11px] leading-4 mt-auto" style={{ color: T.muted }}>{m.reason}</div>
+              {m.provenance && <div className="text-[11px] leading-4" style={{ color: T.muted }}>{m.provenance}</div>}
             </article>
           );
         })}

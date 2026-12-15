@@ -710,7 +710,7 @@
         "requirements": "services/field-management-service/requirements.txt"
       },
       "contract_version": "1.0",
-      "domain": "Unclassified / Support",
+      "domain": "fields-internal",
       "endpoints": {
         "health": [
           "/health",
@@ -845,7 +845,7 @@
         "requirements": "services/gis-workflow-service/requirements.txt"
       },
       "contract_version": "1.0",
-      "domain": "Unclassified / Support",
+      "domain": "gis-publication",
       "endpoints": {
         "health": [],
         "metrics": [],
@@ -1296,7 +1296,7 @@
         "requirements": null
       },
       "contract_version": "1.0",
-      "domain": "Unclassified / Support",
+      "domain": "decision-governance",
       "endpoints": {
         "health": [
           "/healthz"
@@ -1376,7 +1376,7 @@
         "requirements": "services/qdrant-seed/requirements.txt"
       },
       "contract_version": "1.0",
-      "domain": "Unclassified / Support",
+      "domain": "knowledge",
       "endpoints": {
         "health": [],
         "metrics": [],
@@ -1774,7 +1774,7 @@
         "requirements": "services/realtime-agent/requirements.txt"
       },
       "contract_version": "1.0",
-      "domain": "Unclassified / Support",
+      "domain": "realtime-voice-experimental",
       "endpoints": {
         "health": [],
         "metrics": [],
@@ -1844,7 +1844,7 @@
         "requirements": "services/realtime-session/requirements.txt"
       },
       "contract_version": "1.0",
-      "domain": "Unclassified / Support",
+      "domain": "realtime-control-plane-experimental",
       "endpoints": {
         "health": [
           "/healthz"
@@ -1914,7 +1914,7 @@
         "requirements": "services/remote-sensing-workspace-bff/requirements.txt"
       },
       "contract_version": "1.0",
-      "domain": "Unclassified / Support",
+      "domain": "remote-sensing-workspace",
       "endpoints": {
         "health": [
           "/healthz"
@@ -2557,7 +2557,7 @@
         "requirements": "services/scout-ingest-service/requirements.txt"
       },
       "contract_version": "1.0",
-      "domain": "Unclassified / Support",
+      "domain": "ground-ingest",
       "endpoints": {
         "health": [
           "/healthz"

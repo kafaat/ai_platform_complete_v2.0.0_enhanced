@@ -1,5 +1,5 @@
 {
-  "edge_count": 1272,
+  "edge_count": 1287,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -13,12 +13,42 @@
     },
     {
       "evidence": "docker-compose.v9.yml",
+      "from": "agriai-engine",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "edge-inference",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "agriai-engine",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "mcp_servers",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
       "from": "ai_agronomist",
       "from_kind": "component",
       "protocol": "http",
       "relation": "CALLS",
       "resource": "compose-env-url",
       "to": "auth",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "ai_agronomist",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "field-management-service",
       "to_kind": "component"
     },
     {
@@ -78,6 +108,16 @@
       "protocol": "http",
       "relation": "CALLS",
       "resource": "compose-env-url",
+      "to": "ai_agronomist",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
       "to": "auth",
       "to_kind": "component"
     },
@@ -89,6 +129,16 @@
       "relation": "CALLS",
       "resource": "compose-env-url",
       "to": "sahool-platform",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "vegetation-analysis-service",
       "to_kind": "component"
     },
     {
@@ -208,6 +258,16 @@
       "protocol": "http",
       "relation": "CALLS",
       "resource": "compose-env-url",
+      "to": "field-management-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "local-ai-rag",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
       "to": "rag-retrieval",
       "to_kind": "component"
     },
@@ -308,6 +368,16 @@
       "protocol": "http",
       "relation": "CALLS",
       "resource": "compose-env-url",
+      "to": "field-management-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "remote-sensing-workspace-bff",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
       "to": "indicators-service",
       "to_kind": "component"
     },
@@ -319,6 +389,26 @@
       "relation": "CALLS",
       "resource": "compose-env-url",
       "to": "sahool-platform",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "remote-sensing-workspace-bff",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "vegetation-analysis-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "ai_agronomist",
       "to_kind": "component"
     },
     {
@@ -398,6 +488,16 @@
       "protocol": "http",
       "relation": "CALLS",
       "resource": "compose-env-url",
+      "to": "scout-ingest-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
       "to": "soil-service",
       "to_kind": "component"
     },
@@ -423,12 +523,32 @@
     },
     {
       "evidence": "docker-compose.v9.yml",
+      "from": "supervisor-agent",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "mcp_servers",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
       "from": "telegram-bot",
       "from_kind": "component",
       "protocol": "http",
       "relation": "CALLS",
       "resource": "compose-env-url",
       "to": "auth",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "telegram-bot",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "edge-inference",
       "to_kind": "component"
     },
     {
@@ -478,6 +598,16 @@
       "protocol": "http",
       "relation": "CALLS",
       "resource": "compose-env-url",
+      "to": "field-management-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "vegetation-analysis-service",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
       "to": "indicators-service",
       "to_kind": "component"
     },
@@ -499,6 +629,26 @@
       "relation": "CALLS",
       "resource": "compose-env-url",
       "to": "sahool-platform",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "video-processor",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "edge-inference",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "video-processor",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "field-management-service",
       "to_kind": "component"
     },
     {
@@ -7592,6 +7742,56 @@
       "to_kind": "component"
     },
     {
+      "evidence": "nginx/nginx.v9.conf:323",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "/api/ai-agronomist/",
+      "to": "ai_agronomist",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:311",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "= /api/ai-agronomist/healthz",
+      "to": "ai_agronomist",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:318",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "= /api/ai-agronomist/healthz/ai-provider",
+      "to": "ai_agronomist",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:290",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "= /api/ai-agronomist/metrics",
+      "to": "ai_agronomist",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:287",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "= /api/ai-agronomist/readyz",
+      "to": "ai_agronomist",
+      "to_kind": "component"
+    },
+    {
       "evidence": "nginx/nginx.fixed.conf:37",
       "from": "gateway:nginx",
       "from_kind": "gateway",
@@ -7642,6 +7842,16 @@
       "to_kind": "component"
     },
     {
+      "evidence": "nginx/nginx.light.conf:78",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "/api/edge/",
+      "to": "edge-inference",
+      "to_kind": "component"
+    },
+    {
       "evidence": "nginx/nginx.unified.conf:85",
       "from": "gateway:nginx",
       "from_kind": "gateway",
@@ -7669,6 +7879,16 @@
       "relation": "ROUTES_TO",
       "resource": "/api/odoo/",
       "to": "erp-bridge",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:350",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "^~ /api/v1/field-tasks/",
+      "to": "field-management-service",
       "to_kind": "component"
     },
     {
@@ -7852,6 +8072,16 @@
       "to_kind": "component"
     },
     {
+      "evidence": "nginx/nginx.fixed.conf:50",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "/api/market/",
+      "to": "mcp_servers",
+      "to_kind": "component"
+    },
+    {
       "evidence": "nginx/nginx.fixed.conf:54",
       "from": "gateway:nginx",
       "from_kind": "gateway",
@@ -7992,116 +8222,6 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:323",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "/api/ai-agronomist/",
-      "to": "runtime-upstream://sahool-ai-agronomist",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:311",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "= /api/ai-agronomist/healthz",
-      "to": "runtime-upstream://sahool-ai-agronomist",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:318",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "= /api/ai-agronomist/healthz/ai-provider",
-      "to": "runtime-upstream://sahool-ai-agronomist",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:290",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "= /api/ai-agronomist/metrics",
-      "to": "runtime-upstream://sahool-ai-agronomist",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:287",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "= /api/ai-agronomist/readyz",
-      "to": "runtime-upstream://sahool-ai-agronomist",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.light.conf:78",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "/api/edge/",
-      "to": "runtime-upstream://sahool-edge",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:350",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "^~ /api/v1/field-tasks/",
-      "to": "runtime-upstream://sahool-field-management",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.fixed.conf:50",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "/api/market/",
-      "to": "runtime-upstream://sahool-market-mcp",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:336",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "^~ /api/v1/scouting-media/",
-      "to": "runtime-upstream://sahool-scout-ingest",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:398",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "~ ^/api/v1/seasons",
-      "to": "runtime-upstream://sahool-scout-ingest",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:383",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "~ ^/api/v1/seasons/[^/]+/accept$",
-      "to": "runtime-upstream://sahool-scout-ingest",
-      "to_kind": "runtime_upstream"
-    },
-    {
       "evidence": "nginx/nginx.light.conf:52",
       "from": "gateway:nginx",
       "from_kind": "gateway",
@@ -8109,36 +8229,6 @@
       "relation": "ROUTES_TO",
       "resource": "/api/agent/",
       "to": "runtime-upstream://sahool-supervisor",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.fixed.conf:45",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "/api/vegetation/",
-      "to": "runtime-upstream://sahool-vegetation-analysis",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:196",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "/api/vegetation/",
-      "to": "runtime-upstream://sahool-vegetation-analysis",
-      "to_kind": "runtime_upstream"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:185",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "= /api/vegetation/readyz",
-      "to": "runtime-upstream://sahool-vegetation-analysis",
       "to_kind": "runtime_upstream"
     },
     {
@@ -8322,6 +8412,36 @@
       "to_kind": "component"
     },
     {
+      "evidence": "nginx/nginx.v9.conf:336",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "^~ /api/v1/scouting-media/",
+      "to": "scout-ingest-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:398",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "~ ^/api/v1/seasons",
+      "to": "scout-ingest-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:383",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "~ ^/api/v1/seasons/[^/]+/accept$",
+      "to": "scout-ingest-service",
+      "to_kind": "component"
+    },
+    {
       "evidence": "nginx/nginx.fixed.conf:39",
       "from": "gateway:nginx",
       "from_kind": "gateway",
@@ -8379,6 +8499,36 @@
       "relation": "ROUTES_TO",
       "resource": "/tts/",
       "to": "tts-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.fixed.conf:45",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "/api/vegetation/",
+      "to": "vegetation-analysis-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:196",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "/api/vegetation/",
+      "to": "vegetation-analysis-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:185",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "= /api/vegetation/readyz",
+      "to": "vegetation-analysis-service",
       "to_kind": "component"
     },
     {
@@ -12737,7 +12887,7 @@
     "DB ownership alone is not treated as a READS/WRITES access edge"
   ],
   "relation_counts": {
-    "CALLS": 50,
+    "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
     "READS": 698,
@@ -12747,9 +12897,9 @@
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
     "gateway": {
-      "component_targets": 63,
+      "component_targets": 77,
       "observed": 87,
-      "runtime_upstream_targets": 24
+      "runtime_upstream_targets": 10
     },
     "nats": {
       "observed": 7,

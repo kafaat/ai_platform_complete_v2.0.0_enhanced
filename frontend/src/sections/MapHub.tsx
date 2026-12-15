@@ -93,7 +93,7 @@ import { PinInspectionTask } from './PinInspectionTask';
 import type { ScoutingPinRecord } from '../hooks/useScouting';
 import { buildComparePresets } from '../lib/layerComparePresets';
 import { saveFieldMapView, markDefaultViewOnce } from '../lib/fieldMapView';
-import { farmerWeatherFromDay, forecastRainSum, ndviFromCurrentResponse, type ForecastDayLike } from '../lib/fieldSignals';
+import { farmerWeatherFromDay, forecastRainSum, ndviFromCurrentResponse, ndviProvenanceFromCurrentResponse, type ForecastDayLike } from '../lib/fieldSignals';
 import {
   T, RADIUS, Card, Pill, Badge, SectionLabel,
   LayerSwitcher, ColormapLegend, SideBySide, type CmapId,
@@ -1389,6 +1389,7 @@ function MapHubCore() {
   const farmerMetricsInput = useMemo(() => {
     // AG-02: الردّ ndvi:{current}؛ القراءة القديمة (ndvi عدديّ) كانت تُرجع null دائماً.
     const ndvi = ndviFromCurrentResponse(ndviQ.data);
+    const ndviProvenance = ndviProvenanceFromCurrentResponse(ndviQ.data);
     const soilMoisturePct = soilMoistureQ.data?.reading?.soil_moisture_pct ?? null;
     const nd2 = nRecQ.data as { status?: string; nitrogen_status?: string; recommended_n_kg_ha?: number } | undefined;
     const nStatusRaw = nd2?.status ?? nd2?.nitrogen_status;
@@ -1398,7 +1399,7 @@ function MapHubCore() {
     // AG-01: اليوم المُطبَّع يحمل tmax/rain/wind_max_ms — لا temp_max_c/rain_mm.
     const wd = weatherQ.data as { daily?: ForecastDayLike[] } | undefined;
     const weather = farmerWeatherFromDay(wd?.daily?.[0]);
-    return { ndvi, soilMoisturePct, nitrogenStatus, weather };
+    return { ndvi, ndviProvenance, soilMoisturePct, nitrogenStatus, weather };
   }, [ndviQ.data, soilMoistureQ.data, nRecQ.data, weatherQ.data]);
 
   // ── Field Water Brain: قرار ريّ من الرطوبة + مجموع مطر الأيّام القادمة + الحرارة. ──
