@@ -358,7 +358,13 @@ def discover() -> tuple[list[ServiceRow], list[RouteRow]]:
                 req = rel(candidate)
                 break
         loc_count = python_loc(py_files)
-        component_id, component = registry[rel(svc_dir)]
+        try:
+            component_id, component = registry[rel(svc_dir)]
+        except KeyError:
+            raise ValueError(
+                f"{rel(svc_dir)} has no entry in docs/architecture/component_registry.json; "
+                "add one with this exact source_path (no name-based fallback)"
+            ) from None
         display_domain = domain_for(svc_dir.name)
         if display_domain == "Unclassified / Support":
             display_domain = component["domain"]
