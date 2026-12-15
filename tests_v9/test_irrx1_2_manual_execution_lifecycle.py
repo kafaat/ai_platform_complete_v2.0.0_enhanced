@@ -225,8 +225,11 @@ def test_the_stated_reason_is_kept_in_the_digested_as_applied_record():
 
 
 # IRRIGATION-MANUAL-EXECUTION-NOT-RECHECKED-AT-ACTION-01 — the live re-check (pure verdict).
+_PLAN_NOW = datetime.now(UTC)
+
+
 def _row(**kw):
-    now = datetime.now(UTC)
+    now = _PLAN_NOW
     base = {
         "execution_plan_id": "xplan_1",
         "decision_id": "dec_1",
@@ -249,6 +252,10 @@ def _state(**kw):
         "decision_value_digest": "d" * 64,
         "current_decision_value_digest": "d" * 64,
         "bound": True,
+        "operation_type": "manual_irrigation",
+        "plan_state": "planned",
+        "planned_start": (_PLAN_NOW - timedelta(hours=1)).isoformat(),
+        "planned_end": (_PLAN_NOW + timedelta(hours=5)).isoformat(),
     }
     base.update(kw)
     return base
@@ -295,3 +302,57 @@ def test_at_confirm_the_executed_times_must_lie_inside_the_approved_window():
         executed_until=row["valid_until"] + timedelta(minutes=1),
     )
     assert outside == "EXECUTED_OUTSIDE_APPROVED_WINDOW"
+
+
+@pytest.mark.parametrize(
+    ("state_kw", "reason"),
+    [
+        ({"operation_type": "fertilize"}, "APPROVED_PLAN_OPERATION_MISMATCH"),
+        ({"operation_type": None}, "APPROVED_PLAN_OPERATION_MISMATCH"),
+        ({"plan_state": None}, "APPROVED_PLAN_STATE_MISMATCH"),
+        ({"planned_start": None}, "APPROVED_PLAN_WINDOW_UNVERIFIED"),
+        ({"planned_end": "invalid"}, "APPROVED_PLAN_WINDOW_UNVERIFIED"),
+        (
+            {"planned_start": _PLAN_NOW.replace(tzinfo=None).isoformat()},
+            "APPROVED_PLAN_WINDOW_UNVERIFIED",
+        ),
+        (
+            {"planned_end": (_PLAN_NOW - timedelta(hours=1)).isoformat()},
+            "APPROVED_PLAN_WINDOW_UNVERIFIED",
+        ),
+        (
+            {"planned_start": (_PLAN_NOW + timedelta(minutes=5)).isoformat()},
+            "APPROVED_PLAN_WINDOW_MISMATCH",
+        ),
+        (
+            {"planned_end": (_PLAN_NOW - timedelta(minutes=5)).isoformat()},
+            "APPROVED_PLAN_WINDOW_MISMATCH",
+        ),
+    ],
+)
+def test_owner_window_and_operation_are_rechecked_at_both_actions(state_kw, reason):
+    row = _row()
+    state = _state(**state_kw)
+    assert m.approved_plan_violation(row, state, now=_PLAN_NOW) == reason
+    assert (
+        m.approved_plan_violation(
+            row,
+            state,
+            now=row["valid_until"] + timedelta(hours=1),
+            executed_from=row["valid_from"],
+            executed_until=row["valid_until"],
+        )
+        == reason
+    )
+
+
+def test_owner_window_matches_instants_not_timestamp_spelling():
+    row = _row(
+        valid_from=datetime(2026, 12, 14, 19, tzinfo=UTC),
+        valid_until=datetime(2026, 12, 14, 21, tzinfo=UTC),
+    )
+    state = _state(
+        planned_start="2026-12-14T22:00:00+03:00",
+        planned_end="2026-12-15T00:00:00+03:00",
+    )
+    assert m.approved_plan_violation(row, state, now=datetime(2026, 12, 14, 20, tzinfo=UTC)) is None
