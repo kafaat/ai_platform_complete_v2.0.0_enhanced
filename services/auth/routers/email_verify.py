@@ -19,6 +19,20 @@ from session_tokens import ORIGINAL_METHOD_HEADER, refuse_unknown_revocation
 
 router = APIRouter()
 
+# There is no trusted phone binding in the auth schema. Do not mint a challenge for
+# a placeholder recipient, or let a stale challenge mark an unbound phone as verified.
+PHONE_VERIFICATION_UNAVAILABLE = {
+    "code": "phone_verification_unavailable",
+    "message": "تأكيد الهاتف غير متاح حتى ربط رقم هاتف موثوق بالحساب",
+    "channel": "phone",
+    "supported": False,
+}
+
+
+def require_supported_channel(channel: str) -> None:
+    if channel == "phone":
+        raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, detail=PHONE_VERIFICATION_UNAVAILABLE)
+
 
 @router.post("/v1/auth/verify/request")
 async def verify_request(
@@ -28,8 +42,10 @@ async def verify_request(
 ):
     """يُصدر رمز OTP من ٦ أرقام لقناة المستخدم (بريد/هاتف) ويُخزّنه في Redis.
 
-    محميّ (يتطلّب توكناً)، ومحدود المعدّل (IP + لكلّ مستخدم+قناة). التسليم STUB.
+    محميّ (يتطلّب توكناً)، ومحدود المعدّل (IP + لكلّ مستخدم+قناة).
+    الهاتف غير مدعوم حتى وجود ربط موثوق؛ delivered يعكس نتيجة مزوّد البريد.
     """
+    require_supported_channel(req.channel)
     ip = client_ip(request)
     await main.check_ip_rate(ip)
     if not main._redis:
@@ -37,8 +53,7 @@ async def verify_request(
     user_id = int(user["sub"])
     await main.check_otp_request_rate(user_id, req.channel)
 
-    # وجهة التسليم: البريد من التوكن؛ الهاتف غير مخزّن بعد (stub) فنستخدم نائباً.
-    destination = user.get("email", "") if req.channel == "email" else f"user:{user_id}"
+    destination = user.get("email", "")
 
     code = main.generate_otp()
     await main._redis.setex(main.otp_redis_key(user_id, req.channel), main.OTP_TTL_SECONDS, code)
@@ -60,6 +75,7 @@ async def verify_confirm(
     user: Annotated[dict, Depends(main.get_current_user)],
 ):
     """يتحقّق من رمز OTP مقابل Redis (مقارنة ثابتة الزمن) ويُعلّم الحساب مُتحقَّقاً."""
+    require_supported_channel(req.channel)
     ip = client_ip(request)
     # حدّ معدّل بالـIP أيضاً على التأكيد — الرمز ٦ أرقام فقط، فبلا حدٍّ يمكن تخمينه قسريّاً.
     await main.check_ip_rate(ip)
@@ -77,19 +93,12 @@ async def verify_confirm(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "رمز غير صالح أو منتهٍ")
 
     # نجاح: نُثبّت العلَم في القاعدة أوّلاً ثم نستهلك الرمز — لو فشل التحديث يبقى
-    # الرمز صالحاً لإعادة المحاولة (لا نخسره). جملتان ثابتتان بلا SQL ديناميكيّ
-    # (اسم العمود لا يأتي من المستخدم، لكن نتجنّب البناء النصّيّ مبدئيّاً).
+    # الرمز صالحاً لإعادة المحاولة (لا نخسره). الهاتف غير المدعوم رُفض أعلاه.
     async with main._acquire() as conn:
-        if req.channel == "email":
-            await conn.execute(
-                "UPDATE users SET verified_email=TRUE, updated_at=NOW() WHERE id=$1",
-                user_id,
-            )
-        else:
-            await conn.execute(
-                "UPDATE users SET verified_phone=TRUE, updated_at=NOW() WHERE id=$1",
-                user_id,
-            )
+        await conn.execute(
+            "UPDATE users SET verified_email=TRUE, updated_at=NOW() WHERE id=$1",
+            user_id,
+        )
     await main._redis.delete(key)
     await main.audit_log(f"verify_confirm_{req.channel}", user_id, ip)
     return {"message": "تم التحقّق بنجاح", "channel": req.channel, "verified": True}
@@ -123,5 +132,9 @@ async def verify_status(user: Annotated[dict, Depends(main.get_current_user)]):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "المستخدم غير موجود")
     return {
         "verified_email": bool(row["verified_email"]),
-        "verified_phone": bool(row["verified_phone"]),
+        # A legacy flag has no bound, trusted phone destination behind it. Preserve
+        # the historical DB value, but never advertise it as current verification.
+        "verified_phone": False,
+        "supported_channels": ["email"],
+        "unavailable_channels": {"phone": PHONE_VERIFICATION_UNAVAILABLE},
     }

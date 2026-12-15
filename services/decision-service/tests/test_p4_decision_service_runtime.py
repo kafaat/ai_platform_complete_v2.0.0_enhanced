@@ -165,6 +165,107 @@ def test_p4_6_read_side_reconciled_outcomes_endpoint():
 
 def test_read_endpoints_require_tenant_header():
     """Read scoping is tenant-bound too: reads without X-Tenant-Id are rejected."""
-    for path in ("/v1/decisions", "/v1/fields/fld-1/lineage", "/v1/outcomes/reconciled"):
+    for path in (
+        "/v1/decisions",
+        "/v1/fields/fld-1/lineage",
+        "/v1/outcomes/reconciled",
+        "/v1/dispatch/decisions",
+    ):
         res = client.get(path)
         assert res.status_code == 401, path
+
+
+def test_dispatch_read_in_mirror_mode_is_unavailable_not_an_empty_history():
+    response = client.get("/v1/dispatch/decisions", headers=HEADERS)
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "dispatch_read_not_authoritative"
+    assert "decisions" not in response.json()
+
+
+def test_dispatch_read_returns_the_owner_result_in_sor_mode(monkeypatch):
+    import main
+
+    calls = []
+
+    async def read(**kwargs):
+        calls.append(kwargs)
+        return {"decisions": [{"decision_id": "disp-saved", "state": "queued"}], "count": 1}
+
+    monkeypatch.setattr(main, "sor_enabled", lambda: True)
+    monkeypatch.setattr(main, "list_dispatch_decisions", read)
+    response = client.get(
+        "/v1/dispatch/decisions", headers=HEADERS, params={"field_id": "fld-1", "limit": 17}
+    )
+    assert response.status_code == 200
+    assert response.json()["decisions"][0]["decision_id"] == "disp-saved"
+    assert response.json()["authoritative"] is True
+    assert response.json()["read_only"] is True
+    assert calls == [{"tenant_id": "tenant-1", "field_id": "fld-1", "limit": 17}]
+
+
+@pytest.mark.parametrize("limit", [0, 201])
+def test_dispatch_read_rejects_out_of_contract_limits(limit):
+    response = client.get("/v1/dispatch/decisions", headers=HEADERS, params={"limit": limit})
+    assert response.status_code == 422
+
+
+def test_dispatch_store_binds_tenant_and_reads_the_persisted_table(monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    import persistence
+
+    calls = []
+
+    class Connection:
+        @asynccontextmanager
+        async def transaction(self, **kwargs):
+            assert kwargs == {"readonly": True}
+            calls.append("begin")
+            yield
+            calls.append("end")
+
+        async def execute(self, query, tenant):
+            assert "set_config('app.current_tenant', $1, true)" in query
+            assert tenant == "tenant-1"
+            calls.append("tenant")
+
+        async def fetch(self, query, *args):
+            assert calls == ["begin", "tenant"]
+            assert "FROM dispatch_decisions" in query
+            assert "tenant_id = $1::uuid" in query
+            assert "field_id = $2" in query
+            assert "ORDER BY created_at DESC, decision_id DESC" in query
+            assert args == ("tenant-1", "fld-1", 200)
+            return [{"decision_id": "disp-saved", "command": '{"operation":"scout"}'}]
+
+        async def close(self):
+            calls.append("closed")
+
+    async def connect():
+        return Connection()
+
+    monkeypatch.setattr(persistence, "_connect", connect)
+    result = asyncio.run(
+        persistence.list_dispatch_decisions(tenant_id="tenant-1", field_id="fld-1", limit=999)
+    )
+    assert result == {
+        "decisions": [{"decision_id": "disp-saved", "command": {"operation": "scout"}}],
+        "count": 1,
+    }
+    assert calls == ["begin", "tenant", "end", "closed"]
+
+
+def test_dispatch_store_failure_is_not_reported_as_empty(monkeypatch):
+    import asyncio
+
+    import persistence
+
+    async def unavailable():
+        raise ConnectionError("synthetic unavailable store")
+
+    monkeypatch.setattr(persistence, "_connect", unavailable)
+    with pytest.raises(ConnectionError):
+        asyncio.run(
+            persistence.list_dispatch_decisions(tenant_id="tenant-1", field_id=None, limit=50)
+        )

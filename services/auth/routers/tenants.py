@@ -33,6 +33,7 @@ from typing import Annotated
 import main
 from client_address import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from session_tokens import session_tenant_id
 
 router = APIRouter()
 
@@ -94,7 +95,7 @@ async def provision_tenant(
         except main.asyncpg.UniqueViolationError as e:
             raise HTTPException(status.HTTP_409_CONFLICT, "البريد الإلكتروني مسجّل مسبقاً") from e
 
-    new_tenant_id = str(row["tenant_id"]) if row["tenant_id"] else f"tenant_{row['id']}"
+    new_tenant_id = session_tenant_id(row["id"], row["tenant_id"])
 
     # رمز إعداد كلمة المرور: إعادة استخدام آليّة password-reset القائمة (Redis، ٣٠ دقيقة).
     # نتدهور برشاقة بلا Redis (التطوير): نُعيد الحقول دون رمز (المالك يطلب إعادة تعيين لاحقاً).

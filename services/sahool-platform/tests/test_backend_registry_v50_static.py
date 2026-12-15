@@ -24,17 +24,16 @@ def test_raw_imagery_default_is_protected_in_adr():
 
 
 def test_generated_inventory_has_service_counts_and_risks():
-    inventory = json.loads(
-        (ROOT / "docs/backend/service_inventory.generated.json").read_text(encoding="utf-8")
-    )
+    inventory = json.loads((ROOT / "service_inventory.generated.json").read_text(encoding="utf-8"))
     names = {item["service"] for item in inventory}
+    assert names == {path.name for path in (ROOT / "services").iterdir() if path.is_dir()}
     assert len(inventory) >= 20
     assert "sahool-platform" in names
     assert "raster-service" in names
     assert "weather-service" in names
     platform = next(item for item in inventory if item["service"] == "sahool-platform")
     assert platform["risk"] == "critical-core-concentration"
-    assert platform["route_count"] > 100
+    assert platform["routes"] > 100
 
 
 def test_backend_roadmap_contains_job_lifecycle_and_ai_evidence():

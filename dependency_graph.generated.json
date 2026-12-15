@@ -1,5 +1,5 @@
 {
-  "edge_count": 1287,
+  "edge_count": 1289,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -1072,6 +1072,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/decision-service/tests/test_p4_decision_service_runtime.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://dispatch_decisions",
+      "to": "db://dispatch_decisions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
       "from": "decision-service",
       "from_kind": "component",
@@ -1249,6 +1259,16 @@
       "relation": "READS",
       "resource": "db://soil_sampling_plans",
       "to": "db://soil_sampling_plans",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/odoo-bridge/erp_runtime.py",
+      "from": "erp-bridge",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://odoo_sync_log",
+      "to": "db://odoo_sync_log",
       "to_kind": "resource"
     },
     {
@@ -12890,7 +12910,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 698,
+    "READS": 700,
     "ROUTES_TO": 87,
     "WRITES": 430
   },
@@ -12907,8 +12927,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1129,
-      "resolved": 1128,
+      "observed": 1131,
+      "resolved": 1130,
       "unresolved_component_paths": 0
     }
   }

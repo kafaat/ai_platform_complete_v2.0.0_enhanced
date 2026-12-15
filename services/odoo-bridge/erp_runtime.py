@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import sys
@@ -842,31 +843,67 @@ class FieldCostRowsFailed(RuntimeError):
     """Some field_cost_ledger rows were not exported; the costs step must not report success."""
 
 
+class FieldCostReconciliationRequired(FieldCostRowsFailed):
+    """A send may have reached ERP; no retry is safe until its outcome is reconciled."""
+
+
+def _field_cost_operation_id(provider: str, row) -> str:
+    """Stable local operation identity, NOT a provider-supported idempotency key."""
+    identity = {
+        "provider": provider,
+        "tenant_id": str(row["tenant_id"]) if row.get("tenant_id") is not None else None,
+        "ledger_id": str(row["ledger_id"]),
+    }
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+
+def _field_cost_payload(row) -> dict:
+    return {
+        "amount": float(row.get("total_cost_usd", 0) or 0),
+        "description": f"{row.get('category', 'cost')} — {row.get('item_name', 'field cost')}",
+        "posting_date": row["recorded_at"].strftime("%Y-%m-%d") if row.get("recorded_at") else None,
+        "ledger_id": str(row["ledger_id"]),
+        "field_id": str(row["field_id"]) if row.get("field_id") is not None else None,
+        "tenant_id": str(row["tenant_id"]) if row.get("tenant_id") is not None else None,
+    }
+
+
+async def _finish_field_cost_attempt(conn, attempt: dict, status: str, **outcome) -> None:
+    """Complete the existing durable intent, in the caller's short DB transaction."""
+    details = {**attempt["details"], **outcome}
+    changed = await conn.execute(
+        """UPDATE odoo_sync_log SET status=$1, details=$2
+           WHERE id=$3 AND entity='field_cost_attempt' AND status='reconciliation_required'""",
+        status,
+        json.dumps(details, sort_keys=True),
+        attempt["id"],
+    )
+    if changed != "UPDATE 1":
+        raise FieldCostReconciliationRequired("field cost attempt changed during send")
+
+
 async def sync_field_costs_to_odoo():
     """Push SAHOOL field_cost_ledger → selected ERP provider.
 
-    ADR-0001: provider-neutral. NullProvider marks costs synced locally; ERPNext/Odoo use
-    provider-specific push_field_cost implementations. No Odoo client is constructed unless
-    ERP_PROVIDER=odoo.
+    ``failed`` is the existing schema's non-retryable hold. Before external I/O a short
+    transaction commits that hold AND a ``reconciliation_required`` send intent in
+    odoo_sync_log. Losing a worker/response/receipt/commit can no longer restore ``pending``.
+    The operation identity and request digest are local reconciliation evidence; neither
+    ERP adapter declares provider-side idempotency or automatic crash recovery.
 
-    Outcome and retry contract (ERP-K-01/ERP-K-02):
-
-    * Each row is claimed with ``FOR UPDATE SKIP LOCKED`` and re-checked as ``pending`` inside
-      its own transaction, so overlapping runs (periodic + manual) never push the same row.
-    * A provider that is not configured to post (``NotImplementedError``: account mapping
-      absent) sent nothing, so the batch stops and its rows stay ``pending``; the next run
-      retries them once the mapping is configured.
-    * A rejected or errored push is marked ``failed`` and is **not** resent automatically:
-      the provider may have recorded it before the error (no idempotency key yet), so an
-      operator reconciles it in the ERP and resets it to ``pending`` to resend.
-    * Any row that is not exported raises ``FieldCostRowsFailed`` after the batch, so the run
-      reports the costs step as failed instead of succeeded.
+    A real provider receipt commits ``synced`` and completes the intent together. Only
+    NotImplementedError (the provider contract's pre-send configuration rejection) may
+    complete it as ``not_sent`` and restore pending. All other unknown outcomes stay held.
+    An operator must resolve the intent against provider truth before any pending reset;
+    resetting the cost alone does not permit a second send. Missing schema/tenant access
+    remains a separate deployment prerequisite; this function never creates tables.
     """
     pool = await get_pool()
     if not pool:
         return
     provider = get_active_erp_provider()
-    failed: list[str] = []
+    if provider.name == "none":
+        raise FieldCostRowsFailed("field cost posting not configured")
 
     async with pool.acquire() as conn:
         candidates = await conn.fetch(
@@ -884,67 +921,99 @@ async def sync_field_costs_to_odoo():
                 )
                 if row is None:
                     continue  # another run holds it or already moved it off pending
-                if not await _push_field_cost_row(conn, provider, row):
-                    failed.append(str(row["ledger_id"]))
+                unsettled = await conn.fetchrow(
+                    """SELECT id FROM odoo_sync_log
+                       WHERE entity='field_cost_attempt' AND sahool_id=$1
+                         AND status='reconciliation_required' ORDER BY id DESC LIMIT 1""",
+                    str(row["ledger_id"]),
+                )
+                # Preserve the hold even if somebody resets the ledger without reconciling
+                # its intent. This also applies if the selected provider has since changed.
+                await conn.execute(
+                    "UPDATE field_cost_ledger SET odoo_sync_status='failed' WHERE ledger_id=$1",
+                    row["ledger_id"],
+                )
+                if unsettled is not None:
+                    continue
+                cost = _field_cost_payload(row)
+                details = {
+                    "schema": "sahool.erp_field_cost_attempt.v1",
+                    "operation_id": _field_cost_operation_id(provider.name, row),
+                    "attempt_id": uuid.uuid4().hex,
+                    "provider": provider.name,
+                    "ledger_id": str(row["ledger_id"]),
+                    "tenant_id": cost["tenant_id"],
+                    "payload_sha256": hashlib.sha256(
+                        json.dumps(cost, sort_keys=True).encode()
+                    ).hexdigest(),
+                    "reason": "send_intent_without_confirmed_receipt",
+                }
+                intent = await conn.fetchrow(
+                    """INSERT INTO odoo_sync_log
+                       (direction, entity, sahool_id, status, details)
+                       VALUES ('sahool_to_erp','field_cost_attempt',$1,
+                               'reconciliation_required',$2) RETURNING id""",
+                    str(row["ledger_id"]),
+                    json.dumps(details, sort_keys=True),
+                )
+                attempt = {"id": intent["id"], "details": details}
+            # The transaction MUST exit successfully before calling the external provider.
+            await _push_field_cost_row(conn, provider, row, cost, attempt)
 
-    if failed:
-        raise FieldCostRowsFailed(f"{len(failed)} field cost row(s) not exported")
+        held = await conn.fetchval(
+            "SELECT count(*) FROM field_cost_ledger WHERE odoo_sync_status='failed'"
+        )
+    if held:
+        raise FieldCostReconciliationRequired(
+            f"{held} field cost row(s) require reconciliation before any resend"
+        )
 
 
-async def _push_field_cost_row(conn, provider, row) -> bool:
-    """Export one claimed row; True only when the provider accepted it."""
+async def _push_field_cost_row(conn, provider, row, cost: dict, attempt: dict) -> bool:
+    """Send only after the durable hold; success requires an actual provider receipt."""
     ledger_id = row["ledger_id"]
-    cost = {
-        "amount": float(row.get("total_cost_usd", 0) or 0),
-        "description": f"{row.get('category', 'cost')} — {row.get('item_name', 'field cost')}",
-        "posting_date": row["recorded_at"].strftime("%Y-%m-%d") if row.get("recorded_at") else None,
-        "ledger_id": str(ledger_id),
-        "field_id": str(row.get("field_id")) if row.get("field_id") is not None else None,
-        "tenant_id": str(row.get("tenant_id")) if row.get("tenant_id") is not None else None,
-    }
     try:
         pushed = await provider.push_field_cost(cost)
     except NotImplementedError as e:
-        # Provider selected but this deployment lacks the account mapping: nothing was sent,
-        # so the row stays pending and the batch stops (one failure, not one per row).
-        await log_sync_record(
-            "sahool_to_erp", "field_cost", None, str(ledger_id), "failed", str(e)[:500]
-        )
+        # By provider contract this exception is raised before any external send.
+        async with conn.transaction():
+            await _finish_field_cost_attempt(
+                conn, attempt, "not_sent", reason="posting_not_configured"
+            )
+            await conn.execute(
+                """UPDATE field_cost_ledger SET odoo_sync_status='pending'
+                   WHERE ledger_id=$1 AND odoo_sync_status='failed'""",
+                ledger_id,
+            )
         raise FieldCostRowsFailed("field cost posting not configured") from e
     except Exception as e:  # noqa: BLE001
-        await conn.execute(
-            "UPDATE field_cost_ledger SET odoo_sync_status='failed' WHERE ledger_id=$1",
-            ledger_id,
-        )
-        await log_sync_record(
-            "sahool_to_erp", "field_cost", None, str(ledger_id), "failed", type(e).__name__
-        )
-        logger.warning("field_cost sync failed via %s: %s", provider.name, type(e).__name__)
+        async with conn.transaction():
+            await _finish_field_cost_attempt(
+                conn, attempt, "reconciliation_required", reason=type(e).__name__
+            )
+        logger.warning("field_cost outcome unknown via %s: %s", provider.name, type(e).__name__)
         return False
 
-    if not pushed:
-        await conn.execute(
-            "UPDATE field_cost_ledger SET odoo_sync_status='failed' WHERE ledger_id=$1",
-            ledger_id,
-        )
-        await log_sync_record(
-            "sahool_to_erp",
-            "field_cost",
-            None,
-            str(ledger_id),
-            "failed",
-            f"provider={provider.name}: rejected",
-        )
+    if not isinstance(pushed, str) or not pushed.strip():
+        async with conn.transaction():
+            await _finish_field_cost_attempt(
+                conn, attempt, "reconciliation_required", reason="provider_receipt_missing"
+            )
         return False
 
-    # A provider receipt (e.g. the ERPNext Journal Entry name) is kept; providers that
-    # return only True keep the previous provider:ledger_id marker.
-    receipt = pushed if isinstance(pushed, str) and pushed else str(ledger_id)
-    await conn.execute(
-        "UPDATE field_cost_ledger SET odoo_sync_status='synced', odoo_entry_id=$1 WHERE ledger_id=$2",
-        f"{provider.name}:{receipt}",
-        ledger_id,
-    )
+    receipt = pushed.strip()
+    async with conn.transaction():
+        changed = await conn.execute(
+            """UPDATE field_cost_ledger SET odoo_sync_status='synced', odoo_entry_id=$1
+               WHERE ledger_id=$2 AND odoo_sync_status='failed'""",
+            f"{provider.name}:{receipt}",
+            ledger_id,
+        )
+        if changed != "UPDATE 1":
+            raise FieldCostReconciliationRequired("field cost hold changed during send")
+        await _finish_field_cost_attempt(
+            conn, attempt, "success", reason="provider_receipt_received", receipt=receipt
+        )
     await log_sync_record(
         "sahool_to_erp", "field_cost", None, str(ledger_id), "success", f"provider={provider.name}"
     )

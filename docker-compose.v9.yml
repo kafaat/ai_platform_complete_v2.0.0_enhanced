@@ -469,7 +469,7 @@ services:
       redis-server --maxmemory 256mb --maxmemory-policy noeviction --appendonly yes
       --user default off resetpass resetkeys resetchannels -@all
       --user sahool-redis-admin on ">${REDIS_PASSWORD:?REDIS_PASSWORD required}" ~* "&*" +@all
-      --user sahool-auth on ">${REDIS_AUTH_PASSWORD:?REDIS_AUTH_PASSWORD required}" resetkeys resetchannels -@all +ping +get +getdel +setex +del +exists +expire +ttl +incr +incrby +sadd +smembers ~sahool:refresh:* ~sahool:user:refreshset:* ~sahool:user:token_floor:* ~sahool:jti:revoked:* ~sahool:lockout:* ~sahool:attempts:* ~sahool:ip_rate:* ~sahool:otp_rate:* ~sahool:otp:* ~sahool:reset:* ~sahool:mfa:enrollment:*
+      --user sahool-auth on ">${REDIS_AUTH_PASSWORD:?REDIS_AUTH_PASSWORD required}" resetkeys resetchannels -@all +ping +get +getdel +setex +del +exists +expire +ttl +incr +incrby +sadd +smembers +eval +type +srem ~sahool:refresh:* ~sahool:user:refreshset:* ~sahool:user:token_floor:* ~sahool:jti:revoked:* ~sahool:lockout:* ~sahool:attempts:* ~sahool:ip_rate:* ~sahool:otp_rate:* ~sahool:otp:* ~sahool:reset:* ~sahool:mfa:enrollment:*
       --user sahool-platform-denylist on ">${REDIS_PLATFORM_DENYLIST_PASSWORD:?REDIS_PLATFORM_DENYLIST_PASSWORD required}" resetkeys resetchannels -@all +ping +exists +setex ~sahool:jti:revoked:* "(+get %R~sahool:user:token_floor:*)"
       --user sahool-actuator-service-denylist on ">${REDIS_ACTUATOR_DENYLIST_PASSWORD:?REDIS_ACTUATOR_DENYLIST_PASSWORD required}" resetkeys resetchannels -@all +ping +exists ~sahool:jti:revoked:* "(+get %R~sahool:user:token_floor:*)"
       --user sahool-guardrails-engine on ">${REDIS_GUARDRAILS_PASSWORD:?REDIS_GUARDRAILS_PASSWORD required}" resetkeys resetchannels -@all +ping
@@ -2196,11 +2196,13 @@ services:
       # only: Compose interpolates inactive profiles too, and a nested guarded `:?` is evaluated
       # differently across Compose versions. The adapter itself refuses to start once
       # REGISTRY_ADAPTER_ID is set and the URL or token is empty. No value is committed;
-      # DRY_RUN stays true (production refuses it) until the operator sets false.
+      # Production writes default to disabled. Staging writes are real, not a dry run.
+      # The old DRY_RUN spelling is an inverse compatibility alias; conflicts fail closed.
       MODEL_REGISTRY_BACKEND: ${MODEL_REGISTRY_BACKEND:-http}
       MODEL_REGISTRY_URL: ${MODEL_REGISTRY_URL:-}
       MODEL_REGISTRY_TOKEN: ${MODEL_REGISTRY_TOKEN:-}
-      MODEL_REGISTRY_DRY_RUN: ${MODEL_REGISTRY_DRY_RUN:-true}
+      MODEL_REGISTRY_PRODUCTION_WRITES_ENABLED: ${MODEL_REGISTRY_PRODUCTION_WRITES_ENABLED:-}
+      MODEL_REGISTRY_DRY_RUN: ${MODEL_REGISTRY_DRY_RUN:-}
       MODEL_TRAFFIC_CONTROLLER_URL: ${MODEL_TRAFFIC_CONTROLLER_URL:-}
       MODEL_TRAFFIC_CONTROLLER_TOKEN: ${MODEL_TRAFFIC_CONTROLLER_TOKEN:-}
       MODEL_INFERENCE_VERIFY_URL: ${MODEL_INFERENCE_VERIFY_URL:-}

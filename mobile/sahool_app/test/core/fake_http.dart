@@ -11,12 +11,14 @@ class RecordedRequest {
   final String method;
   final String path;
   final Map<String, dynamic> headers;
+  final Map<String, dynamic> queryParameters;
   final Object? data;
   final Map<String, dynamic> extra;
   RecordedRequest(RequestOptions o)
       : method = o.method,
         path = o.path,
         headers = Map<String, dynamic>.from(o.headers),
+        queryParameters = Map<String, dynamic>.from(o.queryParameters),
         data = o.data,
         extra = Map<String, dynamic>.from(o.extra);
 }

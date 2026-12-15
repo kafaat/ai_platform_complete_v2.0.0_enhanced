@@ -22,8 +22,13 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ci" / "generate_service_inventory.py"
@@ -163,26 +168,14 @@ def test_inventory_composes_empty_path_and_omits_test_routes(tmp_path, monkeypat
     )
     monkeypatch.setattr(mod, "UNMOUNTED_REFERENCE_FILES", {"services/field-service/example.py"})
     (tests / "fixture.py").write_text("@app.get('/probe')\ndef probe(): pass\n", encoding="utf-8")
-    import json
-
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    monkeypatch.setattr(mod, "SERVICES", service.parent)
     registry = tmp_path / "docs/architecture/component_registry.json"
     registry.parent.mkdir(parents=True)
     registry.write_text(
-        json.dumps(
-            {
-                "components": {
-                    "field-service": {
-                        "source_path": "services/field-service",
-                        "domain": "fields",
-                        "component_kind": "service",
-                    }
-                }
-            }
-        ),
+        '{"components": {"field-service":{"source_path":"services/field-service","domain":"fields","component_kind":"service"}}}',
         encoding="utf-8",
     )
-    monkeypatch.setattr(mod, "ROOT", tmp_path)
-    monkeypatch.setattr(mod, "SERVICES", service.parent)
     services, routes = mod.discover()
     assert services[0].tests == 1
     assert {(r.method, r.path) for r in routes} == {
@@ -198,6 +191,75 @@ def test_domain_key_must_start_a_name_token():
     module = _load_module()
     assert module.domain_for("knowledge-graph") == module.DOMAIN_MAP["knowledge"]
     assert module.domain_for("edge-inference") == module.DOMAIN_MAP["edge"]
+
+
+@pytest.mark.parametrize(
+    ("service", "expected"),
+    [
+        ("field-management-service", "fields-internal"),
+        ("gis-workflow-service", "gis-publication"),
+        ("model-registry-adapter", "decision-governance"),
+        ("qdrant-seed", "knowledge"),
+        ("realtime-agent", "realtime-voice-experimental"),
+        ("realtime-session", "realtime-control-plane-experimental"),
+        ("remote-sensing-workspace-bff", "remote-sensing-workspace"),
+        ("scout-ingest-service", "ground-ingest"),
+    ],
+)
+def test_domain_fallback_uses_the_canonical_component_registry(service, expected):
+    assert _load_module().domain_for(service) == expected
+
+
+def test_legacy_inventory_command_delegates_generation_and_read_only_check(tmp_path):
+    """Run both real producers in a miniature repo; stale docs must never be rewritten."""
+    for relative in (
+        "tools/backend_inventory.py",
+        "scripts/ci/generate_service_inventory.py",
+        "scripts/ci/api_versioning_policy_guard.py",
+    ):
+        destination = tmp_path / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / relative, destination)
+    service = tmp_path / "services/field-management-service"
+    service.mkdir(parents=True)
+    (service / "main.py").write_text(
+        "router = APIRouter(prefix='/v1/fields')\n@router.get('')\ndef fields(): pass\n",
+        encoding="utf-8",
+    )
+    registry = tmp_path / "docs/architecture/component_registry.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(
+        json.dumps(
+            {
+                "components": {
+                    "field-owner": {
+                        "source_path": "services/field-management-service",
+                        "domain": "fields-internal",
+                        "component_kind": "service",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    retired = tmp_path / "docs/backend/service_inventory.generated.json"
+    retired.parent.mkdir()
+    retired.write_text('{"status":"retired"}\n', encoding="utf-8")
+    command = [sys.executable, str(tmp_path / "tools/backend_inventory.py")]
+    subprocess.run(command + ["--write-registry"], cwd=tmp_path, check=True, capture_output=True)
+    current = tmp_path / "service_inventory.generated.json"
+    assert current.exists(), "legacy command must write the canonical inventory"
+    (row,) = json.loads(current.read_text(encoding="utf-8"))
+    assert row["domain"] == "fields-internal"
+    assert row["routes"] == 1
+    (route,) = json.loads((tmp_path / "route_inventory.generated.json").read_text(encoding="utf-8"))
+    assert route["path"] == "/v1/fields"
+    assert retired.read_text(encoding="utf-8") == '{"status":"retired"}\n'
+    subprocess.run(command + ["--check"], cwd=tmp_path, check=True, capture_output=True)
+    current.write_text("[]\n", encoding="utf-8")
+    checked = subprocess.run(command + ["--check"], cwd=tmp_path, capture_output=True)
+    assert checked.returncode != 0, "--check must detect drift instead of regenerating"
+    assert current.read_text(encoding="utf-8") == "[]\n"
 
 
 def test_service_inventory_has_registry_identity_for_all_source_directories():

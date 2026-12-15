@@ -62,6 +62,8 @@ def mods(monkeypatch):
         "MODEL_REGISTRY_URL": "http://registry.local",
         "MODEL_REGISTRY_TOKEN": "tok",
         "MODEL_REGISTRY_BACKEND": "http",
+        "MODEL_REGISTRY_PRODUCTION_WRITES_ENABLED": "false",
+        "MODEL_REGISTRY_DRY_RUN": "",
         "REGISTRY_ADAPTER_ID": "adapter-1",
         "DECISION_SERVICE_URL": "http://decision.local",
         "DECISION_SERVICE_TOKEN": "decision-token-for-tests",
@@ -129,6 +131,30 @@ def test_retry_after_crash_presents_the_same_claim_proof(mods, monkeypatch):
     assert first == second, "successor must replay the same claim, not mint a new token"
     receipts = [p for p in posts if p["path"].endswith("/receipt")]
     assert all(r["payload"]["delivery_token"] == first for r in receipts)
+
+
+@pytest.mark.parametrize("kind", ["activation", "rollback"])
+def test_staging_worker_cannot_write_production_without_permission(mods, monkeypatch, kind):
+    wk = mods.worker
+    posts = _capture_posts(monkeypatch, wk)
+    registry = _Registry(mods.adapter, current_digest="e" * 64, cas_ok=True)
+    monkeypatch.setattr(wk, "HttpRegistry", lambda: registry)
+    command = dict(ACTIVATION if kind == "activation" else ROLLBACK)
+    command["target_environment"] = "production"
+    with pytest.raises(mods.adapter.RegistryError, match="PRODUCTION_WRITES_ENABLED"):
+        getattr(wk, f"execute_{kind}")(command, TENANT_A)
+    assert posts == []
+    assert registry.current == "e" * 64
+
+
+def test_disabled_production_permission_still_means_real_staging_writes(mods, monkeypatch):
+    wk = mods.worker
+    posts = _capture_posts(monkeypatch, wk)
+    registry = _Registry(mods.adapter, current_digest="e" * 64, cas_ok=True)
+    monkeypatch.setattr(wk, "HttpRegistry", lambda: registry)
+    wk.execute_activation(dict(ACTIVATION), TENANT_A)
+    assert registry.current == ACTIVATION["candidate_artifact_digest"]
+    assert posts[-1]["payload"]["receipt_state"] == "activated"
 
 
 def test_token_is_scoped_and_secret_keyed(mods, monkeypatch):

@@ -59,4 +59,41 @@ void main() {
     expect(snap.health!.noteAr, isNull);
     expect(snap.health!.isGreennessOnly, isFalse);
   });
+
+  test('combined greenness/moisture abstention stays readable without note_ar', () {
+    final snap = IndicatorSnapshot.fromJson('f1', {
+      'indices': {'ndvi': {'value': 0.8}},
+      'health': {
+        'status': 'excellent',
+        'label_ar': 'ممتاز',
+        'semantics': 'canopy_greenness_and_moisture_index',
+        'agronomic_health_assessed': false,
+        'abstention_reason': 'crop_stage_and_season_context_unavailable',
+      },
+    });
+    expect(snap.health!.noteAr, isNull);
+    expect(snap.health!.displayNoteAr, contains('لم تُقيَّم صحّة المحصول'));
+    expect(snap.health!.displayNoteAr, contains('مرحلة النموّ والموسم'));
+  });
+
+  test('declared MSAVI identity and formula survive the analyze parser', () {
+    final snap = IndicatorSnapshot.fromJson('f1', {
+      'indices': {
+        'savi': {
+          'value': 0.55,
+          'actual_indicator': 'msavi',
+          'formula_ref': 'raster_quality.INDICATOR_FORMULAS.msavi',
+        },
+      },
+    });
+    final r = snap.reading('savi')!;
+    expect(r.valueIndicatorId, 'msavi');
+    expect(r.formulaRef, 'raster_quality.INDICATOR_FORMULAS.msavi');
+    expect(r.identityNoteAr, contains('القيمة MSAVI'));
+    expect(r.identityNoteAr, contains('وردت باسم SAVI'));
+    const legacy = IndicatorReading(id: 'savi', value: 0.55);
+    expect(legacy.valueIndicatorId, 'savi');
+    expect(legacy.identityNoteAr, isNull);
+    expect(legacy.formulaRef, isNull);
+  });
 }

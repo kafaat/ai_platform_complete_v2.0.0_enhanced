@@ -1,4 +1,6 @@
-# P0 DB ownership baseline. One table -> one writer owner.
+# P0 permission/intended-owner contract. One table -> one writer owner.
+# Observed legacy_write_scope is non-authorizing debt, checked by db_writer_ownership_guard.
+# It is not a claim that the intended owner is already the only source/runtime writer.
 # This file is parsed by tests without external YAML dependencies.
 tables:
   activities:
@@ -606,6 +608,37 @@ tables:
     readers: [sahool-platform]
     source: "migrations/v60_event_snapshots.sql"
   field_tasks:
+    legacy_write_scope:
+      status: pending_owner_cutover
+      authorizes_writes: false
+      evidence_scope: python_sql_literals
+      finding_ids:
+      - DATA-01
+      observed_writer_sites:
+        field-management-service:
+        - services/field-management-service/fm_scouting_tasks.py
+        - services/field-management-service/fm_task_inspection.py
+        sahool-platform:
+        - services/sahool-platform/api/routers/tasks.py
+        - services/sahool-platform/api/routers/weather.py
+      observed_operations:
+        services/field-management-service/fm_scouting_tasks.py:
+          INSERT: 1
+        services/field-management-service/fm_task_inspection.py:
+          INSERT: 1
+          UPDATE: 1
+        services/sahool-platform/api/routers/tasks.py:
+          INSERT: 1
+          UPDATE: 1
+        services/sahool-platform/api/routers/weather.py:
+          INSERT: 1
+      closure_criteria:
+      - Route platform task updates, weather-plan task creation and optional work-order task creation through owner
+        APIs.
+      - Prove tenant and field isolation, retry identity, row-version conflicts and one atomic TASK_UPDATED event per
+        committed update.
+      - Remove platform SQL writes and verify the owner is the only permitted live writer under application database
+        roles.
     owner: field-management-service
     writers: [field-management-service]
     readers: [sahool-platform, scout-ingest-service]  # photo context: v246 pin pointer, column SELECT
@@ -678,6 +711,31 @@ tables:
     readers: [sahool-platform]
     source: "migrations/v74_weather_intelligence.sql"
   fields:
+    legacy_write_scope:
+      status: pending_owner_cutover
+      authorizes_writes: false
+      evidence_scope: python_sql_literals
+      finding_ids:
+      - DATA-01
+      observed_writer_sites:
+        sahool-platform:
+        - services/sahool-platform/api/field_context.py
+        - services/sahool-platform/api/platform_runtime.py
+        - services/sahool-platform/api/routers/fields.py
+      observed_operations:
+        services/sahool-platform/api/field_context.py:
+          DELETE: 1
+        services/sahool-platform/api/platform_runtime.py:
+          UPDATE: 1
+        services/sahool-platform/api/routers/fields.py:
+          INSERT: 1
+          UPDATE: 1
+      closure_criteria:
+      - Implement tenant-scoped owner APIs for field create, update and delete, then route all three platform writer
+        modules through them.
+      - Preserve row-version conflicts, retry identity and field event atomicity in owner contract tests.
+      - Remove the direct legacy write sites and reconcile target PostgreSQL privileges so the former writer role cannot
+        mutate fields.
     owner: field-management-service
     writers: [field-management-service]
     readers: [sahool-platform, scout-ingest-service]  # field resolution, photo grants
@@ -1279,11 +1337,43 @@ tables:
     readers: [sahool-platform]
     source: "migrations/v74_weather_intelligence.sql"
   weather_automation_cache:
+    legacy_write_scope:
+      status: pending_owner_cutover
+      authorizes_writes: false
+      evidence_scope: python_sql_literals
+      finding_ids:
+      - DATA-03
+      observed_writer_sites:
+        sahool-platform:
+        - services/sahool-platform/api/weather_automation.py
+      observed_operations:
+        services/sahool-platform/api/weather_automation.py:
+          INSERT: 1
+      closure_criteria:
+      - Provide a tenant-scoped weather owner cache upsert API and replace the platform direct upsert with that API.
+      - Prove retries preserve cache identity and reject cross-tenant locations, then verify the former writer role
+        cannot write the target table.
     owner: weather-service
     writers: [weather-service]
     readers: [sahool-platform]
     source: "migrations/v9_automation_persistence.sql"
   weather_automation_locations:
+    legacy_write_scope:
+      status: pending_owner_cutover
+      authorizes_writes: false
+      evidence_scope: python_sql_literals
+      finding_ids:
+      - DATA-03
+      observed_writer_sites:
+        sahool-platform:
+        - services/sahool-platform/api/weather_automation.py
+      observed_operations:
+        services/sahool-platform/api/weather_automation.py:
+          INSERT: 2
+      closure_criteria:
+      - Provide a tenant-scoped weather owner location registration API and route all platform location upserts through
+        it.
+      - Prove retry identity and tenant-location ownership, remove direct platform writes and reconcile live table privileges.
     owner: weather-service
     writers: [weather-service]
     readers: [sahool-platform]
@@ -1304,6 +1394,23 @@ tables:
     readers: [sahool-platform]
     source: "migrations/init_v8.sql"
   weather_signals:
+    legacy_write_scope:
+      status: pending_owner_cutover
+      authorizes_writes: false
+      evidence_scope: python_sql_literals
+      finding_ids:
+      - DATA-03
+      observed_writer_sites:
+        weather-signal-engine:
+        - services/weather-signal-engine/src/main.py
+      observed_operations:
+        services/weather-signal-engine/src/main.py:
+          DELETE: 1
+          INSERT: 1
+      closure_criteria:
+      - Move signal replacement to one tenant-and-field-scoped owner API transaction that contains both DELETE and INSERT.
+      - Make weather-signal-engine call that API, verify retries and rollback without partial signal replacement, and
+        reject direct worker-role writes in PostgreSQL.
     owner: weather-service
     writers: [weather-service]
     readers: [sahool-platform]

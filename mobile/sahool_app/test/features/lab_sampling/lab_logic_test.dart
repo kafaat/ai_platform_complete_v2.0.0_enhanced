@@ -47,6 +47,46 @@ const savedRow = {
 };
 
 void main() {
+  group('canonical sample review results', () {
+    test('a missing review contract is an error, not an empty result list', () {
+      expect(() => LabSampleResults.fromJson({
+        'sample_id': 's-1', 'field_id': 'f1', 'kind': 'soil', 'status': 'approved',
+      }), throwsA(isA<FormatException>()));
+    });
+
+    test('keeps observed zero, units and pending review without fabricating missing fields', () {
+      final out = LabSampleResults.fromJson({
+        'sample_id': 's-1', 'field_id': 'f1', 'kind': 'soil', 'status': 'result_received',
+        'review': {'results': [{
+          'result_id': 'r-1', 'analyte': 'nitrate', 'value_json': 0,
+          'unit': 'mg/kg', 'method_code': null, 'observed_at': null,
+          'quality_status': 'unreviewed',
+        }]},
+      });
+      final reading = out.results.single;
+      expect(reading.value, 0);
+      expect(reading.unit, 'mg/kg');
+      expect(reading.methodCode, isNull);
+      expect(reading.observedAt, isNull);
+      expect(reading.qualityLabelAr, 'بانتظار المراجعة');
+    });
+
+    test('reads the owner contract and refuses a different sample or field', () async {
+      final a = FakeAdapter((o) async => const FakeReply(200, [{
+        'sample_id': 's-foreign', 'field_id': 'f-foreign', 'kind': 'soil',
+        'status': 'approved', 'review': {'results': []},
+      }]));
+      await expectLater(
+        apiFor(a).getSampleResults(fieldId: 'f1', sampleId: 's-1'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(a.requests.single.path, '/api/v1/lab/samples');
+      expect(a.requests.single.queryParameters, {
+        'field_id': 'f1', 'sample_id': 's-1', 'include_review': true,
+      });
+    });
+  });
+
   group('sample status transitions mirror soil_lab_workflow.py', () {
     test('legal targets per status; published and cancelled are final', () {
       expect(LabSampleStatus.sampled.allowedTargets, {

@@ -42,7 +42,6 @@ import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import AddFieldWithMap from '../components/AddFieldWithMap';
 import FieldViewInsightStrip from '../components/fieldview/FieldViewInsightStrip';
 import FieldHealthReportCard from '../components/fieldview/FieldHealthReportCard';
-import FarmerMetricsCard from '../components/fieldview/FarmerMetricsCard';
 import ZoneVraEntryCard from '../components/fieldview/ZoneVraEntryCard';
 import FieldEconomicsCard from '../components/fieldview/FieldEconomicsCard';
 import { seasonWaterPeriod, seasonIrrigationMm } from '../lib/seasonWaterEvidence';
@@ -93,7 +92,7 @@ import { PinInspectionTask } from './PinInspectionTask';
 import type { ScoutingPinRecord } from '../hooks/useScouting';
 import { buildComparePresets } from '../lib/layerComparePresets';
 import { saveFieldMapView, markDefaultViewOnce } from '../lib/fieldMapView';
-import { farmerWeatherFromDay, forecastRainSum, ndviFromCurrentResponse, ndviProvenanceFromCurrentResponse, type ForecastDayLike } from '../lib/fieldSignals';
+import { farmerWeatherFromDay, forecastRainSum, ndviSignalFromCurrentResponse, type ForecastDayLike } from '../lib/fieldSignals';
 import {
   T, RADIUS, Card, Pill, Badge, SectionLabel,
   LayerSwitcher, ColormapLegend, SideBySide, type CmapId,
@@ -139,6 +138,7 @@ import { buildPivotDrawFeature, summarizePivotDesign, createDrawingFeatureOfflin
 
 // العرض ثلاثيّ الأبعاد مقسوم بالكود — لا يُحمَّل إلا عند تفعيل وضع التضاريس،
 // فلا يُثقِل الحزمة الأساسيّة (يحوي مستقبلاً maplibre-gl الثقيل).
+const FarmerMetricsCard = lazy(() => import('../components/fieldview/FarmerMetricsCard'));
 const TerrainView3D = lazy(() => import('../components/maphub/TerrainView3D'));
 
 // محرّك MapLibre GL (WebGL) — إثبات مفهوم المرحلة 2 خلف عَلَم MAP_ENGINE. مقسوم
@@ -1388,8 +1388,8 @@ function MapHubCore() {
   const nRecQ = useSoilNRecommendation(fieldId ?? '');
   const farmerMetricsInput = useMemo(() => {
     // AG-02: الردّ ndvi:{current}؛ القراءة القديمة (ndvi عدديّ) كانت تُرجع null دائماً.
-    const ndvi = ndviFromCurrentResponse(ndviQ.data);
-    const ndviProvenance = ndviProvenanceFromCurrentResponse(ndviQ.data);
+    const ndviObservation = ndviSignalFromCurrentResponse(ndviQ.data);
+    const ndvi = ndviObservation.value;
     const soilMoisturePct = soilMoistureQ.data?.reading?.soil_moisture_pct ?? null;
     const nd2 = nRecQ.data as { status?: string; nitrogen_status?: string; recommended_n_kg_ha?: number } | undefined;
     const nStatusRaw = nd2?.status ?? nd2?.nitrogen_status;
@@ -1399,7 +1399,7 @@ function MapHubCore() {
     // AG-01: اليوم المُطبَّع يحمل tmax/rain/wind_max_ms — لا temp_max_c/rain_mm.
     const wd = weatherQ.data as { daily?: ForecastDayLike[] } | undefined;
     const weather = farmerWeatherFromDay(wd?.daily?.[0]);
-    return { ndvi, ndviProvenance, soilMoisturePct, nitrogenStatus, weather };
+    return { ndvi, ndviObservation, soilMoisturePct, nitrogenStatus, weather };
   }, [ndviQ.data, soilMoistureQ.data, nRecQ.data, weatherQ.data]);
 
   // ── Field Water Brain: قرار ريّ من الرطوبة + مجموع مطر الأيّام القادمة + الحرارة. ──
@@ -2846,7 +2846,11 @@ function MapHubCore() {
         </div>
       )}
 
-      {selected && <FarmerMetricsCard {...farmerMetricsInput} />}
+      {selected && (
+        <Suspense fallback={<LoadingState message="جارٍ تحميل مؤشرات الحقل…" />}>
+          <FarmerMetricsCard {...farmerMetricsInput} />
+        </Suspense>
+      )}
 
       {selected && <FieldWaterBrainCard {...waterBrainInput} />}
 

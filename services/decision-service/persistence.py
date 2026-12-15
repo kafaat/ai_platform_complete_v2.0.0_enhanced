@@ -1740,6 +1740,38 @@ async def field_evidence_counts(tenant_id: str, field_ids: list[str]) -> dict:
         await conn.close()
 
 
+async def list_dispatch_decisions(
+    *, tenant_id: str, field_id: str | None, limit: int
+) -> dict[str, Any]:
+    """Read the same tenant-scoped dispatch ledger used by persist_dispatch_decision.
+
+    A successful empty result means the query found no rows; mirror mode is refused by
+    the route and storage failures propagate instead of becoming an empty history.
+    """
+    conn = await _connect()
+    try:
+        async with conn.transaction(readonly=True):
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
+            rows = await conn.fetch(
+                """
+                SELECT decision_id, tenant_id, recommendation_id, action_type, risk_level,
+                       field_id, state, command, created_by, created_at, content_digest
+                  FROM dispatch_decisions
+                 WHERE tenant_id = $1::uuid
+                   AND ($2::text IS NULL OR field_id = $2)
+                 ORDER BY created_at DESC, decision_id DESC
+                 LIMIT $3
+                """,
+                tenant_id,
+                field_id,
+                max(1, min(int(limit), 200)),
+            )
+            decisions = [{**dict(row), "command": _jsonish(row["command"])} for row in rows]
+            return {"decisions": decisions, "count": len(decisions)}
+    finally:
+        await conn.close()
+
+
 async def list_decision_records(
     *, tenant_id: str, field_id: str | None, decision_type: str | None, limit: int
 ) -> dict[str, Any]:

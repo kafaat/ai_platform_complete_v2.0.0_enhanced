@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 934,
+      "evidence_count": 935,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -25,6 +25,7 @@
         "local-ai-rag",
         "mcp_servers",
         "model-registry-adapter",
+        "odoo-bridge",
         "qdrant-seed",
         "rag-retrieval",
         "raster-service",
@@ -266,6 +267,7 @@
         "services/model-registry-adapter/runtime.py",
         "services/model-registry-adapter/tests/test_runtime.py",
         "services/model-registry-adapter/tests/test_runtime_contract.py",
+        "services/odoo-bridge/erp_runtime.py",
         "services/qdrant-seed/reindex.py",
         "services/qdrant-seed/seed.py",
         "services/rag-retrieval/main.py",
@@ -982,7 +984,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 635,
+      "evidence_count": 636,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -994,6 +996,7 @@
         "field-segmentation",
         "indicators-service",
         "knowledge-graph",
+        "local-ai-rag",
         "mcp_servers",
         "model-registry-adapter",
         "odoo-bridge",
@@ -1142,6 +1145,7 @@
         "services/indicators-service/main.py",
         "services/knowledge-graph/kg_store.py",
         "services/knowledge-graph/main.py",
+        "services/local-ai-rag/main.py",
         "services/mcp_servers/generic_context_server.py",
         "services/mcp_servers/shared/owner_telemetry.py",
         "services/model-registry-adapter/runtime.py",
@@ -1904,13 +1908,14 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 477,
+      "evidence_count": 479,
       "owners": [
         "actuator-service",
         "ai_agronomist",
         "auth",
         "database",
         "decision-service",
+        "edge-inference",
         "field-management-service",
         "guardrails-engine",
         "indicators-service",
@@ -2066,6 +2071,8 @@
         "services/decision-service/tests/test_wx11_4_model_activation_request.py",
         "services/decision-service/tests/test_wx11_5_model_activation_approval.py",
         "services/decision-service/tests/test_wx11_6_registry_activation_boundary.py",
+        "services/edge-inference/main.py",
+        "services/edge-inference/tests/test_model_artifact_gate_endpoints.py",
         "services/field-management-service/fm_gateway.py",
         "services/field-management-service/fm_scouting_drafts.py",
         "services/field-management-service/fm_task_inspection.py",
@@ -3659,9 +3666,11 @@
         "services/field-management-service/fm_scouting_drafts.py",
         "services/indicators-service/main.py",
         "services/knowledge-graph/main.py",
+        "services/local-ai-rag/main.py",
         "services/mcp_servers/generic_context_server.py",
         "services/model-registry-adapter/runtime.py",
         "services/model-registry-adapter/tests/test_runtime_contract.py",
+        "services/odoo-bridge/erp_runtime.py",
         "services/qdrant-seed/reindex.py",
         "services/raster-service/cdse_native_product.py",
         "services/raster-service/follow_up_store.py",
@@ -3698,12 +3707,10 @@
         "services/sahool-platform/api/field_season_projection.py",
         "services/sahool-platform/api/food_grain_varieties_verified_v1.json",
         "services/sahool-platform/api/freshness_store.py",
-        "services/sahool-platform/api/irrigation_closed_loop_learning.py",
-        "services/sahool-platform/api/irrigation_commissioning_runtime.py",
-        "services/sahool-platform/api/irrigation_decision_evidence_chain.py"
+        "services/sahool-platform/api/irrigation_closed_loop_learning.py"
       ],
-      "source_evidence_count": 934,
-      "target_evidence_count": 635,
+      "source_evidence_count": 935,
+      "target_evidence_count": 636,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3814,7 +3821,7 @@
         "services/sahool-platform/core/outcome_reconciler.py",
         "services/sahool-platform/core/work_order_from_recommendation.py"
       ],
-      "source_evidence_count": 635,
+      "source_evidence_count": 636,
       "target_evidence_count": 228,
       "static_supported": true,
       "runtime_verified": false
@@ -3927,7 +3934,7 @@
         "shared/ai/recommendation_runtime/human_review_repository.py"
       ],
       "source_evidence_count": 228,
-      "target_evidence_count": 477,
+      "target_evidence_count": 479,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3976,7 +3983,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 477,
+      "source_evidence_count": 479,
       "target_evidence_count": 54,
       "static_supported": true,
       "runtime_verified": false
@@ -4197,5 +4204,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "d8bb9567b797fcee15522bf119c4b1df7b4e5ae634d2ba9efbdcd03992f55608"
+  "content_sha256": "cf7d205aa7e71b5cfc35cc06eee2b15109b577a25766a5447533d30af2b4577e"
 }

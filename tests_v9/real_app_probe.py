@@ -68,6 +68,7 @@ import asyncio
 import bcrypt
 import main
 from fastapi.testclient import TestClient
+from redis.exceptions import ResponseError
 
 assert main.__file__.replace("\\", "/").endswith("services/auth/main.py"), main.__file__
 
@@ -111,6 +112,23 @@ class FakeRedis:
 
     async def smembers(self, k):
         return set(self.sets.get(k, set()))
+
+    async def eval(self, script, numkeys, *args):
+        # Only issuance is used here; this is not native Lua, expiry or concurrency evidence.
+        assert "sahool.refresh.store-and-rotate.v1" in script
+        assert numkeys == 3 and len(args) == 7
+        old, new, index, value, ttl, token, previous = args
+        assert previous == "", "This probe does not model refresh rotation"
+        assert old == new == "sahool:refresh:" + token
+        assert index == "sahool:user:refreshset:" + value.partition(":")[0]
+        assert type(ttl) is int and 0 < ttl <= 2_147_483_647
+        if index in self.kv:
+            raise ResponseError("refresh index has an invalid type")
+        if new in self.kv or new in self.sets:
+            return 0
+        self.kv[new] = value
+        self.sets.setdefault(index, set()).add(token)
+        return 1
 
 
 class Conn:

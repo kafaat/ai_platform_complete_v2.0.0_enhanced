@@ -275,14 +275,17 @@ def routes_for_file(service: str, path: Path) -> list[RouteRow]:
     return rows
 
 
-def domain_for(service: str) -> str:
+def domain_for(service: str, registry=None) -> str:
     # SERVICE-NAMING-02 (audit 2026-12-04): a bare substring test matched "edge" inside
     # "knowl-edge-graph" before the "knowledge" key, so knowledge-graph was labelled Edge
     # Inference. A key now has to start a name token (start or after a non-alphanumeric).
     for key, domain in DOMAIN_MAP.items():
         if re.search(rf"(?<![a-z0-9]){re.escape(key)}", service):
             return domain
-    return "Unclassified / Support"
+    if registry is None:
+        registry = registry_by_source_path()
+    entry = registry.get(f"services/{service}")
+    return entry[1]["domain"] if entry else "Unclassified / Support"
 
 
 def risk_for(service: str, routes: int, tests: int, loc: int) -> str:
@@ -359,9 +362,7 @@ def discover() -> tuple[list[ServiceRow], list[RouteRow]]:
                 break
         loc_count = python_loc(py_files)
         component_id, component = registry[rel(svc_dir)]
-        display_domain = domain_for(svc_dir.name)
-        if display_domain == "Unclassified / Support":
-            display_domain = component["domain"]
+        display_domain = domain_for(svc_dir.name, registry)
         service_rows.append(
             ServiceRow(
                 service=svc_dir.name,

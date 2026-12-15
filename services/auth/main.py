@@ -36,7 +36,13 @@ from mfa_crypto import enforce_password_policy, resolve_sahool_env  # S16(a,d): 
 from password_hashing import NewPassword, hash_password, verify_password  # noqa: F401
 from prometheus_client import Counter
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from session_tokens import revoke_access_jti, revoke_refresh, session_revoked
+from session_tokens import (
+    revoke_access_jti,
+    revoke_refresh,
+    revoke_user_refresh_tokens,
+    session_revoked,
+    store_refresh_token,
+)
 
 from shared.pool_shutdown import close_client_bounded, close_pools_bounded
 from shared.runtime_identity import load_build_identity
@@ -45,8 +51,7 @@ from shared.security.cors_policy import parse_cors_origins
 from shared.security.jwt_key_validation import validate_rsa_key_pair
 from shared.startup_retry import retry_startup_connect
 
-# تسجيل منظّم موحّد (JSON) — يهرّب الاقتباسات/العربي صحيحاً (لا JSON مكسور).
-# fallback آمن لو لم تتوفّر الحزمة المشتركة (لا يكسر الخدمة).
+# تسجيل JSON يهرّب الاقتباسات والعربية، مع fallback عند غياب الحزمة المشتركة.
 try:
     from shared.logging_config import setup_logging
 
@@ -617,18 +622,22 @@ def create_access_token(
     return jwt.encode(payload, JWT_SIGNING_KEY, algorithm=JWT_ALGORITHM), jti
 
 
-async def create_refresh_token(user_id: int, tenant_id: str) -> str | None:
-    """Create refresh token stored in Redis. Returns None if Redis unavailable."""
+async def create_refresh_token(
+    user_id: int, tenant_id: str, *, previous_token: str | None = None
+) -> str | None:
+    """Store and index together; a rotation has exactly one winning predecessor."""
     if not _redis:
         return None
     token = secrets.token_urlsafe(48)
-    key = f"sahool:refresh:{token}"
-    await _redis.setex(key, REFRESH_EXPIRE_DAYS * 86400, f"{user_id}:{tenant_id}")
-    # سجّل التوكن في مجموعة المستخدم لإبطالها جماعيّاً عند تغيير كلمة المرور/الدور/التعطيل.
-    setkey = f"sahool:user:refreshset:{user_id}"
-    await _redis.sadd(setkey, token)
-    await _redis.expire(setkey, REFRESH_EXPIRE_DAYS * 86400)
-    return token
+    stored = await store_refresh_token(
+        _redis,
+        token=token,
+        user_id=user_id,
+        tenant_id=tenant_id,
+        ttl=REFRESH_EXPIRE_DAYS * 86400,
+        previous_token=previous_token,
+    )
+    return token if stored else None
 
 
 async def revoke_jti(jti: str, exp: int | float | str) -> None:
@@ -688,12 +697,7 @@ async def revoke_all_user_sessions(user_id: int) -> None:
     if not _redis:
         return
     await set_user_token_floor(user_id)
-    setkey = f"sahool:user:refreshset:{user_id}"
-    tokens = await _redis.smembers(setkey)
-    if tokens:
-        keys = [f"sahool:refresh:{t.decode() if isinstance(t, bytes) else t}" for t in tokens]
-        await _redis.delete(*keys)
-    await _redis.delete(setkey)
+    await revoke_user_refresh_tokens(_redis, user_id)
 
 
 # ── Security ───────────────────────────────────────────────────

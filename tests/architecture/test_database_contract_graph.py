@@ -148,6 +148,146 @@ def test_created_in_follows_manifest_order_not_file_name_order():
             assert row["created_in"].endswith(".sql")
 
 
+def _fixture_scan(tmp_path, monkeypatch, files, manifest):
+    sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+    import database_contract_graph as mod
+
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    for name, text in files.items():
+        (migrations / name).write_text(text, encoding="utf-8")
+    (migrations / "MANIFEST.txt").write_text("\n".join(manifest) + "\n", encoding="utf-8")
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    monkeypatch.setattr(mod, "MIG", migrations)
+    return mod.scan()
+
+
+def test_tenant_columns_added_after_creation_are_visible_in_current_projection():
+    rows = {r["table"]: r for r in _scan()["tables"]}
+    for table, source in (
+        ("audit_log", "v87_audit_log_tenant.sql"),
+        ("review_decisions", "v183_decision_lineage_integrity_hardening.sql"),
+    ):
+        assert rows[table]["has_tenant_id"] is True
+        assert rows[table]["has_tenant_id_at_creation"] is False
+        assert any(
+            e["source"] == source and e["action"] == "add"
+            for e in rows[table]["tenant_column_history"]
+        )
+    assert rows["field_state"]["created_in"] == "v53_field_state_projection.sql"
+
+
+def test_tenant_column_projection_follows_alter_add_drop_and_manifest_order(tmp_path, monkeypatch):
+    data = _fixture_scan(
+        tmp_path,
+        monkeypatch,
+        {
+            "v2_create.sql": "CREATE TABLE audit_log (id int); CREATE TABLE removed (tenant_id text);",
+            "v10_add.sql": """ALTER TABLE ONLY public."audit_log"
+            ADD COLUMN note TEXT DEFAULT 'tenant_id',
+            ADD COLUMN IF NOT EXISTS "tenant_id" UUID;
+            ALTER TABLE removed DROP COLUMN IF EXISTS tenant_id;""",
+        },
+        ["v2_create.sql", "v10_add.sql"],
+    )
+    rows = {r["table"]: r for r in data["tables"]}
+    assert rows["audit_log"]["has_tenant_id"] is True
+    assert rows["audit_log"]["has_tenant_id_at_creation"] is False
+    assert rows["removed"]["has_tenant_id"] is False
+    assert rows["removed"]["has_tenant_id_at_creation"] is True
+
+
+def test_recreated_policy_replaces_its_old_write_check_and_dropped_policy_is_absent(
+    tmp_path, monkeypatch
+):
+    data = _fixture_scan(
+        tmp_path,
+        monkeypatch,
+        {
+            "v2.sql": """CREATE TABLE t (tenant_id text);
+            CREATE POLICY retained ON t USING (true) WITH CHECK (true);
+            CREATE POLICY removed ON t USING (true);""",
+            "v10.sql": """DROP POLICY IF EXISTS retained ON public."t";
+            CREATE POLICY retained ON public."t" USING (true);
+            DROP POLICY removed ON t;""",
+        },
+        ["v2.sql", "v10.sql"],
+    )
+    (row,) = data["tables"]
+    assert row["surviving_policy_count"] == 1
+    assert row["policy_declaration_count"] == 3
+    assert row["write_policy_with_check"] is False
+    assert [(p["name"], p["source"]) for p in data["surviving_policies"]] == [
+        ("retained", "v10.sql")
+    ]
+    assert data["summary"]["policy_declarations"] == 3
+    assert data["summary"]["surviving_policies"] == 1
+
+
+def test_unlisted_and_down_sql_are_census_only_not_projected_migration_effects(
+    tmp_path, monkeypatch
+):
+    data = _fixture_scan(
+        tmp_path,
+        monkeypatch,
+        {
+            "v1.sql": """CREATE TABLE t (tenant_id text);
+            CREATE POLICY retained ON t USING (true);""",
+            "v2_unlisted.sql": "CREATE POLICY future ON t USING (true);",
+            "v1.down.sql": "DROP POLICY retained ON t; ALTER TABLE t DROP COLUMN tenant_id;",
+        },
+        ["v1.sql"],
+    )
+    (row,) = data["tables"]
+    assert row["has_tenant_id"] is True
+    assert row["surviving_policy_count"] == 1
+    assert [p["name"] for p in data["surviving_policies"]] == ["retained"]
+    assert data["projection"]["ordered_sources"] == ["v1.sql"]
+    assert data["projection"]["excluded_sources"] == ["v1.down.sql", "v2_unlisted.sql"]
+
+
+def test_rls_disable_and_no_force_replace_prior_enable_and_force(tmp_path, monkeypatch):
+    data = _fixture_scan(
+        tmp_path,
+        monkeypatch,
+        {
+            "v1.sql": """CREATE TABLE t (tenant_id text);
+            ALTER TABLE t ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE t FORCE ROW LEVEL SECURITY;
+            ALTER TABLE t DISABLE ROW LEVEL SECURITY;
+            ALTER TABLE t NO FORCE ROW LEVEL SECURITY;""",
+        },
+        ["v1.sql"],
+    )
+    (row,) = data["tables"]
+    assert row["rls_enabled"] is False
+    assert row["rls_forced"] is False
+    assert row["tenant_rls_gap"] is True
+
+
+def test_sql_literals_are_not_ddl_and_procedural_projection_remains_static(tmp_path, monkeypatch):
+    data = _fixture_scan(
+        tmp_path,
+        monkeypatch,
+        {
+            "v1.sql": """CREATE TABLE t (id int, note text DEFAULT 'tenant_id');
+            CREATE POLICY kept ON t USING (true);
+            SELECT 'DROP POLICY kept ON t; CREATE TABLE ghost (tenant_id text);';
+            COMMENT ON TABLE t IS $doc$ DROP POLICY kept ON t; $doc$;
+            DO $$ BEGIN ALTER TABLE t ADD COLUMN tenant_id text; END $$;""",
+        },
+        ["v1.sql"],
+    )
+    (row,) = data["tables"]
+    assert row["table"] == "t"
+    assert row["has_tenant_id_at_creation"] is False
+    assert row["has_tenant_id"] is True
+    assert row["surviving_policy_count"] == 1
+    assert data["summary"]["runtime_verified"] is False
+    assert data["summary"]["production_certified"] is False
+    assert data["projection"]["complete_schema_replay"] is False
+
+
 def test_tenant_column_declarations_from_manifest_alter_are_visible():
     rows = {r["table"]: r for r in _scan()["tables"]}
     for table, migration in {
@@ -162,9 +302,6 @@ def test_tenant_column_declarations_from_manifest_alter_are_visible():
 def test_policy_count_declares_historical_semantics():
     data = load()
     assert data["metric_semantics"]["policy_count"] == "historical_create_policy_declaration_count"
-    assert (
-        data["metric_semantics"]["has_tenant_id"]
-        == "static_create_or_manifest_add_declaration_not_live_schema"
-    )
+    assert data["metric_semantics"]["has_tenant_id"] == "static_manifest_create_add_drop_projection"
     for row in data["tables"]:
         assert row["policy_count"] == sum(p["table"] == row["table"] for p in data["policies"])
