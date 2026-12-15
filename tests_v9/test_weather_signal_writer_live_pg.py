@@ -187,6 +187,10 @@ class Live:
         finally:
             try:
                 for role in reversed(self.created):
+                    if not await self.admin.fetchval(
+                        "SELECT 1 FROM pg_roles WHERE rolname = $1", role
+                    ):
+                        continue
                     await self.admin.execute(
                         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1",
                         role,
@@ -412,6 +416,7 @@ def test_run_serves_a_separate_reader_and_writer(monkeypatch):
 # than the writer role itself (lab 1873-v1: R7, R8, R9, M3, M4 and the three remaining bypasses). The reader is a
 # NOINHERIT login role, so every grant through a membership is reachable only by SET ROLE.
 _READER_WRITE_PATHS = {
+    "delete": ['GRANT DELETE ON weather_signals TO "{x}"'],
     "truncate": ['GRANT TRUNCATE ON weather_signals TO "{x}"'],
     "column_update": ['GRANT UPDATE (payload) ON weather_signals TO "{x}"'],
     "bypassrls": ['ALTER ROLE "{x}" BYPASSRLS'],
@@ -448,9 +453,10 @@ def test_verify_role_split_refuses_a_reader_with_any_write_path(path):
             )
             live.created.append(x)
             for statement in _READER_WRITE_PATHS[path]:
+                await live.admin.execute(statement.format(x=x, m=m, w=live.writer))
+                # Recorded only once it exists, so a failed CREATE does not break teardown.
                 if statement.startswith('CREATE ROLE "{m}"'):
                     live.created.append(m)
-                await live.admin.execute(statement.format(x=x, m=m, w=live.writer))
             reader = await asyncpg.connect(
                 _with_credentials(ADMIN_DSN, x, password), statement_cache_size=0
             )
