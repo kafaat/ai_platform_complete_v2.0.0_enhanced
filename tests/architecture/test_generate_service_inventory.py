@@ -207,7 +207,9 @@ def test_domain_key_must_start_a_name_token():
     ],
 )
 def test_domain_fallback_uses_the_canonical_component_registry(service, expected):
-    assert _load_module().domain_for(service) == expected
+    mod = _load_module()
+    assert mod.domain_for(service) == "Unclassified / Support"
+    assert mod.display_domain_for(service, mod.registry_by_source_path()) == expected
 
 
 def test_legacy_inventory_command_delegates_generation_and_read_only_check(tmp_path):

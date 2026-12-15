@@ -275,15 +275,21 @@ def routes_for_file(service: str, path: Path) -> list[RouteRow]:
     return rows
 
 
-def domain_for(service: str, registry=None) -> str:
+def domain_for(service: str) -> str:
     # SERVICE-NAMING-02 (audit 2026-12-04): a bare substring test matched "edge" inside
     # "knowl-edge-graph" before the "knowledge" key, so knowledge-graph was labelled Edge
     # Inference. A key now has to start a name token (start or after a non-alphanumeric).
     for key, domain in DOMAIN_MAP.items():
         if re.search(rf"(?<![a-z0-9]){re.escape(key)}", service):
             return domain
-    if registry is None:
-        registry = registry_by_source_path()
+    return "Unclassified / Support"
+
+
+def display_domain_for(service: str, registry) -> str:
+    """Use the canonical domain only when the name has no display label."""
+    label = domain_for(service)
+    if label != "Unclassified / Support":
+        return label
     entry = registry.get(f"services/{service}")
     return entry[1]["domain"] if entry else "Unclassified / Support"
 
@@ -368,7 +374,7 @@ def discover() -> tuple[list[ServiceRow], list[RouteRow]]:
                 f"{rel(svc_dir)} has no entry in docs/architecture/component_registry.json; "
                 "add one with this exact source_path (no name-based fallback)"
             ) from None
-        display_domain = domain_for(svc_dir.name, registry)
+        display_domain = display_domain_for(svc_dir.name, registry)
         service_rows.append(
             ServiceRow(
                 service=svc_dir.name,
