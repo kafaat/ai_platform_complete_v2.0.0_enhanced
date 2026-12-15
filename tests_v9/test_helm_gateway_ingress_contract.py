@@ -812,7 +812,7 @@ def test_gateway_ports_stay_held_until_nginx_adopts_them(tmp_path, monkeypatch) 
 # the answer is not 200 "ok") while the others pass, once for each kind of exception, exit
 # and answer. ``refused`` is nginx dead before the request, which fails the first two.
 _STAND_IN_FAILURES = [
-    ("refused", 3, ""),  # its port is free: a concurrent test may take it, so any cause
+    ("refused", 3, ""),  # its port is free: a concurrent test may take it, so any true cause
     ("answered-after-exit", 4, "answered 200 'ok', after nginx exited"),
     ("answered-after-stop", 0, "answered 200 'ok', after nginx exited"),  # nginx on SIGTERM
     ("answered-after-kill", -9, "answered 200 'ok', after nginx exited"),
@@ -855,8 +855,9 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
     - ``wrong-body``, ``wrong-case`` and ``wrong-status``: it answers 200 "ok, not ok",
       200 "OK" or 202 "ok" and keeps running.
 
-    An nginx that has exited and answers wrongly fails two conditions; which one the check
-    names is left open.
+    Each report must name the exception the request raised, as it was raised, or else the
+    answer nginx gave. An nginx that has exited and answers wrongly fails two conditions;
+    which one the check names is left open.
     """
     if shutil.which("nginx") is None:
         pytest.skip("nginx binary not installed")
@@ -982,9 +983,19 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
     assert f"nginx exit code {exit_code})" in message, (
         f"nginx's exit code is missing from: {message}"
     )
-    # Every report names what happened, ``refused`` included, whatever took its port.
+    # Every report names what happened, ``refused`` included, whatever took its port: the
+    # exception the request raised, as it was raised, or else the answer nginx gave.
     named = re.match(r"nginx is not serving on \d+: (.*?) \(nginx exit code ", message, re.S)
-    assert named and named.group(1).strip(), f"what happened is missing from: {message}"
+    what = named.group(1) if named else None
+    raised = caught.value.__context__
+    if raised is not None:
+        assert what == f"{type(raised).__name__}: {raised}", (
+            f"the exception raised ({raised!r}) is not what is named in: {message}"
+        )
+    else:
+        assert what and re.fullmatch(
+            r"answered \d{3} .*, (after nginx exited|not 200 'ok')", what, re.S
+        ), f"the answer nginx gave is not what is named in: {message}"
     assert cause in message, f"what happened ({cause}) is missing from: {message}"
 
 
