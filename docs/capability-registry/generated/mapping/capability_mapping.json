@@ -32,7 +32,7 @@
       "raw": 3662
     },
     "test_dependency_files": 2264,
-    "test_dependency_edges": 6352,
+    "test_dependency_edges": 6354,
     "test_dependency_bounded_files": 1326,
     "test_dependency_unresolved_relations": 608
   },
@@ -14533,19 +14533,19 @@
           "score": 8
         },
         {
-          "value": "soil-profile.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:283",
+          "value": "soil-profile.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:292",
           "score": 8
         },
         {
-          "value": "soil-profile.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:353",
+          "value": "soil-profile.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:362",
           "score": 8
         },
         {
-          "value": "soil-selection.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:308",
+          "value": "soil-selection.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:317",
           "score": 8
         },
         {
-          "value": "test_field_irrigation_recommendation_endpoint.py @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:413",
+          "value": "test_field_irrigation_recommendation_endpoint.py @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:422",
           "score": 8
         }
       ],
@@ -31776,11 +31776,11 @@
           "score": 8
         },
         {
-          "value": "soil-profile.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:283",
+          "value": "soil-profile.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:292",
           "score": 8
         },
         {
-          "value": "soil-profile.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:353",
+          "value": "soil-profile.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:362",
           "score": 8
         },
         {
@@ -31788,11 +31788,11 @@
           "score": 8
         },
         {
-          "value": "soil-selection.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:308",
+          "value": "soil-selection.v1 @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:317",
           "score": 8
         },
         {
-          "value": "test_field_irrigation_recommendation_endpoint.py @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:413",
+          "value": "test_field_irrigation_recommendation_endpoint.py @ services/sahool-platform/tests/test_irrigation_ac1_binding.py:422",
           "score": 8
         }
       ],
@@ -62694,7 +62694,7 @@
         {
           "source": "services/raster-service/landsat_st.py",
           "kind": "import",
-          "line": 357
+          "line": 392
         },
         {
           "source": "services/raster-service/raster_api_models.py",
@@ -62709,7 +62709,7 @@
         {
           "source": "services/raster-service/raster_settings.py",
           "kind": "import",
-          "line": 247
+          "line": 282
         },
         {
           "source": "services/raster-service/stac_search.py",
@@ -69288,19 +69288,29 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 146
+        },
+        {
           "source": "services/sahool-platform/api/field_context.py",
           "kind": "import",
-          "line": 1457
+          "line": 1469
         },
         {
           "source": "services/sahool-platform/api/irrigation_recommendation_policy.py",
           "kind": "import",
-          "line": 874
+          "line": 886
+        },
+        {
+          "source": "services/sahool-platform/api/raster_service_client.py",
+          "kind": "import",
+          "line": 146
         },
         {
           "source": "services/sahool-platform/api/routers/field_workspace_weather.py",
           "kind": "import",
-          "line": 1164
+          "line": 1176
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_recommendation.py",
@@ -69310,12 +69320,12 @@
         {
           "source": "services/sahool-platform/api/soil_telemetry.py",
           "kind": "import",
-          "line": 1334
+          "line": 1346
         },
         {
           "source": "services/sahool-platform/core/crop_intelligence/spectral.py",
           "kind": "import",
-          "line": 314
+          "line": 326
         }
       ],
       "unresolved": []
@@ -70469,7 +70479,7 @@
         {
           "source": "services/sahool-platform/api/canonical_soil_state.py",
           "kind": "import",
-          "line": 329
+          "line": 236
         },
         {
           "source": "services/sahool-platform/api/decision_service_client.py",
@@ -70484,17 +70494,17 @@
         {
           "source": "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
           "kind": "source_read",
-          "line": 413
+          "line": 422
         },
         {
           "source": "shared/contracts/soil/profile.py",
           "kind": "import",
-          "line": 280
+          "line": 289
         }
       ],
       "unresolved": [
         {
-          "line": 414,
+          "line": 423,
           "call": "spec_from_file_location"
         }
       ]
