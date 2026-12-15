@@ -1552,12 +1552,15 @@ async def test_budgeted_reservation_rechecks_source_type_after_field_read(live, 
     async def retype_after_read(conn, tenant_id, field_id, starts_at, ends_at):
         source = await original(conn, tenant_id, field_id, starts_at, ends_at)
         assert source == live["source"]
-        assert await live["admin"].execute(
-            "UPDATE irrigation_water_sources SET source_type='canal' "
-            "WHERE tenant_id=$1 AND id=$2",
-            live["tenant"],
-            live["source"],
-        ) == "UPDATE 1"
+        assert (
+            await live["admin"].execute(
+                "UPDATE irrigation_water_sources SET source_type='canal' "
+                "WHERE tenant_id=$1 AND id=$2",
+                live["tenant"],
+                live["source"],
+            )
+            == "UPDATE 1"
+        )
         return source
 
     async def request_dispatch(self, conn, **kwargs):
