@@ -240,21 +240,36 @@ async def test_cached_weather_of_a_tracked_cell_and_for_the_platform_operator(mo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("warm", [True, False])
-async def test_weather_conflict_never_publishes_the_losing_field(wired, monkeypatch, warm):
+@pytest.mark.parametrize("same_visible_field", [True, False])
+async def test_weather_conflict_never_publishes_the_losing_field(
+    wired, monkeypatch, warm, same_visible_field
+):
     if warm:
         wired.wa.register_location(15.0, 44.0, "first")
     before = dict(wired.wa._locations)
+    reads = []
+    original_fetchval = wired.conn.fetchval
 
     async def conflict(sql, *args):
         assert "DO NOTHING" in sql
         return "INSERT 0 0"
 
+    async def readback(sql, *args):
+        if "weather_automation_locations" not in sql:
+            return await original_fetchval(sql, *args)
+        reads.append(args)
+        assert "f.tenant_id::text = $2 AND l.field_id = $3" in sql
+        return 1 if same_visible_field else None
+
     monkeypatch.setattr(wired.conn, "execute", conflict)
+    monkeypatch.setattr(wired.conn, "fetchval", readback)
     out = await wired.mod.weather_register_endpoint(
         lat=15.0001, lon=44.0001, field_id="f-own", user=_user()
     )
-    assert out["registered"] is True
+    assert out["registered"] is same_visible_field
     assert out["field_id"] == "f-own"
+    assert ("الدورة القادمة" in out["note_ar"]) is same_visible_field
+    assert reads == [(wired.wa._key_str(15.0001, 44.0001), _TENANT, "f-own")]
     assert wired.wa._locations == before
 
 
