@@ -41635,7 +41635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "086507367fec07e4dd02f462a5d4dc4c1d401185d85f59c4591e66aca33a5000"
+          "content": "09364990372854848789cea70c643327e37ca0b277ccc62a9b8cd63ea52dd5ef"
         }
       ],
       "name": "services/soil-service/p4_store.py",
@@ -42229,6 +42229,16 @@
         }
       ],
       "name": "services/soil-service/test_soil_p4_parent_scope.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4bc238bf9dbb244c1c481a7b5384bb9b8f37737687d7e870b4eb41901ca12044"
+        }
+      ],
+      "name": "services/soil-service/test_soil_p4_write_targets.py",
       "type": "file"
     },
     {
