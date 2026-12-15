@@ -24,6 +24,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -237,7 +239,9 @@ def _relay_envelope() -> bytes:
 
 def _relay_handler(relay, status, js, tmp_path, monkeypatch):
     monkeypatch.setenv("WORKER_HEARTBEAT_DIR", str(tmp_path))
-    from worker_heartbeat import HeartbeatState
+    HeartbeatState = import_repo_module(
+        "worker_heartbeat", "services/sahool-platform/api/worker_heartbeat.py"
+    ).HeartbeatState
 
     async def post(_tenant, _body):
         return status, {"detail": "x"}

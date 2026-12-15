@@ -770,6 +770,128 @@ def _constant_loader_paths(tree: ast.Module, rel: str):
     return evaluate
 
 
+def _constant_rows(tree, names, seq):
+    """Literal tuples or parameter rows. Never select one value from a partial list."""
+    if isinstance(seq, ast.Name):
+        assigned = [
+            n.value
+            for n in tree.body
+            if isinstance(n, ast.Assign)
+            and len(n.targets) == 1
+            and isinstance(n.targets[0], ast.Name)
+            and n.targets[0].id == seq.id
+            and n.lineno < seq.lineno
+        ]
+        if (
+            len(assigned) != 1
+            or sum(
+                isinstance(n, ast.Name) and n.id == seq.id and isinstance(n.ctx, ast.Store)
+                for n in ast.walk(tree)
+            )
+            != 1
+        ):
+            return []
+        seq = assigned[0]
+        if not isinstance(seq, ast.Tuple):
+            return []
+    if not isinstance(seq, (ast.Tuple, ast.List)) or len(seq.elts) > 128:
+        return []
+    rows = []
+    for item in seq.elts:
+        cols = (
+            [item]
+            if len(names) == 1
+            else item.elts
+            if isinstance(item, (ast.Tuple, ast.List))
+            else []
+        )
+        if not cols or len(cols) != len(names) or any(isinstance(c, ast.Starred) for c in cols):
+            return []
+        rows.append(
+            {
+                k: c.value
+                for k, c in zip(names, cols, strict=True)
+                if isinstance(c, ast.Constant) and isinstance(c.value, str)
+            }
+        )
+    return rows
+
+
+def _parameter_rows(tree, fn):
+    if not fn:
+        return []
+    for dec in fn.decorator_list:
+        if (
+            not isinstance(dec, ast.Call)
+            or ast.unparse(dec.func) != "pytest.mark.parametrize"
+            or len(dec.args) != 2
+            or any(k.arg != "ids" for k in dec.keywords)
+        ):
+            continue
+        keys, seq = dec.args
+        if isinstance(keys, ast.Constant) and isinstance(keys.value, str):
+            names = [k.strip() for k in keys.value.split(",")]
+        elif isinstance(keys, (ast.List, ast.Tuple)) and all(
+            isinstance(k, ast.Constant) and isinstance(k.value, str) for k in keys.elts
+        ):
+            names = [k.value for k in keys.elts]
+        else:
+            continue
+        if (
+            not names
+            or len(set(names)) != len(names)
+            or any(
+                isinstance(n, ast.Name) and n.id in names and not isinstance(n.ctx, ast.Load)
+                for n in ast.walk(fn)
+            )
+        ):
+            return []
+        return _constant_rows(tree, names, seq)
+    return []
+
+
+def _string_value(expr, env):
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+        return expr.value
+    if isinstance(expr, ast.Name):
+        return env.get(expr.id)
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+        a, b = _string_value(expr.left, env), _string_value(expr.right, env)
+        return a + b if a is not None and b is not None else None
+    if isinstance(expr, ast.JoinedStr):
+        parts = []
+        for v in expr.values:
+            if isinstance(v, ast.FormattedValue):
+                if v.conversion != -1 or v.format_spec:
+                    return None
+                v = v.value
+            part = _string_value(v, env)
+            if part is None:
+                return None
+            parts.append(part)
+        return "".join(parts)
+    return None
+
+
+def _argument_value(expr, env, evaluate):
+    literal = _string_value(expr, env)
+    if literal is not None:
+        return literal
+    if not evaluate:
+        return None
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div):
+        base = evaluate(expr.left)
+        part = _string_value(expr.right, env)
+        if (
+            base
+            and part
+            and not PurePosixPath(part).is_absolute()
+            and ".." not in PurePosixPath(part).parts
+        ):
+            return base / part
+    return evaluate(expr)
+
+
 def _literal_invocations(tree, function, parents, evaluate=None):
     """Only direct calls of a unique private helper. Escaping names stay unknown."""
     if not function or parents.get(function) is not tree or function.decorator_list:
@@ -805,13 +927,15 @@ def _literal_invocations(tree, function, parents, evaluate=None):
                 if not kw.arg or kw.arg in bound:
                     return []
                 bound[kw.arg] = kw.value
-            values = {}
-            for key, value in bound.items():
-                if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                    values[key] = value.value
-                elif evaluate and (path := evaluate(value)):
-                    values[key] = path
-            calls.append(values)
+            for key, default in zip(
+                names[len(names) - len(args.defaults) :], args.defaults, strict=True
+            ):
+                bound.setdefault(key, default)
+            caller = _enclosing_function(call, parents)
+            for env in _parameter_rows(tree, caller) or [{}]:
+                calls.append(
+                    {key: _argument_value(value, env, evaluate) for key, value in bound.items()}
+                )
     return calls
 
 
@@ -840,9 +964,21 @@ def _scoped_loader_targets(tree, function, location, parents, rel, index):
         if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
     }
 
+    loop_rows = []
+    scope = parents.get(location)
+    while scope and scope is not function:
+        if isinstance(scope, ast.For):
+            cols = scope.target.elts if isinstance(scope.target, ast.Tuple) else [scope.target]
+            if all(isinstance(col, ast.Name) and bindings[col.id] == 1 for col in cols):
+                loop_rows = _constant_rows(tree, [col.id for col in cols], scope.iter)
+            break
+        scope = parents.get(scope)
+
     def resolve(values):
         def fold(node):
             if isinstance(node, ast.Name):
+                if node.id in values and node.id in local and bindings[node.id] == 1 and loop_rows:
+                    return ast.Constant(values[node.id])
                 if node.id in local:
                     stmt = assigns.get(node.id)
                     if stmt is None or bindings[node.id] != 1 or stmt.lineno >= node.lineno:
@@ -897,6 +1033,10 @@ def _scoped_loader_targets(tree, function, location, parents, rel, index):
         return target.as_posix()
 
     try:
+        if loop_rows:
+            return {resolve(row) for row in loop_rows}
+        if rows := _parameter_rows(tree, function):
+            return {resolve(row) for row in rows}
         try:
             return {resolve({})}
         except KeyError:
@@ -970,6 +1110,118 @@ def _glob_imports(first, parents, evaluate, roots, index):
         and f.endswith(".py")
         and PurePosixPath(f).parent == directory
     )
+
+
+def _finite_import_targets(tree, node, helper, parents, roots, prepends, index):
+    """Retain the broad test floor and require a unique tracked source for every alternative."""
+    first = node.args[0]
+    variants = _parameter_rows(tree, helper)
+    if isinstance(first, ast.Name):
+        if (
+            helper
+            and any(a.arg == first.id for a in helper.args.args)
+            and not variants
+            and not any(
+                isinstance(n, ast.Name) and n.id == first.id and not isinstance(n.ctx, ast.Load)
+                for n in ast.walk(helper)
+            )
+        ):
+            variants = _literal_invocations(tree, helper, parents)
+        if (
+            not variants
+            and first.id.isupper()
+            and not any(isinstance(n, ast.arg) and n.arg == first.id for n in ast.walk(tree))
+            and sum(
+                isinstance(n, ast.Name) and n.id == first.id and isinstance(n.ctx, ast.Store)
+                for n in ast.walk(tree)
+            )
+            == 1
+        ):
+            variants = [
+                {first.id: n.value.value}
+                for n in tree.body
+                if isinstance(n, ast.Assign)
+                and len(n.targets) == 1
+                and isinstance(n.targets[0], ast.Name)
+                and n.targets[0].id == first.id
+                and n.lineno < node.lineno
+                and isinstance(n.value, ast.Constant)
+                and isinstance(n.value.value, str)
+            ]
+        holder = parents.get(node)
+        while holder and holder is not helper:
+            if isinstance(holder, ast.DictComp) and len(holder.generators) == 1:
+                gen = holder.generators[0]
+                if isinstance(gen.target, ast.Name) and gen.target.id == first.id and not gen.ifs:
+                    variants = _constant_rows(tree, [first.id], gen.iter)
+                break
+            holder = parents.get(holder)
+    search = set(roots)
+    search.update(
+        directory
+        for scope, start, directory in prepends
+        if start < node.lineno and (scope is tree or scope is helper)
+    )
+    matched = []
+    for row in variants:
+        value = _string_value(first, row)
+        if not value or not all(p.isidentifier() for p in value.split(".")):
+            matched = []
+            break
+        options = {f for root in search if (f := _module_file(root, value, index))}
+        if len(options) != 1:
+            matched = []
+            break
+        matched.extend(options)
+    return matched
+
+
+def _module_location(expr, tree, roots, index):
+    """Only direct, unshadowed module imports with one possible origin."""
+    while (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id in {"Path", "str"}
+        and len(expr.args) == 1
+        and not expr.keywords
+    ):
+        expr = expr.args[0]
+    if (
+        not isinstance(expr, ast.Attribute)
+        or expr.attr != "__file__"
+        or not isinstance(expr.value, ast.Name)
+    ):
+        return None
+    local = expr.value.id
+    if any(
+        (isinstance(n, ast.Name) and n.id == local and not isinstance(n.ctx, ast.Load))
+        or (isinstance(n, ast.arg) and n.arg == local)
+        or (
+            isinstance(n, (ast.ClassDef, ast.AsyncFunctionDef, ast.FunctionDef)) and n.name == local
+        )
+        for n in ast.walk(tree)
+    ):
+        return None
+    bindings = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.alias) and (n.asname or n.name.split(".")[0]) == local
+    ]
+    if len(bindings) != 1:
+        return None
+    for stmt in tree.body:
+        if (
+            isinstance(stmt, ast.ImportFrom)
+            and stmt.level == 0
+            and stmt.module
+            and bindings[0] in stmt.names
+            and stmt.lineno < expr.lineno
+        ):
+            dotted = stmt.module + "." + bindings[0].name
+            possible = {p for root in roots if (p := _module_file(root, dotted, index))}
+            if len(possible) == 1:
+                return possible.pop()
+    return None
 
 
 def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | None:
@@ -1050,6 +1302,54 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
         if not isinstance(node, ast.Call):
             continue
         name = _call_name(node)
+        if name == "import_repo_module":
+            unbounded.add("shared_test_helper")
+            args = [
+                v.value
+                for v in node.args
+                if isinstance(v, ast.Constant) and isinstance(v.value, str)
+            ]
+            if (
+                len(args) == len(node.args) == 2
+                and not node.keywords
+                and isinstance(node.func, ast.Name)
+            ):
+                dotted, source = args
+                stem = dotted.replace(".", "/")
+                valid = all(part.isidentifier() for part in dotted.split(".")) and any(
+                    source == suffix or source.endswith("/" + suffix)
+                    for suffix in (stem + ".py", stem + "/__init__.py")
+                )
+                if (
+                    valid
+                    and source in index.files
+                    and "tests_v9/service_module.py" in index.files
+                    and not any(
+                        (
+                            isinstance(n, ast.Name)
+                            and n.id == name
+                            and not isinstance(n.ctx, ast.Load)
+                        )
+                        or (isinstance(n, ast.arg) and n.arg == name)
+                        or (
+                            isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                            and n.name == name
+                        )
+                        for n in ast.walk(tree)
+                    )
+                    and any(
+                        isinstance(stmt, ast.ImportFrom)
+                        and stmt.lineno < node.lineno
+                        and stmt.module == "tests_v9.service_module"
+                        and stmt.level == 0
+                        and any(alias.name == name and alias.asname is None for alias in stmt.names)
+                        for stmt in tree.body
+                    )
+                ):
+                    add_edge(source, "import", node.lineno)
+                    continue
+            unresolved.append({"line": node.lineno, "call": name})
+            continue
         if name in _TREE_WIDE_CALLS:
             unbounded.add("tree_wide_scan")
         if name not in _LOADER_CALLS:
@@ -1083,6 +1383,15 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
     )
     external_imports = set()
     for call, function in pending:
+        slot = {"run_path": 0, "spec_from_file_location": 1}.get(_call_name(call))
+        if slot is not None and len(call.args) > slot:
+            location = _module_location(
+                call.args[slot], tree, [test_dir, *test_dir.parents, None], index
+            )
+            if location:
+                add_edge(location, "loader", call.lineno)
+                unbounded.add("dynamic_loader")
+                continue
         if _call_name(call) == "spec_from_file_location" and path_from_file:
             location = (
                 call.args[1]
@@ -1228,6 +1537,14 @@ def extract_test_dependencies(rel: str, text: str, index: _RepoIndex) -> dict | 
                     unbounded.add("tree_wide_scan")
                 else:
                     helper = _enclosing_function(node, parents)
+                    matched = _finite_import_targets(
+                        tree, node, helper, parents, roots, prepends, index
+                    )
+                    if matched:
+                        for path in matched:
+                            add_edge(path, "import", node.lineno)
+                        unbounded.add("dynamic_loader")
+                        continue
                     observed = set()
                     if (
                         isinstance(first, ast.Name)

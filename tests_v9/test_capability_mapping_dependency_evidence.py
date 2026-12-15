@@ -732,3 +732,70 @@ load(ROOT / 'services' / 'weather-service' / 'gdd.py')
     found = _relations("tests_v9/test_t.py", src)
     assert ("services/weather-service/gdd.py", "loader") in _edges(found)
     assert _relations("tests_v9/test_t.py", src + "load(unknown)")["unresolved"]
+
+
+def test_checked_module_needs_import_and_exact_tracked_target():
+    prefix = "from tests_v9.service_module import import_repo_module\n"
+    body = "import_repo_module('gdd', 'services/weather-service/gdd.py')"
+    found = _relations("tests_v9/test_t.py", prefix + body)
+    assert ("services/weather-service/gdd.py", "import") in _edges(found)
+    assert not found["bounded"] and not found["unresolved"]
+    for bad in [
+        body,
+        prefix + "import_repo_module=other\n" + body,
+        prefix + body.replace("'gdd'", "'wrong'"),
+        prefix + body.replace("gdd.py", "missing.py"),
+    ]:
+        assert _relations("tests_v9/test_t.py", bad)["unresolved"]
+
+
+def test_finite_imports_require_complete_and_unambiguous_rows():
+    txt = """@pytest.mark.parametrize(('kind','arg'), [('gdd', 0)])
+def test_read(kind,arg):
+    importlib.import_module(kind)
+"""
+    rel = "services/weather-service/tests/test_w.py"
+    found = _relations(rel, txt)
+    assert ("services/weather-service/gdd.py", "import") in _edges(found)
+    assert not found["bounded"] and not found["unresolved"]
+    for invalid in [
+        txt.replace("0)]", "0),('absent',1)]"),
+        txt.replace("0)]", "0),(dynamic,1)]"),
+        txt.replace("    importlib", "    kind=other\n    importlib"),
+    ]:
+        assert _relations(rel, invalid)["unresolved"]
+    index = ENGINE.repo_index([*_INDEX.files, "gdd.py"])
+    assert ENGINE.extract_test_dependencies(rel, txt, index)["unresolved"]
+
+
+def test_loop_paths_and_literal_defaults_retain_dynamic_floor():
+    txt = """ROOT=Path(__file__).parents[1]
+def load(folder,name="gdd"):
+    return spec_from_file_location('x',ROOT/'services'/folder/f'{name}.py')
+load('weather-service')
+load('auth','main')
+"""
+    found = _relations("tests_v9/test_t.py", txt)
+    assert not found["bounded"] and not found["unresolved"]
+    assert {e["source"] for e in found["edges"] if e["kind"] == "loader"} == {
+        "services/weather-service/gdd.py",
+        "services/auth/main.py",
+    }
+    assert _relations("tests_v9/test_t.py", txt + "load('auth',unknown)")["unresolved"]
+    loop = """ROOT=Path(__file__).parents[1]
+def test_location():
+    for name in ('gdd',):
+        spec_from_file_location('x',ROOT/'services/weather-service'/(name+'.py'))
+"""
+    assert not _relations("tests_v9/test_t.py", loop)["unresolved"]
+    assert _relations("tests_v9/test_t.py", loop.replace("'gdd',", "'gdd',runtime"))["unresolved"]
+
+
+def test_imported_module_file_must_not_be_shadowed():
+    src = """from services.auth import main
+runpy.run_path(str(Path(main.__file__)))
+"""
+    found = _relations("tests_v9/test_t.py", src)
+    assert ("services/auth/main.py", "loader") in _edges(found)
+    assert not found["bounded"] and not found["unresolved"]
+    assert _relations("tests_v9/test_t.py", src + "main=unknown")["unresolved"]

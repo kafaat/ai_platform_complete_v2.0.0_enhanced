@@ -935,8 +935,7 @@ def test_transition_operations_stay_in_reviewed_callables():
             ("field_tasks", "INSERT", "weather_create_task_from_operation_plan"),
             ("field_tasks", "UPDATE", "update_task"),
             ("weather_automation_cache", "INSERT", "_persist_cache"),
-            ("weather_automation_locations", "INSERT", "_persist_location"),
-            ("weather_automation_locations", "INSERT", "register_location_on_tenant_connection"),
+            ("weather_automation_locations", "INSERT", "_insert_location_if_absent"),
             ("weather_signals", "DELETE", "module"),
             ("weather_signals", "INSERT", "module"),
         ]

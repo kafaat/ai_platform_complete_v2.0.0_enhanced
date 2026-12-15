@@ -1369,7 +1369,7 @@ tables:
         - services/sahool-platform/api/weather_automation.py
       observed_operations:
         services/sahool-platform/api/weather_automation.py:
-          INSERT: 2
+          INSERT: 1
       closure_criteria:
       - Provide a tenant-scoped weather owner location registration API and route all platform location upserts through
         it.

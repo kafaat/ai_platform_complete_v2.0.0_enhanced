@@ -420,3 +420,26 @@ def test_empty_cdse_scene_log_carries_the_request_that_produced_it():
         "polygon_mask=",
     ):
         assert token in block, f"سطرُ المشهد الفارغ بلا {token} ⇒ السببُ غير منسوب بعد حذف البايتات"
+
+
+async def test_job_weather_registration_uses_only_committed_location():
+    from unittest.mock import AsyncMock, MagicMock
+
+    from api.weather_automation import WeatherAutomation
+
+    service = WeatherAutomation()
+    pool = MagicMock()
+    conn = AsyncMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    service.set_pool(pool)
+    conn.fetchrow.return_value = {"lat": 15.0, "lon": 44.0, "field_id": "original"}
+    await service.register_location_persistent(15.0001, 44.0001, "later")
+    sql = conn.execute.await_args.args[0]
+    assert "ON CONFLICT (location_key) DO NOTHING" in sql
+    assert service._locations[(15.0, 44.0)]["field_id"] == "original"
+    conn.fetchrow.side_effect = RuntimeError("readback unavailable")
+    await service.register_location_persistent(16.0, 44.0, "unconfirmed")
+    assert (16.0, 44.0) not in service._locations
+    conn.execute.side_effect = RuntimeError("write rejected")
+    await service.register_location_persistent(17.0, 44.0, "rejected")
+    assert (17.0, 44.0) not in service._locations

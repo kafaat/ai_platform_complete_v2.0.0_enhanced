@@ -218,24 +218,6 @@ class WeatherAutomation:
         self._locations = fresh
         return {"tracked": len(fresh), "added": added, "removed": len(removed)}
 
-    async def _persist_location(self, lat: float, lon: float, field_id: str | None) -> None:
-        if self._pool is None:
-            return
-        try:
-            async with self._pool.acquire() as conn:
-                await conn.execute(
-                    "INSERT INTO weather_automation_locations "
-                    "(location_key, lat, lon, field_id) VALUES ($1,$2,$3,$4) "
-                    "ON CONFLICT (location_key) DO UPDATE SET "
-                    "lat=EXCLUDED.lat, lon=EXCLUDED.lon, field_id=EXCLUDED.field_id",
-                    self._key_str(lat, lon),
-                    lat,
-                    lon,
-                    field_id,
-                )
-        except Exception as e:  # noqa: BLE001
-            logger.warning("فشل حفظ إحداثيّة الطقس: %s", e)
-
     async def _persist_cache(self, lat: float, lon: float, payload: dict) -> None:
         if self._pool is None:
             return
@@ -269,8 +251,22 @@ class WeatherAutomation:
         `register_location_on_tenant_connection` — يحرسه
         `test_routers_do_not_write_through_the_jobs_pool`.
         """
-        self.register_location(lat, lon, field_id)
-        await self._persist_location(lat, lon, field_id)
+        if self._pool is None:
+            self.register_location(lat, lon, field_id)
+            return
+        try:
+            async with self._pool.acquire() as conn:
+                await self._insert_location_if_absent(conn, lat, lon, field_id)
+                # The existing row can belong to a different field in this rounded
+                # cell. Publish only what the database actually retained.
+                row = await conn.fetchrow(
+                    _TRACKED_LOCATIONS_SQL + " WHERE location_key = $1", self._key_str(lat, lon)
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("فشل تثبيت موقع الطقس: %s", exc)
+            return
+        if row is not None:
+            self.register_location(row["lat"], row["lon"], row["field_id"])
 
     async def register_on_connection(self, conn, *, lat: float, lon: float, field_id: str) -> None:
         """يُثبِّت نيّة متابعة الطقس مع الحقل في معاملة المُستدعي؛ بلا نداء مزوّد.
@@ -311,6 +307,12 @@ class WeatherAutomation:
         الموثَّقة في `register_on_connection`. ولا تُمَسّ الذاكرة: يُحدِّثها المُستدعي
         بعد الالتزام.
         """
+        await self._insert_location_if_absent(conn, lat, lon, field_id)
+
+    async def _insert_location_if_absent(
+        self, conn, lat: float, lon: float, field_id: str | None
+    ) -> None:
+        """Both callers supply their own connection. Never replace a cell's first association."""
         await conn.execute(
             "INSERT INTO weather_automation_locations "
             "(location_key, lat, lon, field_id) VALUES ($1,$2,$3,$4) "

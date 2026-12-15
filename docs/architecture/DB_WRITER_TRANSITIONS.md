@@ -20,7 +20,7 @@ changed per-file counts by SQL operation, missing closure criteria, a claim of c
 inside one of these observation records. This is a source inventory and growth
 boundary; it does not enforce runtime database access.
 
-The five records currently contain 15 literal write matches across nine files.
+The five records currently contain 14 literal write matches across nine files.
 Counts include repeated statements and distinguish INSERT, UPDATE and DELETE.
 A replacement with the same verb and count, reuse of a shared SQL constant,
 dynamic SQL and ORM calls can escape this comparison. Counts do not measure
@@ -33,7 +33,7 @@ the per-file counts in `observed_operations` and regenerating triage.
 |---|---|---|---|
 | DATA-01 | `fields` | The platform contains the observed create/update/delete SQL in `field_context.py`, `platform_runtime.py` and `routers/fields.py`. No owner SQL write was measured by this scanner. | Add owner create/update/delete APIs before delegating these platform paths. Preserve tenant/field scope, row versions and retry behavior. |
 | DATA-01 | `field_tasks` | Owner scouting/inspection helpers and platform task/weather routes both contain writes. | Delegate platform PATCH, weather-plan creation and optional work-order task creation to the owner; retain transactionally consistent task events and replay identity. |
-| DATA-03 | `weather_automation_cache`, `weather_automation_locations` | Platform `weather_automation.py` contains location/cache upserts. | Supply owner persistence APIs and delegate every platform upsert after testing tenant ownership and retry identity. |
+| DATA-03 | `weather_automation_cache`, `weather_automation_locations` | Platform `weather_automation.py` uses one first-writer location insert for both callers. The job reads the persisted row before updating its scheduler. Cache upserts remain separate. | Supply owner persistence APIs and delegate every platform upsert after testing tenant ownership and retry identity. |
 | DATA-03 | `weather_signals` | `weather-signal-engine/src/main.py` replaces signals with DELETE/INSERT. | Move both statements into one owner API transaction; the worker becomes its caller. Test retry and rollback without exposing a partial replacement. |
 
 The exact file list and table-specific closure criteria live in

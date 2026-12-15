@@ -1622,10 +1622,9 @@ def test_imagery_automation():
 def test_automation_persistence():
     """استمرار الأتمتة: حفظ/تحميل من القاعدة + fallback بلا pool + لا إعادة معالجة بعد إعادة التشغيل."""
     import asyncio
-    import sys
-    import types
+    from unittest.mock import AsyncMock, patch
 
-    # stub weather-service reading + httpx
+    # Isolate the service boundaries and verify actual persistence across restart.
     class WD:
         temperature_c = 30.0
         humidity_pct = 25
@@ -1640,47 +1639,13 @@ def test_automation_persistence():
 
     # W1-22: الأتمتةُ تقرأ weather-service — يُستبدَل الاسمُ على الوحدة الحقيقيّة ثمّ يُعاد.
     import api.weather_service_client as _wsc
-
-    _real_current_reading = _wsc.current_reading
-    _wsc.current_reading = wfc
-    fh = types.ModuleType("httpx")
-
-    class FResp:
-        def __init__(s, d):
-            s._d = d
-
-        def raise_for_status(s):
-            pass
-
-        def json(s):
-            return s._d
-
-    class FClient:
-        store = {"items": []}
-
-        def __init__(s, *a, **k):
-            pass
-
-        async def __aenter__(s):
-            return s
-
-        async def __aexit__(s, *a):
-            return False
-
-        async def post(s, url, json=None):
-            if "/imagery/search" in url:
-                return FResp(
-                    {"items": FClient.store["items"].pop(0) if FClient.store["items"] else []}
-                )
-            return FResp({"job_id": "j1"})
-
-    fh.AsyncClient = FClient
-    fh.HTTPError = RuntimeError
-    sys.modules["httpx"] = fh
-    sys.modules.pop("api.weather_automation", None)
-    sys.modules.pop("api.imagery_automation", None)
+    from api import imagery_automation as imagery
     from api.imagery_automation import ImageryAutomation
     from api.weather_automation import WeatherAutomation
+
+    scene = {"id": "S2_001", "datetime": "2026-06-05", "raster_url": "s3://n"}
+    search = AsyncMock(return_value={"items": [scene]})
+    process = AsyncMock(return_value=True)
 
     r = []
     # pool وهمي مشترك — يربط args بأسماء الأعمدة (لا بالترتيب) لمقاومة تغيّر
@@ -1716,10 +1681,14 @@ def test_automation_persistence():
             if "imagery_automation_fields" in q:
                 s.st["imgf"][a[0]] = named
             elif "weather_automation_locations" in q:
-                s.st["wloc"][a[0]] = named
+                s.st["wloc"].setdefault(a[0], named)
             elif "weather_automation_cache" in q:
                 # cache: المفتاح location_key، القيمة data (ثاني عمود)
                 s.st["wc"][a[0]] = named.get("weather_data", a[1] if len(a) > 1 else None)
+
+        async def fetchrow(s, q, key):
+            assert "FROM weather_automation_locations" in q
+            return s.st["wloc"].get(key)
 
         async def fetch(s, q, *a):
             if "FROM imagery_automation_fields" in q:
@@ -1780,9 +1749,6 @@ def test_automation_persistence():
         ia = ImageryAutomation()
         ia.set_pool(pool)
         await ia.register_field_persistent("jawf", [44.3, 16.78, 44.36, 16.81])
-        FClient.store["items"] = [
-            [{"id": "S2_001", "datetime": "2026-06-05", "raster_url": "s3://n"}]
-        ]
         await ia.scan_all()
         if pool.st["imgf"]["jawf"].get("last_image_id") == "S2_001":
             r.append(("✓", "صور: حفظ last_image_id في القاعدة"))
@@ -1792,10 +1758,17 @@ def test_automation_persistence():
         if ia2.status()["fields"][0]["last_image_id"] == "S2_001":
             r.append(("✓", "صور: بعد إعادة التشغيل لا إعادة معالجة (last_image_id مستعاد)"))
 
-    try:
+        await ia2.scan_all()
+        assert search.await_count == 2
+        process.assert_awaited_once()
+        assert len(r) == 5, r
+
+    with (
+        patch.object(_wsc, "current_reading", wfc),
+        patch.object(imagery, "search_imagery_scenes", search),
+        patch.object(ImageryAutomation, "_trigger_indicators", process),
+    ):
         asyncio.run(run())
-    finally:
-        _wsc.current_reading = _real_current_reading
     return r
 
 
