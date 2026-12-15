@@ -239,6 +239,11 @@ def _relay_envelope() -> bytes:
 
 def _relay_handler(relay, status, js, tmp_path, monkeypatch):
     monkeypatch.setenv("WORKER_HEARTBEAT_DIR", str(tmp_path))
+    # Two services ship a top-level `worker_heartbeat`; under xdist another test may
+    # have cached the raster-service one. Import the platform module for this test
+    # only, and let monkeypatch restore the previous entry and sys.path afterwards.
+    monkeypatch.delitem(sys.modules, "worker_heartbeat", raising=False)
+    monkeypatch.syspath_prepend(str(PLATFORM / "api"))
     HeartbeatState = import_repo_module(
         "worker_heartbeat", "services/sahool-platform/api/worker_heartbeat.py"
     ).HeartbeatState

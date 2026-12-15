@@ -91226,12 +91226,12 @@
         {
           "source": "services/sahool-platform/api/worker_heartbeat.py",
           "kind": "import",
-          "line": 242
+          "line": 247
         },
         {
           "source": "services/sahool-platform/api/worker_heartbeat.py",
           "kind": "source_read",
-          "line": 243
+          "line": 248
         },
         {
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
