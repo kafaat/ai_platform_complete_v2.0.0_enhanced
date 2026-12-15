@@ -480,6 +480,7 @@ def test_partial_scene_direction(tmp_path, monkeypatch, calibrated, name):
     req.clip_polygon_geojson = transform_geom(CRS, "EPSG:4326", mapping(Polygon(ring)))
 
     async def saved(field_id, tenant_id):
+        assert (field_id, tenant_id) == ("fld_a", TENANT)
         return {"geometry": req.clip_polygon_geojson, "revision": 4}
 
     monkeypatch.setattr(db_persist, "fetch_field_geometry_with_revision", saved)
@@ -499,20 +500,40 @@ def test_partial_scene_direction(tmp_path, monkeypatch, calibrated, name):
 
 
 PARTIAL_SHAPES = {
-    # L-shapes: the in-scene part differs from the outside part, so a wrong offset is visible.
-    "left_L": ([(-1.95, 0.05), (1.95, 0.05), (1.95, 0.95), (-0.95, 0.95), (-0.95, 1.95), (-1.95, 1.95)], []),
-    "top_L": ([(0.05, -1.95), (1.95, -1.95), (1.95, -1.05), (0.95, -1.05), (0.95, 1.95), (0.05, 1.95)], []),
-    "right_L": ([(3.05, 0.05), (6.95, 0.05), (6.95, 1.95), (5.95, 1.95), (5.95, 0.95), (3.05, 0.95)], []),
-    "bottom_L": ([(0.05, 3.05), (0.95, 3.05), (0.95, 5.95), (1.95, 5.95), (1.95, 6.95), (0.05, 6.95)], []),
-    "left_hole_outside": (list(box(-1.95, 0.05, 1.95, 1.95).exterior.coords), [list(box(-1.9, 1.1, -1.1, 1.9).exterior.coords)]),
-    # Edge crosses column 1 without covering its centre: pixel-centre rule excludes it.
+    # L-shapes: the in-scene part differs from the outside part.
+    "left_L": (
+        [(-1.95, 0.05), (1.95, 0.05), (1.95, 0.95), (-0.95, 0.95), (-0.95, 1.95), (-1.95, 1.95)],
+        [],
+    ),
+    "top_L": (
+        [(0.05, -1.95), (1.95, -1.95), (1.95, -1.05), (0.95, -1.05), (0.95, 1.95), (0.05, 1.95)],
+        [],
+    ),
+    "right_L": (
+        [(3.05, 0.05), (6.95, 0.05), (6.95, 1.95), (5.95, 1.95), (5.95, 0.95), (3.05, 0.95)],
+        [],
+    ),
+    "bottom_L": (
+        [(0.05, 3.05), (0.95, 3.05), (0.95, 5.95), (1.95, 5.95), (1.95, 6.95), (0.05, 6.95)],
+        [],
+    ),
+    "left_hole_outside": (
+        list(box(-1.95, 0.05, 1.95, 1.95).exterior.coords),
+        [list(box(-1.9, 1.1, -1.1, 1.9).exterior.coords)],
+    ),
+    # Edge crosses column 1 without covering its centre.
     "edge_touch": (list(box(-1.95, 0.05, 1.4, 1.95).exterior.coords), []),
 }
 
 
 def _expected_partial_shape(ext, holes):
     poly = Polygon(ext, holes)
-    cells = [(r, c) for r in range(-10, 15) for c in range(-10, 15) if poly.contains(Point(c + 0.5, r + 0.5))]
+    cells = [
+        (r, c)
+        for r in range(-10, 15)
+        for c in range(-10, 15)
+        if poly.contains(Point(c + 0.5, r + 0.5))
+    ]
     scene = [(r, c) for r, c in cells if 0 <= r < 5 and 0 <= c < 5]
     return len(cells), len(scene), sum(1 for r, c in scene if PARTIAL_VALID[r, c])
 
@@ -524,6 +545,7 @@ def _set_partial_geometry(req, monkeypatch, ext, holes):
     req.clip_polygon_geojson = transform_geom(CRS, "EPSG:4326", mapping(Polygon(g(ext), [g(h) for h in holes])))
 
     async def saved(field_id, tenant_id):
+        assert (field_id, tenant_id) == ("fld_a", TENANT)
         return {"geometry": req.clip_polygon_geojson, "revision": 4}
 
     monkeypatch.setattr(db_persist, "fetch_field_geometry_with_revision", saved)
