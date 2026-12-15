@@ -1,0 +1,46 @@
+name: Transfer verified Farmland 1857 candidate only
+on:
+  push:
+    branches: [ci/transfer-farmland-1857-4fb09ddb]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  transfer:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/ci/transfer-farmland-1857-4fb09ddb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e0bc645e95bc142448767fef10c93c467efc1df5
+          fetch-depth: 0
+      - name: Transfer exact generated Git objects to isolated candidate ref
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          seed=e0bc645e95bc142448767fef10c93c467efc1df5
+          base=91253b057adddca853d27a8bec91229a346e8fb6
+          target=4fb09ddbd0b3eefe29677e3800e9d9eb4845473b
+          tree=d391d4a6b8e0583962169d3c2a6073f7d64f1430
+          ref=refs/heads/ci/candidate-farmland-1857-4fb09ddb
+          test "$(git rev-parse HEAD)" = "$seed"
+          test "$(git ls-remote origin refs/heads/codex/farmland-manual-owner-window-20261215 | cut -f1)" = "$seed"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$base"
+          gh api repos/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/runs/49477316318 --jq '.conclusion' | grep -Fx success
+          gh api repos/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/artifacts/16850336697/zip > "$RUNNER_TEMP/verified.zip"
+          echo "f41eda8672fef295216791d722841b0e16164b3d05f63e1b173fcb9fefea03b1  $RUNNER_TEMP/verified.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/verified.zip" carrier.bundle > "$RUNNER_TEMP/carrier.bundle"
+          echo "54f6576739cca495295daa8d6d701627cbdbe1bb0ed56065ff5724adb48940d9  $RUNNER_TEMP/carrier.bundle" | sha256sum -c -
+          git bundle verify "$RUNNER_TEMP/carrier.bundle"
+          git fetch "$RUNNER_TEMP/carrier.bundle" refs/heads/measured:refs/heads/measured
+          test "$(git rev-parse measured)" = "$target"
+          test "$(git rev-parse 'measured^{tree}')" = "$tree"
+          git merge-base --is-ancestor "$seed" measured
+          test "$(git diff --name-only "$seed" measured | wc -l)" -eq 16
+          git diff --stat "$seed" measured
+          git push origin "refs/heads/measured:$ref"
+          test "$(git ls-remote origin "$ref" | cut -f1)" = "$target"
+          echo "Candidate transfer verified; no PR ref, main, or deployment changed."
