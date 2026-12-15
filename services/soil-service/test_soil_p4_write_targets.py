@@ -9,6 +9,9 @@ import pytest
 
 def test_routes_match_storage_contracts():
     calls = set()
+    # What the routes actually write, per family and table: the allowlist must equal it, so
+    # widening an allowed column set without a route that needs it fails here.
+    used = {"evidence": {}, "products": {}}
     for filename in ["p4_workflow", "p5_certification", "p6_certification"]:
         source = Path(__file__).parent / "routers" / (filename + ".py")
         for call in ast.walk(ast.parse(source.read_text())):
@@ -24,8 +27,14 @@ def test_routes_match_storage_contracts():
             policy = p4_store._EVIDENCE if name == "_save_evidence" else p4_store._PRODUCTS
             p4_store._validate_write(policy, table, ident, extra)
             calls.add(table)
+            family = used["evidence" if name == "_save_evidence" else "products"]
+            seen_ident, seen_extra = family.setdefault(table, (ident, set()))
+            assert seen_ident == ident
+            seen_extra |= extra
     assert calls == set(p4_store._EVIDENCE) | set(p4_store._PRODUCTS)
     assert len(calls) == 7
+    for family, policy in (("evidence", p4_store._EVIDENCE), ("products", p4_store._PRODUCTS)):
+        assert used[family] == {t: (i, set(e)) for t, (i, e) in policy.items()}
 
 
 @pytest.mark.asyncio
