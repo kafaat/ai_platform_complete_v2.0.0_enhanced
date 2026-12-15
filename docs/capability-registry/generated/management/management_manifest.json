@@ -2,9 +2,9 @@
   "schema_version": "1.0.0",
   "inputs": {
     "docs/capability-registry/generated/capability_registry.json": "ae2dd50b6da57784561e7a4220fc4f246b41eb37ff1ff6d1f5e203ab2282f470",
-    "docs/capability-registry/generated/mapping/capability_mapping.json": "04a0cb50357413cf86d3736cb55460aa2cd535474b24da3fe7ffc3ad49533e97",
-    "docs/capability-registry/generated/evidence/capability_evidence_matrix.json": "300d230e5b147c753ee6942010761d72ecb53150ebc4991559dbdec245c430af",
-    "docs/capability-registry/generated/benchmark/capability_parity_matrix.json": "0c8ba05cc0facc327b68e2e52307276e592980a155bd07bc3ee45816d6b97208",
+    "docs/capability-registry/generated/mapping/capability_mapping.json": "1164c5d9c2bccff0abc32e2fa129c0cc00de18a69d518164ebf5dc9c3c18f1c5",
+    "docs/capability-registry/generated/evidence/capability_evidence_matrix.json": "0451051733b5c3434da7341683f81790c365274c80c598fc07725c2884c54033",
+    "docs/capability-registry/generated/benchmark/capability_parity_matrix.json": "ee2e39b5d23ed67b5f4ba3bedce074cd363ac344d5e3ff693f5085253be2339e",
     "docs/capability-registry/generated/benchmark/capability_investment_matrix.json": "bb15a8ccad4ad6ca6ccf794179c2a539599d7649e8d5b5c5b2efab3505e3e034",
     "docs/capability-registry/lifecycle.yaml": "b96d502f5cb4c433639804633a06c8254315ce0fb3a98f477308f27a77622391",
     "docs/capability-registry/maturity_levels.yaml": "58d9f790c529ec0698d708969fcb859db3347c4b9682775464fbc1bfdb965bf5",
@@ -16,7 +16,7 @@
     "capability_knowledge_graph.dot": "0448a33db2c78973f7cb97b44e2a77fe68afe90abf724bc36622b098a1e4b04a",
     "capability_knowledge_graph.json": "bbf364747f89ecf265aa83661c1c03f7cf6164615554bd732e0cca5945aa0f18",
     "capability_management_matrix.csv": "4003827a03e1aa4c046f8f45f008c44915b3606532be250ef3943feb4aacdf0f",
-    "capability_management_matrix.json": "2748b321fd30cdc6c6e153e1c09fa3efede0e04537ef6396f1586a88639da63b",
+    "capability_management_matrix.json": "e0e1446afae4fb506284e36f3dc8a9434faf192e64118d816ce52386a286a0f6",
     "coverage_dashboard.json": "bf21e7504f83ddac7db1ec9fb4b8892d780e172f68cb9669e9fc96e701222262"
   }
 }

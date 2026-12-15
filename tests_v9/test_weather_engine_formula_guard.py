@@ -156,3 +156,53 @@ def test_stage_kc_policy_is_not_an_et0_kernel(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     assert mod.main() == 0
+
+
+def test_shared_formula_is_inside_the_guard_scope(tmp_path, monkeypatch):
+    mod, _, _ = _isolated_guard(tmp_path, monkeypatch)
+    copied = tmp_path / "shared/parallel_weather.py"
+    copied.parent.mkdir(parents=True)
+    copied.write_text("def et0(t): return 0.0023 * (t + 17.8)\n", encoding="utf-8")
+    violations, canonical_ok = mod.scan()
+    assert canonical_ok
+    assert violations == ["shared/parallel_weather.py"]
+
+
+def _recorded_simulator(tmp_path, monkeypatch):
+    root = _GEN.parents[2]
+    source = (root / "shared/wofost/engine.py").read_text(encoding="utf-8")
+    original_config = json.loads(
+        (root / "docs/architecture/weather_engine_formula_allowlist.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    mod, _, config = _isolated_guard(tmp_path, monkeypatch)
+    simulator = tmp_path / "shared/wofost/engine.py"
+    simulator.parent.mkdir(parents=True)
+    simulator.write_text(source, encoding="utf-8")
+    cfg = json.loads(config.read_text(encoding="utf-8"))
+    cfg["reproducible_simulator"] = original_config["reproducible_simulator"]
+    config.write_text(json.dumps(cfg), encoding="utf-8")
+    return mod, simulator, config
+
+
+def test_simulator_exception_does_not_allow_a_second_formula_in_the_file(tmp_path, monkeypatch):
+    mod, simulator, _ = _recorded_simulator(tmp_path, monkeypatch)
+    assert mod.scan() == ([], True)
+    with simulator.open("a", encoding="utf-8") as f:
+        f.write("\ndef other_et0(t): return 0.0023 * (t + 17.8)\n")
+    assert mod.scan() == (["shared/wofost/engine.py"], True)
+
+
+def test_simulator_executable_drift_is_refused(tmp_path, monkeypatch):
+    mod, simulator, _ = _recorded_simulator(tmp_path, monkeypatch)
+    source = simulator.read_text(encoding="utf-8")
+    assert "et0 = 0.0023 *" in source
+    simulator.write_text(source.replace("et0 = 0.0023 *", "et0 = 0.0030 *"), encoding="utf-8")
+    assert mod.scan() == (["shared/wofost/engine.py"], True)
+
+
+def test_simulator_pin_cannot_be_reused_for_another_module(tmp_path, monkeypatch):
+    mod, simulator, _ = _recorded_simulator(tmp_path, monkeypatch)
+    (simulator.parent / "parallel_engine.py").write_bytes(simulator.read_bytes())
+    assert mod.scan() == (["shared/wofost/parallel_engine.py"], True)

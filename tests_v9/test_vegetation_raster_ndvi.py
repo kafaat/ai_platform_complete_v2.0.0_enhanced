@@ -21,6 +21,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = pytest.mark.unit  # CI يشغّل -m unit؛ بلا الوسم لا يُنفَّذ
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
@@ -226,7 +228,9 @@ async def _indicators_service_response(field_id: str, season_id: str, *, measure
     indicators = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(indicators)  # يُدرج دليلَه في sys.path ويستورد observation_runtime
 
-    import observation_runtime
+    observation_runtime = import_repo_module(
+        "observation_runtime", "services/indicators-service/observation_runtime.py"
+    )
 
     # حزمةُ الراستر (مُدخَلُ المُنتِج) بشكل ``field_indicator_observation_bundle`` — رصدٌ واحد.
     raster_bundle = {
@@ -568,7 +572,9 @@ async def test_measured_cdse_native_qa_reaches_production_gate_via_canonical_own
     assert product["quality_score"] >= 0.6
 
     await _indicators_service_response(field, "season_2026")  # load the actual owner adapter
-    import observation_runtime
+    observation_runtime = import_repo_module(
+        "observation_runtime", "services/indicators-service/observation_runtime.py"
+    )
 
     canonical = observation_runtime.canonicalize_bundle(
         bundle=owner["bundle"], tenant_id=UUID(_TENANT), season_id="season_2026"

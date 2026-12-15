@@ -106,7 +106,7 @@ def _swap_or_confirm(
 
 
 def execute_activation(command: dict[str, Any], tenant_id: str) -> dict[str, Any]:
-    validate_runtime()
+    validate_runtime(command["target_environment"])
     if not ADAPTER_ID:
         raise RegistryError("REGISTRY_ADAPTER_ID is required")
     cid = command["activation_command_id"]
@@ -158,7 +158,7 @@ def execute_activation(command: dict[str, Any], tenant_id: str) -> dict[str, Any
 
 
 def execute_rollback(command: dict[str, Any], tenant_id: str) -> dict[str, Any]:
-    validate_runtime()
+    validate_runtime(command["target_environment"])
     if not ADAPTER_ID:
         raise RegistryError("REGISTRY_ADAPTER_ID is required")
     cid = command["rollback_command_id"]

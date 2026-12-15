@@ -88,7 +88,9 @@ def test_the_measured_example_is_still_recorded():
     phase23 = {e for e in frozen if e.startswith("tests_v9/test_roadmap_phase23.py::")}
     # The trial-engine report now has a real asserted unit regression; regenerating
     # the native baseline removed exactly that one entry (140 -> 139).
-    assert len(phase23) >= 139, (
+    # test_automation_persistence now asserts its five restart conditions (R12),
+    # so regenerating removed that entry as well (139 -> 138).
+    assert len(phase23) >= 138, (
         f"عدد دوالّ phase23 المرصودة انخفض إلى {len(phase23)} — إن أُصلِحت فحدّث الأساس"
     )
 

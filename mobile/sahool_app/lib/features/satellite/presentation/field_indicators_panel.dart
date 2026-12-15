@@ -22,6 +22,7 @@ import 'field_indicators_cubit.dart';
 const Map<String, String> kIndicatorNameAr = {
   'lai': 'LAI (مساحة الأوراق)',
   'water_stress': 'إجهاد مائي تفسيريّ',
+  'msavi': 'MSAVI (تعديل التربة الذاتيّ)',
 };
 
 String indicatorLabel(String id, List<IndexOption> options) {
@@ -90,22 +91,12 @@ class _HealthCard extends StatelessWidget {
                   ),
               ],
             ),
-            if (snap.health?.noteAr != null) ...[
-              const SizedBox(height: SahoolSpacing.xs),
-              Text(
-                snap.health!.noteAr!,
-                key: const ValueKey('health_note'),
-                style: context.textStyles.bodySmall,
-              ),
-            ],
-            if (snap.health?.agronomicHealthAssessed != true) ...[
-              const SizedBox(height: SahoolSpacing.xs),
-              Text(
-                'لم يُثبت تقييم صحّة المحصول من هذه المؤشّرات.',
-                key: const ValueKey('health_scope'),
-                style: context.textStyles.bodySmall,
-              ),
-            ],
+            const SizedBox(height: SahoolSpacing.xs),
+            Text(
+              snap.health?.displayNoteAr ?? kGreennessOnlyNoteAr,
+              key: const ValueKey('health_note'),
+              style: context.textStyles.bodySmall,
+            ),
             const SizedBox(height: SahoolSpacing.sm),
             Text(
               'NDVI الحاليّ: ${ndvi?.value == null ? kNotMeasured : fmtNumber(ndvi!.value, decimals: 2)}',
@@ -378,11 +369,11 @@ class IndicatorTilesGrid extends StatelessWidget {
               width: w,
               child: MetricTile(
                 key: ValueKey('indicator_${r.id}'),
-                label: indicatorLabel(r.displayIndicator, options),
+                label: indicatorLabel(r.valueIndicatorId, options),
                 value: r.value,
                 unit: r.unit,
                 decimals: 2,
-                caption: r.estimated ? 'تقدير' : null,
+                caption: r.captionAr,
               ),
             ),
         ],

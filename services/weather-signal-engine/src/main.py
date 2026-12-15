@@ -31,6 +31,7 @@ import json
 import logging
 import os
 import time
+from contextlib import AsyncExitStack
 from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -180,6 +181,12 @@ async def process_overlay(conn, overlay: dict) -> int:
         return 0
     types = [s["signal_type"] for s in signals]
     async with conn.transaction():
+        # A concurrent DELETE cannot see an uncommitted first INSERT. Acquire
+        # the lock in a separate statement so READ COMMITTED refreshes the snapshot.
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            json.dumps(["weather_signals", tenant_id, field_id]),
+        )
         await conn.execute(_DELETE_CURRENT_SQL, tenant_id, field_id, types)
         for s in signals:
             await conn.execute(
@@ -194,7 +201,16 @@ async def process_overlay(conn, overlay: dict) -> int:
     return len(signals)
 
 
-async def run_cycle(pool) -> CycleReport:
+async def _write_scoped(writer_pool, overlay):
+    """Use a separate transaction per field. A writer failure must never retry as jobs."""
+    async with writer_pool.acquire() as writer, writer.transaction():
+        await writer.execute(
+            "SELECT set_config('app.current_tenant', $1, true)", str(overlay["tenant_id"])
+        )
+        return await process_overlay(writer, overlay)
+
+
+async def run_cycle(pool, writer_pool=None) -> CycleReport:
     """دورة واحدة: يجلب أحدث التراكبات الطازجة ويولّد إشاراتها. يُرجِع حالتها المُسمّاة.
 
     **لا تراكب طازجاً ≠ لا خطر.** حين يعود الاستعلامُ فارغاً يُسأل الجدولُ عن أحدث صفٍّ
@@ -220,7 +236,10 @@ async def run_cycle(pool) -> CycleReport:
             if not is_evaluable(ov):
                 unevaluable += 1
             try:
-                total += await process_overlay(conn, ov)
+                if writer_pool is None:
+                    total += await process_overlay(conn, ov)
+                else:
+                    total += await _write_scoped(writer_pool, ov)
             except Exception as exc:  # noqa: BLE001 — صفٌّ واحدٌ لا يُسقِط الدفعة
                 failed += 1
                 log.warning(
@@ -248,24 +267,66 @@ async def run() -> None:
     pool = await retry_startup_connect(
         asyncpg.create_pool, JOBS_DSN, statement_cache_size=0, min_size=1, max_size=4
     )
+    async with AsyncExitStack() as stack:
+        stack.push_async_callback(pool.close)
+        writer_pool = None
+        writer_dsn = os.getenv("WEATHER_SIGNAL_WRITER_DATABASE_URL")
+        if writer_dsn is not None:
+            if not writer_dsn.strip() or writer_dsn == JOBS_DSN:
+                raise ValueError("A distinct weather signal writer is required")
+            writer_pool = await retry_startup_connect(
+                asyncpg.create_pool, writer_dsn, statement_cache_size=0, min_size=1, max_size=2
+            )
+            stack.push_async_callback(writer_pool.close)
+            await verify_role_split(pool, writer_pool)
+        else:
+            log.warning("Legacy jobs writer active for weather_signals")
+        await _serve(pool, writer_pool)
+
+
+async def verify_role_split(reader, writer):
+    """Check effective permissions before publishing readiness in split mode."""
+    query = """
+        SELECT current_user AS principal,
+               ROW(current_database(), inet_server_addr(), inet_server_port(),
+                   'weather_signals'::regclass::oid) AS destination,
+               has_any_column_privilege('weather_signals','INSERT')
+                 OR has_any_column_privilege('weather_signals','UPDATE')
+                 OR has_table_privilege('weather_signals','DELETE,TRUNCATE') AS can_mutate,
+               has_table_privilege('weather_signals','INSERT')
+                 AND has_table_privilege('weather_signals','DELETE')
+                 AND has_table_privilege('weather_signals','SELECT') AS can_replace,
+               rolsuper OR rolbypassrls AS bypass
+        FROM pg_roles WHERE rolname=current_user
+    """
+    source, target = await reader.fetchrow(query), await writer.fetchrow(query)
+    if (
+        source["principal"] == target["principal"]
+        or source["destination"] != target["destination"]
+        or source["can_mutate"]
+        or source["bypass"]
+        or not target["can_replace"]
+        or target["bypass"]
+    ):
+        raise RuntimeError("Weather signal reader/writer separation failed")
+
+
+async def _serve(pool, writer_pool) -> None:
     _touch_worker_file(READY_FILE)
     _touch_worker_file(HEARTBEAT_FILE)
     log.info("✓ weather-signal-engine بدأ — دورة كلّ %ss", INTERVAL_SEC)
     previous_state: str | None = None
-    try:
-        while True:
-            try:
-                report = await run_cycle(pool)
-                # النبضةُ تشهد لحياة العامل لا لوجود بيانات؛ الحالةُ في السجلّ تقول الثاني.
-                _touch_worker_file(HEARTBEAT_FILE)
-                level, msg = describe_cycle(report, previous_state)
-                log.log(level, msg)
-                previous_state = report.state
-            except Exception as e:  # noqa: BLE001 — فشل دورة واحدة لا يُسقِط الحلقة
-                log.warning("تعذّرت دورة توليد الإشارات: %s", e)
-            await asyncio.sleep(INTERVAL_SEC)
-    finally:
-        await pool.close()
+    while True:
+        try:
+            report = await run_cycle(pool, writer_pool)
+            # النبضةُ تشهد لحياة العامل لا لوجود بيانات؛ الحالةُ في السجلّ تقول الثاني.
+            _touch_worker_file(HEARTBEAT_FILE)
+            level, msg = describe_cycle(report, previous_state)
+            log.log(level, msg)
+            previous_state = report.state
+        except Exception as e:  # noqa: BLE001 — فشل دورة واحدة لا يُسقِط الحلقة
+            log.warning("تعذّرت دورة توليد الإشارات: %s", e)
+        await asyncio.sleep(INTERVAL_SEC)
 
 
 if __name__ == "__main__":

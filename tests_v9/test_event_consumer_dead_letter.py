@@ -24,6 +24,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -237,7 +239,14 @@ def _relay_envelope() -> bytes:
 
 def _relay_handler(relay, status, js, tmp_path, monkeypatch):
     monkeypatch.setenv("WORKER_HEARTBEAT_DIR", str(tmp_path))
-    from worker_heartbeat import HeartbeatState
+    # Two services ship a top-level `worker_heartbeat`; under xdist another test may
+    # have cached the raster-service one. Import the platform module for this test
+    # only, and let monkeypatch restore the previous entry and sys.path afterwards.
+    monkeypatch.delitem(sys.modules, "worker_heartbeat", raising=False)
+    monkeypatch.syspath_prepend(str(PLATFORM / "api"))
+    HeartbeatState = import_repo_module(
+        "worker_heartbeat", "services/sahool-platform/api/worker_heartbeat.py"
+    ).HeartbeatState
 
     async def post(_tenant, _body):
         return status, {"detail": "x"}

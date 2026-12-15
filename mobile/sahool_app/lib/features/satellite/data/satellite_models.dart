@@ -3,7 +3,12 @@
 // والسلسلة نفسها، وقراءة لحظيّة من vegetation /v1/analyze. صدق: كلّ قيمة غائبة
 // تبقى null (يعرضها الـUI «غير مقيس») — لا صفر ولا تخمين.
 
-double? _num(Object? v) => v is num ? v.toDouble() : null;
+double? _num(Object? v) => v is num && v.isFinite ? v.toDouble() : null;
+
+String? _text(Object? v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
+
+const String kGreennessOnlyNoteAr =
+    'يعرض هذا المؤشّر خضرة الغطاء؛ لا يكفي NDVI وحده لتقييم صحّة المحصول.';
 
 /// مؤشّر قابل للاختيار (من GET /api/v1/indicators/catalog).
 class IndexOption {
@@ -125,10 +130,26 @@ class IndicatorReading {
   /// true حين المصدر تقدير لا raster حقيقيّ.
   final bool estimated;
 
-  /// الهوية الحسابية التي صرّح بها الخادم؛ id يبقى مفتاح العقد المتوافق.
+  /// هويّة القيمة التي سمّاها المنتج؛ لا نستنتج MSAVI من مفتاح savi القديم وحده.
   final String? actualIndicator;
   final String? formulaRef;
-  String get displayIndicator => actualIndicator ?? id;
+
+  String get displayIndicator => valueIndicatorId;
+  String get valueIndicatorId => actualIndicator ?? id;
+
+  String? get identityNoteAr =>
+      actualIndicator != null && actualIndicator != id
+      ? 'القيمة ${actualIndicator!.toUpperCase()}؛ وردت باسم ${id.toUpperCase()}.'
+      : null;
+
+  String? get captionAr {
+    final parts = [
+      if (estimated) 'تقدير',
+      if (identityNoteAr != null) identityNoteAr!,
+      if (formulaRef != null) 'الصيغة المعلنة: $formulaRef',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
 }
 
 /// تصنيف الغطاء كما يُصدره الخادم (health.*). خدمة الغطاء تُعلن صراحةً أنّ تصنيف
@@ -157,6 +178,17 @@ class HealthLabel {
   bool get isGreennessOnly =>
       agronomicHealthAssessed == false ||
       (semantics?.startsWith('canopy_greenness') ?? false);
+
+  /// يظهر الامتناع حتى عندما لا يرسل الفرع المركّب note_ar.
+  String get displayNoteAr {
+    final abstention =
+        abstentionReason == 'crop_stage_and_season_context_unavailable'
+        ? 'لم تُقيَّم صحّة المحصول لغياب مرحلة النموّ والموسم.'
+        : isGreennessOnly
+        ? 'لم تُقيَّم صحّة المحصول؛ المعروض تصنيف لخضرة الغطاء فقط.'
+        : kGreennessOnlyNoteAr;
+    return [if (noteAr != null) noteAr!, abstention].toSet().join(' ');
+  }
 }
 
 /// لقطة المؤشّرات الحاليّة لحقل.
@@ -184,8 +216,8 @@ class IndicatorSnapshot {
               value: _num(v['value']),
               unit: _displayUnit(unit),
               estimated: v['estimated'] == true,
-              actualIndicator: _optionalString(v['actual_indicator']),
-              formulaRef: _optionalString(v['formula_ref']),
+              actualIndicator: _text(v['actual_indicator']),
+              formulaRef: _text(v['formula_ref']),
             ),
           );
           final at = DateTime.tryParse('${v['data_available_at'] ?? ''}');
@@ -203,9 +235,8 @@ class IndicatorSnapshot {
             id: '${m['id'] ?? m['name'] ?? ''}',
             value: _num(m['value']),
             unit: _displayUnit(m['unit']),
-            estimated: m['estimated'] == true,
-            actualIndicator: _optionalString(m['actual_indicator']),
-            formulaRef: _optionalString(m['formula_ref']),
+            actualIndicator: _text(m['actual_indicator']),
+            formulaRef: _text(m['formula_ref']),
           ),
         );
       }
@@ -262,6 +293,3 @@ String? _displayUnit(Object? unit) {
   if (unit == 'm2/m2') return 'م²/م²';
   return unit;
 }
-
-String? _optionalString(dynamic value) =>
-    value is String && value.trim().isNotEmpty ? value.trim() : null;

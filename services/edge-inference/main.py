@@ -197,6 +197,8 @@ class EdgeHealthCheck(BaseModel):
     models_loaded: dict[str, bool]
     last_sync: str | None
     queue_size: int
+    dead_letter_size: int
+    sync_review_required: bool
     uptime_seconds: float
 
 
@@ -206,6 +208,7 @@ _start_time = time.time()
 @app.get("/healthz")
 async def health_check() -> EdgeHealthCheck:
     sync = get_sync_service()
+    rejected = sync.dead_letter_size()
     return EdgeHealthCheck(
         status="alive",
         service="edge-inference",
@@ -214,6 +217,8 @@ async def health_check() -> EdgeHealthCheck:
         models_loaded=_bundles.health_snapshot(),
         last_sync=sync.last_sync.isoformat() if sync.last_sync else None,
         queue_size=sync.queue_size(),
+        dead_letter_size=rejected,
+        sync_review_required=rejected > 0,
         uptime_seconds=time.time() - _start_time,
     )
 
@@ -499,17 +504,24 @@ async def estimate_yield(
 @app.post("/v1/sync/trigger")
 async def trigger_sync(x_agent_token: str = Header(None)):
     _require_service_token(x_agent_token)
+    sync = get_sync_service()
     if OFFLINE_MODE:
+        rejected = sync.dead_letter_size()
         return {
             "status": "offline",
-            "message": "Cannot sync in offline mode. Results queued locally.",
+            "message": "Automatic sync is disabled; pending and rejected results remain separate.",
+            "remaining_queue": sync.queue_size(),
+            "dead_letter_size": rejected,
+            "sync_review_required": rejected > 0,
         }
-    sync = get_sync_service()
     synced_count = await sync.process_queue()
+    rejected = sync.dead_letter_size()
     return {
         "status": "success",
         "synced_items": synced_count,
         "remaining_queue": sync.queue_size(),
+        "dead_letter_size": rejected,
+        "sync_review_required": rejected > 0,
         "timestamp": datetime.now(UTC).isoformat(),
     }
 

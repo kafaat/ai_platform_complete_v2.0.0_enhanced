@@ -26,13 +26,17 @@ class ERPReadUnavailable(RuntimeError):
     """A failed read is distinct from a successful empty catalog."""
 
 
+class ERPWriteOutcomeUnknown(RuntimeError):
+    """The provider may have committed; reconcile it before any further send."""
+
+
 def _journal_entry_name(resp) -> str | None:
     """The created document name from a Frappe insert reply, or None if absent/malformed."""
     try:
         name = (resp.json().get("data") or {}).get("name")
-    except Exception:  # noqa: BLE001 — the post succeeded; a missing receipt is not a failure
+    except Exception:  # noqa: BLE001 — an accepted response without a receipt is ambiguous
         return None
-    return name if isinstance(name, str) and name else None
+    return name.strip() if isinstance(name, str) and name.strip() else None
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -65,9 +69,10 @@ class ERPProvider(ABC):
 
     @abstractmethod
     async def push_field_cost(self, cost: dict) -> bool | str:
-        """يدفع تكلفة حقل إلى ERP (محاسبة تحليليّة). قيمة صادقة عند النجاح.
+        """يدفع تكلفة حقل إلى ERP (محاسبة تحليليّة) ويعيد معرّف إيصال حقيقيّ.
 
-        نصّ = معرّف الإيصال لدى المزوّد (يُحفَظ في odoo_entry_id)؛ True = قُبل بلا إيصال.
+        نصّ غير فارغ فقط = نجاح؛ False = رفض يحتاج تسوية، وليس ترخيصاً للإعادة.
+        NotImplementedError محجوز لما قبل الإرسال. غياب الإيصال/فقد الردّ نتيجة غامضة.
         """
         ...
 
@@ -301,14 +306,19 @@ class ERPNextProvider(ERPProvider):
                 json={"data": entry},
             )
             if resp.status_code in (200, 201):
-                return _journal_entry_name(resp) or True
+                receipt = _journal_entry_name(resp)
+                if receipt is None:
+                    raise ERPWriteOutcomeUnknown("erpnext_receipt_missing")
+                return receipt
             logger.warning(
                 "ERPNext push_field_cost رُفض (%s): %s", resp.status_code, resp.text[:200]
             )
             return False
-        except Exception as e:  # noqa: BLE001 — لا نخفي الفشل، نُرجِع False
+        except ERPWriteOutcomeUnknown:
+            raise
+        except Exception as e:  # noqa: BLE001 — a lost response does not prove a rejected write
             logger.warning("ERPNext push_field_cost تعذّر: %s", type(e).__name__)
-            return False
+            raise ERPWriteOutcomeUnknown("erpnext_write_outcome_unknown") from e
 
     async def health(self) -> dict:
         """جاهزيّة تفصيليّة صادقة: الاتصال قد يكون أخضر بينما نشرُ القيود المحاسبيّة
@@ -403,10 +413,10 @@ class OdooProvider(ERPProvider):
             {"external_id": w.get("id"), "name": w.get("name"), "code": w.get("code")} for w in rows
         ]
 
-    async def push_field_cost(self, cost: dict) -> bool:
+    async def push_field_cost(self, cost: dict) -> str:
         # يعتمد المحاسبة التحليليّة في Odoo (analytic account)
         try:
-            await self.odoo.call(
+            receipt = await self.odoo.call(
                 "account.analytic.line",
                 "create",
                 [
@@ -416,10 +426,15 @@ class OdooProvider(ERPProvider):
                     }
                 ],
             )
-            return True
+            # Odoo create returns the created record ID; bool is not an ID.
+            if not isinstance(receipt, int) or isinstance(receipt, bool) or receipt <= 0:
+                raise ERPWriteOutcomeUnknown("odoo_receipt_missing")
+            return str(receipt)
+        except ERPWriteOutcomeUnknown:
+            raise
         except Exception as e:  # noqa: BLE001
             logger.warning("Odoo push_field_cost تعذّر: %s", type(e).__name__)
-            return False
+            raise ERPWriteOutcomeUnknown("odoo_write_outcome_unknown") from e
 
     async def health(self) -> dict:
         ok = await self.authenticate()

@@ -93,8 +93,18 @@ fi
 applied=0
 for f in "${migrations[@]}"; do
   # ② مجرى دخلٍ معزول لكلّ استدعاء — لا يستطيع ابنٌ سرقة تحكّم الأب.
-  psql -X -h "$host" -p "$port" -U "$user" -d "$database" \
-    -v ON_ERROR_STOP=1 -q -f "$mig_dir/$f" </dev/null
+  # Preserve stdout, stderr and the psql failure status. Only the two historical
+  # labels in this migration are affected. SQL bytes and CONTEXT stay untouched.
+  if [[ "$f" == v183_decision_lineage_integrity_hardening.sql ]]; then
+    {
+      psql -X -h "$host" -p "$port" -U "$user" -d "$database" \
+        -v ON_ERROR_STOP=1 -q -f "$mig_dir/$f" </dev/null 2>&1 1>&3 |
+        sed -E 's/^(psql:.*:([0-9]+): )?(ERROR:[[:blank:]]+)v182 (cannot govern [0-9]+ orphan review_decisions without tenant_id|found [0-9]+ orphan lifecycle rows; reconcile before promotion)$/\1\3v183 \4/' >&2
+    } 3>&1
+  else
+    psql -X -h "$host" -p "$port" -U "$user" -d "$database" \
+      -v ON_ERROR_STOP=1 -q -f "$mig_dir/$f" </dev/null
+  fi
   applied=$((applied + 1))
   printf 'migration[%d/%d] %s\n' "$applied" "$expected" "$f"
 done

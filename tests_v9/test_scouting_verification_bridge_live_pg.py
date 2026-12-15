@@ -32,6 +32,8 @@ from test_field_task_inspection_live_pg import (
     httpx,
 )
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(bool(_WHY), reason=f"declared skip (not a pass): {_WHY}"),
@@ -215,8 +217,12 @@ class BridgeLive(Live):
             base_url="http://vegetation",
             timeout=30,
         )
-        self.fm_verification = importlib.import_module("fm_verification")
-        from fm_verification_client import VegetationVerificationClient
+        self.fm_verification = import_repo_module(
+            "fm_verification", "services/field-management-service/fm_verification.py"
+        )
+        VegetationVerificationClient = import_repo_module(
+            "fm_verification_client", "services/field-management-service/fm_verification_client.py"
+        ).VegetationVerificationClient
 
         self.remote_client = VegetationVerificationClient(self.vegetation_http)
         self.mp.setattr(self.fm_verification, "remote_client", self.remote_client)
@@ -394,7 +400,11 @@ class BridgeLive(Live):
 
     @asynccontextmanager
     async def app_connection(self, name="reviewer"):
-        from fm_gateway import Caller, caller_connection
+        _checked_fm_gateway = import_repo_module(
+            "fm_gateway", "services/field-management-service/fm_gateway.py"
+        )
+        Caller = _checked_fm_gateway.Caller
+        caller_connection = _checked_fm_gateway.caller_connection
 
         role = {
             "reviewer": "agronomist",

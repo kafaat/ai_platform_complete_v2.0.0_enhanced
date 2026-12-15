@@ -116,6 +116,113 @@ def test_a_write_the_contract_permits_is_not_caught(tmp_path, monkeypatch):
     assert MOD.survey() == {}
 
 
+def _legacy_scope_sandbox(tmp_path, monkeypatch):
+    _sandbox(
+        tmp_path,
+        monkeypatch,
+        contract=_OWNED_ELSEWHERE,
+        source='SQL = "INSERT INTO ledger (a) VALUES ($1)"\n',
+    )
+    document = MOD.yaml.safe_load(MOD.CONTRACT.read_text(encoding="utf-8"))
+    document["tables"]["ledger"]["legacy_write_scope"] = {
+        "status": "pending_owner_cutover",
+        "authorizes_writes": False,
+        "evidence_scope": "python_sql_literals",
+        "finding_ids": ["DATA-01"],
+        "observed_operations": {"services/probe-service/store.py": {"INSERT": 1}},
+        "observed_writer_sites": {"probe-service": ["services/probe-service/store.py"]},
+        "closure_criteria": [
+            "Route writes through the owner API with tenant-scoped retry tests.",
+            "Verify the target database rejects writes by the former writer role.",
+        ],
+    }
+    MOD.BASELINE.write_text(
+        json.dumps({"violations": {"ledger::probe-service": ["services/probe-service/store.py"]}}),
+        encoding="utf-8",
+    )
+    return document
+
+
+def _save_scope_contract(document):
+    MOD.CONTRACT.write_text(MOD.yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "defect",
+    [
+        "new_writer",
+        "new_path",
+        "stale_path",
+        "closed_status",
+        "authorizes",
+        "widened_writers",
+        "mirror",
+        "empty_closure",
+        "malformed_sites",
+    ],
+)
+def test_legacy_write_scope_cannot_hide_growth_or_grant_permission(tmp_path, monkeypatch, defect):
+    document = _legacy_scope_sandbox(tmp_path, monkeypatch)
+    table = document["tables"]["ledger"]
+    scope = table["legacy_write_scope"]
+    if defect in {"new_writer", "new_path"}:
+        path = tmp_path / (
+            "services/new-writer/store.py"
+            if defect == "new_writer"
+            else "services/probe-service/new_path.py"
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('SQL = "UPDATE ledger SET a = 1"\n', encoding="utf-8")
+    elif defect == "stale_path":
+        scope["observed_writer_sites"]["probe-service"].append("services/probe-service/retired.py")
+    elif defect == "closed_status":
+        scope["status"] = "closed"
+    elif defect == "authorizes":
+        scope["authorizes_writes"] = True
+    elif defect == "widened_writers":
+        table["writers"].append("probe-service")
+    elif defect == "mirror":
+        table["mirror"] = "probe-service"
+    elif defect == "empty_closure":
+        scope["closure_criteria"] = []
+    else:
+        scope["observed_writer_sites"] = []
+    _save_scope_contract(document)
+    assert any(p.startswith("legacy_write_scope: ledger:") for p in MOD.findings())
+
+
+def test_observed_legacy_scope_does_not_remove_the_unauthorized_writer(tmp_path, monkeypatch):
+    document = _legacy_scope_sandbox(tmp_path, monkeypatch)
+    _save_scope_contract(document)
+    assert MOD.survey() == {"ledger::probe-service": ["services/probe-service/store.py"]}
+    assert not [p for p in MOD.findings() if p.startswith("legacy_write_scope:")]
+
+
+def test_field_and_weather_transitions_expose_debt_without_permission_expansion():
+    contract = MOD.load_contract()
+    expected_owners = {
+        "fields": "field-management-service",
+        "field_tasks": "field-management-service",
+        "weather_automation_cache": "weather-service",
+        "weather_automation_locations": "weather-service",
+        "weather_signals": "weather-service",
+    }
+    for table, owner in expected_owners.items():
+        meta = contract[table]
+        assert "legacy_write_scope" in meta, table
+        assert meta["owner"] == owner and meta["writers"] == [owner]
+        assert meta.get("mirror") is None
+        assert meta["legacy_write_scope"]["authorizes_writes"] is False
+    violations = MOD.survey()
+    assert {
+        "fields::sahool-platform",
+        "field_tasks::sahool-platform",
+        "weather_automation_cache::sahool-platform",
+        "weather_automation_locations::sahool-platform",
+        "weather_signals::weather-signal-engine",
+    } <= violations.keys()
+
+
 def test_a_documented_interim_bridge_is_not_a_violation(tmp_path, monkeypatch):
     """الحدُّ المُعلَن حقيقيّ: `mirror` إذنٌ صريحٌ في العقد لا انحراف.
 
@@ -763,3 +870,73 @@ def test_crop_root_policies_is_read_never_written_until_w1_05_lands_a_writer():
             "sahool-platform"
         ]
         assert "crop_root_policies" in stored["read_never_written"]
+
+
+@pytest.mark.parametrize("change", ["duplicate", "replace", "missing", "boolean", "stale"])
+def test_operation_drift_in_known_file(tmp_path, monkeypatch, change):
+    document = _legacy_scope_sandbox(tmp_path, monkeypatch)
+    scope = document["tables"]["ledger"]["legacy_write_scope"]
+    path = "services/probe-service/store.py"
+    source = tmp_path / path
+    if change == "duplicate":
+        source.write_text(source.read_text(encoding="utf-8") * 2, encoding="utf-8")
+    elif change == "replace":
+        source.write_text('SQL = "DELETE FROM ledger WHERE a = 1"', encoding="utf-8")
+    elif change == "missing":
+        del scope["observed_operations"]
+    elif change == "boolean":
+        scope["observed_operations"][path]["INSERT"] = True
+    else:
+        scope["observed_operations"][path]["INSERT"] = 2
+    _save_scope_contract(document)
+    assert MOD.write_sites() == {"ledger::probe-service": [path]}
+    assert any("operation" in p for p in MOD.legacy_scope_findings())
+
+
+def test_transition_operations_stay_in_reviewed_callables():
+    """Detect same-file moves which leave the table/verb count unchanged.
+
+    These are regression expectations, never permissions. Drop each legacy
+    expectation on cutover together with its observed site in db_ownership.
+    """
+    import ast
+
+    actual = []
+    for table, meta in MOD.load_contract().items():
+        scope = meta.get("legacy_write_scope")
+        if not scope:
+            continue
+        for path in scope["observed_operations"]:
+            rel = Path(path)
+            tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+            parents = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+            for literal in ast.walk(tree):
+                if not isinstance(literal, ast.Constant) or not isinstance(literal.value, str):
+                    continue
+                for key, verb in MOD._write_operations(rel, literal):
+                    if key.split("::")[0] != table:
+                        continue
+                    node = literal
+                    while node in parents and not isinstance(
+                        node, (ast.FunctionDef, ast.AsyncFunctionDef)
+                    ):
+                        node = parents[node]
+                    actual.append((table, verb, getattr(node, "name", "module")))
+    assert sorted(actual) == sorted(
+        [
+            ("fields", "INSERT", "_insert_field_within_tx"),
+            ("fields", "DELETE", "delete_field_row"),
+            ("fields", "UPDATE", "_build_versioned_update"),
+            ("fields", "UPDATE", "revert_field_geometry"),
+            ("field_tasks", "INSERT", "store_create"),
+            ("field_tasks", "INSERT", "assign_pin_inspection"),
+            ("field_tasks", "UPDATE", "_transition"),
+            ("field_tasks", "INSERT", "create_field_task_from_work_order"),
+            ("field_tasks", "INSERT", "weather_create_task_from_operation_plan"),
+            ("field_tasks", "UPDATE", "update_task"),
+            ("weather_automation_cache", "INSERT", "_persist_cache"),
+            ("weather_automation_locations", "INSERT", "_insert_location_if_absent"),
+            ("weather_signals", "DELETE", "module"),
+            ("weather_signals", "INSERT", "module"),
+        ]
+    )

@@ -24,7 +24,11 @@ from typing import Any
 import httpx
 from mcp_client import MCPClient
 
-from shared.ai.structured_advisory import AdvisoryRejected, preview_advisory
+from shared.ai.structured_advisory import (
+    AdvisoryRejected,
+    model_selection_context,
+    preview_advisory,
+)
 
 logger = logging.getLogger("supervisor.advisory")
 
@@ -57,7 +61,12 @@ def advisory_source(rag_url: str | None, rag_ok: bool) -> str:
 
 
 async def _query_local_rag(
-    question: str, token: str | None, *, field_id: str | None = None, crop: str | None = None
+    question: str,
+    token: str | None,
+    *,
+    field_id: str | None = None,
+    crop: str | None = None,
+    owner_selection: dict | None = None,
 ) -> dict[str, Any] | None:
     """يستدعي خدمة local-ai-rag /query (httpx، مهلة قصيرة، fail-soft).
 
@@ -78,6 +87,7 @@ async def _query_local_rag(
                     "question": question,
                     **({"field_id": field_id} if field_id else {}),
                     **({"crop": crop} if crop else {}),
+                    **({"owner_selection": owner_selection} if owner_selection is not None else {}),
                 },
                 headers=headers,
             )
@@ -133,6 +143,21 @@ def _source_labels(sources: Any) -> list[str]:
 
 
 # ── التحقّق من إجابة النموذج (airuntime-9) ─────────────────────────────────────────
+def _generation_selection(*, tenant_id: str, field_id: str | None, context: dict) -> dict | None:
+    """Offer only eligible facts from the server-bound owner snapshot, never body claims."""
+    field_state = context.get("field_state") if isinstance(context, dict) else None
+    state = field_state.get("canonical_field_state") if isinstance(field_state, dict) else None
+    if not field_id or not isinstance(state, dict):
+        return None
+    try:
+        selection = model_selection_context(
+            tenant_id=tenant_id, field_id=field_id, state=state, candidates=[]
+        )
+    except AdvisoryRejected:
+        return None
+    return selection if selection["available_claims"] else None
+
+
 async def _validated_generation(
     answer: str, *, tenant_id: str, field_id: str | None, context: dict[str, Any]
 ) -> dict[str, Any] | None:
@@ -359,8 +384,11 @@ class AdvisorySkill:
     منه إلّا ما اجتاز مُدقِّق الادعاءات المهيكلة. لا يوجد تكامل VLM.
     """
 
-    def __init__(self, mcp_client: MCPClient):
+    def __init__(self, mcp_client: MCPClient, *, owner_state_loader=None):
         self.mcp = mcp_client
+        # main supplies its existing signed, caller-scoped owner reader. A stand-alone
+        # skill without that reader must never publish facts from an old request snapshot.
+        self.owner_state_loader = owner_state_loader
 
     async def execute(  # ✅ timeout + fallback added
         self,
@@ -382,25 +410,48 @@ class AdvisorySkill:
             # وصل اختياريّ بـlocal-ai-rag (LLM محليّ + RAG) خلف LOCAL_AI_RAG_URL.
             # إن غاب العلم أو فشل الاستدعاء ⇒ ارتداد للقوالب أدناه (السلوك السابق).
             token = getattr(self.mcp, "token", None)
-            crop = (context or {}).get("crop")
-            rag_data = await _query_local_rag(
-                query, token, field_id=field_id, crop=crop if isinstance(crop, str) else None
+            bound_context = context or {}
+            crop = bound_context.get("crop")
+            selection = _generation_selection(
+                tenant_id=tenant_id, field_id=field_id, context=bound_context
             )
+            rag_data = None
+            generation_status = "not_attempted"
+            if LOCAL_AI_RAG_URL and token and selection is not None and self.owner_state_loader:
+                generation_status = "attempted_failed"
+                rag_data = await _query_local_rag(
+                    query,
+                    token,
+                    field_id=field_id,
+                    crop=crop if isinstance(crop, str) else None,
+                    owner_selection=selection,
+                )
             rag_ok = rag_data is not None
             source = advisory_source(LOCAL_AI_RAG_URL or None, rag_ok)
 
-            generation_status = "attempted_failed" if LOCAL_AI_RAG_URL else "not_attempted"
             if source == "llm-rag":
                 # Free model prose is never published as advice (airuntime-9): it goes
                 # through the shared structured-claims checker first. Only an answer the
                 # checker reconstructs from the owner's current canonical snapshot is
                 # surfaced; anything else (prose, a pesticide name, a dose) is withheld
                 # and the honest template fallback below answers instead.
+                # Reload after generation: changes in evidence or caller access must
+                # withhold even a perfectly formatted answer to the earlier snapshot.
+                fresh_context = {}
+                try:
+                    async with httpx.AsyncClient(timeout=RAG_TIMEOUT_S) as client:
+                        current = await self.owner_state_loader(
+                            client, field_id, tenant_id, bearer=token
+                        )
+                    if isinstance(current, dict):
+                        fresh_context = {"field_state": current}
+                except Exception:  # noqa: BLE001 — no fallback to the pre-generation state
+                    logger.warning("advisory: current owner evidence unavailable; output withheld")
                 validated = await _validated_generation(
                     rag_data.get("answer", ""),
                     tenant_id=tenant_id,
                     field_id=field_id,
-                    context=context or {},
+                    context=fresh_context,
                 )
                 if validated is not None:
                     # The published text is rebuilt from the canonical snapshot, not from the

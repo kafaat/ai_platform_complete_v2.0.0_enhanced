@@ -112,3 +112,28 @@ def test_processed_is_info_with_counts():
     level, msg = engine.describe_cycle(report, previous_state=engine.STATE_NO_OVERLAY_DATA)
     assert level == logging.INFO
     assert "5" in msg and engine.STATE_PROCESSED in msg
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("side", "change"),
+    [
+        ("reader", {"can_mutate": True}),
+        ("reader", {"bypass": True}),
+        ("writer", {"principal": "reader"}),
+        ("writer", {"destination": "elsewhere"}),
+        ("writer", {"can_replace": False}),
+        ("writer", {"bypass": True}),
+    ],
+)
+async def test_split_writer_rejects_incompatible_roles(side, change):
+    from unittest.mock import AsyncMock
+
+    reader = dict(principal="reader", destination="local", can_mutate=False, bypass=False)
+    writer = dict(principal="writer", destination="local", can_replace=True, bypass=False)
+    (reader if side == "reader" else writer).update(change)
+    with pytest.raises(RuntimeError, match="separation failed"):
+        await engine.verify_role_split(
+            types.SimpleNamespace(fetchrow=AsyncMock(return_value=reader)),
+            types.SimpleNamespace(fetchrow=AsyncMock(return_value=writer)),
+        )

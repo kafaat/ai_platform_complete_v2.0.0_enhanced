@@ -1,9 +1,18 @@
 {
-  "$comment": "WS-C.1b/c boundary guard — vapour-pressure/ET0/GDD formula kernels live ONLY in the Weather Engine (services/weather-service/*). Enforced by scripts/ci/weather_engine_formula_guard.py. Zero-Legacy is now LOCKED: temporary_legacy_allowlist is empty and must STAY empty — every platform ET0 kernel has been migrated to consume the Weather Engine product (C.1b delegation + C.2 BFF). Re-adding an entry here fails CI by design; implement any new formula in services/weather-service and consume its product.",
+  "$comment": "Weather formula guard scans services, bots, agents and shared. Weather Engine owns operational SVP/ET0/GDD. temporary_legacy_allowlist remains empty and locked. The existing WOFOST simulator is reachable from the platform; only its recorded reproducibility kernel is exempt, with executable AST pinned and numerical parity tested. No new formula or whole-file exception is permitted.",
   "canonical": "services/weather-service/vapor_pressure.py",
   "svp_fingerprint": [
     "0.6108",
     "17.27"
   ],
-  "temporary_legacy_allowlist": []
+  "temporary_legacy_allowlist": [],
+  "reproducible_simulator": {
+    "path": "shared/wofost/engine.py",
+    "function": "hargreaves_et0",
+    "executable_ast_sha256": "8a2a1da7fdba980dd40e81d12d0a80f81c36dea8e66fd11fa896df665ac41757",
+    "canonical": "services/weather-service/et0.py:hargreaves_et0_mm",
+    "parity_test": "tests_v9/test_wofost_hargreaves_matches_canonical.py",
+    "reachable_from": "services/sahool-platform/api/routers/simulate.py",
+    "purpose": "Existing deterministic simulation fallback; not a separate operational ET0 product or observed measurement."
+  }
 }

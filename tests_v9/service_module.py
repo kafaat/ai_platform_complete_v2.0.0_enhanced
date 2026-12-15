@@ -37,6 +37,18 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SERVICES_ROOT = (_REPO_ROOT / "services").resolve()
 
 
+def import_repo_module(name: str, source: str):
+    """Import normally, then verify the exact tracked origin, even for cached modules."""
+    expected = (_REPO_ROOT / source).resolve()
+    if not expected.is_relative_to(_REPO_ROOT) or not expected.is_file():
+        raise AssertionError(f"Unknown repository source: {source}")
+    module = importlib.import_module(name)
+    origin = getattr(module, "__file__", None)
+    if not origin or Path(origin).resolve() != expected:
+        raise AssertionError(f"{name} expected {source}, loaded {origin}")
+    return module
+
+
 def _is_other_service_path(entry: str, root: Path) -> bool:
     """هل عنصر ``sys.path`` جذرُ استيرادٍ لخدمةٍ **أخرى** في أيّ عمقٍ تحت ``services/``؟
 

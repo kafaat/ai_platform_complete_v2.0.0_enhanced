@@ -15,10 +15,10 @@ NOTE ON DATA PROVENANCE (honesty) — current behaviour (R3 RS-DOC-01):
   observed NDVI. Only observed indices are reported; LAI ("vegetation-model") is derived
   from NDVI and water_stress ("vegetation-interpretation") from observed NDMI/MSI, each
   with explicit provenance; water_stress is explicitly unavailable when neither input
-  was observed. When the required observation is absent, /v1/ndvi/current and
-  /v1/timeseries return 424 in real-only mode, else available=false; observed data
-  can return available=true. Neither route generates replacement values.
-  provider_reachable is always False here.
+  was observed. When no eligible observation is available, /v1/ndvi/current and
+  /v1/timeseries return 424 in real-only mode, else available=false. With eligible
+  observations they return available=true and the observed values, never generated
+  replacements. provider_reachable is always False here.
   The removed synthetic-band path is recorded in
   docs/audits/RIV_REMAINING_PHASES_COMPLETION_REPORT_20260712.md.
 """

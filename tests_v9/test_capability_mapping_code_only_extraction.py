@@ -101,3 +101,89 @@ def test_the_generated_mapping_has_no_route_table_or_event_from_a_document():
     # Runtime code outside services/ is still read.
     assert "agents/notification/agent.py" in sources
     assert "event_publish_contracts.yaml" in sources
+
+
+@pytest.mark.parametrize(
+    ("cid", "source", "unrelated"),
+    [
+        (
+            "IRR-008",
+            "sahool-platform/api/canonical_as_applied_irrigation.py",
+            "execution_receipt = read_execution_receipt()\n",
+        ),
+        (
+            "IRR-010",
+            "sahool-platform/api/canonical_salinity_state.py",
+            "leaching_fraction = model.leaching_fraction\nleaching_feasible = True\n",
+        ),
+        (
+            "OPS-008",
+            "field-management-service/fm_task_inspection.py",
+            "worker_identity = verify_worker_identity()\ninspector_roles = []\n",
+        ),
+    ],
+)
+def test_domain_terms_require_corresponding_evidence(cid, source, unrelated):
+    engine = _engine()
+
+    def score(path, code):
+        reading = engine.scoring_text(path, code, "backend")
+        return engine.score_blob(cid, {}, path, reading.hay_path, reading.hay, reading.id_text)[0]
+
+    path = "services/" + source
+    assert score(path, (_ROOT / path).read_text(encoding="utf-8")) >= 8
+    assert score(path, unrelated * 8) < 8
+    assert score("services/example/main.py", unrelated * 8) < 8
+
+
+def test_domain_terms_preserve_distinct_receipt_and_application_evidence():
+    engine = _engine()
+    needed = [
+        ("PA-004", "migrations/v178_canonical_as_applied_irrigation_truth.sql"),
+        ("IRR-008", "tests_v9/test_canonical_as_applied_irrigation.py"),
+        ("DEC-006", "services/decision-service/tests/test_wx10_11b_execution_delivery_receipt.py"),
+        ("PA-004", "services/sahool-platform/api/canonical_as_applied_irrigation.py"),
+        ("IRR-008", "services/sahool-platform/api/canonical_as_applied_irrigation.py"),
+        ("IRR-010", "services/sahool-platform/api/canonical_salinity_state.py"),
+        ("OPS-008", "services/field-management-service/fm_task_inspection.py"),
+    ]
+    caps = engine.load_registry()
+    for expected, path in needed:
+        kind = "tests" if "/tests/" in path or path.startswith("tests_v9/") else "backend"
+        r = engine.scoring_text(path, (_ROOT / path).read_text(encoding="utf-8"), kind)
+        scores = {
+            c["id"]: engine.score_blob(c["id"], c, path, r.hay_path, r.hay, r.id_text)[0]
+            for c in caps
+        }
+        assert scores[expected] >= max(8, max(scores.values()) - 3), (expected, path, scores)
+
+
+def test_event_extraction_distinguishes_schema_and_labels_from_emissions():
+    engine = _engine()
+    source = (
+        'SCHEMA_VERSION: str = "irrigation.result.v1"\n'
+        'path = "v178_irrigation_truth.sql"\n'
+        'label = "تربة"; _finite_nonnegative(soil.depth_cm, "soil.depth_cm")\n'
+        '_digest(soil.evidence_digest, "soil.evidence_digest")\n'
+        '_aware(soil.sampled_at, "soil.sampled_at")\n'
+        'publish("irrigation.result.v1")\n'
+        'publish("soil.depth_cm")\n'
+    )
+    assert engine.event_items("service.py", source) == [
+        "irrigation.result.v1 @ service.py:6",
+        "soil.depth_cm @ service.py:7",
+    ]
+
+
+def test_permissions_failure_codes_and_fixture_types_are_not_publications():
+    engine = _engine()
+    source = (
+        'tool(required_capabilities=["weather.read"])\n'
+        'if failure.code == "weather.stale": pass\n'
+        'row = {"event_type": "weather.rain"}\n'
+        'publish("weather.read")\n'
+    )
+    assert engine.event_items("tests_v9/test_events.py", source) == [
+        "weather.read @ tests_v9/test_events.py:4"
+    ]
+    assert "weather.rain @ service.py:3" in engine.event_items("service.py", source)

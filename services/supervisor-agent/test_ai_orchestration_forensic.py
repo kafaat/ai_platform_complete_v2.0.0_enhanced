@@ -1514,16 +1514,20 @@ def test_template_answer_states_its_origin_and_not_the_intent_confidence(monkeyp
     assert "قالب" in body["provenance_note_ar"], body["provenance_note_ar"]
 
 
-def test_withheld_generation_is_named_in_the_route_answer(monkeypatch):
+def test_missing_owner_evidence_does_not_start_generation_in_the_route(monkeypatch):
+    calls = []
+
     async def rag(question, token, **_scope):
+        calls.append(question)
         return {"answer": "رشّ 2 لتر للهكتار", "model": "local-llm", "sources": [{"source": "kb"}]}
 
     body = _advisory_route(monkeypatch, rag=rag)
     assert body["text_source"] == "template", body
-    assert body["generation_status"] == "suppressed_unvalidated_output", body
+    assert body["generation_status"] == "not_attempted", body
+    assert calls == []
     assert body["ai_generated"] is False
     _assert_uncalibrated_envelope(body)
-    assert "حُجب" in body["provenance_note_ar"], body["provenance_note_ar"]
+    assert "لم يُستخدَم" in body["provenance_note_ar"], body["provenance_note_ar"]
 
 
 def test_validated_facts_and_evidence_only_answers_are_told_apart(monkeypatch):

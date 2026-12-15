@@ -288,13 +288,15 @@ export const changePassword = (
 
 // ── Email/Phone Verification (تأكيد البريد/الهاتف — soft) ──────────
 // تحقّق ناعم بعد التسجيل: المستخدم يطلب رمز OTP من ٦ أرقام (Redis قصير الأجل
-// على الخادم) ثمّ يؤكّده فيُعلَّم الحساب verified_email/verified_phone. التسليم
-// STUB خادميّاً (سجلّ، لا بوّابة بريد/SMS فعليّة بعد). لا fallback وهميّ.
+// على الخادم) ثمّ يؤكّده. البريد يتبع إتاحة المزوّد وإيصال delivered الفعليّ.
+// الهاتف غير مدعوم حتى وجود ربط موثوق للرقم؛ حالة القنوات تأتي من الخادم.
 export type VerifyChannel = 'email' | 'phone';
 
 export interface VerificationStatus {
   verified_email: boolean;
   verified_phone: boolean;
+  supported_channels?: VerifyChannel[];
+  unavailable_channels?: Partial<Record<VerifyChannel, { code: string; message: string }>>;
 }
 
 /** حالة تحقّق الحساب الحاليّة (بريد/هاتف) من الخادم. (يتطلّب توكناً) */

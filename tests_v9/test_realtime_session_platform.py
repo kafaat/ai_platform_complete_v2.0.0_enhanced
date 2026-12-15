@@ -11,6 +11,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = [pytest.mark.unit, pytest.mark.security]
 
 # Load the uniquely named package without changing global import search paths.
@@ -24,9 +26,18 @@ if "realtime_session" not in sys.modules:
     sys.modules["realtime_session"] = module
     spec.loader.exec_module(module)
 
-from realtime_session import platform as platform_module  # noqa: E402
-from realtime_session.contracts import Principal, SessionError  # noqa: E402
-from realtime_session.platform import PlatformAuthority  # noqa: E402
+import_repo_module("realtime_session", "services/realtime-session/realtime_session/__init__.py")
+platform_module = import_repo_module(
+    "realtime_session.platform", "services/realtime-session/realtime_session/platform.py"
+)
+_checked_contracts = import_repo_module(
+    "realtime_session.contracts", "services/realtime-session/realtime_session/contracts.py"
+)
+Principal = _checked_contracts.Principal
+SessionError = _checked_contracts.SessionError
+PlatformAuthority = import_repo_module(
+    "realtime_session.platform", "services/realtime-session/realtime_session/platform.py"
+).PlatformAuthority
 
 ORIGIN = "http://sahool-platform:8000"
 TOKEN = "synthetic-bearer-never-reflected"

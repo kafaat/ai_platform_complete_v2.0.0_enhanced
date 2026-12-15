@@ -81,15 +81,13 @@ async def test_general_advice_falls_back_to_template(adv_mod):
     assert "الري الذكي" in out["response"]
 
 
-async def test_general_advice_withholds_unchecked_llm_rag_prose(adv_mod, monkeypatch):
-    """airuntime-9: a successful RAG call no longer publishes the model's prose.
-
-    The answer goes through the shared structured-claims checker; free prose fails it,
-    so the honest template answers and the withheld generation is named.
-    """
+async def test_general_advice_without_owner_evidence_does_not_generate(adv_mod, monkeypatch):
+    """No owner snapshot: do not ask for model text that cannot pass publication."""
     monkeypatch.setattr(adv_mod, "LOCAL_AI_RAG_URL", "http://local-ai-rag:8000")
+    calls = []
 
     async def _fake_rag(question, token, **_scope):
+        calls.append(question)
         return {
             "answer": "إجابة مُؤرَّضة من النموذج المحليّ",
             "model": "qwen3:32b",
@@ -101,23 +99,31 @@ async def test_general_advice_withholds_unchecked_llm_rag_prose(adv_mod, monkeyp
     assert out["source"] == "template", f"unchecked prose labelled {out['source']}"
     assert out["calibrated"] is False, "templates are never calibrated"
     assert out.get("ai_generated") is not True, "withheld output is not presented as AI"
-    assert out["generation_status"] == "suppressed_unvalidated_output", out
+    assert out["generation_status"] == "not_attempted", out
+    assert calls == []
     assert "إجابة مُؤرَّضة من النموذج المحليّ" not in out["response"], "prose surfaced"
     assert out["sources"] == [], "a template reply cites no retrieved document"
 
 
-async def test_general_advice_rag_failure_falls_back(adv_mod, monkeypatch):
-    # الوصل مفعّل لكن الاستدعاء ارتدّ (None) ⇒ ارتداد صادق للقوالب.
+async def test_rag_client_failure_falls_back(adv_mod, monkeypatch):
+    import httpx
+
     monkeypatch.setattr(adv_mod, "LOCAL_AI_RAG_URL", "http://local-ai-rag:8000")
+    requests = []
 
-    async def _fail_rag(question, token, **_scope):
-        return None
+    def transport(request):
+        requests.append(request)
+        return httpx.Response(503, json={"detail": "unavailable"})
 
-    monkeypatch.setattr(adv_mod, "_query_local_rag", _fail_rag)
-    out = await _skill(adv_mod).execute(intent="general_advice", query="تسميد")
-    assert out["source"] == "template"
-    assert out["calibrated"] is False
-    assert "التسميد المتوازن" in out["response"]
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        adv_mod.httpx,
+        "AsyncClient",
+        lambda **kw: real_client(transport=httpx.MockTransport(transport), **kw),
+    )
+    data = await adv_mod._query_local_rag("تسميد", "synthetic-caller")
+    assert data is None and len(requests) == 1
+    assert adv_mod.advisory_source(adv_mod.LOCAL_AI_RAG_URL, data is not None) == "template"
 
 
 # ── الآفات/الأمراض: لا جدول محليّ ولا اسم منتج؛ التشخيص عند المنصّة (scout-12) ─────
@@ -177,15 +183,17 @@ def test_a_real_answer_is_not_mistaken_for_a_refusal(adv_mod):
     assert not adv_mod._is_refusal_answer("يُزرع القمح في نوفمبر حسب الأمطار.")
 
 
-async def test_a_paraphrased_refusal_falls_back_instead_of_posing_as_llm_rag(adv_mod, monkeypatch):
-    """End to end through _query_local_rag: the refusal must not surface as source=llm-rag."""
+async def test_a_paraphrased_refusal_is_rejected_by_the_rag_client(adv_mod, monkeypatch):
+    """Drive _query_local_rag itself, independently of the missing-evidence generation gate."""
     import httpx
 
     monkeypatch.setattr(adv_mod, "LOCAL_AI_RAG_URL", "http://local-ai-rag:8000")
     refusal = "لا تتوفر معلومات كافية في قاعدة المعرفة للاجابة على هذا السؤال"
     real_client = httpx.AsyncClient
+    requests = []
 
     def transport(request):
+        requests.append(request)
         return httpx.Response(
             200, json={"answer": refusal, "model": "llama3.2:3b", "sources": [{"source": "kb.pdf"}]}
         )
@@ -195,6 +203,6 @@ async def test_a_paraphrased_refusal_falls_back_instead_of_posing_as_llm_rag(adv
         "AsyncClient",
         lambda **kw: real_client(transport=httpx.MockTransport(transport), **kw),
     )
-    out = await _skill(adv_mod).execute(intent="general_advice", query="سؤال لا تغطيه المعرفة")
-    assert out["source"] == "template"
-    assert out["sources"] == []
+    data = await adv_mod._query_local_rag("سؤال لا تغطيه المعرفة", "synthetic-caller")
+    assert data is None and len(requests) == 1
+    assert adv_mod.advisory_source(adv_mod.LOCAL_AI_RAG_URL, data is not None) == "template"

@@ -32,7 +32,7 @@
       "registrations": [
         {
           "function": "capabilities",
-          "line": 532,
+          "line": 544,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/capabilities",
@@ -55,7 +55,7 @@
       "registrations": [
         {
           "function": "contract",
-          "line": 631,
+          "line": 632,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/contract",
@@ -142,7 +142,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 1104,
+          "line": 1186,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/health",
@@ -277,7 +277,7 @@
         },
         {
           "function": "healthz",
-          "line": 566,
+          "line": 567,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/healthz",
@@ -285,7 +285,7 @@
         },
         {
           "function": "health_check",
-          "line": 207,
+          "line": 209,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/healthz",
@@ -333,7 +333,7 @@
         },
         {
           "function": "healthz",
-          "line": 1086,
+          "line": 1168,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/healthz",
@@ -524,7 +524,7 @@
         },
         {
           "function": "metrics",
-          "line": 537,
+          "line": 549,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/metrics",
@@ -659,7 +659,7 @@
         },
         {
           "function": "readyz",
-          "line": 571,
+          "line": 572,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/readyz",
@@ -667,7 +667,7 @@
         },
         {
           "function": "readyz",
-          "line": 547,
+          "line": 559,
           "method": "GET",
           "module": "services/edge-inference/main.py",
           "path": "/readyz",
@@ -715,7 +715,7 @@
         },
         {
           "function": "readyz",
-          "line": 1109,
+          "line": 1191,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/readyz",
@@ -890,7 +890,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 410,
+          "line": 415,
           "method": "GET",
           "module": "services/auth/main.py",
           "path": "/runtime-identity",
@@ -898,7 +898,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 560,
+          "line": 561,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/runtime-identity",
@@ -1101,7 +1101,7 @@
       "registrations": [
         {
           "function": "ingest_endpoint",
-          "line": 1027,
+          "line": 1109,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/ingest",
@@ -1179,7 +1179,7 @@
         },
         {
           "function": "query_endpoint",
-          "line": 1011,
+          "line": 1092,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/query",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1166,
-  "route_inventory_sha256": "33ee52e8376d4c0942b94a0b34b293a73566aedf550287df060510659a83f905",
+  "route_inventory_sha256": "1c496194852e261982f41eecb84ca91defdb5e7dbc8e8707387a9de7664f73f3",
   "runtime_verified": false,
   "schema_version": 1
 }

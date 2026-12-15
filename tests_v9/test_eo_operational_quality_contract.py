@@ -1,4 +1,4 @@
-"""Real consumer functions with DB/weather/raster transport doubles, no live services."""
+"""Real consumer functions with DB/weather/raster/soil doubles, no live services."""
 
 from __future__ import annotations
 
@@ -165,9 +165,20 @@ def test_actual_consumers_use_per_index_qa_and_explicit_age(
         async def applied(*args):
             return "recorded"
 
+        soil_calls = []
+
+        async def waterlogging(tenant_id, field_id):
+            soil_calls.append((tenant_id, field_id))
+            # Drainage is a separate owner input, explicitly unavailable in this EO contract.
+            return None
+
+        # A service token can already exist when the whole suite is collected. The soil
+        # transport must be explicit, rather than relying on an empty environment to avoid HTTP.
+        monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "eo-contract-fixture")
         monkeypatch.setattr(recommendation, "tenant_connection", tc)
         monkeypatch.setattr(recommendation, "_field_weather_context", context)
         monkeypatch.setattr(recommendation, "_engine_et0", engine)
+        monkeypatch.setattr(recommendation, "get_field_waterlogging", waterlogging)
         monkeypatch.setattr(ledger, "resolve_applied_water_status", applied)
         request = FieldIrrigationRequest(
             t_min_c=18.0,
@@ -191,6 +202,7 @@ def test_actual_consumers_use_per_index_qa_and_explicit_age(
             )
         )
         assert result["status"] == "recommendation_ready"
+        assert soil_calls == [("tenant-1", "field-1")]
         assert captured and captured[0]["spectral_confirmation_available"] is available
         assert captured[0]["spectral_freshness"]["policy_applied"] is True
         assert ("product:ndmi" in result["evidence_ids"]) is available

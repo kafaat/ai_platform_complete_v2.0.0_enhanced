@@ -12,6 +12,7 @@ from __future__ import annotations
 import main
 from client_address import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from session_tokens import session_tenant_id
 
 router = APIRouter()
 
@@ -46,7 +47,7 @@ async def register(req: main.RegisterRequest, request: Request, response: Respon
             main.REGISTER_COUNTER.labels(status="conflict").inc()
             raise HTTPException(status.HTTP_409_CONFLICT, "البريد الإلكتروني مسجّل مسبقاً") from e
 
-    tid = str(row["tenant_id"]) if row["tenant_id"] else f"tenant_{row['id']}"
+    tid = session_tenant_id(row["id"], row["tenant_id"])
     token, jti = main.create_access_token(
         row["id"], row["email"], row["role"], row["full_name"], tid
     )

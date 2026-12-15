@@ -139,3 +139,21 @@ def test_the_loader_restores_sys_path_so_other_modules_keep_their_roots(fake_ser
     service_module.load_service_main(str(service), required_attrs=("app",))
     assert other_root in sys.path, "المُحمِّل حذف جذرَ خدمةٍ أخرى نهائيّاً — أثرٌ عالميّ باقٍ"
     assert sys.path[0] == str(service.resolve()), "جذرُ الخدمة المُحمَّلة يبقى في الصدارة"
+
+
+def test_exact_origin_rejects_stale_cached_module(monkeypatch):
+    from types import SimpleNamespace
+
+    name = "r12_origin_example"
+    expected = "services/raster-service/db_persist.py"
+    wrong = "services/soil-service/db_persist.py"
+    for path in [wrong, None]:
+        other = SimpleNamespace(__file__=str(service_module._REPO_ROOT / path) if path else None)
+        monkeypatch.setitem(sys.modules, name, other)
+        with pytest.raises(AssertionError, match="expected"):
+            service_module.import_repo_module(name, expected)
+    target = SimpleNamespace(__file__=str(service_module._REPO_ROOT / expected))
+    monkeypatch.setitem(sys.modules, name, target)
+    assert service_module.import_repo_module(name, expected) is target
+    with pytest.raises(AssertionError, match="Unknown"):
+        service_module.import_repo_module(name, "../untracked.py")

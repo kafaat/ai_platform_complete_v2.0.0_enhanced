@@ -15,6 +15,8 @@ import sys
 
 import pytest
 
+from tests_v9.service_module import import_repo_module
+
 pytestmark = pytest.mark.unit
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../services/sahool-platform"))
@@ -105,7 +107,9 @@ def _load_pending_db():
     import importlib
 
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../services/sahool-platform/api"))
-    return importlib.import_module("offline_pending_db")
+    return import_repo_module(
+        "offline_pending_db", "services/sahool-platform/api/offline_pending_db.py"
+    )
 
 
 # ─── 1) منطق الإدامة (durable path) عبر conn مزيّف ───────────────────

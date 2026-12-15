@@ -257,14 +257,31 @@ class PestDetection {
 
 /// نتيجة POST /api/edge/v1/inference/pest-detect.
 @immutable
+class EdgeSyncRejection {
+  const EdgeSyncRejection({this.httpStatus, this.disposition});
+  final int? httpStatus;
+  final String? disposition;
+
+  factory EdgeSyncRejection.fromJson(Map<dynamic, dynamic> j) {
+    final status = j['http_status'];
+    final disposition = j['disposition'];
+    return EdgeSyncRejection(
+      httpStatus: status is int ? status : null,
+      disposition: disposition is String && disposition.isNotEmpty
+          ? disposition
+          : null,
+    );
+  }
+}
+
+@immutable
 class PestDetectResult {
   const PestDetectResult({
     required this.detections,
     this.alertAr,
     this.modelVersion,
     this.syncStatus,
-    this.syncRejectionHttpStatus,
-    this.syncRejectionDisposition,
+    this.syncRejection,
     this.inferenceMs,
   });
 
@@ -272,29 +289,40 @@ class PestDetectResult {
   final String? alertAr;
   final String? modelVersion;
   final String? syncStatus;
-  final int? syncRejectionHttpStatus;
-  final String? syncRejectionDisposition;
+  final EdgeSyncRejection? syncRejection;
   final double? inferenceMs;
 
-  String? get syncLabelAr {
-    if (syncRejectionDisposition == 'dead_letter' || syncStatus == 'rejected') {
-      return 'رفض الخادم تسجيل النتيجة؛ ليست بانتظار إعادة المزامنة';
-    }
-    switch (syncStatus) {
-      case 'synced':
-        return 'سُجّلت النتيجة على الخادم';
-      case 'queued':
-        return 'النتيجة بانتظار المزامنة على الحافّة';
-      case 'not_synced_identity':
-        return 'لم تُرسل النتيجة: هوية الجهاز غير متاحة';
-      case 'not_synced_no_tenant':
-        return 'لم تُرسل النتيجة: هوية المستأجر غير متاحة';
-      case null:
-        return null;
-      default:
-        return 'حالة المزامنة غير معروفة';
-    }
+  bool get syncRejected =>
+      syncStatus == 'rejected' || syncRejection?.disposition == 'dead_letter';
+
+  String get syncLabelAr {
+    if (syncRejected) return 'رفضت المنصّة مزامنة النتيجة';
+    return switch (syncStatus) {
+      'synced' => 'سُجّلت النتيجة على الخادم',
+      'queued' => 'النتيجة بانتظار إعادة محاولة المزامنة على الحافّة',
+      'not_synced_identity' => 'لم تُرسل النتيجة: هويّة جهاز الحافّة غير متاحة',
+      'not_synced_no_tenant' => 'لم تُرسل النتيجة: هويّة الحساب غير موثّقة للمزامنة',
+      _ => 'حالة مزامنة النتيجة غير مُبلّغة أو غير معروفة',
+    };
   }
+
+  String? get syncDetailAr {
+    if (!syncRejected) return null;
+    return [
+      if (syncRejection?.httpStatus != null) 'رمز الرفض: HTTP ${syncRejection!.httpStatus}.',
+      if (syncRejection?.disposition == 'dead_letter')
+        'حُفظت النتيجة على الحافّة للمراجعة؛ ليست في طابور إعادة المحاولة.'
+      else
+        'النتيجة تحتاج مراجعة سبب الرفض.',
+      'لن تُعاد المزامنة تلقائيًّا؛ راجع المسؤول قبل طلب إرسال جديد.',
+    ].join(' ');
+  }
+
+  StatusTone get syncTone => syncRejected
+      ? StatusTone.danger
+      : syncStatus == 'synced'
+      ? StatusTone.success
+      : StatusTone.warning;
 
   /// حارس شكل: detections يجب أن تكون قائمة (غيابها خطأ لا «لا آفات»).
   factory PestDetectResult.fromJson(Map<String, dynamic> j) {
@@ -319,16 +347,14 @@ class PestDetectResult {
       );
     }
     final alert = j['alert_ar']?.toString();
-    final rejection = j['sync_rejection'];
-    final rejectionStatus = rejection is Map ? rejection['http_status'] : null;
-    final disposition = rejection is Map ? rejection['disposition'] : null;
     return PestDetectResult(
       detections: dets,
       alertAr: (alert == null || alert.trim().isEmpty) ? null : alert,
       modelVersion: j['model_version']?.toString(),
       syncStatus: j['sync_status']?.toString(),
-      syncRejectionHttpStatus: rejectionStatus is int ? rejectionStatus : null,
-      syncRejectionDisposition: disposition is String ? disposition : null,
+      syncRejection: j['sync_rejection'] is Map
+          ? EdgeSyncRejection.fromJson(j['sync_rejection'] as Map)
+          : null,
       inferenceMs: (j['inference_time_ms'] as num?)?.toDouble(),
     );
   }

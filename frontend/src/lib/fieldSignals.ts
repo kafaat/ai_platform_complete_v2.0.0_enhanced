@@ -12,6 +12,54 @@ function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function bounded(value: unknown, maximum: number): number | null {
+  const n = finite(value);
+  return n != null && n >= 0 && n <= maximum ? n : null;
+}
+
+export interface NdviClassification {
+  semantics: string | null;
+  agronomicHealthAssessed: boolean | null;
+  abstentionReason: string | null;
+  noteAr: string | null;
+}
+
+/** Observation and its qualifications travel together to the farmer card. */
+export interface CurrentNdviSignal {
+  value: number | null;
+  available: boolean | null;
+  source: string | null;
+  realData: boolean | null;
+  acquisitionDate: string | null;
+  dataAvailableAt: string | null;
+  sceneId: string | null;
+  qualityScore: number | null;
+  validPixelPct: number | null;
+  algorithmVersion: string | null;
+  qaMaskVersion: string | null;
+  unavailableReason: string | null;
+  warningAr: string | null;
+  classification: NdviClassification | null;
+}
+
+export const NDVI_GREENNESS_ONLY_NOTE =
+  'يعرض هذا المؤشّر خضرة الغطاء؛ لا يكفي NDVI وحده لتقييم صحّة المحصول.';
+
+export function ndviAbstentionNote(signal?: CurrentNdviSignal | null): string {
+  const c = signal?.classification;
+  if (c?.abstentionReason === 'crop_stage_and_season_context_unavailable') {
+    return 'لم تُقيَّم صحّة المحصول لغياب مرحلة النموّ والموسم؛ المعروض تصنيف لخضرة الغطاء.';
+  }
+  if (c?.agronomicHealthAssessed === false || c?.semantics?.startsWith('canopy_greenness')) {
+    return 'لم تُقيَّم صحّة المحصول؛ المعروض تصنيف لخضرة الغطاء فقط.';
+  }
+  return NDVI_GREENNESS_ONLY_NOTE;
+}
+
 /** يومُ توقّعٍ بأيّ من الشكلين: المُطبَّع (tmax/rain/wind_max_ms) أو القديم الخام. */
 export interface ForecastDayLike {
   tmax?: number | null;
@@ -59,13 +107,41 @@ export function ndviFromCurrentResponse(data: unknown): number | null {
   if (d.available === false) return null;
   if (typeof d.ndvi === 'number') return finite(d.ndvi);
   if (d.ndvi && typeof d.ndvi === 'object') {
-    const current = finite((d.ndvi as { current?: unknown }).current);
-    if (current != null) return current;
+    if ('current' in d.ndvi) return finite((d.ndvi as { current?: unknown }).current);
   }
   return finite(d.mean_ndvi);
 }
 
-/** Provenance for the same observation whose NDVI is displayed; absent fields stay absent. */
+/** Keep producer metadata even when the observation is unavailable. Unknown is never 0. */
+export function ndviSignalFromCurrentResponse(data: unknown): CurrentNdviSignal {
+  const d = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+  const raw = d.classification;
+  const c = raw && typeof raw === 'object' ? raw as Record<string, unknown> : null;
+  return {
+    value: ndviFromCurrentResponse(data),
+    available: typeof d.available === 'boolean' ? d.available : null,
+    source: text(d.data_source),
+    realData: typeof d.real_data === 'boolean' ? d.real_data : null,
+    acquisitionDate: text(d.acquisition_date),
+    dataAvailableAt: text(d.data_available_at),
+    sceneId: text(d.scene_id),
+    qualityScore: bounded(d.quality_score, 1),
+    validPixelPct: bounded(d.valid_pixel_pct, 100),
+    algorithmVersion: text(d.algorithm_version),
+    qaMaskVersion: text(d.qa_mask_version),
+    unavailableReason: text(d.reason),
+    warningAr: text(d.warning_ar),
+    classification: c ? {
+      semantics: text(c.semantics),
+      agronomicHealthAssessed: typeof c.agronomic_health_assessed === 'boolean'
+        ? c.agronomic_health_assessed : null,
+      abstentionReason: text(c.abstention_reason),
+      noteAr: text(c.note_ar),
+    } : null,
+  };
+}
+
+
 export interface NdviProvenance {
   source: string | null;
   acquiredAt: string | null;
@@ -74,15 +150,8 @@ export interface NdviProvenance {
 }
 
 export function ndviProvenanceFromCurrentResponse(data: unknown): NdviProvenance | null {
-  if (ndviFromCurrentResponse(data) == null) return null;
-  const d = data as Record<string, unknown>;
-  if (d.available !== true) return null;
-  const nonempty = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null;
-  const pct = finite(d.valid_pixel_pct);
-  return {
-    source: nonempty(d.data_source),
-    acquiredAt: nonempty(d.acquisition_date),
-    qualityScore: finite(d.quality_score),
-    validPixelPct: pct != null && pct >= 0 && pct <= 100 ? pct : null,
-  };
+  const signal = ndviSignalFromCurrentResponse(data);
+  if (signal.available !== true || signal.value == null) return null;
+  return { source: signal.source, acquiredAt: signal.acquisitionDate,
+    qualityScore: signal.qualityScore, validPixelPct: signal.validPixelPct };
 }

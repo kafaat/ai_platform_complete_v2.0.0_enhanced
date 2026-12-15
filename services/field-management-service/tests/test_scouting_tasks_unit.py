@@ -240,3 +240,20 @@ def test_invalid_page_cursors_are_client_errors_before_db_access(client, cursor)
 def test_scouting_page_limit_is_bounded(client, limit):
     response = client.get(PATH, params={"field_id": "fld_demo", "limit": limit}, headers=_headers())
     assert response.status_code == 422
+
+
+def test_equivalent_deadlines_have_the_same_recommended_date():
+    from datetime import date
+
+    requests = [
+        fst.ScoutingTaskRequest(**{**BODY, "verification_deadline": value})
+        for value in (
+            "2026-11-18T01:30:00+03:00",
+            "2026-11-17T22:30:00Z",
+            "2026-11-17T17:30:00-05:00",
+        )
+    ]
+    assert len({fst.request_digest(req) for req in requests}) == 1
+    assert {fst.recommended_date_utc(req) for req in requests} == {date(2026, 11, 17)}
+    no_deadline = fst.ScoutingTaskRequest(**{**BODY, "verification_deadline": None})
+    assert fst.recommended_date_utc(no_deadline) is None

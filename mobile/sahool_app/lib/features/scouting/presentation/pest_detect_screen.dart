@@ -244,11 +244,13 @@ class _ResultCard extends StatelessWidget {
             Text(alert),
           ],
           const SizedBox(height: SahoolSpacing.sm),
+          StatusChip(label: result.syncLabelAr, tone: result.syncTone),
+          if (result.syncDetailAr != null)
+            Text(result.syncDetailAr!, style: context.textStyles.bodySmall),
           Text(
             [
               if (result.modelVersion != null)
                 'إصدار النموذج: ${result.modelVersion}',
-              if (result.syncLabelAr != null) result.syncLabelAr!,
             ].join(' · '),
             style: TextStyle(color: t.muted, fontSize: SahoolType.caption),
           ),

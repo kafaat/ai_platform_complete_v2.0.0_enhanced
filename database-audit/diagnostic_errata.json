@@ -1,0 +1,29 @@
+{
+  "schema": "sahool.migration_diagnostic_errata.v1",
+  "finding_id": "DB-NAME-05",
+  "source_file": "migrations/v183_decision_lineage_integrity_hardening.sql",
+  "source_sha256": "974cc1dd13b63fd9b357b5462cf496a99f34b45fba6a1be36c0a540db465831e",
+  "source_preserved": true,
+  "status": "documentation_corrected_runtime_diagnostic_unchanged",
+  "maintenance_decision_source": "sahool-brain/gaps/registry.md#service-inventory-and-db-index-generator-drift-01",
+  "reason": "v183 was renumbered from the v182 P0 fix. Historical migration bytes remain unchanged; these two RAISE EXCEPTION labels still print v182. Attribute them to v183 when reading migration logs.",
+  "entries": [
+    {
+      "observed_diagnostic": "v182 cannot govern % orphan review_decisions without tenant_id",
+      "source_line": 19,
+      "correct_migration": "v183",
+      "correct_attribution": "migrations/v183_decision_lineage_integrity_hardening.sql",
+      "correction_kind": "attribution_only",
+      "runtime_message_changed": false
+    },
+    {
+      "observed_diagnostic": "v182 found % orphan lifecycle rows; reconcile before promotion",
+      "source_line": 142,
+      "correct_migration": "v183",
+      "correct_attribution": "migrations/v183_decision_lineage_integrity_hardening.sql",
+      "correction_kind": "attribution_only",
+      "runtime_message_changed": false
+    }
+  ],
+  "acceptance_boundary": "This erratum corrects attribution only. It does not change SQL, prove migration application, or correct messages emitted at runtime."
+}
