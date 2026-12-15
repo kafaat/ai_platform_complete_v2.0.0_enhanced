@@ -30,6 +30,13 @@ CREATE_RE = re.compile(
     re.I,
 )
 TENANT_RE = re.compile(r"\btenant_id\b", re.I)
+# Deliberately bounded: direct ADD COLUMN declarations in manifest SQL.
+# Not migration execution, conditional/dynamic SQL evaluation, or live schema truth.
+TENANT_ADD_RE = re.compile(
+    r'^\s*ALTER\s+TABLE\s+(?:ONLY\s+)?(?:(?:public|core)\.)?"?([\w$]+)"?'
+    r'\s+ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?tenant_id"?(?=\s)',
+    re.I | re.M,
+)
 ENABLE_RE = re.compile(
     r'ALTER\s+TABLE\s+(?:ONLY\s+)?(?:(?:public|core)\.)?"?([\w$]+)"?\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY',
     re.I,
@@ -172,6 +179,7 @@ def scan():
     enables = set()
     forces = set()
     policies = []
+    tenant_add_declarations = {}
     for p in sql_files:
         text = strip_sql_comments(p.read_text(encoding="utf-8", errors="ignore"))
         for m in CREATE_RE.finditer(text):
@@ -187,11 +195,14 @@ def scan():
                     "table": t,
                     "created_in": p.name,
                     "manifest_position": pos.get(p.name),
-                    "has_tenant_id": bool(TENANT_RE.search(segment)),
+                    "has_tenant_id_at_initial_create": bool(TENANT_RE.search(segment)),
                     "code_readers": set(),
                     "code_writers": set(),
                 },
             )
+        if p.name in pos:
+            for t in TENANT_ADD_RE.findall(text):
+                tenant_add_declarations.setdefault(t.lower(), []).append(p.name)
         enables |= {x.lower() for x in ENABLE_RE.findall(text)}
         forces |= {x.lower() for x in FORCE_RE.findall(text)}
         for m in POLICY_RE.finditer(text):
@@ -228,10 +239,13 @@ def scan():
     rows = []
     for t, d in sorted(tables.items()):
         ps = policy_by.get(t, [])
-        tenant = d["has_tenant_id"]
+        add_sources = list(dict.fromkeys(tenant_add_declarations.get(t, [])))
+        tenant = d["has_tenant_id_at_initial_create"] or bool(add_sources)
         rows.append(
             {
                 **d,
+                "has_tenant_id": tenant,
+                "tenant_id_add_declarations": add_sources,
                 "code_readers": sorted(d["code_readers"]),
                 "code_writers": sorted(d["code_writers"]),
                 "rls_enabled": t in enables,
@@ -257,6 +271,10 @@ def scan():
     }
     return {
         "schema_version": 1,
+        "metric_semantics": {
+            "has_tenant_id": "static_create_or_manifest_add_declaration_not_live_schema",
+            "policy_count": "historical_create_policy_declaration_count",
+        },
         "summary": summary,
         "manifest": {"entries": entries, "missing": manifest_missing, "unlisted_sql": unlisted},
         "tables": rows,
@@ -277,6 +295,8 @@ def render(data):
             "created_in",
             "manifest_position",
             "has_tenant_id",
+            "has_tenant_id_at_initial_create",
+            "tenant_id_add_declarations",
             "rls_enabled",
             "rls_forced",
             "policy_count",
@@ -289,6 +309,7 @@ def render(data):
         w.writeheader()
         for r in data["tables"]:
             x = {k: r.get(k) for k in fields}
+            x["tenant_id_add_declarations"] = ";".join(r["tenant_id_add_declarations"])
             x["code_reader_count"] = len(r["code_readers"])
             x["code_writer_count"] = len(r["code_writers"])
             w.writerow(x)
@@ -299,6 +320,8 @@ def render(data):
             "# Database Contract Graph",
             "",
             "> Static repository evidence only; PostgreSQL was not started.",
+            "> has_tenant_id records initial CREATE or direct manifest ADD declarations, not the live schema.",
+            "> policy_count counts historical CREATE POLICY declarations, not effective policies.",
             "",
             "## Summary",
             "",

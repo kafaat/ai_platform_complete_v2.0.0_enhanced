@@ -13,7 +13,7 @@ This runbook converts WX-10/WX-11 code closure into runtime evidence. It does no
    **grows**; measure it, never assume a ceiling:
    `ls services/decision-service/migrations/*.sql | wc -l` (31 at the time of writing).
 2. Run `scripts/wx12/postgres_certification.py` and the real-Postgres decision-service test suite, including concurrency/idempotency tests.
-3. Deploy the registry adapter with `MODEL_REGISTRY_BACKEND=http`, TLS endpoint, token from secret storage, unique `REGISTRY_ADAPTER_ID`, and dry-run disabled only after staging approval.
+3. Deploy the registry adapter with `MODEL_REGISTRY_BACKEND=http`, TLS endpoint, token from secret storage, unique `REGISTRY_ADAPTER_ID`, and keep production blocked until staging approval. **Despite its name, `MODEL_REGISTRY_DRY_RUN=true` is a production startup guard, not a simulation mode**: staging activation may perform real registry CAS and emit activation receipts. Use only a dedicated staging registry and traffic controller for drills; do not rely on this flag to suppress writes. Set it to false in production only after the staging and production approval gates.
 4. Run an activation/rollback drill in staging and validate evidence using `staging_activation_rollback_drill.py`.
 5. Enable shadow, then canary, then full traffic through an external traffic controller. A rollout plan row alone is not execution evidence.
 6. Run monitoring and retraining dispatchers. Retraining output must re-enter evaluation/promotion/activation governance; no automatic promotion.

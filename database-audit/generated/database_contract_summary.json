@@ -9,6 +9,6 @@
   "sql_files": 332,
   "tables": 369,
   "tenant_rls_gaps": 139,
-  "tenant_tables": 350,
+  "tenant_tables": 352,
   "unlisted_sql_count": 0
 }

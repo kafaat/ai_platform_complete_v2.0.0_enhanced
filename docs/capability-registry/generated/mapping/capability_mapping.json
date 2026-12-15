@@ -25,7 +25,7 @@
       "tests": 2933,
       "web": 621
     },
-    "unmapped_artifacts": 3875,
+    "unmapped_artifacts": 3874,
     "ambiguous_artifacts": 281,
     "files_by_reading": {
       "python_functional": 4449,
@@ -9977,6 +9977,15 @@
           ]
         },
         {
+          "path": "SERVICE_REGISTRY.md",
+          "score": 12,
+          "signals": [
+            "content:erp bridge",
+            "content:ERP integration",
+            "content:odoo bridge"
+          ]
+        },
+        {
           "path": "certification/evidence/gap_reconciliation_20261014/open_a_test_results_initial.json",
           "score": 12,
           "signals": [
@@ -10029,14 +10038,6 @@
           "score": 11,
           "signals": [
             "content:erp bridge",
-            "content:odoo bridge"
-          ]
-        },
-        {
-          "path": "SERVICE_REGISTRY.md",
-          "score": 10,
-          "signals": [
-            "content:ERP integration",
             "content:odoo bridge"
           ]
         },
@@ -23810,6 +23811,14 @@
           ]
         },
         {
+          "path": "mobile/sahool_app/test/features/satellite/health_label_test.dart",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "mobile/sahool_app/test/features/satellite/satellite_screen_test.dart",
           "score": 8,
           "signals": [
@@ -24602,7 +24611,7 @@
         "events": 100,
         "web": 39,
         "mobile": 5,
-        "tests": 90,
+        "tests": 91,
         "governance": 0,
         "other_evidence": 33
       },
@@ -39936,10 +39945,6 @@
     },
     {
       "path": "mobile/sahool_app/test/features/realtime/realtime_screen_layout_test.dart",
-      "kind": "tests"
-    },
-    {
-      "path": "mobile/sahool_app/test/features/satellite/health_label_test.dart",
       "kind": "tests"
     },
     {

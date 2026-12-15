@@ -146,3 +146,25 @@ def test_created_in_follows_manifest_order_not_file_name_order():
     for row in rows.values():
         if row["created_in"] and row["manifest_position"] is not None:
             assert row["created_in"].endswith(".sql")
+
+
+def test_tenant_column_declarations_from_manifest_alter_are_visible():
+    rows = {r["table"]: r for r in _scan()["tables"]}
+    for table, migration in {
+        "audit_log": "v87_audit_log_tenant.sql",
+        "review_decisions": "v183_decision_lineage_integrity_hardening.sql",
+    }.items():
+        assert rows[table]["has_tenant_id_at_initial_create"] is False
+        assert rows[table]["has_tenant_id"] is True
+        assert migration in rows[table]["tenant_id_add_declarations"]
+
+
+def test_policy_count_declares_historical_semantics():
+    data = load()
+    assert data["metric_semantics"]["policy_count"] == "historical_create_policy_declaration_count"
+    assert (
+        data["metric_semantics"]["has_tenant_id"]
+        == "static_create_or_manifest_add_declaration_not_live_schema"
+    )
+    for row in data["tables"]:
+        assert row["policy_count"] == sum(p["table"] == row["table"] for p in data["policies"])

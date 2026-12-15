@@ -98,6 +98,14 @@ class _HealthCard extends StatelessWidget {
                 style: context.textStyles.bodySmall,
               ),
             ],
+            if (snap.health?.agronomicHealthAssessed != true) ...[
+              const SizedBox(height: SahoolSpacing.xs),
+              Text(
+                'لم يُثبت تقييم صحّة المحصول من هذه المؤشّرات.',
+                key: const ValueKey('health_scope'),
+                style: context.textStyles.bodySmall,
+              ),
+            ],
             const SizedBox(height: SahoolSpacing.sm),
             Text(
               'NDVI الحاليّ: ${ndvi?.value == null ? kNotMeasured : fmtNumber(ndvi!.value, decimals: 2)}',
@@ -370,7 +378,7 @@ class IndicatorTilesGrid extends StatelessWidget {
               width: w,
               child: MetricTile(
                 key: ValueKey('indicator_${r.id}'),
-                label: indicatorLabel(r.id, options),
+                label: indicatorLabel(r.displayIndicator, options),
                 value: r.value,
                 unit: r.unit,
                 decimals: 2,

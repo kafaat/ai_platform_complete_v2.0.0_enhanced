@@ -248,10 +248,7 @@ class _ResultCard extends StatelessWidget {
             [
               if (result.modelVersion != null)
                 'إصدار النموذج: ${result.modelVersion}',
-              if (result.syncStatus != null)
-                result.syncStatus == 'synced'
-                    ? 'سُجّلت النتيجة على الخادم'
-                    : 'النتيجة بانتظار المزامنة على الحافّة',
+              if (result.syncLabelAr != null) result.syncLabelAr!,
             ].join(' · '),
             style: TextStyle(color: t.muted, fontSize: SahoolType.caption),
           ),

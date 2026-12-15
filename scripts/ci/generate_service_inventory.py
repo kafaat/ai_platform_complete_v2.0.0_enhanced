@@ -81,6 +81,9 @@ class RouteRow:
 class ServiceRow:
     service: str
     domain: str
+    component_id: str
+    architecture_domain: str
+    component_kind: str
     python_files: int
     python_loc: int
     tests: int
@@ -307,7 +310,22 @@ def is_test_file(path: PurePath, service_dir: PurePath) -> bool:
     return "tests" in path.relative_to(service_dir).parts[:-1]
 
 
+def registry_by_source_path() -> dict[str, tuple[str, dict]]:
+    """Resolve canonical identity by source path, not display-name heuristics."""
+    registry = json.loads(
+        (ROOT / "docs/architecture/component_registry.json").read_text(encoding="utf-8")
+    )
+    by_path = {}
+    for component_id, entry in registry["components"].items():
+        path = entry["source_path"]
+        if path in by_path:
+            raise ValueError(f"duplicate architecture component source path: {path}")
+        by_path[path] = (component_id, entry)
+    return by_path
+
+
 def discover() -> tuple[list[ServiceRow], list[RouteRow]]:
+    registry = registry_by_source_path()
     service_rows: list[ServiceRow] = []
     route_rows: list[RouteRow] = []
     for svc_dir in sorted(p for p in SERVICES.iterdir() if p.is_dir()):
@@ -340,10 +358,17 @@ def discover() -> tuple[list[ServiceRow], list[RouteRow]]:
                 req = rel(candidate)
                 break
         loc_count = python_loc(py_files)
+        component_id, component = registry[rel(svc_dir)]
+        display_domain = domain_for(svc_dir.name)
+        if display_domain == "Unclassified / Support":
+            display_domain = component["domain"]
         service_rows.append(
             ServiceRow(
                 service=svc_dir.name,
-                domain=domain_for(svc_dir.name),
+                domain=display_domain,
+                component_id=component_id,
+                architecture_domain=component["domain"],
+                component_kind=component["component_kind"],
                 python_files=len(py_files),
                 python_loc=loc_count,
                 tests=len(test_files),
@@ -394,13 +419,14 @@ def write_service_registry(
 ) -> None:
     by_domain: dict[str, list[str]] = {}
     for svc in services:
-        by_domain.setdefault(svc.domain, []).append(svc.service)
+        by_domain.setdefault(svc.architecture_domain, []).append(svc.service)
     total_loc = sum(s.python_loc for s in services)
     lines = [
         "# SAHOOL Backend Service Registry",
         "",
         "> Generated automatically from source code by `scripts/ci/generate_service_inventory.py`.",
         "> Do not hand-edit counts; run the generator and commit the generated inventory files.",
+        "> Display labels are descriptive; architecture domains, IDs and kinds come from component_registry.json.",
         "",
         "## Inventory summary",
         "",
@@ -412,16 +438,16 @@ def write_service_registry(
         "",
         "## Service registry",
         "",
-        "| Service | Domain | Python files | LOC | Tests | Routes | Main | Docker | Requirements | Risk |",
-        "|---|---:|---:|---:|---:|---:|---|---|---|---|",
+        "| Service | Display domain | Component ID | Architecture domain | Kind | Python files | LOC | Tests | Routes | Main | Docker | Requirements | Risk |",
+        "|---|---|---|---|---|---:|---:|---:|---:|---|---|---|---|",
     ]
     for s in services:
         lines.append(
-            f"| `{s.service}` | {s.domain} | {s.python_files} | {s.python_loc} | {s.tests} | {s.routes} | `{s.main}` | `{s.dockerfile}` | `{s.requirements}` | `{s.risk}` |"
+            f"| `{s.service}` | {s.domain} | `{s.component_id}` | {s.architecture_domain} | {s.component_kind} | {s.python_files} | {s.python_loc} | {s.tests} | {s.routes} | `{s.main}` | `{s.dockerfile}` | `{s.requirements}` | `{s.risk}` |"
         )
     lines += [
         "",
-        "## Domain ownership matrix",
+        "## Architecture domain ownership matrix",
         "",
         "| Domain | Services | Recommended ownership rule |",
         "|---|---:|---|",

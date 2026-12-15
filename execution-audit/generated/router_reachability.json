@@ -2422,7 +2422,7 @@
     },
     {
       "kind": "app",
-      "line": 125,
+      "line": 127,
       "module": "services.vegetation-analysis-service.main",
       "node_id": "services.vegetation-analysis-service.main:app",
       "route_count": 0,
@@ -3333,7 +3333,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "603d398bb00601151a43b287f7075f6ec607c5fbd17ca6a3db4da36d54b83215",
+  "inventory_sha256": "484088f9dc740d8c24fcbfb4b93cac7ce38eee1f75f054cf7ace8fd21b5dc5dc",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {

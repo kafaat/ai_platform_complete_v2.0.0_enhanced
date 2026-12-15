@@ -1635,7 +1635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb7e36a2a785a6da770a856005350e6dc96f13459e0e411b10f4c84fda96c903"
+          "content": "05d5fe834d06b8f9c9e503c35cbdd91a1900dc5ec378a4f452807a5870507fe4"
         }
       ],
       "name": "frontend/src/components/fieldview/FarmerMetricsCard.tsx",
@@ -4765,7 +4765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "78fd9a9ff9a59e425323b8428dc7ae74cdaabba69a87a179ed801d3c1817db40"
+          "content": "b36a33ab2c060a89f245f7a44515138dcf726f272daa416db5f50b566e7b944f"
         }
       ],
       "name": "frontend/src/lib/fieldFarmerMetrics.ts",
@@ -5035,7 +5035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cc74ba98e4afa4169f67d4404685382ca094b951987d2e9965073110eee9568e"
+          "content": "8998118e25a612418464183e67b0b8e13b14f35d4bed5ca2352109acecd24b0f"
         }
       ],
       "name": "frontend/src/lib/fieldSignals.test.ts",
@@ -5045,7 +5045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ffe535224d27effceee1e7b5982250d99e7b6c26149254505e41a22671689635"
+          "content": "7a9fcef057facd15b45ee97d903907ec33aa13f494bf7f7f3f8671a4779a1fd6"
         }
       ],
       "name": "frontend/src/lib/fieldSignals.ts",
@@ -5655,7 +5655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3d166103ec2850c33560299bca93ff18d20b783675c2206dd5dc1f134e2fd572"
+          "content": "aedfa6976fb0908f21b67925dccdab66e9726d63946fca424faadcbd63b0da22"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -7495,7 +7495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cf4aa595054dda25fb77b7c27ff11b0f10b32bde3f11f61f39007660effdec22"
+          "content": "fd42ab1b0e1e6b7559d4fc37bdc99d2c0c6e742256e088f556822104a6175b43"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",
@@ -16265,7 +16265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8adbcd5373d354128d01d30a439a12a621c8325c21156b3d150822b2e3995d77"
+          "content": "362a65ec55e9215ac8a28691cca190b54c7bc3025c5584501e46424b5a721b77"
         }
       ],
       "name": "mobile/sahool_app/lib/features/satellite/data/satellite_models.dart",
@@ -16285,7 +16285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bc807849ab3f0524847acc8539422d575d141c9746998a27e0fe90b727b57af8"
+          "content": "a5140c8bf671df6d4d5139e0a7bc07c52c8fcda5dee2320866174d7981961bc2"
         }
       ],
       "name": "mobile/sahool_app/lib/features/satellite/presentation/field_indicators_panel.dart",
@@ -16335,7 +16335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bd32f071c3494b96cc4f771ce4b28040599cc88190b96ce47aba724cea8cc89b"
+          "content": "81ee56c53e3cda60804a804f7f1cd7b216e4d49026ac76d973180cf11aee16b9"
         }
       ],
       "name": "mobile/sahool_app/lib/features/scouting/data/scouting_models.dart",
@@ -16385,7 +16385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "81051e05f43d825d6b3113814e2c981e9b8babe22748f891a3c9c3c5a2236e11"
+          "content": "7540729013e90b37b2d2be28c76fa4793d14f24bc331b7f35f4d2a0eec0e510d"
         }
       ],
       "name": "mobile/sahool_app/lib/features/scouting/presentation/pest_detect_screen.dart",
@@ -18805,7 +18805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a54af59c4a3da457433ec423ebe0656409ac83dfce4a70633f293dac55941e00"
+          "content": "dd483d43eee505748077611e17482506a5fbdbdd6028ea0b2e110aced389beda"
         }
       ],
       "name": "mobile/sahool_app/test/features/satellite/health_label_test.dart",
@@ -18865,7 +18865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cf1fbfaeeda26e3427eaf549235e4fc6586c165a3de7b5261316f61ed4d076f2"
+          "content": "7ed711f8d66828b905ea8415cf2ea9572e43a3c0e4c41f597ecf777f49ca466b"
         }
       ],
       "name": "mobile/sahool_app/test/features/scouting/pest_detect_test.dart",
@@ -42965,7 +42965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "903ebefcc35fec7e56a78b3a73891028a4c983ebf3d91d3a50fd271a4ea31493"
+          "content": "3f6abf377ffb8e1ab7a51945cd17f7fcc70352d673afce8d033dc142bbd22213"
         }
       ],
       "name": "services/vegetation-analysis-service/main.py",
