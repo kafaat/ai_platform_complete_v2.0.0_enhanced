@@ -314,9 +314,17 @@ ORDER BY lower(quota_period)
 # The budgeted hydraulic node. An aquifer share is drawn at a supply ('source') node, never at
 # a valve, zone or junction, and only at the node of the field's own well source: v297 (O7)
 # binds a source node to its water source with a composite FK (water_source_id, tenant_id).
+# The adapter's advisory locks serialize reservations, not direct owner edits.
+# Keep the node binding and its source classification stable until caller commit.
 BUDGETED_NODE_SQL = """
 SELECT node_type, water_source_id FROM irrigation_hydraulic_nodes
 WHERE tenant_id = $1::uuid AND id = $2
+FOR SHARE
+"""
+BUDGETED_SOURCE_SQL = """
+SELECT source_type FROM irrigation_water_sources
+WHERE tenant_id = $1::uuid AND id = $2
+FOR SHARE
 """
 
 # Settlement: the reservation, its state and the budget its evaluation charged it to.
@@ -737,6 +745,11 @@ def aquifer_period_budget_resolver(
         if node["water_source_id"] is None:
             raise ValueError("AQUIFER_BUDGET_NODE_SOURCE_UNBOUND")
         if str(node["water_source_id"]) != str(source):
+            raise ValueError("AQUIFER_BUDGET_NODE_SOURCE_MISMATCH")
+        # A concurrent reclassification after the field-source read must not
+        # leave a stale well identity in the admitted reservation.
+        source_type = await conn.fetchval(BUDGETED_SOURCE_SQL, str(tenant_id), source)
+        if source_type != "well":
             raise ValueError("AQUIFER_BUDGET_NODE_SOURCE_MISMATCH")
         seen = await conn.fetchrow(ACTIVE_BUDGET_SQL, str(tenant_id), source, start, end)
         if seen is None:
