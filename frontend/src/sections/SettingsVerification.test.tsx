@@ -60,7 +60,7 @@ describe('verification channel capabilities', () => {
     expect(api.request).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد البريد' }));
     fireEvent.change(await screen.findByPlaceholderText('123456'), { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: 'تأكيد', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد' }));
     expect(await screen.findByText('لم يُؤكَّد الرمز')).toBeInTheDocument();
     expect(screen.queryByText('مُتحقَّق منه')).not.toBeInTheDocument();
     expect(api.request).toHaveBeenCalledExactlyOnceWith('email');
@@ -90,7 +90,7 @@ describe('verification channel capabilities', () => {
     expect(await screen.findByText(message)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد البريد' }));
     fireEvent.change(await screen.findByPlaceholderText('123456'), { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: 'تأكيد', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد' }));
     await waitFor(() => expect(api.confirm).toHaveBeenCalledExactlyOnceWith('email', '123456'));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'تأكيد البريد' })).not.toBeInTheDocument());
     expect(screen.getByText(message)).toBeInTheDocument();

@@ -42,7 +42,6 @@ import { LoadingState, EmptyState, ErrorState } from '../components/StateViews';
 import AddFieldWithMap from '../components/AddFieldWithMap';
 import FieldViewInsightStrip from '../components/fieldview/FieldViewInsightStrip';
 import FieldHealthReportCard from '../components/fieldview/FieldHealthReportCard';
-import FarmerMetricsCard from '../components/fieldview/FarmerMetricsCard';
 import ZoneVraEntryCard from '../components/fieldview/ZoneVraEntryCard';
 import FieldEconomicsCard from '../components/fieldview/FieldEconomicsCard';
 import { seasonWaterPeriod, seasonIrrigationMm } from '../lib/seasonWaterEvidence';
@@ -139,6 +138,7 @@ import { buildPivotDrawFeature, summarizePivotDesign, createDrawingFeatureOfflin
 
 // العرض ثلاثيّ الأبعاد مقسوم بالكود — لا يُحمَّل إلا عند تفعيل وضع التضاريس،
 // فلا يُثقِل الحزمة الأساسيّة (يحوي مستقبلاً maplibre-gl الثقيل).
+const FarmerMetricsCard = lazy(() => import('../components/fieldview/FarmerMetricsCard'));
 const TerrainView3D = lazy(() => import('../components/maphub/TerrainView3D'));
 
 // محرّك MapLibre GL (WebGL) — إثبات مفهوم المرحلة 2 خلف عَلَم MAP_ENGINE. مقسوم
@@ -2846,7 +2846,11 @@ function MapHubCore() {
         </div>
       )}
 
-      {selected && <FarmerMetricsCard {...farmerMetricsInput} />}
+      {selected && (
+        <Suspense fallback={<LoadingState message="جارٍ تحميل مؤشرات الحقل…" />}>
+          <FarmerMetricsCard {...farmerMetricsInput} />
+        </Suspense>
+      )}
 
       {selected && <FieldWaterBrainCard {...waterBrainInput} />}
 
