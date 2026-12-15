@@ -7505,7 +7505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b4e8bb51d2dec4058b0609d78f8a32f3691c2800b5f5b2da1f3fd752d881f928"
+          "content": "30fab90bde83432407b1c9803b8ec9f5b34b6552cb7bb008b6c6c4f57976939c"
         }
       ],
       "name": "frontend/src/sections/MapHub.tsx",
@@ -8065,7 +8065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "17920a6b3ff9d74d45a35a2b5d10c464312708507f13b1d05c6db989e2acd8ee"
+          "content": "6193fb5f42b0a368cd1b7dd0f264a663e76b892d1eb6b89441b1807a1da1e25a"
         }
       ],
       "name": "frontend/src/sections/SettingsVerification.test.tsx",
