@@ -2736,7 +2736,9 @@
         "services/weather-service/main.py"
       ],
       "apis": [],
-      "ui_consumers": [],
+      "ui_consumers": [
+        "frontend/src/components/fieldview/FarmerMetricsCard.provenance.test.tsx"
+      ],
       "mobile_consumers": [],
       "tests": [
         "services/decision-service/tests/test_decision_provenance_integrity.py",
@@ -2807,7 +2809,7 @@
           "path": "migrations/v279_water_ledger_et0_rain_provenance.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=25, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=25, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
