@@ -285,9 +285,18 @@ async def run() -> None:
 
 
 async def verify_role_split(reader, writer):
-    """Check effective permissions before publishing readiness in split mode."""
+    """Check effective permissions before publishing readiness in split mode.
+
+    The reader's own privileges are not the whole story: a reader that is a MEMBER of the
+    writer role (even NOINHERIT) can ``SET ROLE`` to it and write weather_signals. So each
+    side also reports every role it is a member of (``pg_has_role(..., 'MEMBER')`` covers
+    direct, indirect, INHERIT and SET-only memberships), and the reader must not be one of
+    the writer's members."""
     query = """
         SELECT current_user AS principal,
+               ARRAY(SELECT m.rolname::text FROM pg_roles m
+                     WHERE m.rolname <> current_user
+                       AND pg_has_role(current_user, m.oid, 'MEMBER')) AS memberships,
                ROW(current_database(), inet_server_addr(), inet_server_port(),
                    'weather_signals'::regclass::oid) AS destination,
                has_any_column_privilege('weather_signals','INSERT')
@@ -302,6 +311,7 @@ async def verify_role_split(reader, writer):
     source, target = await reader.fetchrow(query), await writer.fetchrow(query)
     if (
         source["principal"] == target["principal"]
+        or target["principal"] in source["memberships"]
         or source["destination"] != target["destination"]
         or source["can_mutate"]
         or source["bypass"]

@@ -1914,6 +1914,17 @@ jobs:
           FIELD_TASK_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_field_task_scouting_anomaly_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # weather-signal-engine split writer: a second writer for the same tenant and field waits
+      # on the transaction-scoped advisory lock and leaves one row per signal type, another tenant
+      # on the same field_id does not wait, the FORCE RLS policy admits the write only with the
+      # tenant setting, and run() refuses a blank, jobs-equal or reader-member writer. Throwaway
+      # NOBYPASSRLS roles from the owner URL; the flag turns any skip into a failure.
+      - name: Weather signal split writer lock and role split (real-PG, restricted roles)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          WEATHER_SIGNAL_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_weather_signal_writer_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # SCOUTING-ANOMALY-VERIFY-RACE-ORPHAN-TASK-01: the PostgreSQL anomaly store reserves a ground
       # verification against the expected version before the field task is dispatched; a racing
       # resolve or result is refused while the reservation is pending, concurrent reservations have
