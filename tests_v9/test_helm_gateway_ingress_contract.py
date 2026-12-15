@@ -808,8 +808,9 @@ def test_gateway_ports_stay_held_until_nginx_adopts_them(tmp_path, monkeypatch) 
 
 
 # How the stand-in nginx fails, its exit code, and what the readiness check must say. Each
-# row fails one condition of the check (the request raised, nginx exited, the answer is not
-# 200 "ok") while the others pass, once for each kind of exception, exit and answer.
+# row but ``refused`` fails one condition of the check (the request raised, nginx exited,
+# the answer is not 200 "ok") while the others pass, once for each kind of exception, exit
+# and answer. ``refused`` is nginx dead before the request, which fails the first two.
 _STAND_IN_FAILURES = [
     ("refused", 3, ""),  # its port is free: a concurrent test may take it, so any cause
     ("answered-after-exit", 4, "answered 200 'ok', after nginx exited"),
@@ -818,8 +819,10 @@ _STAND_IN_FAILURES = [
     ("reset", 5, "ConnectionResetError: "),  # an OSError
     ("not-http", 6, "BadStatusLine: not http"),  # an http.client.HTTPException
     ("hangs", None, "TimeoutError: "),  # an OSError while nginx still runs
+    ("raises-assertion", None, "AssertionError: gateway did not answer on "),  # as _get's own
     ("raises-other", None, "UnexpectedError: in the readiness request"),  # any other exception
     ("wrong-body", None, "answered 200 'ok, not ok', not 200 'ok'"),
+    ("wrong-case", None, "answered 200 'OK', not 200 'ok'"),
     ("wrong-status", None, "answered 202 'ok', not 200 'ok'"),
 ]
 
@@ -836,19 +839,21 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
     does not serve, or fail with a bare error. A stand-in nginx holds the gateway's port
     until it exits, as nginx does, and the test never reaps it, as nothing reaps nginx
     before the check. Like nginx, it writes its last stderr line just before it exits.
-    It fails in ten ways:
+    It fails in twelve ways:
 
-    - ``refused``: it exits before the readiness request, so its port refuses it;
+    - ``refused``: it exits before the readiness request, so its port refuses it until
+      the request gives up, unless a concurrent test takes the port first;
     - ``answered-after-exit``, ``-stop`` and ``-kill``: it exits with code 4, with code 0
       (as nginx does when stopped) or by SIGKILL once the request is queued, and another
       listener on the same socket then answers 200 "ok", as another test's gateway would;
     - ``reset``: it takes the request and closes it unread, which resets it, then exits;
     - ``not-http``: it answers with something that is not HTTP, then exits;
     - ``hangs``: it never answers, so the request times out while it runs;
-    - ``raises-other``: it answers 200 "ok", then the request raises an exception of a
-      kind the network does not raise;
-    - ``wrong-body`` and ``wrong-status``: it answers 200 "ok, not ok" or 202 "ok" and
-      keeps running.
+    - ``raises-assertion`` and ``raises-other``: it answers 200 "ok" and keeps running,
+      then the request raises the ``AssertionError`` that ``_get`` raises when nothing
+      answers, or an exception of a kind the network does not raise;
+    - ``wrong-body``, ``wrong-case`` and ``wrong-status``: it answers 200 "ok, not ok",
+      200 "OK" or 202 "ok" and keeps running.
 
     An nginx that has exited and answers wrongly fails two conditions; which one the check
     names is left open.
@@ -892,12 +897,20 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
             f"time.sleep(0.3); {last}; sys.exit(6)"
         ),
         "hangs": f"{start}; {last}; time.sleep(60)",
+        "raises-assertion": (
+            f"{start}; {last}; {read}; request.sendall({reply(b'ok')!r}); request.close(); "
+            "time.sleep(60)"
+        ),
         "raises-other": (
             f"{start}; {last}; {read}; request.sendall({reply(b'ok')!r}); request.close(); "
             "time.sleep(60)"
         ),
         "wrong-body": (
             f"{start}; {last}; {read}; request.sendall({reply(b'ok, not ok')!r}); "
+            "request.close(); time.sleep(60)"
+        ),
+        "wrong-case": (
+            f"{start}; {last}; {read}; request.sendall({reply(b'OK')!r}); "
             "request.close(); time.sleep(60)"
         ),
         "wrong-status": (
@@ -944,12 +957,14 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
 
     real_get = _get
 
-    def get_that_raises(*args, **kwargs):
-        real_get(*args, **kwargs)  # the stand-in has started and answered "ok"
+    def get_that_raises(port, *args, **kwargs):
+        real_get(port, *args, **kwargs)  # the stand-in has started and answered "ok"
+        if death == "raises-assertion":
+            raise AssertionError(f"gateway did not answer on {port}")
         raise UnexpectedError("in the readiness request")
 
     monkeypatch.setattr(subprocess, "Popen", nginx_that_fails_at_start)
-    if death == "raises-other":
+    if death.startswith("raises-"):
         monkeypatch.setitem(globals(), "_get", get_that_raises)
     run = _run_gateway(tmp_path)
     try:
@@ -967,6 +982,9 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
     assert f"nginx exit code {exit_code})" in message, (
         f"nginx's exit code is missing from: {message}"
     )
+    # Every report names what happened, ``refused`` included, whatever took its port.
+    named = re.match(r"nginx is not serving on \d+: (.*?) \(nginx exit code ", message, re.S)
+    assert named and named.group(1).strip(), f"what happened is missing from: {message}"
     assert cause in message, f"what happened ({cause}) is missing from: {message}"
 
 
