@@ -39,6 +39,24 @@ jobs:
           git switch -c measured
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Correct the exact file reported by native Ruff, without changing test semantics.
+          test -z "$(git status --porcelain)"
+          ruff format tests_v9/test_aquifer_budget_live_pg.py
+          ruff format --check tests_v9/test_aquifer_budget_live_pg.py
+          python - <<'PYTHON'
+          import ast
+          import pathlib
+          import subprocess
+          path = "tests_v9/test_aquifer_budget_live_pg.py"
+          old = subprocess.check_output(["git", "show", "HEAD:" + path], text=True)
+          new = pathlib.Path(path).read_text()
+          assert ast.dump(ast.parse(old), include_attributes=False) == ast.dump(ast.parse(new), include_attributes=False), "Ruff changed the AST"
+          changed = subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines()
+          assert changed == [path], changed
+          PYTHON
+          git add -- tests_v9/test_aquifer_budget_live_pg.py
+          git diff --cached --binary > "$RUNNER_TEMP/format-only.patch"
+          git commit -m "style: format only the native aquifer regression test"
           python scripts/ci/guard_mutation_guard.py
           python scripts/ci/capability_traceability_report.py
           git add -- capabilities/generated
@@ -56,17 +74,19 @@ jobs:
           git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)migrations/schema_probe_contract.env'
           git diff --cached --stat
           mkdir "$RUNNER_TEMP/verified"
+          cp "$RUNNER_TEMP/format-only.patch" "$RUNNER_TEMP/verified/format-only.patch"
           git diff --cached --binary > "$RUNNER_TEMP/verified/generated.patch"
           if ! git diff --cached --quiet; then
             git commit -m "chore: regenerate Farmland 1855 artifacts on fixed base"
-            git bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
           fi
+          git bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
+          git diff --binary "$SEED" HEAD > "$RUNNER_TEMP/verified/combined.patch"
           git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/identity"
           printf "%s\n" "$SEED" "$BASE" > "$RUNNER_TEMP/verified/source-base"
           test -z "$(git status --porcelain)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: verified-farmland-1855-2579898e
+          name: verified-farmland-1855-2579898e-ruff
           path: ${{ runner.temp }}/verified/
           if-no-files-found: error
           retention-days: 7
