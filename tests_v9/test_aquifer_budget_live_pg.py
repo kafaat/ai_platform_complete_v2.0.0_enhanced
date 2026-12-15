@@ -1489,6 +1489,99 @@ async def test_governed_reservation_charges_the_approved_share_of_a_well_field(l
     assert (after.unsettled_reserved_m3, after.remaining_m3) == (Decimal("1000"), Decimal("1500"))
 
 
+@pytest.mark.parametrize("change", ["node_binding", "source_type"])
+async def test_governed_budgeted_reservation_locks_origin_until_commit(live, monkeypatch, change):
+    """Owner edits cannot invalidate a charged origin while dispatch is being recorded."""
+    await _seed_governed_path(live, ("field", live["f1"]))
+    await _approved_budget(live)
+    start = PERIOD_START + HOUR
+    digest = (await _view(live, start=start)).budget_digest
+    attempts = []
+
+    async def edit_origin():
+        if change == "node_binding":
+            return await live["admin"].execute(
+                "UPDATE irrigation_hydraulic_nodes SET water_source_id=$1 "
+                "WHERE tenant_id=$2 AND id=$3",
+                live["other_source"],
+                live["tenant"],
+                live["n1"],
+            )
+        # A non-key update of the classification must conflict with FOR SHARE,
+        # even when its value is unchanged (FK KEY SHARE alone is insufficient).
+        return await live["admin"].execute(
+            "UPDATE irrigation_water_sources SET source_type=source_type "
+            "WHERE tenant_id=$1 AND id=$2",
+            live["tenant"],
+            live["source"],
+        )
+
+    async def request_dispatch(self, conn, **kwargs):
+        with pytest.raises(asyncpg.LockNotAvailableError):
+            async with live["admin"].transaction():
+                await live["admin"].execute("SET LOCAL lock_timeout = '250ms'")
+                await edit_origin()
+        attempts.append(change)
+        return "aquifer-cert"
+
+    monkeypatch.setattr(_Port, "request_dispatch", request_dispatch)
+    outcome = await _reserve_governed(
+        live,
+        target_id=live["f1"],
+        start=start,
+        flow="10",
+        ref="locked-budgeted-origin",
+        digest=digest,
+    )
+    assert len(outcome.reservation_ids) == 2
+    assert attempts == [change]
+    assert (await _view(live, start=start)).unsettled_reserved_m3 == Decimal("10")
+    assert await edit_origin() == "UPDATE 1"
+
+
+async def test_budgeted_reservation_rechecks_source_type_after_field_read(live, monkeypatch):
+    from api import irrigation_source_binding as budget
+
+    await _seed_governed_path(live, ("field", live["f1"]))
+    await _approved_budget(live)
+    start = PERIOD_START + HOUR
+    digest = (await _view(live, start=start)).budget_digest
+    original = budget._field_well_source
+    dispatches = []
+
+    async def retype_after_read(conn, tenant_id, field_id, starts_at, ends_at):
+        source = await original(conn, tenant_id, field_id, starts_at, ends_at)
+        assert source == live["source"]
+        assert (
+            await live["admin"].execute(
+                "UPDATE irrigation_water_sources SET source_type='canal' "
+                "WHERE tenant_id=$1 AND id=$2",
+                live["tenant"],
+                live["source"],
+            )
+            == "UPDATE 1"
+        )
+        return source
+
+    async def request_dispatch(self, conn, **kwargs):
+        dispatches.append(kwargs["evaluation_id"])
+        return "aquifer-cert"
+
+    monkeypatch.setattr(budget, "_field_well_source", retype_after_read)
+    monkeypatch.setattr(_Port, "request_dispatch", request_dispatch)
+    with pytest.raises(ValueError, match="^AQUIFER_BUDGET_NODE_SOURCE_MISMATCH$"):
+        await _reserve_governed(
+            live,
+            target_id=live["f1"],
+            start=start,
+            flow="10",
+            ref="retyped-budgeted-origin",
+            digest=digest,
+        )
+    assert await _written(live) == (0, 0)
+    assert dispatches == []
+
+
 async def test_governed_reservation_of_a_well_field_requires_the_planned_digest(live):
     await _seed_governed_path(live, ("field", live["f1"]))
     await _approved_budget(live)

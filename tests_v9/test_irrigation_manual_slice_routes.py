@@ -117,6 +117,8 @@ def _bound_state(**kw) -> dict:
         "decision_value_digest": "d" * 64,
         "current_decision_value_digest": "d" * 64,
         "bound": True,
+        "operation_type": "manual_irrigation",
+        "plan_state": "planned",
     }
     base.update(kw)
     return base
@@ -133,7 +135,13 @@ def _install(monkeypatch, conn: FakeConn, *, state=None, raises: int | None = No
         calls.append((plan_id, tenant_id))
         if raises:
             raise HTTPException(status_code=raises, detail="down")
-        return state or _bound_state()
+        return {
+            **_bound_state(
+                planned_start=conn.row["valid_from"].isoformat(),
+                planned_end=conn.row["valid_until"].isoformat(),
+            ),
+            **(state or {}),
+        }
 
     monkeypatch.setattr(route, "tenant_connection", _tc)
     monkeypatch.setattr(route, "get_execution_plan_state", _plan_state)
@@ -154,7 +162,12 @@ def test_start_rechecks_the_live_plan_and_records_what_it_verified(monkeypatch):
     out = _start(conn)
     assert out["state"] == "started"
     assert calls == [("xplan_1", TENANT)]
-    assert conn.events()[0]["plan_recheck"]["decision_value_digest"] == "d" * 64
+    proof = conn.events()[0]["plan_recheck"]
+    assert proof["decision_value_digest"] == "d" * 64
+    assert proof["operation_type"] == "manual_irrigation"
+    assert proof["plan_state"] == "planned"
+    assert proof["planned_start"] == conn.row["valid_from"].isoformat()
+    assert proof["planned_end"] == conn.row["valid_until"].isoformat()
 
 
 @pytest.mark.parametrize(
@@ -561,3 +574,19 @@ def test_a_malformed_or_forged_completion_is_terminated(payload, reason):
     conn = OutcomeConn({"ledger_event_digest": "l" * 64, "applied_depth_mm": 18.0})
     with pytest.raises(ValueError, match=reason):
         _outcome(conn, payload)
+
+
+@pytest.mark.parametrize("action", ["start", "confirm"])
+def test_owner_window_mismatch_refuses_action_before_any_write(monkeypatch, action):
+    conn = FakeConn(_row("approved" if action == "start" else "stopped"))
+    _install(
+        monkeypatch,
+        conn,
+        state=_bound_state(planned_end=(conn.row["valid_until"] - timedelta(hours=1)).isoformat()),
+    )
+    with pytest.raises(HTTPException) as exc:
+        _start(conn) if action == "start" else _confirm(conn)
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "APPROVED_PLAN_WINDOW_MISMATCH"
+    assert conn.executed == []
+    assert conn.source_reads == []
