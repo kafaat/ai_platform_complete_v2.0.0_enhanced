@@ -1635,6 +1635,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "a00ea6915c5552caa111366e60fafd9c9b9b82d5b3fa11c29cccd9f2337b31f9"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/FarmerMetricsCard.provenance.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "05d5fe834d06b8f9c9e503c35cbdd91a1900dc5ec378a4f452807a5870507fe4"
         }
       ],
