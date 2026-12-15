@@ -22,6 +22,7 @@ QA_VERSION = "landsat-c2-qa-pixel-bits0-5/1"
 ST_QA_SCALE = 0.01
 ST_QA_FILL = -9999
 ST_QA_SUMMARY_VERSION = "landsat-c2-st-qa-mean-pixel/1"
+FIELD_SUPPORT_VERSION = "landsat-c2-requested-grid-coverage/1"
 
 
 def reject(code):
@@ -102,6 +103,8 @@ def product_identity(tenant, field, geometry, revision, provider, scene_id, cont
         # Include the auxiliary input and summary version even with cloud masking off.
         # A reissued ST_QA asset must not reuse a receipt for different uncertainty data.
         ST_QA_SUMMARY_VERSION,
+        # Do not reuse a receipt with the old scene-clipped quality denominator.
+        FIELD_SUPPORT_VERSION,
         uncertainty.get("key"),
         permanent_ref(st_qa.get("href")),
         st_qa.get("file:checksum"),
@@ -372,11 +375,26 @@ def read(ctx, req):
             window = geometry_window(src, [geom])
         except WindowError:
             reject("field_outside_scene")
+        full_window = geometry_window(src, [geom], boundless=True)
         h, w = int(window.height), int(window.width)
-        if h * w > raster_settings.RASTER_MAX_READ_BAND_PIXELS:
+        full_h, full_w = int(full_window.height), int(full_window.width)
+        if full_h * full_w > raster_settings.RASTER_MAX_READ_BAND_PIXELS:
             raise HTTPException(413, "landsat_lst_window_too_large")
         transform = src.window_transform(window)
-        inside = geometry_mask([geom], (h, w), transform, invert=True, all_touched=False)
+        # Count the requested field on the native grid, including pixels outside the scene.
+        # Read only the scene intersection; outside pixels are missing, never temperature data.
+        full_inside = geometry_mask(
+            [geom],
+            (full_h, full_w),
+            src.window_transform(full_window),
+            invert=True,
+            all_touched=False,
+        )
+        row0 = int(window.row_off - full_window.row_off)
+        col0 = int(window.col_off - full_window.col_off)
+        inside = full_inside[row0 : row0 + h, col0 : col0 + w]
+        field_pixels = int(full_inside.sum())
+        scene_field_pixels = int(inside.sum())
         data = src.read(1, window=window, masked=True)
         values = data.data
         valid = inside & ~np.ma.getmaskarray(data) & np.isfinite(values) & (values != fill)
@@ -411,6 +429,8 @@ def read(ctx, req):
             area = int(valid.sum()) * abs(transform.determinant) * factor**2
         uncertainty_k, uncertainty_summary = _read_st_qa(ctx, contract, src, window, valid)
     limitations = ["emissivity_from_aster_ged_may_not_match_current_cover"]
+    if scene_field_pixels < field_pixels:
+        limitations.append("field_partially_outside_scene")
     if uncertainty_summary["missing_reason"]:
         limitations.append(uncertainty_summary["missing_reason"])
         if uncertainty_summary["missing_reason"] in (
@@ -432,7 +452,11 @@ def read(ctx, req):
         "offset": band["offset"],
         "nodata": fill,
         "unit": "K",
-        "field_pixels": int(inside.sum()),
+        "field_support_version": FIELD_SUPPORT_VERSION,
+        "field_pixels": field_pixels,
+        "scene_field_pixels": scene_field_pixels,
+        "outside_scene_field_pixels": field_pixels - scene_field_pixels,
+        "scene_coverage_fraction": scene_field_pixels / field_pixels if field_pixels else None,
         "valid_area_m2": area,
         "declared_grid_resolution_m": band.get("spatial_resolution"),
         "sensor_gsd_m": contract["gsd"],

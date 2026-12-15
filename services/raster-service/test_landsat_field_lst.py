@@ -146,6 +146,41 @@ def test_known_pixel(tmp_path, monkeypatch, calibrated):
         assert actual.mask[1, 1] and actual.mask[2, 2]
 
 
+@pytest.mark.parametrize("calibrated", [False, True], ids=["DN", "kelvin"])
+@pytest.mark.parametrize("hole", [False, True], ids=["rectangle", "hole"])
+def test_partial_scene_counts_missing_field_pixels(tmp_path, monkeypatch, calibrated, hole):
+    ctx, req, _ = make_case(tmp_path, monkeypatch, calibrated)
+
+    def ring(left, bottom, right, top):
+        return [GRID * p for p in box(left, bottom, right, top).exterior.coords]
+
+    poly = Polygon(
+        ring(-1.95, 0.05, 1.95, 1.95),
+        [ring(0.1, 0.1, 0.9, 0.9)] if hole else [],
+    )
+    req.clip_polygon_geojson = transform_geom(CRS, "EPSG:4326", mapping(poly))
+
+    async def saved(field_id, tenant_id):
+        assert (field_id, tenant_id) == ("fld_a", TENANT)
+        return {"geometry": req.clip_polygon_geojson, "revision": 4}
+
+    monkeypatch.setattr(db_persist, "fetch_field_geometry_with_revision", saved)
+    stats, _, _, _ = ctx._process_precomputed_pixels(req, "partial")
+    thermal = stats["thermal"]
+    full, observed = (7, 3) if hole else (8, 4)
+    assert thermal["field_pixels"] == full
+    assert thermal["scene_field_pixels"] == observed
+    assert thermal["outside_scene_field_pixels"] == 4
+    assert thermal["scene_coverage_fraction"] == pytest.approx(observed / full)
+    assert "field_partially_outside_scene" in thermal["limitations"]
+    assert stats["valid_pixels"] == observed
+    assert stats["nodata_pixels"] == 4
+    assert thermal["valid_area_m2"] == observed * 900
+    with rasterio.open(stats["cog"]["path"]) as src:
+        assert src.shape == (2, 2)
+        assert src.read(1, masked=True).count() == observed
+
+
 def assert_refused(tmp_path, ctx, req, reason):
     from fastapi import HTTPException
 
