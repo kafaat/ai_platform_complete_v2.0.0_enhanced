@@ -1,0 +1,119 @@
+name: Prepare Farmland 1857 official generated evidence (read-only)
+on:
+  push:
+    branches: [ci/prepare-farmland-1857-e0bc645e]
+permissions:
+  contents: read
+env:
+  BASE: 91253b057adddca853d27a8bec91229a346e8fb6
+  SEED: e0bc645e95bc142448767fef10c93c467efc1df5
+  PYTHONDONTWRITEBYTECODE: '1'
+  EXPECTED_PATHS: |
+    services/sahool-platform/api/irrigation_manual_execution.py
+    tests_v9/test_irrx1_2_manual_execution_lifecycle.py
+    tests_v9/test_irrigation_manual_slice_routes.py
+jobs:
+  regenerate:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/ci/prepare-farmland-1857-e0bc645e'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SEED }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install generation dependencies
+        run: |
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 shapely==2.0.6 httpx==0.28.1 pydantic==2.13.4 'PyJWT[crypto]==2.15.0'
+      - name: Official regeneration on exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" HEAD
+          diff -u <(printf "%s" "$EXPECTED_PATHS" | sort) <(git diff --name-only "$BASE" HEAD | sort)
+          git switch -c measured
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Only format the three reviewed paths; verify unchanged Python AST.
+          test -z "$(git status --porcelain)"
+          mapfile -t paths < <(printf "%s" "$EXPECTED_PATHS")
+          ruff format "${paths[@]}"
+          ruff format --check "${paths[@]}"
+          python - <<'PYTHON'
+          import ast
+          import os
+          import pathlib
+          import subprocess
+          paths = os.environ["EXPECTED_PATHS"].splitlines()
+          for path in paths:
+              old = subprocess.check_output(["git", "show", "HEAD:" + path], text=True)
+              new = pathlib.Path(path).read_text()
+              assert ast.dump(ast.parse(old), include_attributes=False) == ast.dump(ast.parse(new), include_attributes=False), path
+          changed = subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines()
+          assert set(changed) <= set(paths), changed
+          PYTHON
+          git add -- "${paths[@]}"
+          git diff --cached --binary > "$RUNNER_TEMP/format-only.patch"
+          if ! git diff --cached --quiet; then
+            git commit -m "style: format only reviewed Farmland manual execution paths"
+          fi
+          # Actual native unit suite on candidate tests, with the original function first.
+          source=services/sahool-platform/api/irrigation_manual_execution.py
+          testfile=tests_v9/test_irrx1_2_manual_execution_lifecycle.py
+          git show "$BASE:$source" > "$source"
+          set +e
+          python -m pytest -q -o addopts= -p no:cacheprovider "$testfile" --junitxml="$RUNNER_TEMP/red.xml"
+          red_rc=$?
+          set -e
+          git restore -- "$source"
+          test "$red_rc" = 1
+          python - <<'PYTHON'
+          import os
+          import xml.etree.ElementTree as ET
+          root = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "red.xml")).getroot()
+          failed = [c.attrib["name"] for c in root.iter("testcase") if c.find("failure") is not None]
+          assert len(failed) == 9, failed
+          assert all(n.startswith("test_owner_window_and_operation_are_rechecked_at_both_actions") for n in failed), failed
+          assert not list(root.iter("error"))
+          PYTHON
+          python -m pytest -q -o addopts= -p no:cacheprovider "$testfile" --junitxml="$RUNNER_TEMP/green.xml"
+          python scripts/ci/guard_mutation_guard.py
+          python scripts/ci/capability_traceability_report.py
+          git add -- capabilities/generated
+          bash scripts/ci/regenerate_all_generated.sh
+          git add -u
+          python scripts/ci/capability_traceability_report.py
+          if ! git diff --quiet -- capabilities/generated; then
+            git add -- capabilities/generated
+            bash scripts/ci/regenerate_all_generated.sh
+          fi
+          python -m pytest -q -o addopts= -p no:cacheprovider tests/architecture/test_capability_traceability.py
+          test -z "$(git ls-files --others --exclude-standard)"
+          git add -u
+          git -c core.whitespace=cr-at-eol diff --cached --check
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 mobile frontend/src frontend/e2e migrations ':(exclude)migrations/schema_probe_contract.env'
+          git diff --cached --stat
+          mkdir "$RUNNER_TEMP/verified"
+          cp "$RUNNER_TEMP/format-only.patch" "$RUNNER_TEMP/verified/format-only.patch"
+          cp "$RUNNER_TEMP/red.xml" "$RUNNER_TEMP/green.xml" "$RUNNER_TEMP/verified/"
+          git diff --cached --binary > "$RUNNER_TEMP/verified/generated.patch"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: regenerate Farmland 1857 artifacts on fixed base"
+          fi
+          git bundle create "$RUNNER_TEMP/verified/carrier.bundle" refs/heads/measured "^$SEED"
+          git diff --binary "$SEED" HEAD > "$RUNNER_TEMP/verified/combined.patch"
+          git rev-parse HEAD 'HEAD^{tree}' > "$RUNNER_TEMP/verified/identity"
+          printf "%s\n" "$SEED" "$BASE" > "$RUNNER_TEMP/verified/source-base"
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-farmland-1857-e0bc645e-ruff
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: error
+          retention-days: 7
