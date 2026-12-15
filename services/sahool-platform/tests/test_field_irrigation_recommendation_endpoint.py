@@ -143,6 +143,18 @@ def _patch(monkeypatch, conn, *, engine=None, engine_raises=None, stage="mid"):
             raise engine_raises
         return engine if engine is not None else _fake_et0_product()
 
+    from api import raster_service_client
+
+    async def _no_grid(field_id, *, tenant_id, index, date, timeout_s):
+        return None
+
+    monkeypatch.setattr(raster_service_client, "get_indicator_grid", _no_grid)
+
+    # Keep the shared route fixture offline. No drainage assessment is available.
+    async def _no_drainage_assessment(tenant_id, field_id):
+        return None
+
+    monkeypatch.setattr(mod, "get_field_waterlogging", _no_drainage_assessment)
     monkeypatch.setattr(mod, "tenant_connection", _tc)
     monkeypatch.setattr(mod, "_field_weather_context", _ctx)
     # كلّ ET0 من المحرّك — نُثبِّت نقطة الوصل (لا شبكة) لنُثبِت أنّ المسار يستهلكها.
