@@ -855,9 +855,9 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
     - ``wrong-body``, ``wrong-case`` and ``wrong-status``: it answers 200 "ok, not ok",
       200 "OK" or 202 "ok" and keeps running.
 
-    Each report must name the exception the request raised, as it was raised, or else the
-    answer nginx gave. An nginx that has exited and answers wrongly fails two conditions;
-    which one the check names is left open.
+    The test records what the readiness request returned or raised. Each report must name
+    that exception, as it was raised, or else that answer and why it fails the check. An
+    nginx that has exited and answers wrongly fails two conditions; either may be named.
     """
     if shutil.which("nginx") is None:
         pytest.skip("nginx binary not installed")
@@ -964,9 +964,21 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
             raise AssertionError(f"gateway did not answer on {port}")
         raise UnexpectedError("in the readiness request")
 
+    # What the readiness request returned or raised, as the check got it.
+    outcomes: list[tuple[int, str] | Exception] = []
+    get = get_that_raises if death.startswith("raises-") else real_get
+
+    def recorded_get(port, *args, **kwargs):
+        try:
+            outcome = get(port, *args, **kwargs)
+        except Exception as raised:
+            outcomes.append(raised)
+            raise
+        outcomes.append(outcome)
+        return outcome
+
     monkeypatch.setattr(subprocess, "Popen", nginx_that_fails_at_start)
-    if death.startswith("raises-"):
-        monkeypatch.setitem(globals(), "_get", get_that_raises)
+    monkeypatch.setitem(globals(), "_get", recorded_get)
     run = _run_gateway(tmp_path)
     try:
         with pytest.raises(AssertionError) as caught:
@@ -984,18 +996,21 @@ def test_a_gateway_that_dies_at_start_fails_with_its_own_stderr(
         f"nginx's exit code is missing from: {message}"
     )
     # Every report names what happened, ``refused`` included, whatever took its port: the
-    # exception the request raised, as it was raised, or else the answer nginx gave.
-    named = re.match(r"nginx is not serving on \d+: (.*?) \(nginx exit code ", message, re.S)
-    what = named.group(1) if named else None
-    raised = caught.value.__context__
-    if raised is not None:
-        assert what == f"{type(raised).__name__}: {raised}", (
-            f"the exception raised ({raised!r}) is not what is named in: {message}"
-        )
+    # exception the readiness request raised, as it was raised, or else the answer it got
+    # and why that answer fails the check.
+    assert len(outcomes) == 1, f"the check made {len(outcomes)} readiness requests, not 1"
+    (outcome,) = outcomes
+    if isinstance(outcome, Exception):
+        happened = [f"{type(outcome).__name__}: {outcome}"]
     else:
-        assert what and re.fullmatch(
-            r"answered \d{3} .*, (after nginx exited|not 200 'ok')", what, re.S
-        ), f"the answer nginx gave is not what is named in: {message}"
+        status, body = outcome
+        why = ["after nginx exited"] if exit_code is not None else []
+        why += ["not 200 'ok'"] if (status, body) != (200, "ok") else []
+        happened = [f"answered {status} {body!r}, {reason}" for reason in why]
+    named = re.match(r"nginx is not serving on \d+: (.*?) \(nginx exit code ", message, re.S)
+    assert named and named.group(1) in happened, (
+        f"what happened ({' or '.join(happened)}) is not what is named in: {message}"
+    )
     assert cause in message, f"what happened ({cause}) is missing from: {message}"
 
 
