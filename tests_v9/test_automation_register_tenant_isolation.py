@@ -369,13 +369,13 @@ def _tenant_user(tenant: str):
     return SimpleNamespace(tenant_id=tenant, user_id="u-" + tenant[-2:], role="farmer")
 
 
-def _world(monkeypatch, fields: dict[str, str]):
+def _world(monkeypatch, fields: dict[str, str], db_class=None):
     automation = _load()
     from api.weather_automation import WeatherAutomation
 
     wa = WeatherAutomation()
     wa.set_pool(_JobsPoolMustNotBeUsed())
-    db = _SharedWeatherDb(fields)
+    db = (db_class or _SharedWeatherDb)(fields)
 
     @asynccontextmanager
     async def tenant_connection(user):
@@ -435,3 +435,185 @@ async def test_same_field_registered_twice_stays_one_row(monkeypatch):
     assert first["registered"] is True and again["registered"] is True
     assert again["total_registered"] == 1
     assert len(world.db.rows) == 1
+
+
+# ── Verifier mutants on PR #1884: the timing gate, the shared payload and the count ─────────
+# A cell's cache is shared by every tenant registered in it (v309). A reading fetched before
+# the caller's own registration exists only because a neighbour held the cell, so the cached
+# endpoint must date the gate with the reading's own fetch time; the shared payload must not
+# carry any field's identity; and the count names the tenant even on a connection without RLS.
+
+
+def _owner(tenant: str):
+    from core.canonical_schemas import UserRole, UserSchema
+
+    return UserSchema(user_id="u-" + tenant[-2:], tenant_id=tenant, role=UserRole.OWNER, name_ar="")
+
+
+class _DatedRegistrations:
+    """Registrations as (location_key, tenant, registered_at epoch); answers the gate's read.
+
+    It applies what the gate's SQL states (the tenant named, and, when a fetch instant is
+    given, a registration made no later than that fetch). The SQL itself is witnessed on
+    PostgreSQL in ``test_freshness_page_live_pg``.
+    """
+
+    def __init__(self, rows: list[tuple[str, str, float]]):
+        self.rows = rows
+        self.asked: list[tuple] = []
+
+    def view(self, tenant: str):
+        db = self
+
+        class _Conn:
+            async def fetchval(self, sql, *args):
+                assert "weather_automation_locations" in sql and "registered_at" in sql, sql
+                key, asked_tenant, fetched_at = args
+                db.asked.append((asked_tenant, fetched_at))
+                assert asked_tenant == tenant
+                hit = any(
+                    k == key and t == tenant and (fetched_at is None or at <= fetched_at)
+                    for k, t, at in db.rows
+                )
+                return 1 if hit else None
+
+        return _Conn()
+
+
+@pytest.mark.asyncio
+async def test_cached_weather_fetched_before_the_callers_registration_is_not_served(monkeypatch):
+    """M4: B registers beside A after the cell's reading was fetched; C registers in a free
+    cell. B must get exactly C's answer (404), not A's earlier reading; A still reads it."""
+    import time
+
+    from api.weather_automation import CachedWeather, WeatherAutomation
+
+    automation = _load()
+    tenant_c = "00000000-0000-0000-0000-0000000000c3"
+    wa = WeatherAutomation()
+    fetched = time.time() - 3600
+    shared, free = (15.111, 44.111), (15.555, 44.555)
+    wa._cache[wa._key(*shared)] = CachedWeather(*shared, {"temperature_c": 30}, fetched)
+    db = _DatedRegistrations(
+        [
+            (wa._key_str(*shared), _TENANT, fetched - 7200),  # A, before the fetch
+            (wa._key_str(*shared), _TENANT_B, fetched + 1800),  # B, after it
+            (wa._key_str(*free), tenant_c, fetched + 1800),  # C, alone
+        ]
+    )
+
+    @asynccontextmanager
+    async def tenant_connection(user):
+        yield db.view(str(user.tenant_id))
+
+    monkeypatch.setattr(automation, "weather_automation", wa)
+    monkeypatch.setattr(automation, "tenant_connection", tenant_connection)
+
+    beside = await automation.weather_cached_endpoint(*shared, user=_owner(_TENANT_B))
+    alone = await automation.weather_cached_endpoint(*free, user=_owner(tenant_c))
+    owner = await automation.weather_cached_endpoint(*shared, user=_owner(_TENANT))
+
+    assert getattr(beside, "status_code", 200) == 404
+    assert getattr(alone, "status_code", 200) == 404
+    assert beside.body == alone.body
+    assert owner["found"] is True and owner["data"] == {"temperature_c": 30}
+    # The gate is dated with the reading's own fetch instant, for the tenant asking.
+    assert db.asked[0] == (_TENANT_B, fetched)
+    assert db.asked[2] == (_TENANT, fetched)
+
+
+@pytest.mark.asyncio
+async def test_refreshed_cell_cache_carries_no_field_identity(monkeypatch):
+    """M9: the scheduler's payload is shared by every tenant in the cell, in memory, in the
+    persisted cache, and through /weather/cached: it must not name the field that registered."""
+    import json
+
+    from api import weather_automation as wa_mod
+    from api import weather_service_client as wc
+
+    automation = _load()
+    reading = wc.current_from_view(
+        {
+            "temperature_c": 25.0,
+            "humidity_pct": 40.0,
+            "wind_speed_ms": 1.0,
+            "precipitation_mm": 0.0,
+            "cloud_cover_pct": 0.0,
+            "weather_code": 0,
+            "timestamp": "2026-12-16T00:00:00+00:00",
+            "quality_status": "validated",
+        }
+    )
+
+    async def current(lat, lon, **_kw):
+        return reading
+
+    persisted: list[dict] = []
+
+    class _JobsConn:
+        async def fetch(self, sql, *args):
+            assert sql.startswith("SELECT location_key, lat, lon, field_id"), sql
+            return [{"location_key": "15.0,44.0", "lat": 15.0, "lon": 44.0, "field_id": "fa"}]
+
+        async def execute(self, sql, *args):
+            assert sql.startswith("INSERT INTO weather_automation_cache"), sql
+            persisted.append(json.loads(args[1]))
+
+    class _JobsPool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield _JobsConn()
+
+    monkeypatch.setattr(wc, "current_reading", current)
+    wa = wa_mod.WeatherAutomation()
+    wa.set_pool(_JobsPool())
+    assert (await wa.refresh_all())["refreshed"] == 1
+
+    cached = wa.get_cached(15.0, 44.0)
+    assert cached is not None and len(persisted) == 1
+    for payload in (cached.data, persisted[0]):
+        assert "field_id" not in payload and "fa" not in payload.values()
+        assert payload["source"] == "weather-service"
+
+    async def tracks(user, lat, lon, *, fetched_at=None):
+        return True
+
+    monkeypatch.setattr(automation, "weather_automation", wa)
+    monkeypatch.setattr(automation, "_caller_tracks", tracks)
+    served = await automation.weather_cached_endpoint(lat=15.0, lon=44.0, user=_owner(_TENANT_B))
+    assert served["found"] is True
+    assert "fa" not in json.dumps(served, default=str)
+
+
+class _NoRlsWeatherDb(_SharedWeatherDb):
+    """A connection that sees every tenant's rows (no RLS): only the SQL's own predicate
+    keeps the count to the caller's tenant (defence in depth, M11)."""
+
+    def view(self, tenant: str) -> _TenantView:
+        db = self
+
+        class _Unrestricted(_TenantView):
+            async def fetchval(self, sql, *args):
+                if "count(" not in sql.lower():
+                    return await super().fetchval(sql, *args)
+                assert "weather_automation_locations" in sql and "JOIN fields" in sql, sql
+                named = "f.tenant_id::text = $1" in sql
+                return sum(
+                    1
+                    for row in db.rows
+                    if row["field_id"] is not None
+                    and (not named or db.fields.get(row["field_id"]) == args[0])
+                )
+
+        return _Unrestricted(db, tenant)
+
+
+@pytest.mark.asyncio
+async def test_registration_count_names_the_tenant_even_without_rls(monkeypatch):
+    world = _world(monkeypatch, _FIELDS, _NoRlsWeatherDb)
+    assert (await world.register(_TENANT, 15.0, 44.0, "fa"))["total_registered"] == 1
+    assert (await world.register(_TENANT, 16.0, 45.0, "fa-2"))["total_registered"] == 2
+    beside = await world.register(_TENANT_B, 15.0, 44.0, "fb")
+    assert beside["registered"] is True
+    assert beside["total_registered"] == 1, "a neighbour's rows must not enter B's count"
+    assert len(world.db.rows) == 3

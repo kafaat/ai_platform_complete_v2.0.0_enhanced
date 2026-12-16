@@ -6378,19 +6378,19 @@
     "kind": "tests",
     "candidates": [
       {
+        "capability_id": "SEC-001",
+        "score": 14,
+        "signals": [
+          "content:rls",
+          "path:tenant isolation"
+        ]
+      },
+      {
         "capability_id": "FM-001",
         "score": 14,
         "signals": [
           "path:tenant",
           "content:tenant"
-        ]
-      },
-      {
-        "capability_id": "SEC-001",
-        "score": 13,
-        "signals": [
-          "content:rls",
-          "path:tenant isolation"
         ]
       }
     ]

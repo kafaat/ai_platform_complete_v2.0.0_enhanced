@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -375,15 +376,18 @@ async def test_weather_age_counts_from_the_observation_not_the_refetch(database_
 
 
 async def test_shared_cell_weather_fetched_before_a_fields_registration_is_not_its_weather(
-    database_urls,
+    database_urls, monkeypatch
 ):
     """v309: tenants registered in one cell share its cache. A reading fetched before a
     field's own registration exists only because another tenant held the cell, so neither
     SQL freshness reader nor the cached-weather gate counts it: the late field sees what a
-    free cell would give it until the next fetch, and then the shared reading.
+    free cell would give it until the next fetch, and then the shared reading. That holds for
+    every reader of the row: its age, its quality declaration, and the payload the projection
+    derives ET0 from.
     """
     import api.main  # noqa: F401 - resolves the router import cycle
     import asyncpg
+    from api import field_state_projection
     from api.field_state_projection import gather_field_freshness
     from api.freshness_store import read_freshness_page
     from api.routers.automation import _tenant_tracks_location_on
@@ -422,10 +426,23 @@ async def test_shared_cell_weather_fetched_before_a_fields_registration_is_not_i
             )
         await conn.execute(
             "INSERT INTO weather_automation_cache (location_key, data_json, fetched_at) "
-            "VALUES ($1, '{}'::jsonb, $2)",
+            "VALUES ($1, $3::jsonb, $2)",
             key,
             fetched,
+            json.dumps({"quality_status": "degraded", "reading": "shared"}),
         )
+        et0_payloads: list[str] = []
+
+        async def capture_et0(payload, *args, **kwargs):
+            et0_payloads.append(json.loads(payload)["reading"])
+            return None
+
+        monkeypatch.setattr(field_state_projection, "_et0_from_weather_payload", capture_et0)
+
+        async def projected_et0_reads(suffix):
+            et0_payloads.clear()
+            await field_state_projection.recompute_field_state(conn, prefix + suffix, persist=False)
+            return list(et0_payloads)
 
         async def seen(tenant, suffix, fetched_epoch):
             state = await gather_field_freshness(conn, prefix + suffix)
@@ -438,6 +455,15 @@ async def test_shared_cell_weather_fetched_before_a_fields_registration_is_not_i
         assert weather_at == pytest.approx(fetched.timestamp())
         assert gate is True
         assert await seen(late, "late", fetched.timestamp()) == (None, None, False)
+        # The quality declaration and the ET0 payload of that reading are the early field's
+        # only: the late field reads neither (as in a free cell).
+        quality = {
+            suffix: (await gather_field_freshness(conn, prefix + suffix))["weather_quality_status"]
+            for suffix in ("early", "late")
+        }
+        assert quality == {"early": "degraded", "late": None}
+        assert await projected_et0_reads("early") == ["shared"]
+        assert await projected_et0_reads("late") == []
         # Without a reading to date, the gate is the registration alone.
         assert await _tenant_tracks_location_on(conn, str(late), lat, lon) is True
 
@@ -451,6 +477,9 @@ async def test_shared_cell_weather_fetched_before_a_fields_registration_is_not_i
         assert age == pytest.approx(0, abs=1e-3)
         assert weather_at == pytest.approx(refetched.timestamp())
         assert gate is True
+        late_fresh = await gather_field_freshness(conn, prefix + "late")
+        assert late_fresh["weather_quality_status"] == "degraded"
+        assert await projected_et0_reads("late") == ["shared"]
     finally:
         await transaction.rollback()
         await conn.close()
@@ -532,7 +561,7 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
     import httpx
     from api import main
     from api.routers import automation
-    from api.weather_automation import WeatherAutomation
+    from api.weather_automation import CachedWeather, WeatherAutomation
     from core.canonical_schemas import UserRole, UserSchema
 
     admin_url, app_url = database_urls
@@ -658,6 +687,32 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
                         params={"field_id": first, "lat": lat, "lon": lon},
                     )
                     assert response.status_code == 404
+
+                # The cell's reading, fetched an hour ago, after A's registration but before
+                # B's: A reads it; B gets what C gets in its free cell (404), not A's reading.
+                await admin.execute(
+                    "UPDATE weather_automation_locations SET registered_at = now() - "
+                    "interval '3 hours' WHERE location_key = $1 AND field_id = $2",
+                    key,
+                    first,
+                )
+                weather._cache[weather._key(lat, lon)] = CachedWeather(
+                    lat, lon, {"temperature_c": 30}, time.time() - 3600
+                )
+
+                async def cached(tenant, latitude):
+                    out = await automation.weather_cached_endpoint(
+                        lat=latitude, lon=lon, user=users[tenant]
+                    )
+                    return getattr(out, "status_code", 200), getattr(out, "body", None)
+
+                owner_read = await automation.weather_cached_endpoint(
+                    lat=lat, lon=lon, user=users[tenant_a]
+                )
+                assert owner_read["found"] is True
+                beside_read = await cached(tenant_b, lat)
+                assert beside_read[0] == 404
+                assert beside_read == await cached(tenant_c, lone_lat)
 
                 # Two tenants register the same free cell at once, each on its own pooled
                 # connection: neither waits on, fails on, or learns about the other.
