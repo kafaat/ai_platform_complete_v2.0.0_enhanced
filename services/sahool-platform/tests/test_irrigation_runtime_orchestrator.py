@@ -144,6 +144,8 @@ async def test_server_owned_orchestrator_builds_and_persists(monkeypatch, jsonb_
         ("payload", "[]"),
         ("payload", "null"),
         ("payload", "{"),
+        ("payload", '{"irrigation_capability_digest": "stale"}'),
+        ("payload", '{"capability_digest": null}'),
         ("snapshot", "[]"),
         ("snapshot", "null"),
         ("snapshot", "{"),
@@ -201,6 +203,40 @@ def test_invalid_persisted_jsonb_blocks_at_http_boundary(monkeypatch, column, ba
     assert out["execution_allowed"] is False
     hourly.assert_not_awaited()
     assert conn.executed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("jsonb_text", [False, True])
+@pytest.mark.parametrize(
+    "extra,blocked",
+    [
+        ({}, False),
+        ({"capability_digest": D}, False),
+        ({"irrigation_capability_digest": D}, False),
+        ({"capability_digest": D, "irrigation_capability_digest": D}, False),
+        ({"capability_digest": "0" * 64}, True),
+        ({"irrigation_capability_digest": "0" * 64}, True),
+        ({"capability_digest": D, "irrigation_capability_digest": "0" * 64}, True),
+        ({"capability_digest": None}, True),
+        ({"irrigation_capability_digest": False}, True),
+    ],
+)
+async def test_capability_digest_matches_persisted_owner(jsonb_text, extra, blocked):
+    class GraphConn(FakeConn):
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            payload = json.loads(row["payload"]) if jsonb_text else row["payload"]
+            row["payload"] = self.jsonb({**payload, **extra})
+            return row
+
+    conn = GraphConn(jsonb_text=jsonb_text)
+    if blocked:
+        with pytest.raises(mod._MalformedCanonicalRow) as exc:
+            await mod._latest_capability_graph(conn, field_id="f1", season_id="s1")
+        assert exc.value.column == "canonical_irrigation_capability_graphs.payload"
+    else:
+        graph = await mod._latest_capability_graph(conn, field_id="f1", season_id="s1")
+        assert graph["capability_digest"] == graph["irrigation_capability_digest"] == D
 
 
 @pytest.mark.asyncio

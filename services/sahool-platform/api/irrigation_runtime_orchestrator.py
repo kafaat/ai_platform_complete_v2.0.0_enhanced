@@ -121,8 +121,13 @@ async def _latest_capability_graph(conn, *, field_id: str, season_id: str) -> di
     payload = _jsonb_object(row["payload"], column="canonical_irrigation_capability_graphs.payload")
     if row["well_id"] is not None:
         payload["well_id"] = str(row["well_id"])
-    payload.setdefault("irrigation_capability_digest", str(row["capability_digest"]))
-    payload.setdefault("capability_digest", str(row["capability_digest"]))
+    # Both JSON aliases must agree with the persisted owner identity. Otherwise
+    # a stale payload can select an executability gate for a different graph.
+    owner_digest = str(row["capability_digest"])
+    for key in ("irrigation_capability_digest", "capability_digest"):
+        if key in payload and payload[key] != owner_digest:
+            raise _MalformedCanonicalRow("canonical_irrigation_capability_graphs.payload")
+        payload[key] = owner_digest
     payload.setdefault("status", str(row["status"]))
     payload.setdefault("operational_eligible", bool(row["operational_eligible"]))
     return payload

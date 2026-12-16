@@ -89,13 +89,14 @@ export function farmerWeatherFromDay(day: ForecastDayLike | null | undefined): F
 
 /** مجموع مطر أوّل `days` أيّام. أيّ يوم بلا قياس ⇒ null (لا نجمع غياباً على أنّه صفر). */
 export function forecastRainSum(daily: ForecastDayLike[] | null | undefined, days = 3): number | null {
-  const upcoming = (daily ?? []).slice(0, days);
-  if (!upcoming.length) return null;
+  if (!Number.isSafeInteger(days) || days < 1 || !daily || daily.length < days) return null;
+  const upcoming = daily.slice(0, days);
   let total = 0;
   for (const day of upcoming) {
     const rain = farmerWeatherFromDay(day)?.rainMm ?? null;
-    if (rain == null) return null;
+    if (rain == null || rain < 0) return null;
     total += rain;
+    if (!Number.isFinite(total)) return null;
   }
   return total;
 }
