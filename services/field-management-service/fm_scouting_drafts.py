@@ -18,10 +18,11 @@ from fm_gateway import (
     caller_connection,
     caller_dependency,
     canonical_role,
+    require,
 )
 from fm_verification_client import VegetationVerificationClient, VerificationRemoteError
 from fm_verification_contracts import digest as verification_digest
-from fm_verification_store import require_actor
+from fm_verification_store import require_actor as _legacy_actor
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
 from shared.contracts.remote_sensing.scouting_draft import (
@@ -71,13 +72,73 @@ class PersistScoutingDraft(BaseModel):
     input_hash: Digest
 
 
+def _uses_owner():
+    mode = os.getenv("SAHOOL_FIELD_OWNER_WRITES", "0")
+    if mode not in ("0", "1"):
+        raise HTTPException(503, "scouting_draft_writer_unconfigured")
+    return mode == "1"
+
+
+async def require_actor(conn, caller, field_id, permission):
+    if not _uses_owner():
+        return await _legacy_actor(conn, caller, field_id, permission)
+    require(caller, permission)
+    user = await conn.fetchrow("SELECT role, active FROM public.lock_reviewer($1,$2)",
+                               caller.tenant_id, caller.user_id)
+    if not user or not user["active"] or canonical_role(user["role"]) != caller.role:
+        raise HTTPException(403, "verification_reviewer_inactive_or_role_changed")
+    field = await conn.fetchrow("SELECT * FROM public.lock_scouting_field($1,$2)",
+                                caller.tenant_id, field_id)
+    if not field or not field["farm_id"]:
+        raise HTTPException(404, "verification_field_farm_unavailable")
+    if caller.role != "owner" and not field["granted"]:
+        raise HTTPException(403, "verification_farm_grant_required")
+    return dict(field)
+
+
 @asynccontextmanager
 async def _draft_connection(caller: Caller):
     import asyncpg
 
     try:
-        async with caller_connection(caller) as conn:
-            yield conn
+        if not _uses_owner():
+            async with caller_connection(caller) as conn:
+                yield conn
+            return
+        dsn = os.getenv("R29_DATABASE_URL", "")
+        if not dsn.startswith(("postgresql://", "postgres://")):
+            raise HTTPException(503, "scouting_draft_writer_unconfigured")
+        try:
+            conn = await asyncpg.connect(dsn, statement_cache_size=0, timeout=8, command_timeout=15)
+        except Exception:
+            raise HTTPException(503, "scouting_draft_storage_unavailable") from None
+        try:
+            async with conn.transaction():
+                await conn.execute("SET LOCAL search_path=pg_catalog,pg_temp")
+                if not await conn.fetchval("""
+                    SELECT current_user=session_user AND current_user='sahool_r29_field'
+                      AND (SELECT count(*)=1 AND bool_and(roleid='sahool_r27_call_field'::regrole AND NOT admin_option)
+                           FROM pg_auth_members WHERE member=session_user::regrole)
+                      AND (SELECT count(*)=2 AND bool_and(NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication))
+                           FROM pg_roles WHERE pg_has_role(current_user,oid,'MEMBER'))
+                      AND (SELECT count(*)=2 AND bool_and(relrowsecurity AND relforcerowsecurity
+                           AND NOT has_table_privilege(oid,'INSERT,UPDATE,DELETE,TRUNCATE')
+                           AND NOT has_any_column_privilege(oid,'INSERT,UPDATE'))
+                           FROM pg_class WHERE relnamespace='public'::regnamespace
+                           AND relname IN ('scouting_task_drafts','scouting_draft_replay_receipts'))
+                      AND (SELECT count(*)=4 AND bool_and(prosecdef AND has_function_privilege(oid,'EXECUTE'))
+                           FROM pg_proc WHERE pronamespace='public'::regnamespace
+                           AND proowner='sahool_r32_owner_scouting'::regrole)
+                """):
+                    raise HTTPException(503, "scouting_draft_writer_unavailable")
+                await conn.execute(
+                    "SELECT set_config('app.current_tenant',$1,true), "
+                    "set_config('app.current_user_id',$2,true), set_config('app.current_role',$3,true)",
+                    caller.tenant_id, caller.user_id, caller.role,
+                )
+                yield conn
+        finally:
+            await conn.close(timeout=4)
     except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as exc:
         raise HTTPException(503, "scouting_draft_storage_unavailable") from exc
 
@@ -226,7 +287,8 @@ async def _lock_draft_request(conn, caller: Caller, approval_id: str) -> None:
 
 async def _find_request_receipt(conn, caller: Caller, approval_id: str):
     return await conn.fetchrow(
-        "SELECT input_hash, field_id, anomaly_ref, anomaly_version FROM scouting_draft_replay_receipts "
+        "SELECT * FROM public.read_scouting_replay($1,$2,$3)"
+        if _uses_owner() else "SELECT input_hash, field_id, anomaly_ref, anomaly_version FROM scouting_draft_replay_receipts "
         "WHERE tenant_id=$1::uuid AND requested_by=$2 AND approval_id=$3",
         caller.tenant_id,
         caller.user_id,
@@ -257,7 +319,8 @@ async def _stored_draft(
 
 async def _find_receipt(conn, caller: Caller, approval_id: str):
     return await conn.fetchrow(
-        f"SELECT {_RECEIPT_COLUMNS} FROM scouting_task_drafts WHERE tenant_id=$1::uuid AND approval_id=$2",
+        "SELECT * FROM public.read_scouting_receipt($1,$2)"
+        if _uses_owner() else f"SELECT {_RECEIPT_COLUMNS} FROM scouting_task_drafts WHERE tenant_id=$1::uuid AND approval_id=$2",
         caller.tenant_id,
         approval_id,
     )
@@ -272,8 +335,10 @@ async def _persist_receipt(conn, caller: Caller, grant: DraftApprovalGrant):
     field = await require_actor(conn, caller, scope.field_id, INSPECTION_REVIEW)
     if field["geometry_version"] != scope.geometry_version:
         raise HTTPException(409, "scouting_draft_scope_changed")
+    dedicated = _uses_owner()
     row = await conn.fetchrow(
-        f"""
+        "SELECT * FROM public.write_scouting_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)"
+        if dedicated else f"""
         INSERT INTO scouting_task_drafts (
             tenant_id, approval_id, field_id, season_id, anomaly_ref, anomaly_version,
             snapshot_digest, geometry_version, requested_by, reviewed_by, input_hash,
@@ -298,6 +363,8 @@ async def _persist_receipt(conn, caller: Caller, grant: DraftApprovalGrant):
         grant.resumed_at,
     )
     if row is not None:
+        if dedicated:
+            return row, False
         # Publish the requester's binding in the same reviewer transaction as the receipt.
         await conn.execute(
             """
