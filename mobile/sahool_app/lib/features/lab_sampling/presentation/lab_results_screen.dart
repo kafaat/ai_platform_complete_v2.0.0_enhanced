@@ -90,9 +90,27 @@ class LabContextCard extends StatelessWidget {
       );
 }
 
+/// A lab reading exactly as received: Dart's shortest round-trip digits (no rounding),
+/// with the app's thousands grouping and no trailing ".0" on whole numbers.
+/// Magnitudes below 1e-6 or from 1e21 keep Dart's exponent form (e.g. "1e-7").
+String _reading(num v) {
+  if (!v.isFinite) return kNotMeasured;
+  final isWhole = v is double && v == v.truncateToDouble() && v.abs() < 1e15;
+  final s = (isWhole ? v.toInt() : v).toString();
+  if (s.contains('e')) return s;
+  final negative = s.startsWith('-');
+  final body = negative ? s.substring(1) : s;
+  final dot = body.indexOf('.');
+  final whole = dot < 0 ? body : body.substring(0, dot);
+  final fraction = dot < 0 ? '' : body.substring(dot);
+  final grouped = whole.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+  return '${negative ? '-' : ''}$grouped$fraction';
+}
+
 String _value(Object? v) {
   if (v == null) return kNotMeasured;
-  if (v is num) return fmtNumber(v, decimals: 2);
+  // Lab readings are measurements, not rounded dashboard summaries.
+  if (v is num) return _reading(v);
   if (v is Map || v is List) return v.toString();
   final s = v.toString();
   return s.isEmpty ? kNotMeasured : s;
