@@ -268,6 +268,24 @@ def test_a_real_condition_is_not_mistaken_for_true(check: str):
         "DO $body$ BEGIN CREATE POLICY p ON t FOR INSERT WITH CHECK ('t'); END $body$;",
         # an identifier holding '$' does not open a dollar tag that swallows a comment marker
         "SELECT x$q$ FROM t; SELECT $q$--$q$; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        # lab receipt 1887-v1: a dollar-quoted value is a string, not SQL
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR $$;$$ IS NOT NULL);",
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR $$($$ IS NOT NULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (true OR $$($$ IS NOT NULL);",
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR $$ with check ( $$ IS NULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (tenant_id IS NULL OR $x$)$x$ IS NULL OR true);",
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR note ~ $re$^(a|b)$re$);",
+        "DO $$ BEGIN EXECUTE $q$CREATE POLICY p ON t FOR UPDATE USING (true)$q$; END $$;",
+        # lab receipt 1887-v1: always-true forms and DELETE
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('a' = 'a');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NULL IS NULL);",
+        "CREATE POLICY p ON t FOR DELETE USING (true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT 'of');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (2 = 2);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT 0::bool);",
+        # the statement ends at its own ';': a later WITH CHECK does not cover it
+        "CREATE POLICY p ON t FOR UPDATE USING (true);\n"
+        "CREATE POLICY q ON t FOR INSERT WITH CHECK (tenant_id = x);",
         # a literal after an identifier ending in e is not an E'' string
         "SELECT date'\\'; SELECT '-- '; CREATE POLICY p ON t FOR UPDATE USING (true);",
     ],
@@ -300,6 +318,13 @@ def test_quoting_comments_and_spelling_do_not_hide_an_unconditional_write(tmp_pa
         "SELECT $x$ CREATE POLICY in a body is still read $x$;\n"
         "CREATE POLICY p ON t FOR INSERT WITH CHECK (tenant_id = x);",
         "CREATE POLICY p ON t FOR INSERT WITH CHECK (a$b$c = x);",
+        "CREATE FUNCTION f() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;\n"
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (f_ok(tenant_id));",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('a' = 'b');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (note = 'a');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NULL IS NOT NULL OR tenant_id = x);",
+        "CREATE POLICY p ON t FOR UPDATE USING (note = $$x$$) WITH CHECK (tenant_id = x);",
+        "CREATE POLICY p ON t FOR DELETE USING (tenant_id = x);",
     ],
 )
 def test_quoted_or_commented_text_is_not_mistaken_for_a_write(tmp_path: Path, sql: str):

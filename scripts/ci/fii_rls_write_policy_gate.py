@@ -48,6 +48,8 @@ _FALSE_SPELLINGS = {"f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "
 
 
 _DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$")
+# A dollar-quoted string right after DO or AS (CREATE FUNCTION ... AS $$) is a SQL body.
+_BODY_KEYWORD = re.compile(r"(?<![\w$])(?:do|as)\s*\Z", re.I)
 
 
 def _ident_char(text: str, at: int) -> bool:
@@ -74,14 +76,21 @@ def _mask(text: str) -> tuple[str, str, list[tuple[int, int]]]:
                     clean[k] = masked[k] = " "
             i = end
         elif (tag := _DOLLAR_TAG.match(text, i)) and not _ident_char(text, i - 1):
-            # A dollar-quoted body is SQL in its own scope: a comment marker inside it ends
-            # at the closing tag, so it cannot blank what follows the body.
             close = text.find(tag.group(0), tag.end())
             end = n if close < 0 else close
-            inner_clean, inner_masked, inner_literals = _mask(text[tag.end() : end])
-            clean[tag.end() : end] = inner_clean
-            masked[tag.end() : end] = inner_masked
-            literals.extend((a + tag.end(), b + tag.end()) for a, b in inner_literals)
+            if _BODY_KEYWORD.search(text, 0, i):
+                # A DO or function body is SQL in its own scope: a comment marker inside it
+                # ends at the closing tag, so it cannot blank what follows the body.
+                inner_clean, inner_masked, inner_literals = _mask(text[tag.end() : end])
+                clean[tag.end() : end] = inner_clean
+                masked[tag.end() : end] = inner_masked
+                literals.extend((a + tag.end(), b + tag.end()) for a, b in inner_literals)
+            else:
+                # Any other dollar-quoted string is a value, masked like a quoted literal and
+                # re-read as SQL on its own (EXECUTE $q$...$q$).
+                for k in range(tag.end(), end):
+                    masked[k] = "_"
+                literals.append((tag.end(), end))
             i = n if close < 0 else close + len(tag.group(0))
         elif text[i] in "'\"":
             quote, j = text[i], i + 1
@@ -155,7 +164,11 @@ def _truth(expr: str) -> bool | None:
             return True
         if _integer(left) is not None and _integer(left) == _integer(right):
             return True
+        if (word := _string(left)) is not None and word == _string(right):
+            return True
         return None
+    if _NULL_IS_NULL.fullmatch(clean):
+        return True
     if m := _BOOL_CAST.fullmatch(masked):
         inner = clean[: m.end(1)]
         number = _integer(inner)
@@ -169,6 +182,19 @@ def _truth(expr: str) -> bool | None:
         if word in _FALSE_SPELLINGS:
             return False
     return None
+
+
+_NULL_IS_NULL = re.compile(r"\(*\s*null\s*\)*\s+is\s+null")
+_STRING = re.compile(r"'((?:[^']|'')*)'")
+
+
+def _string(expr: str) -> str | None:
+    """The value of a plain quoted string literal, else None."""
+    text = expr.strip()
+    while text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
+    m = _STRING.fullmatch(text)
+    return m.group(1).replace("''", "'") if m else None
 
 
 def _integer(expr: str) -> int | None:
@@ -212,7 +238,7 @@ def unconditional_writes(text: str, depth: int = 0) -> list[str]:
             continue
         head = _POLICY_HEAD.match(statement)
         command = head.group(1) if head else None
-        if command is None or command in {"all", "update"}:
+        if command is None or command in {"all", "update", "delete"}:
             labels.append("unconditional USING without WITH CHECK on a write policy")
             break
     # Policies built as strings (EXECUTE '...' or format('...')) are SQL too.

@@ -94,32 +94,39 @@ only the literal `WITH CHECK (true)`. It now also fails:
 
 - an UPDATE or ALL policy (ALL being the default command) whose `USING` is
   trivially true and that has no `WITH CHECK`, because PostgreSQL then uses
-  `USING` as the check;
+  `USING` as the check, and a DELETE policy whose `USING` is trivially true
+  (it lets the role delete any row it can see; lab receipt 1887-v1);
 - a trivially-true check in any case, whitespace or parenthesisation:
   `true`, a quoted PostgreSQL boolean spelling (`'t'`, `'yes'`, `'on'`, `'1'`,
   any unique prefix, surrounding space ignored), any of these under
   `::bool`/`::boolean` (also `1::boolean`), `NOT` of a trivially-false
   expression (`NOT FALSE`, `NOT 'off'`, `NOT NOT true`), `X = X` where both
-  sides are trivially true, trivially false or the same integer (`1 = 1`,
-  `(1)=(1)`, `true = true`), and a top-level `OR` with one such disjunct.
+  sides are trivially true, trivially false, the same integer or the same
+  quoted string (`1 = 1`, `(1)=(1)`, `true = true`, `'a' = 'a'`),
+  `NULL IS NULL`, and a top-level `OR` with one such disjunct.
 
 Before any of this is read, SQL comments are blanked and the contents of string
 literals and quoted identifiers are masked. So a `;` inside a literal does not
 end the statement, a comment does not hide `true`, and a word such as `for
 select` inside a quoted policy name is not taken for the command, which is read
 from the clause after `ON <table>`. A policy built inside a string literal
-(`EXECUTE '...'`, `format('...')`) is analysed as SQL as well. A policy whose
-head cannot be parsed counts as a write policy.
+(`EXECUTE '...'`, `format('...')`) is analysed as SQL as well. A dollar-quoted
+string right after `DO` or `AS` is a body and is read as SQL in its own scope; any
+other dollar-quoted string is a value, masked like a quoted literal (so a `;`, `(`
+or `)` inside one cannot end the statement or the clause) and re-read as SQL on
+its own, like `EXECUTE '...'`. A policy whose head cannot be parsed counts as a
+write policy, so a policy on a `U&"..."` table name is reported even when it is a
+SELECT policy.
 
 The normaliser is conservative, not a SQL parser. It does not catch: `AND` of
 trivially-true terms, `CAST(... AS boolean)`, `IS TRUE`/`IS NOT FALSE`,
-comparisons other than `=`, functions or subqueries that always return true,
+comparisons other than `=` (including `IN`, such as `1 IN (1)`), functions or subqueries that always return true,
 schema-qualified, quoted or chained casts (`'t'::pg_catalog.bool`,
 `'t'::"bool"`, `'2'::int::boolean`), typed literals (`bool 't'`), signed
 integers (`- 1 = -1`), dynamic SQL assembled with `||` or passed as a `format`
 `%s` argument, nested block comments, a dollar-quoted boolean literal
-(`USING ($$t$$)`, `$x$true$x$::bool`: dollar bodies are read as SQL, not as
-quoted spellings), and `ALTER POLICY ... USING (true)` (the command is not in
+(`USING ($$t$$)`, `$x$true$x$::bool`: a dollar-quoted value is not read as a
+boolean spelling), and `ALTER POLICY ... USING (true)` (the command is not in
 the statement). A comment marker inside a dollar-quoted or `E'...'` string ends
 with the string (second review of #1887). A comment that merely mentions `WITH CHECK (true)` no
 longer fails the gate. The exemption itself is
