@@ -41,6 +41,9 @@ async def read_freshness_page(
                 THEN to_timestamp((c.data_json->>'observed_at_epoch')::float8) END END) AS weather_at
             FROM weather_automation_locations l JOIN weather_automation_cache c USING (location_key)
             WHERE l.field_id = p.field_id AND c.fetched_at IS NOT NULL
+              -- v309: the cell's cache is shared; a fetch before this field's registration
+              -- exists only because another tenant held the cell, so it does not count.
+              AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at)
             ORDER BY c.fetched_at DESC
             LIMIT 1
         ) w ON true
