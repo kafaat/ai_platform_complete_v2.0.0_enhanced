@@ -431,3 +431,152 @@ async def test_cached_weather_is_served_only_for_a_cell_the_callers_tenant_track
     finally:
         await transaction.rollback()
         await conn.close()
+
+
+async def test_weather_registration_proves_persisted_field_on_real_pg(database_urls, monkeypatch):
+    """Exercise the actual tenant transaction using a restricted asyncpg pool.
+
+    Auth uses the test dependency, not JWT. Only uniquely seeded synthetic rows
+    are committed and cleaned up. No live weather provider is contacted.
+    """
+    import asyncpg
+    import httpx
+    from api import main
+    from api.routers import automation
+    from api.weather_automation import WeatherAutomation
+    from core.canonical_schemas import UserRole, UserSchema
+
+    admin_url, app_url = database_urls
+    tenant_a, tenant_b = uuid4(), uuid4()
+    prefix = uuid4().hex[:16]
+    first, peer, foreign = (prefix + suffix for suffix in ("a", "peer", "b"))
+    weather = WeatherAutomation()
+    monkeypatch.setattr(automation, "weather_automation", weather)
+    lat = round(10 + (tenant_a.int % 5000) / 1000, 3)
+    lon = round(40 + (tenant_b.int % 5000) / 1000, 3)
+    key = weather._key_str(lat, lon)
+    null_key = weather._key_str(lat + 0.01, lon)
+    admin = await asyncpg.connect(admin_url)
+    seeded = False
+    try:
+        async with admin.transaction():
+            assert not await admin.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM weather_automation_locations "
+                "WHERE location_key = ANY($1::varchar[]))",
+                [key, null_key],
+            ), "synthetic location collision"
+            for field_id, tenant in (
+                (first, tenant_a),
+                (peer, tenant_a),
+                (foreign, tenant_b),
+            ):
+                await admin.execute(
+                    "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2)",
+                    field_id,
+                    tenant,
+                )
+            await admin.execute(
+                "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id) "
+                "VALUES ($1, $2, $3, NULL)",
+                null_key,
+                lat + 0.01,
+                lon,
+            )
+        seeded = True
+        async with asyncpg.create_pool(app_url, min_size=1, max_size=2) as pool:
+            async with pool.acquire() as conn:
+                assert await conn.fetchval(
+                    "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles "
+                    "WHERE rolname = current_user"
+                )
+                assert await conn.fetchval("SELECT row_security_active('fields')")
+                assert await conn.fetchval(
+                    "SELECT row_security_active('weather_automation_locations')"
+                )
+            saved_pool = main._DB_POOL
+            main._DB_POOL = pool
+            try:
+                users = [
+                    UserSchema(
+                        tenant_id=str(tenant),
+                        user_id=uuid4().hex,
+                        role=UserRole.OWNER,
+                        name_ar="اختبار",
+                    )
+                    for tenant in (tenant_a, tenant_b)
+                ]
+                user = users[0]
+                monkeypatch.setitem(
+                    main.app.dependency_overrides, main.get_current_user, lambda: user
+                )
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=main.app), base_url="http://test"
+                ) as client:
+
+                    async def register(field_id, latitude=lat):
+                        return await client.post(
+                            "/api/v1/automation/weather/register",
+                            params={"field_id": field_id, "lat": latitude, "lon": lon},
+                        )
+
+                    response = await register(first)
+                    assert response.status_code == 200, response.text
+                    assert response.json()["registered"] is True
+                    response = await register(first, lat + 0.0001)
+                    assert response.status_code == 200, response.text
+                    assert response.json()["registered"] is True
+                    for field_id, latitude in ((peer, lat), (first, lat + 0.01)):
+                        response = await register(field_id, latitude)
+                        assert response.status_code == 200, response.text
+                        assert response.json()["registered"] is False
+                        assert response.json()["field_id"] == field_id
+                    user = users[1]
+                    response = await register(foreign)
+                    assert response.status_code == 200, response.text
+                    assert response.json()["registered"] is False
+                    assert response.json()["field_id"] == foreign
+                    assert first not in response.text
+                    async with main.tenant_connection(user) as conn:
+                        assert (
+                            await conn.fetchval(
+                                "SELECT field_id FROM weather_automation_locations "
+                                "WHERE location_key = $1",
+                                key,
+                            )
+                            is None
+                        )
+                    assert (await register(first)).status_code == 404
+
+                assert weather.registered_count() == 1
+                assert weather._locations[weather._key(lat, lon)]["field_id"] == first
+                rows = await admin.fetch(
+                    "SELECT location_key, field_id FROM weather_automation_locations "
+                    "WHERE location_key = ANY($1::varchar[])",
+                    [key, null_key],
+                )
+                assert {row["location_key"]: row["field_id"] for row in rows} == {
+                    key: first,
+                    null_key: None,
+                }
+            finally:
+                main._DB_POOL = saved_pool
+    finally:
+        try:
+            if seeded:
+                async with admin.transaction():
+                    await admin.execute(
+                        "DELETE FROM weather_automation_locations "
+                        "WHERE (location_key = $1 AND field_id = $2) "
+                        "OR (location_key = $3 AND field_id IS NULL)",
+                        key,
+                        first,
+                        null_key,
+                    )
+                    await admin.execute(
+                        "DELETE FROM fields WHERE field_id = ANY($1::varchar[]) "
+                        "AND tenant_id = ANY($2::uuid[])",
+                        [first, peer, foreign],
+                        [tenant_a, tenant_b],
+                    )
+        finally:
+            await admin.close()

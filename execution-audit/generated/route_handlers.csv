@@ -403,11 +403,11 @@ sahool-platform,POST,/api/v1/auth/signup,auth_signup,services/sahool-platform/ap
 sahool-platform,GET,/api/v1/automation/scheduler-status,scheduler_status_endpoint,services/sahool-platform/api/routers/automation.py,70
 sahool-platform,GET,/api/v1/automation/runs,automation_runs_endpoint,services/sahool-platform/api/routers/automation.py,85
 sahool-platform,POST,/api/v1/automation/weather/register,weather_register_endpoint,services/sahool-platform/api/routers/automation.py,104
-sahool-platform,GET,/api/v1/automation/weather/cached,weather_cached_endpoint,services/sahool-platform/api/routers/automation.py,146
-sahool-platform,GET,/api/v1/automation/weather/status,weather_automation_status_endpoint,services/sahool-platform/api/routers/automation.py,165
-sahool-platform,POST,/api/v1/automation/imagery/register-field,imagery_register_field_endpoint,services/sahool-platform/api/routers/automation.py,180
-sahool-platform,GET,/api/v1/automation/imagery/status,imagery_automation_status_endpoint,services/sahool-platform/api/routers/automation.py,211
-sahool-platform,POST,/api/v1/automation/alerts/run,automation_run_alerts_endpoint,services/sahool-platform/api/routers/automation.py,229
+sahool-platform,GET,/api/v1/automation/weather/cached,weather_cached_endpoint,services/sahool-platform/api/routers/automation.py,159
+sahool-platform,GET,/api/v1/automation/weather/status,weather_automation_status_endpoint,services/sahool-platform/api/routers/automation.py,178
+sahool-platform,POST,/api/v1/automation/imagery/register-field,imagery_register_field_endpoint,services/sahool-platform/api/routers/automation.py,193
+sahool-platform,GET,/api/v1/automation/imagery/status,imagery_automation_status_endpoint,services/sahool-platform/api/routers/automation.py,224
+sahool-platform,POST,/api/v1/automation/alerts/run,automation_run_alerts_endpoint,services/sahool-platform/api/routers/automation.py,242
 sahool-platform,PATCH,/api/v1/fields/{field_id}/boundary/review,review_field_boundary,services/sahool-platform/api/routers/boundaries.py,32
 sahool-platform,POST,/api/v1/fields/{field_id}/boundary/score,score_field_boundary,services/sahool-platform/api/routers/boundaries.py,75
 sahool-platform,POST,/api/v1/fields/{field_id}/boundary/clean,clean_field_boundary,services/sahool-platform/api/routers/boundaries.py,177

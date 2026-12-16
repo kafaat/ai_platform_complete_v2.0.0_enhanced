@@ -29455,7 +29455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "200a1c81c8111a8156ef9dd0ef34615802d77ecc4133f52df476b5946b93edc6"
+          "content": "ad25e46f2a76b0ad96ea200be238cdc1e79d157d01f6b7876e3191cdcc7e089d"
         }
       ],
       "name": "services/sahool-platform/api/routers/automation.py",
