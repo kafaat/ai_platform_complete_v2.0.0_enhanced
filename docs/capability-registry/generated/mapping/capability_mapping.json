@@ -13046,6 +13046,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_nats_compose_policy.py",
+          "score": 14,
+          "signals": [
+            "path:nats",
+            "content:nats"
+          ]
+        },
+        {
           "path": "tests_v9/test_nats_password_expansion.py",
           "score": 14,
           "signals": [
@@ -13064,14 +13072,6 @@
         {
           "path": "tests_v9/test_nats_tls_init.py",
           "score": 14,
-          "signals": [
-            "path:nats",
-            "content:nats"
-          ]
-        },
-        {
-          "path": "tests_v9/test_nats_compose_policy.py",
-          "score": 13,
           "signals": [
             "path:nats",
             "content:nats"
@@ -99553,18 +99553,19 @@
       "test": "tests_v9/test_nats_compose_policy.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file"
+        "reads_repository_data_file",
+        "subprocess"
       ],
       "edges": [
         {
           "source": "scripts/ci/run_nats_compose_acceptance.py",
           "kind": "loader",
-          "line": 25
+          "line": 26
         },
         {
           "source": "scripts/ci/run_nats_compose_acceptance.py",
           "kind": "source_read",
-          "line": 19
+          "line": 20
         }
       ],
       "unresolved": []

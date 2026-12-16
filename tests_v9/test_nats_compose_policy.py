@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -58,6 +59,14 @@ def acceptance(tmp_path, monkeypatch):
             if "{{.RestartCount}}" in argv:
                 return str(state["restarts"])
             return json.dumps({"Status": "running", "Health": {"Status": state["health"]}})
+        if "up" in argv and state.get("fail_up_stderr"):
+            secret = kwargs["env"]["NATS_PLUGIN_WORKER_PASSWORD"]
+            state["leaked_secret"] = secret
+            raise subprocess.CalledProcessError(
+                1,
+                argv,
+                stderr=f"{state['fail_up_stderr']} token={secret}\n",
+            )
         if "port" in argv:
             return "127.0.0.1:14222"
         if "ps" in argv:
@@ -137,4 +146,16 @@ def test_wrong_password_acceptance_cannot_publish_pass(acceptance):
     code, receipt, _commands = run()
     assert code == 1 and receipt["status"] == "FAIL"
     assert receipt["reason"] == "AssertionError"
+    assert receipt["cleanup"] == "PASS"
+
+
+def test_called_process_error_includes_redacted_stderr(acceptance):
+    state, run = acceptance
+    state["fail_up_stderr"] = "Error response from daemon: toomanyrequests"
+    code, receipt, _commands = run()
+    assert code == 1 and receipt["status"] == "FAIL"
+    assert receipt["reason"] == "CalledProcessError"
+    assert "toomanyrequests" in receipt["detail"]
+    assert "[REDACTED]" in receipt["detail"]
+    assert state["leaked_secret"] not in receipt["detail"]
     assert receipt["cleanup"] == "PASS"
