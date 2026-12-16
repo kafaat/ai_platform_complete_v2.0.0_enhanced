@@ -836,7 +836,7 @@
       "function": "imagery_automation_status_endpoint",
       "method": "GET",
       "path": "/api/v1/automation/imagery/status",
-      "line": 210,
+      "line": 223,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/automation.py::GET /api/v1/automation/imagery/status::imagery_automation_status_endpoint"
@@ -866,7 +866,7 @@
       "function": "weather_cached_endpoint",
       "method": "GET",
       "path": "/api/v1/automation/weather/cached",
-      "line": 145,
+      "line": 158,
       "target_owner": "weather-service",
       "owner_type": "system-of-record",
       "route_key": "api/routers/automation.py::GET /api/v1/automation/weather/cached::weather_cached_endpoint"
@@ -876,7 +876,7 @@
       "function": "weather_automation_status_endpoint",
       "method": "GET",
       "path": "/api/v1/automation/weather/status",
-      "line": 164,
+      "line": 177,
       "target_owner": "weather-service",
       "owner_type": "system-of-record",
       "route_key": "api/routers/automation.py::GET /api/v1/automation/weather/status::weather_automation_status_endpoint"
@@ -886,7 +886,7 @@
       "function": "automation_run_alerts_endpoint",
       "method": "POST",
       "path": "/api/v1/automation/alerts/run",
-      "line": 228,
+      "line": 241,
       "target_owner": "weather-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/automation.py::POST /api/v1/automation/alerts/run::automation_run_alerts_endpoint"
@@ -896,7 +896,7 @@
       "function": "imagery_register_field_endpoint",
       "method": "POST",
       "path": "/api/v1/automation/imagery/register-field",
-      "line": 179,
+      "line": 192,
       "target_owner": "raster-service",
       "owner_type": "compute-store",
       "route_key": "api/routers/automation.py::POST /api/v1/automation/imagery/register-field::imagery_register_field_endpoint"

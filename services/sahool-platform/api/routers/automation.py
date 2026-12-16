@@ -125,6 +125,15 @@ async def weather_register_endpoint(
             inserted = await weather_automation.register_location_on_tenant_connection(
                 conn, lat=lat, lon=lon, field_id=field_id
             )
+            registered = inserted or bool(
+                await conn.fetchval(
+                    "SELECT 1 FROM weather_automation_locations l JOIN fields f ON f.field_id = l.field_id "
+                    "WHERE l.location_key = $1 AND f.tenant_id::text = $2 AND l.field_id = $3",
+                    weather_automation._key_str(lat, lon),
+                    str(user.tenant_id),
+                    field_id,
+                )
+            )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
@@ -133,12 +142,16 @@ async def weather_register_endpoint(
     if inserted:
         weather_automation.register_location(lat, lon, field_id)
     return {
-        "registered": True,
+        "registered": registered,
         "lat": lat,
         "lon": lon,
         "field_id": field_id,
         "total_registered": weather_automation.registered_count(),
-        "note_ar": "ستُسحب بيانات الطقس تلقائيّاً ضمن الدورة القادمة.",
+        "note_ar": (
+            "ستُسحب بيانات الطقس تلقائيّاً ضمن الدورة القادمة."
+            if registered
+            else "لم يُثبَت تسجيل موقع الطقس لهذا الحقل."
+        ),
     }
 
 

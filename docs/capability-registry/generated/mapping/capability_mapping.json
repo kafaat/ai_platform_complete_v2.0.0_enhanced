@@ -32,7 +32,7 @@
       "raw": 3670
     },
     "test_dependency_files": 2273,
-    "test_dependency_edges": 7140,
+    "test_dependency_edges": 7142,
     "test_dependency_bounded_files": 1321,
     "test_dependency_unresolved_relations": 21
   },
@@ -93986,6 +93986,11 @@
           "line": 265
         },
         {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 445
+        },
+        {
           "source": "services/sahool-platform/api/routers/automation.py",
           "kind": "import",
           "line": 391
@@ -94009,6 +94014,11 @@
           "source": "services/sahool-platform/core/automation_ledger.py",
           "kind": "import",
           "line": 266
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 447
         }
       ],
       "unresolved": []
