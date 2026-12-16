@@ -7,8 +7,8 @@ permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SEED: 26ec90039bebad756252bb2bdc7fe510b7fb89b4
-  BASE: b64e312056928ce908bdd3d93dd7603ac487c1a8
+  SEED: ba2aa95f2d525785d49a5a3c07e707b67a4acebb
+  BASE: fe91aa19831ed36719a08952213edc9573088bdd
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 26ec90039bebad756252bb2bdc7fe510b7fb89b4
+          ref: ba2aa95f2d525785d49a5a3c07e707b67a4acebb
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -54,7 +54,7 @@ jobs:
           (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt changed-files.tar.gz identity > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: verified-farmland-1886
+          name: verified-farmland-1886-c6
           path: ${{ runner.temp }}/verified/
           if-no-files-found: error
           retention-days: 7
