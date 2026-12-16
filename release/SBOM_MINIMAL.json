@@ -9105,7 +9105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "384c1ed95ba004613f4c877ccf10cea5419fd2e3b53388327244f99ad2e69ff7"
+          "content": "ae0db672b9e09bdbdd6c7bbcf962ecc3b925a3a5760335f00a480c9f8c8d996d"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9125,7 +9125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "07f0f3fe7379c81a63785512ab84d554242b1732bff2a8fd69a9ce0b20344220"
+          "content": "572b753ae88766492345ec7671b6ed455cc7dc9bc8c945c173de6995675814f1"
         }
       ],
       "name": "migrations/apply_in_compose.sh",
@@ -9135,7 +9135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ded0855a5b750a8c31bd03224c6098405b3cc92cf1f24bbe3fb35b3ba7940a52"
+          "content": "02dcc475637d7b4fff5523f252eded044daa4e152a95971e14346e25afd9da2d"
         }
       ],
       "name": "migrations/bootstrap_postgres.sh",
@@ -9185,7 +9185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "31b4c4f54bf4ff91fd778ea481dda7d559409ad6b33d02b719eaedcc0e8f77bc"
+          "content": "c594dd593c94b9904be9924c48753b23d3b0ab9c9ea4c6f6b2bdfafd39368682"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11645,7 +11645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dae10ab3029817be2e55e774b853b65f1d38378e2f4a02306126aa3b4925b21f"
+          "content": "2dcd9933fa9bcd11cb6cf63a200bd3aef1be2d2aa28a2af9d81824ab110bc702"
         }
       ],
       "name": "migrations/v307_r27_owner_write_functions.sql",
@@ -11659,6 +11659,26 @@
         }
       ],
       "name": "migrations/v30_fields_geometry.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "65b6e61a794af948d025bbead2fca309a1df790a31f699af7526f381756ee26b"
+        }
+      ],
+      "name": "migrations/v310_staging_ownership_sync.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "382aec9647046a7cbccdac9d997347db332027d89d10793c020f0cf22ec68aa9"
+        }
+      ],
+      "name": "migrations/v310_staging_ownership_sync.sql",
       "type": "file"
     },
     {

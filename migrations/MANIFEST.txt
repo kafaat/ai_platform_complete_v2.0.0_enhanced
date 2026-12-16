@@ -936,6 +936,11 @@ v306_scouting_draft_replay_receipts.sql
 # v307: R27 owner-write, lock and lease routines (13 NOLOGIN roles, 51 SECURITY DEFINER routines),
 #   as installed by hand on staging 2026-12-16. Installs, verifies unchanged, or refuses drift.
 v307_r27_owner_write_functions.sql
+# v310: what staging received by hand in R34, R35 and R45 (worker identities NOLOGIN, set_tenant_context
+#   SECURITY INVOKER, model context, device/history/plan roles and routines, R45's three routines owned
+#   by R27 roles and two grants on R27 writers). Installs, verifies unchanged, or refuses drift. Needs
+#   v307 (whose verify accepts those five R45 items exactly); before v240.
+v310_staging_ownership_sync.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.
