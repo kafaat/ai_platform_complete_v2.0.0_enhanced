@@ -1909,7 +1909,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 479,
+      "evidence_count": 481,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -1991,6 +1991,8 @@
         "migrations/v303_stress_cohort_calibration_review.sql",
         "migrations/v305_advisor_scouting_drafts.sql",
         "migrations/v306_scouting_draft_replay_receipts.sql",
+        "migrations/v307_r27_owner_write_functions.down.sql",
+        "migrations/v307_r27_owner_write_functions.sql",
         "migrations/v50_soil_lab_tests.sql",
         "migrations/v51_review_round2_fixes.sql",
         "migrations/v53_field_state_projection.sql",
@@ -2425,7 +2427,7 @@
       "kind": "lineage_stage",
       "stage": "plan",
       "order": 5,
-      "evidence_count": 54,
+      "evidence_count": 55,
       "owners": [
         "actuator-service",
         "database",
@@ -2443,6 +2445,7 @@
         "migrations/v190_irrx1_authoritative_recommendation_provenance_lock.sql",
         "migrations/v235_decision_chain_correlation.sql",
         "migrations/v240_converge_first_pass_schema.sql",
+        "migrations/v307_r27_owner_write_functions.sql",
         "migrations/v51_review_round2_fixes.sql",
         "services/actuator-service/test_actuator_safety_audit_20261101.py",
         "services/decision-service/main.py",
@@ -3935,7 +3938,7 @@
         "shared/ai/recommendation_runtime/human_review_repository.py"
       ],
       "source_evidence_count": 228,
-      "target_evidence_count": 479,
+      "target_evidence_count": 481,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3947,6 +3950,7 @@
       "repository_evidence": [
         "migrations/v181_irrigation_closed_loop_learning_production_certification.sql",
         "migrations/v190_irrx1_authoritative_recommendation_provenance_lock.sql",
+        "migrations/v307_r27_owner_write_functions.sql",
         "migrations/v51_review_round2_fixes.sql",
         "services/actuator-service/test_actuator_safety_audit_20261101.py",
         "services/decision-service/main.py",
@@ -3984,8 +3988,8 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 479,
-      "target_evidence_count": 54,
+      "source_evidence_count": 481,
+      "target_evidence_count": 55,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4033,7 +4037,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "shared/iot_execution_runtime.py"
       ],
-      "source_evidence_count": 54,
+      "source_evidence_count": 55,
       "target_evidence_count": 324,
       "static_supported": true,
       "runtime_verified": false
@@ -4205,5 +4209,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "d8a2449116db743c529d5451305342e0e97522e8570619b9ff9129bd75e13faa"
+  "content_sha256": "c12eb4f4a5e6ee775b3a19aba1d9a6a1f5c30fcc1231b6de39b71541ec369f3d"
 }
