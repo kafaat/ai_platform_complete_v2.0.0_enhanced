@@ -64,3 +64,50 @@ removed.
 
 The exemption is narrow and visible: one file, five statements, each named in
 the gate and in this ADR. Any later change to R27 policies needs a new decision.
+
+## Amendment (2026-12-16, PR TBD)
+
+The decision above is unchanged. This amendment corrects one statement and
+records how the gate changed around it.
+
+**Correction: the lease-owner column grants.** The Context says the lease-owner
+roles "hold UPDATE only on the lease columns those routines write". That is
+true of three tables only. The exact column grants in
+`migrations/v307_r27_owner_write_functions.sql` are:
+
+| Table | Role | UPDATE columns |
+|---|---|---|
+| `model_promotion_history_runtime` | `sahool_r27_model_lease_owner` | `claim_token, claimed_by, lease_until, status, status_reason` |
+| `model_rollback_history_runtime` | `sahool_r27_model_lease_owner` | `claim_token, claimed_by, lease_until, status` |
+| `iot_command_dispatch` | `sahool_r27_actuator_lease_owner` | `claim_token, claimed_by, lease_until, status, physical_effect, reason, adapter_receipt, updated_at` |
+| `marketplace_plugin_execution_runs` | `sahool_r27_plugin_lease_owner` | `claim_token, claimed_by, lease_until, status` |
+| `marketplace_plugin_runtime_events` | `sahool_r27_plugin_lease_owner` | `claim_token, claimed_by, lease_until, status` |
+
+So on `iot_command_dispatch` the unconditional UPDATE policy reaches the
+outcome columns `physical_effect`, `reason` and `adapter_receipt` as well as the
+lease columns, and `model_promotion_history_runtime` adds `status_reason`. The
+routines that write them are still the only path, since no login role is a
+member of a lease-owner role, but the exemption covers more than lease state.
+
+**Gate changes.** An independent lab and reviewer found that the gate matched
+only the literal `WITH CHECK (true)`. It now also fails:
+
+- an UPDATE or ALL policy (ALL being the default command) whose `USING` is
+  trivially true and that has no `WITH CHECK`, because PostgreSQL then uses
+  `USING` as the check;
+- a trivially-true check in any case, whitespace or parenthesisation, `N = N`,
+  `NOT FALSE`, a quoted true spelling (`'t'`, `'true'`, `'on'`, ...) with or
+  without a `::bool`/`::boolean` cast, and a top-level `OR` with one such
+  disjunct.
+
+The normaliser is conservative, not a SQL parser. The exemption itself is
+unchanged: the same five statements, only in v307, each exactly once. Two tests
+now pin what the lab's surviving mutants showed was unpinned: a duplicate of an
+exempt statement fails the presence check, and an R27 role's unconditional
+UPDATE policy on a table the exemption does not name fails.
+
+Applied to every migration in the repository, the tightened rules find nothing
+new in the gate's scope (after v191, plus v192 and v194). Outside that scope,
+`v113_phase_runtime_workers_jobs.sql` (five `FOR ALL TO sahool_jobs` policies)
+and `v121_marketplace_ecosystem.sql` (two global-catalogue policies) carry
+literal `WITH CHECK (true)`, as before; the gate does not scan them.

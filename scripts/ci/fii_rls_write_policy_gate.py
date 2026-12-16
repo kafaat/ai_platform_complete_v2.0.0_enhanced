@@ -2,7 +2,10 @@
 """FII Safety Increment 1C: reject unsafe tenant-write RLS patterns.
 
 This is a static ratchet, not a substitute for the live PostgreSQL integration test.
-It scans migrations that define tenant RLS and fails on explicit missing-context bypasses.
+It scans migrations that define tenant RLS and fails on explicit missing-context bypasses,
+on a trivially-true WITH CHECK in any spelling, and on an UPDATE or ALL policy (ALL is the
+default command) whose USING is trivially true and that has no WITH CHECK: PostgreSQL then uses
+USING as the check, so the write is unconditional.
 """
 
 from __future__ import annotations
@@ -17,8 +20,105 @@ UNSAFE = {
         re.I | re.S,
     ),
     "raw current_tenant IS NULL OR": re.compile(r"current_tenant[^;\n]{0,160}IS\s+NULL\s+OR", re.I),
-    "unconditional WITH CHECK": re.compile(r"WITH\s+CHECK\s*\(\s*TRUE\s*\)", re.I | re.S),
 }
+
+# A conservative normaliser for trivially-true policy expressions, not a SQL parser. It sees
+# through case, whitespace, redundant parentheses, a top-level OR with one trivially-true
+# disjunct, boolean casts of PostgreSQL's true spellings, NOT FALSE and N = N. Anything it does
+# not recognise is treated as a real condition; the live PostgreSQL test stays the authority.
+_WITH_CHECK = re.compile(r"\bWITH\s+CHECK\s*\(", re.I)
+_USING = re.compile(r"\bUSING\s*\(", re.I)
+_CREATE_POLICY = re.compile(r"\bCREATE\s+POLICY\b[^;]*;?", re.I | re.S)
+_POLICY_COMMAND = re.compile(r"\bFOR\s+(ALL|SELECT|INSERT|UPDATE|DELETE)\b", re.I)
+_TRUE_SPELLINGS = ("true", "t", "yes", "y", "on", "1")
+_TRUE_ATOM = re.compile(
+    r"(?:true|'(?:" + "|".join(_TRUE_SPELLINGS) + r")')(?:::bool(?:ean)?)?"
+    r"|not\s*\(?\s*(?:false|'(?:false|f|no|n|off|0)')(?:::bool(?:ean)?)?\s*\)?"
+    r"|(\d+)\s*=\s*\1",
+)
+
+
+def _balanced(text: str, open_at: int) -> str | None:
+    """Return the text inside the parenthesis that opens at ``open_at``."""
+    depth, quoted = 0, False
+    for i in range(open_at, len(text)):
+        ch = text[i]
+        if ch == "'":
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_at + 1 : i]
+    return None
+
+
+def _strip_parens(expr: str) -> str:
+    expr = expr.strip()
+    while expr.startswith("(") and _balanced(expr, 0) == expr[1:-1]:
+        expr = expr[1:-1].strip()
+    return expr
+
+
+_OR = re.compile(r"(?<![\w$])or(?![\w$])")
+
+
+def _top_level_or(expr: str) -> list[str]:
+    parts, depth, quoted, start = [], 0, False, 0
+    for i, ch in enumerate(expr):
+        if ch == "'":
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0 and i >= start and _OR.match(expr, i):
+            parts.append(expr[start:i])
+            start = i + 2
+    parts.append(expr[start:])
+    return parts
+
+
+def trivially_true(expr: str) -> bool:
+    expr = _strip_parens(re.sub(r"\s+", " ", expr.lower()))
+    disjuncts = _top_level_or(expr)
+    if len(disjuncts) > 1:
+        return any(trivially_true(d) for d in disjuncts)
+    return _TRUE_ATOM.fullmatch(expr) is not None
+
+
+def _clauses(pattern: re.Pattern[str], text: str) -> list[tuple[int, str]]:
+    found = []
+    for m in pattern.finditer(text):
+        inner = _balanced(text, m.end() - 1)
+        if inner is not None:
+            found.append((m.start(), inner))
+    return found
+
+
+def unconditional_writes(text: str) -> list[str]:
+    """Labels for every unconditional write the policy text grants."""
+    labels = []
+    if any(trivially_true(expr) for _, expr in _clauses(_WITH_CHECK, text)):
+        labels.append("unconditional WITH CHECK")
+    for m in _CREATE_POLICY.finditer(text):
+        statement = m.group(0)
+        if _clauses(_WITH_CHECK, statement):
+            continue
+        using = _clauses(_USING, statement)
+        if not using or not trivially_true(using[0][1]):
+            continue
+        command = _POLICY_COMMAND.search(statement[: using[0][0]])
+        if command is None or command.group(1).upper() in {"ALL", "UPDATE"}:
+            labels.append("unconditional USING without WITH CHECK on a write policy")
+            break
+    return labels
+
 
 # Ratchet scope: NEW migrations only (> BASELINE_MAX). Historical migrations are
 # shipped, immutable, and superseded at runtime by the forward fail-closed
@@ -91,6 +191,8 @@ def main() -> int:
         for label, pattern in UNSAFE.items():
             if pattern.search(text):
                 failures.append(f"{path.relative_to(ns.root)}: {label}")
+        for label in unconditional_writes(text):
+            failures.append(f"{path.relative_to(ns.root)}: {label}")
         if "CREATE POLICY" in text.upper() and "tenant" in text.lower():
             # New tenant-policy migrations must make FORCE explicit when altering a table.
             if "ALTER TABLE" in text.upper() and "FORCE ROW LEVEL SECURITY" not in text.upper():

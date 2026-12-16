@@ -2044,6 +2044,14 @@
           ]
         },
         {
+          "path": "docs/adr/ADR-0040-r27-lease-owner-update-policies.md",
+          "score": 9,
+          "signals": [
+            "content:model promotion",
+            "content:model rollback"
+          ]
+        },
+        {
           "path": "scripts/ci/c12_governed_learning_promotion_certification.py",
           "score": 8,
           "signals": [
@@ -2065,7 +2073,7 @@
         "mobile": 0,
         "tests": 10,
         "governance": 1,
-        "other_evidence": 9
+        "other_evidence": 10
       },
       "coverage_dimensions": 5,
       "mapped": true
@@ -81305,12 +81313,12 @@
         {
           "source": "scripts/ci/fii_rls_write_policy_gate.py",
           "kind": "loader",
-          "line": 42
+          "line": 44
         },
         {
           "source": "scripts/ci/fii_rls_write_policy_gate.py",
           "kind": "source_read",
-          "line": 13
+          "line": 15
         }
       ],
       "unresolved": []
