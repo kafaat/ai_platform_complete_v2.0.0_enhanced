@@ -1490,6 +1490,10 @@ jobs:
           # second-database, re-apply (verify only), drift and down/up are measured on throwaway
           # databases (tests_v9/test_r27_owner_write_functions_live_pg.py); a skip is a failure here.
           R27_OWNER_FUNCTIONS_CERTIFICATION_REQUIRED: "1"
+          # v310 carries what staging received by hand in R34, R35 and R45: fresh install, re-apply
+          # (verify only), the hand-applied staging state, drift, v307 after it and down/up are measured on
+          # throwaway databases (tests_v9/test_v310_staging_ownership_sync_live_pg.py); a skip is a failure here.
+          STAGING_OWNERSHIP_SYNC_CERTIFICATION_REQUIRED: "1"
           # These four modules require a restricted connection and run in the mandatory C3 step below.
           PYTEST_ADDOPTS: >-
             --ignore=tests_v9/test_harvest_season_filter_live_pg.py

@@ -224,6 +224,12 @@ SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, :'ap
 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
 WHERE left(r.rolname, 11) = 'sahool_r27_'
 \gexec
+-- v310: the R34/R35 model-context and R45 history and plan routines run only for their caller roles
+-- (its three R45 routines owned by R27 roles are covered by the v307 revoke above).
+SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, :'app_role')
+FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+WHERE r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner')
+\gexec
 SQL
 echo "  ✓ الدور $APP_ROLE جاهز (NOSUPERUSER NOBYPASSRLS) + admin_boundaries SELECT-only (A7) + season_records لا-DELETE (v201)"
 

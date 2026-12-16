@@ -64,3 +64,96 @@ removed.
 
 The exemption is narrow and visible: one file, five statements, each named in
 the gate and in this ADR. Any later change to R27 policies needs a new decision.
+
+## Amendment (2026-12-16, #1887)
+
+The decision above is unchanged. This amendment corrects one statement and
+records how the gate changed around it.
+
+**Correction: the lease-owner column grants.** The Context says the lease-owner
+roles "hold UPDATE only on the lease columns those routines write". That is
+true of three tables only. The exact column grants in
+`migrations/v307_r27_owner_write_functions.sql` are:
+
+| Table | Role | UPDATE columns |
+|---|---|---|
+| `model_promotion_history_runtime` | `sahool_r27_model_lease_owner` | `claim_token, claimed_by, lease_until, status, status_reason` |
+| `model_rollback_history_runtime` | `sahool_r27_model_lease_owner` | `claim_token, claimed_by, lease_until, status` |
+| `iot_command_dispatch` | `sahool_r27_actuator_lease_owner` | `claim_token, claimed_by, lease_until, status, physical_effect, reason, adapter_receipt, updated_at` |
+| `marketplace_plugin_execution_runs` | `sahool_r27_plugin_lease_owner` | `claim_token, claimed_by, lease_until, status` |
+| `marketplace_plugin_runtime_events` | `sahool_r27_plugin_lease_owner` | `claim_token, claimed_by, lease_until, status` |
+
+So on `iot_command_dispatch` the unconditional UPDATE policy reaches the
+outcome columns `physical_effect`, `reason` and `adapter_receipt` as well as the
+lease columns, and `model_promotion_history_runtime` adds `status_reason`. The
+routines that write them are still the only path, since no login role is a
+member of a lease-owner role, but the exemption covers more than lease state.
+
+**Gate changes.** An independent lab and reviewer found that the gate matched
+only the literal `WITH CHECK (true)`. It now also fails:
+
+- an UPDATE or ALL policy (ALL being the default command) whose `USING` is
+  trivially true and that has no `WITH CHECK`, because PostgreSQL then uses
+  `USING` as the check, and a DELETE policy whose `USING` is trivially true
+  (it lets the role delete any row it can see; lab receipt 1887-v1);
+- a trivially-true check in any case, whitespace or parenthesisation:
+  `true`, a quoted PostgreSQL boolean spelling (`'t'`, `'yes'`, `'on'`, `'1'`,
+  any unique prefix, surrounding space ignored), any of these under
+  `::bool`/`::boolean` (also `1::boolean`), `NOT` of a trivially-false
+  expression (`NOT FALSE`, `NOT 'off'`, `NOT NOT true`), `X = X` where both
+  sides are trivially true, trivially false, the same integer or the same
+  quoted string, whether quoted with `'`, `E'` or dollars (`1 = 1`,
+  `(1)=(1)`, `true = true`, `'a' = 'a'`, `'a' = E'a'`, `$$a$$ = $$a$$`),
+  `NULL IS NULL` (also `NULL ISNULL`, `(NULL) IS NULL`, `NULL::int IS NULL`,
+  `(NULL::int) IS NULL`), a literal string, integer or boolean `IS NOT NULL`
+  or `NOTNULL`, and a top-level `OR` with one such disjunct.
+
+Before any of this is read, SQL comments are blanked and the contents of string
+literals and quoted identifiers are masked. So a `;` inside a literal does not
+end the statement, a comment does not hide `true`, and a word such as `for
+select` inside a quoted policy name is not taken for the command, which is read
+from the clause after `ON <table>`. A policy built inside a string literal
+(`EXECUTE '...'`, `format('...')`) is analysed as SQL as well. A dollar-quoted
+string right after `DO`, `DO LANGUAGE <name>` or `AS`, judged on the text with
+comments blanked, is a body and is read as SQL in its own scope; any
+other dollar-quoted string is a value, masked like a quoted literal (so a `;`, `(`
+or `)` inside one cannot end the statement or the clause) and re-read as SQL on
+its own, like `EXECUTE '...'`, verbatim (`''` is read as `'` only inside a
+single-quoted literal, and `E'...'` escape sequences are decoded inside
+`E'...'` literals). Policy text nested in strings is read up to eight levels
+deep; deeper policy text is reported as a failure rather than skipped (lab
+receipt 1887-v2, after the merge of #1887). A policy whose head cannot be parsed counts as a
+write policy, so a policy on a `U&"..."` table name is reported even when it is a
+SELECT policy.
+
+The normaliser is conservative, not a SQL parser. It does not catch: `AND` of
+trivially-true terms, `CAST(... AS boolean)`, `IS TRUE`/`IS NOT FALSE`,
+comparisons other than `=` (including `IN`, such as `1 IN (1)`), functions or subqueries that always return true,
+schema-qualified, quoted or chained casts (`'t'::pg_catalog.bool`,
+`'t'::"bool"`, `'2'::int::boolean`), typed literals (`bool 't'`), signed
+integers (`- 1 = -1`, `+1 = 1`), decimals (`1.0 = 1.0`), Unicode-escaped
+string literals (`U&'t'`), casted or negated nullability predicates
+(`1::int IS NOT NULL`, `NOT (NULL IS NOT NULL)`), dynamic SQL assembled
+with `||` or passed as a `format` `%s` argument, a column or function compared
+with itself (`current_user = current_user`), and `ALTER POLICY ... USING
+(true)` (the command is not in the statement). Block comments nest as in
+PostgreSQL. A quoted boolean spelling may use `'`, `E'` or dollar quotes
+(`E't'`, `$$t$$`).
+
+Known false positives, all of which block a migration rather than let one
+through: a string that mentions a policy is read as SQL (`COMMENT ON POLICY ...
+IS '... WITH CHECK (true)'`, `RAISE NOTICE`); quoted strings are compared
+without case (`'Yes' = 'yes'` counts as true); and a `RESTRICTIVE` policy is
+judged like a permissive one. A comment marker inside a dollar-quoted or `E'...'` string ends
+with the string (second review of #1887). A comment that merely mentions `WITH CHECK (true)` no
+longer fails the gate. The exemption itself is
+unchanged: the same five statements, only in v307, each exactly once. Two tests
+now pin what the lab's surviving mutants showed was unpinned: a duplicate of an
+exempt statement fails the presence check, and an R27 role's unconditional
+UPDATE policy on a table the exemption does not name fails.
+
+Applied to every migration in the repository, the tightened rules find nothing
+new in the gate's scope (after v191, plus v192 and v194). Outside that scope,
+`v113_phase_runtime_workers_jobs.sql` (five `FOR ALL TO sahool_jobs` policies)
+and `v121_marketplace_ecosystem.sql` (two global-catalogue policies) carry
+literal `WITH CHECK (true)`, as before; the gate does not scan them.

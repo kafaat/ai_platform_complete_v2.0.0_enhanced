@@ -733,7 +733,9 @@
 \i migrations/v306_scouting_draft_replay_receipts.sql
 \echo '═══ 294. v307_r27_owner_write_functions.sql ═══'
 \i migrations/v307_r27_owner_write_functions.sql
-\echo '═══ 295. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 295. v310_staging_ownership_sync.sql ═══'
+\i migrations/v310_staging_ownership_sync.sql
+\echo '═══ 296. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 296. v206_rls_final_hardening.sql ═══'
+\echo '═══ 297. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

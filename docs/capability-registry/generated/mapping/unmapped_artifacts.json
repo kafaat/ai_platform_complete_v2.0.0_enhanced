@@ -3140,6 +3140,10 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v310_staging_ownership_sync.down.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },
