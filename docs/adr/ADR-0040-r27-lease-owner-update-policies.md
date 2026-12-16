@@ -65,7 +65,7 @@ removed.
 The exemption is narrow and visible: one file, five statements, each named in
 the gate and in this ADR. Any later change to R27 policies needs a new decision.
 
-## Amendment (2026-12-16, PR TBD)
+## Amendment (2026-12-16, #1887)
 
 The decision above is unchanged. This amendment corrects one statement and
 records how the gate changed around it.
@@ -95,12 +95,29 @@ only the literal `WITH CHECK (true)`. It now also fails:
 - an UPDATE or ALL policy (ALL being the default command) whose `USING` is
   trivially true and that has no `WITH CHECK`, because PostgreSQL then uses
   `USING` as the check;
-- a trivially-true check in any case, whitespace or parenthesisation, `N = N`,
-  `NOT FALSE`, a quoted true spelling (`'t'`, `'true'`, `'on'`, ...) with or
-  without a `::bool`/`::boolean` cast, and a top-level `OR` with one such
-  disjunct.
+- a trivially-true check in any case, whitespace or parenthesisation:
+  `true`, a quoted PostgreSQL boolean spelling (`'t'`, `'yes'`, `'on'`, `'1'`,
+  any unique prefix, surrounding space ignored), any of these under
+  `::bool`/`::boolean` (also `1::boolean`), `NOT` of a trivially-false
+  expression (`NOT FALSE`, `NOT 'off'`, `NOT NOT true`), `X = X` where both
+  sides are trivially true, trivially false or the same integer (`1 = 1`,
+  `(1)=(1)`, `true = true`), and a top-level `OR` with one such disjunct.
 
-The normaliser is conservative, not a SQL parser. The exemption itself is
+Before any of this is read, SQL comments are blanked and the contents of string
+literals and quoted identifiers are masked. So a `;` inside a literal does not
+end the statement, a comment does not hide `true`, and a word such as `for
+select` inside a quoted policy name is not taken for the command, which is read
+from the clause after `ON <table>`. A policy built inside a string literal
+(`EXECUTE '...'`, `format('...')`) is analysed as SQL as well. A policy whose
+head cannot be parsed counts as a write policy.
+
+The normaliser is conservative, not a SQL parser. It does not catch: `AND` of
+trivially-true terms, `CAST(... AS boolean)`, `IS TRUE`/`IS NOT FALSE`,
+comparisons other than `=`, functions or subqueries that always return true,
+`E'...'` escape strings, nested block comments, a dollar-quoted string that is
+not SQL and contains a quote, and `ALTER POLICY ... USING (true)` (the command
+is not in the statement). A comment that merely mentions `WITH CHECK (true)` no
+longer fails the gate. The exemption itself is
 unchanged: the same five statements, only in v307, each exactly once. Two tests
 now pin what the lab's surviving mutants showed was unpinned: a duplicate of an
 exempt statement fails the presence check, and an R27 role's unconditional

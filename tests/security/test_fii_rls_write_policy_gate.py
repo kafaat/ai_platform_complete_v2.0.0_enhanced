@@ -220,3 +220,70 @@ def test_a_trivially_true_with_check_fails(tmp_path: Path, check: str):
 )
 def test_a_real_condition_is_not_mistaken_for_true(check: str):
     assert _gate_module().trivially_true(check[1:-1]) is False
+
+
+# --- Verifier follow-up on #1887: quoting, comments and the FOR clause cannot hide a write ---
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # a ';' inside a string literal no longer ends the statement
+        "CREATE POLICY p ON t FOR UPDATE USING (note <> ';' OR true);",
+        # comments are blanked before the expression is read
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (/* all */ true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (true -- c\n);",
+        # the FOR clause is the one after ON <table>, not a word in a quoted name
+        'CREATE POLICY "u for select" ON t FOR UPDATE USING (true);',
+        'CREATE POLICY p ON "s".t AS PERMISSIVE FOR ALL USING (true);',
+        # a policy built as a string is SQL too
+        "DO $$ BEGIN EXECUTE 'CREATE POLICY p ON t FOR UPDATE USING (''t'')'; END $$;",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (true = true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT NOT true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ((true)::boolean);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ((1)=(1));",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (false = false);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (1::boolean);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (((true)));",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT 'off');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT (false OR 'off'));",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('yes');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('y');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('1'::bool);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (' TRUE ');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (\n\ttrue\n\tOR\n\tx\n);",
+    ],
+)
+def test_quoting_comments_and_spelling_do_not_hide_an_unconditional_write(tmp_path: Path, sql: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_hidden.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1, sql
+    assert "migrations/v999_hidden.sql: unconditional" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        'CREATE POLICY "for update" ON t FOR SELECT USING (true);',
+        "CREATE POLICY p ON s.t AS RESTRICTIVE FOR SELECT USING (true);",
+        "CREATE POLICY p ON t FOR UPDATE USING (note = ';') ;",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (note = 'true' OR note = ')');",
+        "-- a comment that says WITH CHECK (true) grants nothing\n"
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (tenant_id = x);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (true = false);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (0::boolean);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (x = true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (or1 = 1);",
+    ],
+)
+def test_quoted_or_commented_text_is_not_mistaken_for_a_write(tmp_path: Path, sql: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_fine.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 0, result.stdout
