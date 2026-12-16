@@ -580,3 +580,171 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
                     )
         finally:
             await admin.close()
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_imagery_registration_committed_tenant_intent_pg(database_urls, monkeypatch, reverse):
+    """Real ASGI and PostgreSQL tenant transactions, not a connection substitute."""
+    import asyncpg
+    import httpx
+    from api import main
+    from api.imagery_automation import ImageryAutomation
+    from api.routers import automation
+    from core.canonical_schemas import UserRole, UserSchema
+
+    admin_url, app_url = database_urls
+    tenants = [uuid4(), uuid4()]
+    if reverse:
+        tenants.reverse()
+    tenant, peer = tenants
+    prefix = uuid4().hex[:16]
+    own, existing, foreign, legacy, failed = [
+        prefix + suffix for suffix in ("own", "existing", "peer", "legacy", "failed")
+    ]
+    field_ids = [own, existing, foreign, legacy, failed]
+    bbox = [44.0, 15.0, 44.1, 15.1]
+    tracker = ImageryAutomation()
+    monkeypatch.setattr(automation, "imagery_automation", tracker)
+    original_register = tracker.register_on_connection
+    admin = await asyncpg.connect(admin_url)
+    try:
+        async with admin.transaction():
+            for field_id in field_ids:
+                owner = peer if field_id == foreign else tenant
+                await admin.execute(
+                    "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2)",
+                    field_id,
+                    owner,
+                )
+        async with asyncpg.create_pool(app_url, min_size=1, max_size=2) as pool:
+            async with pool.acquire() as conn:
+                assert await conn.fetchval(
+                    "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles "
+                    "WHERE rolname = current_user"
+                )
+                assert await conn.fetchval("SELECT row_security_active('fields')")
+                assert await conn.fetchval(
+                    "SELECT row_security_active('imagery_automation_fields')"
+                )
+            saved_pool = main._DB_POOL
+            main._DB_POOL = pool
+            try:
+                users = [
+                    UserSchema(
+                        tenant_id=str(tid),
+                        user_id=uuid4().hex,
+                        role=UserRole.OWNER,
+                        name_ar="اختبار",
+                    )
+                    for tid in tenants
+                ]
+                user = users[0]
+                monkeypatch.setitem(
+                    main.app.dependency_overrides, main.get_current_user, lambda: user
+                )
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=main.app), base_url="http://test"
+                ) as client:
+
+                    async def register(field_id, bounds=bbox):
+                        return await client.post(
+                            "/api/v1/automation/imagery/register-field",
+                            json={"field_id": field_id, "bbox": bounds},
+                        )
+
+                    async def persisted(field_id):
+                        return await admin.fetchrow(
+                            "SELECT tenant_id, bbox_west, bbox_south, bbox_east, bbox_north "
+                            "FROM imagery_automation_fields WHERE field_id = $1",
+                            field_id,
+                        )
+
+                    response = await register(existing)
+                    assert response.status_code == 200, response.text
+                    assert response.json()["total_tracked"] == 1
+                    first = await register(own)
+                    assert first.status_code == 200, first.text
+                    assert first.json()["registered"] is True
+                    assert first.json()["total_tracked"] == 2
+                    assert tuple(await persisted(own)) == (tenant, *bbox)
+
+                    user = users[1]
+                    response = await register(foreign)
+                    assert response.status_code == 200, response.text
+                    assert response.json()["total_tracked"] == 1
+                    assert (await register(own)).status_code == 404
+                    async with main.tenant_connection(user) as conn:
+                        assert await conn.fetchval(
+                            "SELECT COUNT(*) FROM imagery_automation_fields WHERE field_id=$1",
+                            own,
+                        ) == 0
+                    user = users[0]
+                    assert (await register(own)).json() == first.json()
+                    assert (await register(foreign)).status_code == 404
+                    conflict = await register(own, [45.0, 16.0, 45.1, 16.1])
+                    assert conflict.status_code == 409, conflict.text
+                    assert tuple(await persisted(own)) == (tenant, *bbox)
+
+                    await admin.execute(
+                        "INSERT INTO imagery_automation_fields "
+                        "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north) "
+                        "VALUES ($1, NULL, $2, $3, $4, $5)",
+                        legacy,
+                        *bbox,
+                    )
+                    assert (await register(legacy)).status_code == 503
+                    assert tuple(await persisted(legacy)) == (None, *bbox)
+                    assert (await register(own)).json() == first.json()
+
+                    for failure in ("insert", "missing", "commit"):
+
+                        async def inject_failure(conn, **kwargs):
+                            if failure == "missing":
+                                return
+                            if failure == "insert":
+                                await original_register(
+                                    conn, **{**kwargs, "bbox": [None, *bbox[1:]]}
+                                )
+                                return
+                            await original_register(conn, **kwargs)
+                            # Actual deferred uniqueness violation at transaction commit.
+                            await conn.execute(
+                                "CREATE TEMP TABLE imagery_test_commit_guard "
+                                "(n integer UNIQUE DEFERRABLE INITIALLY DEFERRED) "
+                                "ON COMMIT DROP"
+                            )
+                            await conn.execute(
+                                "INSERT INTO imagery_test_commit_guard VALUES (1), (1)"
+                            )
+
+                        with monkeypatch.context() as patch:
+                            patch.setattr(tracker, "register_on_connection", inject_failure)
+                            response = await register(failed)
+                            assert response.status_code == 503, (failure, response.text)
+                        assert await persisted(failed) is None
+                        assert tracker.tracked_count() == 0
+
+                    retry = await register(failed)
+                    assert retry.status_code == 200, retry.text
+                    assert retry.json()["total_tracked"] == 3
+                    assert tuple(await persisted(failed)) == (tenant, *bbox)
+                    assert tracker.tracked_count() == 0
+            finally:
+                main._DB_POOL = saved_pool
+    finally:
+        try:
+            async with admin.transaction():
+                await admin.execute(
+                    "DELETE FROM imagery_automation_fields WHERE field_id = ANY($1::varchar[]) "
+                    "AND (tenant_id IS NULL OR tenant_id = ANY($2::uuid[]))",
+                    field_ids,
+                    tenants,
+                )
+                await admin.execute(
+                    "DELETE FROM fields WHERE field_id = ANY($1::varchar[]) "
+                    "AND tenant_id = ANY($2::uuid[])",
+                    field_ids,
+                    tenants,
+                )
+        finally:
+            await admin.close()
