@@ -537,11 +537,14 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
                     assert response.json()["field_id"] == foreign
                     assert first not in response.text
                     async with main.tenant_connection(user) as conn:
-                        assert await conn.fetchval(
-                            "SELECT field_id FROM weather_automation_locations "
-                            "WHERE location_key = $1",
-                            key,
-                        ) is None
+                        assert (
+                            await conn.fetchval(
+                                "SELECT field_id FROM weather_automation_locations "
+                                "WHERE location_key = $1",
+                                key,
+                            )
+                            is None
+                        )
                     assert (await register(first)).status_code == 404
 
                 assert weather.registered_count() == 1
