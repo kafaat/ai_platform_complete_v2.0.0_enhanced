@@ -1,0 +1,88 @@
+# ADR-0041 — v310 brings staging's R33–R45 hand changes into the manifest, and v307's verify accepts R45's five items on R27 roles
+
+- **Status:** Proposed. This changes the merged v307, so it needs the owner's acceptance.
+- **Date:** 2026-12-16
+- **Scope:** `migrations/v310_staging_ownership_sync.sql` and its `.down.sql`, and the verify blocks
+  of `migrations/v307_r27_owner_write_functions.sql`.
+- **Origin:** branch `feat/staging-ownership-sync-v310-20261216` (no pull request yet).
+
+## Context
+
+Rounds R33 to R45 changed staging's database by hand, so a database built from `main` differs from
+staging. The round reports say three rounds applied changes to staging:
+
+- **R34:** two worker logins.
+- **R35:** `set_tenant_context` became SECURITY INVOKER, R34's model context functions were
+  installed, and one more worker login was added.
+- **R45:** device, history and plan roles, their grants, the `device_command_scope` policy and
+  routines.
+
+R36 to R44 left staging unchanged.
+
+R45 ran after v307 (#1880) had run on staging. Five of R45's statements touch R27 roles:
+
+- `r39_register_device` and `r39_ingest` are owned by `sahool_r27_owner_devices` and executable
+  by `sahool_r39_device_call`.
+- `confirm_imagery_tracking` is owned by `sahool_r27_owner_imagery` and executable by
+  `sahool_r27_call_platform`.
+- `sahool_r39_plan_owner` has EXECUTE on `write_actuator_command_outbox_enqueue` and
+  `write_iot_command_dispatch_dispatch`.
+
+The R47 device writer checks the first two exactly: owner `sahool_r27_owner_devices`, SECURITY
+DEFINER, `search_path=pg_catalog, pg_temp`, and no PUBLIC EXECUTE. `r39_plan` and
+`r39_record_dispatch` need the two grants; without them both raise 42501.
+
+v307 as merged allows exactly 51 routines owned by R27 roles, each with an ACL of
+`{owner, caller}`. The test was run locally, not against staging. It built a staging copy from
+the archived round SQL and re-ran the manifest's v307. v307 then raised:
+
+> routines: differs write_actuator_command_outbox_enqueue; differs
+> write_iot_command_dispatch_dispatch; unexpected confirm_imagery_tracking; unexpected
+> r39_ingest; unexpected r39_register_device
+
+The next migrator run on staging would therefore stop at v307. Grants that R45 gave R27 roles on
+routines outside R27 are not affected; this includes the `sahool_r27_call_platform` grants on
+`record_model_history`, `r39_plan` and `r39_record_dispatch`.
+
+## Decision
+
+1. **v307's verify accepts each of the five items in two states only:** absent, or exactly as R45
+   left it. "Exactly" means:
+   - the same owner;
+   - plpgsql SECURITY DEFINER;
+   - the same body, pinned by md5;
+   - `search_path=pg_catalog, pg_temp`;
+   - no overloads;
+   - an ACL of `{owner, caller}`, with grant option off.
+
+   For the two writers, the ACL may also hold one more entry: `sahool_r39_plan_owner` EXECUTE,
+   granted by the owner.
+
+   Anything else owned by or granted on an R27 role still raises. v307's install path and its
+   other checks are unchanged.
+2. **v310 installs all 34 R45 steps verbatim,** including these five. Its verify requires them in
+   exactly that form, so a fresh database ends up with the footprint measured on the staging
+   copy.
+3. **The workers are NOLOGIN, with no password.** v310 creates `sahool_r33_plugin_worker`,
+   `sahool_r33_actuator_worker` and `sahool_r34_model_worker` as NOLOGIN roles. It still gives
+   them CONNECT and their membership in their R27 caller role. A login and its password are deploy
+   concerns, so they are never in the repository. Verify does not read LOGIN, so staging's login
+   workers verify unchanged.
+4. **v310 does not repair drift.** Like v307, it installs where none of its objects exist,
+   verifies read-only where all of them exist, and raises on anything partial or different.
+
+## Consequences
+
+- v307's file checksum changes. The staging migrator (`deploy/railway/Dockerfile.migrate` →
+  `apply_in_compose.sh`) re-applies the manifest and keeps no checksum ledger, so it is not
+  affected. A database migrated with `scripts_v9/migrate.py` that has recorded v307 will refuse
+  to continue until the owner accepts the new checksum.
+
+## Alternatives considered
+
+- **Leave v307 unchanged and keep the five items out of v310.** Rejected: staging would still stop
+  at v307, and a database built from `main` would lack the routines that R47 code checks for.
+- **Move the three routines to non-R27 owners on staging.** Rejected: R47's device writer checks
+  that the owner is `sahool_r27_owner_devices`. This would also change staging by hand again.
+- **Create the workers as LOGIN with a password.** Rejected: that puts a secret in the
+  repository.

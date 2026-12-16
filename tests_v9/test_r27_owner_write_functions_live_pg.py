@@ -107,8 +107,12 @@ SELECT line FROM (
          rolcanlogin, rolreplication, rolbypassrls, rolconnlimit, rolvaliduntil, rolconfig) AS line
     FROM pg_roles WHERE oid IN (SELECT oid FROM r)
   UNION ALL
+  -- Memberships are cluster-wide. A login identity as a member of a caller role is not v307's
+  -- (v310 or a deploy grants it, possibly from another database of the cluster) and is left out.
   SELECT 'member ' || roleid::regrole || ' ' || member::regrole FROM pg_auth_members
-   WHERE roleid IN (SELECT oid FROM r) OR member IN (SELECT oid FROM r)
+   WHERE member IN (SELECT oid FROM r)
+      OR (roleid IN (SELECT oid FROM r)
+          AND NOT roleid::regrole::text ~ '^sahool_r27_(call_[a-z]+|[a-z]+_lease_caller)$')
   UNION ALL
   SELECT 'routine ' || concat_ws(' | ', p.oid::regprocedure, p.proowner::regrole, p.prosecdef, p.proconfig,
          md5(p.prosrc), p.prorettype::regtype, p.proretset, p.provolatile, p.proisstrict, p.proleakproof,
