@@ -39,7 +39,9 @@ def test_routes_match_storage_contracts():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["save", "insert_p4_evidence"])
-@pytest.mark.parametrize("wrong", ["table", "identity", "extra", "other_family"])
+@pytest.mark.parametrize(
+    "wrong", ["table", "identity", "extra", "contract_plus_extra", "other_family"]
+)
 async def test_invalid_target_stops_before_pool(operation, wrong):
     args = dict(
         table="soil_execution_records", id_column="execution_id", extra={"action_type": "x"}
@@ -53,6 +55,11 @@ async def test_invalid_target_stops_before_pool(operation, wrong):
         args["id_column"] = "tenant_id"
     if wrong == "extra":
         args["extra"] = {"unexpected": 0}
+    if wrong == "contract_plus_extra":
+        # Every contracted column plus one more: a reversed subset check would let it through.
+        policy = p4_store._PRODUCTS if operation == "save" else p4_store._EVIDENCE
+        allowed = policy[args["table"]][1]
+        args["extra"] = {**{column: "x" for column in allowed}, "tenant_id": "other"}
     with pytest.raises(ValueError, match="unsupported_soil_write"):
         await getattr(p4_store, operation)(
             None, record_id="r", tenant_id="t", field_id="f", payload={}, **args

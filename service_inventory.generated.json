@@ -396,7 +396,7 @@
     "architecture_domain": "soil",
     "component_kind": "service",
     "python_files": 95,
-    "python_loc": 16030,
+    "python_loc": 16036,
     "tests": 52,
     "routes": 62,
     "main": "services/soil-service/main.py",
