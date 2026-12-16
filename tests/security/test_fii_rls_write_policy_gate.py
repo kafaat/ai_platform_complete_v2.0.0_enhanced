@@ -263,6 +263,13 @@ def test_a_real_condition_is_not_mistaken_for_true(check: str):
         "SELECT $$--$$; CREATE POLICY p ON t FOR UPDATE USING (true);",
         "SELECT E'\\' -- '; CREATE POLICY p ON t FOR UPDATE USING (true);",
         "SELECT e'\\' /* '; CREATE POLICY p ON t FOR UPDATE USING (true); -- */",
+        # a dollar body is read as SQL, so a policy inside a DO block is still seen
+        "DO $$ BEGIN CREATE POLICY p ON t FOR UPDATE USING (true); END $$;",
+        "DO $body$ BEGIN CREATE POLICY p ON t FOR INSERT WITH CHECK ('t'); END $body$;",
+        # an identifier holding '$' does not open a dollar tag that swallows a comment marker
+        "SELECT x$q$ FROM t; SELECT $q$--$q$; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        # a literal after an identifier ending in e is not an E'' string
+        "SELECT date'\\'; SELECT '-- '; CREATE POLICY p ON t FOR UPDATE USING (true);",
     ],
 )
 def test_quoting_comments_and_spelling_do_not_hide_an_unconditional_write(tmp_path: Path, sql: str):
