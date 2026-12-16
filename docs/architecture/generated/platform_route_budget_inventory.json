@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "1b2f642cfaeef5a50237b40956eff1f465fea1c8736c5468509cd5b79bfab65f",
+  "inventory_sha256": "075af0d986bf2d6df5dfc0a7ed9dcd0bd4823312da4e669eff46e667f5971274",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "03fb813aff79a1d014c8e97c22950f904c98d01e2dfbb71fe80f44fdbc7f9ed0"
+    "policy_sha256": "3d1d0e03cfdd7eb4a8378dc468992dc015bd2f1873354a590e8349f76883a905"
   },
   "routes": [
     {
@@ -290,7 +290,7 @@
     {
       "classification": "domain",
       "function": "imagery_automation_status_endpoint",
-      "line": 223,
+      "line": 240,
       "method": "GET",
       "path": "/api/v1/automation/imagery/status",
       "source": "api/routers/automation.py"
@@ -2986,7 +2986,7 @@
     {
       "classification": "domain",
       "function": "automation_run_alerts_endpoint",
-      "line": 241,
+      "line": 258,
       "method": "POST",
       "path": "/api/v1/automation/alerts/run",
       "source": "api/routers/automation.py"

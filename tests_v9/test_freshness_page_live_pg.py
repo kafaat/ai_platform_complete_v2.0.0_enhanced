@@ -674,10 +674,13 @@ async def test_imagery_registration_committed_tenant_intent_pg(database_urls, mo
                     assert response.json()["total_tracked"] == 1
                     assert (await register(own)).status_code == 404
                     async with main.tenant_connection(user) as conn:
-                        assert await conn.fetchval(
-                            "SELECT COUNT(*) FROM imagery_automation_fields WHERE field_id=$1",
-                            own,
-                        ) == 0
+                        assert (
+                            await conn.fetchval(
+                                "SELECT COUNT(*) FROM imagery_automation_fields WHERE field_id=$1",
+                                own,
+                            )
+                            == 0
+                        )
                     user = users[0]
                     assert (await register(own)).json() == first.json()
                     assert (await register(foreign)).status_code == 404
@@ -699,7 +702,9 @@ async def test_imagery_registration_committed_tenant_intent_pg(database_urls, mo
                     for failure in ("insert", "missing", "commit"):
                         injected = []
 
-                        async def inject_failure(conn, *, failure=failure, injected=injected, **kwargs):
+                        async def inject_failure(
+                            conn, *, failure=failure, injected=injected, **kwargs
+                        ):
                             if failure == "missing":
                                 injected.append("missing")
                                 return

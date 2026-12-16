@@ -5675,7 +5675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "998a1971bdebb462f497fc31d55e3a9cf193d587549c6b3758ab691bf815553f"
+          "content": "35505d000ded4c3aad533cf99ffc136cea6ece3d6f25e9e771e109e65e13d6d4"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -29475,7 +29475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b344e80af2d624e2799e575981a15dedceb2e56be77bb744850817e6a4fdd1dc"
+          "content": "31be54a7083bd8e9fb2def39955665d3f5d33819b783b2b8c86e472003408be5"
         }
       ],
       "name": "services/sahool-platform/api/routers/automation.py",

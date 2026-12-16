@@ -5,6 +5,7 @@ high,raster-service,function,_bbox_from_geom,services/raster-service/raster_main
 high,raster-service,function,_evict_field_layers,services/raster-service/raster_main_runtime.py,46,0,review_before_delete,False,False,False
 high,raster-service,function,_require_layer_tenant,services/raster-service/raster_main_runtime.py,89,0,review_before_delete,False,False,False
 high,raster-service,function,_require_layer_tenant_authorized,services/raster-service/raster_main_runtime.py,93,0,review_before_delete,False,False,False
+high,sahool-platform,function,_require_field_in_caller_tenant,services/sahool-platform/api/routers/automation.py,53,0,review_before_delete,False,False,False
 high,sahool-platform,function,_min_conf,services/sahool-platform/core/crop_inference.py,42,0,review_before_delete,False,False,False
 high,sahool-platform,class,_Day,services/sahool-platform/tests/test_season_spatial_provenance.py,95,0,review_before_delete,False,False,False
 low,auth,function,tenant_header_middleware,services/auth/main.py,432,0,review_before_delete,False,True,False
