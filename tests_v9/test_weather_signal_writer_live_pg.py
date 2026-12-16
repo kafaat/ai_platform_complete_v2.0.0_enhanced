@@ -120,6 +120,11 @@ def _with_credentials(dsn: str, user: str, password: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
+# One test of this file at a time, across xdist workers too: tests create and drop cluster
+# roles, and one temporarily changes the owner of the shared weather_signals table.
+_SERIAL_LOCK = 0x57534C49  # "WSLI"
+
+
 class Live:
     """Throwaway roles: a writer, a reader, a reader that is a NOINHERIT writer member, and a
     reader that is a NOINHERIT member of a NOLOGIN group holding INSERT/DELETE."""
@@ -141,6 +146,8 @@ class Live:
     async def __aenter__(self):
         self.admin = await asyncpg.connect(ADMIN_DSN)
         try:
+            # Held until self.admin closes in __aexit__; a session lock dies with its connection.
+            await self.admin.execute("SELECT pg_advisory_lock($1)", _SERIAL_LOCK)
             await self._create_roles()
         except BaseException:
             await self.__aexit__(None, None, None)
@@ -535,5 +542,26 @@ def test_verify_role_split_refuses_a_reader_that_can_become_the_table_owner():
                     f"ALTER TABLE weather_signals OWNER TO {original};"
                     f"GRANT ALL ON weather_signals TO {original}"
                 )
+
+    asyncio.run(scenario())
+
+
+def test_verify_role_split_refuses_a_writer_that_can_become_a_superuser():
+    """A NOINHERIT writer member of a NOBYPASSRLS superuser role: SET ROLE escapes RLS."""
+
+    async def scenario():
+        async with Live() as live:
+            s = f"wss_{uuid.uuid4().hex[:10]}"
+            await live.admin.execute(f'CREATE ROLE "{s}" NOLOGIN SUPERUSER NOBYPASSRLS')
+            live.created.append(s)
+            await live.admin.execute(f'GRANT "{s}" TO "{live.writer}"')
+            reader = await asyncpg.connect(live.dsn[live.reader], statement_cache_size=0)
+            writer = await asyncpg.connect(live.dsn[live.writer], statement_cache_size=0)
+            try:
+                with pytest.raises(RuntimeError, match="separation failed"):
+                    await live.engine.verify_role_split(reader, writer)
+            finally:
+                await reader.close()
+                await writer.close()
 
     asyncio.run(scenario())
