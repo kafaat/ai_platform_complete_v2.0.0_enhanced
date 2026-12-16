@@ -197,8 +197,8 @@ async def imagery_register_field_endpoint(
     """Register a durable tracking intent using the field-creation owner path.
 
     Authorization, insert and readback use one tenant transaction. The existing
-    scheduler recovers committed rows; this request does not publish an in-memory
-    registration or use the jobs pool. A conflicting bbox is not an implicit edit.
+    scheduler recovers committed rows; this request does not alter process-local
+    registration state or use the jobs pool. A conflicting bbox is not an implicit edit.
     """
     if len(req.bbox) != 4:
         raise HTTPException(status_code=400, detail="bbox must contain four bounds")
