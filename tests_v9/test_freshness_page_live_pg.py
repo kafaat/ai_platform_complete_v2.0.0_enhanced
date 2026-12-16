@@ -431,3 +431,142 @@ async def test_cached_weather_is_served_only_for_a_cell_the_callers_tenant_track
     finally:
         await transaction.rollback()
         await conn.close()
+
+
+async def test_weather_registration_proves_persisted_field_on_real_pg(database_urls, monkeypatch):
+    """Exercise the real HTTP handler and SQL under the restricted role, with isolated data.
+
+    Auth is supplied by the test dependency, not a JWT. The outer transaction is rolled back;
+    the endpoint's tenant connection uses a savepoint. No live weather provider is contacted.
+    """
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    import asyncpg
+    import httpx
+    from fastapi import FastAPI
+    from fastapi.routing import APIRoute
+
+    import api.main  # noqa: F401 - resolves the router import cycle
+    from api.routers import automation
+    from api.weather_automation import WeatherAutomation
+
+    admin_url, app_url = database_urls
+    restricted = await asyncpg.connect(app_url)
+    try:
+        role = await restricted.fetchval(
+            "SELECT quote_ident(rolname) FROM pg_roles "
+            "WHERE rolname = current_user AND NOT (rolsuper OR rolbypassrls)"
+        )
+        assert role, "registration certification requires a restricted application role"
+    finally:
+        await restricted.close()
+
+    conn = await asyncpg.connect(admin_url)
+    transaction = conn.transaction()
+    await transaction.start()
+    try:
+        tenant_a, tenant_b = uuid4(), uuid4()
+        prefix = uuid4().hex[:16]
+        first, peer, foreign = (prefix + suffix for suffix in ("a", "peer", "b"))
+        for field_id, tenant in (
+            (first, tenant_a),
+            (peer, tenant_a),
+            (foreign, tenant_b),
+        ):
+            await conn.execute(
+                "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2)",
+                field_id,
+                tenant,
+            )
+
+        weather = WeatherAutomation()
+        monkeypatch.setattr(automation, "weather_automation", weather)
+        lat, lon = 11.812, 40.817
+        key = weather._key_str(lat, lon)
+        null_key = weather._key_str(lat + 0.01, lon)
+        await conn.execute(
+            "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id) "
+            "VALUES ($1, $2, $3, NULL)",
+            null_key,
+            lat + 0.01,
+            lon,
+        )
+        await conn.execute(f"SET LOCAL ROLE {role}")
+
+        user = SimpleNamespace(tenant_id=str(tenant_a), user_id="synthetic", role="farmer")
+
+        @asynccontextmanager
+        async def tenant_connection(caller):
+            async with conn.transaction():
+                await conn.execute(
+                    "SELECT set_config('app.current_tenant', $1, true)",
+                    str(caller.tenant_id),
+                )
+                assert await conn.fetchval(
+                    "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles "
+                    "WHERE rolname = current_user"
+                )
+                yield conn
+
+        monkeypatch.setattr(automation, "tenant_connection", tenant_connection)
+        app = FastAPI()
+        app.include_router(automation.router)
+        route = next(
+            route
+            for route in app.routes
+            if isinstance(route, APIRoute)
+            and route.path == "/api/v1/automation/weather/register"
+            and "POST" in route.methods
+        )
+        app.dependency_overrides[route.dependant.dependencies[0].call] = lambda: user
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+
+            async def register(field_id, latitude=lat):
+                return await client.post(
+                    route.path,
+                    params={"field_id": field_id, "lat": latitude, "lon": lon},
+                )
+
+            response = await register(first)
+            assert response.status_code == 200
+            assert response.json()["registered"] is True
+            response = await register(first, lat + 0.0001)
+            assert response.status_code == 200
+            assert response.json()["registered"] is True
+
+            for field_id, latitude in ((peer, lat), (first, lat + 0.01)):
+                response = await register(field_id, latitude)
+                assert response.status_code == 200
+                assert response.json()["registered"] is False
+                assert response.json()["field_id"] == field_id
+
+            user.tenant_id = str(tenant_b)
+            response = await register(foreign)
+            assert response.status_code == 200
+            assert response.json()["registered"] is False
+            assert response.json()["field_id"] == foreign
+            assert first not in response.text
+            assert await conn.fetchval(
+                "SELECT field_id FROM weather_automation_locations WHERE location_key = $1",
+                key,
+            ) is None
+            assert (await register(first)).status_code == 404
+
+        assert weather.registered_count() == 1
+        assert weather._locations[weather._key(lat, lon)]["field_id"] == first
+        await conn.execute("RESET ROLE")
+        rows = await conn.fetch(
+            "SELECT location_key, field_id FROM weather_automation_locations "
+            "WHERE location_key = ANY($1::varchar[])",
+            [key, null_key],
+        )
+        assert {row["location_key"]: row["field_id"] for row in rows} == {
+            key: first,
+            null_key: None,
+        }
+    finally:
+        await transaction.rollback()
+        await conn.close()
