@@ -20,6 +20,7 @@ from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from api.device_writer import device_connection
 from api.command_store import CommandStore
 from api.device_models import (
     _DEVICE_ONLINE_WINDOW_MIN,
@@ -30,7 +31,12 @@ from api.device_models import (
     telemetry_freshness,
 )
 from api.idempotency import _idem_key, _idempotent, model_digest
-from api.platform_runtime import _db_unavailable, get_pool, require_permission, tenant_connection
+from api.platform_runtime import (
+    _db_unavailable,
+    get_pool,
+    require_permission,
+    tenant_connection,
+)
 
 router = APIRouter()
 logger = logging.getLogger("sahool.devices")
@@ -57,28 +63,52 @@ async def register_device(
     except Exception:  # noqa: BLE001 — تحذير اختياريّ لا يجوز أن يُفشل التسجيل
         # كان pass صامتاً؛ نسجّل debug للتشخيص دون تغيير السلوك (لا رفع/لا رفض).
         logging.debug("تعذّر التحقّق الاختياريّ من نوع الجهاز %s", req.type, exc_info=True)
-    async with tenant_connection(user) as conn:
+    async with device_connection(user) as (conn, isolated):
 
         async def _work():
-            await conn.execute(
-                """INSERT INTO iot_devices
-                    (device_id, tenant_id, name, type, field_id, firmware_version)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6)""",
-                device_id,
-                str(user.tenant_id),
-                req.name,
-                req.type,
-                req.field_id,
-                req.firmware_version,
-            )
+            if isolated:
+                if len(req.field_id or "") > 50 or len(req.firmware_version or "") > 40:
+                    raise HTTPException(
+                        status_code=422, detail="Device metadata exceeds storage limits"
+                    )
+                if (
+                    await conn.fetchval(
+                        "SELECT public.r39_register_device($1,$2,$3,$4,$5,$6)",
+                        str(user.tenant_id),
+                        device_id,
+                        req.name,
+                        req.type,
+                        req.field_id,
+                        req.firmware_version,
+                    )
+                    is not True
+                ):
+                    raise RuntimeError("Registration unconfirmed")
+            else:
+                await conn.execute(
+                    """INSERT INTO iot_devices
+                        (device_id, tenant_id, name, type, field_id, firmware_version)
+                       VALUES ($1, $2::uuid, $3, $4, $5, $6)""",
+                    device_id,
+                    str(user.tenant_id),
+                    req.name,
+                    req.type,
+                    req.field_id,
+                    req.firmware_version,
+                )
             # نُعيد JSON ليُخزَّن كنتيجة أمر idempotent ويُعاد حرفيّاً عند الإعادة
             # (مع حفظ device_id الأصليّ) — قيم نصّيّة بحتة (قابلة للتسلسل).
-            return {"device_id": device_id, "name": req.name, "message_ar": "سُجّل الجهاز"}
+            return {
+                "device_id": device_id,
+                "name": req.name,
+                "message_ar": "سُجّل الجهاز",
+            }
 
         # idempotent عند توفّر مفتاح (إعادة الموبايل لا تُكرّر)؛ وإلّا تنفيذ عاديّ.
         if idem:
+            store = CommandStore(get_pool(), conn=conn)
             result = await _idempotent(
-                CommandStore(get_pool(), conn=conn),
+                store,
                 idem,
                 _work,
                 command_type="device.create",
@@ -87,13 +117,29 @@ async def register_device(
                 payload={"device_id": device_id},
                 request_digest=model_digest(req),
             )
+            if isolated:
+                saved = await store.get(idem)
+                if (
+                    saved is None
+                    or saved.status.value != "succeeded"
+                    or saved.command_type != "device.create"
+                    or saved.tenant_id != str(_uuid.UUID(str(user.tenant_id)))
+                    or saved.payload.get("request_digest") != model_digest(req)
+                    or not isinstance(result, dict)
+                    or not result.get("device_id")
+                    or saved.payload.get("device_id") != result["device_id"]
+                    or saved.result != result
+                ):
+                    raise RuntimeError("Device command completion not confirmed")
         else:
             result = await _work()
     return result
 
 
 @router.get("/api/v1/devices")
-async def list_devices(user: UserSchema = Depends(require_permission(Permission.DEVICE_VIEW))):
+async def list_devices(
+    user: UserSchema = Depends(require_permission(Permission.DEVICE_VIEW)),
+):
     """قائمة الأجهزة مع حالة الصحّة المحسوبة (online إن ظهر مؤخّراً)."""
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
@@ -111,7 +157,9 @@ async def list_devices(user: UserSchema = Depends(require_permission(Permission.
             "field_id": r["field_id"],
             "status": r["status"],
             "online": r["online"],
-            "last_seen_at": r["last_seen_at"].isoformat() if r["last_seen_at"] else None,
+            "last_seen_at": r["last_seen_at"].isoformat()
+            if r["last_seen_at"]
+            else None,
             "firmware_version": r["firmware_version"],
         }
         for r in rows
@@ -132,31 +180,57 @@ async def ingest_telemetry(
         recorded, declared, skew_s = resolve_recorded_at(req.recorded_at, now)
     except TelemetryTimeRejected as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
-    async with tenant_connection(user) as conn:
-        device = await conn.fetchrow(
-            "SELECT field_id FROM iot_devices WHERE device_id = $1", device_id
-        )
-        if device is None:
-            raise HTTPException(status_code=404, detail="الجهاز غير مسجّل")
-        await conn.execute(
-            """INSERT INTO device_telemetry
-                (tenant_id, device_id, sensor_type, value, unit, recorded_at)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6)""",
-            str(user.tenant_id),
-            device_id,
-            req.sensor_type,
-            req.value,
-            req.unit,
-            recorded,
-        )
-        # القراءة = نبضة صحّة **حين تكون حديثة** (نافذة «online» نفسها): قراءةٌ مؤرَّخةٌ
-        # قديمة (رفعُ مخزونٍ مؤجَّل) لا تجعل جهازاً صامتاً «online».
-        if not telemetry_freshness(recorded, now, _DEVICE_ONLINE_WINDOW_MIN)["stale"]:
-            await conn.execute(
-                "UPDATE iot_devices SET last_seen_at = NOW(), status = 'online' "
-                "WHERE device_id = $1",
+    async with device_connection(user) as (conn, isolated):
+        if isolated:
+            if (
+                len(req.sensor_type) > 40
+                or len(req.unit or "") > 20
+                or abs(req.value) >= 1_000_000_000_000
+            ):
+                raise HTTPException(
+                    status_code=422, detail="Telemetry exceeds storage limits"
+                )
+            device = await conn.fetchrow(
+                "SELECT linked_field AS field_id FROM public.r39_ingest($1,$2,$3,$4,$5,$6,$7)",
+                str(user.tenant_id),
                 device_id,
+                req.sensor_type,
+                req.value,
+                req.unit,
+                recorded,
+                not telemetry_freshness(recorded, now, _DEVICE_ONLINE_WINDOW_MIN)[
+                    "stale"
+                ],
             )
+            if device is None:
+                raise HTTPException(status_code=404, detail="الجهاز غير مسجّل")
+        else:
+            device = await conn.fetchrow(
+                "SELECT field_id FROM iot_devices WHERE device_id = $1", device_id
+            )
+            if device is None:
+                raise HTTPException(status_code=404, detail="الجهاز غير مسجّل")
+            await conn.execute(
+                """INSERT INTO device_telemetry
+                    (tenant_id, device_id, sensor_type, value, unit, recorded_at)
+                   VALUES ($1::uuid, $2, $3, $4, $5, $6)""",
+                str(user.tenant_id),
+                device_id,
+                req.sensor_type,
+                req.value,
+                req.unit,
+                recorded,
+            )
+            # القراءة = نبضة صحّة **حين تكون حديثة** (نافذة «online» نفسها): قراءةٌ مؤرَّخةٌ
+            # قديمة (رفعُ مخزونٍ مؤجَّل) لا تجعل جهازاً صامتاً «online».
+            if not telemetry_freshness(recorded, now, _DEVICE_ONLINE_WINDOW_MIN)[
+                "stale"
+            ]:
+                await conn.execute(
+                    "UPDATE iot_devices SET last_seen_at = NOW(), status = 'online' "
+                    "WHERE device_id = $1",
+                    device_id,
+                )
 
     # SENSOR-TELEMETRY-INGEST-REACHES-NO-AGRONOMIC-CONSUMER-01: `device_telemetry` لا يقرؤه
     # حكمٌ زراعيّ — كلُّ مستهلكي رطوبة التربة يقرؤون `soil_observations`. تُحوَّل القراءةُ
@@ -266,9 +340,13 @@ async def devices_fleet_health(
                         device_id=d["device_id"],
                         name=d["name"],
                         device_type=d["type"],
-                        field_id=str(d["field_id"]) if d["field_id"] is not None else None,
+                        field_id=str(d["field_id"])
+                        if d["field_id"] is not None
+                        else None,
                         minutes_since_seen=(
-                            float(d["mins_since"]) if d["mins_since"] is not None else None
+                            float(d["mins_since"])
+                            if d["mins_since"] is not None
+                            else None
                         ),
                     )
                 )
