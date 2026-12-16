@@ -985,7 +985,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 636,
+      "evidence_count": 637,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1045,6 +1045,7 @@
         "migrations/v240_converge_first_pass_schema.sql",
         "migrations/v289_scouting_verification_bridge.sql",
         "migrations/v295_inspection_maintenance_reference.sql",
+        "migrations/v310_staging_ownership_sync.sql",
         "migrations/v49_zone_key_recommendation_outcomes.sql",
         "migrations/v51_review_round2_fixes.sql",
         "migrations/v65_harvest_traceability.sql",
@@ -2427,7 +2428,7 @@
       "kind": "lineage_stage",
       "stage": "plan",
       "order": 5,
-      "evidence_count": 55,
+      "evidence_count": 56,
       "owners": [
         "actuator-service",
         "database",
@@ -2446,6 +2447,7 @@
         "migrations/v235_decision_chain_correlation.sql",
         "migrations/v240_converge_first_pass_schema.sql",
         "migrations/v307_r27_owner_write_functions.sql",
+        "migrations/v310_staging_ownership_sync.sql",
         "migrations/v51_review_round2_fixes.sql",
         "services/actuator-service/test_actuator_safety_audit_20261101.py",
         "services/decision-service/main.py",
@@ -3105,7 +3107,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 471,
+      "evidence_count": 472,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3162,6 +3164,7 @@
         "migrations/v303_stress_cohort_calibration_review.sql",
         "migrations/v306_scouting_draft_replay_receipts.down.sql",
         "migrations/v306_scouting_draft_replay_receipts.sql",
+        "migrations/v310_staging_ownership_sync.sql",
         "migrations/v46_lifecycle_event_sync.sql",
         "migrations/v49_zone_key_recommendation_outcomes.sql",
         "migrations/v51_review_round2_fixes.sql",
@@ -3714,7 +3717,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py"
       ],
       "source_evidence_count": 936,
-      "target_evidence_count": 636,
+      "target_evidence_count": 637,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3825,7 +3828,7 @@
         "services/sahool-platform/core/outcome_reconciler.py",
         "services/sahool-platform/core/work_order_from_recommendation.py"
       ],
-      "source_evidence_count": 636,
+      "source_evidence_count": 637,
       "target_evidence_count": 228,
       "static_supported": true,
       "runtime_verified": false
@@ -3989,7 +3992,7 @@
         "shared/test_marketplace_plugin_runtime.py"
       ],
       "source_evidence_count": 481,
-      "target_evidence_count": 55,
+      "target_evidence_count": 56,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4037,7 +4040,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "shared/iot_execution_runtime.py"
       ],
-      "source_evidence_count": 55,
+      "source_evidence_count": 56,
       "target_evidence_count": 324,
       "static_supported": true,
       "runtime_verified": false
@@ -4199,7 +4202,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 73,
-      "target_evidence_count": 471,
+      "target_evidence_count": 472,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4209,5 +4212,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "c12eb4f4a5e6ee775b3a19aba1d9a6a1f5c30fcc1231b6de39b71541ec369f3d"
+  "content_sha256": "22b24888c076a8d18ed70c68eb1740cd0f60c27c0df1b1fe52d56937849aa069"
 }
