@@ -2,7 +2,11 @@
 """FII Safety Increment 1C: reject unsafe tenant-write RLS patterns.
 
 This is a static ratchet, not a substitute for the live PostgreSQL integration test.
-It scans migrations that define tenant RLS and fails on explicit missing-context bypasses.
+It scans migrations that define tenant RLS and fails on explicit missing-context bypasses,
+on a trivially-true WITH CHECK in any spelling, and on an UPDATE or ALL policy (ALL is the
+default command) whose USING is trivially true and that has no WITH CHECK: PostgreSQL then uses
+USING as the check, so the write is unconditional. Comments, string literals and quoted
+identifiers cannot hide either (ADR-0040 amendment, #1887).
 """
 
 from __future__ import annotations
@@ -17,8 +21,234 @@ UNSAFE = {
         re.I | re.S,
     ),
     "raw current_tenant IS NULL OR": re.compile(r"current_tenant[^;\n]{0,160}IS\s+NULL\s+OR", re.I),
-    "unconditional WITH CHECK": re.compile(r"WITH\s+CHECK\s*\(\s*TRUE\s*\)", re.I | re.S),
 }
+
+# A conservative normaliser for trivially-true policy expressions, not a SQL parser. Comments are
+# blanked and the contents of string literals and quoted identifiers are masked before any
+# structure is read, so a ';', ')', 'or' or 'for' inside them changes nothing. It sees through
+# case, whitespace, redundant parentheses, a top-level OR with one trivially-true disjunct, NOT,
+# boolean casts, PostgreSQL's quoted boolean spellings, X = X for trivially-true, -false or equal
+# integer operands. Anything it does not recognise is treated as a real condition; the live
+# PostgreSQL test stays the authority. Dollar-quoted bodies are read as SQL (DO blocks).
+_WITH_CHECK = re.compile(r"\bwith\s+check\s*\(")
+_USING = re.compile(r"\busing\s*\(")
+_CREATE_POLICY = re.compile(r"\bcreate\s+policy\b")
+_IDENT = r'(?:"_*"|[^\s".(;]+)'
+_POLICY_HEAD = re.compile(
+    rf"create\s+policy\s+{_IDENT}\s+on\s+(?:{_IDENT}\s*\.\s*)?{_IDENT}"
+    r"(?:\s+as\s+\w+)?(?:\s+for\s+(all|select|insert|update|delete)\b)?"
+)
+_OR = re.compile(r"(?<![\w$])or(?![\w$])")
+_EQ = re.compile(r"(?<![<>!=:])=(?![=>])")
+_NOT = re.compile(r"not\b")
+_BOOL_CAST = re.compile(r"(.*?)\s*::\s*bool(?:ean)?", re.S)
+# PostgreSQL's boolean input: these words, any unique prefix, case and surrounding space ignored.
+_TRUE_SPELLINGS = {"t", "tr", "tru", "true", "y", "ye", "yes", "on", "1"}
+_FALSE_SPELLINGS = {"f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "0"}
+
+
+_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$")
+# A dollar-quoted string right after DO or AS (CREATE FUNCTION ... AS $$) is a SQL body.
+_BODY_KEYWORD = re.compile(r"(?<![\w$])(?:do|as)\s*\Z", re.I)
+
+
+def _ident_char(text: str, at: int) -> bool:
+    return at >= 0 and (text[at].isalnum() or text[at] in "_$")
+
+
+def _mask(text: str) -> tuple[str, str, list[tuple[int, int]]]:
+    """Blank comments (``clean``); also mask quoted contents (``masked``). Same length as text.
+
+    Also returns the content spans of single-quoted literals, which may themselves hold SQL.
+    """
+    clean, masked, literals = list(text), list(text), []
+    i, n = 0, len(text)
+    while i < n:
+        if text.startswith("--", i) or text.startswith("/*", i):
+            if text[i] == "-":
+                end = text.find("\n", i)
+                end = n if end < 0 else end
+            else:
+                end = text.find("*/", i + 2)
+                end = n if end < 0 else end + 2
+            for k in range(i, end):
+                if text[k] != "\n":
+                    clean[k] = masked[k] = " "
+            i = end
+        elif (tag := _DOLLAR_TAG.match(text, i)) and not _ident_char(text, i - 1):
+            close = text.find(tag.group(0), tag.end())
+            end = n if close < 0 else close
+            if _BODY_KEYWORD.search(text, 0, i):
+                # A DO or function body is SQL in its own scope: a comment marker inside it
+                # ends at the closing tag, so it cannot blank what follows the body.
+                inner_clean, inner_masked, inner_literals = _mask(text[tag.end() : end])
+                clean[tag.end() : end] = inner_clean
+                masked[tag.end() : end] = inner_masked
+                literals.extend((a + tag.end(), b + tag.end()) for a, b in inner_literals)
+            else:
+                # Any other dollar-quoted string is a value, masked like a quoted literal and
+                # re-read as SQL on its own (EXECUTE $q$...$q$).
+                for k in range(tag.end(), end):
+                    masked[k] = "_"
+                literals.append((tag.end(), end))
+            i = n if close < 0 else close + len(tag.group(0))
+        elif text[i] in "'\"":
+            quote, j = text[i], i + 1
+            escapes = (
+                quote == "'" and text[i - 1 : i] in ("e", "E") and not _ident_char(text, i - 2)
+            )
+            while j < n and not (text[j] == quote and text[j + 1 : j + 2] != quote):
+                j += 2 if text[j] == quote or (escapes and text[j] == "\\") else 1
+            for k in range(i + 1, min(j, n)):
+                masked[k] = "_"
+            if quote == "'":
+                literals.append((i + 1, min(j, n)))
+            i = j + 1
+        else:
+            i += 1
+    return "".join(clean), "".join(masked), literals
+
+
+def _close(masked: str, open_at: int) -> int | None:
+    """Index of the parenthesis that closes the one at ``open_at`` in masked text."""
+    depth = 0
+    for i in range(open_at, len(masked)):
+        if masked[i] == "(":
+            depth += 1
+        elif masked[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+    return None
+
+
+def _split_top(masked: str, sep: re.Pattern[str]) -> list[tuple[int, int]]:
+    spans, depth, start = [], 0, 0
+    for i, ch in enumerate(masked):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0 and i >= start and (m := sep.match(masked, i)):
+            spans.append((start, i))
+            start = m.end()
+    spans.append((start, len(masked)))
+    return spans
+
+
+def _truth(expr: str) -> bool | None:
+    """True or False when ``expr`` is trivially so, None for a real condition."""
+    clean, masked, _ = _mask(expr.lower())
+    lo, hi = 0, len(clean)
+    while True:
+        while lo < hi and masked[lo].isspace():
+            lo += 1
+        while hi > lo and masked[hi - 1].isspace():
+            hi -= 1
+        if masked[lo:hi].startswith("(") and _close(masked, lo) == hi - 1:
+            lo, hi = lo + 1, hi - 1
+        else:
+            break
+    clean, masked = clean[lo:hi], masked[lo:hi]
+    disjuncts = _split_top(masked, _OR)
+    if len(disjuncts) > 1:
+        values = [_truth(clean[a:b]) for a, b in disjuncts]
+        return True if True in values else (False if all(v is False for v in values) else None)
+    if m := _NOT.match(masked):
+        value = _truth(clean[m.end() :])
+        return None if value is None else not value
+    sides = _split_top(masked, _EQ)
+    if len(sides) == 2:
+        left, right = (clean[a:b] for a, b in sides)
+        if (value := _truth(left)) is not None and value == _truth(right):
+            return True
+        if _integer(left) is not None and _integer(left) == _integer(right):
+            return True
+        if (word := _string(left)) is not None and word == _string(right):
+            return True
+        return None
+    if _NULL_IS_NULL.fullmatch(clean):
+        return True
+    if m := _BOOL_CAST.fullmatch(masked):
+        inner = clean[: m.end(1)]
+        number = _integer(inner)
+        return bool(number) if number is not None else _truth(inner)
+    if clean in ("true", "false"):
+        return clean == "true"
+    if len(clean) >= 2 and clean[0] == clean[-1] == "'":
+        word = clean[1:-1].strip()
+        if word in _TRUE_SPELLINGS:
+            return True
+        if word in _FALSE_SPELLINGS:
+            return False
+    return None
+
+
+_NULL_IS_NULL = re.compile(r"\(*\s*null\s*\)*\s+is\s+null")
+_STRING = re.compile(r"'((?:[^']|'')*)'")
+
+
+def _string(expr: str) -> str | None:
+    """The value of a plain quoted string literal, else None."""
+    text = expr.strip()
+    while text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
+    m = _STRING.fullmatch(text)
+    return m.group(1).replace("''", "'") if m else None
+
+
+def _integer(expr: str) -> int | None:
+    clean, masked, _ = _mask(expr)
+    text = clean.strip()
+    while text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
+    return int(text) if text.isdigit() else None
+
+
+def trivially_true(expr: str) -> bool:
+    return _truth(expr) is True
+
+
+def _clause(clean: str, masked: str, m: re.Match[str]) -> str | None:
+    end = _close(masked, m.end() - 1)
+    return None if end is None else clean[m.end() : end]
+
+
+def unconditional_writes(text: str, depth: int = 0) -> list[str]:
+    """Labels for every unconditional write the policy text grants."""
+    clean, masked, literals = _mask(text)
+    masked = masked.lower()
+    labels = []
+    if any(
+        (expr := _clause(clean, masked, m)) is not None and trivially_true(expr)
+        for m in _WITH_CHECK.finditer(masked)
+    ):
+        labels.append("unconditional WITH CHECK")
+    for m in _CREATE_POLICY.finditer(masked):
+        end = masked.find(";", m.start())
+        end = len(masked) if end < 0 else end
+        statement = masked[m.start() : end]
+        if _WITH_CHECK.search(statement):
+            continue
+        using = _USING.search(statement)
+        if using is None:
+            continue
+        expr = _clause(clean[m.start() : end], statement, using)
+        if expr is None or not trivially_true(expr):
+            continue
+        head = _POLICY_HEAD.match(statement)
+        command = head.group(1) if head else None
+        if command is None or command in {"all", "update", "delete"}:
+            labels.append("unconditional USING without WITH CHECK on a write policy")
+            break
+    # Policies built as strings (EXECUTE '...' or format('...')) are SQL too.
+    if depth < 2:
+        for start, stop in literals:
+            body = text[start:stop].replace("''", "'")
+            if re.search(r"with\s+check|create\s+policy", body, re.I):
+                labels += [x for x in unconditional_writes(body, depth + 1) if x not in labels]
+    return labels
+
 
 # Ratchet scope: NEW migrations only (> BASELINE_MAX). Historical migrations are
 # shipped, immutable, and superseded at runtime by the forward fail-closed
@@ -91,6 +321,8 @@ def main() -> int:
         for label, pattern in UNSAFE.items():
             if pattern.search(text):
                 failures.append(f"{path.relative_to(ns.root)}: {label}")
+        for label in unconditional_writes(text):
+            failures.append(f"{path.relative_to(ns.root)}: {label}")
         if "CREATE POLICY" in text.upper() and "tenant" in text.lower():
             # New tenant-policy migrations must make FORCE explicit when altering a table.
             if "ALTER TABLE" in text.upper() and "FORCE ROW LEVEL SECURITY" not in text.upper():

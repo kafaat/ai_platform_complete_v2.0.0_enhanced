@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "migrations" / "v192_fii_rls_write_fail_closed.sql"
 
@@ -96,3 +98,239 @@ def test_a_missing_exempt_statement_fails_so_the_exemption_cannot_outlive_it(tmp
     result = _run_gate(root)
     assert result.returncode == 1
     assert "exempt lease-owner policy not present exactly once" in result.stdout
+
+
+def test_a_duplicate_exempt_statement_in_v307_fails_the_presence_check(tmp_path: Path):
+    statement = _gate_module().exempt_statements()[1]
+    root = _tree(tmp_path, {V307.name: V307.read_text(encoding="utf-8") + statement + "\n"})
+    result = _run_gate(root)
+    assert result.returncode == 1
+    assert f"exempt lease-owner policy not present exactly once: {statement}" in result.stdout
+
+
+def test_an_r27_role_policy_on_a_table_v307_does_not_name_still_fails(tmp_path: Path):
+    extra = (
+        "CREATE POLICY sahool_r27_model_lease_owner_update ON public.fields FOR UPDATE "
+        "TO sahool_r27_model_lease_owner USING (true) WITH CHECK (true);\n"
+    )
+    root = _tree(tmp_path, {V307.name: V307.read_text(encoding="utf-8") + extra})
+    result = _run_gate(root)
+    assert result.returncode == 1
+    assert f"migrations/{V307.name}: unconditional WITH CHECK" in result.stdout
+    assert "not present exactly once" not in result.stdout
+
+
+# --- An UPDATE or ALL policy without WITH CHECK uses USING as its check (PostgreSQL docs) ---
+
+USING_ONLY = "unconditional USING without WITH CHECK on a write policy"
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        "CREATE POLICY p ON public.t FOR UPDATE TO sahool_app USING (true);",
+        "CREATE POLICY p ON public.t FOR ALL TO sahool_app USING (true);",
+        "CREATE POLICY p ON public.t TO sahool_app USING (true);",
+        "CREATE POLICY p ON public.t\n    FOR UPDATE\n    USING ( (TRUE) );",
+        "CREATE POLICY p ON public.t FOR UPDATE USING (1 = 1);",
+        "CREATE POLICY sahool_r27_model_lease_owner_update ON public.fields FOR UPDATE "
+        "TO sahool_r27_model_lease_owner USING (true);",
+    ],
+)
+def test_an_unconditional_using_on_a_write_policy_without_with_check_fails(
+    tmp_path: Path, policy: str
+):
+    v307 = V307.read_text(encoding="utf-8")
+    if "sahool_r27" in policy:  # an R27 role on a table the exemption does not name
+        name, files = V307.name, {V307.name: v307 + policy + "\n"}
+    else:
+        name, files = "v999_using_only.sql", {V307.name: v307, "v999_using_only.sql": policy}
+    root = _tree(tmp_path, files)
+    result = _run_gate(root)
+    assert result.returncode == 1
+    assert f"migrations/{name}: {USING_ONLY}" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        "CREATE POLICY p ON public.t FOR SELECT TO sahool_app USING (true);",
+        "CREATE POLICY p ON public.t FOR DELETE TO sahool_app USING (tenant_id = x);",
+        "CREATE POLICY p ON public.t FOR UPDATE USING (tenant_id::text = "
+        "NULLIF(current_setting('app.current_tenant', true), ''));",
+        "CREATE POLICY p ON public.t FOR UPDATE USING (true) WITH CHECK (tenant_id = x);",
+    ],
+)
+def test_a_read_or_conditional_policy_is_not_an_unconditional_write(tmp_path: Path, policy: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_ok.sql": policy + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 0, result.stdout
+
+
+# --- A trivially-true check is unconditional whatever its spelling ---
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "(TRUE)",
+        "( True )",
+        "((true))",
+        "(\n  true\n)",
+        "(1=1)",
+        "(1 = 1)",
+        "('t')",
+        "('t'::bool)",
+        "('true'::boolean)",
+        "('on'::BOOLEAN)",
+        "(true::boolean)",
+        "(NOT FALSE)",
+        "(true OR tenant_id = x)",
+        "(tenant_id = x OR (1 = 1))",
+        "(note = ')' OR true)",
+    ],
+)
+def test_a_trivially_true_with_check_fails(tmp_path: Path, check: str):
+    policy = f"CREATE POLICY p ON public.t FOR INSERT TO sahool_app WITH CHECK {check};\n"
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_check.sql": policy},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1
+    assert "migrations/v999_check.sql: unconditional WITH CHECK" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "(tenant_id::text = NULLIF(current_setting('app.current_tenant', true), ''))",
+        "(true_flag)",
+        "(is_true(x))",
+        "(note = 'true')",
+        "(1 = 2)",
+        "(tenant_id = x OR owner_id = y)",
+        "(orders_ok OR torn)",
+        "(status <> 'or' OR status = 'true')",
+        "(major1 = 1)",
+        "(1 <= 1)",
+        "(1 >= 1)",
+        "(true != true)",
+    ],
+)
+def test_a_real_condition_is_not_mistaken_for_true(check: str):
+    assert _gate_module().trivially_true(check[1:-1]) is False
+
+
+# --- Verifier follow-up on #1887: quoting, comments and the FOR clause cannot hide a write ---
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # a ';' inside a string literal no longer ends the statement
+        "CREATE POLICY p ON t FOR UPDATE USING (note <> ';' OR true);",
+        # comments are blanked before the expression is read
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (/* all */ true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (true -- c\n);",
+        # the FOR clause is the one after ON <table>, not a word in a quoted name
+        'CREATE POLICY "u for select" ON t FOR UPDATE USING (true);',
+        'CREATE POLICY p ON "s".t AS PERMISSIVE FOR ALL USING (true);',
+        # a policy built as a string is SQL too
+        "DO $$ BEGIN EXECUTE 'CREATE POLICY p ON t FOR UPDATE USING (''t'')'; END $$;",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (true = true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT NOT true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ((true)::boolean);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ((1)=(1));",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (false = false);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (1::boolean);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (((true)));",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT 'off');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT (false OR 'off'));",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('yes');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('y');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('1'::bool);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (' TRUE ');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (\n\ttrue\n\tOR\n\tx\n);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('tr');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('ye');",
+        # second review: a comment marker inside a dollar-quoted or E'' string ends with it
+        "SELECT $x$--$x$; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        "SELECT $x$/*$x$; CREATE POLICY p ON t FOR UPDATE USING (true); SELECT $y$*/$y$;",
+        "SELECT $$--$$; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        "SELECT E'\\' -- '; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        "SELECT e'\\' /* '; CREATE POLICY p ON t FOR UPDATE USING (true); -- */",
+        # a dollar body is read as SQL, so a policy inside a DO block is still seen
+        "DO $$ BEGIN CREATE POLICY p ON t FOR UPDATE USING (true); END $$;",
+        "DO $body$ BEGIN CREATE POLICY p ON t FOR INSERT WITH CHECK ('t'); END $body$;",
+        # an identifier holding '$' does not open a dollar tag that swallows a comment marker
+        "SELECT x$q$ FROM t; SELECT $q$--$q$; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        # lab receipt 1887-v1: a dollar-quoted value is a string, not SQL
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR $$;$$ IS NOT NULL);",
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR $$($$ IS NOT NULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (true OR $$($$ IS NOT NULL);",
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR $$ with check ( $$ IS NULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (tenant_id IS NULL OR $x$)$x$ IS NULL OR true);",
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR note ~ $re$^(a|b)$re$);",
+        "DO $$ BEGIN EXECUTE $q$CREATE POLICY p ON t FOR UPDATE USING (true)$q$; END $$;",
+        # lab receipt 1887-v1: always-true forms and DELETE
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('a' = 'a');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NULL IS NULL);",
+        "CREATE POLICY p ON t FOR DELETE USING (true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT 'of');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (2 = 2);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT 0::bool);",
+        # the statement ends at its own ';': a later WITH CHECK does not cover it
+        "CREATE POLICY p ON t FOR UPDATE USING (true);\n"
+        "CREATE POLICY q ON t FOR INSERT WITH CHECK (tenant_id = x);",
+        # a literal after an identifier ending in e is not an E'' string
+        "SELECT date'\\'; SELECT '-- '; CREATE POLICY p ON t FOR UPDATE USING (true);",
+    ],
+)
+def test_quoting_comments_and_spelling_do_not_hide_an_unconditional_write(tmp_path: Path, sql: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_hidden.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1, sql
+    assert "migrations/v999_hidden.sql: unconditional" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        'CREATE POLICY "for update" ON t FOR SELECT USING (true);',
+        "CREATE POLICY p ON s.t AS RESTRICTIVE FOR SELECT USING (true);",
+        "CREATE POLICY p ON t FOR UPDATE USING (note = ';') ;",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (note = 'true' OR note = ')');",
+        "-- a comment that says WITH CHECK (true) grants nothing\n"
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (tenant_id = x);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (true = false);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (0::boolean);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (x = true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (or1 = 1);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (note = E'it\\'s true');",
+        "SELECT $x$ CREATE POLICY in a body is still read $x$;\n"
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (tenant_id = x);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (a$b$c = x);",
+        "CREATE FUNCTION f() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;\n"
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (f_ok(tenant_id));",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('a' = 'b');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (note = 'a');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NULL IS NOT NULL OR tenant_id = x);",
+        "CREATE POLICY p ON t FOR UPDATE USING (note = $$x$$) WITH CHECK (tenant_id = x);",
+        "CREATE POLICY p ON t FOR DELETE USING (tenant_id = x);",
+    ],
+)
+def test_quoted_or_commented_text_is_not_mistaken_for_a_write(tmp_path: Path, sql: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_fine.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 0, result.stdout
