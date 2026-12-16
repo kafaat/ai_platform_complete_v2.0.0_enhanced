@@ -699,7 +699,7 @@ async def test_imagery_registration_committed_tenant_intent_pg(database_urls, mo
                     for failure in ("insert", "missing", "commit"):
                         injected = []
 
-                        async def inject_failure(conn, **kwargs):
+                        async def inject_failure(conn, *, failure=failure, injected=injected, **kwargs):
                             if failure == "missing":
                                 injected.append("missing")
                                 return
