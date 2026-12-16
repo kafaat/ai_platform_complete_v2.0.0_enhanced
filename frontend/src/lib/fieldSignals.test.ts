@@ -34,6 +34,27 @@ describe('forecastRainSum', () => {
     expect(forecastRainSum([])).toBeNull();
     expect(forecastRainSum(undefined)).toBeNull();
   });
+  it('requires every requested forecast day instead of reporting a partial sum', () => {
+    expect(forecastRainSum([{ rain: 0 }])).toBeNull();
+    expect(forecastRainSum([{ rain: 2 }, { rain: 3 }])).toBeNull();
+    expect(forecastRainSum([{ rain: 5 }], 1)).toBe(5);
+    expect(forecastRainSum([{ rain: 0 }, { rain: 0 }, { rain: 0 }])).toBe(0);
+  });
+  it('rejects invalid horizons, negative rainfall and an overflowing sum', () => {
+    const dry = [{ rain: 0 }, { rain: 0 }, { rain: 0 }];
+    expect(forecastRainSum(dry, 1.5)).toBeNull();
+    expect(forecastRainSum(dry, -1)).toBeNull();
+    expect(forecastRainSum([{ rain: 0 }, { rain: -1 }, { rain: 0 }])).toBeNull();
+    expect(forecastRainSum([{ rain: Number.MAX_VALUE }, { rain: Number.MAX_VALUE }, { rain: 0 }])).toBeNull();
+  });
+  it('does not award full forecast confidence to a shortened horizon', () => {
+    const input = { soilMoisturePct: 18, tempMaxC: 30 };
+    const partial = evaluateWaterBrain({ ...input, forecastRainMm: forecastRainSum([{ rain: 0 }]) });
+    const full = evaluateWaterBrain({ ...input, forecastRainMm: forecastRainSum([{ rain: 0 }, { rain: 0 }, { rain: 0 }]) });
+    expect(partial.evidence.find((item) => item.label === 'مطر متوقَّع')?.value).toBe('—');
+    expect(partial.confidence).toBe(75);
+    expect(full.confidence).toBe(90);
+  });
   it('defers irrigation before forecast rain (the probe case)', () => {
     const daily = [{ tmax: 42, rain: 15, wind_max_ms: 4 }, { tmax: 40, rain: 0 }, { tmax: 39, rain: 0 }];
     const brain = evaluateWaterBrain({
