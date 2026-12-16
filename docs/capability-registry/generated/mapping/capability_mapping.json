@@ -15,13 +15,13 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8126,
+    "files_scanned": 8127,
     "files_by_kind": {
       "backend": 1340,
       "database": 394,
       "governance": 92,
       "mobile": 427,
-      "other": 2311,
+      "other": 2312,
       "tests": 2938,
       "web": 624
     },
@@ -29,10 +29,10 @@
     "ambiguous_artifacts": 288,
     "files_by_reading": {
       "python_functional": 4454,
-      "raw": 3672
+      "raw": 3673
     },
     "test_dependency_files": 2273,
-    "test_dependency_edges": 7142,
+    "test_dependency_edges": 7143,
     "test_dependency_bounded_files": 1321,
     "test_dependency_unresolved_relations": 21
   },
@@ -27387,6 +27387,16 @@
           ]
         },
         {
+          "path": "tests/security/test_fii_rls_write_policy_gate.py",
+          "score": 20,
+          "signals": [
+            "path:rls",
+            "content:rls",
+            "content:row level security",
+            "content:tenant isolation"
+          ]
+        },
+        {
           "path": "tests_v9/test_d1_raster_queue_rls_live_pg.py",
           "score": 20,
           "signals": [
@@ -27408,16 +27418,6 @@
         {
           "path": "tests_v9/test_fii_rls_write_fail_closed_postgres.py",
           "score": 19,
-          "signals": [
-            "path:rls",
-            "content:rls",
-            "content:row level security",
-            "content:tenant isolation"
-          ]
-        },
-        {
-          "path": "tests/security/test_fii_rls_write_policy_gate.py",
-          "score": 18,
           "signals": [
             "path:rls",
             "content:rls",
@@ -81289,10 +81289,16 @@
       "test": "tests/security/test_fii_rls_write_policy_gate.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
+        {
+          "source": "scripts/ci/fii_rls_write_policy_gate.py",
+          "kind": "loader",
+          "line": 42
+        },
         {
           "source": "scripts/ci/fii_rls_write_policy_gate.py",
           "kind": "source_read",
