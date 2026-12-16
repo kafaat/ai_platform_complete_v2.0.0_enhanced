@@ -124,16 +124,45 @@ def test_processed_is_info_with_counts():
         ("writer", {"destination": "elsewhere"}),
         ("writer", {"can_replace": False}),
         ("writer", {"bypass": True}),
+        # A NOINHERIT member of the writer can still SET ROLE to it and write.
+        ("reader", {"memberships": ["writer"]}),
     ],
 )
 async def test_split_writer_rejects_incompatible_roles(side, change):
     from unittest.mock import AsyncMock
 
-    reader = dict(principal="reader", destination="local", can_mutate=False, bypass=False)
-    writer = dict(principal="writer", destination="local", can_replace=True, bypass=False)
+    reader, writer = _split_rows()
     (reader if side == "reader" else writer).update(change)
     with pytest.raises(RuntimeError, match="separation failed"):
         await engine.verify_role_split(
             types.SimpleNamespace(fetchrow=AsyncMock(return_value=reader)),
             types.SimpleNamespace(fetchrow=AsyncMock(return_value=writer)),
         )
+
+
+def _split_rows():
+    reader = dict(
+        principal="reader", memberships=[], destination="local", can_mutate=False, bypass=False
+    )
+    writer = dict(
+        principal="writer", memberships=[], destination="local", can_replace=True, bypass=False
+    )
+    return reader, writer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reader_memberships",
+    [[], ["pg_read_all_stats", "unrelated_reader_group"]],
+)
+async def test_split_writer_accepts_separated_roles(reader_memberships):
+    """The accepting case: memberships that do not reach the writer are allowed."""
+    from unittest.mock import AsyncMock
+
+    reader, writer = _split_rows()
+    reader["memberships"] = reader_memberships
+    writer["memberships"] = ["reader"]  # the writer may read as the reader; not the reverse
+    await engine.verify_role_split(
+        types.SimpleNamespace(fetchrow=AsyncMock(return_value=reader)),
+        types.SimpleNamespace(fetchrow=AsyncMock(return_value=writer)),
+    )

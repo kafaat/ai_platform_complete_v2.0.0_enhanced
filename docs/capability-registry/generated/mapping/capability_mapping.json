@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8121,
+    "files_scanned": 8123,
     "files_by_kind": {
       "backend": 1340,
       "database": 392,
       "governance": 92,
       "mobile": 427,
       "other": 2311,
-      "tests": 2935,
+      "tests": 2937,
       "web": 624
     },
-    "unmapped_artifacts": 3873,
+    "unmapped_artifacts": 3874,
     "ambiguous_artifacts": 287,
     "files_by_reading": {
-      "python_functional": 4451,
+      "python_functional": 4453,
       "raw": 3670
     },
-    "test_dependency_files": 2271,
-    "test_dependency_edges": 7137,
+    "test_dependency_files": 2273,
+    "test_dependency_edges": 7140,
     "test_dependency_bounded_files": 1321,
     "test_dependency_unresolved_relations": 21
   },
@@ -27231,6 +27231,10 @@
           "score": 13
         },
         {
+          "value": "public.weather_signals @ tests_v9/test_weather_signal_writer_live_pg.py:66",
+          "score": 13
+        },
+        {
           "value": "DECISION_SERVICE_SOR_STAGING_CUTOVER_RUNBOOK.md @ services/decision-service/tests/test_outbox_backlog_truthfulness.py:50",
           "score": 10
         },
@@ -27680,6 +27684,15 @@
         },
         {
           "path": "tests_v9/test_v201_season_records_static.py",
+          "score": 13,
+          "signals": [
+            "content:rls",
+            "content:row level security",
+            "content:tenant isolation"
+          ]
+        },
+        {
+          "path": "tests_v9/test_weather_signal_writer_live_pg.py",
           "score": 13,
           "signals": [
             "content:rls",
@@ -28919,16 +28932,16 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 884
+        "database": 886
       },
       "evidence_counts": {
         "backend": 17,
         "routes": 19,
         "database": 100,
-        "events": 32,
+        "events": 33,
         "web": 0,
         "mobile": 0,
-        "tests": 96,
+        "tests": 97,
         "governance": 0,
         "other_evidence": 95
       },
@@ -45642,6 +45655,10 @@
     },
     {
       "path": "services/soil-service/test_soil_p4_parent_scope.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p4_write_targets.py",
       "kind": "tests"
     },
     {
@@ -62664,27 +62681,27 @@
         {
           "source": "services/raster-service/landsat_st.py",
           "kind": "import",
-          "line": 392
+          "line": 8
         },
         {
           "source": "services/raster-service/raster_api_models.py",
           "kind": "import",
-          "line": 10
+          "line": 11
         },
         {
           "source": "services/raster-service/raster_processing_runtime.py",
           "kind": "import",
-          "line": 11
+          "line": 12
         },
         {
           "source": "services/raster-service/raster_settings.py",
           "kind": "import",
-          "line": 282
+          "line": 283
         },
         {
           "source": "services/raster-service/stac_search.py",
           "kind": "import",
-          "line": 13
+          "line": 14
         }
       ],
       "unresolved": []
@@ -77930,6 +77947,21 @@
           "source": "services/soil-service/p4_store.py",
           "kind": "import",
           "line": 5
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_p4_write_targets.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
+          "line": 6
         }
       ],
       "unresolved": []
@@ -112641,6 +112673,26 @@
           "source": "services/weather-signal-engine/src/main.py",
           "kind": "source_read",
           "line": 16
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_weather_signal_writer_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference"
+      ],
+      "edges": [
+        {
+          "source": "services/weather-signal-engine/src/main.py",
+          "kind": "loader",
+          "line": 103
+        },
+        {
+          "source": "services/weather-signal-engine/src/main.py",
+          "kind": "source_read",
+          "line": 52
         }
       ],
       "unresolved": []

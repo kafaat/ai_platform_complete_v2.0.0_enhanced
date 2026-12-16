@@ -11712,7 +11712,8 @@
         "tests_v9/test_v237_tenant_isolation_live_pg.py",
         "tests_v9/test_v238_actuator_delivery_state_live_pg.py",
         "tests_v9/test_water_lab_verdict_recompute_live_pg.py",
-        "tests_v9/test_water_ledger_partial_write_live_pg.py"
+        "tests_v9/test_water_ledger_partial_write_live_pg.py",
+        "tests_v9/test_weather_signal_writer_live_pg.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -12195,6 +12196,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_weather_intelligence_migration.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_weather_signal_writer_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
