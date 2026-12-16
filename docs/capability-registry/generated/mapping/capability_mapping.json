@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8127,
+    "files_scanned": 8128,
     "files_by_kind": {
       "backend": 1340,
       "database": 394,
       "governance": 92,
       "mobile": 427,
       "other": 2312,
-      "tests": 2938,
+      "tests": 2939,
       "web": 624
     },
-    "unmapped_artifacts": 3874,
+    "unmapped_artifacts": 3875,
     "ambiguous_artifacts": 288,
     "files_by_reading": {
-      "python_functional": 4454,
+      "python_functional": 4455,
       "raw": 3673
     },
-    "test_dependency_files": 2273,
-    "test_dependency_edges": 7143,
-    "test_dependency_bounded_files": 1321,
+    "test_dependency_files": 2274,
+    "test_dependency_edges": 7146,
+    "test_dependency_bounded_files": 1322,
     "test_dependency_unresolved_relations": 21
   },
   "capabilities": [
@@ -48265,6 +48265,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_imagery_registration_response_scope.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_imagery_scan_bounded_concurrency.py",
       "kind": "tests"
     },
@@ -96017,6 +96021,29 @@
           "source": "services/raster-service/indicator_product_identity.py",
           "kind": "import",
           "line": 25
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_imagery_registration_response_scope.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/imagery_automation.py",
+          "kind": "import",
+          "line": 27
+        },
+        {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "import",
+          "line": 25
+        },
+        {
+          "source": "services/sahool-platform/api/routers/automation.py",
+          "kind": "import",
+          "line": 26
         }
       ],
       "unresolved": []
