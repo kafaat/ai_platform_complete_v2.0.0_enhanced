@@ -295,6 +295,7 @@
       "v303_stress_cohort_calibration_review.sql",
       "v305_advisor_scouting_drafts.sql",
       "v306_scouting_draft_replay_receipts.sql",
+      "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9007,6 +9008,7 @@
       "v298_aquifer_reservation_settlement_guard.sql",
       "v305_advisor_scouting_drafts.sql",
       "v306_scouting_draft_replay_receipts.sql",
+      "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9052,6 +9054,7 @@
       "v304_water_ledger_rain_provenance.down.sql",
       "v305_advisor_scouting_drafts.down.sql",
       "v306_scouting_draft_replay_receipts.down.sql",
+      "v309_weather_registration_per_tenant.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -9357,6 +9360,7 @@
       "v303_stress_cohort_calibration_review.sql",
       "v305_advisor_scouting_drafts.sql",
       "v306_scouting_draft_replay_receipts.sql",
+      "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9484,6 +9488,7 @@
       "v288_model_promotion_terminal_state.sql",
       "v289_scouting_verification_bridge.sql",
       "v304_water_ledger_rain_provenance.sql",
+      "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9500,13 +9505,14 @@
       "v300_irrigation_commissioning_owner_ids.down.sql",
       "v304_water_ledger_rain_provenance.down.sql",
       "v305_advisor_scouting_drafts.down.sql",
+      "v309_weather_registration_per_tenant.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 295,
+    "manifest_entries": 296,
     "manifest_missing_count": 0,
     "policies": 242,
     "policy_declarations": 242,
@@ -9514,7 +9520,7 @@
     "rls_enabled": 237,
     "rls_forced": 220,
     "runtime_verified": false,
-    "sql_files": 332,
+    "sql_files": 334,
     "surviving_policies": 235,
     "tables": 369,
     "tenant_column_unknown": 0,

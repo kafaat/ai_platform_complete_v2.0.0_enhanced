@@ -731,7 +731,9 @@
 \i migrations/v305_advisor_scouting_drafts.sql
 \echo '═══ 293. v306_scouting_draft_replay_receipts.sql ═══'
 \i migrations/v306_scouting_draft_replay_receipts.sql
-\echo '═══ 294. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 294. v309_weather_registration_per_tenant.sql ═══'
+\i migrations/v309_weather_registration_per_tenant.sql
+\echo '═══ 295. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 295. v206_rls_final_hardening.sql ═══'
+\echo '═══ 296. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

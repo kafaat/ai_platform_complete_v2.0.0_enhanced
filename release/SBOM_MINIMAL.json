@@ -9105,7 +9105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "17bb9a2e450023d5c4e183718d7756aaaaacba585cc080f65a57c96b553de1e1"
+          "content": "275992c6443144a5a3ba73d45256d9406615a5bc636c8e52cecdeb1cb0e1e131"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9185,7 +9185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "23ee20aeebcea83b4a80f7dc927b98ab232b69973941ffa86a45d4e9d55faeca"
+          "content": "9e51f139f831437680d9f23d9b4b7c52d1b3f8f77c2bccccb2676e6e35c02d5e"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11629,6 +11629,26 @@
         }
       ],
       "name": "migrations/v306_scouting_draft_replay_receipts.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e4911c95244e8286272b21f0ca39b2e803d19139cfeb3e40b6fc1afd242ce407"
+        }
+      ],
+      "name": "migrations/v309_weather_registration_per_tenant.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1dc31954ac6e16a8e3cf1e7585ad36e4ee3bfd13a88c54787cd14acca35c652e"
+        }
+      ],
+      "name": "migrations/v309_weather_registration_per_tenant.sql",
       "type": "file"
     },
     {
@@ -28275,7 +28295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6f5ca3d53642b2915c2ffc5861c274968758af9a8020ca49c34ff1a1ee54fa18"
+          "content": "392dea295bb0f68e2e5cbad451e196bd92e24a225e57bc86f85e6d4e525b55cd"
         }
       ],
       "name": "services/sahool-platform/api/field_state_projection.py",
@@ -28375,7 +28395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a7281d2a8975b845b981d3dbaaaa1f6bc300f96fad3e2e85ea99651a2fbf01fd"
+          "content": "bd103147ba7fce9b90eb68b193a0777ba0262541df2dee6a04ad13a9983175e0"
         }
       ],
       "name": "services/sahool-platform/api/freshness_store.py",
@@ -29435,7 +29455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ad25e46f2a76b0ad96ea200be238cdc1e79d157d01f6b7876e3191cdcc7e089d"
+          "content": "b154cb3830d2fd0a2cc424e837851efb26b229ae4003691aa4b719df9b519eb5"
         }
       ],
       "name": "services/sahool-platform/api/routers/automation.py",
@@ -31475,7 +31495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "738d8d054bb7312dcbfb4c9d56709f6b14fdf277b7e3da4352701499a8723b30"
+          "content": "c125321f0f1396f0d66d8a6e1ac19011ec8fbf2b3422ce6b0d62afed5da162a2"
         }
       ],
       "name": "services/sahool-platform/api/weather_automation.py",

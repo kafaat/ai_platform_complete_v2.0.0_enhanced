@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 623
   },
-  "inventory_sha256": "1b2f642cfaeef5a50237b40956eff1f465fea1c8736c5468509cd5b79bfab65f",
+  "inventory_sha256": "c47c88de861e7c9455b38d67127924dc36a674c579bcd53b9a56e3a5df6c8979",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "03fb813aff79a1d014c8e97c22950f904c98d01e2dfbb71fe80f44fdbc7f9ed0"
+    "policy_sha256": "6c4750ac51dd92d433d0eb4dd5327030b803d55a28020cb42d957ce1d85e9bab"
   },
   "routes": [
     {
@@ -290,7 +290,7 @@
     {
       "classification": "domain",
       "function": "imagery_automation_status_endpoint",
-      "line": 223,
+      "line": 237,
       "method": "GET",
       "path": "/api/v1/automation/imagery/status",
       "source": "api/routers/automation.py"
@@ -314,7 +314,7 @@
     {
       "classification": "domain",
       "function": "weather_cached_endpoint",
-      "line": 158,
+      "line": 164,
       "method": "GET",
       "path": "/api/v1/automation/weather/cached",
       "source": "api/routers/automation.py"
@@ -322,7 +322,7 @@
     {
       "classification": "domain",
       "function": "weather_automation_status_endpoint",
-      "line": 177,
+      "line": 191,
       "method": "GET",
       "path": "/api/v1/automation/weather/status",
       "source": "api/routers/automation.py"
@@ -2986,7 +2986,7 @@
     {
       "classification": "domain",
       "function": "automation_run_alerts_endpoint",
-      "line": 241,
+      "line": 255,
       "method": "POST",
       "path": "/api/v1/automation/alerts/run",
       "source": "api/routers/automation.py"
@@ -2994,7 +2994,7 @@
     {
       "classification": "domain",
       "function": "imagery_register_field_endpoint",
-      "line": 192,
+      "line": 206,
       "method": "POST",
       "path": "/api/v1/automation/imagery/register-field",
       "source": "api/routers/automation.py"

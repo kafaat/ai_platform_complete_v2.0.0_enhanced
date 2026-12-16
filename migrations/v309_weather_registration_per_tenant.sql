@@ -1,0 +1,85 @@
+-- migrations/v309_weather_registration_per_tenant.sql
+--
+-- Lab receipt 1875-v2: weather_automation_locations was keyed by the rounded ~110 m cell
+-- alone (PRIMARY KEY (location_key), v9) for every tenant, and registration inserted with
+-- ON CONFLICT (location_key) DO NOTHING. A tenant registering a field in a cell another
+-- tenant already held got registered=false, and in a free cell true: the answer revealed
+-- the other tenant's occupancy.
+--
+-- A registration is now unique per (cell, field). fields.field_id is the primary key of
+-- fields and each field has one tenant, so this is per tenant too: two tenants in one cell
+-- each hold their own row and their own answer. The field-less (global) rows keep one row
+-- per cell through NULLS NOT DISTINCT (PostgreSQL 15+, as v195 already requires).
+--
+-- weather_automation_cache stays keyed by location_key: it holds public weather for the
+-- cell, fetched once per cell whatever the number of registrations in it. Its foreign key
+-- to the cell's primary key cannot survive a non-unique location_key, so it is dropped;
+-- its tenant_isolation policy (v73) already ties visibility to a visible registration in
+-- the same cell, so a cache row without one is invisible to every tenant.
+--
+-- RLS: the v73 policies on both tables are unchanged (per-row, through field_id ->
+-- fields.tenant_id, FORCE'd, missing_ok current_setting). No row is rewritten: the old
+-- primary key already made every (location_key, field_id) pair unique, so the new index
+-- builds over existing data as it is. Re-run safe: each step checks the catalog.
+--
+-- ROLLOUT ORDER: apply only once every running sahool-platform build inserts with a
+-- target-less ON CONFLICT DO NOTHING (weather_automation._LOCATION_CONFLICT_CLAUSE, shipped
+-- with this migration). An older build names ON CONFLICT (location_key), which no longer has
+-- a matching unique index here: its registration endpoint returns 503 and field creation
+-- (which registers weather in the same transaction) fails. The new build runs on both schemas.
+
+BEGIN;
+SET LOCAL lock_timeout = '15s';
+
+-- 1) The cache's foreign key to the cell primary key (named by catalog, not by guess).
+DO $$
+DECLARE
+    fk record;
+BEGIN
+    FOR fk IN
+        SELECT conname FROM pg_constraint
+        WHERE contype = 'f'
+          AND conrelid = 'weather_automation_cache'::regclass
+          AND confrelid = 'weather_automation_locations'::regclass
+    LOOP
+        EXECUTE format('ALTER TABLE weather_automation_cache DROP CONSTRAINT %I', fk.conname);
+    END LOOP;
+END $$;
+
+-- 2) The per-cell primary key, only while it is exactly (location_key).
+DO $$
+DECLARE
+    pk name;
+BEGIN
+    SELECT c.conname INTO pk
+    FROM pg_constraint c
+    WHERE c.contype = 'p'
+      AND c.conrelid = 'weather_automation_locations'::regclass
+      AND c.conkey = ARRAY[(
+          SELECT a.attnum FROM pg_attribute a
+          WHERE a.attrelid = 'weather_automation_locations'::regclass
+            AND a.attname = 'location_key'
+      )]::int2[];
+    IF pk IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE weather_automation_locations DROP CONSTRAINT %I', pk);
+    END IF;
+END $$;
+
+-- 3) One registration per (cell, field); one field-less row per cell. Leading column
+-- location_key also serves the cache joins and the scheduler's per-cell read.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_weather_automation_locations_cell_field
+    ON weather_automation_locations (location_key, field_id) NULLS NOT DISTINCT;
+
+ALTER TABLE weather_automation_locations ALTER COLUMN location_key SET NOT NULL;
+
+COMMENT ON INDEX uq_weather_automation_locations_cell_field IS
+    'v309: a weather registration is unique per (rounded cell, field), so per tenant; '
+    'registration answers never depend on another tenant''s rows (lab receipt 1875-v2).';
+
+-- Visibility is unchanged and must stay forced (v73).
+ALTER TABLE weather_automation_locations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE weather_automation_locations FORCE ROW LEVEL SECURITY;
+ALTER TABLE weather_automation_cache ENABLE ROW LEVEL SECURITY;
+ALTER TABLE weather_automation_cache FORCE ROW LEVEL SECURITY;
+
+COMMIT;

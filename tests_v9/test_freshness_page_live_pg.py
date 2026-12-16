@@ -43,9 +43,10 @@ async def _seed(conn, tenant, other, prefix):
         ("unknown", "002", 4, None),
         ("other-tenant", "foreign", 5, "2025-01-09T00:00:00+00"),
     ):
+        # Registered before any of the fetches below (v309: an earlier fetch does not count).
         await conn.execute(
-            "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id) "
-            "VALUES ($1, $3, 1, $2)",
+            "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id, "
+            "registered_at) VALUES ($1, $3, 1, $2, '2024-12-31T00:00:00+00')",
             prefix + key,
             prefix + field_id,
             lat,
@@ -112,7 +113,8 @@ async def _per_field_rows(conn, tenant):
         soil = await _latest_soil_moisture(conn, field_id)
         weather = await conn.fetchval(
             "SELECT extract(epoch FROM max(c.fetched_at)) FROM weather_automation_cache c "
-            "JOIN weather_automation_locations l USING (location_key) WHERE l.field_id=$1",
+            "JOIN weather_automation_locations l USING (location_key) WHERE l.field_id=$1 "
+            "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at)",
             field_id,
         )
         rows.append(
@@ -372,6 +374,88 @@ async def test_weather_age_counts_from_the_observation_not_the_refetch(database_
         await conn.close()
 
 
+async def test_shared_cell_weather_fetched_before_a_fields_registration_is_not_its_weather(
+    database_urls,
+):
+    """v309: tenants registered in one cell share its cache. A reading fetched before a
+    field's own registration exists only because another tenant held the cell, so neither
+    SQL freshness reader nor the cached-weather gate counts it: the late field sees what a
+    free cell would give it until the next fetch, and then the shared reading.
+    """
+    import api.main  # noqa: F401 - resolves the router import cycle
+    import asyncpg
+    from api.field_state_projection import gather_field_freshness
+    from api.freshness_store import read_freshness_page
+    from api.routers.automation import _tenant_tracks_location_on
+
+    admin_url, _ = database_urls
+    conn = await asyncpg.connect(admin_url)
+    transaction = conn.transaction()
+    await transaction.start()
+    try:
+        early, late = uuid4(), uuid4()
+        prefix = uuid4().hex[:16]
+        lat, lon = round(20 + early.int % 5000 / 1000, 3), round(50 + late.int % 5000 / 1000, 3)
+        key = f"{lat},{lon}"
+        assert not await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM weather_automation_cache WHERE location_key = $1)", key
+        ), "synthetic location collision"
+        fetched = await conn.fetchval("SELECT now() - interval '2 hours'")
+        for suffix, tenant, registered in (
+            ("early", early, 3),
+            ("late", late, 1),
+        ):
+            await conn.execute(
+                "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2)",
+                prefix + suffix,
+                tenant,
+            )
+            await conn.execute(
+                "INSERT INTO weather_automation_locations "
+                "(location_key, lat, lon, field_id, registered_at) "
+                "VALUES ($1, $2, $3, $4, now() - make_interval(hours => $5))",
+                key,
+                lat,
+                lon,
+                prefix + suffix,
+                registered,
+            )
+        await conn.execute(
+            "INSERT INTO weather_automation_cache (location_key, data_json, fetched_at) "
+            "VALUES ($1, '{}'::jsonb, $2)",
+            key,
+            fetched,
+        )
+
+        async def seen(tenant, suffix, fetched_epoch):
+            state = await gather_field_freshness(conn, prefix + suffix)
+            page = {row[0]: row[3] for row in await read_freshness_page(conn, str(tenant), None)}
+            gate = await _tenant_tracks_location_on(conn, str(tenant), lat, lon, fetched_epoch)
+            return state["weather_age_hours"], page[prefix + suffix], gate
+
+        age, weather_at, gate = await seen(early, "early", fetched.timestamp())
+        assert age == pytest.approx(2, abs=1e-3)
+        assert weather_at == pytest.approx(fetched.timestamp())
+        assert gate is True
+        assert await seen(late, "late", fetched.timestamp()) == (None, None, False)
+        # Without a reading to date, the gate is the registration alone.
+        assert await _tenant_tracks_location_on(conn, str(late), lat, lon) is True
+
+        # The next fetch follows both registrations: both fields read it.
+        refetched = await conn.fetchval(
+            "UPDATE weather_automation_cache SET fetched_at = now() WHERE location_key = $1 "
+            "RETURNING fetched_at",
+            key,
+        )
+        age, weather_at, gate = await seen(late, "late", refetched.timestamp())
+        assert age == pytest.approx(0, abs=1e-3)
+        assert weather_at == pytest.approx(refetched.timestamp())
+        assert gate is True
+    finally:
+        await transaction.rollback()
+        await conn.close()
+
+
 async def test_cached_weather_is_served_only_for_a_cell_the_callers_tenant_tracks():
     """GET /automation/weather/cached read the process-wide cache keyed by lat/lon alone, so
     tenant B read tenant A's field weather and a 200/404 revealed where A has fields. The
@@ -436,6 +520,11 @@ async def test_cached_weather_is_served_only_for_a_cell_the_callers_tenant_track
 async def test_weather_registration_proves_persisted_field_on_real_pg(database_urls, monkeypatch):
     """Exercise the actual tenant transaction using a restricted asyncpg pool.
 
+    Lab receipt 1875-v2: registrations were unique per rounded cell across tenants, so the
+    answer (``registered`` and ``total_registered``) told a caller whether another tenant
+    already held the cell. Since v309 a registration is unique per (cell, field): each
+    tenant's answer depends on its own rows only, and a neighbour's rows stay invisible.
+
     Auth uses the test dependency, not JWT. Only uniquely seeded synthetic rows
     are committed and cleaned up. No live weather provider is contacted.
     """
@@ -447,15 +536,29 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
     from core.canonical_schemas import UserRole, UserSchema
 
     admin_url, app_url = database_urls
-    tenant_a, tenant_b = uuid4(), uuid4()
+    tenants = [uuid4() for _ in range(5)]
+    tenant_a, tenant_b, tenant_c, tenant_d, tenant_e = tenants
     prefix = uuid4().hex[:16]
-    first, peer, foreign = (prefix + suffix for suffix in ("a", "peer", "b"))
+    first, peer, foreign, lone, racer_d, racer_e = (
+        prefix + suffix for suffix in ("a", "peer", "b", "c", "d", "e")
+    )
+    owners = {
+        first: tenant_a,
+        peer: tenant_a,
+        foreign: tenant_b,
+        lone: tenant_c,
+        racer_d: tenant_d,
+        racer_e: tenant_e,
+    }
     weather = WeatherAutomation()
     monkeypatch.setattr(automation, "weather_automation", weather)
     lat = round(10 + (tenant_a.int % 5000) / 1000, 3)
     lon = round(40 + (tenant_b.int % 5000) / 1000, 3)
     key = weather._key_str(lat, lon)
     null_key = weather._key_str(lat + 0.01, lon)
+    lone_lat, race_lat = lat + 0.02, lat + 0.03
+    lone_key, race_key = weather._key_str(lone_lat, lon), weather._key_str(race_lat, lon)
+    keys = [key, null_key, lone_key, race_key]
     admin = await asyncpg.connect(admin_url)
     seeded = False
     try:
@@ -463,13 +566,9 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
             assert not await admin.fetchval(
                 "SELECT EXISTS (SELECT 1 FROM weather_automation_locations "
                 "WHERE location_key = ANY($1::varchar[]))",
-                [key, null_key],
+                keys,
             ), "synthetic location collision"
-            for field_id, tenant in (
-                (first, tenant_a),
-                (peer, tenant_a),
-                (foreign, tenant_b),
-            ):
+            for field_id, tenant in owners.items():
                 await admin.execute(
                     "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2)",
                     field_id,
@@ -483,7 +582,7 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
                 lon,
             )
         seeded = True
-        async with asyncpg.create_pool(app_url, min_size=1, max_size=2) as pool:
+        async with asyncpg.create_pool(app_url, min_size=2, max_size=3) as pool:
             async with pool.acquire() as conn:
                 assert await conn.fetchval(
                     "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles "
@@ -496,16 +595,16 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
             saved_pool = main._DB_POOL
             main._DB_POOL = pool
             try:
-                users = [
-                    UserSchema(
+                users = {
+                    tenant: UserSchema(
                         tenant_id=str(tenant),
                         user_id=uuid4().hex,
                         role=UserRole.OWNER,
                         name_ar="اختبار",
                     )
-                    for tenant in (tenant_a, tenant_b)
-                ]
-                user = users[0]
+                    for tenant in tenants
+                }
+                user = users[tenant_a]
                 monkeypatch.setitem(
                     main.app.dependency_overrides, main.get_current_user, lambda: user
                 )
@@ -514,50 +613,88 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
                 ) as client:
 
                     async def register(field_id, latitude=lat):
-                        return await client.post(
+                        response = await client.post(
                             "/api/v1/automation/weather/register",
                             params={"field_id": field_id, "lat": latitude, "lon": lon},
                         )
-
-                    response = await register(first)
-                    assert response.status_code == 200, response.text
-                    assert response.json()["registered"] is True
-                    response = await register(first, lat + 0.0001)
-                    assert response.status_code == 200, response.text
-                    assert response.json()["registered"] is True
-                    for field_id, latitude in ((peer, lat), (first, lat + 0.01)):
-                        response = await register(field_id, latitude)
                         assert response.status_code == 200, response.text
-                        assert response.json()["registered"] is False
-                        assert response.json()["field_id"] == field_id
-                    user = users[1]
-                    response = await register(foreign)
-                    assert response.status_code == 200, response.text
-                    assert response.json()["registered"] is False
-                    assert response.json()["field_id"] == foreign
-                    assert first not in response.text
-                    async with main.tenant_connection(user) as conn:
-                        assert (
-                            await conn.fetchval(
-                                "SELECT field_id FROM weather_automation_locations "
-                                "WHERE location_key = $1",
-                                key,
-                            )
-                            is None
-                        )
-                    assert (await register(first)).status_code == 404
+                        return response.json()
 
-                assert weather.registered_count() == 1
-                assert weather._locations[weather._key(lat, lon)]["field_id"] == first
+                    def shape(body):
+                        return {k: v for k, v in body.items() if k not in {"lat", "field_id"}}
+
+                    assert (await register(first))["registered"] is True
+                    # Same field again in the same rounded cell: idempotent, still one row.
+                    again = await register(first, lat + 0.0001)
+                    assert again["registered"] is True and again["total_registered"] == 1
+                    # Another field of the same tenant in the cell, and the cell that holds a
+                    # field-less row: each is this tenant's own registration.
+                    body = await register(peer)
+                    assert body["registered"] is True and body["total_registered"] == 2
+                    body = await register(first, lat + 0.01)
+                    assert body["registered"] is True and body["total_registered"] == 3
+
+                    # Tenant B registers in A's cell; tenant C in a cell nobody holds. The
+                    # answers are identical: occupancy by another tenant is not observable.
+                    user = users[tenant_b]
+                    beside = await register(foreign)
+                    user = users[tenant_c]
+                    alone = await register(lone, lone_lat)
+                    assert beside["registered"] is True
+                    assert beside["total_registered"] == 1
+                    assert shape(beside) == shape(alone)
+                    assert first not in str(beside) and peer not in str(beside)
+
+                    user = users[tenant_b]
+                    async with main.tenant_connection(user) as conn:
+                        visible = await conn.fetch(
+                            "SELECT field_id FROM weather_automation_locations "
+                            "WHERE location_key = $1",
+                            key,
+                        )
+                    assert [row["field_id"] for row in visible] == [foreign]
+                    response = await client.post(
+                        "/api/v1/automation/weather/register",
+                        params={"field_id": first, "lat": lat, "lon": lon},
+                    )
+                    assert response.status_code == 404
+
+                # Two tenants register the same free cell at once, each on its own pooled
+                # connection: neither waits on, fails on, or learns about the other.
+                raced = await asyncio.gather(
+                    automation.weather_register_endpoint(
+                        lat=race_lat, lon=lon, field_id=racer_d, user=users[tenant_d]
+                    ),
+                    automation.weather_register_endpoint(
+                        lat=race_lat, lon=lon, field_id=racer_e, user=users[tenant_e]
+                    ),
+                )
+                assert [body["registered"] for body in raced] == [True, True]
+                assert [body["total_registered"] for body in raced] == [1, 1]
+                assert shape(raced[0]) == shape(raced[1])
+
+                # The scheduler tracks each cell once, whatever the number of tenants in it.
+                assert weather.registered_count() == 4
+                assert weather._key(lat, lon) in weather._locations
                 rows = await admin.fetch(
                     "SELECT location_key, field_id FROM weather_automation_locations "
                     "WHERE location_key = ANY($1::varchar[])",
-                    [key, null_key],
+                    keys,
                 )
-                assert {row["location_key"]: row["field_id"] for row in rows} == {
-                    key: first,
-                    null_key: None,
-                }
+                assert sorted(
+                    (row["location_key"], row["field_id"] or "") for row in rows
+                ) == sorted(
+                    [
+                        (key, first),
+                        (key, peer),
+                        (key, foreign),
+                        (null_key, ""),
+                        (null_key, first),
+                        (lone_key, lone),
+                        (race_key, racer_d),
+                        (race_key, racer_e),
+                    ]
+                )
             finally:
                 main._DB_POOL = saved_pool
     finally:
@@ -566,17 +703,17 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
                 async with admin.transaction():
                     await admin.execute(
                         "DELETE FROM weather_automation_locations "
-                        "WHERE (location_key = $1 AND field_id = $2) "
+                        "WHERE (location_key = ANY($1::varchar[]) AND field_id = ANY($2::varchar[])) "
                         "OR (location_key = $3 AND field_id IS NULL)",
-                        key,
-                        first,
+                        keys,
+                        list(owners),
                         null_key,
                     )
                     await admin.execute(
                         "DELETE FROM fields WHERE field_id = ANY($1::varchar[]) "
                         "AND tenant_id = ANY($2::uuid[])",
-                        [first, peer, foreign],
-                        [tenant_a, tenant_b],
+                        list(owners),
+                        tenants,
                     )
         finally:
             await admin.close()

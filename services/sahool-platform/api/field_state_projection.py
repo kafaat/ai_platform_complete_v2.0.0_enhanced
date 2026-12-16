@@ -206,6 +206,8 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
     # Counting from ``fetched_at`` alone let a re-fetch of an old reading read as fresh.
     # LEAST skips NULL, so a row without a usable epoch keeps the fetch age; the nested CASE
     # keeps a malformed value from ever raising (the type is checked before the cast).
+    # v309: the cell's cache is shared between the tenants registered in it, so a fetch made
+    # before this field's own registration (one another tenant's row caused) does not count.
     weather_age_hours = await conn.fetchval(
         "SELECT EXTRACT(EPOCH FROM (NOW() - LEAST(c.fetched_at, "
         "CASE WHEN jsonb_typeof(c.data_json->'observed_at_epoch') = 'number' THEN "
@@ -213,7 +215,9 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
         "THEN to_timestamp((c.data_json->>'observed_at_epoch')::float8) END END))) / 3600.0 "
         "FROM weather_automation_cache c "
         "JOIN weather_automation_locations l ON l.location_key = c.location_key "
-        "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL ORDER BY c.fetched_at DESC LIMIT 1",
+        "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL "
+        "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
+        "ORDER BY c.fetched_at DESC LIMIT 1",
         field_id,
     )
     # The weather owner's quality declaration on the same row (absent on rows written before
@@ -222,7 +226,9 @@ async def gather_field_freshness(conn, field_id: str) -> dict:
         "SELECT c.data_json->>'quality_status' "
         "FROM weather_automation_cache c "
         "JOIN weather_automation_locations l ON l.location_key = c.location_key "
-        "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL ORDER BY c.fetched_at DESC LIMIT 1",
+        "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL "
+        "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
+        "ORDER BY c.fetched_at DESC LIMIT 1",
         field_id,
     )
     return {
@@ -938,6 +944,7 @@ async def recompute_field_state(
                     "SELECT c.data_json FROM weather_automation_cache c "
                     "JOIN weather_automation_locations l ON l.location_key = c.location_key "
                     "WHERE l.field_id = $1 AND c.fetched_at IS NOT NULL "
+                    "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
                     "ORDER BY c.fetched_at DESC LIMIT 1",
                     field_id,
                 )

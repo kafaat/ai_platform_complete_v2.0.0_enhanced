@@ -33,6 +33,14 @@ WEATHER_TTL_SECONDS = 3600.0
 # يتجاوز RLS ونطاقُه محصورٌ بجدولَي الطقس (tests_v9/test_elevated_context_scope.py).
 _TRACKED_LOCATIONS_SQL = "SELECT location_key, lat, lon, field_id FROM weather_automation_locations"
 
+# v309: a registration is unique per (rounded cell, field), so per tenant. The cell alone was the
+# key, and a conflict with another tenant's row told the caller that tenant held the cell (lab
+# receipt 1875-v2). The scheduler still fetches each distinct cell once (``_locations`` is keyed
+# by the cell), and the cache stays keyed by the cell: public weather, not a registration.
+# No conflict target on purpose: the table's one unique key is the arbiter, so this code runs on
+# the schema before v309 (the cell key) and after it, and can be deployed before the migration.
+_LOCATION_CONFLICT_CLAUSE = "ON CONFLICT DO NOTHING"
+
 
 def observed_at_utc(*candidates: object) -> str | None:
     """The first offset-aware ISO instant among ``candidates``, normalised to UTC; else ``None``.
@@ -159,13 +167,15 @@ class WeatherAutomation:
         try:
             async with self._pool.acquire() as conn:
                 # حمّل آخر cache (إن وُجد)
+                # One row per cell: a cell may hold several registrations (v309).
                 crows = await conn.fetch(
-                    "SELECT c.location_key, l.lat, l.lon, c.data_json, "
-                    "EXTRACT(EPOCH FROM c.fetched_at) AS fetched_epoch "
+                    "SELECT DISTINCT ON (c.location_key) c.location_key, l.lat, l.lon, "
+                    "c.data_json, EXTRACT(EPOCH FROM c.fetched_at) AS fetched_epoch "
                     "FROM weather_automation_cache c "
                     "JOIN weather_automation_locations l "
                     "  ON l.location_key = c.location_key "
-                    "WHERE c.fetched_at IS NOT NULL"
+                    "WHERE c.fetched_at IS NOT NULL "
+                    "ORDER BY c.location_key, l.registered_at"
                 )
                 import json as _json
 
@@ -257,8 +267,8 @@ class WeatherAutomation:
         try:
             async with self._pool.acquire() as conn:
                 await self._insert_location_if_absent(conn, lat, lon, field_id)
-                # The existing row can belong to a different field in this rounded
-                # cell. Publish only what the database actually retained.
+                # The cell is what the scheduler fetches; publish a row the database
+                # actually retained for it, not the caller's arguments.
                 row = await conn.fetchrow(
                     _TRACKED_LOCATIONS_SQL + " WHERE location_key = $1", self._key_str(lat, lon)
                 )
@@ -279,13 +289,11 @@ class WeatherAutomation:
         سياسة `v73` تشترط في WITH CHECK وجودَ صفّ `fields` بالمستأجِر نفسه؛ وهو
         موجودٌ داخل هذه المعاملة لأنّ إدراج الحقل يسبقه.
 
-        **`DO NOTHING` لا `DO UPDATE` عن قصد** (مراجعة #1009): المفتاح موقعٌ مُقرَّب
-        إلى ثلاث خانات (~١١٠م) والصفّ يحمل `field_id` واحداً، وهذا المسار يعمل الآن
-        لكلّ حقل. فـ`DO UPDATE` كان: (أ) يسرق ارتباطَ حقلٍ سابق في الخليّة نفسها،
-        و(ب) يُفشِل **إنشاء الحقل** حين يملك الصفَّ مستأجِرٌ آخر — لأنّ الصفّ غير
-        مرئيّ تحت FORCE RLS فيُخفِق تحديثُ التعارض. والموقعُ هو ما يُسحَب طقسُه،
-        فبقاءُ أوّل ارتباطٍ يخدم الحقلين معاً. الارتباطُ بطاقةُ نَسَبٍ لا مفتاحَ سحب.
-        وحدُّه مُعلَن: `field_id` واحد لكلّ خليّة، لأوّل كاتب.
+        **`DO NOTHING` لا `DO UPDATE` عن قصد** (مراجعة #1009): `DO UPDATE` كان يسرق
+        ارتباطَ حقلٍ سابق ويُفشِل إنشاء الحقل تحت FORCE RLS. ومنذ v309 المفتاح
+        (الخليّة المُقرَّبة ~١١٠م، الحقل): لكلّ حقل صفُّه في الخليّة، فلا يصطدم حقلٌ
+        بحقل مستأجِرٍ آخر ولا يكشف وجودَه (إيصال المختبر 1875-v2). والتعارضُ لا يقع إلّا
+        على صفّ الحقل نفسه، أي تسجيلٌ مكرَّر. والسحبُ يبقى مرّةً لكلّ خليّة.
 
         ولا تُمَسّ الذاكرة هنا: `register_location` كان يُدخِل الحقل في سجلّ المُجدوِل
         **قبل** التزام المعاملة، فيبقى حقلٌ مُتراجَعٌ عنه (merge/split) قيدَ المعالجة
@@ -312,11 +320,10 @@ class WeatherAutomation:
     async def _insert_location_if_absent(
         self, conn, lat: float, lon: float, field_id: str | None
     ) -> bool:
-        """Both callers supply their own connection. Never replace a cell's first association."""
+        """Both callers supply their own connection. A conflict is this field's own row (v309)."""
         status = await conn.execute(
             "INSERT INTO weather_automation_locations "
-            "(location_key, lat, lon, field_id) VALUES ($1,$2,$3,$4) "
-            "ON CONFLICT (location_key) DO NOTHING",
+            "(location_key, lat, lon, field_id) VALUES ($1,$2,$3,$4) " + _LOCATION_CONFLICT_CLAUSE,
             self._key_str(lat, lon),
             lat,
             lon,
@@ -408,8 +415,9 @@ class WeatherAutomation:
                     "missing_fields": list(getattr(d, "missing_fields", ()) or ()),
                     "limitations": list(getattr(d, "limitations", ()) or ()),
                     "canonical_state_id": getattr(d, "canonical_state_id", None),
+                    # No field_id: the cell's cache is shared by every tenant registered in
+                    # it (v309), so it carries public weather only, never a field's identity.
                     "source": "weather-service",
-                    "field_id": loc.get("field_id"),
                 }
                 self._cache[k] = CachedWeather(loc["lat"], loc["lon"], payload, time.time())
                 await self._persist_cache(loc["lat"], loc["lon"], payload)
