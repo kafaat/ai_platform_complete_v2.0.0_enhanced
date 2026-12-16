@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SEED: 1d59cce441f75849a58cad63bd638012a2cbc711
+  SEED: 3567c0c8e81e91839d96c421f693a4b85a61c008
   BASE: 744a67dccefa358d00c887b7b4371b61fb62339a
 jobs:
   verify:
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 1d59cce441f75849a58cad63bd638012a2cbc711
+          ref: 3567c0c8e81e91839d96c421f693a4b85a61c008
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SEED"
           git merge-base --is-ancestor "$BASE" "$SEED"
-          printf '%s\n' services/sahool-platform/api/routers/automation.py tests_v9/test_imagery_registration_response_scope.py | LC_ALL=C sort > "$RUNNER_TEMP/expected"
+          printf '%s\n' docs/architecture/platform_extraction_map.json services/sahool-platform/api/routers/automation.py tests_v9/test_freshness_page_live_pg.py tests_v9/test_imagery_registration_response_scope.py | LC_ALL=C sort > "$RUNNER_TEMP/expected"
           git diff --name-only "$BASE" "$SEED" | LC_ALL=C sort > "$RUNNER_TEMP/actual"
           diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
           test -z "$(git status --porcelain)"
