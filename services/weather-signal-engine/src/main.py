@@ -285,23 +285,46 @@ async def run() -> None:
 
 
 async def verify_role_split(reader, writer):
-    """Check effective permissions before publishing readiness in split mode."""
+    """Check effective permissions before publishing readiness in split mode.
+
+    The reader's own privileges are not the whole story: a reader that is a MEMBER of the
+    writer role (even NOINHERIT) can ``SET ROLE`` to it and write weather_signals. So each
+    side also reports every role it is a member of (``pg_has_role(..., 'MEMBER')`` covers
+    direct, indirect, INHERIT and SET-only memberships), and the reader must not be one of
+    the writer's members. The same holds for any role the reader belongs to: a NOINHERIT
+    member of a privilege group (or of the table owner) can ``SET ROLE`` to it, so
+    ``can_mutate`` and ``bypass`` are measured over every role the principal is a member of,
+    itself included."""
     query = """
         SELECT current_user AS principal,
+               ARRAY(SELECT m.rolname::text FROM pg_roles m
+                     WHERE m.rolname <> current_user
+                       AND pg_has_role(current_user, m.oid, 'MEMBER')) AS memberships,
                ROW(current_database(), inet_server_addr(), inet_server_port(),
                    'weather_signals'::regclass::oid) AS destination,
-               has_any_column_privilege('weather_signals','INSERT')
-                 OR has_any_column_privilege('weather_signals','UPDATE')
-                 OR has_table_privilege('weather_signals','DELETE,TRUNCATE') AS can_mutate,
+               EXISTS(SELECT 1 FROM pg_roles g
+                      WHERE pg_has_role(current_user, g.oid, 'MEMBER')
+                        AND (has_any_column_privilege(g.oid, 'weather_signals', 'INSERT')
+                             OR has_any_column_privilege(g.oid, 'weather_signals', 'UPDATE')
+                             OR has_table_privilege(g.oid, 'weather_signals', 'DELETE,TRUNCATE')
+                             -- Ownership is not a grant: an owner that revoked its own
+                             -- privileges is invisible to has_*_privilege yet can re-grant
+                             -- them, so membership in the owner counts as a write path.
+                             OR g.oid = (SELECT c.relowner FROM pg_class c
+                                         WHERE c.oid = 'weather_signals'::regclass)))
+                 AS can_mutate,
                has_table_privilege('weather_signals','INSERT')
                  AND has_table_privilege('weather_signals','DELETE')
                  AND has_table_privilege('weather_signals','SELECT') AS can_replace,
-               rolsuper OR rolbypassrls AS bypass
+               EXISTS(SELECT 1 FROM pg_roles g
+                      WHERE pg_has_role(current_user, g.oid, 'MEMBER')
+                        AND (g.rolsuper OR g.rolbypassrls)) AS bypass
         FROM pg_roles WHERE rolname=current_user
     """
     source, target = await reader.fetchrow(query), await writer.fetchrow(query)
     if (
         source["principal"] == target["principal"]
+        or target["principal"] in source["memberships"]
         or source["destination"] != target["destination"]
         or source["can_mutate"]
         or source["bypass"]
