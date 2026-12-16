@@ -144,7 +144,7 @@ async def weather_register_endpoint(
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("تسجيل موقع الطقس", e) from e
-    # A conflict is this field's own earlier row; the cell is already tracked in memory.
+    # A conflict is this field's own earlier row; the cell is already in the scheduler's fetch list.
     if inserted:
         weather_automation.register_location(lat, lon, field_id)
     return {
