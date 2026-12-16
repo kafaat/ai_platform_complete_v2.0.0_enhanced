@@ -1,0 +1,46 @@
+name: Transfer verified Farmland 1886 C6 artifacts to scratch
+on:
+  push:
+    branches: [ci/prepare-farmland-1886-generated-20261216]
+    paths: [.github/workflows/transfer-farmland-1886-c6-generated.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ci/farmland-1886-c6-replay-20261216
+          fetch-depth: 0
+      - name: Verify and transfer exact generated tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "ba2aa95f2d525785d49a5a3c07e707b67a4acebb"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "fe91aa19831ed36719a08952213edc9573088bdd"
+          test "$(git ls-remote origin refs/heads/fix/farmland-imagery-registration-tenant-count-20261216 | cut -f1)" = "26ec90039bebad756252bb2bdc7fe510b7fb89b4"
+          work="$(mktemp -d)"
+          gh api repos/kafaat/ai_platform_complete_v2.0.0_enhanced/actions/artifacts/17010362336/zip > "$work/bundle.zip"
+          echo "2a5d0d4862ed3106d5e60eafac8bad1d0ea999c59580653bdc1964a1b4647b34  $work/bundle.zip" | sha256sum -c -
+          unzip -q "$work/bundle.zip" -d "$work/verified"
+          (cd "$work/verified" && sha256sum -c SHA256SUMS)
+          grep -Fx 'seed=ba2aa95f2d525785d49a5a3c07e707b67a4acebb' "$work/verified/identity"
+          grep -Fx 'base_observed=fe91aa19831ed36719a08952213edc9573088bdd' "$work/verified/identity"
+          grep -Fx 'generated_tree=a2febc4c15842ffc4465683bbf120c66fd31ef90' "$work/verified/identity"
+          test "$(git rev-parse 'HEAD^{tree}')" = "f25bbb1128c5886e7dc329cd4a24c8d28aa08e7f"
+          git apply --check --index "$work/verified/generated.patch"
+          git apply --index "$work/verified/generated.patch"
+          git diff --cached --name-status > "$work/actual"
+          diff -u "$work/verified/paths.txt" "$work/actual"
+          test "$(git write-tree)" = "a2febc4c15842ffc4465683bbf120c66fd31ef90"
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore(farmland): apply verified official C6 generated artifacts'
+          test "$(git rev-parse 'HEAD^{tree}')" = "a2febc4c15842ffc4465683bbf120c66fd31ef90"
+          git push origin HEAD:refs/heads/ci/farmland-1886-c6-replay-20261216
+          git rev-parse HEAD
