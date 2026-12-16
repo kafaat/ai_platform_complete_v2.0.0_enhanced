@@ -47,6 +47,13 @@ _TRUE_SPELLINGS = {"t", "tr", "tru", "true", "y", "ye", "yes", "on", "1"}
 _FALSE_SPELLINGS = {"f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "0"}
 
 
+_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$")
+
+
+def _ident_char(text: str, at: int) -> bool:
+    return at >= 0 and (text[at].isalnum() or text[at] in "_$")
+
+
 def _mask(text: str) -> tuple[str, str, list[tuple[int, int]]]:
     """Blank comments (``clean``); also mask quoted contents (``masked``). Same length as text.
 
@@ -66,10 +73,23 @@ def _mask(text: str) -> tuple[str, str, list[tuple[int, int]]]:
                 if text[k] != "\n":
                     clean[k] = masked[k] = " "
             i = end
+        elif (tag := _DOLLAR_TAG.match(text, i)) and not _ident_char(text, i - 1):
+            # A dollar-quoted body is SQL in its own scope: a comment marker inside it ends
+            # at the closing tag, so it cannot blank what follows the body.
+            close = text.find(tag.group(0), tag.end())
+            end = n if close < 0 else close
+            inner_clean, inner_masked, inner_literals = _mask(text[tag.end() : end])
+            clean[tag.end() : end] = inner_clean
+            masked[tag.end() : end] = inner_masked
+            literals.extend((a + tag.end(), b + tag.end()) for a, b in inner_literals)
+            i = n if close < 0 else close + len(tag.group(0))
         elif text[i] in "'\"":
             quote, j = text[i], i + 1
+            escapes = (
+                quote == "'" and text[i - 1 : i] in ("e", "E") and not _ident_char(text, i - 2)
+            )
             while j < n and not (text[j] == quote and text[j + 1 : j + 2] != quote):
-                j += 2 if text[j] == quote else 1
+                j += 2 if text[j] == quote or (escapes and text[j] == "\\") else 1
             for k in range(i + 1, min(j, n)):
                 masked[k] = "_"
             if quote == "'":

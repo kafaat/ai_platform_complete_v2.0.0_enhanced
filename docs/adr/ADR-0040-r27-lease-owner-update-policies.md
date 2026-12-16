@@ -114,9 +114,13 @@ head cannot be parsed counts as a write policy.
 The normaliser is conservative, not a SQL parser. It does not catch: `AND` of
 trivially-true terms, `CAST(... AS boolean)`, `IS TRUE`/`IS NOT FALSE`,
 comparisons other than `=`, functions or subqueries that always return true,
-`E'...'` escape strings, nested block comments, a dollar-quoted string that is
-not SQL and contains a quote, and `ALTER POLICY ... USING (true)` (the command
-is not in the statement). A comment that merely mentions `WITH CHECK (true)` no
+schema-qualified, quoted or chained casts (`'t'::pg_catalog.bool`,
+`'t'::"bool"`, `'2'::int::boolean`), typed literals (`bool 't'`), signed
+integers (`- 1 = -1`), dynamic SQL assembled with `||` or passed as a `format`
+`%s` argument, nested block comments, a dollar-quoted string that is not SQL
+and contains a quote, and `ALTER POLICY ... USING (true)` (the command is not in
+the statement). A comment marker inside a dollar-quoted or `E'...'` string ends
+with the string (second review of #1887). A comment that merely mentions `WITH CHECK (true)` no
 longer fails the gate. The exemption itself is
 unchanged: the same five statements, only in v307, each exactly once. Two tests
 now pin what the lab's surviving mutants showed was unpinned: a duplicate of an

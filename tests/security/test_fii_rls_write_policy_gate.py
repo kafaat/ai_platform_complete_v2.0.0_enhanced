@@ -216,6 +216,9 @@ def test_a_trivially_true_with_check_fails(tmp_path: Path, check: str):
         "(orders_ok OR torn)",
         "(status <> 'or' OR status = 'true')",
         "(major1 = 1)",
+        "(1 <= 1)",
+        "(1 >= 1)",
+        "(true != true)",
     ],
 )
 def test_a_real_condition_is_not_mistaken_for_true(check: str):
@@ -252,6 +255,14 @@ def test_a_real_condition_is_not_mistaken_for_true(check: str):
         "CREATE POLICY p ON t FOR INSERT WITH CHECK ('1'::bool);",
         "CREATE POLICY p ON t FOR INSERT WITH CHECK (' TRUE ');",
         "CREATE POLICY p ON t FOR INSERT WITH CHECK (\n\ttrue\n\tOR\n\tx\n);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('tr');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('ye');",
+        # second review: a comment marker inside a dollar-quoted or E'' string ends with it
+        "SELECT $x$--$x$; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        "SELECT $x$/*$x$; CREATE POLICY p ON t FOR UPDATE USING (true); SELECT $y$*/$y$;",
+        "SELECT $$--$$; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        "SELECT E'\\' -- '; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        "SELECT e'\\' /* '; CREATE POLICY p ON t FOR UPDATE USING (true); -- */",
     ],
 )
 def test_quoting_comments_and_spelling_do_not_hide_an_unconditional_write(tmp_path: Path, sql: str):
@@ -278,6 +289,10 @@ def test_quoting_comments_and_spelling_do_not_hide_an_unconditional_write(tmp_pa
         "CREATE POLICY p ON t FOR INSERT WITH CHECK (0::boolean);",
         "CREATE POLICY p ON t FOR INSERT WITH CHECK (x = true);",
         "CREATE POLICY p ON t FOR INSERT WITH CHECK (or1 = 1);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (note = E'it\\'s true');",
+        "SELECT $x$ CREATE POLICY in a body is still read $x$;\n"
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (tenant_id = x);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (a$b$c = x);",
     ],
 )
 def test_quoted_or_commented_text_is_not_mistaken_for_a_write(tmp_path: Path, sql: str):
