@@ -325,6 +325,7 @@ def test_quoting_comments_and_spelling_do_not_hide_an_unconditional_write(tmp_pa
         "CREATE POLICY p ON t FOR INSERT WITH CHECK (NULL IS NOT NULL OR tenant_id = x);",
         "CREATE POLICY p ON t FOR UPDATE USING (note = $$x$$) WITH CHECK (tenant_id = x);",
         "CREATE POLICY p ON t FOR DELETE USING (tenant_id = x);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ($$a$$ || tenant_id::text || $$b$$ IS NOT NULL);",
     ],
 )
 def test_quoted_or_commented_text_is_not_mistaken_for_a_write(tmp_path: Path, sql: str):
@@ -334,3 +335,92 @@ def test_quoted_or_commented_text_is_not_mistaken_for_a_write(tmp_path: Path, sq
     )
     result = _run_gate(root)
     assert result.returncode == 0, result.stdout
+
+
+# --- Lab receipt 1887-v2, fresh review, and follow-up hardening ---
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # V01-V03: a comment ending in do/as does not turn a dollar value into a body
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR -- do\n$$($$ IS NOT NULL);",
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR --as\n$$;$$ IS NOT NULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (true OR -- do\n$$($$ IS NOT NULL);",
+        # N09: do/as must be a whole word
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR pseudo $$;$$ IS NOT NULL);",
+        # V08, V09, N08: policies nested three strings deep are still read
+        "DO /* x */ $a$ BEGIN EXECUTE $b$ DO $c$ BEGIN EXECUTE "
+        "'CREATE POLICY p ON t FOR UPDATE USING (true)'; END $c$ $b$; END $a$;",
+        "DO LANGUAGE plpgsql $a$ BEGIN EXECUTE $b$ DO $c$ BEGIN EXECUTE "
+        "'CREATE POLICY p ON t FOR UPDATE USING (true)'; END $c$ $b$; END $a$;",
+        "DO LANGUAGE 'plpgsql' $a$ BEGIN CREATE /* c */ POLICY p ON t FOR UPDATE USING (true); END $a$;",
+        "CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $a$ BEGIN EXECUTE $b$ DO $c$ "
+        "BEGIN EXECUTE 'CREATE POLICY p ON t FOR UPDATE USING (true)'; END $c$ $b$; END $a$;",
+        # X02: '' is unescaped only inside a single-quoted literal, not in a dollar value
+        "DO LANGUAGE plpgsql $a$ BEGIN PERFORM 'x''y'; "
+        "EXECUTE $b$CREATE POLICY p ON t FOR UPDATE USING (true)$b$; END $a$;",
+        # V04-V07, V15, N11, N12: always-true forms
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NULL ISNULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (1 IS NOT NULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NULL::int IS NULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ((NULL::int) IS NULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('a' = E'a');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ($$a$$ = $$a$$);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (('a') = ('a'));",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ((NULL) IS NULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('x' NOTNULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (true IS NOT NULL);",
+        # Fresh review: nested block comments, E't', $$t$$, comment before WITH CHECK
+        "SELECT /* /* */ */ 'x'; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        "CREATE POLICY p ON t FOR INSERT /* /* */ */ WITH CHECK (true);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (E't');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ($$t$$);",
+        "CREATE POLICY p ON t FOR UPDATE /* WITH CHECK (tenant_id = x) */ USING (true);",
+        # Follow-up review: comments inside EXECUTE strings and E'' escape strings
+        "DO $$ BEGIN EXECUTE 'CREATE /* c */ POLICY p ON t FOR UPDATE USING (true)'; END $$;",
+        "DO $$ BEGIN EXECUTE 'CREATE /* c */ POLICY p ON t FOR INSERT WITH /* c */ CHECK (true)'; END $$;",
+        r"DO $$ BEGIN EXECUTE E'CREATE POLICY p ON t FOR UPDATE USING (\'t\')'; END $$;",
+        r"DO $$ BEGIN EXECUTE E'CREATE\x20POLICY p ON t FOR UPDATE USING (true)'; END $$;",
+        r"CREATE POLICY p ON t FOR INSERT WITH CHECK (E'\x74'::bool);",
+    ],
+)
+def test_lab_receipt_1887_v2_bypasses_fail(tmp_path: Path, sql: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_v2.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1, sql
+    assert "migrations/v999_v2.sql: " in result.stdout
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "(tenant_id IS NOT NULL)",
+        "(note IS NULL)",
+        "(nullable_flag IS NULL)",
+        "('a' = E'b')",
+        "($$a$$ = $$b$$)",
+        "(NULL IS NOT NULL)",
+        "(x NOTNULL)",
+        "($$a$$ || tenant_id::text || $$b$$ IS NOT NULL)",
+    ],
+)
+def test_lab_receipt_1887_v2_real_conditions_stay_real(check: str):
+    assert _gate_module().trivially_true(check[1:-1]) is False
+
+
+def test_policy_text_nested_past_the_limit_is_reported_not_skipped(tmp_path: Path):
+    sql = "'CREATE /* c */ POLICY p ON t FOR UPDATE USING (true)'"
+    for level in range(_gate_module()._MAX_DEPTH + 1):
+        sql = f"EXECUTE $n{level}${sql}$n{level}$"
+    sql = f"DO $$ BEGIN {sql}; END $$;"
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_deep.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1
+    assert "migrations/v999_deep.sql: " in result.stdout

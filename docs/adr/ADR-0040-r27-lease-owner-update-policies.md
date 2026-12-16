@@ -102,8 +102,11 @@ only the literal `WITH CHECK (true)`. It now also fails:
   `::bool`/`::boolean` (also `1::boolean`), `NOT` of a trivially-false
   expression (`NOT FALSE`, `NOT 'off'`, `NOT NOT true`), `X = X` where both
   sides are trivially true, trivially false, the same integer or the same
-  quoted string (`1 = 1`, `(1)=(1)`, `true = true`, `'a' = 'a'`),
-  `NULL IS NULL`, and a top-level `OR` with one such disjunct.
+  quoted string, whether quoted with `'`, `E'` or dollars (`1 = 1`,
+  `(1)=(1)`, `true = true`, `'a' = 'a'`, `'a' = E'a'`, `$$a$$ = $$a$$`),
+  `NULL IS NULL` (also `NULL ISNULL`, `(NULL) IS NULL`, `NULL::int IS NULL`,
+  `(NULL::int) IS NULL`), a literal string, integer or boolean `IS NOT NULL`
+  or `NOTNULL`, and a top-level `OR` with one such disjunct.
 
 Before any of this is read, SQL comments are blanked and the contents of string
 literals and quoted identifiers are masked. So a `;` inside a literal does not
@@ -111,10 +114,15 @@ end the statement, a comment does not hide `true`, and a word such as `for
 select` inside a quoted policy name is not taken for the command, which is read
 from the clause after `ON <table>`. A policy built inside a string literal
 (`EXECUTE '...'`, `format('...')`) is analysed as SQL as well. A dollar-quoted
-string right after `DO` or `AS` is a body and is read as SQL in its own scope; any
+string right after `DO`, `DO LANGUAGE <name>` or `AS`, judged on the text with
+comments blanked, is a body and is read as SQL in its own scope; any
 other dollar-quoted string is a value, masked like a quoted literal (so a `;`, `(`
 or `)` inside one cannot end the statement or the clause) and re-read as SQL on
-its own, like `EXECUTE '...'`. A policy whose head cannot be parsed counts as a
+its own, like `EXECUTE '...'`, verbatim (`''` is read as `'` only inside a
+single-quoted literal, and `E'...'` escape sequences are decoded inside
+`E'...'` literals). Policy text nested in strings is read up to eight levels
+deep; deeper policy text is reported as a failure rather than skipped (lab
+receipt 1887-v2, after the merge of #1887). A policy whose head cannot be parsed counts as a
 write policy, so a policy on a `U&"..."` table name is reported even when it is a
 SELECT policy.
 
@@ -123,11 +131,20 @@ trivially-true terms, `CAST(... AS boolean)`, `IS TRUE`/`IS NOT FALSE`,
 comparisons other than `=` (including `IN`, such as `1 IN (1)`), functions or subqueries that always return true,
 schema-qualified, quoted or chained casts (`'t'::pg_catalog.bool`,
 `'t'::"bool"`, `'2'::int::boolean`), typed literals (`bool 't'`), signed
-integers (`- 1 = -1`), dynamic SQL assembled with `||` or passed as a `format`
-`%s` argument, nested block comments, a dollar-quoted boolean literal
-(`USING ($$t$$)`, `$x$true$x$::bool`: a dollar-quoted value is not read as a
-boolean spelling), and `ALTER POLICY ... USING (true)` (the command is not in
-the statement). A comment marker inside a dollar-quoted or `E'...'` string ends
+integers (`- 1 = -1`, `+1 = 1`), decimals (`1.0 = 1.0`), Unicode-escaped
+string literals (`U&'t'`), casted or negated nullability predicates
+(`1::int IS NOT NULL`, `NOT (NULL IS NOT NULL)`), dynamic SQL assembled
+with `||` or passed as a `format` `%s` argument, a column or function compared
+with itself (`current_user = current_user`), and `ALTER POLICY ... USING
+(true)` (the command is not in the statement). Block comments nest as in
+PostgreSQL. A quoted boolean spelling may use `'`, `E'` or dollar quotes
+(`E't'`, `$$t$$`).
+
+Known false positives, all of which block a migration rather than let one
+through: a string that mentions a policy is read as SQL (`COMMENT ON POLICY ...
+IS '... WITH CHECK (true)'`, `RAISE NOTICE`); quoted strings are compared
+without case (`'Yes' = 'yes'` counts as true); and a `RESTRICTIVE` policy is
+judged like a permissive one. A comment marker inside a dollar-quoted or `E'...'` string ends
 with the string (second review of #1887). A comment that merely mentions `WITH CHECK (true)` no
 longer fails the gate. The exemption itself is
 unchanged: the same five statements, only in v307, each exactly once. Two tests

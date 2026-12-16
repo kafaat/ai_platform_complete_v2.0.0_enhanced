@@ -49,17 +49,20 @@ _FALSE_SPELLINGS = {"f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "
 
 _DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$")
 # A dollar-quoted string right after DO or AS (CREATE FUNCTION ... AS $$) is a SQL body.
-_BODY_KEYWORD = re.compile(r"(?<![\w$])(?:do|as)\s*\Z", re.I)
+_BODY_KEYWORD = re.compile(r"(?<![\w$])(?:do(?:\s+language\s+[\w\"']+)?|as)\s*\Z", re.I)
+# Policy text nested deeper than this inside strings is reported instead of read.
+_MAX_DEPTH = 8
 
 
 def _ident_char(text: str, at: int) -> bool:
     return at >= 0 and (text[at].isalnum() or text[at] in "_$")
 
 
-def _mask(text: str) -> tuple[str, str, list[tuple[int, int]]]:
+def _mask(text: str) -> tuple[str, str, list[tuple[int, int, str]]]:
     """Blank comments (``clean``); also mask quoted contents (``masked``). Same length as text.
 
-    Also returns the content spans of single-quoted literals, which may themselves hold SQL.
+    Also returns the content spans of string values, which may themselves hold SQL, each with
+    its quoting kind (``"single"``, ``"escape"`` for ``E'...'``, or ``"dollar"``).
     """
     clean, masked, literals = list(text), list(text), []
     i, n = 0, len(text)
@@ -69,8 +72,14 @@ def _mask(text: str) -> tuple[str, str, list[tuple[int, int]]]:
                 end = text.find("\n", i)
                 end = n if end < 0 else end
             else:
-                end = text.find("*/", i + 2)
-                end = n if end < 0 else end + 2
+                end, level = i + 2, 1
+                while end < n and level:
+                    if text.startswith("/*", end):
+                        level, end = level + 1, end + 2
+                    elif text.startswith("*/", end):
+                        level, end = level - 1, end + 2
+                    else:
+                        end += 1
             for k in range(i, end):
                 if text[k] != "\n":
                     clean[k] = masked[k] = " "
@@ -78,19 +87,21 @@ def _mask(text: str) -> tuple[str, str, list[tuple[int, int]]]:
         elif (tag := _DOLLAR_TAG.match(text, i)) and not _ident_char(text, i - 1):
             close = text.find(tag.group(0), tag.end())
             end = n if close < 0 else close
-            if _BODY_KEYWORD.search(text, 0, i):
+            # Judged on the text with comments blanked, so a comment ending in DO or AS
+            # cannot turn a value into a body.
+            if _BODY_KEYWORD.search("".join(clean[max(0, i - 200) : i])):
                 # A DO or function body is SQL in its own scope: a comment marker inside it
                 # ends at the closing tag, so it cannot blank what follows the body.
                 inner_clean, inner_masked, inner_literals = _mask(text[tag.end() : end])
                 clean[tag.end() : end] = inner_clean
                 masked[tag.end() : end] = inner_masked
-                literals.extend((a + tag.end(), b + tag.end()) for a, b in inner_literals)
+                literals.extend((a + tag.end(), b + tag.end(), q) for a, b, q in inner_literals)
             else:
                 # Any other dollar-quoted string is a value, masked like a quoted literal and
                 # re-read as SQL on its own (EXECUTE $q$...$q$).
                 for k in range(tag.end(), end):
                     masked[k] = "_"
-                literals.append((tag.end(), end))
+                literals.append((tag.end(), end, "dollar"))
             i = n if close < 0 else close + len(tag.group(0))
         elif text[i] in "'\"":
             quote, j = text[i], i + 1
@@ -102,7 +113,7 @@ def _mask(text: str) -> tuple[str, str, list[tuple[int, int]]]:
             for k in range(i + 1, min(j, n)):
                 masked[k] = "_"
             if quote == "'":
-                literals.append((i + 1, min(j, n)))
+                literals.append((i + 1, min(j, n), "escape" if escapes else "single"))
             i = j + 1
         else:
             i += 1
@@ -169,14 +180,16 @@ def _truth(expr: str) -> bool | None:
         return None
     if _NULL_IS_NULL.fullmatch(clean):
         return True
+    if (m := _NOT_NULL.fullmatch(masked)) and _constant(clean[: m.end(1)]):
+        return True
     if m := _BOOL_CAST.fullmatch(masked):
         inner = clean[: m.end(1)]
         number = _integer(inner)
         return bool(number) if number is not None else _truth(inner)
     if clean in ("true", "false"):
         return clean == "true"
-    if len(clean) >= 2 and clean[0] == clean[-1] == "'":
-        word = clean[1:-1].strip()
+    if (word := _string(clean)) is not None:
+        word = word.strip()
         if word in _TRUE_SPELLINGS:
             return True
         if word in _FALSE_SPELLINGS:
@@ -184,17 +197,58 @@ def _truth(expr: str) -> bool | None:
     return None
 
 
-_NULL_IS_NULL = re.compile(r"\(*\s*null\s*\)*\s+is\s+null")
-_STRING = re.compile(r"'((?:[^']|'')*)'")
+_NULL_IS_NULL = re.compile(
+    r"\(*\s*null\s*(?:\)*\s*::\s*[\w\"]+(?:\s*\[\s*\])?)?\s*\)*\s*(?:\bis\s+null|isnull)", re.S
+)
+_NOT_NULL = re.compile(r"(.*?)\s*(?:\bis\s+not\s+null|\bnotnull)", re.S)
+_STRING = re.compile(r"'((?:[^']|'')*)'", re.S)
+_E_STRING = re.compile(r"e'((?:[^'\\]|''|\\.)*)'", re.S | re.I)
+_E_ESCAPE = re.compile(
+    r"''|\\(?:x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|.)", re.S
+)
+_E_SIMPLE = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+_DOLLAR_STRING = re.compile(r"(\$(?:[a-z_][a-z_0-9]*)?\$)(.*)\1", re.S | re.I)
+
+
+def _unescape_e_string(content: str) -> str:
+    def _sub(m: re.Match[str]) -> str:
+        tok = m.group(0)
+        if tok == "''":
+            return "'"
+        esc = tok[1:]
+        if esc in _E_SIMPLE:
+            return _E_SIMPLE[esc]
+        if esc[0] in ("x", "u", "U") and len(esc) > 1:
+            code = int(esc[1:], 16)
+            return chr(code) if 0 <= code <= 0x10FFFF else esc
+        if esc[0] in "01234567":
+            return chr(int(esc, 8) & 0xFF)
+        return esc
+
+    return _E_ESCAPE.sub(_sub, content)
 
 
 def _string(expr: str) -> str | None:
-    """The value of a plain quoted string literal, else None."""
+    """The value of a quoted, E'' or dollar-quoted string literal, else None."""
     text = expr.strip()
     while text.startswith("(") and text.endswith(")"):
         text = text[1:-1].strip()
-    m = _STRING.fullmatch(text)
-    return m.group(1).replace("''", "'") if m else None
+    if m := _STRING.fullmatch(text):
+        return m.group(1).replace("''", "'")
+    if m := _E_STRING.fullmatch(text):
+        return _unescape_e_string(m.group(1))
+    if m := _DOLLAR_STRING.fullmatch(text):
+        tag, content = m.group(1), m.group(2)
+        return None if tag in content else content
+    return None
+
+
+def _constant(expr: str) -> bool:
+    """A literal that is never NULL: a string, an integer, true or false."""
+    text = expr.strip()
+    while text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
+    return _string(text) is not None or text.isdigit() or text in ("true", "false")
 
 
 def _integer(expr: str) -> int | None:
@@ -242,11 +296,19 @@ def unconditional_writes(text: str, depth: int = 0) -> list[str]:
             labels.append("unconditional USING without WITH CHECK on a write policy")
             break
     # Policies built as strings (EXECUTE '...' or format('...')) are SQL too.
-    if depth < 2:
-        for start, stop in literals:
-            body = text[start:stop].replace("''", "'")
-            if re.search(r"with\s+check|create\s+policy", body, re.I):
-                labels += [x for x in unconditional_writes(body, depth + 1) if x not in labels]
+    for start, stop, quote_kind in literals:
+        body = text[start:stop]
+        if quote_kind == "single":
+            body = body.replace("''", "'")
+        elif quote_kind == "escape":
+            body = _unescape_e_string(body)
+        if not re.search(r"\b(?:policy|check)\b", body, re.I):
+            continue
+        if depth >= _MAX_DEPTH:
+            label = "policy text nested too deep to analyse"
+            labels += [label] if label not in labels else []
+            continue
+        labels += [x for x in unconditional_writes(body, depth + 1) if x not in labels]
     return labels
 
 
