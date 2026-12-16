@@ -4,7 +4,7 @@
 - **Date:** 2026-12-16
 - **Scope:** `migrations/v310_staging_ownership_sync.sql` and its `.down.sql`, and the verify blocks
   of `migrations/v307_r27_owner_write_functions.sql`.
-- **Origin:** branch `feat/staging-ownership-sync-v310-20261216` (no pull request yet).
+- **Origin:** branch `feat/staging-ownership-sync-v310-20261216` (PR #1888).
 
 ## Context
 
@@ -68,8 +68,16 @@ routines outside R27 are not affected; this includes the `sahool_r27_call_platfo
    them CONNECT and their membership in their R27 caller role. A login and its password are deploy
    concerns, so they are never in the repository. Verify does not read LOGIN, so staging's login
    workers verify unchanged.
-4. **v310 does not repair drift.** Like v307, it installs where none of its objects exist,
-   verifies read-only where all of them exist, and raises on anything partial or different.
+4. **v310 is staging-only by default (option b) and does not repair drift.** On a database that
+   already carries R34–R45 objects (staging, or a database where v310 was installed), it verifies
+   read-only and raises on anything partial or different (including an R35-altered
+   `set_tenant_context` without the R34/R45 objects). On a database with v307/R27 and no R34–R45
+   traces (production), it **skips and changes nothing** — leaving `set_tenant_context` as
+   `SECURITY DEFINER` and creating no roles, routines, policies, or grants. Fresh installation
+   requires explicit session opt-in `SET sahool_v310.allow_install = 'on'`, which deploy runners
+   never set and only live-PostgreSQL certification tests use. Production will not receive v310
+   until a separate explicit owner decision after verifying production compatibility with R35's
+   `SECURITY INVOKER` `set_tenant_context`.
 
 ## Consequences
 

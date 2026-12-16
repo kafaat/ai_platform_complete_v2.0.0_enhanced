@@ -270,8 +270,14 @@ class Db:
         await _admin(f'DROP DATABASE IF EXISTS "{self.name}" WITH (FORCE)')
         return False
 
-    async def up(self) -> None:
-        await self.conn.execute(_sql(V310))
+    async def up(self, *, allow_install: bool = False) -> None:
+        if allow_install:
+            await self.conn.execute("SET sahool_v310.allow_install = 'on'")
+        try:
+            await self.conn.execute(_sql(V310))
+        finally:
+            if allow_install:
+                await self.conn.execute("RESET sahool_v310.allow_install")
 
     async def down(self) -> None:
         await self.conn.execute(_sql(V310_DOWN))
@@ -415,6 +421,37 @@ def test_hand_applied_staging_state_is_verified_without_change(template):
     run(case())
 
 
+def test_production_like_database_without_r34_r45_is_skipped_without_change(template):
+    """Option (b): a database with v307/R27 and no R34-R45 objects (production) is left untouched."""
+
+    async def case():
+        async with Db(template) as db:
+            c = db.conn
+            before = await db.catalog_versions()
+            db.notices.clear()
+            await db.up()
+            assert any(
+                "has no R34-R45 objects; skipping (staging-only sync)" in n for n in db.notices
+            ), db.notices
+            assert await db.catalog_versions() == before
+            row = await c.fetchrow(
+                "SELECT prosecdef, proconfig FROM pg_proc"
+                " WHERE oid = 'public.set_tenant_context(text)'::regprocedure"
+            )
+            assert (row["prosecdef"], row["proconfig"]) == (
+                True,
+                ["search_path=public, pg_catalog"],
+            )
+            # Partial R35 trace alone (without R34/R45 objects) must NOT be skipped; verify raises.
+            await c.execute("ALTER FUNCTION public.set_tenant_context(text) SECURITY INVOKER")
+            await c.execute(
+                "ALTER FUNCTION public.set_tenant_context(text) SET search_path=pg_catalog,pg_temp"
+            )
+            await db.must_raise(V310, r"staging-sync objects in database .* are partial or differ")
+
+    run(case())
+
+
 def test_fresh_install_is_the_staging_state(template):
     async def case():
         async with Db(template) as db:
@@ -425,7 +462,7 @@ def test_fresh_install_is_the_staging_state(template):
                 r["rolname"]: r["rolcanlogin"]
                 for r in await db.conn.fetch(login_query, list(WORKERS))
             }
-            await db.up()
+            await db.up(allow_install=True)
             assert any(f"database {db.name}=install" in n for n in db.notices), db.notices
             lines = await db.footprint()
             assert _digest(lines) == STAGING_FOOTPRINT, (
@@ -444,7 +481,7 @@ def test_fresh_install_is_the_staging_state(template):
 def test_second_apply_changes_nothing(template):
     async def case():
         async with Db(template) as db:
-            await db.up()
+            await db.up(allow_install=True)
             before = await db.catalog_versions()
             footprint = await db.footprint()
             db.notices.clear()
@@ -474,7 +511,7 @@ def test_v307_verifies_the_staging_state_with_r45_and_around_v310(template):
             finally:
                 await _restore_nologin(staging.conn, made_login)
         async with Db(template) as db:
-            await db.up()
+            await db.up(allow_install=True)
             before = await db.catalog_versions()
             await db.conn.execute(_sql(V307))
             await db.up()
@@ -499,7 +536,7 @@ def test_v307_refuses_any_other_form_of_the_r45_items(template):
     async def case():
         async with Db(template) as db:
             c = db.conn
-            await db.up()
+            await db.up(allow_install=True)
             footprint = await db.footprint()
             for drift, undo, pattern in (
                 (
@@ -584,7 +621,7 @@ def test_set_tenant_context_is_invoker_and_still_scopes_rls(template):
     async def case():
         async with Db(template) as db:
             c = db.conn
-            await db.up()
+            await db.up(allow_install=True)
             row = await c.fetchrow(
                 "SELECT prosecdef, proconfig FROM pg_proc WHERE oid = 'public.set_tenant_context(text)'::regprocedure"
             )
@@ -650,7 +687,7 @@ def test_device_command_scope_limits_the_device_role_to_device_create_in_its_ten
     async def case():
         async with Db(template) as db:
             c = db.conn
-            await db.up()
+            await db.up(allow_install=True)
             t1, t2 = uuid.uuid4(), uuid.uuid4()
             for tenant, kind in ((t1, "device.create"), (t1, "other"), (t2, "device.create")):
                 await c.execute(
@@ -699,7 +736,7 @@ def test_r39_plan_reaches_the_r27_writer(template):
     async def case():
         async with Db(template) as db:
             c = db.conn
-            await db.up()
+            await db.up(allow_install=True)
             tenant, field = uuid.uuid4(), uuid.uuid4()
             plan = (
                 '{"recommendation_id": "r", "source_state_id": "s", "mode": "shadow", "status": "planned",'
@@ -734,7 +771,7 @@ def test_drift_raises_and_rolls_back(template):
     async def case():
         async with Db(template) as db:
             c = db.conn
-            await db.up()
+            await db.up(allow_install=True)
             footprint = await db.footprint()
             role = f"v310_drift_{uuid.uuid4().hex[:8]}"
             await c.execute(f'CREATE ROLE "{role}" NOLOGIN')
@@ -790,7 +827,7 @@ def test_drift_raises_and_rolls_back(template):
                     await db.must_raise(V310, pattern)
                     if undo is None:
                         await db.down()
-                        await db.up()
+                        await db.up(allow_install=True)
                     else:
                         await c.execute(undo)
                     assert await db.footprint() == footprint
@@ -831,7 +868,7 @@ def test_a_copied_database_gets_connect_back_and_nothing_else_is_repaired(templa
 
     async def case():
         async with Db(template) as db:
-            await db.up()
+            await db.up(allow_install=True)
             await db.conn.close()  # CREATE DATABASE ... TEMPLATE needs the source idle
             for drifted in (False, True):
                 copy = f"v310_copy_{uuid.uuid4().hex[:10]}"
@@ -913,12 +950,12 @@ def test_down_then_up(template):
                 " ORDER BY 1, 2"
             )
             pristine = [tuple(r) for r in await c.fetch(acl_query)]
-            await db.up()
+            await db.up(allow_install=True)
             installed = await db.footprint()
             await db.down()
             assert [tuple(r) for r in await c.fetch(acl_query)] == pristine
             await db.down()  # a second down is harmless
-            await db.up()
+            await db.up(allow_install=True)
             assert await db.footprint() == installed
             await c.execute(_sql(V307))
 

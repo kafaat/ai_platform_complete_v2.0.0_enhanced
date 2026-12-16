@@ -30,19 +30,23 @@
 --   * No current_database() allow-list, no Railway scope checks, no owner-name check on
 --     set_tenant_context.
 --
--- Three outcomes, per database, like v307:
---   * nothing in this database depends on a v310 role: install (roles are created when the
+-- Four outcomes, per database (option b — staging-only sync; production untouched):
+--   * this database already has v310/R34-R45 objects (staging, a re-applied install): verify,
+--     change nothing;
+--   * nothing in this database depends on a v310 role and set_tenant_context is still in its
+--     v9_foundation form (production, or a fresh database without opt-in): skip, change nothing;
+--   * same empty state with explicit session opt-in SET sahool_v310.allow_install = 'on' (fresh-DB
+--     certification tests only; never set by deploy runners): install (roles are created when the
 --     cluster lacks them and reused when it has them; verify then checks their attributes);
---   * this database already has these objects (staging, a re-applied manifest): verify, change
---     nothing;
---   * anything partial or different: raise, naming what differs. Drift is never repaired;
+--   * anything partial or different (including R35-altered set_tenant_context without R34/R45
+--     objects, or v310 objects without R27): raise, naming what differs. Drift is never repaired;
 --     the one exception is CONNECT on this database for the worker identities, which a copied or
---     restored database lacks and which is granted in both modes (see the CONNECT block).
--- set_tenant_context is handled on its own: in its v9_foundation form (SECURITY DEFINER,
--- search_path=public, pg_catalog, which every manifest run restores) it is altered as R35 did;
--- in the R35 form it is left alone; any other form raises.
+--     restored database lacks and which is granted in verify/install modes (see the CONNECT block).
+-- set_tenant_context is handled only when mode is verify or install (never on skip): in its
+-- v9_foundation form (SECURITY DEFINER, search_path=public, pg_catalog, which every manifest run
+-- restores) it is altered as R35 did; in the R35 form it is left alone; any other form raises.
 -- Needs v307 (R27) in this database. A database without R27 (only when v307 was left out of the
--- run) gets nothing from v310 and a NOTICE; one with v310 objects but no R27 raises.
+-- run) gets nothing from v310 and a NOTICE; one with v310/R35 objects but no R27 raises.
 -- Install needs a superuser (it creates roles and runs DDL as them). Verify only reads.
 -- Grants nothing to sahool_app or sahool_jobs; the compose and bootstrap runners revoke EXECUTE
 -- after their broad schema grant: on the five routines v310 roles own (v310 block), and on the
@@ -60,6 +64,8 @@ DECLARE
         'sahool_r38_history_owner', 'sahool_r39_plan_owner'];
     this_db oid := (SELECT oid FROM pg_database WHERE datname = current_database());
     r27_here boolean;
+    r35_tenant_here boolean;
+    allow_install boolean;
     footprint bigint;
     mode text;
 BEGIN
@@ -71,24 +77,39 @@ BEGIN
         SELECT FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
          WHERE p.oid = to_regprocedure('public.lease_claim_promotions(integer,text,integer)')
            AND r.rolname = 'sahool_r27_model_lease_owner');
+    -- R35 trace: set_tenant_context(text) already converted to SECURITY INVOKER in this database.
+    r35_tenant_here := EXISTS (
+        SELECT FROM pg_proc p
+         WHERE p.oid = to_regprocedure('public.set_tenant_context(text)')
+           AND NOT p.prosecdef
+           AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']);
+    -- Fresh install is opt-in only (for live-PG certification tests); deploy runners never set it,
+    -- so production databases with v307 and no R34-R45 objects skip v310 without any change.
+    allow_install := current_setting('sahool_v310.allow_install', true) IS NOT DISTINCT FROM 'on';
     -- Anything in THIS database that depends on a v310 role, including CONNECT on it.
     SELECT count(*) INTO footprint FROM pg_shdepend d
      WHERE d.refclassid = 'pg_authid'::regclass
        AND d.refobjid IN (SELECT oid FROM pg_roles WHERE rolname = ANY (v310_roles))
        AND (d.dbid = this_db OR (d.dbid = 0 AND d.classid = 'pg_database'::regclass AND d.objid = this_db));
     IF NOT r27_here THEN
-        IF footprint > 0 THEN
+        IF footprint > 0 OR r35_tenant_here THEN
             RAISE EXCEPTION 'v310: database % has v310 objects but no R27 installation (v307)', current_database();
         END IF;
         mode := 'skip';
         RAISE NOTICE 'v310: database % has no R27 installation (v307); nothing to do', current_database();
-    ELSE
-        mode := CASE WHEN footprint = 0 THEN 'install' ELSE 'verify' END;
-        IF mode = 'install' AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    ELSIF footprint > 0 OR r35_tenant_here THEN
+        mode := 'verify';
+        RAISE NOTICE 'v310: database %=%', current_database(), mode;
+    ELSIF allow_install THEN
+        mode := 'install';
+        IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
             RAISE EXCEPTION 'v310: installing in database % needs a superuser (it creates roles and runs DDL as them); % is not one',
                 current_database(), current_user;
         END IF;
         RAISE NOTICE 'v310: database %=%', current_database(), mode;
+    ELSE
+        mode := 'skip';
+        RAISE NOTICE 'v310: database % has no R34-R45 objects; skipping (staging-only sync)', current_database();
     END IF;
     PERFORM set_config('sahool_v310.mode', mode, true);
 END

@@ -1887,23 +1887,27 @@
           "score": 12
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:381",
+          "value": "sahool_v310.allow_install @ migrations/v310_staging_ownership_sync.sql:88",
           "score": 12
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:431",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:114",
           "score": 12
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:449",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:402",
           "score": 12
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:490",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:452",
           "score": 12
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:93",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:470",
+          "score": 12
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:511",
           "score": 12
         },
         {
@@ -2096,7 +2100,7 @@
         "backend": 5,
         "routes": 93,
         "database": 60,
-        "events": 14,
+        "events": 15,
         "web": 0,
         "mobile": 0,
         "tests": 10,
@@ -27315,23 +27319,27 @@
           "score": 9
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:381",
+          "value": "sahool_v310.allow_install @ migrations/v310_staging_ownership_sync.sql:88",
           "score": 9
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:431",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:114",
           "score": 9
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:449",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:402",
           "score": 9
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:490",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:452",
           "score": 9
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:93",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:470",
+          "score": 9
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:511",
           "score": 9
         },
         {
@@ -29022,7 +29030,7 @@
         "backend": 17,
         "routes": 19,
         "database": 100,
-        "events": 38,
+        "events": 39,
         "web": 0,
         "mobile": 0,
         "tests": 99,
