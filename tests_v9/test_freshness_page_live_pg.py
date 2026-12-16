@@ -697,15 +697,21 @@ async def test_imagery_registration_committed_tenant_intent_pg(database_urls, mo
                     assert (await register(own)).json() == first.json()
 
                     for failure in ("insert", "missing", "commit"):
+                        injected = []
 
                         async def inject_failure(conn, **kwargs):
                             if failure == "missing":
+                                injected.append("missing")
                                 return
                             if failure == "insert":
-                                await original_register(
-                                    conn, **{**kwargs, "bbox": [None, *bbox[1:]]}
-                                )
-                                return
+                                try:
+                                    await original_register(
+                                        conn, **{**kwargs, "bbox": [None, *bbox[1:]]}
+                                    )
+                                except asyncpg.NotNullViolationError:
+                                    injected.append("insert")
+                                    raise
+                                pytest.fail("database accepted a NULL bounding coordinate")
                             await original_register(conn, **kwargs)
                             # Actual deferred uniqueness violation at transaction commit.
                             await conn.execute(
@@ -716,11 +722,13 @@ async def test_imagery_registration_committed_tenant_intent_pg(database_urls, mo
                             await conn.execute(
                                 "INSERT INTO imagery_test_commit_guard VALUES (1), (1)"
                             )
+                            injected.append("commit")
 
                         with monkeypatch.context() as patch:
                             patch.setattr(tracker, "register_on_connection", inject_failure)
                             response = await register(failed)
                             assert response.status_code == 503, (failure, response.text)
+                        assert injected == [failure], "failure must occur at the intended boundary"
                         assert await persisted(failed) is None
                         assert tracker.tracked_count() == 0
 
