@@ -50,6 +50,7 @@ def _run_gate(root: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(GATE), "--root", str(root)],
         text=True,
+        encoding="utf-8",
         capture_output=True,
     )
 
