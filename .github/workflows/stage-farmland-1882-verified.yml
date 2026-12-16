@@ -1,0 +1,68 @@
+name: Stage exact verified Farmland 1882 generated tree
+on:
+  push:
+    branches: [ci/prepare-farmland-1882-generated-20261216]
+    paths: [.github/workflows/stage-farmland-1882-verified.yml]
+permissions:
+  contents: read
+jobs:
+  stage:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SEED: a5c593a4e39bdeddc506ebf52810e8103b635d06
+      BASE: 40614f97c503719f5d3dc5cd847215949c3b475c
+      TREE: 4bf32551067b24931de7ca8d60fd97f22f8e28c7
+      TARGET: ci/verified-farmland-1882-generated-20261216
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a5c593a4e39bdeddc506ebf52810e8103b635d06
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate immutable generated artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/1882" --jq .head.sha)" = "$SEED"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/1882" --jq .draft)" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$BASE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49732267172" --jq .conclusion)" = success
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16968908374/zip" > "$RUNNER_TEMP/verified.zip"
+          printf '%s  %s\n' bb624e0bd60533384cf6f531b3f5eeb8a68de0dc92c083516fbeebf8409fe982 "$RUNNER_TEMP/verified.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/verified"
+          unzip -q "$RUNNER_TEMP/verified.zip" -d "$RUNNER_TEMP/verified"
+          (cd "$RUNNER_TEMP/verified" && sha256sum -c SHA256SUMS)
+          grep -Fx "seed=$SEED" "$RUNNER_TEMP/verified/identity"
+          grep -Fx "base_observed=$BASE" "$RUNNER_TEMP/verified/identity"
+          grep -Fx "generated_tree=$TREE" "$RUNNER_TEMP/verified/identity"
+          test -z "$(git status --porcelain)"
+          git apply --index --check "$RUNNER_TEMP/verified/generated.patch"
+          git apply --index "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/actual-paths"
+          diff -u "$RUNNER_TEMP/verified/paths.txt" "$RUNNER_TEMP/actual-paths"
+          test "$(wc -l < "$RUNNER_TEMP/actual-paths")" -eq 18
+          git diff --cached --check
+          test "$(git write-tree)" = "$TREE"
+      - name: Stage verified commit on scratch ref only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/1882" --jq .head.sha)" = "$SEED"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$BASE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$TARGET" --jq .object.sha)" = "$SEED"
+          test "$(git write-tree)" = "$TREE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -c core.hooksPath=/dev/null commit -m "chore(farmland): stage verified generated artifacts for 1882"
+          test "$(git rev-parse HEAD^)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$TARGET"
+          echo "Staged commit $(git rev-parse HEAD) on scratch ref only; no PR ref, main, or deployment updated."
