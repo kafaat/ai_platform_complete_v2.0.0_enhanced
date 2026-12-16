@@ -1,0 +1,60 @@
+name: Prepare Farmland 1882 exact-head generated evidence
+on:
+  push:
+    branches: [ci/prepare-farmland-1882-generated-20261216]
+    paths: [.github/workflows/prepare-farmland-1882-generated.yml]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  SEED: a5c593a4e39bdeddc506ebf52810e8103b635d06
+  BASE: 40614f97c503719f5d3dc5cd847215949c3b475c
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a5c593a4e39bdeddc506ebf52810e8103b635d06
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install official generator dependencies
+        run: |
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0
+      - name: Verify source scope and route ownership references
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" "$SEED"
+          printf '%s\n' services/sahool-platform/api/irrigation_runtime_orchestrator.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py | LC_ALL=C sort > "$RUNNER_TEMP/expected"
+          git diff --name-only "$BASE" "$SEED" | LC_ALL=C sort > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          test -z "$(git status --porcelain)"
+      - name: Official regeneration and read-only validation
+        run: |
+          set -euo pipefail
+          python -m scripts.ci.verify_all_generated --fix
+          python scripts/release/build_release_bundle.py --root .
+          python -m scripts.ci.verify_all_generated --check
+          python scripts/release/validate_release_package.py --root .
+          git add -A
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e docs/architecture/platform_extraction_map.json ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          git diff --cached --check
+          git diff --cached --stat
+          mkdir -p "$RUNNER_TEMP/verified"
+          git diff --cached --binary --full-index > "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/verified/paths.txt"
+          git diff --cached --name-only -z | tar --null -T - -czf "$RUNNER_TEMP/verified/changed-files.tar.gz"
+          printf 'seed=%s\nbase_observed=%s\nseed_tree=%s\ngenerated_tree=%s\n' "$SEED" "$BASE" "$(git rev-parse 'HEAD^{tree}')" "$(git write-tree)" > "$RUNNER_TEMP/verified/identity"
+          (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt changed-files.tar.gz identity > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-farmland-1882
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: error
+          retention-days: 7
