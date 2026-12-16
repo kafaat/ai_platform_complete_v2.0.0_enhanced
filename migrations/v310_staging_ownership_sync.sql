@@ -35,7 +35,9 @@
 --     cluster lacks them and reused when it has them; verify then checks their attributes);
 --   * this database already has these objects (staging, a re-applied manifest): verify, change
 --     nothing;
---   * anything partial or different: raise, naming what differs. Drift is never repaired.
+--   * anything partial or different: raise, naming what differs. Drift is never repaired;
+--     the one exception is CONNECT on this database for the worker identities, which a copied or
+--     restored database lacks and which is granted in both modes (see the CONNECT block).
 -- set_tenant_context is handled on its own: in its v9_foundation form (SECURITY DEFINER,
 -- search_path=public, pg_catalog, which every manifest run restores) it is altered as R35 did;
 -- in the R35 form it is left alone; any other form raises.
@@ -417,6 +419,26 @@ BEGIN
     PERFORM set_config('search_path', 'pg_catalog,public,pg_temp', true);
 END
 $v310_install$;
+
+-- CONNECT is per database and the database ACL is not copied: CREATE DATABASE ... TEMPLATE, or a
+-- restore under another name, leaves the workers without it. As a per-database install step
+-- it is granted here, in install and in verify mode, wherever a worker identity lacks it on
+-- this database. Nothing else is repaired.
+DO $v310_connect$
+DECLARE
+    worker text;
+BEGIN
+    IF current_setting('sahool_v310.mode', true) IS NOT DISTINCT FROM 'skip' THEN RETURN; END IF;
+    FOREACH worker IN ARRAY ARRAY['sahool_r33_plugin_worker', 'sahool_r33_actuator_worker', 'sahool_r34_model_worker'] LOOP
+        CONTINUE WHEN NOT EXISTS (SELECT FROM pg_roles WHERE rolname = worker);
+        CONTINUE WHEN EXISTS (SELECT FROM pg_database db, aclexplode(db.datacl) a
+                       WHERE db.datname = current_database() AND a.grantee = worker::regrole
+                         AND a.privilege_type = 'CONNECT');
+        EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), worker);
+        RAISE NOTICE 'v310: granted CONNECT on database % to %', current_database(), worker;
+    END LOOP;
+END
+$v310_connect$;
 
 -- R35: set_tenant_context(text) runs with the caller's rights. The body, owner and grants stay.
 DO $v310_tenant$

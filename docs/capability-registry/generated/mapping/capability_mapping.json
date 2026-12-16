@@ -1887,19 +1887,23 @@
           "score": 12
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:379",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:381",
           "score": 12
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:427",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:431",
           "score": 12
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:468",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:449",
           "score": 12
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:91",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:490",
+          "score": 12
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:93",
           "score": 12
         },
         {
@@ -2084,7 +2088,7 @@
         "backend": 5,
         "routes": 93,
         "database": 60,
-        "events": 13,
+        "events": 14,
         "web": 0,
         "mobile": 0,
         "tests": 10,
@@ -27303,19 +27307,23 @@
           "score": 9
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:379",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:381",
           "score": 9
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:427",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:431",
           "score": 9
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:468",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:449",
           "score": 9
         },
         {
-          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:91",
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:490",
+          "score": 9
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:93",
           "score": 9
         },
         {
@@ -29006,7 +29014,7 @@
         "backend": 17,
         "routes": 19,
         "database": 100,
-        "events": 37,
+        "events": 38,
         "web": 0,
         "mobile": 0,
         "tests": 99,

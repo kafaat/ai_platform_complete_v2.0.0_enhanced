@@ -78,6 +78,32 @@ routines outside R27 are not affected; this includes the `sahool_r27_call_platfo
   affected. A database migrated with `scripts_v9/migrate.py` that has recorded v307 will refuse
   to continue until the owner accepts the new checksum.
 
+## Owner decision points carried over from staging
+
+- **`sahool_r34_model_context_owner` gets CREATE on schema `public` during install.** v310 runs
+  R34's `model/apply.sql` verbatim. Its first statement is
+  `GRANT USAGE,CREATE ON SCHEMA public TO sahool_r34_model_context_owner`, so the routines can be
+  created while that role is set. Its last statement revokes CREATE. The grant therefore lasts
+  only inside v310's transaction, and verify then allows USAGE only. A CREATE that stays raises
+  "schema grants: unexpected". v310 copies what staging ran and does not redesign it. Whether the
+  owner role may hold CREATE at all, even for that short time, is the owner's decision. If not,
+  the routines would have to be created by the migration role and then re-owned, which differs
+  from staging.
+
+## Copying or restoring the database under another name
+
+`CREATE DATABASE ... TEMPLATE`, and a restore into a database with another name, do not carry the
+database ACL, so the three workers lose CONNECT. The integration tests in CI build their
+databases this way.
+
+CONNECT is a per-database item, so v310 treats it as a per-database install step. In install
+and in verify mode, v310 grants CONNECT on the current database to each worker
+identity that lacks it, and reports each grant in a NOTICE.
+
+This is the one exception to "verify changes nothing". Every other kind of drift in a copied
+database still raises. `test_a_copied_database_gets_connect_back_and_nothing_else_is_repaired`
+pins this behaviour. Roles, logins and passwords are cluster-wide, so a copied database does not affect them.
+
 ## Alternatives considered
 
 - **Leave v307 unchanged and keep the five items out of v310.** Rejected: staging would still stop

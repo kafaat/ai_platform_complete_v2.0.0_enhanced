@@ -491,6 +491,10 @@ def test_v307_refuses_any_other_form_of_the_r45_items(template):
     imagery = _r45_step("CREATE FUNCTION public.confirm_imagery_tracking(")
     writer = "public.write_actuator_command_outbox_enqueue(uuid,uuid,uuid,text,text,text,text,jsonb,text)"
     ingest = "public.r39_ingest(uuid,text,text,numeric,text,timestamptz,boolean)"
+    register_sig = "public.r39_register_device(uuid,text,text,text,text,text)"
+    third = (
+        "public.write_users_verified(integer)"  # an R27 routine that is not one of the two writers
+    )
 
     async def case():
         async with Db(template) as db:
@@ -535,6 +539,35 @@ def test_v307_refuses_any_other_form_of_the_r45_items(template):
                     "ALTER FUNCTION public.r39_extra() OWNER TO sahool_r27_owner_devices",
                     "DROP FUNCTION public.r39_extra()",
                     r"routines: unexpected r39_extra\(\)",
+                ),
+                # Each case below names the one v307 check that catches it (a mutant without
+                # that check leaves the database accepted, or raises with another message).
+                (  # prosecdef
+                    f"ALTER FUNCTION {register_sig} SECURITY INVOKER",
+                    f"ALTER FUNCTION {register_sig} SECURITY DEFINER",
+                    r"routines: differs public\.r39_register_device\(",
+                ),
+                (  # proowner (also caught by the ACL grantor check: ALTER OWNER rewrites the ACL)
+                    f"ALTER FUNCTION {ingest} OWNER TO sahool_r27_owner_platform",
+                    f"ALTER FUNCTION {ingest} OWNER TO sahool_r27_owner_devices",
+                    r"routines: differs public\.r39_ingest\(",
+                ),
+                (  # the plan-owner ACL entry is allowed on the two writers only
+                    f"GRANT EXECUTE ON FUNCTION {third} TO sahool_r39_plan_owner",
+                    f"REVOKE EXECUTE ON FUNCTION {third} FROM sahool_r39_plan_owner",
+                    r"routines: differs public\.write_users_verified\(integer\)",
+                ),
+                (  # R45 routines are excluded by exact signature, not by name
+                    "CREATE FUNCTION public.r39_register_device(t uuid) RETURNS boolean LANGUAGE sql"
+                    " SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS 'SELECT true';"
+                    "ALTER FUNCTION public.r39_register_device(uuid) OWNER TO sahool_r27_owner_devices",
+                    "DROP FUNCTION public.r39_register_device(uuid)",
+                    r"unexpected r39_register_device\(uuid\)",
+                ),
+                (  # no overload, whoever owns it
+                    "CREATE FUNCTION public.r39_ingest(t uuid) RETURNS int LANGUAGE sql AS 'SELECT 1'",
+                    "DROP FUNCTION public.r39_ingest(uuid)",
+                    r"routines: differs public\.r39_ingest\(",
                 ),
             ):
                 await c.execute(drift)
@@ -737,6 +770,21 @@ def test_drift_raises_and_rolls_back(template):
                         "ALTER ROLE sahool_r39_plan_owner NOBYPASSRLS",
                         r"roles missing or with other attributes: sahool_r39_plan_owner",
                     ),
+                    (
+                        "GRANT CREATE ON SCHEMA public TO sahool_r39_plan_owner",
+                        "REVOKE CREATE ON SCHEMA public FROM sahool_r39_plan_owner",
+                        r"schema grants: unexpected public sahool_r39_plan_owner CREATE",
+                    ),
+                    (
+                        "GRANT SELECT(command_id) ON public.commands TO sahool_r38_history_owner",
+                        "REVOKE SELECT(command_id) ON public.commands FROM sahool_r38_history_owner",
+                        r"column grants: unexpected commands\.command_id sahool_r38_history_owner SELECT",
+                    ),
+                    (
+                        "ALTER DEFAULT PRIVILEGES FOR ROLE sahool_r39_plan_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC",
+                        "ALTER DEFAULT PRIVILEGES FOR ROLE sahool_r39_plan_owner GRANT EXECUTE ON FUNCTIONS TO PUBLIC",
+                        r"other dependencies: pg_default_acl:o sahool_r39_plan_owner",
+                    ),
                 ):
                     await c.execute(drift)
                     await db.must_raise(V310, pattern)
@@ -772,6 +820,55 @@ def test_drift_raises_and_rolls_back(template):
             await c.execute(f"GRANT EXECUTE ON FUNCTION {writer} TO sahool_r39_plan_owner")
             await db.up()
             assert await db.footprint() == footprint
+
+    run(case())
+
+
+def test_a_copied_database_gets_connect_back_and_nothing_else_is_repaired(template):
+    """CREATE DATABASE ... TEMPLATE (as the live tests and a restore under a new name do) does not
+    carry the database ACL, so the workers lose CONNECT there. v310 grants it again, in verify
+    mode, and changes nothing on a second run; any other drift in the copy still raises."""
+
+    async def case():
+        async with Db(template) as db:
+            await db.up()
+            await db.conn.close()  # CREATE DATABASE ... TEMPLATE needs the source idle
+            for drifted in (False, True):
+                copy = f"v310_copy_{uuid.uuid4().hex[:10]}"
+                await _admin(f'CREATE DATABASE "{copy}" TEMPLATE "{db.name}"')
+                try:
+                    conn = await asyncpg.connect(_dsn(copy))
+                    notices: list[str] = []
+                    conn.add_log_listener(lambda _c, msg, sink=notices: sink.append(msg.message))
+                    acl = "SELECT datacl::text, xmin::text FROM pg_database WHERE datname = current_database()"
+                    try:
+                        if drifted:
+                            await conn.execute(
+                                "DROP POLICY device_command_scope ON public.commands"
+                            )
+                            with pytest.raises(
+                                asyncpg.RaiseError,
+                                match=r"policies: missing commands device_command_scope",
+                            ):
+                                await conn.execute(_sql(V310))
+                            await conn.execute("ROLLBACK")
+                            continue
+                        await conn.execute(_sql(V310))
+                        assert any(f"database {copy}=verify" in n for n in notices), notices
+                        granted = sorted(
+                            n.rsplit(" ", 1)[1] for n in notices if "granted CONNECT" in n
+                        )
+                        assert granted == sorted(WORKERS), notices
+                        before = await conn.fetchrow(acl)
+                        notices.clear()
+                        await conn.execute(_sql(V310))
+                        assert not [n for n in notices if "granted CONNECT" in n], notices
+                        assert await conn.fetchrow(acl) == before
+                    finally:
+                        await conn.close()
+                finally:
+                    await _admin(f'DROP DATABASE IF EXISTS "{copy}" WITH (FORCE)')
+            db.conn = await asyncpg.connect(_dsn(db.name))  # for the context exit
 
     run(case())
 
