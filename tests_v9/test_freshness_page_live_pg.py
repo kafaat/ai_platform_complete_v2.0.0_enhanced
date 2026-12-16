@@ -441,7 +441,6 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
     """
     import asyncpg
     import httpx
-
     from api import main
     from api.routers import automation
     from api.weather_automation import WeatherAutomation
