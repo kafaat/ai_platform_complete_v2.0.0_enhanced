@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import os
 
+import auth_owner_writes
 import mfa_crypto
 
 
@@ -83,15 +84,21 @@ async def _emit_mfa_audit(
 
 async def _store_recovery_codes(user_id: int, tenant_id: object | None, codes: list[str]) -> None:
     """Rotate recovery codes: drop old, store fresh SHA-256 hashes (plaintext never stored)."""
-    if not _main()._pool:
+    owner = auth_owner_writes.enabled()
+    if not owner and not _main()._pool:
         return
-    async with _main()._acquire() as conn, conn.transaction():
+    async with auth_owner_writes.transaction(_main(), owner) as conn:
         # V29.6 — one transaction: a failed insert after the delete must not leave the
         # user with zero recovery codes (all-or-nothing rotation).
-        await conn.execute("DELETE FROM mfa_recovery_codes WHERE user_id=$1", user_id)
+        await conn.execute(
+            "SELECT * FROM public.write_mfa_recovery_codes_clear_codes($1)"
+            if owner else "DELETE FROM mfa_recovery_codes WHERE user_id=$1",
+            user_id,
+        )
         for code in codes:
             await conn.execute(
-                "INSERT INTO mfa_recovery_codes (user_id, tenant_id, code_hash) VALUES ($1,$2,$3) "
+                "SELECT * FROM public.write_mfa_recovery_codes_issue_code($1,$2,$3)"
+                if owner else "INSERT INTO mfa_recovery_codes (user_id, tenant_id, code_hash) VALUES ($1,$2,$3) "
                 "ON CONFLICT (user_id, code_hash) DO NOTHING",
                 user_id,
                 tenant_id,

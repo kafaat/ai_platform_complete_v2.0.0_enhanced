@@ -40,7 +40,7 @@ def _load_auth_main():
         sys.path.insert(0, _AUTH_DIR)
     try:
         spec = importlib.util.spec_from_file_location(
-            "sahool_auth_main_for_invitation_tests", auth_main_path
+            "sahool_auth_main_for_invitation_tests" if "main" in sys.modules else "main", auth_main_path
         )
         if spec is None or spec.loader is None:
             raise ImportError("cannot build import spec for auth main.py")
@@ -48,7 +48,12 @@ def _load_auth_main():
         sys.modules[spec.name] = (
             module  # allow Pydantic forward-ref resolution under from __future__ annotations
         )
-        spec.loader.exec_module(module)
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            if sys.modules.get(spec.name) is module:
+                del sys.modules[spec.name]
+            raise
         return module
     except ImportError as e:
         pytest.skip(f"auth main.py غير قابل للاستيراد (تبعيّة ناقصة): {e}", allow_module_level=True)

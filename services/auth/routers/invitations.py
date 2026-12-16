@@ -16,6 +16,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
+import auth_owner_writes
 import main
 from client_address import client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -152,16 +153,23 @@ async def accept_invitation(
     now = datetime.now(UTC)
 
     # Atomic acceptance: reading, inserting and consuming share a row-locked transaction.
-    async with main._acquire() as conn, conn.transaction():
-        inv = await conn.fetchrow(
-            """
-            SELECT id, token, email, tenant_id, role, status, expires_at
-            FROM invitations
-            WHERE token = $1
-            FOR UPDATE
-            """,
-            hash_invitation_token(req.token),
-        )
+    owner = auth_owner_writes.enabled()
+    async with auth_owner_writes.transaction(main, owner) as conn:
+        if owner:
+            inv = await conn.fetchrow(
+                "SELECT id, token, email, tenant_id, role, status, expires_at FROM public.lock_invitation($1)",
+                hash_invitation_token(req.token),
+            )
+        else:
+            inv = await conn.fetchrow(
+                """
+                SELECT id, token, email, tenant_id, role, status, expires_at
+                FROM invitations
+                WHERE token = $1
+                FOR UPDATE
+                """,
+                hash_invitation_token(req.token),
+            )
         # البحث بالـhash فقط؛ ثمّ تأكيد بزمن ثابت (صفّ قديم بنصّ صريح لا يطابق).
         if not inv or not invitation_token_matches(inv["token"], req.token):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "دعوة غير صالحة أو مستهلَكة")
@@ -173,11 +181,13 @@ async def accept_invitation(
         if not main.is_inviteable_role(inv["role"]):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "دور الدعوة غير مسموح")
 
+        invited_tenant = inv["tenant_id"]
         hashed = main.hash_password(req.password, main.BCRYPT_ROUNDS)
         # المستخدِم الجديد ينضمّ لمستأجِر الداعي بدوره المدعوّ — كلاهما من صفّ الدعوة.
         try:
             new_user = await conn.fetchrow(
-                """
+                "SELECT * FROM public.write_users_accept_user($1,$2,$3,$4,$5)"
+                if owner else """
                 INSERT INTO users (email, password_hash, full_name, role, tenant_id)
                 VALUES ($1, $2, $3, $4, $5)
                 RETURNING id, email, role, full_name, tenant_id
@@ -186,14 +196,15 @@ async def accept_invitation(
                 hashed,
                 req.full_name,
                 inv["role"],
-                inv["tenant_id"],
+                invited_tenant,
             )
         except main.asyncpg.UniqueViolationError as e:
             raise HTTPException(status.HTTP_409_CONFLICT, "البريد مسجّل مسبقاً") from e
 
         # وسم الدعوة مقبولة (idempotent: شرط status='pending' يمنع قبولاً مزدوجاً متسابِقاً).
         consumed = await conn.fetchval(
-            "UPDATE invitations SET status='accepted', accepted_at=$1 "
+            "SELECT * FROM public.write_invitations_accept($1,$2)"
+            if owner else "UPDATE invitations SET status='accepted', accepted_at=$1 "
             "WHERE id=$2 AND status='pending' RETURNING id",
             now,
             inv["id"],
