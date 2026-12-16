@@ -933,6 +933,9 @@ v303_stress_cohort_calibration_review.sql
 v305_advisor_scouting_drafts.sql
 # v306: requester-visible replay binding for a durable scouting draft receipt.
 v306_scouting_draft_replay_receipts.sql
+# v307: R27 owner-write, lock and lease routines (13 NOLOGIN roles, 51 SECURITY DEFINER routines),
+#   as installed by hand on staging 2026-12-16. Installs, verifies unchanged, or refuses drift.
+v307_r27_owner_write_functions.sql
 # v309: weather registrations unique per (cell, field), so per tenant; the answer no longer
 #   reveals another tenant's cell (lab receipt 1875-v2). Drops the per-cell PK and the cache FK;
 #   no row rewritten, v73 RLS unchanged and FORCE'd. Catalog-checked, re-run safe. Before v240.

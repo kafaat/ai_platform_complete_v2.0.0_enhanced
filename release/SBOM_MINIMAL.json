@@ -9105,7 +9105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "275992c6443144a5a3ba73d45256d9406615a5bc636c8e52cecdeb1cb0e1e131"
+          "content": "a86568e0f0b6760aa62288efec88ad3712daf8fb99e7ed1a77e00613354a087c"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9125,7 +9125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3fe2c27e9512ae37f022bc5c7bc2962fc8be106df8f5425e77804357480e10cc"
+          "content": "07f0f3fe7379c81a63785512ab84d554242b1732bff2a8fd69a9ce0b20344220"
         }
       ],
       "name": "migrations/apply_in_compose.sh",
@@ -9135,7 +9135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5fb048f18f0078c4bef8c9ab283d4eefcefa4afabf6bec2475c1ff0a5bd20e15"
+          "content": "ded0855a5b750a8c31bd03224c6098405b3cc92cf1f24bbe3fb35b3ba7940a52"
         }
       ],
       "name": "migrations/bootstrap_postgres.sh",
@@ -9185,7 +9185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e51f139f831437680d9f23d9b4b7c52d1b3f8f77c2bccccb2676e6e35c02d5e"
+          "content": "3f6e8173b8977584b014dfbddb78babc657cd9337b3cf1e6976e886e6b279663"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11629,6 +11629,26 @@
         }
       ],
       "name": "migrations/v306_scouting_draft_replay_receipts.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7c447f097483ab04adbf4979bb8e986d08a37f799839868bafd5f8e8582a0054"
+        }
+      ],
+      "name": "migrations/v307_r27_owner_write_functions.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dae10ab3029817be2e55e774b853b65f1d38378e2f4a02306126aa3b4925b21f"
+        }
+      ],
+      "name": "migrations/v307_r27_owner_write_functions.sql",
       "type": "file"
     },
     {
@@ -29455,7 +29475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b154cb3830d2fd0a2cc424e837851efb26b229ae4003691aa4b719df9b519eb5"
+          "content": "6524bfc39e06dfaa772eb40b864e4624373a8467d003b0d53de5c341cceed2ae"
         }
       ],
       "name": "services/sahool-platform/api/routers/automation.py",
