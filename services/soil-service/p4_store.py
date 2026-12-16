@@ -3,6 +3,33 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
+_EVIDENCE = {
+    "soil_execution_records": ("execution_id", {"decision_id", "action_type", "profile_hash"}),
+    "soil_verification_records": ("verification_id", {"execution_id"}),
+    "soil_outcome_records": ("outcome_id", {"execution_id", "verification_id"}),
+}
+_PRODUCTS = {
+    "soil_regional_calibrations": (
+        "calibration_id",
+        {"governorate", "crop", "product_type", "status"},
+    ),
+    "soil_production_certifications": (
+        "certification_id",
+        {"release_ref", "environment", "certified"},
+    ),
+    "soil_learning_datasets": ("dataset_id", {"name", "version", "eligible_for_training"}),
+    "soil_runtime_certification_runs": (
+        "run_id",
+        {"release_ref", "environment", "status", "manifest_sha256"},
+    ),
+}
+
+
+def _validate_write(policy, table, id_column, extra):
+    spec = policy.get(table)
+    if spec is None or spec[0] != id_column or not spec[1].issuperset(extra):
+        raise ValueError("unsupported_soil_write")
+
 
 async def save(
     pool,
@@ -16,6 +43,7 @@ async def save(
     extra: dict | None = None,
 ):
     extra = extra or {}
+    _validate_write(_PRODUCTS, table, id_column, extra)
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
@@ -47,6 +75,7 @@ async def insert_p4_evidence(
     extra: dict,
 ):
     """Preserve execution, verification and outcome snapshots on exact replay only."""
+    _validate_write(_EVIDENCE, table, id_column, extra)
     columns = [id_column, "tenant_id", "field_id", *extra, "payload"]
     values = [record_id, tenant_id, field_id, *extra.values(), json.dumps(payload)]
     placeholders = ",".join(f"${i}" for i in range(1, len(values))) + f",${len(values)}::jsonb"

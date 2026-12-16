@@ -10748,6 +10748,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/soil-service/test_soil_p4_write_targets.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_soil_p5_calibration_evaluation_owner.py",
     "kind": "tests"
   },
