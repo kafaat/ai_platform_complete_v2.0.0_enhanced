@@ -26,6 +26,14 @@
 -- created in the form the owner applied on staging (apply_imagery31.sql): LANGUAGE plpgsql,
 -- the same UPDATE, then RAISE P0002 'imagery target unavailable' when no row matched. A
 -- database that still has their exact install27 body gets the same CREATE OR REPLACE.
+--
+-- R45 (staging, 16 Dec 2026, after this migration ran there): the R45 install made
+-- sahool_r27_owner_devices own r39_register_device and r39_ingest (EXECUTE for
+-- sahool_r39_device_call), made sahool_r27_owner_imagery own confirm_imagery_tracking
+-- (EXECUTE for sahool_r27_call_platform), and granted sahool_r39_plan_owner EXECUTE on
+-- write_actuator_command_outbox_enqueue and write_iot_command_dispatch_dispatch. v310 installs
+-- the same five items. Verify accepts each one absent (v310 has not run yet) or exactly in that
+-- form, and nothing else; install is unchanged. See ADR-0041.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='60s';
@@ -1080,11 +1088,30 @@ BEGIN
         ('public.lease_reclaim_runs()', 'sahool_r27_plugin_lease_owner', 'sahool_r27_plugin_lease_caller', 'pg_catalog, pg_temp', '9701014e39cd9ce11cb3ed4087d808c8', 'sql'),
         ('public.lease_reclaim_plugin_events()', 'sahool_r27_plugin_lease_owner', 'sahool_r27_plugin_lease_caller', 'pg_catalog, pg_temp', '8770cda94a1a76e23fbcf6f9f13a7918', 'sql'),
         ('public.lease_finalize_run(uuid,uuid,text)', 'sahool_r27_plugin_lease_owner', 'sahool_r27_plugin_lease_caller', 'pg_catalog, pg_temp', 'ecb468e9ec419b09043e9c54e32a60cf', 'sql'),
-        ('public.lease_finalize_plugin_event(uuid,uuid,text)', 'sahool_r27_plugin_lease_owner', 'sahool_r27_plugin_lease_caller', 'pg_catalog, pg_temp', 'ae25424fd2ff8024f4853ad1e560f666', 'sql'))
+        ('public.lease_finalize_plugin_event(uuid,uuid,text)', 'sahool_r27_plugin_lease_owner', 'sahool_r27_plugin_lease_caller', 'pg_catalog, pg_temp', 'ae25424fd2ff8024f4853ad1e560f666', 'sql')),
+    -- R45 (see the header): three more routines owned by R27 roles, each absent or exactly so.
+    r45_routines(sig, own, caller, src_md5) AS (VALUES
+        ('public.r39_register_device(uuid,text,text,text,text,text)', 'sahool_r27_owner_devices', 'sahool_r39_device_call', '7115b4320a29afb37fb8749c4c95f2e0'),
+        ('public.r39_ingest(uuid,text,text,numeric,text,timestamp with time zone,boolean)', 'sahool_r27_owner_devices', 'sahool_r39_device_call', '7c7d0d68d43bf60d0e0998e953d5d271'),
+        ('public.confirm_imagery_tracking(character varying,uuid,double precision,double precision,double precision,double precision)', 'sahool_r27_owner_imagery', 'sahool_r27_call_platform', 'e151800103006e3a4c15b28eb3da34f4'))
     SELECT string_agg(x, '; ' ORDER BY x) INTO detail FROM (
         SELECT 'unexpected ' || p.oid::regprocedure::text FROM pg_proc p
          WHERE p.proowner = ANY (r27_oids)
            AND p.oid NOT IN (SELECT to_regprocedure(sig) FROM v307_routines WHERE to_regprocedure(sig) IS NOT NULL)
+           AND p.oid NOT IN (SELECT to_regprocedure(sig) FROM r45_routines WHERE to_regprocedure(sig) IS NOT NULL)
+        UNION ALL
+        SELECT 'differs ' || e.sig FROM r45_routines e JOIN pg_proc p ON p.oid = to_regprocedure(e.sig)
+         WHERE NOT (p.proowner = e.own::regrole AND p.prosecdef AND p.prokind = 'f'
+                AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+                AND md5(p.prosrc) = e.src_md5
+                AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
+                AND p.pronargdefaults = 0 AND NOT p.proisstrict AND NOT p.proleakproof AND p.provolatile = 'v'
+                AND (SELECT count(*) FROM pg_proc o WHERE o.pronamespace = p.pronamespace AND o.proname = p.proname) = 1
+                AND ARRAY(SELECT a.grantee::regrole::text || '/' || a.grantor::regrole::text || '/'
+                                 || a.privilege_type || '/' || a.is_grantable
+                            FROM aclexplode(p.proacl) a ORDER BY 1)
+                    = ARRAY(SELECT x FROM unnest(ARRAY[e.own || '/' || e.own || '/EXECUTE/false',
+                                                       e.caller || '/' || e.own || '/EXECUTE/false']) x ORDER BY 1))
         UNION ALL
         SELECT 'missing ' || e.sig FROM v307_routines e WHERE to_regprocedure(e.sig) IS NULL
         UNION ALL
@@ -1099,7 +1126,14 @@ BEGIN
                                  || a.privilege_type || '/' || a.is_grantable
                             FROM aclexplode(p.proacl) a ORDER BY 1)
                     = ARRAY(SELECT x FROM unnest(ARRAY[e.own || '/' || e.own || '/EXECUTE/false',
-                                                       e.caller || '/' || e.own || '/EXECUTE/false']) x ORDER BY 1))
+                                                       e.caller || '/' || e.own || '/EXECUTE/false']
+                                                 -- R45: the two writers r39_plan and r39_record_dispatch call
+                                                 || CASE WHEN e.sig IN ('public.write_actuator_command_outbox_enqueue(uuid,uuid,uuid,text,text,text,text,jsonb,text)',
+                                                                        'public.write_iot_command_dispatch_dispatch(uuid,uuid,text,text,text,text,text,text,text,boolean,text,jsonb,jsonb)')
+                                                              AND EXISTS (SELECT FROM aclexplode(p.proacl) g
+                                                                           WHERE g.grantee::regrole::text = 'sahool_r39_plan_owner')
+                                                         THEN ARRAY['sahool_r39_plan_owner/' || e.own || '/EXECUTE/false']
+                                                         ELSE '{}'::text[] END) x ORDER BY 1))
     ) d(x);
     IF detail IS NOT NULL THEN problems := problems || ('routines: ' || detail); END IF;
 
@@ -1167,7 +1201,9 @@ $v307_verify$;
 DO $verify$
 BEGIN
  IF (SELECT count(*) FROM pg_roles WHERE left(rolname,11)='sahool_r27_' AND NOT (rolsuper OR rolcanlogin OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication OR has_schema_privilege(oid,'public','CREATE')))<>13 THEN RAISE EXCEPTION 'role mismatch'; END IF;
- IF (SELECT count(*) FROM pg_proc p JOIN pg_roles r ON p.proowner=r.oid WHERE left(r.rolname,11)='sahool_r27_' AND p.pronamespace='public'::regnamespace AND p.prosecdef)<>51 THEN RAISE EXCEPTION 'routine mismatch'; END IF;
+ IF (SELECT count(*) FROM pg_proc p JOIN pg_roles r ON p.proowner=r.oid WHERE left(r.rolname,11)='sahool_r27_' AND p.pronamespace='public'::regnamespace AND p.prosecdef
+     -- R45's three (see the header), checked exactly in the block above
+     AND p.oid NOT IN (SELECT to_regprocedure(s) FROM unnest(ARRAY['public.r39_register_device(uuid,text,text,text,text,text)','public.r39_ingest(uuid,text,text,numeric,text,timestamp with time zone,boolean)','public.confirm_imagery_tracking(character varying,uuid,double precision,double precision,double precision,double precision)']) s WHERE to_regprocedure(s) IS NOT NULL))<>51 THEN RAISE EXCEPTION 'routine mismatch'; END IF;
  IF EXISTS(SELECT FROM pg_proc p JOIN pg_roles r ON p.proowner=r.oid CROSS JOIN pg_roles x WHERE left(r.rolname,11)='sahool_r27_' AND NOT x.rolsuper AND left(x.rolname,11)<>'sahool_r27_' AND has_function_privilege(x.oid,p.oid,'EXECUTE') AND NOT EXISTS (SELECT FROM aclexplode(p.proacl) c WHERE c.grantee<>p.proowner AND pg_has_role(x.oid,c.grantee,'MEMBER'))) THEN RAISE EXCEPTION 'unexpected consumer'; END IF;
 END $verify$;
 DO $v307_done$

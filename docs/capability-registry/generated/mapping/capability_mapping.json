@@ -15,21 +15,21 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8127,
+    "files_scanned": 8131,
     "files_by_kind": {
       "backend": 1340,
-      "database": 394,
+      "database": 396,
       "governance": 92,
       "mobile": 427,
-      "other": 2312,
-      "tests": 2938,
+      "other": 2313,
+      "tests": 2939,
       "web": 624
     },
-    "unmapped_artifacts": 3874,
-    "ambiguous_artifacts": 288,
+    "unmapped_artifacts": 3875,
+    "ambiguous_artifacts": 289,
     "files_by_reading": {
-      "python_functional": 4454,
-      "raw": 3673
+      "python_functional": 4455,
+      "raw": 3676
     },
     "test_dependency_files": 2273,
     "test_dependency_edges": 7143,
@@ -1729,6 +1729,14 @@
           ]
         },
         {
+          "path": "migrations/v310_staging_ownership_sync.sql",
+          "score": 12,
+          "signals": [
+            "content:model promotion",
+            "content:model rollback"
+          ]
+        },
+        {
           "value": "model_promotion_history_runtime @ migrations/v108_phase10_feature_store_model_registry_runtime.sql:138",
           "score": 12
         },
@@ -1876,6 +1884,30 @@
         },
         {
           "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:291",
+          "score": 12
+        },
+        {
+          "value": "sahool_v310.allow_install @ migrations/v310_staging_ownership_sync.sql:88",
+          "score": 12
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:114",
+          "score": 12
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:402",
+          "score": 12
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:452",
+          "score": 12
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:470",
+          "score": 12
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:511",
           "score": 12
         },
         {
@@ -2067,8 +2099,8 @@
       "evidence_counts": {
         "backend": 5,
         "routes": 93,
-        "database": 59,
-        "events": 9,
+        "database": 60,
+        "events": 15,
         "web": 0,
         "mobile": 0,
         "tests": 10,
@@ -27287,6 +27319,30 @@
           "score": 9
         },
         {
+          "value": "sahool_v310.allow_install @ migrations/v310_staging_ownership_sync.sql:88",
+          "score": 9
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:114",
+          "score": 9
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:402",
+          "score": 9
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:452",
+          "score": 9
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:470",
+          "score": 9
+        },
+        {
+          "value": "sahool_v310.mode @ migrations/v310_staging_ownership_sync.sql:511",
+          "score": 9
+        },
+        {
           "value": "soil-observation.v1 @ tests_v9/test_soil_runtime_certification_integration.py:81",
           "score": 9
         },
@@ -28062,6 +28118,14 @@
         },
         {
           "path": "tests_v9/test_v198_external_ingest_sources_static.py",
+          "score": 9,
+          "signals": [
+            "content:rls",
+            "content:row level security"
+          ]
+        },
+        {
+          "path": "tests_v9/test_v310_staging_ownership_sync_live_pg.py",
           "score": 9,
           "signals": [
             "content:rls",
@@ -28960,16 +29024,16 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 886
+        "database": 887
       },
       "evidence_counts": {
         "backend": 17,
         "routes": 19,
         "database": 100,
-        "events": 33,
+        "events": 39,
         "web": 0,
         "mobile": 0,
-        "tests": 98,
+        "tests": 99,
         "governance": 0,
         "other_evidence": 95
       },
@@ -29445,55 +29509,55 @@
       ],
       "events": [
         {
-          "value": "public.field_state_snapshots @ migrations/v307_r27_owner_write_functions.sql:144",
+          "value": "public.field_state_snapshots @ migrations/v307_r27_owner_write_functions.sql:152",
           "score": 17
         },
         {
-          "value": "public.field_state_snapshots @ migrations/v307_r27_owner_write_functions.sql:971",
+          "value": "public.field_state_snapshots @ migrations/v307_r27_owner_write_functions.sql:979",
           "score": 17
         },
         {
-          "value": "public.imagery_automation_fields @ migrations/v307_r27_owner_write_functions.sql:144",
+          "value": "public.imagery_automation_fields @ migrations/v307_r27_owner_write_functions.sql:152",
           "score": 17
         },
         {
-          "value": "public.imagery_automation_fields @ migrations/v307_r27_owner_write_functions.sql:972",
+          "value": "public.imagery_automation_fields @ migrations/v307_r27_owner_write_functions.sql:980",
           "score": 17
         },
         {
-          "value": "public.marketplace_plugin_execution_runs @ migrations/v307_r27_owner_write_functions.sql:1007",
+          "value": "public.marketplace_plugin_execution_runs @ migrations/v307_r27_owner_write_functions.sql:1015",
           "score": 17
         },
         {
-          "value": "public.marketplace_plugin_execution_runs @ migrations/v307_r27_owner_write_functions.sql:1009",
+          "value": "public.marketplace_plugin_execution_runs @ migrations/v307_r27_owner_write_functions.sql:1017",
           "score": 17
         },
         {
-          "value": "public.marketplace_plugin_execution_runs @ migrations/v307_r27_owner_write_functions.sql:485",
+          "value": "public.marketplace_plugin_execution_runs @ migrations/v307_r27_owner_write_functions.sql:493",
           "score": 17
         },
         {
-          "value": "sahool_v307.db_mode @ migrations/v307_r27_owner_write_functions.sql:114",
+          "value": "sahool_v307.db_mode @ migrations/v307_r27_owner_write_functions.sql:122",
           "score": 17
         },
         {
-          "value": "sahool_v307.db_mode @ migrations/v307_r27_owner_write_functions.sql:418",
+          "value": "sahool_v307.db_mode @ migrations/v307_r27_owner_write_functions.sql:426",
           "score": 17
         },
         {
-          "value": "sahool_v307.db_mode @ migrations/v307_r27_owner_write_functions.sql:85",
+          "value": "sahool_v307.db_mode @ migrations/v307_r27_owner_write_functions.sql:872",
           "score": 17
         },
         {
-          "value": "sahool_v307.db_mode @ migrations/v307_r27_owner_write_functions.sql:864",
+          "value": "sahool_v307.db_mode @ migrations/v307_r27_owner_write_functions.sql:93",
           "score": 17
         },
         {
-          "value": "sahool_v307.role_mode @ migrations/v307_r27_owner_write_functions.sql:84",
+          "value": "sahool_v307.role_mode @ migrations/v307_r27_owner_write_functions.sql:101",
           "score": 17
         },
         {
-          "value": "sahool_v307.role_mode @ migrations/v307_r27_owner_write_functions.sql:93",
+          "value": "sahool_v307.role_mode @ migrations/v307_r27_owner_write_functions.sql:92",
           "score": 17
         },
         {
@@ -38154,6 +38218,10 @@
     },
     {
       "path": "migrations/v304_water_ledger_rain_provenance.sql",
+      "kind": "database"
+    },
+    {
+      "path": "migrations/v310_staging_ownership_sync.down.sql",
       "kind": "database"
     },
     {
@@ -53264,6 +53332,28 @@
           "signals": [
             "path:field task",
             "content:field task"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "migrations/v310_staging_ownership_sync.sql",
+      "kind": "database",
+      "candidates": [
+        {
+          "capability_id": "DEC-010",
+          "score": 12,
+          "signals": [
+            "content:model promotion",
+            "content:model rollback"
+          ]
+        },
+        {
+          "capability_id": "SEC-001",
+          "score": 9,
+          "signals": [
+            "content:rls",
+            "content:row level security"
           ]
         }
       ]

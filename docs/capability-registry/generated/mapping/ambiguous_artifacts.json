@@ -2754,6 +2754,28 @@
     ]
   },
   {
+    "path": "migrations/v310_staging_ownership_sync.sql",
+    "kind": "database",
+    "candidates": [
+      {
+        "capability_id": "DEC-010",
+        "score": 12,
+        "signals": [
+          "content:model promotion",
+          "content:model rollback"
+        ]
+      },
+      {
+        "capability_id": "SEC-001",
+        "score": 9,
+        "signals": [
+          "content:rls",
+          "content:row level security"
+        ]
+      }
+    ]
+  },
+  {
     "path": "migrations/v58_field_boundary_quality.sql",
     "kind": "database",
     "candidates": [
