@@ -186,16 +186,24 @@ class Live:
             )
         finally:
             try:
+                # Every role gets its own attempt: one failed DROP must not strand the rest.
+                failures = []
                 for role in reversed(self.created):
-                    if not await self.admin.fetchval(
-                        "SELECT 1 FROM pg_roles WHERE rolname = $1", role
-                    ):
-                        continue
-                    await self.admin.execute(
-                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1",
-                        role,
-                    )
-                    await self.admin.execute(f'DROP OWNED BY "{role}"; DROP ROLE "{role}"')
+                    try:
+                        if not await self.admin.fetchval(
+                            "SELECT 1 FROM pg_roles WHERE rolname = $1", role
+                        ):
+                            continue
+                        await self.admin.execute(
+                            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                            "WHERE usename = $1",
+                            role,
+                        )
+                        await self.admin.execute(f'DROP OWNED BY "{role}"; DROP ROLE "{role}"')
+                    except Exception as error:  # noqa: BLE001 - re-raised below
+                        failures.append(error)
+                if failures and not any(exc):
+                    raise failures[0]
             finally:
                 await self.admin.close()
 
@@ -467,5 +475,65 @@ def test_verify_role_split_refuses_a_reader_with_any_write_path(path):
             finally:
                 await reader.close()
                 await writer.close()
+
+    asyncio.run(scenario())
+
+
+def test_verify_role_split_refuses_a_reader_that_can_become_the_table_owner():
+    """A NOINHERIT member of a non-superuser owner that revoked its own privileges.
+
+    has_table_privilege sees nothing, yet SET ROLE to the owner can re-grant INSERT. The
+    table's original owner is restored before teardown, so DROP OWNED never reaches it.
+    """
+
+    async def scenario():
+        async with Live() as live:
+            suffix = uuid.uuid4().hex[:10]
+            x, owner = f"wsx_{suffix}", f"wso_{suffix}"
+            password = uuid.uuid4().hex
+            original = await live.admin.fetchval(
+                "SELECT relowner::regrole::text FROM pg_class WHERE oid = 'weather_signals'::regclass"
+            )
+            await live.admin.execute(
+                f"CREATE ROLE \"{x}\" LOGIN PASSWORD '{password}' "
+                "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;"
+                f'GRANT USAGE ON SCHEMA public TO "{x}";'
+                f'GRANT SELECT ON weather_signals, field_weather_overlay TO "{x}";'
+            )
+            live.created.append(x)
+            await live.admin.execute(
+                f'CREATE ROLE "{owner}" NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT'
+            )
+            live.created.append(owner)
+            try:
+                await live.admin.execute(
+                    f'ALTER TABLE weather_signals OWNER TO "{owner}";'
+                    f'REVOKE ALL ON weather_signals FROM "{owner}";'
+                    f'GRANT "{owner}" TO "{x}";'
+                )
+                blind = await live.admin.fetchval(
+                    "SELECT NOT has_table_privilege($1, 'weather_signals', "
+                    "'INSERT,UPDATE,DELETE,TRUNCATE')",
+                    owner,
+                )
+                assert blind, (
+                    "the owner must hold no table privilege for this case to mean anything"
+                )
+                reader = await asyncpg.connect(
+                    _with_credentials(ADMIN_DSN, x, password), statement_cache_size=0
+                )
+                writer = await asyncpg.connect(live.dsn[live.writer], statement_cache_size=0)
+                try:
+                    with pytest.raises(RuntimeError, match="separation failed"):
+                        await live.engine.verify_role_split(reader, writer)
+                finally:
+                    await reader.close()
+                    await writer.close()
+            finally:
+                # Back to the original owner, with the owner's own privileges it had before.
+                await live.admin.execute(
+                    f"ALTER TABLE weather_signals OWNER TO {original};"
+                    f"GRANT ALL ON weather_signals TO {original}"
+                )
 
     asyncio.run(scenario())

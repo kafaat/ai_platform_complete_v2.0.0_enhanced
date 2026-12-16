@@ -44145,7 +44145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "de5770e49dcb7de7d4f95134fccc8f7f965524253a24f1ac65178567d0b012c6"
+          "content": "921158e5105666286a52da0aac3ed2ae166556b9aa4013afffa1eb00c384206c"
         }
       ],
       "name": "services/weather-signal-engine/src/main.py",

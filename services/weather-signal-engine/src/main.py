@@ -306,7 +306,12 @@ async def verify_role_split(reader, writer):
                       WHERE pg_has_role(current_user, g.oid, 'MEMBER')
                         AND (has_any_column_privilege(g.oid, 'weather_signals', 'INSERT')
                              OR has_any_column_privilege(g.oid, 'weather_signals', 'UPDATE')
-                             OR has_table_privilege(g.oid, 'weather_signals', 'DELETE,TRUNCATE')))
+                             OR has_table_privilege(g.oid, 'weather_signals', 'DELETE,TRUNCATE')
+                             -- Ownership is not a grant: an owner that revoked its own
+                             -- privileges is invisible to has_*_privilege yet can re-grant
+                             -- them, so membership in the owner counts as a write path.
+                             OR g.oid = (SELECT c.relowner FROM pg_class c
+                                         WHERE c.oid = 'weather_signals'::regclass)))
                  AS can_mutate,
                has_table_privilege('weather_signals','INSERT')
                  AND has_table_privilege('weather_signals','DELETE')
