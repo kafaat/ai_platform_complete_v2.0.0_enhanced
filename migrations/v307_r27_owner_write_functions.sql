@@ -90,7 +90,7 @@ $v307_state$;
 -- The 13 roles, in the order and with the attributes install27.sql created them.
 DO $v307_roles$
 BEGIN
-    IF current_setting('sahool_v307.role_mode') <> 'create' THEN RETURN; END IF;
+    IF current_setting('sahool_v307.role_mode', true) IS DISTINCT FROM 'create' THEN RETURN; END IF;
     CREATE ROLE sahool_r27_owner_platform NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
     CREATE ROLE sahool_r27_owner_devices NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
     CREATE ROLE sahool_r27_owner_imagery NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
@@ -111,7 +111,7 @@ DO $install27$
 DECLARE
     principals text[] := ARRAY['sahool_r27_owner_platform', 'sahool_r27_owner_devices', 'sahool_r27_owner_imagery', 'sahool_r27_call_auth', 'sahool_r27_call_field', 'sahool_r27_call_actuator', 'sahool_r27_call_platform'];
     owner_names text[] := ARRAY['sahool_r27_owner_platform', 'sahool_r27_owner_devices', 'sahool_r27_owner_imagery'];
-    fresh boolean := current_setting('sahool_v307.db_mode') = 'install';
+    fresh boolean := current_setting('sahool_v307.db_mode', true) IS NOT DISTINCT FROM 'install';
     admin_name text := current_user;
     principal text;
     item record;
@@ -415,7 +415,7 @@ $install27$;
 -- ALTER DEFAULT PRIVILEGES names its lease owner. Install mode only.
 DO $v307_install$
 BEGIN
-    IF current_setting('sahool_v307.db_mode') <> 'install' THEN RETURN; END IF;
+    IF current_setting('sahool_v307.db_mode', true) IS DISTINCT FROM 'install' THEN RETURN; END IF;
     EXECUTE $v307_rest$
 GRANT SELECT(idempotency_key) ON public.actuator_command_outbox TO sahool_r27_owner_devices;
 -- Run once, inside the caller's transaction. No application role bindings.
@@ -861,7 +861,7 @@ DO $v307_r31$
 DECLARE
     item record;
 BEGIN
-    IF current_setting('sahool_v307.db_mode') <> 'verify' THEN RETURN; END IF;
+    IF current_setting('sahool_v307.db_mode', true) IS DISTINCT FROM 'verify' THEN RETURN; END IF;
     FOR item IN SELECT * FROM (VALUES
         ('public.write_imagery_automation_fields_vegetation(text, float8, date)', '7d821e1d2b6efb3c19bee712479f5383', $v307_ddl$CREATE OR REPLACE FUNCTION public.write_imagery_automation_fields_vegetation(text, float8, date)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
