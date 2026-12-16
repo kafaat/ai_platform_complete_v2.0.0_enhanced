@@ -9105,7 +9105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "17bb9a2e450023d5c4e183718d7756aaaaacba585cc080f65a57c96b553de1e1"
+          "content": "384c1ed95ba004613f4c877ccf10cea5419fd2e3b53388327244f99ad2e69ff7"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9125,7 +9125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3fe2c27e9512ae37f022bc5c7bc2962fc8be106df8f5425e77804357480e10cc"
+          "content": "07f0f3fe7379c81a63785512ab84d554242b1732bff2a8fd69a9ce0b20344220"
         }
       ],
       "name": "migrations/apply_in_compose.sh",
@@ -9135,7 +9135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5fb048f18f0078c4bef8c9ab283d4eefcefa4afabf6bec2475c1ff0a5bd20e15"
+          "content": "ded0855a5b750a8c31bd03224c6098405b3cc92cf1f24bbe3fb35b3ba7940a52"
         }
       ],
       "name": "migrations/bootstrap_postgres.sh",
@@ -9185,7 +9185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "23ee20aeebcea83b4a80f7dc927b98ab232b69973941ffa86a45d4e9d55faeca"
+          "content": "31b4c4f54bf4ff91fd778ea481dda7d559409ad6b33d02b719eaedcc0e8f77bc"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11629,6 +11629,26 @@
         }
       ],
       "name": "migrations/v306_scouting_draft_replay_receipts.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7c447f097483ab04adbf4979bb8e986d08a37f799839868bafd5f8e8582a0054"
+        }
+      ],
+      "name": "migrations/v307_r27_owner_write_functions.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dae10ab3029817be2e55e774b853b65f1d38378e2f4a02306126aa3b4925b21f"
+        }
+      ],
+      "name": "migrations/v307_r27_owner_write_functions.sql",
       "type": "file"
     },
     {

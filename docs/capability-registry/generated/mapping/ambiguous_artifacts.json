@@ -6825,6 +6825,28 @@
     ]
   },
   {
+    "path": "tests_v9/test_r27_owner_write_functions_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 8,
+        "signals": [
+          "content:rls",
+          "content:row level security"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
     "path": "tests_v9/test_roadmap_phase23.py",
     "kind": "tests",
     "candidates": [

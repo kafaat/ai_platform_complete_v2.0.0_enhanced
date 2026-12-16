@@ -9904,6 +9904,7 @@
         "tests_v9/test_freshness_page_live_pg.py",
         "tests_v9/test_ndvi_seed_purge_live_pg.py",
         "tests_v9/test_perf05_alert_run_reads_shared_inputs_once_live_pg.py",
+        "tests_v9/test_r27_owner_write_functions_live_pg.py",
         "tests_v9/test_vegetation.py"
       ],
       "learning_linked": false,
@@ -10296,6 +10297,11 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_perf05_alert_run_reads_shared_inputs_once_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_r27_owner_write_functions_live_pg.py",
           "signal": "pytest.mark.integration"
         },
         {
@@ -11699,6 +11705,7 @@
         "tests_v9/test_live_pg_fake_connection_debt.py",
         "tests_v9/test_m4_bootstrap_pg16.py",
         "tests_v9/test_migration_rerun_safety_live_pg.py",
+        "tests_v9/test_r27_owner_write_functions_live_pg.py",
         "tests_v9/test_rls_isolation.py",
         "tests_v9/test_rls_isolation_negative.py",
         "tests_v9/test_rls_role_hardening_v66.py",
@@ -12036,6 +12043,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_notification_tenant_isolation.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_r27_owner_write_functions_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
