@@ -25,8 +25,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from api.gis_geometry_guard import guard_field_geometry
 from api.raster_service_client import (
@@ -162,6 +163,60 @@ def _parse_capture_time(value: str | None) -> datetime | None:
     return parsed
 
 
+
+def _as_sql_date(value):
+    """Use the calendar date supplied by the imagery product, including STAC ISO timestamps."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).date()
+
+
+@asynccontextmanager
+async def _imagery_writer(pool, tenant):
+    """Only for self-contained transactions, never for a caller-owned connection."""
+    mode = os.getenv("SAHOOL_IMAGERY_OWNER_WRITES", "0")
+    if mode == "0":
+        async with pool.acquire() as conn, conn.transaction():
+            yield conn, False
+        return
+    if mode != "1" or not tenant:
+        raise ValueError("Invalid imagery writer configuration or tenant")
+    import asyncpg
+
+    dsn = os.environ.get("R29_DATABASE_URL", "")
+    if not dsn.startswith(("postgresql://", "postgres://")):
+        raise ValueError("Missing imagery writer connection")
+    conn = await asyncpg.connect(dsn, timeout=5, command_timeout=12)
+    try:
+        async with conn.transaction():
+            valid = await conn.fetchval(
+                """SELECT session_user=current_user AND current_user='sahool_r29_platform'
+                   AND (SELECT count(*)=1 AND bool_and(roleid='sahool_r27_call_platform'::regrole AND NOT admin_option)
+                        FROM pg_auth_members WHERE member=session_user::regrole)
+                   AND (SELECT count(*)=2 AND bool_and(prosecdef AND proowner='sahool_r27_owner_imagery'::regrole
+                            AND md5(prosrc)=CASE proname
+                                WHEN 'write_imagery_automation_fields_vegetation' THEN '55e5a15147585b46888795dbc3b49fe7'
+                                ELSE '98b86044f6110eff9e044ebab25b7c29' END)
+                        FROM pg_proc WHERE pronamespace='public'::regnamespace
+                            AND proname IN ('write_imagery_automation_fields_vegetation','write_imagery_automation_fields_moisture'))
+                   AND pg_has_role(current_user,'sahool_r27_call_platform','USAGE')
+                   AND NOT has_table_privilege('public.imagery_automation_fields',
+                                                'INSERT,UPDATE,DELETE,TRUNCATE')
+                   AND NOT has_any_column_privilege('public.imagery_automation_fields','INSERT,UPDATE')
+                   AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+                   FROM pg_roles WHERE rolname=current_user"""
+            )
+            if not valid:
+                raise RuntimeError("Unexpected imagery writer identity")
+            yield conn, True
+    finally:
+        await conn.close(timeout=3)
+
+
 class ImageryAutomation:
     """يتابع حقولاً، يكتشف صوراً جديدة، يُطلق حساب المؤشّرات.
 
@@ -264,10 +319,11 @@ class ImageryAutomation:
         if self._pool is None:
             return
         try:
-            async with self._pool.acquire() as conn:
-                async with conn.transaction():
-                    await self._set_tenant_context_if_any(conn, tf.tenant_id)
-                    await conn.execute(
+            async with _imagery_writer(self._pool, tf.tenant_id) as (conn, dedicated):
+                await self._set_tenant_context_if_any(conn, tf.tenant_id)
+                await conn.execute(
+                    "SELECT * FROM public.write_imagery_automation_fields_refresh($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)"
+                    if dedicated else (
                         "INSERT INTO imagery_automation_fields "
                         "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north, "
                         " last_image_id, last_image_date, last_checked_at, "
@@ -282,21 +338,22 @@ class ImageryAutomation:
                         " last_checked_at=NOW(), "
                         " last_indicator_job=EXCLUDED.last_indicator_job, "
                         " new_images_found=EXCLUDED.new_images_found, "
-                        " check_errors=EXCLUDED.check_errors",
-                        tf.field_id,
-                        tf.tenant_id,
-                        tf.bbox[0],
-                        tf.bbox[1],
-                        tf.bbox[2],
-                        tf.bbox[3],
-                        tf.last_image_id,
-                        tf.last_image_date,
-                        tf.last_indicator_job,
-                        tf.new_images_found,
-                        tf.check_errors,
-                    )
+                        " check_errors=EXCLUDED.check_errors"
+                    ),
+                    tf.field_id,
+                    tf.tenant_id,
+                    tf.bbox[0],
+                    tf.bbox[1],
+                    tf.bbox[2],
+                    tf.bbox[3],
+                    tf.last_image_id,
+                    _as_sql_date(tf.last_image_date),
+                    tf.last_indicator_job,
+                    tf.new_images_found,
+                    tf.check_errors,
+                )
         except Exception as e:  # noqa: BLE001
-            logger.warning("فشل حفظ حقل الصور %s: %s", tf.field_id, e)
+            logger.warning("فشل حفظ حقل الصور %s: %s", tf.field_id, type(e).__name__)
 
     def register_field(
         self, field_id: str, bbox: list[float], tenant_id: str | None = None
@@ -890,7 +947,7 @@ class ImageryAutomation:
             # `is not False`: بدائل قديمة تُرجِع None تُعَدّ نجاحاً (لا تغيير سلوك لها).
             return ndvi_ok is not False and spectral_ok is not False
         except Exception as e:  # noqa: BLE001
-            logger.warning("فشل طلب مؤشّرات الحقل %s: %s", tf.field_id, e)
+            logger.warning("فشل طلب مؤشّرات الحقل %s: %s", tf.field_id, type(e).__name__)
             return False
 
     async def _await_batch_terminal(self, tf: TrackedField, batch_body: dict) -> bool:
@@ -1020,7 +1077,7 @@ class ImageryAutomation:
             tf.last_ndvi_date = self._image_date(image)
             return await self._persist_ndvi(tf)
         except Exception as e:  # noqa: BLE001 — best-effort، لا يكسر الأتمتة أبداً
-            logger.debug("جمع قيمة NDVI تخطٍّ للحقل %s: %s", tf.field_id, e)
+            logger.debug("جمع قيمة NDVI تخطٍّ للحقل %s: %s", tf.field_id, type(e).__name__)
             return False
 
     async def _collect_spectral_values(
@@ -1048,7 +1105,7 @@ class ImageryAutomation:
                 return await self._persist_spectral(tf)
             return True
         except Exception as e:  # noqa: BLE001 — best-effort، لا يكسر الأتمتة أبداً
-            logger.debug("جمع NDMI/MSI تخطٍّ للحقل %s: %s", tf.field_id, e)
+            logger.debug("جمع NDMI/MSI تخطٍّ للحقل %s: %s", tf.field_id, type(e).__name__)
             return False
 
     async def _persist_ndvi(self, tf: TrackedField) -> bool:
@@ -1058,19 +1115,21 @@ class ImageryAutomation:
         if self._pool is None:
             return True
         try:
-            async with self._pool.acquire() as conn:
-                async with conn.transaction():
-                    await self._set_tenant_context_if_any(conn, tf.tenant_id)
-                    await conn.execute(
+            async with _imagery_writer(self._pool, tf.tenant_id) as (conn, dedicated):
+                await self._set_tenant_context_if_any(conn, tf.tenant_id)
+                status = await conn.execute(
+                    "SELECT * FROM public.write_imagery_automation_fields_vegetation($1,$2,$3)"
+                    if dedicated else (
                         "UPDATE imagery_automation_fields "
-                        "SET last_ndvi_mean = $2, last_ndvi_date = $3::date WHERE field_id = $1",
-                        tf.field_id,
-                        tf.last_ndvi_mean,
-                        tf.last_ndvi_date,
-                    )
-            return True
+                        "SET last_ndvi_mean = $2, last_ndvi_date = $3::date WHERE field_id = $1"
+                    ),
+                    tf.field_id,
+                    tf.last_ndvi_mean,
+                    _as_sql_date(tf.last_ndvi_date),
+                )
+            return dedicated or status == "UPDATE 1"
         except Exception as e:  # noqa: BLE001 — حفظ best-effort
-            logger.warning("حفظ NDVI تعذّر للحقل %s: %s", tf.field_id, e)
+            logger.warning("حفظ NDVI تعذّر للحقل %s: %s", tf.field_id, type(e).__name__)
             return False
 
     async def _persist_spectral(self, tf: TrackedField) -> bool:
@@ -1082,25 +1141,27 @@ class ImageryAutomation:
         if self._pool is None:
             return True
         try:
-            async with self._pool.acquire() as conn:
-                async with conn.transaction():
-                    await self._set_tenant_context_if_any(conn, tf.tenant_id)
-                    await conn.execute(
+            async with _imagery_writer(self._pool, tf.tenant_id) as (conn, dedicated):
+                await self._set_tenant_context_if_any(conn, tf.tenant_id)
+                status = await conn.execute(
+                    "SELECT * FROM public.write_imagery_automation_fields_moisture($1,$2,$3,$4,$5)"
+                    if dedicated else (
                         "UPDATE imagery_automation_fields SET "
                         "last_ndmi_mean = COALESCE($2, last_ndmi_mean), "
                         "last_ndmi_date = COALESCE($3::date, last_ndmi_date), "
                         "last_msi_mean = COALESCE($4, last_msi_mean), "
                         "last_msi_date = COALESCE($5::date, last_msi_date) "
-                        "WHERE field_id = $1",
-                        tf.field_id,
-                        tf.last_ndmi_mean,
-                        tf.last_ndmi_date,
-                        tf.last_msi_mean,
-                        tf.last_msi_date,
-                    )
-            return True
+                        "WHERE field_id = $1"
+                    ),
+                    tf.field_id,
+                    tf.last_ndmi_mean,
+                    _as_sql_date(tf.last_ndmi_date),
+                    tf.last_msi_mean,
+                    _as_sql_date(tf.last_msi_date),
+                )
+            return dedicated or status == "UPDATE 1"
         except Exception as e:  # noqa: BLE001 — حفظ best-effort
-            logger.warning("حفظ NDMI/MSI تعذّر للحقل %s: %s", tf.field_id, e)
+            logger.warning("حفظ NDMI/MSI تعذّر للحقل %s: %s", tf.field_id, type(e).__name__)
             return False
 
 
