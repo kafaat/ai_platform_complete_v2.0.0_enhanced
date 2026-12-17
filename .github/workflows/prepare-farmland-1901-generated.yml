@@ -1,0 +1,72 @@
+name: Prepare Farmland 1901 exact-head generated evidence
+on:
+  push:
+    branches: [ci/prepare-farmland-1901-generated-20261217]
+    paths: [.github/workflows/prepare-farmland-1901-generated.yml]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  SEED: 4360d3f7e57cc23df3a3fc3eafe4098e80a51e9d
+  BASE: 8529dbbb9bb41ab818d18e761c3f69447339733f
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 4360d3f7e57cc23df3a3fc3eafe4098e80a51e9d
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install official generator dependencies
+        run: |
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0
+      - name: Verify source scope and format without semantic changes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" "$SEED"
+          printf '%s\n' services/sahool-platform/api/irrigation_runtime_orchestrator.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py | LC_ALL=C sort > "$RUNNER_TEMP/expected"
+          git diff --name-only "$BASE" "$SEED" | LC_ALL=C sort > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          test -z "$(git status --porcelain)"
+          python - <<'PY'
+          import ast
+          import os
+          import pathlib
+          import subprocess
+          paths = pathlib.Path(os.environ["RUNNER_TEMP"], "expected").read_text().splitlines()
+          before = {p: ast.dump(ast.parse(pathlib.Path(p).read_text()), include_attributes=False) for p in paths}
+          subprocess.run(["python", "-m", "ruff", "format", *paths], check=True)
+          after = {p: ast.dump(ast.parse(pathlib.Path(p).read_text()), include_attributes=False) for p in paths}
+          assert before == after, "format changed AST"
+          subprocess.run(["python", "-m", "ruff", "check", *paths], check=True)
+          subprocess.run(["python", "-m", "ruff", "format", "--check", *paths], check=True)
+          print("AST unchanged; focused Ruff PASS")
+          PY
+          git add -A
+      - name: Official regeneration and read-only validation
+        run: |
+          set -euo pipefail
+          bash scripts/ci/regenerate_all_generated.sh
+          git add -A
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e ':(exclude)services/sahool-platform/api/irrigation_runtime_orchestrator.py' ':(exclude)services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py' ':(exclude)services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py' ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          git diff --cached --check
+          git diff --cached --stat
+          mkdir -p "$RUNNER_TEMP/verified"
+          git diff --cached --binary --full-index > "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/verified/paths.txt"
+          git diff --cached --name-only -z | tar --null -T - -czf "$RUNNER_TEMP/verified/changed-files.tar.gz"
+          printf 'seed=%s\nbase_observed=%s\nseed_tree=%s\ngenerated_tree=%s\n' "$SEED" "$BASE" "$(git rev-parse 'HEAD^{tree}')" "$(git write-tree)" > "$RUNNER_TEMP/verified/identity"
+          (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt changed-files.tar.gz identity > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-farmland-1901
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: error
+          retention-days: 7
