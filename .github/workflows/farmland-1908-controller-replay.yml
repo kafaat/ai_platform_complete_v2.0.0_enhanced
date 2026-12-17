@@ -1,0 +1,52 @@
+name: Farmland 1908 native owner handoff replay
+on:
+  push:
+    branches:
+      - qa/farmland-1908-controller-replay-20261217
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Native RED and GREEN on pinned commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install pytest==8.3.5
+          mkdir -p /tmp/farmland-1908
+          export PYTHONPATH="$PWD/services/sahool-platform"
+          git checkout --detach de5d434c7935a9adb6484af17c1806170a30b8c9
+          test "$(git rev-parse HEAD)" = de5d434c7935a9adb6484af17c1806170a30b8c9
+          set +e
+          python -m pytest -q --noconftest tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_controller_edge_adapter.py --junitxml=/tmp/farmland-1908/red.xml
+          red=$?
+          set -e
+          test "$red" = 1
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse('/tmp/farmland-1908/red.xml')
+          failing = [case.attrib['name'] for case in root.iter('testcase') if case.find('failure') is not None]
+          assert len(failing) == 21, failing
+          assert all(any(name.startswith(prefix) for prefix in (
+              'test_machine_owner_isolation', 'test_controller_owner_and_machine_binding_isolation',
+              'test_graph_never_upgrades_blocked_controller', 'test_real_controller_alarm_survives_adapter_to_graph',
+              'test_verified_read_only_snapshot_and_graph_contract'
+          )) for name in failing), failing
+          assert not list(root.iter('error'))
+          print('RED verified:', len(failing), failing)
+          PY
+          git checkout --detach bc6956ab4121f464d9708a6bd8cc0df43899b2a6
+          test "$(git rev-parse HEAD)" = bc6956ab4121f464d9708a6bd8cc0df43899b2a6
+          python -m pytest -q --noconftest tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_controller_edge_adapter.py tests_v9/test_canonical_knowledge_to_hourly_mpc_runtime.py --junitxml=/tmp/farmland-1908/green.xml
+          git diff --exit-code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: farmland-1908-native-red-green
+          path: /tmp/farmland-1908/*.xml
