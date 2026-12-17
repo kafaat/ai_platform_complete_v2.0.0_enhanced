@@ -5675,7 +5675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "35505d000ded4c3aad533cf99ffc136cea6ece3d6f25e9e771e109e65e13d6d4"
+          "content": "62a6039e0f736674dff7436be47595d507a12337a9c0ada6644134a80e1e8e7b"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -28555,7 +28555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2f91ba3355809ad7b6fd2c85393b56b65bf8ba8690b7244c15862e317ae85f58"
+          "content": "f53245082ce4f5f7f5077fbccec99a5e0a990c32d47124644b6cdb124c26ddd6"
         }
       ],
       "name": "services/sahool-platform/api/imagery_automation.py",

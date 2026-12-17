@@ -940,3 +940,232 @@ async def test_imagery_registration_uses_restricted_owner_writer(database_urls):
             )
             await admin.execute(f'DROP ROLE IF EXISTS "{role_name}"')
         await admin.close()
+
+
+async def test_imagery_persist_writers_use_restricted_owner_functions(database_urls):
+    """Prove _persist_field, _persist_ndvi, and _persist_spectral under v307 + FORCE RLS.
+
+    - Unauthorized restricted LOGIN role (no direct INSERT/UPDATE, no sahool_r27_call_platform):
+      direct INSERT/UPDATE fails and all three persist methods return False + record
+      observable persist_failures (never false success).
+    - Restricted NOINHERIT writer role granted ONLY SELECT + sahool_r27_call_platform:
+      direct INSERT/UPDATE still fails, while _persist_field, _persist_ndvi, and
+      _persist_spectral succeed via v307 SECURITY DEFINER functions and restore current_user.
+    - Cross-tenant writes (tenant B targeting tenant A's field_id) return False, increment
+      persist_failures, and leave tenant A's row intact under FORCE RLS.
+    """
+    from datetime import date
+    from urllib.parse import urlparse, urlunparse
+
+    import asyncpg
+    from api.imagery_automation import ImageryAutomation, TrackedField
+
+    admin_url, _ = database_urls
+    parsed = urlparse(admin_url)
+    db_name = parsed.path.lstrip("/")
+    tag = uuid4().hex[:10]
+    tenant_a = uuid4()
+    tenant_b = uuid4()
+    field_id = f"f-persist-a-{tag}"
+    bbox = [44.0, 15.0, 44.1, 15.1]
+    unauth_role = f"r29_punauth_{tag}"
+    writer_role = f"r29_pwriter_{tag}"
+    pw = f"pw_{uuid4().hex}"
+
+    def _role_url(role_name: str) -> str:
+        host = parsed.hostname or "localhost"
+        port = f":{parsed.port}" if parsed.port else ""
+        return urlunparse(parsed._replace(netloc=f"{role_name}:{pw}@{host}{port}"))
+
+    admin = await asyncpg.connect(admin_url)
+    try:
+        await admin.execute(
+            "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2)",
+            field_id,
+            tenant_a,
+        )
+        for role_name in (unauth_role, writer_role):
+            await admin.execute(
+                f"CREATE ROLE \"{role_name}\" LOGIN PASSWORD '{pw}' "
+                "NOSUPERUSER NOBYPASSRLS NOINHERIT;"
+                f'GRANT CONNECT ON DATABASE "{db_name}" TO "{role_name}";'
+                f'GRANT USAGE ON SCHEMA public TO "{role_name}";'
+                f'GRANT SELECT ON TABLE public.imagery_automation_fields TO "{role_name}";'
+            )
+        await admin.execute(f'GRANT sahool_r27_call_platform TO "{writer_role}"')
+
+        def _make_tf(
+            tid: str,
+            *,
+            image_id: str,
+            day: str,
+            job_id: str,
+            veg: float,
+            moisture: float,
+            stress: float,
+            found: int,
+            errors: int,
+        ) -> TrackedField:
+            return TrackedField(
+                field_id=field_id,
+                bbox=bbox,
+                tenant_id=tid,
+                last_image_id=image_id,
+                last_image_date=day,
+                last_indicator_job=job_id,
+                last_ndvi_mean=veg,
+                last_ndvi_date=day[:10],
+                last_ndmi_mean=moisture,
+                last_ndmi_date=day[:10],
+                last_msi_mean=stress,
+                last_msi_date=day[:10],
+                new_images_found=found,
+                check_errors=errors,
+            )
+
+        async def _read_row():
+            return await admin.fetchrow(
+                "SELECT * FROM imagery_automation_fields WHERE field_id = $1",
+                field_id,
+            )
+
+        # 1) Unauthorized role: direct INSERT/UPDATE fails; all 3 persist methods fail observably.
+        async with asyncpg.create_pool(_role_url(unauth_role), min_size=1, max_size=2) as upool:
+            async with upool.acquire() as uconn:
+                with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                    async with uconn.transaction():
+                        await uconn.execute(
+                            "SELECT set_config('app.current_tenant', $1, true)", str(tenant_a)
+                        )
+                        await uconn.execute(
+                            "INSERT INTO imagery_automation_fields "
+                            "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north) "
+                            "VALUES ($1, $2, $3, $4, $5, $6)",
+                            field_id,
+                            tenant_a,
+                            *bbox,
+                        )
+            unauth_auto = ImageryAutomation()
+            unauth_auto.set_pool(upool)
+            tf_unauth = _make_tf(
+                str(tenant_a),
+                image_id="S2A_UNAUTH",
+                day="2026-04-01",
+                job_id="job-unauth",
+                veg=0.45,
+                moisture=0.12,
+                stress=0.88,
+                found=1,
+                errors=0,
+            )
+            assert await unauth_auto._persist_field(tf_unauth) is False
+            assert await unauth_auto._persist_ndvi(tf_unauth) is False
+            assert await unauth_auto._persist_spectral(tf_unauth) is False
+            assert unauth_auto.status()["persist_failures"] == 3
+            assert unauth_auto.status()["last_persist_error"] is not None
+            assert (
+                await admin.fetchval(
+                    "SELECT COUNT(*) FROM imagery_automation_fields WHERE field_id = $1",
+                    field_id,
+                )
+                == 0
+            )
+
+        # 2) Restricted writer role: direct INSERT/UPDATE still fails; all 3 v307 paths succeed.
+        async with asyncpg.create_pool(_role_url(writer_role), min_size=1, max_size=2) as wpool:
+            async with wpool.acquire() as wconn:
+                with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                    async with wconn.transaction():
+                        await wconn.execute(
+                            "SELECT set_config('app.current_tenant', $1, true)", str(tenant_a)
+                        )
+                        await wconn.execute(
+                            "INSERT INTO imagery_automation_fields "
+                            "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north) "
+                            "VALUES ($1, $2, $3, $4, $5, $6)",
+                            field_id,
+                            tenant_a,
+                            *bbox,
+                        )
+
+            writer_auto = ImageryAutomation()
+            writer_auto.set_pool(wpool)
+            tf_ok = _make_tf(
+                str(tenant_a),
+                image_id="S2A_OK_001",
+                day="2026-04-02T10:15:00Z",
+                job_id="job-ok-1",
+                veg=0.62,
+                moisture=0.21,
+                stress=0.74,
+                found=2,
+                errors=1,
+            )
+            assert await writer_auto._persist_field(tf_ok) is True
+            assert await writer_auto._persist_ndvi(tf_ok) is True
+            assert await writer_auto._persist_spectral(tf_ok) is True
+            assert writer_auto.status()["persist_failures"] == 0
+
+            async with wpool.acquire() as wconn:
+                assert await wconn.fetchval("SELECT current_user") == writer_role
+                with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                    async with wconn.transaction():
+                        await wconn.execute(
+                            "SELECT set_config('app.current_tenant', $1, true)", str(tenant_a)
+                        )
+                        await wconn.execute(
+                            "UPDATE imagery_automation_fields SET check_errors = 99 WHERE field_id = $1",
+                            field_id,
+                        )
+
+            row = await _read_row()
+            assert row is not None
+            assert row["tenant_id"] == tenant_a
+            assert row["last_image_id"] == "S2A_OK_001"
+            assert row["last_image_date"] == date(2026, 4, 2)
+            assert row["last_indicator_job"] == "job-ok-1"
+            assert row["new_images_found"] == 2
+            assert row["check_errors"] == 1
+            assert row["last_ndvi_mean"] == pytest.approx(0.62)
+            assert row["last_ndvi_date"] == date(2026, 4, 2)
+            assert row["last_ndmi_mean"] == pytest.approx(0.21)
+            assert row["last_ndmi_date"] == date(2026, 4, 2)
+            assert row["last_msi_mean"] == pytest.approx(0.74)
+            assert row["last_msi_date"] == date(2026, 4, 2)
+
+            # 3) Cross-tenant isolation under FORCE RLS: tenant B cannot mutate tenant A's row.
+            tf_foreign = _make_tf(
+                str(tenant_b),
+                image_id="S2A_HIJACK",
+                day="2026-04-09",
+                job_id="job-hijack",
+                veg=0.99,
+                moisture=0.99,
+                stress=0.99,
+                found=99,
+                errors=99,
+            )
+            assert await writer_auto._persist_field(tf_foreign) is False
+            assert await writer_auto._persist_ndvi(tf_foreign) is False
+            assert await writer_auto._persist_spectral(tf_foreign) is False
+            assert writer_auto.status()["persist_failures"] == 3
+
+            after = await _read_row()
+            assert tuple(after) == tuple(row)
+    finally:
+        await admin.execute(
+            "DELETE FROM imagery_automation_fields WHERE field_id = $1",
+            field_id,
+        )
+        await admin.execute(
+            "DELETE FROM fields WHERE field_id = $1",
+            field_id,
+        )
+        for role_name in (unauth_role, writer_role):
+            await admin.execute(f'REVOKE ALL ON DATABASE "{db_name}" FROM "{role_name}"')
+            await admin.execute(f'REVOKE ALL ON SCHEMA public FROM "{role_name}"')
+            await admin.execute(
+                f'REVOKE ALL ON TABLE public.imagery_automation_fields FROM "{role_name}"'
+            )
+            await admin.execute(f'DROP ROLE IF EXISTS "{role_name}"')
+        await admin.close()

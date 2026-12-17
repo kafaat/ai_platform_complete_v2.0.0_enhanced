@@ -101,6 +101,7 @@ async def _journey(monkeypatch) -> dict:
             f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{role}";'
             f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
             f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO "{role}";'
+            f'GRANT sahool_r27_call_platform TO "{role}";'
         )
 
     async def setup(conn):
