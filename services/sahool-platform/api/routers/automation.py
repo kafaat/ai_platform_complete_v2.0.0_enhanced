@@ -194,28 +194,45 @@ async def imagery_register_field_endpoint(
     req: ImageryFieldRegister,
     user: UserSchema = Depends(require_permission(Permission.OBSERVATION_RECORD)),
 ):
-    """يسجّل حقلاً (bbox) لمتابعة صور Sentinel الجديدة تلقائيّاً.
+    """Register a durable tracking intent using the field-creation owner path.
 
-    عند كلّ دورة جدولة: يُبحَث عن صور جديدة، وتُحسب المؤشّرات (NDVI) لها.
-    يُحفظ في القاعدة لو توفّرت (يبقى بعد إعادة التشغيل، لا إعادة معالجة).
-    الهويّة (tenant) من التوكن — تُمرَّر لـraster /process عند الحساب التلقائي.
-
-    عزل المستأجرين: الحفظ يجري على مسبح المهامّ (`sahool_jobs` المتجاوز لـRLS) بـ``ON CONFLICT (field_id)
-    DO UPDATE`` يكتب ``tenant_id`` — فيُتحقَّق أوّلاً أنّ الحقل يخصّ مستأجِر المُستدعي
-    (404 وإلّا) كي لا يستولي مستأجِرٌ على متابعة صور حقلٍ لغيره.
+    Authorization, insert and readback use one tenant transaction. The existing
+    scheduler recovers committed rows; this request does not alter process-local
+    registration state or use the jobs pool. A conflicting bbox is not an implicit edit.
     """
-    await _require_field_in_caller_tenant(user, req.field_id)
+    if len(req.bbox) != 4:
+        raise HTTPException(status_code=400, detail="bbox must contain four bounds")
+    tenant_id = str(user.tenant_id)
     try:
-        await imagery_automation.register_field_persistent(
-            req.field_id, req.bbox, tenant_id=str(user.tenant_id)
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        async with tenant_connection(user) as conn:
+            await _assert_field_owned(conn, user, req.field_id)
+            await imagery_automation.register_on_connection(
+                conn, field_id=req.field_id, tenant_id=tenant_id, bbox=req.bbox
+            )
+            row = await conn.fetchrow(
+                "SELECT bbox_west, bbox_south, bbox_east, bbox_north "
+                "FROM imagery_automation_fields WHERE field_id = $1 AND tenant_id = $2::uuid",
+                req.field_id,
+                tenant_id,
+            )
+            if row is None:
+                raise HTTPException(status_code=503, detail="Tracking intent not verified")
+            bbox = [row[key] for key in ("bbox_west", "bbox_south", "bbox_east", "bbox_north")]
+            if bbox != req.bbox:
+                raise HTTPException(status_code=409, detail="Tracking bounds conflict")
+            total_tracked = await conn.fetchval(
+                "SELECT COUNT(*) FROM imagery_automation_fields WHERE tenant_id = $1::uuid",
+                tenant_id,
+            )
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise _db_unavailable("تسجيل متابعة الصور", e) from e
     return {
         "registered": True,
         "field_id": req.field_id,
-        "bbox": req.bbox,
-        "total_tracked": imagery_automation.tracked_count(),
+        "bbox": bbox,
+        "total_tracked": total_tracked,
         "note_ar": "ستُفحَص صور Sentinel الجديدة وتُحسب مؤشّراتها تلقائيّاً.",
     }
 

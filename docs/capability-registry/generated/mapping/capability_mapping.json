@@ -32,7 +32,7 @@
       "raw": 3676
     },
     "test_dependency_files": 2273,
-    "test_dependency_edges": 7143,
+    "test_dependency_edges": 7144,
     "test_dependency_bounded_files": 1321,
     "test_dependency_unresolved_relations": 21
   },
@@ -94204,6 +94204,11 @@
           "source": "services/sahool-platform/api/freshness_store.py",
           "kind": "import",
           "line": 170
+        },
+        {
+          "source": "services/sahool-platform/api/imagery_automation.py",
+          "kind": "import",
+          "line": 591
         },
         {
           "source": "services/sahool-platform/api/main.py",
