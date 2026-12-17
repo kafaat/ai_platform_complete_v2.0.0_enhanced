@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
@@ -222,21 +223,17 @@ class ImageryAutomation:
         """يربط pool القاعدة لتمكين الاستمرار الدائم."""
         self._pool = pool
 
-    async def _set_tenant_context_if_any(self, conn, tenant_id: str | None) -> None:
-        """Set RLS tenant context for writes to tenant-scoped automation rows.
-
-        The automation worker uses a raw asyncpg pool rather than tenant_connection().
-        Under FORCE RLS, INSERT/UPDATE to imagery_automation_fields must run with
-        app.current_tenant set to the row tenant, otherwise PostgreSQL correctly
-        rejects the write. This helper keeps the worker fail-closed without using
-        BYPASSRLS.
-        """
-        if tenant_id:
-            await conn.execute(
-                "SELECT set_config('app.current_tenant', $1, true), "
-                "set_config('app.tenant_id', $1, true)",
-                str(tenant_id),
-            )
+    @asynccontextmanager
+    async def _tenant_write_transaction(self, conn, tenant_id: str | None):
+        """Keep the local tenant context and the owner write in the same transaction."""
+        async with conn.transaction():
+            if tenant_id:
+                await conn.execute(
+                    "SELECT set_config('app.current_tenant', $1, true), "
+                    "set_config('app.tenant_id', $1, true)",
+                    str(tenant_id),
+                )
+            yield
 
     async def load_from_db(self, *, only_new: bool = False) -> int:
         """يحمّل الحقول المتابَعة + آخر صورة معروفة من القاعدة عند الإقلاع.
@@ -324,8 +321,7 @@ class ImageryAutomation:
             return True
         try:
             async with self._pool.acquire() as conn:
-                async with conn.transaction():
-                    await self._set_tenant_context_if_any(conn, tf.tenant_id)
+                async with self._tenant_write_transaction(conn, tf.tenant_id):
                     await self._execute_as_imagery_caller(
                         conn,
                         "SELECT public.write_imagery_automation_fields_refresh("
@@ -1113,8 +1109,7 @@ class ImageryAutomation:
             return True
         try:
             async with self._pool.acquire() as conn:
-                async with conn.transaction():
-                    await self._set_tenant_context_if_any(conn, tf.tenant_id)
+                async with self._tenant_write_transaction(conn, tf.tenant_id):
                     await self._execute_as_imagery_caller(
                         conn,
                         "SELECT public.write_imagery_automation_fields_vegetation("
@@ -1140,8 +1135,7 @@ class ImageryAutomation:
             return True
         try:
             async with self._pool.acquire() as conn:
-                async with conn.transaction():
-                    await self._set_tenant_context_if_any(conn, tf.tenant_id)
+                async with self._tenant_write_transaction(conn, tf.tenant_id):
                     await self._execute_as_imagery_caller(
                         conn,
                         "SELECT public.write_imagery_automation_fields_moisture("
