@@ -156,6 +156,9 @@ def _graph(sprinkler):
             "limitations": [],
         },
         controller={
+            "tenant_id": "tenant-1",
+            "status": "verified",
+            "operational_eligible": True,
             "controller_id": "controller-1",
             "machine_id": "machine-1",
             "certification_status": "certified",
