@@ -34,3 +34,14 @@ def test_platform_database_url_has_local_default():
     assert jobs_url.startswith(
         "${PLATFORM_JOBS_DATABASE_URL:-postgresql://sahool_platform_jobs:${PLATFORM_JOBS_DB_PASSWORD"
     ), jobs_url
+    migrate_env = compose["services"]["sahool-migrate"]["environment"]
+    assert (
+        migrate_env["PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES"]
+        == "${PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES:-0}"
+    )
+    assert (
+        migrate_env["PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK"]
+        == "${PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK:-0}"
+    )
+    helper = Path("migrations/helpers/provision_platform_roles.psql").read_text(encoding="utf-8")
+    assert "\nBEGIN;\n" in helper and "\nCOMMIT;\n" in helper

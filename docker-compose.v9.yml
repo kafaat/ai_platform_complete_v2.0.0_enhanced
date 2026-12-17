@@ -795,6 +795,10 @@ services:
       # hold sahool_r27_call_platform without broadening shared sahool_app/sahool_jobs.
       PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD required}
       PLATFORM_JOBS_DB_PASSWORD: ${PLATFORM_JOBS_DB_PASSWORD:?PLATFORM_JOBS_DB_PASSWORD required}
+      # Expand/contract gate for imagery_automation_fields direct writes (0=expand, 1=sticky contract;
+      # set PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK=1 only for an explicit rollback to legacy writers).
+      PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES: ${PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES:-0}
+      PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK: ${PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK:-0}
       # Scout photo grant administration principal (sahool_scout_grant_admin): NOLOGIN unless
       # enabled here with its own password (read from the environment, never argv).
       SCOUT_MEDIA_GRANTS_ADMIN_ENABLED: ${SCOUT_MEDIA_GRANTS_ADMIN_ENABLED:-0}

@@ -107,10 +107,24 @@ fi
 # Expand/contract rollout gate: keep direct imagery_automation_fields writes enabled (false)
 # during mixed-version rollout/rollback until v307 SET LOCAL ROLE writers (#1898) are deployed;
 # set PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES=1 in the contract phase to revoke direct writes.
-if [[ "${PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES:-0}" =~ ^(1|true|yes|on|TRUE|YES|ON)$ ]]; then
-  PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES_BOOL=true
-else
-  PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES_BOOL=false
+# Once revoked, contract state is sticky across routine restarts unless
+# PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK=1 is set explicitly. Invalid values fail closed before psql.
+_parse_strict_bool() {
+  local name="$1" raw="${2:-0}"
+  case "${raw,,}" in
+    1|true|yes|on) echo "true" ;;
+    0|false|no|off) echo "false" ;;
+    *)
+      echo "✗ invalid boolean for ${name}: '${raw}' (expected 0/1/true/false/yes/no/on/off)" >&2
+      exit 2
+      ;;
+  esac
+}
+PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES_BOOL="$(_parse_strict_bool PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES "${PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES:-0}")"
+PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK_BOOL="$(_parse_strict_bool PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK "${PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK:-0}")"
+if [ "$PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES_BOOL" = "true" ] && [ "$PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK_BOOL" = "true" ]; then
+  echo "✗ contradictory rollout flags: PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES and PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK cannot both be true" >&2
+  exit 2
 fi
 
 # حارس وقت التشغيل (حزمة 72 ساعة): v206_rls_final_hardening.sql يجب أن يبقى
@@ -506,6 +520,7 @@ echo "─ Configure dedicated sahool-platform principals (sahool_platform / saho
 psql_exec -v platform_enabled="$PLATFORM_ROLE_ENABLED" \
   -v platform_jobs_enabled="$PLATFORM_JOBS_ROLE_ENABLED" \
   -v revoke_direct_imagery_writes="$PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES_BOOL" \
+  -v allow_imagery_write_rollback="$PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK_BOOL" \
   -v app_role="$APP_ROLE" -v jobs_role="$JOBS_ROLE" -v dbname="$PGDATABASE" \
   < "$MIG_DIR/helpers/provision_platform_roles.psql"
 

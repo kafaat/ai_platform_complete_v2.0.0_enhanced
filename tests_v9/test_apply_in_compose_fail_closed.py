@@ -599,3 +599,25 @@ def test_public_qualified_column_is_queried_and_missing_is_reported(tmp_path):
     assert "first_missing=v001.sql" in result.stdout
     assert "'column','alpha','extra'" in log.read_text(encoding="utf-8")
     assert _extracted(tmp_path / "migrations")[2] == 1
+
+
+@pytest.mark.parametrize(
+    "extra_env",
+    [
+        {"PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES": "maybe"},
+        {"PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES": "2"},
+        {"PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK": "invalid"},
+        {
+            "PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES": "1",
+            "PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK": "1",
+        },
+    ],
+)
+def test_invalid_or_contradictory_platform_rollout_flags_fail_closed_before_psql(
+    tmp_path, extra_env
+):
+    """Malformed or contradictory rollout booleans must fail closed before calling psql."""
+    log = _workspace(tmp_path, ready=True)
+    result = _run(tmp_path, SAHOOL_MIGRATE_APPLY="1", **extra_env)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert log.read_text(encoding="utf-8").strip() == ""

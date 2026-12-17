@@ -125,7 +125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9b3d7d9648ae894b8d3e20a0da2e28adb8892630f2a15f0eb2b02a7c6384949c"
+          "content": "6fbae735df1febc5d45f23b1722de021bc5c4bff8a7e46bf022a61b0e735111f"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -9125,7 +9125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3988405eebebfc6707bfff77513a310cf549160a2dbc49e679d8fe63d900e73d"
+          "content": "779c9b97e7f91e02d2cd61552a2d124b136cb31d2221995e1bbe66860ed93006"
         }
       ],
       "name": "migrations/apply_in_compose.sh",
@@ -9145,7 +9145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1b142226ab7c41f43d20d89b05e273fdaf7a501b8a7cac6a91d6c0dc0b9798c8"
+          "content": "599d40f6f55206c142a886bf4e206c6d9b8232e0e11d9adfd49b9d8ca2587064"
         }
       ],
       "name": "migrations/helpers/provision_platform_roles.psql",
