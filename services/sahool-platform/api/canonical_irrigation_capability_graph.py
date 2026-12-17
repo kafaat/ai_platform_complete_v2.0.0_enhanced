@@ -216,6 +216,23 @@ def build_canonical_irrigation_capability_graph(
         "controller": _link_state("controller", controller_state),
     }
 
+    # These four canonical owner products carry tenant and project identity.
+    # An asset ID or digest alone does not establish that they belong to this graph.
+    for name, capability in (
+        ("well", well),
+        ("hydraulic", hydraulic),
+        ("sprinkler", sprinkler),
+        ("energy", energy),
+    ):
+        for key, expected in (("tenant_id", tenant_id), ("project_id", project_id)):
+            if not isinstance(expected, str) or not expected or capability.get(key) != expected:
+                state = links[name]
+                state["state"] = "blocked"
+                state["operational_eligible"] = False
+                state["blocking_reasons"] = sorted(
+                    set(state["blocking_reasons"]) | {f"OWNER_{key.upper()}_MISMATCH_OR_MISSING"}
+                )
+
     blockers: list[str] = []
     limitations: list[str] = []
     for name in REQUIRED_LINKS:
