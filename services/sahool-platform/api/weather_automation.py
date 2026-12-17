@@ -339,17 +339,14 @@ class WeatherAutomation:
         return len(self._locations)
 
     def aggregate_status(self) -> dict:
-        """عدّاداتٌ مجمَّعة فقط — بلا إحداثيّات ولا بيانات طقس لأيّ موقع (R-H1).
+        """حالة عامة غير كاشفة لعدد المواقع أو إدخالات cache عبر المستأجرين.
 
-        المواقع المتتبَّعة لا تحمل ``tenant_id`` في الذاكرة (جدول المواقع مفتاحُه
-        الخليّة لا المستأجِر)، فلا ترشيحَ آمناً لكلّ مستأجِر هنا؛ والإحداثيّات
-        الدقيقة تكشف مواقع حقول المستأجرين الآخرين. فالعرض لغير مدير المنصّة أرقامٌ
-        مجمَّعة وحدها، والقراءة لموقعٍ بعينه تبقى عبر ``/weather/cached``.
+        المتعقّب والـcache مشتركان ومفاتيحهما لا تحمل tenant_id؛ لذلك لا يجوز
+        إرجاع أيّ cardinality لغير مدير المنصّة. تُترك العدّادات التفصيلية
+        في ``status()`` المحمية بصلاحية PLATFORM_MANAGE.
         """
         return {
-            "scope": "aggregate",
-            "registered_locations": len(self._locations),
-            "cached_entries": len(self._cache),
+            "scope": "tenant",
             "ttl_seconds": WEATHER_TTL_SECONDS,
         }
 
