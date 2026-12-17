@@ -23066,7 +23066,7 @@
           "score": 8
         },
         {
-          "value": "sahool.weather_automation @ tests_v9/test_freshness_page_live_pg.py:248",
+          "value": "sahool.weather_automation @ tests_v9/test_freshness_page_live_pg.py:250",
           "score": 8
         },
         {
@@ -23074,7 +23074,7 @@
           "score": 8
         },
         {
-          "value": "soil-observation.v1 @ tests_v9/test_freshness_page_live_pg.py:69",
+          "value": "soil-observation.v1 @ tests_v9/test_freshness_page_live_pg.py:70",
           "score": 8
         },
         {
@@ -94198,67 +94198,67 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 212
+          "line": 214
         },
         {
           "source": "services/sahool-platform/api/field_context.py",
           "kind": "import",
-          "line": 99
+          "line": 100
         },
         {
           "source": "services/sahool-platform/api/field_state_projection.py",
           "kind": "import",
-          "line": 212
+          "line": 214
         },
         {
           "source": "services/sahool-platform/api/freshness_store.py",
           "kind": "import",
-          "line": 170
+          "line": 172
         },
         {
           "source": "services/sahool-platform/api/imagery_automation.py",
           "kind": "import",
-          "line": 591
+          "line": 593
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 265
+          "line": 267
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 445
+          "line": 447
         },
         {
           "source": "services/sahool-platform/api/routers/automation.py",
           "kind": "import",
-          "line": 391
+          "line": 393
         },
         {
           "source": "services/sahool-platform/api/scheduler.py",
           "kind": "import",
-          "line": 265
+          "line": 267
         },
         {
           "source": "services/sahool-platform/api/weather_automation.py",
           "kind": "import",
-          "line": 239
+          "line": 241
         },
         {
           "source": "services/sahool-platform/core/__init__.py",
           "kind": "import",
-          "line": 266
+          "line": 268
         },
         {
           "source": "services/sahool-platform/core/automation_ledger.py",
           "kind": "import",
-          "line": 266
+          "line": 268
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 447
+          "line": 449
         }
       ],
       "unresolved": []
