@@ -27435,7 +27435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ff6310123fe6f1a3be804a0341386a928e682f02cc782d140aba21e9158855ce"
+          "content": "648e21db8bd71ebb970187b161e154c10005dd13be481582561fa4f999091d0c"
         }
       ],
       "name": "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
@@ -27705,7 +27705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "336bbe99c95ff99be680d192b49a9cf0d105f1b0ea19809ab3b919a924d030b4"
+          "content": "d65c0fd8658f83f38d7d1d56bc60af2c323dc2c2fcce7d2f3ff1746b854e777d"
         }
       ],
       "name": "services/sahool-platform/api/controller_edge_adapter.py",
