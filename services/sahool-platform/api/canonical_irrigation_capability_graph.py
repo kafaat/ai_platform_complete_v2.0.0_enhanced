@@ -199,11 +199,27 @@ def build_canonical_irrigation_capability_graph(
     full SHA-256 digest. Any missing or blocked link blocks the whole graph.
     """
     now = now or datetime.now(UTC)
-    well = _as_dict(well_capability)
-    hydraulic = _as_dict(hydraulic_capability)
+    scope_errors: dict[str, list[str]] = {}
+
+    def scoped(name: str, product: Any) -> dict[str, Any]:
+        capability = _as_dict(product)
+        reasons = [
+            f"OWNER_{key.upper()}_MISMATCH_OR_MISSING"
+            for key, expected in (("tenant_id", tenant_id), ("project_id", project_id))
+            if not isinstance(expected, str) or not expected or capability.get(key) != expected
+        ]
+        if reasons:
+            # Do not let an unbound product influence diagnostics, evidence,
+            # identifiers, quantities, energy windows or the graph digest.
+            scope_errors[name] = sorted(reasons)
+            return {}
+        return capability
+
+    well = scoped("well", well_capability)
+    hydraulic = scoped("hydraulic", hydraulic_capability)
     machine = _as_dict(machine_capability)
-    sprinkler = _as_dict(sprinkler_capability)
-    energy = _as_dict(energy_capability)
+    sprinkler = scoped("sprinkler", sprinkler_capability)
+    energy = scoped("energy", energy_capability)
 
     machine_id = str(machine.get("machine_id") or "")
     controller_state = _controller_state(controller, machine_id)
@@ -216,22 +232,10 @@ def build_canonical_irrigation_capability_graph(
         "controller": _link_state("controller", controller_state),
     }
 
-    # These four canonical owner products carry tenant and project identity.
-    # An asset ID or digest alone does not establish that they belong to this graph.
-    for name, capability in (
-        ("well", well),
-        ("hydraulic", hydraulic),
-        ("sprinkler", sprinkler),
-        ("energy", energy),
-    ):
-        for key, expected in (("tenant_id", tenant_id), ("project_id", project_id)):
-            if not isinstance(expected, str) or not expected or capability.get(key) != expected:
-                state = links[name]
-                state["state"] = "blocked"
-                state["operational_eligible"] = False
-                state["blocking_reasons"] = sorted(
-                    set(state["blocking_reasons"]) | {f"OWNER_{key.upper()}_MISMATCH_OR_MISSING"}
-                )
+    # Only generic scope errors survive rejection. _link_state has already
+    # marked the empty input blocked and has no foreign digest or reasons.
+    for name, reasons in scope_errors.items():
+        links[name]["blocking_reasons"] = reasons
 
     blockers: list[str] = []
     limitations: list[str] = []
