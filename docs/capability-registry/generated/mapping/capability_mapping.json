@@ -32,7 +32,7 @@
       "raw": 3679
     },
     "test_dependency_files": 2279,
-    "test_dependency_edges": 7176,
+    "test_dependency_edges": 7177,
     "test_dependency_bounded_files": 1323,
     "test_dependency_unresolved_relations": 21
   },
@@ -86999,6 +86999,11 @@
           "source": "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
           "kind": "import",
           "line": 4
+        },
+        {
+          "source": "services/sahool-platform/api/controller_edge_adapter.py",
+          "kind": "import",
+          "line": 381
         }
       ],
       "unresolved": []
