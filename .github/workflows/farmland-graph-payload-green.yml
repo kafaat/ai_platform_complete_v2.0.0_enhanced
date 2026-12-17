@@ -1,0 +1,47 @@
+name: Farmland graph owner payload GREEN
+on:
+  push:
+    branches: [qa/farmland-graph-owner-scope-20261217]
+    paths: [.github/workflows/farmland-graph-payload-green.yml]
+permissions:
+  contents: read
+jobs:
+  green:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a488a07946dcedab1f226e94742fc9518283511c
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest==9.1.1
+      - name: Native graph and noninterference tests
+        env:
+          PYTHONPATH: services/sahool-platform
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a488a07946dcedab1f226e94742fc9518283511c
+          test "$(git rev-parse HEAD^)" = d965d7b098f210e44920d9189c3369afb398de60
+          test "$(git diff --name-only HEAD^ HEAD)" = services/sahool-platform/api/canonical_irrigation_capability_graph.py
+          git diff --exit-code HEAD^ HEAD -- tests_v9/test_canonical_irrigation_capability_graph.py
+          python -m pytest -q --noconftest -o addopts= tests_v9/test_canonical_irrigation_capability_graph.py --junitxml="$RUNNER_TEMP/green.xml"
+          python - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          root = ET.parse(pathlib.Path(os.environ["RUNNER_TEMP"]) / "green.xml")
+          cases = root.findall(".//testcase")
+          assert len(cases)==55, len(cases)
+          assert not any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in cases)
+          print("GREEN: 55/55 native graph unit cases; synthetic inputs only")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-graph-owner-payload-green
+          path: ${{ runner.temp }}/green.xml
+          if-no-files-found: error
+          retention-days: 7
