@@ -97,6 +97,8 @@ def _graph(sprinkler):
         field_id="field-1",
         season_id="season-1",
         well_capability={
+            "tenant_id": "tenant-1",
+            "project_id": "project-1",
             "status": "verified",
             "operational_eligible": True,
             "well_id": "well-1",
@@ -109,6 +111,8 @@ def _graph(sprinkler):
             "limitations": [],
         },
         hydraulic_capability={
+            "tenant_id": "tenant-1",
+            "project_id": "project-1",
             "status": "verified",
             "operational_eligible": True,
             "well_id": "well-1",
@@ -132,6 +136,8 @@ def _graph(sprinkler):
         },
         sprinkler_capability=sprinkler,
         energy_capability={
+            "tenant_id": "tenant-1",
+            "project_id": "project-1",
             "status": "verified",
             "operational_eligible": True,
             "energy_system_id": "energy-1",
