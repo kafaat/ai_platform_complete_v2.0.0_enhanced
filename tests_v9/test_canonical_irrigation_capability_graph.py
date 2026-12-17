@@ -7,6 +7,8 @@ from api.canonical_irrigation_capability_graph import (
 
 def _well(**overrides):
     data = {
+        "tenant_id": "tenant-1",
+        "project_id": "project-1",
         "status": "verified",
         "operational_eligible": True,
         "well_id": "well-1",
@@ -24,6 +26,8 @@ def _well(**overrides):
 
 def _hydraulic(**overrides):
     data = {
+        "tenant_id": "tenant-1",
+        "project_id": "project-1",
         "status": "verified",
         "operational_eligible": True,
         "well_id": "well-1",
@@ -56,6 +60,8 @@ def _machine(**overrides):
 
 def _sprinkler(**overrides):
     data = {
+        "tenant_id": "tenant-1",
+        "project_id": "project-1",
         "status": "verified",
         "operational_eligible": True,
         "machine_id": "machine-1",
@@ -70,6 +76,8 @@ def _sprinkler(**overrides):
 
 def _energy(**overrides):
     data = {
+        "tenant_id": "tenant-1",
+        "project_id": "project-1",
         "status": "verified",
         "operational_eligible": True,
         "energy_system_id": "energy-1",
@@ -217,6 +225,29 @@ def test_mpc_boundary_exposes_only_verified_graph():
     )
     assert blocked["status"] == "blocked"
     assert blocked["weakest_link"] == "controller"
+
+
+@pytest.mark.parametrize("link", ["well", "hydraulic", "sprinkler", "energy"])
+@pytest.mark.parametrize("key", ["tenant_id", "project_id"])
+@pytest.mark.parametrize("kind", ["foreign", "missing", "null", "empty"])
+def test_graph_rejects_unbound_owner_product(link, key, kind):
+    factories = {
+        "well": _well,
+        "hydraulic": _hydraulic,
+        "sprinkler": _sprinkler,
+        "energy": _energy,
+    }
+    capability = factories[link]()
+    if kind == "missing":
+        capability.pop(key)
+    else:
+        capability[key] = {"foreign": "other-owner", "null": None, "empty": ""}[kind]
+    graph = _build(**{f"{link}_capability": capability})
+    assert graph.status == "blocked"
+    assert graph.operational_eligible is False
+    assert graph.weakest_link == link
+    assert f"{link.upper()}::OWNER_{key.upper()}_MISMATCH_OR_MISSING" in graph.blocking_reasons
+    assert irrigation_capability_graph_to_mpc_constraints(graph)["status"] == "blocked"
 
 
 pytestmark = pytest.mark.unit
