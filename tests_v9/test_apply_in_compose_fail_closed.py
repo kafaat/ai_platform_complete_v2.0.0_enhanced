@@ -621,3 +621,21 @@ def test_invalid_or_contradictory_platform_rollout_flags_fail_closed_before_psql
     result = _run(tmp_path, SAHOOL_MIGRATE_APPLY="1", **extra_env)
     assert result.returncode != 0, result.stdout + result.stderr
     assert log.read_text(encoding="utf-8").strip() == ""
+
+
+@pytest.mark.parametrize(
+    "variable,placeholder",
+    [
+        ("PLATFORM_DB_PASSWORD", "sahool_platform_pass_change_me"),
+        ("PLATFORM_JOBS_DB_PASSWORD", "sahool_platform_jobs_pass_change_me"),
+    ],
+)
+def test_platform_template_password_is_refused_before_database_writes(
+    tmp_path, variable, placeholder
+):
+    log = _workspace(tmp_path, ready=True)
+    result = _run(tmp_path, SAHOOL_MIGRATE_APPLY="1", **{variable: placeholder})
+    assert result.returncode != 0
+    assert variable in result.stderr
+    assert placeholder not in result.stderr
+    assert not _psql_calls(log)

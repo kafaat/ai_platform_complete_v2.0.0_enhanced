@@ -89,6 +89,7 @@ async def resolve_canonical_water_state(
     tenant_id: str,
     field_id: str,
     horizon_days: int = 7,
+    expected_season_id: str | None = None,
 ) -> CanonicalWaterState | dict:
     """Resolve canonical water state or return a fail-closed blocked payload."""
     horizon_days = max(1, min(int(horizon_days), 14))
@@ -105,6 +106,9 @@ async def resolve_canonical_water_state(
 
     def blocked(reason: str) -> dict:
         return {"status": "blocked", "reason": reason, "field_id": field_id, "season_id": season_id}
+
+    if expected_season_id is not None and season_id != expected_season_id:
+        return blocked("season_mismatch")
 
     # Variety source contract: seasons.cultivar is the canonical variety identifier
     # (v32: «الصنف / variety»). seasons.seed_variety_source is deliberately NOT a

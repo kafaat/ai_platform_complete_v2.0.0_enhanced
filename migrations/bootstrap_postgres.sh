@@ -20,8 +20,9 @@
 #   **يتجاوز RLS حتى مع FORCE**، فلو اتّصل التطبيق به لانهار عزل المستأجرين.
 #   لذلك نُنشئ بعد الهجرات دوراً مقيّداً للتشغيل: sahool_app
 #   (NOSUPERUSER NOBYPASSRLS LOGIN) بصلاحيّات DML + EXECUTE + USAGE فقط.
-#   على المُشغّل توجيه DATABASE_URL للتطبيق نحو sahool_app (لا sahool_user)
-#   ليبقى RLS فعّالاً وقت التشغيل.
+#   تستخدم الخدمات المشتركة sahool_app. تستخدم المنصّة الحسابين sahool_platform
+#   وsahool_platform_jobs، مع سرّ مستقل لكل حساب عبر PLATFORM_DB_PASSWORD
+#   وPLATFORM_JOBS_DB_PASSWORD. غياب السرّ يبقي الحساب NOLOGIN.
 #   APP_DB_PASSWORD كلمة سرّ دور التطبيق المقيّد (غيابُه ⇒ عشوائيّة تُطبَع في الخاتمة).
 #   لا كلمةَ مرورٍ مكتوبة هنا: المكتوبُ في المستودع سرٌّ منشور يقبله المنفذ المحلّيّ
 #   (MIGRATOR-SCRIPT-DEFAULT-ROLE-PASSWORDS-01). الحاويةُ تُعاد إنشاؤها في كلّ تشغيل.
@@ -38,6 +39,8 @@ PG_USER="${PGUSER:-sahool_user}"
 APP_ROLE="${APP_DB_ROLE:-sahool_app}"
 APP_PASSWORD="${APP_DB_PASSWORD:-$(_random_pw)}"
 MIG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/platform_role_env.sh"
 
 echo "═══ SAHOOL PostgreSQL Bootstrap ═══"
 
@@ -433,10 +436,21 @@ echo "─ Configure water-budget approver (NOLOGIN, no members) ─"
 psql_exec_admin -v app_role="$APP_ROLE" -v jobs_role="${JOBS_DB_ROLE:-sahool_jobs}" -v dbname="$PG_DB" \
   < "$MIG_DIR/helpers/provision_water_budget_approver.psql"
 
+# Fresh installations already run the role-switched imagery writers.
+echo "─ Configure dedicated sahool-platform principals (sahool_platform / sahool_platform_jobs) ─"
+docker exec -i -e PLATFORM_DB_PASSWORD -e PLATFORM_JOBS_DB_PASSWORD "$PG_CONTAINER" \
+  psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" \
+  -v platform_enabled="$PLATFORM_ROLE_ENABLED" \
+  -v platform_jobs_enabled="$PLATFORM_JOBS_ROLE_ENABLED" \
+  -v revoke_direct_imagery_writes=true -v allow_imagery_write_rollback=false \
+  -v app_role="$APP_ROLE" -v jobs_role="${JOBS_DB_ROLE:-sahool_jobs}" -v dbname="$PG_DB" \
+  < "$MIG_DIR/helpers/provision_platform_roles.psql"
+
 echo ""
 echo "═══ تمّ ✓ ═══"
 # نموذج الدورين: الهجرات بالمالك المُمتاز، التطبيق بالدور المقيّد ليبقى RLS فعّالاً.
 echo "للهجرات/الإدارة:  DATABASE_URL=postgresql://$PG_USER:$PG_PASSWORD@127.0.0.1:$PG_PORT/$PG_DB"
-echo "للتطبيق (RLS فعّال): DATABASE_URL=postgresql://$APP_ROLE:$APP_PASSWORD@127.0.0.1:$PG_PORT/$PG_DB"
+echo "للخدمات المشتركة (RLS فعّال): DATABASE_URL=postgresql://$APP_ROLE:$APP_PASSWORD@127.0.0.1:$PG_PORT/$PG_DB"
+echo "للمنصّة: DATABASE_URL بحساب sahool_platform وJOBS_DATABASE_URL بحساب sahool_platform_jobs."
 echo "⚠ لا توجّه التطبيق لـ$PG_USER (مُمتاز/superuser ⇒ يتجاوز RLS ويُبطل عزل المستأجرين)."
 echo "للإيقاف:  docker rm -f $PG_CONTAINER"

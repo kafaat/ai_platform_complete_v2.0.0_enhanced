@@ -124,6 +124,7 @@ class TrackedField:
     # له في الجدول، فإعادة التشغيل تُصفّره (محاولات أكثر لا فقدان بيانات).
     pending_scene_id: str | None = None
     pending_scene_attempts: int = 0
+    scene_state_unpersisted: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -755,7 +756,11 @@ class ImageryAutomation:
             # السابقة (لا وقت التقاط ⇒ يُفحَص). لا يُعدّ فحصاً ولا يضرب raster-service.
             # قرار محلّيّ بلا شبكة ⇒ يبقى تسلسليّاً: لا شيء يُكسَب من موازاته.
             last_capture = _parse_capture_time(tf.last_image_date)
-            if last_capture is not None and (now - last_capture) < min_gap:
+            if (
+                not tf.scene_state_unpersisted
+                and last_capture is not None
+                and (now - last_capture) < min_gap
+            ):
                 skipped += 1
                 continue
             tf.last_checked_at = now.isoformat()
@@ -820,6 +825,11 @@ class ImageryAutomation:
         """
         async with semaphore:
             try:
+                if tf.scene_state_unpersisted:
+                    if await self._persist_field(tf) is False:
+                        return (False, "SceneStateNotPersisted")
+                    tf.scene_state_unpersisted = False
+                    return (False, None)
                 # ابحث عن صور Sentinel-2 جديدة لهذا الحقل
                 body = await search_imagery_scenes(
                     bbox=tf.bbox,
@@ -872,8 +882,11 @@ class ImageryAutomation:
                         newest_id,
                         field_id,
                     )
-                # احفظ الحالة الجديدة (لا إعادة معالجة بعد إعادة التشغيل)
-                await self._persist_field(tf)
+                # Retry only the state write on the next scan if the scene is already processed.
+                tf.scene_state_unpersisted = True
+                if await self._persist_field(tf) is False:
+                    return (False, "SceneStateNotPersisted")
+                tf.scene_state_unpersisted = False
                 return (True, "IndicatorsNotPersisted" if exhausted else None)
             except Exception as e:  # noqa: BLE001 — عزل لكلّ حقل
                 tf.check_errors += 1

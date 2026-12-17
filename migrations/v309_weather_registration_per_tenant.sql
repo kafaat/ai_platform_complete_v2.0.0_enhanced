@@ -27,9 +27,30 @@
 -- with this migration). An older build names ON CONFLICT (location_key), which no longer has
 -- a matching unique index here: its registration endpoint returns 503 and field creation
 -- (which registers weather in the same transaction) fails. The new build runs on both schemas.
+-- Verify that every running Platform also rounds cell coordinates in HTTP responses and
+-- writes field-independent cache payloads before authorizing application of v309.
 
 BEGIN;
 SET LOCAL lock_timeout = '15s';
+
+-- Inspect under the same lock that protects the schema change. An owner subject to
+-- FORCE must see every cache entry. The transaction restores FORCE before releasing the lock.
+ALTER TABLE weather_automation_cache NO FORCE ROW LEVEL SECURITY;
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM weather_automation_cache WHERE data_json ? 'field_id') THEN
+        RAISE EXCEPTION 'v309 requires a field-independent weather cache; legacy field identifiers remain';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'weather_automation_cache'::regclass
+          AND conname = 'weather_automation_cache_no_field_identity'
+    ) THEN
+        ALTER TABLE weather_automation_cache
+            ADD CONSTRAINT weather_automation_cache_no_field_identity
+            CHECK (NOT (data_json ? 'field_id'));
+    END IF;
+END $$;
 
 -- 1) The cache's foreign key to the cell primary key (named by catalog, not by guess).
 DO $$

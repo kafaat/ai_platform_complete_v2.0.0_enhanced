@@ -89,21 +89,7 @@ else
   SCOUT_GRANT_ADMIN_DB_ENABLED=false
 fi
 
-# Dedicated sahool-platform principals (sahool_platform / sahool_platform_jobs):
-# NOLOGIN unless their own passwords are supplied via environment (read via \getenv, never argv).
-PLATFORM_DB_PASSWORD="${PLATFORM_DB_PASSWORD:-}"
-PLATFORM_JOBS_DB_PASSWORD="${PLATFORM_JOBS_DB_PASSWORD:-}"
-export PLATFORM_DB_PASSWORD PLATFORM_JOBS_DB_PASSWORD
-if [ -n "$PLATFORM_DB_PASSWORD" ]; then
-  PLATFORM_ROLE_ENABLED=true
-else
-  PLATFORM_ROLE_ENABLED=false
-fi
-if [ -n "$PLATFORM_JOBS_DB_PASSWORD" ]; then
-  PLATFORM_JOBS_ROLE_ENABLED=true
-else
-  PLATFORM_JOBS_ROLE_ENABLED=false
-fi
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/platform_role_env.sh"
 # Expand/contract rollout gate: keep direct imagery_automation_fields writes enabled (false)
 # during mixed-version rollout/rollback until v307 SET LOCAL ROLE writers (#1898) are deployed;
 # set PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES=1 in the contract phase to revoke direct writes.

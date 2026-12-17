@@ -150,3 +150,31 @@ def test_batch_timeout_leaves_the_scene_retryable(core_on_path, monkeypatch):
 
     assert _scan(ia, tf) == (False, "IndicatorsNotPersisted")
     assert tf.last_image_id is None and db.row["last_image_id"] is None
+
+
+def test_failed_scene_state_write_retries_without_relaunching_indicators(core_on_path, monkeypatch):
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock
+
+    from api import imagery_automation as mod
+
+    ia, tf = _wire(monkeypatch, _Store(fail_ndvi_writes=0))
+    recent = {**SCENE, "datetime": datetime.now(UTC).isoformat()}
+    search = AsyncMock(return_value={"items": [recent]})
+    indicators = AsyncMock(return_value=True)
+    persist = AsyncMock(side_effect=[False, True])
+    monkeypatch.setattr(mod, "search_imagery_scenes", search)
+    monkeypatch.setattr(ia, "_trigger_indicators", indicators)
+    monkeypatch.setattr(ia, "_persist_field", persist)
+
+    first = asyncio.run(ia.scan_all())
+    assert first["errors"] == ["f1: SceneStateNotPersisted"]
+    assert tf.scene_state_unpersisted
+    second = asyncio.run(ia.scan_all())
+    assert second["scanned"] == 1 and second["failed"] == 0
+    assert not tf.scene_state_unpersisted
+    assert tf.last_image_id == SCENE["item_id"]
+    assert tf.new_images_found == 1
+    assert persist.await_count == 2
+    search.assert_awaited_once()
+    indicators.assert_awaited_once()

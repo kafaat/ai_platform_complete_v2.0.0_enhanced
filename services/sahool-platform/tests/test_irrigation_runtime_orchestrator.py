@@ -70,6 +70,8 @@ class FakeConn:
     async def fetchval(self, sql, *args):
         if "field_irrigation_source_assignments" in sql:
             return False
+        if "FROM seasons" in sql:
+            return "s1"
         return 50.0
 
     async def execute(self, sql, *args):
@@ -301,15 +303,15 @@ async def test_nonoperational_owner_graph_stops_before_gate_or_weather(
             return row
 
     conn = GraphConn()
-    monkeypatch.setattr(
-        mod, "resolve_canonical_water_state", AsyncMock(return_value={"season_id": "s1"})
-    )
+    daily = AsyncMock(side_effect=AssertionError("ineligible graph must stop before water state"))
+    monkeypatch.setattr(mod, "resolve_canonical_water_state", daily)
     hourly = AsyncMock(side_effect=AssertionError("ineligible graph must stop before weather"))
     monkeypatch.setattr(mod, "get_hourly_etc_product", hourly)
     out = await mod.orchestrate_irrigation_recommendation(conn, tenant_id="t1", field_id="f1")
     assert out["status"] == "blocked"
     assert out["reason"] == "canonical_irrigation_capability_graph_not_operational"
     assert out["execution_allowed"] is False
+    daily.assert_not_awaited()
     hourly.assert_not_awaited()
     assert conn.executed == []
 
@@ -438,6 +440,8 @@ class _AquiferSnapshotConnection:
         raise AssertionError(f"Unexpected fetch: {sql}")
 
     async def fetchval(self, sql, *args):
+        if "FROM seasons" in sql:
+            return _AQUIFER_TEST_SEASON
         self.queries.append(sql)
         if "field_irrigation_source_assignments" in sql:
             field, start, end, tenant = args
@@ -1108,9 +1112,8 @@ async def test_a_quota_ending_before_the_last_solver_hour_still_blocks(monkeypat
 @pytest.mark.parametrize("expected", ["wheat-b", "last-season", "", " wheat-a"])
 async def test_expected_season_mismatch_stops_before_persist(monkeypatch, expected):
     monkeypatch.setattr(mod, "_aquifer_gate", AsyncMock(return_value=(None, None)))
-    monkeypatch.setattr(
-        mod, "resolve_canonical_water_state", AsyncMock(return_value={"season_id": "wheat-a"})
-    )
+    water = AsyncMock(side_effect=AssertionError("wrong season must stop before weather"))
+    monkeypatch.setattr(mod, "resolve_canonical_water_state", water)
     persist = AsyncMock(side_effect=AssertionError("wrong season must never be persisted"))
     monkeypatch.setattr(mod, "_persist_schedule", persist)
     conn = FakeConn()
@@ -1120,6 +1123,7 @@ async def test_expected_season_mismatch_stops_before_persist(monkeypatch, expect
     assert result["status"] == "blocked"
     assert result["reason"] == "season_mismatch"
     assert result["execution_allowed"] is False
+    water.assert_not_awaited()
     persist.assert_not_awaited()
     assert conn.executed == []
 
