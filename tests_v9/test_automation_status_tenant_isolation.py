@@ -4,7 +4,7 @@
 مُصادَق — معرّفات حقول كلّ المستأجرين وحدودها الدقيقة. وشقيقه ``weather/status`` كان
 يُعيد كلّ الإحداثيّات المتتبَّعة وطقسها. هذه الاختبارات تثبّت:
   • مستخدم المستأجِر يرى حقول مستأجِره وحدها في حالة الصور.
-  • حالة الطقس لغير مدير المنصّة عدّاداتٌ مجمَّعة بلا إحداثيّات.
+  • حالة الطقس لغير مدير المنصّة لا تكشف أيّ عدّاد ذي دلالة على حجم المستأجرين.
   • العرض الكامل لمدير المنصّة (``PLATFORM_MANAGE``) صراحةً.
 """
 
@@ -73,8 +73,9 @@ def test_imagery_status_only_shows_callers_tenant_fields(trackers):
 def test_weather_status_is_aggregate_for_tenant_users(trackers):
     out = trackers.weather_automation_status_endpoint(user=_user("manager", _TENANT_A))
     assert "entries" not in out
-    assert out["registered_locations"] == 1
-    assert out["cached_entries"] == 1
+    assert "registered_locations" not in out
+    assert "cached_entries" not in out
+    assert out["scope"] == "tenant"
     assert "44.123456" not in repr(out)
     assert "15.234567" not in repr(out)
 
