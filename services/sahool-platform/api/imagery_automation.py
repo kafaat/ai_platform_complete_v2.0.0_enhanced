@@ -252,9 +252,8 @@ class ImageryAutomation:
         if not tenant_id or len(bbox) != 4:
             raise ValueError("tenant and four bounds are required")
         await conn.execute(
-            "INSERT INTO imagery_automation_fields "
-            "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north) "
-            "VALUES ($1,$2::uuid,$3,$4,$5,$6) ON CONFLICT (field_id) DO NOTHING",
+            "SELECT public.write_imagery_automation_fields_track("
+            "$1::varchar, $2::uuid, $3::float8, $4::float8, $5::float8, $6::float8)",
             field_id,
             tenant_id,
             *bbox,
