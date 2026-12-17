@@ -128,9 +128,17 @@
       "source": "secrets",
       "name": "PATH3_ATTESTATION_KEY"
     },
+    "PLATFORM_DB_PASSWORD": {
+      "source": "secrets",
+      "name": "PLATFORM_DB_PASSWORD"
+    },
     "PLATFORM_EDGE_TOKEN": {
       "source": "secrets",
       "name": "PLATFORM_EDGE_TOKEN"
+    },
+    "PLATFORM_JOBS_DB_PASSWORD": {
+      "source": "secrets",
+      "name": "PLATFORM_JOBS_DB_PASSWORD"
     },
     "PLATFORM_TENANT_ASSERTION_KEY": {
       "source": "secrets",
