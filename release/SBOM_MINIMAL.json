@@ -31535,7 +31535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "84a5a1cb59f697dd2f8910116383cf7a44c663448c0a501d6e8f4b1b6332d9d6"
+          "content": "81e8781b8e475908c4bb7db5ebf2aafcbd7ff7bdd1ba5f2ec95b5f55ee9bec6a"
         }
       ],
       "name": "services/sahool-platform/api/weather_automation.py",

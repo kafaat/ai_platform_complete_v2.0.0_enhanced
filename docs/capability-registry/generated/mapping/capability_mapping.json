@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8133,
+    "files_scanned": 8134,
     "files_by_kind": {
       "backend": 1340,
       "database": 398,
       "governance": 92,
       "mobile": 427,
       "other": 2313,
-      "tests": 2939,
+      "tests": 2940,
       "web": 624
     },
-    "unmapped_artifacts": 3875,
+    "unmapped_artifacts": 3876,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4455,
+      "python_functional": 4456,
       "raw": 3678
     },
-    "test_dependency_files": 2273,
-    "test_dependency_edges": 7146,
-    "test_dependency_bounded_files": 1321,
+    "test_dependency_files": 2274,
+    "test_dependency_edges": 7148,
+    "test_dependency_bounded_files": 1322,
     "test_dependency_unresolved_relations": 21
   },
   "capabilities": [
@@ -23134,7 +23134,7 @@
           "score": 8
         },
         {
-          "value": "sahool.weather_automation @ tests_v9/test_freshness_page_live_pg.py:250",
+          "value": "sahool.weather_automation @ tests_v9/test_freshness_page_live_pg.py:251",
           "score": 8
         },
         {
@@ -23142,7 +23142,7 @@
           "score": 8
         },
         {
-          "value": "soil-observation.v1 @ tests_v9/test_freshness_page_live_pg.py:70",
+          "value": "soil-observation.v1 @ tests_v9/test_freshness_page_live_pg.py:71",
           "score": 8
         },
         {
@@ -50494,6 +50494,10 @@
     },
     {
       "path": "tests_v9/test_weather_runtime_smoke_regressions.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_weather_shared_cell_privacy.py",
       "kind": "tests"
     },
     {
@@ -94312,37 +94316,37 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 214
+          "line": 215
         },
         {
           "source": "services/sahool-platform/api/field_context.py",
           "kind": "import",
-          "line": 100
+          "line": 101
         },
         {
           "source": "services/sahool-platform/api/field_state_projection.py",
           "kind": "import",
-          "line": 214
+          "line": 215
         },
         {
           "source": "services/sahool-platform/api/freshness_store.py",
           "kind": "import",
-          "line": 172
+          "line": 173
         },
         {
           "source": "services/sahool-platform/api/imagery_automation.py",
           "kind": "import",
-          "line": 593
+          "line": 769
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 267
+          "line": 268
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 447
+          "line": 559
         },
         {
           "source": "services/sahool-platform/api/routers/automation.py",
@@ -94352,27 +94356,27 @@
         {
           "source": "services/sahool-platform/api/scheduler.py",
           "kind": "import",
-          "line": 267
+          "line": 268
         },
         {
           "source": "services/sahool-platform/api/weather_automation.py",
           "kind": "import",
-          "line": 241
+          "line": 242
         },
         {
           "source": "services/sahool-platform/core/__init__.py",
           "kind": "import",
-          "line": 268
+          "line": 269
         },
         {
           "source": "services/sahool-platform/core/automation_ledger.py",
           "kind": "import",
-          "line": 268
+          "line": 269
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 449
+          "line": 561
         }
       ],
       "unresolved": []
@@ -113025,6 +113029,24 @@
           "source": "services/weather-service/main.py",
           "kind": "source_read",
           "line": 70
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_weather_shared_cell_privacy.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/weather_automation.py",
+          "kind": "loader",
+          "line": 14
+        },
+        {
+          "source": "services/sahool-platform/api/weather_automation.py",
+          "kind": "source_read",
+          "line": 13
         }
       ],
       "unresolved": []
