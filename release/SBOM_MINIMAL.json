@@ -9145,7 +9145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8aa1abc6e4e8317d5656822344269bf24c26bddc3b409c46d17955b2480ffe69"
+          "content": "5d0e449d1538d1c35ffed5111181ef7b9b5b2f0efc8485cdeb5ddb42c70fa938"
         }
       ],
       "name": "migrations/helpers/provision_platform_roles.psql",

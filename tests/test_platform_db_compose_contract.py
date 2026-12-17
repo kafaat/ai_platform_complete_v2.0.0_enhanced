@@ -195,5 +195,18 @@ def test_imagery_contract_survives_acl_drift(tmp_path):
         sql("REVOKE bridge FROM sahool_jobs")
         apply(rollback=True)
         check_phase(False)
+        # Negative marker integrity checks: schema ACL drift, table ACL drift, and table owner drift.
+        sql("CREATE ROLE marker_drift_role")
+        sql("GRANT USAGE ON SCHEMA sahool_platform_control TO marker_drift_role")
+        apply(revoke=True, error="unexpected platform control schema privilege")
+        sql("REVOKE ALL ON SCHEMA sahool_platform_control FROM marker_drift_role")
+        sql("GRANT UPDATE ON TABLE sahool_platform_control.imagery_phase TO marker_drift_role")
+        apply(revoke=True, error="unexpected platform control table privilege")
+        sql("REVOKE ALL ON TABLE sahool_platform_control.imagery_phase FROM marker_drift_role")
+        sql("ALTER TABLE sahool_platform_control.imagery_phase OWNER TO marker_drift_role")
+        apply(revoke=True, error="unexpected platform control table owner")
+        sql("ALTER TABLE sahool_platform_control.imagery_phase OWNER TO fixture_owner")
+        apply(revoke=True)
+        check_phase(True)
     finally:
         run("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")

@@ -31,19 +31,48 @@ BEGIN;
 -- public, where bootstrap grants DML on ALL TABLES to shared runtime accounts.
 SELECT pg_advisory_xact_lock(hashtextextended('sahool.platform.imagery.phase', 0));
 CREATE SCHEMA IF NOT EXISTS sahool_platform_control;
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT FROM pg_namespace
-                 WHERE nspname = 'sahool_platform_control' AND nspowner = current_user::regrole) THEN
-    RAISE EXCEPTION 'unexpected platform control schema owner' USING ERRCODE = '42501';
-  END IF;
-END $$;
 REVOKE ALL ON SCHEMA sahool_platform_control FROM PUBLIC;
 CREATE TABLE IF NOT EXISTS sahool_platform_control.imagery_phase (
   singleton boolean PRIMARY KEY CHECK (singleton),
   contracted boolean NOT NULL
 );
 REVOKE ALL ON TABLE sahool_platform_control.imagery_phase FROM PUBLIC;
+DO $$
+DECLARE
+  drift text;
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_namespace
+                 WHERE nspname = 'sahool_platform_control' AND nspowner = current_user::regrole) THEN
+    RAISE EXCEPTION 'unexpected platform control schema owner' USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_class c
+                 JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname = 'sahool_platform_control'
+                   AND c.relname = 'imagery_phase'
+                   AND c.relowner = current_user::regrole) THEN
+    RAISE EXCEPTION 'unexpected platform control table owner' USING ERRCODE = '42501';
+  END IF;
+  SELECT string_agg(DISTINCT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type, ', ') INTO drift
+  FROM pg_namespace n
+  CROSS JOIN LATERAL aclexplode(n.nspacl) a
+  LEFT JOIN pg_roles r ON r.oid = a.grantee
+  WHERE n.nspname = 'sahool_platform_control'
+    AND a.grantee <> current_user::regrole;
+  IF drift IS NOT NULL THEN
+    RAISE EXCEPTION 'unexpected platform control schema privilege: %', drift USING ERRCODE = '42501';
+  END IF;
+  SELECT string_agg(DISTINCT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type, ', ') INTO drift
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN LATERAL aclexplode(c.relacl) a
+  LEFT JOIN pg_roles r ON r.oid = a.grantee
+  WHERE n.nspname = 'sahool_platform_control'
+    AND c.relname = 'imagery_phase'
+    AND a.grantee <> current_user::regrole;
+  IF drift IS NOT NULL THEN
+    RAISE EXCEPTION 'unexpected platform control table privilege: %', drift USING ERRCODE = '42501';
+  END IF;
+END $$;
 
 -- Bootstrap older installations once. Only a complete direct INSERT/UPDATE/DELETE
 -- grant on both existing principals proves legacy expand. PUBLIC does not count.
