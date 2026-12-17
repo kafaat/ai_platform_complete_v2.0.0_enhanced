@@ -580,3 +580,35 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
                     )
         finally:
             await admin.close()
+
+
+async def test_imagery_registration_uses_restricted_owner_writer(weather_rows):
+    from api.imagery_automation import ImageryAutomation
+
+    conn, tenant, prefix, role = weather_rows
+    field_id = prefix + "owner-write"
+    bbox = [-1.25, 12.5, -1.0, 12.75]
+    await conn.execute(
+        "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, 'owner writer', $2)",
+        field_id,
+        tenant,
+    )
+    await conn.execute(f"SET LOCAL ROLE {role}")
+    await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant))
+    await conn.execute("SELECT set_config('app.tenant_id', $1, true)", str(tenant))
+
+    automation = ImageryAutomation()
+    await automation.register_on_connection(
+        conn, field_id=field_id, tenant_id=str(tenant), bbox=bbox
+    )
+
+    row = await conn.fetchrow(
+        "SELECT field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north "
+        "FROM imagery_automation_fields WHERE field_id=$1 AND tenant_id=$2",
+        field_id,
+        tenant,
+    )
+    assert row is not None
+    assert row["field_id"] == field_id
+    assert str(row["tenant_id"]) == str(tenant)
+    assert [row["bbox_west"], row["bbox_south"], row["bbox_east"], row["bbox_north"]] == bbox
