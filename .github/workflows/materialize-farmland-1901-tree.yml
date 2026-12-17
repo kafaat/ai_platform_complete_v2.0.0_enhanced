@@ -1,0 +1,63 @@
+name: Materialize verified Farmland 1901 tree (isolated ref only)
+on:
+  push:
+    branches: [ci/prepare-farmland-1901-generated-20261217]
+    paths: [.github/workflows/materialize-farmland-1901-tree.yml]
+permissions:
+  contents: read
+jobs:
+  materialize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      SEED: 4360d3f7e57cc23df3a3fc3eafe4098e80a51e9d
+      SEED_TREE: 94811c7c84b1e49c02afe52a3fd24ff095a72797
+      GENERATED_TREE: 8bd1d791df3a4504353c53083c6f2d177f1ccf7d
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 4360d3f7e57cc23df3a3fc3eafe4098e80a51e9d
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fetch and validate immutable artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = kafaat/ai_platform_complete_v2.0.0_enhanced
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SEED_TREE"
+          test -z "$(git status --porcelain)"
+          mkdir -p "$RUNNER_TEMP/verified"
+          gh run download 50098706201 --repo "$GITHUB_REPOSITORY" --name verified-farmland-1901 --dir "$RUNNER_TEMP/verified"
+          (
+            cd "$RUNNER_TEMP/verified"
+            sha256sum -c SHA256SUMS
+            printf '%s  %s\n' 961d97f43b0ae310582572a86173a3282418525c122dec67673a3f457cfae9d3 generated.patch | sha256sum -c -
+            printf '%s  %s\n' 0ab87299893c30edfd1d94d7d3d1c0ca41483828b3d84c48fa94c0a3353e78ce identity | sha256sum -c -
+          )
+          git apply --index --check "$RUNNER_TEMP/verified/generated.patch"
+          git apply --index "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --check
+          test "$(git write-tree)" = "$GENERATED_TREE"
+          test "$(git diff --cached --name-only | wc -l)" -eq 21
+          git diff --cached --exit-code -- .github/workflows migrations
+      - name: Write only isolated transfer ref (no repository scripts or merge)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git write-tree)" = "$GENERATED_TREE"
+          ref=refs/heads/ci/farmland-1901-verified-tree-20261217
+          gh auth setup-git
+          test "$(git ls-remote origin "$ref" | cut -f1)" = "$SEED"
+          git -c user.name='Farmland verified artifact' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' -c core.hooksPath=/dev/null commit -m 'Materialize verified #1901 generated tree from run 50098706201'
+          test "$(git rev-parse 'HEAD^{tree}')" = "$GENERATED_TREE"
+          test "$(git rev-parse 'HEAD^')" = "$SEED"
+          git push origin "HEAD:$ref"
+          test "$(git ls-remote origin "$ref" | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "TRANSFER_COMMIT=$(git rev-parse HEAD)"
+          echo "TRANSFER_TREE=$(git rev-parse 'HEAD^{tree}')"
