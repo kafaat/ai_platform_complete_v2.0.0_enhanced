@@ -83,7 +83,13 @@ def test_imagery_contract_survives_acl_drift(tmp_path):
 
     def run(*args, stdin="", check=True):
         return subprocess.run(
-            args, env=env, input=stdin, capture_output=True, text=True, check=check, timeout=45
+            args,
+            env=env,
+            input=stdin,
+            capture_output=True,
+            encoding="utf-8",
+            check=check,
+            timeout=45,
         )
 
     def sql(statement):
