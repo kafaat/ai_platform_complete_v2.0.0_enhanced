@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from api.canonical_irrigation_capability_graph import (
     build_canonical_irrigation_capability_graph,
@@ -248,6 +250,64 @@ def test_graph_rejects_unbound_owner_product(link, key, kind):
     assert graph.weakest_link == link
     assert f"{link.upper()}::OWNER_{key.upper()}_MISMATCH_OR_MISSING" in graph.blocking_reasons
     assert irrigation_capability_graph_to_mpc_constraints(graph)["status"] == "blocked"
+
+
+@pytest.mark.parametrize("link", ["well", "hydraulic", "sprinkler", "energy"])
+@pytest.mark.parametrize("key", ["tenant_id", "project_id"])
+@pytest.mark.parametrize("kind", ["foreign", "missing"])
+def test_unbound_owner_payload_does_not_influence_blocked_graph(link, key, kind):
+    factories = {
+        "well": _well,
+        "hydraulic": _hydraulic,
+        "sprinkler": _sprinkler,
+        "energy": _energy,
+    }
+
+    def foreign_variant(marker, amount):
+        capability = factories[link](
+            capability_digest=marker * 64,
+            limitations=[f"private-limitation-{marker}"],
+            blocking_reasons=[f"private-reason-{marker}"],
+            well_id=f"private-well-{marker}",
+            pump_id=f"private-pump-{marker}",
+            machine_id=f"private-machine-{marker}",
+            energy_system_id=f"private-energy-{marker}",
+            maximum_flow_lps=amount,
+            maximum_daily_volume_m3=amount,
+            remaining_daily_volume_m3=amount,
+            remaining_seasonal_volume_m3=amount,
+            maximum_deliverable_flow_lps=amount,
+            terminal_pressure_bar=amount,
+            electrical_power_kw=amount,
+            specific_energy_kwh_m3=amount,
+            maximum_safe_depth_mm_event=amount,
+            runoff_safety_factor=amount,
+            minimum_rest_hours=amount,
+            hourly_envelopes=[
+                {
+                    "hour": f"private-hour-{marker}",
+                    "maximum_continuous_load_kw": amount,
+                    "permitted_load_ids": [f"private-load-{marker}"],
+                    "energy_cost_per_kwh": amount,
+                }
+            ],
+        )
+        if kind == "missing":
+            capability.pop(key)
+        else:
+            capability[key] = "foreign-owner"
+        return _build(
+            now=datetime(2026, 12, 17, tzinfo=UTC),
+            **{f"{link}_capability": capability},
+        )
+
+    left = foreign_variant("1", 71.0)
+    right = foreign_variant("2", 82.0)
+    assert left.status == right.status == "blocked"
+    assert left.operational_eligible is right.operational_eligible is False
+    assert left.to_dict() == right.to_dict()
+    assert "private-" not in str(left.to_dict())
+    assert irrigation_capability_graph_to_mpc_constraints(left)["status"] == "blocked"
 
 
 pytestmark = pytest.mark.unit
