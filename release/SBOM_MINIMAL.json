@@ -5685,7 +5685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "35505d000ded4c3aad533cf99ffc136cea6ece3d6f25e9e771e109e65e13d6d4"
+          "content": "62a6039e0f736674dff7436be47595d507a12337a9c0ada6644134a80e1e8e7b"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -9115,7 +9115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ae0db672b9e09bdbdd6c7bbcf962ecc3b925a3a5760335f00a480c9f8c8d996d"
+          "content": "3582fffd0a1d788acb2979f016e207642fee3d55e6ef9b9464d99a72ec51ef63"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9205,7 +9205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c594dd593c94b9904be9924c48753b23d3b0ab9c9ea4c6f6b2bdfafd39368682"
+          "content": "e1b795e88df546e66433327150a31ade278ccf364b8ca35cf0b8b651140f42be"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11669,6 +11669,26 @@
         }
       ],
       "name": "migrations/v307_r27_owner_write_functions.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e4911c95244e8286272b21f0ca39b2e803d19139cfeb3e40b6fc1afd242ce407"
+        }
+      ],
+      "name": "migrations/v309_weather_registration_per_tenant.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1dc31954ac6e16a8e3cf1e7585ad36e4ee3bfd13a88c54787cd14acca35c652e"
+        }
+      ],
+      "name": "migrations/v309_weather_registration_per_tenant.sql",
       "type": "file"
     },
     {
@@ -28585,7 +28605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b17edd0e9a4a78b495252e9bb8558329bfaba36bb7d98fc9ee46457a5e237fc2"
+          "content": "fe49f08979980dacf1bfc245ac84c1272876bb028b449ac27b567217fe040239"
         }
       ],
       "name": "services/sahool-platform/api/imagery_automation.py",
@@ -31545,7 +31565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d2b017b8a5e0c65d6f3be7595d35851ebba70ab852b98e89b3b4a2557b259eb0"
+          "content": "20162ebe8ac6c8e0c67ab605db23eb5ba7b340705a46d05900703fa36364424b"
         }
       ],
       "name": "services/sahool-platform/api/weather_automation.py",

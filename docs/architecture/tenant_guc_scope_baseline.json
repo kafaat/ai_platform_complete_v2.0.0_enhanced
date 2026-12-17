@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "d7ab5d77d0608f4df6e4cbce488a21f4ee77be75",
+  "measured_on": "1d189f0adf71815c4e08bc0c969e9e7cb8b571b4",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "73b708b3604113999e2f1b976dc0e8b7d629275d182e54df170f4d23888c9db8",
+  "measurement_input_digest": "9275091e264eb14e7a93b500a769ea6f318910a411fa20f3b87c545f547bfde8",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "b1b8f5b7b3957b16d282dd8c11dd2728858aab7eb55e3ebb7227b67f92f510d2",
+  "measurement_basis_digest": "47be2c45037b388cf6897a851146eb345f0805d7734044d01ab5abfc4866df8e",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -16,7 +16,7 @@
     },
     {
       "path": "scripts/advisor_ndvi_projection.py",
-      "sha256": "6f824156d902844239950db617f1beaaca22a7d8666696da0dd1759c040b9897"
+      "sha256": "64e9c09cc98bb525d5ec3bcd87e2a36ff3afa41c7c80ce9f384d92893ffbe73d"
     },
     {
       "path": "scripts/ci/agronomic_lineage_integrity_gate.py",
@@ -168,7 +168,7 @@
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",
-      "sha256": "b17edd0e9a4a78b495252e9bb8558329bfaba36bb7d98fc9ee46457a5e237fc2"
+      "sha256": "fe49f08979980dacf1bfc245ac84c1272876bb028b449ac27b567217fe040239"
     },
     {
       "path": "services/sahool-platform/api/irrigation_reservation_adapter.py",
@@ -280,7 +280,6 @@
     "services/actuator-service/actuator_runtime.py:1777",
     "services/auth/main.py:993",
     "services/raster-service/cache_invalidation_worker.py:126",
-    "services/sahool-platform/api/imagery_automation.py:219",
     "services/sahool-platform/api/phase_runtime_store.py:100",
     "services/sahool-platform/api/phase_runtime_store.py:101",
     "services/sahool-platform/api/phase_runtime_workers.py:60",

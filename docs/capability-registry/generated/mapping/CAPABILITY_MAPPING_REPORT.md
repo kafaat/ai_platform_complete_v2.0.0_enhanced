@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **47**
-- Files scanned: **8148**
-- Ambiguous artifacts queued: **290**
-- Unmapped artifacts queued: **3879**
+- Files scanned: **8152**
+- Ambiguous artifacts queued: **292**
+- Unmapped artifacts queued: **3881**
 
 ## Capability coverage
 
@@ -30,7 +30,7 @@
 | DEC-008 | decision | 0 | 1 | 2 | 1 | 0 | 0 | 1 | 4 |
 | DEC-009 | decision | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | DEC-010 | decision | 5 | 93 | 60 | 15 | 0 | 0 | 10 | 5 |
-| FM-001 | farm_management | 17 | 2 | 30 | 9 | 1 | 0 | 49 | 6 |
+| FM-001 | farm_management | 17 | 2 | 45 | 9 | 1 | 0 | 49 | 6 |
 | FM-002 | farm_management | 42 | 47 | 100 | 29 | 22 | 35 | 78 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 18 | 7 |
 | FM-004 | farm_management | 34 | 82 | 74 | 48 | 19 | 15 | 70 | 7 |
@@ -71,14 +71,14 @@
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | SAT-001 | satellite | 50 | 100 | 20 | 30 | 6 | 0 | 70 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
-| SAT-003 | satellite | 62 | 42 | 5 | 80 | 39 | 5 | 94 | 7 |
+| SAT-003 | satellite | 62 | 42 | 5 | 81 | 39 | 5 | 94 | 7 |
 | SAT-004 | satellite | 9 | 4 | 5 | 10 | 3 | 0 | 11 | 6 |
 | SAT-005 | satellite | 7 | 6 | 0 | 1 | 0 | 0 | 15 | 4 |
 | SAT-006 | satellite | 1 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |
 | SAT-009 | satellite | 12 | 52 | 0 | 11 | 2 | 1 | 29 | 6 |
-| SEC-001 | security | 17 | 19 | 100 | 39 | 0 | 0 | 99 | 5 |
+| SEC-001 | security | 17 | 19 | 100 | 40 | 0 | 0 | 99 | 5 |
 | SEC-002 | security | 3 | 0 | 0 | 4 | 0 | 0 | 5 | 3 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 6 | 9 | 21 | 17 | 5 | 5 | 15 | 7 |
@@ -92,7 +92,7 @@
 | SOIL-004 | soil | 3 | 6 | 7 | 0 | 0 | 0 | 0 | 3 |
 | SOIL-005 | soil | 7 | 0 | 0 | 8 | 0 | 0 | 2 | 3 |
 | WX-001 | weather | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
-| WX-002 | weather | 15 | 21 | 6 | 37 | 8 | 1 | 23 | 7 |
+| WX-002 | weather | 15 | 21 | 6 | 38 | 8 | 1 | 23 | 7 |
 | WX-003 | weather | 2 | 6 | 4 | 0 | 0 | 0 | 1 | 4 |
 | WX-004 | weather | 3 | 0 | 23 | 1 | 0 | 0 | 10 | 4 |
 | WX-005 | weather | 3 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |
