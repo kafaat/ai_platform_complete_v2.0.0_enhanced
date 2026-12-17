@@ -1,0 +1,86 @@
+name: Farmland 1909 verified artifact transfer
+on:
+  push:
+    branches:
+      - qa/farmland-controller-snapshot-replay-20261217
+    paths:
+      - .github/workflows/farmland-controller-snapshot-transfer.yml
+permissions:
+  contents: read
+jobs:
+  transfer:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SEED: 942704bd0f65e547b6b2c476c829b3fd4cc93252
+      BASE: d59a7f699aa3d360131d8cce6d7197d01c0b28e2
+      PREVIOUS: c61a25145850248780e058c7aeb9d81a98ca22dd
+      TARGET: ci/farmland-1909-verified-tree-20261217
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 942704bd0f65e547b6b2c476c829b3fd4cc93252
+          fetch-depth: 0
+      - name: Download exact successful artifact and verify archive digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/50175487932 --jq '.conclusion' | grep -Fx success
+          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17173321438 --jq '.workflow_run.id' | grep -Fx 50175487932
+          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17173321438/zip > "$RUNNER_TEMP/verified.zip"
+          echo "58611b9956922524484f0fb654e58432582f3f214d5552db1247fbf7ab248b88  $RUNNER_TEMP/verified.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/verified"
+          unzip -q "$RUNNER_TEMP/verified.zip" -d "$RUNNER_TEMP/verified"
+          cd "$RUNNER_TEMP/verified"
+          sha256sum -c SHA256SUMS
+      - name: Verify identity, scope and exact tree before isolated non-force push
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/verified"
+          test "$(git rev-parse HEAD)" = "$SEED"
+          grep -Fx "seed=$SEED" "$bundle/identity"
+          grep -Fx "base_observed=$BASE" "$bundle/identity"
+          grep -Fx "seed_tree=$(git rev-parse 'HEAD^{tree}')" "$bundle/identity"
+          test -z "$(git status --porcelain)"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/fix/farmland-controller-snapshot-scope-20261217 | cut -f1)" = "$SEED"
+          test "$(git ls-remote origin refs/heads/fix/farmland-graph-owner-payload-20261217 | cut -f1)" = "$PREVIOUS"
+          test "$(git ls-remote origin "refs/heads/$TARGET" | cut -f1)" = "$SEED"
+          git apply --index --check "$bundle/generated.patch"
+          git apply --index "$bundle/generated.patch"
+          git diff --cached --check
+          git diff --cached --name-status | diff -u "$bundle/paths.txt" -
+          cat > "$RUNNER_TEMP/allow" <<'EOF'
+          SERVICE_REGISTRY.md
+          docs/capability-registry/generated/impact/impact_index_summary.json
+          docs/capability-registry/generated/management/management_manifest.json
+          docs/capability-registry/generated/mapping/capability_mapping.json
+          docs/capability-registry/generated/mapping/mapping_manifest.json
+          execution-audit/generated/.audit.sha256
+          execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
+          execution-audit/generated/dead_code_candidates.csv
+          execution-audit/generated/execution_audit_summary.json
+          execution-audit/generated/execution_dependency_audit.json
+          governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
+          release/FILE_CHECKSUMS.sha256
+          release/SAHOOL_RELEASE_MANIFEST_20260626.json
+          release/SBOM_MINIMAL.json
+          service_inventory.csv
+          service_inventory.generated.json
+          EOF
+          LC_ALL=C sort "$RUNNER_TEMP/allow" > "$RUNNER_TEMP/allowed"
+          git diff --cached --name-only | LC_ALL=C sort | diff -u "$RUNNER_TEMP/allowed" -
+          test "$(git diff --cached --diff-filter=M --name-only | wc -l)" = 16
+          tree="$(git write-tree)"
+          grep -Fx "generated_tree=$tree" "$bundle/identity"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(farmland): apply verified official controller snapshot artifacts"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
+          git push origin "HEAD:refs/heads/$TARGET"
+          echo "VERIFIED_TREE=$tree"
+          echo "TRANSFERRED_SHA=$(git rev-parse HEAD)"
