@@ -2754,6 +2754,52 @@
     ]
   },
   {
+    "path": "migrations/v309_weather_registration_per_tenant.down.sql",
+    "kind": "database",
+    "candidates": [
+      {
+        "capability_id": "FM-001",
+        "score": 12,
+        "signals": [
+          "path:tenant",
+          "content:tenant"
+        ]
+      },
+      {
+        "capability_id": "SEC-001",
+        "score": 9,
+        "signals": [
+          "content:rls",
+          "content:row level security"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "migrations/v309_weather_registration_per_tenant.sql",
+    "kind": "database",
+    "candidates": [
+      {
+        "capability_id": "SEC-001",
+        "score": 15,
+        "signals": [
+          "content:rls",
+          "content:row level security",
+          "content:tenant isolation",
+          "content:Tenant RLS"
+        ]
+      },
+      {
+        "capability_id": "FM-001",
+        "score": 14,
+        "signals": [
+          "path:tenant",
+          "content:tenant"
+        ]
+      }
+    ]
+  },
+  {
     "path": "migrations/v310_staging_ownership_sync.sql",
     "kind": "database",
     "candidates": [

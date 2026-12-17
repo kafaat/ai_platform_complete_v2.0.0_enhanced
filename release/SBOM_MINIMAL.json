@@ -9105,7 +9105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ae0db672b9e09bdbdd6c7bbcf962ecc3b925a3a5760335f00a480c9f8c8d996d"
+          "content": "3582fffd0a1d788acb2979f016e207642fee3d55e6ef9b9464d99a72ec51ef63"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9185,7 +9185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c594dd593c94b9904be9924c48753b23d3b0ab9c9ea4c6f6b2bdfafd39368682"
+          "content": "e1b795e88df546e66433327150a31ade278ccf364b8ca35cf0b8b651140f42be"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11649,6 +11649,26 @@
         }
       ],
       "name": "migrations/v307_r27_owner_write_functions.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e4911c95244e8286272b21f0ca39b2e803d19139cfeb3e40b6fc1afd242ce407"
+        }
+      ],
+      "name": "migrations/v309_weather_registration_per_tenant.down.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1dc31954ac6e16a8e3cf1e7585ad36e4ee3bfd13a88c54787cd14acca35c652e"
+        }
+      ],
+      "name": "migrations/v309_weather_registration_per_tenant.sql",
       "type": "file"
     },
     {

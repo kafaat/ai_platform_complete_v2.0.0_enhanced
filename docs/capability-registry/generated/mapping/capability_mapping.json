@@ -15,10 +15,10 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8131,
+    "files_scanned": 8133,
     "files_by_kind": {
       "backend": 1340,
-      "database": 396,
+      "database": 398,
       "governance": 92,
       "mobile": 427,
       "other": 2313,
@@ -26,10 +26,10 @@
       "web": 624
     },
     "unmapped_artifacts": 3875,
-    "ambiguous_artifacts": 289,
+    "ambiguous_artifacts": 291,
     "files_by_reading": {
       "python_functional": 4455,
-      "raw": 3676
+      "raw": 3678
     },
     "test_dependency_files": 2273,
     "test_dependency_edges": 7146,
@@ -2348,6 +2348,14 @@
           ]
         },
         {
+          "path": "migrations/v309_weather_registration_per_tenant.sql",
+          "score": 14,
+          "signals": [
+            "path:tenant",
+            "content:tenant"
+          ]
+        },
+        {
           "path": "migrations/v87_audit_log_tenant.sql",
           "score": 14,
           "signals": [
@@ -2404,6 +2412,34 @@
           "score": 14
         },
         {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.sql:45",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.sql:82",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.sql:83",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.sql:64",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.sql:73",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.sql:80",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.sql:81",
+          "score": 14
+        },
+        {
           "path": "migrations/v125_tenant_ai_capabilities.sql",
           "score": 13,
           "signals": [
@@ -2414,6 +2450,38 @@
         {
           "value": "tenant_ai_policies @ migrations/v125_tenant_ai_capabilities.sql:11",
           "score": 13
+        },
+        {
+          "path": "migrations/v309_weather_registration_per_tenant.down.sql",
+          "score": 12,
+          "signals": [
+            "path:tenant",
+            "content:tenant"
+          ]
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:16",
+          "score": 12
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:50",
+          "score": 12
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:58",
+          "score": 12
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:15",
+          "score": 12
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:41",
+          "score": 12
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:57",
+          "score": 12
         },
         {
           "value": "kg_edges @ services/knowledge-graph/kg_store.py:644",
@@ -3089,7 +3157,7 @@
       "evidence_counts": {
         "backend": 17,
         "routes": 2,
-        "database": 30,
+        "database": 45,
         "events": 9,
         "web": 1,
         "mobile": 0,
@@ -29024,7 +29092,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 887
+        "database": 902
       },
       "evidence_counts": {
         "backend": 17,
@@ -53332,6 +53400,52 @@
           "signals": [
             "path:field task",
             "content:field task"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "migrations/v309_weather_registration_per_tenant.down.sql",
+      "kind": "database",
+      "candidates": [
+        {
+          "capability_id": "FM-001",
+          "score": 12,
+          "signals": [
+            "path:tenant",
+            "content:tenant"
+          ]
+        },
+        {
+          "capability_id": "SEC-001",
+          "score": 9,
+          "signals": [
+            "content:rls",
+            "content:row level security"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "migrations/v309_weather_registration_per_tenant.sql",
+      "kind": "database",
+      "candidates": [
+        {
+          "capability_id": "SEC-001",
+          "score": 15,
+          "signals": [
+            "content:rls",
+            "content:row level security",
+            "content:tenant isolation",
+            "content:Tenant RLS"
+          ]
+        },
+        {
+          "capability_id": "FM-001",
+          "score": 14,
+          "signals": [
+            "path:tenant",
+            "content:tenant"
           ]
         }
       ]
