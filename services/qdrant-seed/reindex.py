@@ -12,7 +12,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sahool-platform"))
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rag-retrieval"))
 
-from reindex_manifest import ReindexSpec, inventory, prepare_shadow_reindex  # noqa: E402
+from reindex_manifest import (  # noqa: E402
+    InventorySpec,
+    ReindexSpec,
+    inventory,
+    prepare_shadow_reindex,
+)
 from runtime_transport import (  # noqa: E402
     ReindexOllamaProvider,
     ReindexQdrantClient,
@@ -23,22 +28,29 @@ from runtime_transport import (  # noqa: E402
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--inspect", action="store_true")
+    mode.add_argument(
+        "--inspect", action="store_true", help="Read source_collection and optional max_points only"
+    )
     mode.add_argument("--prepare-shadow", action="store_true")
     parser.add_argument("--spec", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    data = json.loads(args.spec.read_text(encoding="utf-8"))
-    model = data.pop("model")
-    if ":" not in model:
-        model += ":latest"
-    spec = ReindexSpec(**data)
+    data = json.loads(args.spec.read_text(encoding="utf-8-sig"))
+    if args.inspect:
+        # Existing full specifications still work. Inspecting a new source
+        # requires no model, target, or invented placeholder digest.
+        spec = InventorySpec(data["source_collection"], data.get("max_points", 10000))
+        pending = {"status": "STARTED_NOT_ACCEPTED", "source_collection": spec.source_collection}
+    else:
+        model = data.pop("model")
+        if ":" not in model:
+            model += ":latest"
+        spec = ReindexSpec(**data)
+        pending = {"status": "STARTED_NOT_ACCEPTED", "target_collection": spec.target_collection}
     # Reserve the private receipt before any remote operation or candidate write.
     descriptor = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-        json.dump(
-            {"status": "STARTED_NOT_ACCEPTED", "target_collection": spec.target_collection}, stream
-        )
+        json.dump(pending, stream)
         stream.flush()
         os.fsync(stream.fileno())
         source = ReindexQdrantClient(
@@ -46,7 +58,7 @@ def main() -> None:
             spec.source_collection,
             api_key=os.getenv("RAG_REINDEX_QDRANT_API_KEY") or None,
         )
-        if args.inspect:
+        if isinstance(spec, InventorySpec):
             rows = source.scroll_payloads(
                 page_size=min(spec.max_points + 1, 256), max_pages=spec.max_points // 256 + 2
             )
@@ -54,6 +66,7 @@ def main() -> None:
             if source.collection_point_count() != result["point_count"]:
                 raise ValueError("incomplete inventory")
             result["read_only"] = True
+            result["source_collection"] = spec.source_collection
         else:
             ollama = origin(os.environ["RAG_REINDEX_OLLAMA_URL"])
             models = ReindexQdrantClient(ollama, "unused")

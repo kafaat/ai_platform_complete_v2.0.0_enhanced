@@ -283,6 +283,15 @@ def grid_from_cog(
         quality_score=layer.get("quality_score"),
         provenance=provenance,
     )
+    # Both the publisher and DB read path validate the native receipt. Never
+    # infer a provider from a scene name or a requested algorithm alone.
+    if (
+        index == "ndvi"
+        and layer.get("signed_ndvi_verified") is True
+        and layer.get("algorithm_version") == ndvi_revision.SIGNED_NATIVE
+        and result["indicator_product"].get("quality_gate_passed") is True
+    ):
+        result["signed_ndvi_verified"] = True
     return result
 
 

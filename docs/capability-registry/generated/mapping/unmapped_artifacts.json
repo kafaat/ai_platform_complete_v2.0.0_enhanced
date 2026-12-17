@@ -11500,6 +11500,18 @@
     "kind": "tests"
   },
   {
+    "path": "tests/runtime/test_v27_advisor_probe.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests/runtime/test_v27_db_inventory.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests/runtime/test_v27_optional_services.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests/runtime/test_zlmediakit_bootstrap.py",
     "kind": "tests"
   },
@@ -14485,6 +14497,10 @@
   },
   {
     "path": "tests_v9/test_resolve_merge_conflicts.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_reviewed_field_references.py",
     "kind": "tests"
   },
   {

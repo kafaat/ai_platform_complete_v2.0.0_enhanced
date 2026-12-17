@@ -317,7 +317,10 @@ def test_the_live_certification_reads_the_measured_name() -> None:
     script = (ROOT / "scripts/ci/ai_rag_live_certification.py").read_text(encoding="utf-8")
     predicate = (ROOT / "shared/ai/rag_readiness.py").read_text(encoding="utf-8")
     assert "from shared.ai.rag_readiness import rag_operational_ready" in script
-    assert "ready.status == 200 and rag_operational_ready(r)" in script
+    assert (
+        "ready_ok = ready.status == 200 and rag_operational_ready(r) and all(binding.values())"
+        in script
+    )
     assert 'payload.get("collection_vector_schema_parity") is True' in predicate
     assert 'payload.get("collection_schema_parity")' not in predicate, (
         "the shared readiness predicate must read the measured collection_vector_schema_parity, "

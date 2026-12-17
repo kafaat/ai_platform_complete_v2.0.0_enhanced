@@ -162,6 +162,7 @@ medium,sahool-platform,function,run_digital_twin_scenario,services/sahool-platfo
 medium,sahool-platform,function,produce_autonomous_recommendations,services/sahool-platform/api/gis_phase7_enterprise.py,63,0,review_before_delete,False,False,False
 medium,sahool-platform,function,assess_planet_scale_readiness,services/sahool-platform/api/gis_phase7_enterprise.py,70,0,review_before_delete,False,False,False
 medium,sahool-platform,function,tile_cdn_policy,services/sahool-platform/api/gis_phase7_enterprise.py,74,0,review_before_delete,False,False,False
+medium,sahool-platform,function,read_ndvi_projection_state,services/sahool-platform/api/imagery_automation.py,165,0,review_before_delete,False,False,False
 medium,sahool-platform,class,IPMStage,services/sahool-platform/api/ipm_advisor.py,24,0,review_before_delete,False,False,False
 medium,sahool-platform,function,supported_pests,services/sahool-platform/api/ipm_advisor.py,332,0,review_before_delete,False,False,False
 medium,sahool-platform,function,reserve_authoritative_intent,services/sahool-platform/api/irrigation_authoritative_reservation.py,100,0,review_before_delete,False,False,False
@@ -189,7 +190,7 @@ medium,sahool-platform,function,validate_response,services/sahool-platform/api/o
 medium,sahool-platform,function,run_field_bootstrap_once,services/sahool-platform/api/onboarding.py,490,0,review_before_delete,False,False,False
 medium,sahool-platform,function,prescription_to_csv,services/sahool-platform/api/prescriptions.py,383,0,review_before_delete,False,False,False
 medium,sahool-platform,function,get_field_terrain,services/sahool-platform/api/raster_service_client.py,543,0,review_before_delete,False,False,False
-medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,841,0,review_before_delete,False,False,False
+medium,sahool-platform,function,season_state_scene,services/sahool-platform/api/raster_service_client.py,862,0,review_before_delete,False,False,False
 medium,sahool-platform,function,record_canonical_context,services/sahool-platform/api/recommendations_hub.py,542,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_to_pdf_bytes,services/sahool-platform/api/reports.py,237,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_imagery_available_dates,services/sahool-platform/api/routers/fields.py,742,0,review_before_delete,False,False,False

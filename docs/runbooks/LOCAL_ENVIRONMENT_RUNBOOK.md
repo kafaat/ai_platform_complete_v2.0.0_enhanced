@@ -161,7 +161,8 @@ docker compose -f docker-compose.v9.yml exec -T sahool-postgres `
 # عدّل الأسرار المحليّة على الأقلّ:
 #   POSTGRES_PASSWORD / DB_PASSWORD / APP_DB_PASSWORD / JWT_SECRET
 #   MINIO_ROOT_USER / MINIO_ROOT_PASSWORD
-# مفاتيح الأقمار (SH_*/CDSE_*) اختياريّة محليّاً — غيابها يعطّل جلب الصور لا الإقلاع.
+# يشترط ملف v9 قيمتين غير فارغتين لخدمة Sentinel Hub MCP حتى عند تشغيل خدمة أخرى.
+# SH_CLIENT_ID وSH_CLIENT_SECRET مطلوبان لتصيير Compose. اعتماد CDSE للراستر منفصل.
 ```
 
 ملاحظتان مقيستان من عقد compose↔env:
@@ -172,6 +173,61 @@ docker compose -f docker-compose.v9.yml exec -T sahool-postgres `
   صريح لا سقوط صامت.
 - كلّ متغيّر يستهلكه compose مُعلَن في `.env.example` — بوّابة
   `compose_env_contract_gate` تحجب أيّ متغيّر غير مُعلَن.
+
+### معالجة خدمتين اختياريتين في مشروع v27 محلي قائم
+
+شغّل الفحص من جذر المشروع الأصلي على Docker Desktop المحلي. استخدم بيئة
+المشغّل نفسها. أضف `--env-file` متبوعاً بالمسار إذا كانت القيم محفوظة في
+ملف آخر. احذف `--gpu` إن لم تُستخدم إضافة GPU.
+
+```powershell
+py scripts\runtime\v27_optional_services.py --gpu
+```
+
+يعرض الفحص أسماء المدخلات الناقصة فقط. استعد القيم الأصلية من مخزن
+أسرار النشر مع هوية البناء الفعلية. لا تستبدل ملف البيئة ولا تغيّر
+مفاتيح Redis أو إثبات المستأجر على جانب واحد. بعد نجاح تصيير Compose،
+يعرض `stop_candidates` الخدمات التي ينطبق عليها العطل. لإيقافها فقط
+استخدم الأمر التالي.
+
+```powershell
+py scripts\runtime\v27_optional_services.py --gpu --apply
+```
+
+إذا تعذّر تصيير Compose وتكرّر خروج البوت، يمكن حصر الإيقاف بالحالة
+الحيّة قبل استرداد الإعدادات.
+
+```powershell
+py scripts\runtime\v27_optional_services.py --gpu --stop-unconfigured
+```
+
+يتحقق هذا الخيار من هوية المشروع ودليله ومعرّفات الحاويات العاملة.
+يوقف البوت في حالة `restarting` مع غياب الرمز، وعامل التعلم في حالة
+`unhealthy` إذا كان النشر معطلاً في العامل والمنصة معاً. تعني
+`stopped` أنه أُعيد فحص حالة الخروج. يبقى رمز الخروج 1 عند وجود
+`blocked` حتى إن نجح الإيقاف. لا ينشئ أيّ خيار أسراراً أو حاويات.
+أعد الفحص بعد استرداد البيئة. تحقق من ثبات الحالة خلال الدقائق التالية.
+
+لمنع إعادة تشغيل الخدمتين في الإقلاع اللاحق أضف تراكب v27 صراحةً عند
+كل أمر تشغيل. المثال التالي يفحص التكوين فقط. احتفظ بالوسائط نفسها
+مع أمر التشغيل المعتاد. احذف سطر إضافة GPU عند عدم استخدامها.
+
+```powershell
+$stack = @('-p', 'v27', '--env-file', '.env', '-f', 'docker-compose.v9.yml')
+$stack += @('-f', 'docker-compose.v9.gpu.yml', '--profile', 'gpu')
+$stack += @('-f', 'docker-compose.v27.local.yml')
+docker compose @stack config --quiet
+```
+
+تأكد من أن `COMPOSE_PROFILES` لا يختار الخدمتين تلقائياً. استهداف
+خدمة باسمها يفعّلها ولو غاب ملف تشغيلها. يستمر Compose في طلب متغيّرات
+`${VAR:?}` الإلزامية حتى للخدمات المستبعدة، ومنها `TELEGRAM_WEBHOOK_SECRET`.
+لا تفعّل `v27-telegram` قبل ضبط رمز حقيقي والتحقق من نبضة البوت.
+لا تفعّل `v27-learning` أو ناشري NATS استجابةً لفحص صحة فاشل وحده.
+يستطيع العامل فتح الاشتراكات بينما يرفض فحص الجاهزية لغياب الناشرين.
+قد يُعيد تشغيل الناشر إرسال أحداث قديمة. راجع [ضوابط الإعادة](NATS_PUBLISHERS_STAGING_ENABLEMENT.md)
+وتحقق في بيئة معزولة من المستهلكين وتراكم الرسائل قبل التفعيل، ثم
+من وصول الحدث وإقراره وعدم تكرار أثره.
 
 ## ٢) المرحلة أ — نواة البنية التحتيّة + الهجرات
 
@@ -218,9 +274,12 @@ curl -fsS http://localhost/runtime-identity   # git_sha/build_id — طابق gi
 docker compose -f docker-compose.v9.yml up -d sahool-qdrant sahool-ollama
 docker compose -f docker-compose.v9.yml exec sahool-ollama ollama pull nomic-embed-text
 docker compose -f docker-compose.v9.yml up -d --build sahool-rag-retrieval sahool-local-ai-rag
-# بذر مجموعة المعرفة (اختياريّ — يملأ sahool_agri_kb):
-docker compose -f docker-compose.v9.yml up sahool-qdrant-seed
 ```
+
+تُحجر نقاط `sahool-qdrant-seed` افتراضياً. أبقِها محجورة، ولا تُعد
+البذر لإصلاح خطأ غياب المعرفة المقروءة. استخدم `/v1/ingest` للمراجع
+المعتمدة مع مصدرها وإصدارها. لا تبدأ الشهادة الحية قبل نجاح `/readyz`
+لخدمة الاسترجاع برمز 200. راجع [دليل القبول](ADVISOR_REPAIR_ACCEPTANCE_20261208.md).
 
 تحقّق من موقف السلطة الصادق (يطبع `stage=parity · NOT_YET_AUTHORITATIVE`):
 

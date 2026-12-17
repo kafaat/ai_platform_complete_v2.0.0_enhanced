@@ -108,8 +108,10 @@ _GLOBAL_REFERENCE_TENANT = "__global__"
 
 
 def _validate_tenant_id(tenant_id: str) -> str:
-    if not tenant_id or not _TENANT_RE.match(str(tenant_id)):
+    if not tenant_id or not _TENANT_RE.fullmatch(str(tenant_id)):
         raise HTTPException(400, "Invalid tenant_id")
+    if str(tenant_id) == "__seed_quarantine__":
+        raise HTTPException(403, "SEED_QUARANTINE_TENANT_RESERVED")
     if str(tenant_id) == _GLOBAL_REFERENCE_TENANT:
         raise HTTPException(403, "global reference tenant is reserved for curated seed ingestion")
     return str(tenant_id)
@@ -353,7 +355,7 @@ async def _bind_field_scope(tenant_id: str, field_id: str) -> dict[str, str]:
         raise HTTPException(503, "field_scope_binding_unavailable") from exc
     headers.update({"X-Agent-Token": AGENT_TOKEN, "Accept": "application/json"})
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=8.0, trust_env=False) as client:
             response = await client.get(f"{FIELD_SERVICE_URL}{path}", headers=headers)
     except httpx.HTTPError as exc:
         logger.warning("RAG_FIELD_OWNER_UNAVAILABLE type=%s", type(exc).__name__)
@@ -373,7 +375,7 @@ async def _bind_field_scope(tenant_id: str, field_id: str) -> dict[str, str]:
     if not isinstance(record, Mapping) or record.get("field_id") != field_id:
         raise HTTPException(502, "field_owner_invalid_record")
     scope = {"field_id": field_id}
-    for key in ("crop", "region"):
+    for key in ("crop", "region", "country"):
         value = record.get(key)
         if isinstance(value, str) and (text := _clean_metadata_text(value)):
             scope[key] = text
@@ -491,7 +493,21 @@ async def ingest_documents(
                 "rename them or upload them separately",
             },
         )
-    for p in file_paths:
+    # A reviewed excerpt is already the exact unit of approval. Never split, trim or
+    # reinterpret it as a tenant upload on a missing approval or an invalid batch.
+    reviewed = any(p.suffix.lower() == ".json" for p in file_paths)
+    wire_chunks: list[dict] = []
+    if reviewed:
+        from shared.ai.reviewed_references import confirmed_receipts, reviewed_chunks
+
+        if upload_names != ["reviewed.sahool-ref.json"]:
+            raise HTTPException(422, "reviewed_bundle_must_be_uploaded_alone")
+        try:
+            wire_chunks = reviewed_chunks(file_paths[0].read_bytes(), tenant_id, scope)
+        except ValueError as exc:
+            raise HTTPException(422, "reviewed_reference_rejected") from exc
+
+    for p in [] if reviewed else file_paths:
         original_name = source_names.get(str(p), p.name)
         # كلّ مستندٍ يُحمَّل ويُقطَّع داخل حدوده: مستندٌ تالف يُرفَض وحده ويُسجَّل.
         try:
@@ -520,21 +536,22 @@ async def ingest_documents(
         all_docs.extend(docs)
         chunks.extend(file_chunks)
 
-    if not all_docs:
+    if not reviewed and not all_docs:
         return {"ingested": 0, "chunks": 0, "rejected": rejected}
 
     by_source: dict[str, list[Document]] = {}
     for chunk in chunks:
         by_source.setdefault(str(chunk.metadata.get("source_file") or "unknown"), []).append(chunk)
 
-    wire_chunks: list[dict] = []
     # A tenant-wide document keeps its historical identity ("tenant:file"). A field document
     # hashes a structurally different input, NUL-led and NUL-separated, so no tenant-wide file
     # name can spell it: "field:F1:notes.pdf" uploaded tenant-wide and "notes.pdf" uploaded for
     # field F1 are two documents, and neither replaces the other as a revision. Tenant ids,
     # field ids (_FIELD_ID_RE) and file names carry no NUL, so the parts cannot run together.
     field_id = scope.get("field_id")
-    document_names: dict[str, str] = {}
+    document_names: dict[str, str] = {
+        chunk["document_id"]: upload_names[0] for chunk in wire_chunks
+    }
     for source_file, rows in sorted(by_source.items()):
         identity = (
             "\0".join(("", "field-v1", tenant_id, str(field_id), source_file))
@@ -571,7 +588,9 @@ async def ingest_documents(
         raise HTTPException(503, "خدمة المعرفة غير مهيأة للكتابة المحكومة")
     try:
         async with _publishing((tenant_id, d) for d in document_names):
-            async with httpx.AsyncClient(timeout=_CANONICAL_INGEST_TIMEOUT_S) as client:
+            async with httpx.AsyncClient(
+                timeout=_CANONICAL_INGEST_TIMEOUT_S, trust_env=False
+            ) as client:
                 response = await client.post(
                     f"{RAG_RETRIEVAL_URL}/v1/ingest",
                     json={"chunks": wire_chunks},
@@ -596,6 +615,14 @@ async def ingest_documents(
     # A document another publication replaced is written but not what is now searchable;
     # name it instead of answering "ingested" for it (review on #1582).
     receipts = answer.get("receipts") if isinstance(answer, dict) else None
+    if reviewed:
+        if not confirmed_receipts(wire_chunks, receipts):
+            raise HTTPException(503, "reviewed_publication_unconfirmed")
+        return {
+            **result,
+            "ingested": accepted,
+            "reviewed_receipts": receipts,
+        }
     superseded = sorted(
         {
             document_names.get(str(r.get("document_id")), "unknown")
@@ -863,6 +890,10 @@ async def query_rag(
     today = datetime.now(UTC).date()
 
     def _usable(meta: dict) -> bool:
+        # Only the canonical Advisor revalidates each reviewed excerpt against
+        # current approvals and the field's authenticated scope on every question.
+        if (meta or {}).get("source_class") == "curated_reference" and meta.get("field_id"):
+            return False
         for key in ("effective_to", "valid_until"):
             value = (meta or {}).get(key)
             if value in (None, ""):
@@ -1129,7 +1160,9 @@ async def ingest_endpoint(
     try:
         for upload in files:
             suffix = Path(upload.filename).suffix.lower()
-            if suffix not in (".pdf", ".txt", ".md", ".csv"):
+            if suffix not in (".pdf", ".txt", ".md", ".csv") and (
+                upload.filename != "reviewed.sahool-ref.json"
+            ):
                 raise HTTPException(400, f"Unsupported: {suffix}")
 
             # قراءة متدفّقة مع عدّ البايتات والإيقاف عند تجاوز الحدّ — لا نُحمّل الملفّ

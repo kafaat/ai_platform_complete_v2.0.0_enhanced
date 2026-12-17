@@ -457,7 +457,7 @@
       },
       "evidence_truncated": {
         "apis": 249,
-        "tests": 184,
+        "tests": 186,
         "mobile_consumers": 49
       }
     },
@@ -887,6 +887,7 @@
         "services/sahool-platform/tests/test_data_inventory.py",
         "services/sahool-platform/tests/test_farm_ledger_inventory_boundary.py",
         "tests/architecture/test_generate_service_inventory.py",
+        "tests/runtime/test_v27_db_inventory.py",
         "tests/test_workflow_inventory.py",
         "tests_v9/test_element84_legacy_inventory.py",
         "tests_v9/test_farm_ledger_inventory_deduction_live_pg.py",
@@ -929,7 +930,7 @@
           "path": "services/raster-service/ndvi_revision_inventory.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=7, tests=18, ui=1, mobile=8. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=7, tests=19, ui=1, mobile=8. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -2203,6 +2204,7 @@
       ],
       "tests": [
         "services/raster-service/test_acquisition_date_provenance.py",
+        "services/raster-service/test_advisor_signed_grid.py",
         "services/raster-service/test_available_dates_provider_datetime.py",
         "services/raster-service/test_backfill_admission_policy.py",
         "services/raster-service/test_backfill_field_bbox.py",
@@ -2225,8 +2227,7 @@
         "services/raster-service/test_cdse_empty_raster_not_cached.py",
         "services/raster-service/test_cdse_job_result.py",
         "services/raster-service/test_cdse_maintenance_retry.py",
-        "services/raster-service/test_cdse_native_product.py",
-        "services/raster-service/test_cdse_ndvi_signed_reflectance.py"
+        "services/raster-service/test_cdse_native_product.py"
       ],
       "runtime": {
         "metrics": [],
@@ -2270,7 +2271,7 @@
       },
       "evidence_truncated": {
         "apis": 66,
-        "tests": 206
+        "tests": 207
       }
     },
     {

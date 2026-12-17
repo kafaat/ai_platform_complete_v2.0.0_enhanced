@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import importlib.util
 import io
 import json
@@ -16,7 +17,7 @@ import pytest
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 P = ROOT / "scripts/ci/ai_rag_live_certification.py"
-_DIGEST = "a" * 64
+_DIGEST = "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f"
 
 
 def mod():
@@ -28,10 +29,10 @@ def mod():
     return module
 
 
-def _ok_qdrant(dimension=3):
+def _ok_qdrant(dimension=768):
     return {
         "result": {
-            "config": {"params": {"vectors": {"size": dimension}}},
+            "config": {"params": {"vectors": {"size": dimension, "distance": "Cosine"}}},
             "points_count": 10,
         }
     }
@@ -40,21 +41,58 @@ def _ok_qdrant(dimension=3):
 def _ok_rag_ready():
     return {
         "status": "ready",
-        "collection": "sahool_agri_kb",
+        "collection": "sahool_rag_reindex_fixture",
         "embedding_provider": "ollama",
         "embedding_model": "nomic-embed-text",
         "embedding_contract_parity": True,
         "collection_vector_schema_parity": True,
         "sparse_index_hydrated": True,
         "sparse_index_count": 10,
-        "vector_size": 3,
+        "vector_size": 768,
         "embedding_space_identity": {
             "basis": "profile_bound",
-            "retrieval_profile": "transport-fixture-profile",
+            "retrieval_profile": "nomic-ar-seed-v1",
             "reindex_revision": "fixture-revision",
             "embedding_model_digest": _DIGEST,
         },
         "profile_index_revalidation": {"age_seconds": 2, "refresh_interval_seconds": 30},
+    }
+
+
+def _ok_advisor():
+    return {
+        "service": "ai-agronomist",
+        "status": "ready",
+        "dependencies": {"rag": True, "knowledge_graph": True, "guardrails": True},
+        "details": {
+            "rag": {
+                "status": "ready",
+                "reason": None,
+                "embedding_space_identity": _ok_rag_ready()["embedding_space_identity"],
+            }
+        },
+    }
+
+
+def _hit(tenant, field=None):
+    return {
+        "chunk_id": "ref:1",
+        "tenant_id": tenant,
+        "field_id": field,
+        "role": "hit",
+        "source_revision": "unit-rev",
+        "source_uri": "https://example.invalid/test",
+        "content_digest": hashlib.sha256("مرجع القمح".encode()).hexdigest(),
+        "retrieval": {
+            "dense_score": 0.8,
+            "bm25_score": 0.5,
+            "fused_score": 1 / 61,
+            "rerank_score": 0.016393,
+            "dense_rank": 1,
+            "bm25_rank": 1,
+            "fusion_method": "weighted_rrf",
+            "fusion_version": "weighted_rrf_v1",
+        },
     }
 
 
@@ -65,14 +103,15 @@ def _ollama_tags(digest=_DIGEST):
 @pytest.mark.parametrize(
     ("dimensions", "readiness_override", "live_digest", "expected"),
     [
-        (3, {}, _DIGEST, "PASS"),
+        (768, {}, _DIGEST, "PASS"),
+        (3, {"vector_size": 3}, _DIGEST, "FAIL"),
         (8, {"collection": "another_collection", "vector_size": 768}, _DIGEST, "FAIL"),
-        (3, {"collection": "another_collection"}, _DIGEST, "FAIL"),
-        (3, {"embedding_model": "different-model"}, _DIGEST, "FAIL"),
-        (3, {}, "b" * 64, "FAIL"),
-        (3, {"embedding_space_identity": {"basis": "dimension_only"}}, _DIGEST, "FAIL"),
+        (768, {"collection": "another_collection"}, _DIGEST, "FAIL"),
+        (768, {"embedding_model": "different-model"}, _DIGEST, "FAIL"),
+        (768, {}, "b" * 64, "FAIL"),
+        (768, {"embedding_space_identity": {"basis": "dimension_only"}}, _DIGEST, "FAIL"),
         (
-            3,
+            768,
             {"profile_index_revalidation": {"age_seconds": 30, "refresh_interval_seconds": 30}},
             _DIGEST,
             "FAIL",
@@ -85,6 +124,8 @@ def test_live_certification_binds_the_read_only_chain(
     m = mod()
 
     def req(method, url, payload=None, headers=None, timeout_s=20.0):
+        if url in {"http://ai/readyz", "a/readyz"}:
+            return m.HTTPResult(200, _ok_advisor(), "")
         if url.endswith("/api/version"):
             return m.HTTPResult(200, {"version": "0.32.5"}, "")
         if url.endswith("/api/tags"):
@@ -113,18 +154,7 @@ def test_live_certification_binds_the_read_only_chain(
                 return m.HTTPResult(403, {"detail": "blocked"}, "")
             return m.HTTPResult(
                 200,
-                {
-                    "annotations": [
-                        {
-                            "chunk_id": "seed:1",
-                            "retrieval": {
-                                "dense_score": 0.8,
-                                "bm25_score": 0.5,
-                                "fused_score": 0.7,
-                            },
-                        }
-                    ]
-                },
+                {"annotations": [_hit("tenant-a")]},
                 "",
             )
         if url.endswith("/healthz/ai-provider"):
@@ -151,7 +181,7 @@ def test_live_certification_binds_the_read_only_chain(
         qdrant_url="http://qdrant",
         rag_url="http://rag",
         ai_url="http://ai",
-        collection="sahool_agri_kb",
+        collection="sahool_rag_reindex_fixture",
         qdrant_api_key="secret",
         expected_ollama_version="0.32.5",
         chat_model="llama3.2:3b",
@@ -172,6 +202,8 @@ def test_generation_requirement_is_evidence_required_not_fake_pass(monkeypatch):
     m = mod()
 
     def req(method, url, payload=None, headers=None, timeout_s=20.0):
+        if url in {"http://ai/readyz", "a/readyz"}:
+            return m.HTTPResult(200, _ok_advisor(), "")
         if url.endswith("/api/version"):
             return m.HTTPResult(200, {"version": "0.32.5"}, "")
         if url.endswith("/api/tags"):
@@ -181,7 +213,7 @@ def test_generation_requirement_is_evidence_required_not_fake_pass(monkeypatch):
                 200, {"data": [{"id": "llama3.2:3b"}, {"id": "nomic-embed-text"}]}, ""
             )
         if url.endswith("/api/embeddings"):
-            return m.HTTPResult(200, {"embedding": [1, 2, 3]}, "")
+            return m.HTTPResult(200, {"embedding": [0.1] * 768}, "")
         if url.endswith("/v1/chat/completions"):
             return m.HTTPResult(200, {"choices": [{"message": {"content": "ok"}}]}, "")
         if "/collections/" in url:
@@ -201,18 +233,7 @@ def test_generation_requirement_is_evidence_required_not_fake_pass(monkeypatch):
                 return m.HTTPResult(403, {}, "")
             return m.HTTPResult(
                 200,
-                {
-                    "annotations": [
-                        {
-                            "chunk_id": "x",
-                            "retrieval": {
-                                "dense_score": 1.0,
-                                "bm25_score": 1.0,
-                                "fused_score": 1.0,
-                            },
-                        }
-                    ]
-                },
+                {"annotations": [_hit("t")]},
                 "",
             )
         if url.endswith("/healthz/ai-provider"):
@@ -239,7 +260,7 @@ def test_generation_requirement_is_evidence_required_not_fake_pass(monkeypatch):
         qdrant_url="q",
         rag_url="r",
         ai_url="a",
-        collection="sahool_agri_kb",
+        collection="sahool_rag_reindex_fixture",
         qdrant_api_key="secret",
         expected_ollama_version="0.32.5",
         chat_model="llama3.2:3b",
@@ -262,6 +283,8 @@ def test_certification_fails_if_hybrid_is_dense_only(monkeypatch):
 
     # Reuse a compact fake and intentionally report bm25=0 for the real query.
     def req(method, url, payload=None, headers=None, timeout_s=20.0):
+        if url in {"http://ai/readyz", "a/readyz"}:
+            return m.HTTPResult(200, _ok_advisor(), "")
         if url.endswith("/api/version"):
             return m.HTTPResult(200, {"version": "0.32.5"}, "")
         if url.endswith("/api/tags"):
@@ -271,7 +294,7 @@ def test_certification_fails_if_hybrid_is_dense_only(monkeypatch):
                 200, {"data": [{"id": "llama3.2:3b"}, {"id": "nomic-embed-text"}]}, ""
             )
         if url.endswith("/api/embeddings"):
-            return m.HTTPResult(200, {"embedding": [1, 2, 3]}, "")
+            return m.HTTPResult(200, {"embedding": [0.1] * 768}, "")
         if url.endswith("/v1/chat/completions"):
             return m.HTTPResult(200, {"choices": [{"message": {"content": "ok"}}]}, "")
         if "/collections/" in url:
@@ -293,14 +316,7 @@ def test_certification_fails_if_hybrid_is_dense_only(monkeypatch):
                 200,
                 {
                     "annotations": [
-                        {
-                            "chunk_id": "x",
-                            "retrieval": {
-                                "dense_score": 0.9,
-                                "bm25_score": 0.0,
-                                "fused_score": 0.6,
-                            },
-                        }
+                        {**_hit("t"), "retrieval": {**_hit("t")["retrieval"], "bm25_score": 0.0}}
                     ]
                 },
                 "",
@@ -329,7 +345,7 @@ def test_certification_fails_if_hybrid_is_dense_only(monkeypatch):
         qdrant_url="q",
         rag_url="r",
         ai_url="a",
-        collection="sahool_agri_kb",
+        collection="sahool_rag_reindex_fixture",
         qdrant_api_key="secret",
         expected_ollama_version="0.32.5",
         chat_model="llama3.2:3b",
@@ -356,6 +372,11 @@ def published_facts(monkeypatch):
     from tests_v9.test_b6m4_structured_advisory import FIELD, TENANT, document, state
 
     canonical = state()
+    canonical["ai_context_pack"] = {
+        "tenant_id": TENANT,
+        "field_id": FIELD,
+        "readiness": {"complete": True, "warnings": []},
+    }
     model_text = json.dumps(document(canonical))
     monkeypatch.setattr(runtime, "_fetch_canonical_field_state", AsyncMock(return_value=canonical))
     monkeypatch.setattr(runtime, "_generation_allowed", lambda _: True)
@@ -368,10 +389,17 @@ def published_facts(monkeypatch):
         "generate",
         AsyncMock(return_value=GenResult(text=model_text, model="llama3.2:3b", provider="local")),
     )
+    # Grounding needs an approved excerpt; the shipped manifest approves none.
+    from shared.ai.reference_approvals import content_digest
     from tests_v9.test_reference_approval_manifest import admit_fixture_excerpts
 
-    # Grounding needs an approved excerpt; the shipped manifest approves none.
-    excerpt = {"chunk_id": "seed:1", "source_revision": "unit-rev", "text": "مرجع القمح"}
+    excerpt = {
+        **_hit(TENANT, FIELD),
+        "source_revision": "unit-rev",
+        "text": "مرجع القمح",
+        "source_uri": "https://example.invalid/test",
+        "content_digest": content_digest("مرجع القمح"),
+    }
     admit_fixture_excerpts(monkeypatch, excerpt)
     client = httpx.AsyncClient
     transport = httpx.MockTransport(
@@ -389,6 +417,7 @@ def published_facts(monkeypatch):
         )
         return {
             "persisted": True,
+            "status": "recorded",
             "advisory_validation": {
                 "status": "verified",
                 "model_output_digest": digest(kwargs["model_output"]),
@@ -408,15 +437,21 @@ def published_facts(monkeypatch):
     )
 
 
-def _certify_generation(monkeypatch, response):
+def _certify_generation(monkeypatch, response, *, intercept=None):
     m = mod()
 
     def req(method, url, payload=None, headers=None, timeout_s=20.0):
+        if intercept is not None:
+            answer = intercept(m, url, payload)
+            if answer is not None:
+                return answer
+        if url == "http://ai/readyz":
+            return m.HTTPResult(200, _ok_advisor(), "")
         bodies = {
             "/api/version": {"version": "0.32.5"},
             "/api/tags": _ollama_tags(),
             "/v1/models": {"data": [{"id": "llama3.2:3b"}, {"id": "nomic-embed-text"}]},
-            "/api/embeddings": {"embedding": [1, 2, 3]},
+            "/api/embeddings": {"embedding": [0.1] * 768},
             "/v1/chat/completions": {"choices": [{"message": {"content": "ok"}}]},
             "/readyz": _ok_rag_ready(),
             "/healthz/ai-provider": {
@@ -441,11 +476,7 @@ def _certify_generation(monkeypatch, response):
                 return m.HTTPResult(403, {}, "")
             return m.HTTPResult(
                 200,
-                {
-                    "annotations": [
-                        {"chunk_id": "seed:1", "retrieval": {"dense_score": 1, "bm25_score": 1}}
-                    ]
-                },
+                {"annotations": [_hit(response["tenant_id"], response["field_id"])]},
                 "",
             )
         for suffix, body in bodies.items():
@@ -462,7 +493,7 @@ def _certify_generation(monkeypatch, response):
         qdrant_url="http://qdrant",
         rag_url="http://rag",
         ai_url="http://ai",
-        collection="sahool_agri_kb",
+        collection="sahool_rag_reindex_fixture",
         qdrant_api_key="secret",
         expected_ollama_version="0.32.5",
         chat_model="llama3.2:3b",
@@ -510,6 +541,12 @@ def test_grounded_certification_accepts_the_actual_published_fact_contract(
         {"generation_attempted_provider": None},
         {"generation_attempted_model": "another-model"},
         {"annotations": {"rag": []}},
+        {"annotations": {"rag": [{}]}},
+        {"rag_available": False},
+        {"evidence_ids": []},
+        {"ai_context_pack_readiness": {"complete": False}},
+        {"confidence": None},
+        {"pending_approvals": [{"status": "pending"}]},
         {"guardrail_result": {"status": "not_executed"}},
         {"advisory_validation": {"status": "blocked"}},
         {"audit_event": {"persisted": False}},
@@ -596,3 +633,118 @@ def test_internal_certification_headers_stay_with_the_original_request(
         method, "https://service.invalid/endpoint", headers=headers, payload=payload
     )
     assert result.status == 200 and result.body == {}
+
+
+@pytest.mark.parametrize(
+    "status,override",
+    [(503, {}), (200, {"sparse_index_count": 0}), (200, {"embedding_contract_parity": False})],
+)
+def test_rag_failure_stops_before_any_other_probe(monkeypatch, published_facts, status, override):
+    def intercept(m, url, payload):
+        assert url == "http://rag/readyz"
+        return m.HTTPResult(status, {**_ok_rag_ready(), **override}, "")
+
+    result = _certify_generation(monkeypatch, published_facts, intercept=intercept)
+    assert result["status"] == "FAIL"
+    assert result["checks"][0]["name"] == "rag_ready"
+    assert result["read_only"] and result["audit_write_requested"] is False
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "unavailable",
+        "replay",
+        "stale",
+        "wrong_profile",
+        "tenant_guard",
+        "wrong_field",
+        "wrong_tenant",
+        "rerank_missing",
+        "rank_bool",
+        "fused_wrong",
+        "excessive_rank",
+        "only_global",
+        "malformed_neighbor",
+    ],
+)
+def test_certification_wont_request_chat_after_failed_evidence(
+    monkeypatch, published_facts, reason
+):
+    tenant, field = published_facts["tenant_id"], published_facts["field_id"]
+
+    def intercept(m, url, payload):
+        assert not url.endswith("/v1/chat")
+        if url == "http://ai/readyz":
+            doc = _ok_advisor()
+            if reason == "replay":
+                doc["dependencies"]["request_replay_aof"] = False
+            if reason == "stale":
+                doc["details"]["rag"]["reason"] = "profile_revalidation_stale"
+            if reason == "wrong_profile":
+                doc["details"]["rag"]["embedding_space_identity"]["reindex_revision"] = "old"
+            return m.HTTPResult(503 if reason == "unavailable" else 200, doc, "")
+        if url.endswith("/v1/search"):
+            if payload["tenant_id"] != tenant:
+                return m.HTTPResult(200 if reason == "tenant_guard" else 403, {}, "")
+            assert payload.get("field_id") == field
+            hit = _hit(tenant, field)
+            if reason == "wrong_field":
+                hit["field_id"] = "wrong"
+            if reason == "wrong_tenant":
+                hit["tenant_id"] = "wrong"
+            if reason == "only_global":
+                hit.update(tenant_id="__global__", field_id=None)
+            if reason == "rerank_missing":
+                hit["retrieval"].pop("rerank_score")
+            if reason == "fused_wrong":
+                hit["retrieval"].update(fused_score=1.0, rerank_score=1.0)
+            if reason == "excessive_rank":
+                hit["retrieval"].update(
+                    dense_rank=99, bm25_rank=99, fused_score=1 / 159, rerank_score=round(1 / 159, 6)
+                )
+            if reason == "rank_bool":
+                hit["retrieval"]["dense_rank"] = True
+            rows = [hit, _hit(tenant, "wrong")] if reason == "malformed_neighbor" else [hit]
+            return m.HTTPResult(200, {"annotations": rows}, "")
+
+    result = _certify_generation(monkeypatch, published_facts, intercept=intercept)
+    assert result["status"] == "FAIL"
+    assert result["read_only"] and not result["audit_write_requested"]
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("content_digest", "1" * 64),
+        ("source_revision", ""),
+        ("source_revision", "no-approval"),
+        ("source_uri", "https://example.invalid/other"),
+        ("tenant_id", "__seed_quarantine__"),
+        ("field_id", "another"),
+        ("text", "changed"),
+    ],
+)
+def test_grounded_certification_rechecks_citations(monkeypatch, published_facts, key, value):
+    cited = published_facts["annotations"]["rag"][0]
+    cited[key] = value
+    result = _certify_generation(monkeypatch, published_facts)
+    assert result["status"] == "FAIL"
+    assert "مرجع القمح" not in json.dumps(result, ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    "section,updates",
+    [
+        ("audit_event", {"status": "unconfirmed"}),
+        ("advisory", {"decision": "execute"}),
+        ("advisory", {"evidence_missing": ["tool_execution_claim_requires_review"]}),
+        ("advisory", {"requires_human_review": True}),
+        ("advisory", {"limitations": ["audit_record_unconfirmed"]}),
+    ],
+)
+def test_grounded_receipt_rejects_unconfirmed_or_unsafe_answer(
+    monkeypatch, published_facts, section, updates
+):
+    published_facts[section].update(updates)
+    assert _certify_generation(monkeypatch, published_facts)["status"] == "FAIL"

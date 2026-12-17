@@ -63,6 +63,13 @@
       ],
       "purpose": "تراكبٌ إنتاجيّ صارم لمسار التربة بعد الشهادة: environment فقط."
     },
+    "docker-compose.v27.local.yml": {
+      "role": "overlay",
+      "consumers": [
+        "scripts/runtime/v27_optional_services.py"
+      ],
+      "purpose": "في بيئة v27 المحلية، يتطلّب تشغيل بوت تيليجرام وعامل التعلّم اختيار ملفّ التشغيل الخاص بكلّ منهما."
+    },
     "docker-compose.v9.gpu.yml": {
       "role": "overlay",
       "consumers": [

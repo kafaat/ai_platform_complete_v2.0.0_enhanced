@@ -162,6 +162,24 @@ def _parse_capture_time(value: str | None) -> datetime | None:
     return parsed
 
 
+async def read_ndvi_projection_state(conn, tenant_id: str, field_id: str):
+    """Read the scoped projection under the existing transaction's field lock."""
+    return await conn.fetchrow(
+        """
+SELECT i.last_ndvi_date, i.last_ndvi_mean, i.last_image_date, i.last_image_id,
+ (SELECT MAX(h.revision) FROM public.field_geometry_history h
+  WHERE h.tenant_id = f.tenant_id AND h.field_id = f.field_id) AS revision
+FROM public.fields f
+JOIN public.imagery_automation_fields i
+ ON i.field_id = f.field_id AND i.tenant_id = f.tenant_id
+WHERE f.tenant_id = $1::uuid AND f.field_id = $2 AND f.geometry IS NOT NULL
+FOR SHARE OF f
+""",
+        tenant_id,
+        field_id,
+    )
+
+
 class ImageryAutomation:
     """يتابع حقولاً، يكتشف صوراً جديدة، يُطلق حساب المؤشّرات.
 

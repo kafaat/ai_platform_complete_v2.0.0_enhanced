@@ -118,7 +118,13 @@ def _all_sources():
 #   local-ai-rag/main.py          the single writer, inside ``_publishing``;
 #   staging/rag_fixture_probe.py  posts its fixture to local-ai-rag's own upload endpoint
 #                                 (``sahool-local-ai-rag:8000``), i.e. through that lock.
-_INGEST_CALLERS = ["scripts/staging/rag_fixture_probe.py", "services/local-ai-rag/main.py"]
+#   staging/ingest_approved_references.py posts a reviewed bundle to that same upload
+#   endpoint through loopback inside the single local-ai-rag container.
+_INGEST_CALLERS = [
+    "scripts/staging/ingest_approved_references.py",
+    "scripts/staging/rag_fixture_probe.py",
+    "services/local-ai-rag/main.py",
+]
 
 
 def test_only_local_ai_rag_calls_the_canonical_ingest():
@@ -127,6 +133,35 @@ def test_only_local_ai_rag_calls_the_canonical_ingest():
         "a second writer of rag-retrieval /v1/ingest bypasses local-ai-rag's per-document "
         "serialisation (RAG-INGEST-CROSS-REPLICA-PUBLICATION-NOT-COORDINATED-01): " + str(writers)
     )
+
+
+def test_the_reviewed_uploader_cannot_write_to_rag_retrieval_directly():
+    source = (ROOT / "scripts/staging/ingest_approved_references.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    posts = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "post"
+    ]
+    assert len(posts) == 1
+    assert ast.literal_eval(posts[0].args[0]) == "http://127.0.0.1:8000/v1/ingest"
+    sender = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_post_local_bundle"
+    )
+    assert posts[0] in ast.walk(sender)
+    assert "RAG_RETRIEVAL_URL" not in ast.unparse(sender)
+    assert "sahool-rag-retrieval:8000" not in ast.unparse(sender)
+    assert "sahool-rag-retrieval:8000/v1/ingest" not in source, "ingest must use the single writer"
+    writes = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "id", None) == "_invoke"
+        and any(kw.arg == "data" for kw in node.keywords)
+    ]
+    assert len(writes) == 1 and ast.literal_eval(writes[0].args[1]) == "sahool-local-ai-rag"
 
 
 def test_the_fixture_probe_posts_to_local_ai_rag_not_to_rag_retrieval():

@@ -194,11 +194,11 @@ knowledge-graph,POST,/v1/nodes,upsert_node,services/knowledge-graph/main.py,227
 knowledge-graph,POST,/v1/edges,upsert_edge,services/knowledge-graph/main.py,240
 knowledge-graph,GET,/v1/edges,edges,services/knowledge-graph/main.py,257
 knowledge-graph,POST,/graphql,graphql,services/knowledge-graph/main.py,282
-local-ai-rag,POST,/v1/query,query_endpoint,services/local-ai-rag/main.py,1092
-local-ai-rag,POST,/v1/ingest,ingest_endpoint,services/local-ai-rag/main.py,1109
-local-ai-rag,GET,/healthz,healthz,services/local-ai-rag/main.py,1168
-local-ai-rag,GET,/health,legacy_health,services/local-ai-rag/main.py,1186
-local-ai-rag,GET,/readyz,readyz,services/local-ai-rag/main.py,1191
+local-ai-rag,POST,/v1/query,query_endpoint,services/local-ai-rag/main.py,1123
+local-ai-rag,POST,/v1/ingest,ingest_endpoint,services/local-ai-rag/main.py,1140
+local-ai-rag,GET,/healthz,healthz,services/local-ai-rag/main.py,1201
+local-ai-rag,GET,/health,legacy_health,services/local-ai-rag/main.py,1219
+local-ai-rag,GET,/readyz,readyz,services/local-ai-rag/main.py,1224
 mcp-servers,GET,/healthz,healthz,services/mcp_servers/generic_context_server.py,213
 mcp-servers,GET,/readyz,readyz,services/mcp_servers/generic_context_server.py,218
 mcp-servers,GET,/v1/mcp/tools,list_tools,services/mcp_servers/generic_context_server.py,227
@@ -241,7 +241,7 @@ rag-retrieval,GET,/healthz,healthz,services/rag-retrieval/main.py,224
 rag-retrieval,GET,/metrics,metrics,services/rag-retrieval/main.py,229
 rag-retrieval,GET,/readyz,readyz,services/rag-retrieval/main.py,290
 rag-retrieval,POST,/v1/ingest,ingest,services/rag-retrieval/main.py,330
-rag-retrieval,POST,/v1/search,search,services/rag-retrieval/main.py,429
+rag-retrieval,POST,/v1/search,search,services/rag-retrieval/main.py,431
 raster-service,GET,/runtime-identity,runtime_evidence_identity,services/raster-service/main.py,64
 raster-service,POST,/v1/zones/classify,zones_classify,services/raster-service/routers/analysis.py,33
 raster-service,POST,/v1/change/detect,change_detect,services/raster-service/routers/analysis.py,51

@@ -890,7 +890,8 @@ def matches_scope_filters(chunk: KnowledgeChunk, filters: dict[str, Any] | None)
     if not filters:
         return True
     for key, value in filters.items():
-        actual = chunk.metadata.get(key)
+        # source_type is canonical on the chunk even before payload serialization.
+        actual = chunk.source_type if key == "source_type" else chunk.metadata.get(key)
         if value is None or actual == value:
             continue
         if (
@@ -1875,6 +1876,10 @@ class HybridQdrantRetriever:
             except (TypeError, ValueError):
                 continue
             if chunk.tenant_id not in {tenant_id, GLOBAL_REFERENCE_TENANT}:
+                continue
+            # A vector-store match can include multi-valued dimensions. Apply the
+            # same scope as BM25 and neighbors before caching or assigning ranks.
+            if not matches_scope_filters(chunk, filters):
                 continue
             self._chunks[chunk_identity(chunk)] = chunk
             fkey = _fusion_key(chunk)

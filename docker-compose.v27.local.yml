@@ -1,0 +1,7 @@
+# Local v27 only. Keep the original healthchecks, credentials and dependencies.
+# Run v27_optional_services.py before using this overlay. Opt in only after setup.
+services:
+  sahool-telegram-bot:
+    profiles: [v27-telegram]
+  sahool-canonical-execution-learning-worker:
+    profiles: [v27-learning]
