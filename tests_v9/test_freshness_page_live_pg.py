@@ -43,9 +43,10 @@ async def _seed(conn, tenant, other, prefix):
         ("unknown", "002", 4, None),
         ("other-tenant", "foreign", 5, "2025-01-09T00:00:00+00"),
     ):
+        # Registered before any of the fetches below (an earlier fetch does not count).
         await conn.execute(
-            "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id) "
-            "VALUES ($1, $3, 1, $2)",
+            "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id, "
+            "registered_at) VALUES ($1, $3, 1, $2, '2024-12-31T00:00:00+00')",
             prefix + key,
             prefix + field_id,
             lat,
@@ -112,7 +113,8 @@ async def _per_field_rows(conn, tenant):
         soil = await _latest_soil_moisture(conn, field_id)
         weather = await conn.fetchval(
             "SELECT extract(epoch FROM max(c.fetched_at)) FROM weather_automation_cache c "
-            "JOIN weather_automation_locations l USING (location_key) WHERE l.field_id=$1",
+            "JOIN weather_automation_locations l USING (location_key) WHERE l.field_id=$1 "
+            "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at)",
             field_id,
         )
         rows.append(
