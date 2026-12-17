@@ -587,6 +587,8 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
 @pytest.mark.parametrize("reverse", [False, True])
 async def test_imagery_registration_committed_tenant_intent_pg(database_urls, monkeypatch, reverse):
     """Real ASGI and PostgreSQL tenant transactions, not a connection substitute."""
+    from urllib.parse import urlparse, urlunparse
+
     import asyncpg
     import httpx
     from api import main
@@ -594,7 +596,14 @@ async def test_imagery_registration_committed_tenant_intent_pg(database_urls, mo
     from api.routers import automation
     from core.canonical_schemas import UserRole, UserSchema
 
-    admin_url, app_url = database_urls
+    admin_url, _ = database_urls
+    parsed = urlparse(admin_url)
+    db_name = parsed.path.lstrip("/")
+    asgi_role = f"r29_asgi_{uuid4().hex[:10]}"
+    asgi_pw = f"pw_{uuid4().hex}"
+    host = parsed.hostname or "localhost"
+    port = f":{parsed.port}" if parsed.port else ""
+    asgi_url = urlunparse(parsed._replace(netloc=f"{asgi_role}:{asgi_pw}@{host}{port}"))
     tenants = [uuid4(), uuid4()]
     if reverse:
         tenants.reverse()
@@ -618,7 +627,15 @@ async def test_imagery_registration_committed_tenant_intent_pg(database_urls, mo
                     field_id,
                     owner,
                 )
-        async with asyncpg.create_pool(app_url, min_size=1, max_size=2) as pool:
+        await admin.execute(
+            f"CREATE ROLE \"{asgi_role}\" LOGIN PASSWORD '{asgi_pw}' "
+            "NOSUPERUSER NOBYPASSRLS NOINHERIT;"
+            f'GRANT CONNECT ON DATABASE "{db_name}" TO "{asgi_role}";'
+            f'GRANT USAGE ON SCHEMA public TO "{asgi_role}";'
+            f'GRANT SELECT ON ALL TABLES IN SCHEMA public TO "{asgi_role}";'
+            f'GRANT sahool_r27_call_platform TO "{asgi_role}";'
+        )
+        async with asyncpg.create_pool(asgi_url, min_size=1, max_size=2) as pool:
             async with pool.acquire() as conn:
                 assert await conn.fetchval(
                     "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles "
@@ -761,6 +778,10 @@ async def test_imagery_registration_committed_tenant_intent_pg(database_urls, mo
                     field_ids,
                     tenants,
                 )
+            await admin.execute(f'REVOKE ALL ON DATABASE "{db_name}" FROM "{asgi_role}"')
+            await admin.execute(f'REVOKE ALL ON SCHEMA public FROM "{asgi_role}"')
+            await admin.execute(f'REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "{asgi_role}"')
+            await admin.execute(f'DROP ROLE IF EXISTS "{asgi_role}"')
         finally:
             await admin.close()
 
