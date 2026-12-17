@@ -351,7 +351,7 @@ vri_prescriptions,v180_governed_vri_prescription.sql,185,True,True,True,True,Tru
 water_lab_result_sets,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,1,1
 water_ledger,v98_water_ledger.sql,103,True,True,True,True,True,,1,1,1,True,False,17,4
 weather_alerts,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,0,0
-weather_automation_cache,v9_automation_persistence.sql,7,False,False,True,True,False,,1,1,1,True,False,3,1
+weather_automation_cache,v9_automation_persistence.sql,7,False,False,True,True,False,,5,5,5,True,False,3,1
 weather_automation_locations,v9_automation_persistence.sql,7,False,False,True,True,False,,1,1,1,True,False,4,1
 weather_forecasts,v74_weather_intelligence.sql,79,False,False,False,False,False,,0,0,0,False,False,0,0
 weather_grid,v74_weather_intelligence.sql,79,False,False,False,False,False,,0,0,0,False,False,0,0

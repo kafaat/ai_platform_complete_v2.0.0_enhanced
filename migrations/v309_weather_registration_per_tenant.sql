@@ -97,10 +97,42 @@ COMMENT ON INDEX uq_weather_automation_locations_cell_field IS
     'v309: a weather registration is unique per (rounded cell, field), so per tenant; '
     'registration answers never depend on another tenant''s rows (lab receipt 1875-v2).';
 
--- Visibility is unchanged and must stay forced (v73).
+-- Preserve forced visibility (v73) and enforce the shared-cache boundaries.
 ALTER TABLE weather_automation_locations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE weather_automation_locations FORCE ROW LEVEL SECURITY;
 ALTER TABLE weather_automation_cache ENABLE ROW LEVEL SECURITY;
 ALTER TABLE weather_automation_cache FORCE ROW LEVEL SECURITY;
+
+-- Restricted tenant readers can only use observations taken after a visible
+-- registration. The dedicated scheduler's BYPASSRLS pool is the write path.
+DROP POLICY IF EXISTS weather_cache_registration_time ON weather_automation_cache;
+CREATE POLICY weather_cache_registration_time ON weather_automation_cache
+    AS RESTRICTIVE FOR SELECT USING (
+        (data_json->>'canonical_state_id' IS NULL OR data_json->>'location_basis' = 'rounded_cell_v1')
+        AND EXISTS (
+            SELECT 1 FROM weather_automation_locations l
+            WHERE l.location_key = weather_automation_cache.location_key
+              AND (l.registered_at IS NULL OR weather_automation_cache.fetched_at >= l.registered_at)
+        )
+    );
+DROP POLICY IF EXISTS weather_cache_worker_insert ON weather_automation_cache;
+CREATE POLICY weather_cache_worker_insert ON weather_automation_cache
+    AS RESTRICTIVE FOR INSERT WITH CHECK (false);
+DROP POLICY IF EXISTS weather_cache_worker_update ON weather_automation_cache;
+CREATE POLICY weather_cache_worker_update ON weather_automation_cache
+    AS RESTRICTIVE FOR UPDATE USING (false) WITH CHECK (false);
+DROP POLICY IF EXISTS weather_cache_worker_delete ON weather_automation_cache;
+CREATE POLICY weather_cache_worker_delete ON weather_automation_cache
+    AS RESTRICTIVE FOR DELETE USING (false);
+
+DO $$
+DECLARE account text;
+BEGIN
+    FOR account IN SELECT rolname FROM pg_roles
+        WHERE rolname IN ('sahool_app', 'sahool_jobs', 'sahool_platform')
+    LOOP
+        EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.weather_automation_cache FROM %I', account);
+    END LOOP;
+END $$;
 
 COMMIT;

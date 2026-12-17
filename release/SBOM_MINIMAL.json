@@ -9115,7 +9115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3582fffd0a1d788acb2979f016e207642fee3d55e6ef9b9464d99a72ec51ef63"
+          "content": "6f1ee0ada9d3ba16c35a26dc39ff394be397be9c5383a1bff30cc436a65fcad9"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9165,7 +9165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5d0e449d1538d1c35ffed5111181ef7b9b5b2f0efc8485cdeb5ddb42c70fa938"
+          "content": "b467e3b70449ab428ff8e7534ac39193c3163ef8af226e0495f061f1fb042cb7"
         }
       ],
       "name": "migrations/helpers/provision_platform_roles.psql",
@@ -9215,7 +9215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e1b795e88df546e66433327150a31ade278ccf364b8ca35cf0b8b651140f42be"
+          "content": "2dd0fccc7a4d4714a05b1dda72a82b590324f8aa1ff3282ea16da018f12a5b6a"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11685,7 +11685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a48316a42aba8e0f6ba082982e95034f330e79ebf8d54ab00b841a09dcc46a52"
+          "content": "6242d48c7487f5b532e665e1a6b46a7dc33f536a2d846feebb7ba8b4c415ee2f"
         }
       ],
       "name": "migrations/v309_weather_registration_per_tenant.down.sql",
@@ -11695,7 +11695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "baecc3578b6719ae99f8a8a289569cf8e0606c4910f8cefe1e002263c34295b9"
+          "content": "715692dcbe7309e160dea925b486d8a4e2c0f026838d07c0d895dfcee691bda7"
         }
       ],
       "name": "migrations/v309_weather_registration_per_tenant.sql",
@@ -11729,6 +11729,16 @@
         }
       ],
       "name": "migrations/v310_staging_ownership_sync.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "32a71c6d0d24c440d1a607932002363c4e52f32a00cf85e3495a2e1d8c86bc10"
+        }
+      ],
+      "name": "migrations/v311_imagery_tracking_snapshot.sql",
       "type": "file"
     },
     {
@@ -28615,7 +28625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9606618c9ae6ddc69c729e1f51d11a17c64239faf51441700ed193b6c9ea6058"
+          "content": "df648010482d96ad31aac3e7f718ecf20061c6e55dc29422f5af05cf846d43c8"
         }
       ],
       "name": "services/sahool-platform/api/imagery_automation.py",
@@ -31575,7 +31585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "20162ebe8ac6c8e0c67ab605db23eb5ba7b340705a46d05900703fa36364424b"
+          "content": "6034d17badad547cb8edf45f6a968ef145ee2ade2f6fef614436ed83289c8a1b"
         }
       ],
       "name": "services/sahool-platform/api/weather_automation.py",
@@ -44525,7 +44535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a7be4a76470a83d3c7f5d90105e47e31b29487d2089c6626288e089063ee38f2"
+          "content": "344bf4de35bf3668b2b1e5fee88e1762966b487498b6b29a16a40ec02edd6f87"
         }
       ],
       "name": "shared/ai/reviewed_references.py",

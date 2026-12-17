@@ -58,8 +58,8 @@ def reviewed_chunks(raw: bytes, tenant_id: str, scope: dict) -> list[dict]:
     if not isinstance(rows, list) or not rows:
         raise ValueError("reference_excerpts_required")
 
-    # Only the field owner's label selects an ID. The bundle must still match
-    # that label exactly, and approval must explicitly cover the ID the
+    # The field owner selects a canonical crop. Bundle aliases must resolve
+    # to that crop, and approval must explicitly cover the ID the
     # Advisor requests. A different active season cannot select this excerpt.
     try:
         from core.crop_cards.loader import load_crop_card
@@ -92,8 +92,10 @@ def reviewed_chunks(raw: bytes, tenant_id: str, scope: dict) -> list[dict]:
             or not all(isinstance(v, str) and v and v == v.strip() for v in meta.values())
         ):
             raise ValueError("invalid_reference_metadata")
-        if meta["tenant_id"] != tenant_id or any(
-            meta[key] != scope.get(key) for key in ("field_id", "crop", "region")
+        if (
+            meta["tenant_id"] != tenant_id
+            or resolve_crop_id(meta["crop"]) != crop_id
+            or any(meta[key] != scope.get(key) for key in ("field_id", "region"))
         ):
             raise ValueError("reference_scope_mismatch")
         if normalize_scope(scope.get("country")) != normalize_scope(meta["jurisdiction"]):
@@ -130,7 +132,7 @@ def reviewed_chunks(raw: bytes, tenant_id: str, scope: dict) -> list[dict]:
                 "reviewed-v1",
                 tenant_id,
                 field_id,
-                scope["crop"],
+                crop_id,
                 scope["region"],
                 normalize_scope(scope["country"]),
                 source["source_uri"],

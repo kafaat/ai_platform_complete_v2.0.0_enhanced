@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8152,
+    "files_scanned": 8153,
     "files_by_kind": {
       "backend": 1340,
-      "database": 398,
+      "database": 399,
       "governance": 92,
       "mobile": 427,
       "other": 2324,
       "tests": 2947,
       "web": 624
     },
-    "unmapped_artifacts": 3881,
+    "unmapped_artifacts": 3882,
     "ambiguous_artifacts": 292,
     "files_by_reading": {
       "python_functional": 4471,
-      "raw": 3681
+      "raw": 3682
     },
-    "test_dependency_files": 2281,
-    "test_dependency_edges": 7183,
+    "test_dependency_files": 2282,
+    "test_dependency_edges": 7187,
     "test_dependency_bounded_files": 1325,
     "test_dependency_unresolved_relations": 21
   },
@@ -2472,15 +2472,15 @@
           "score": 12
         },
         {
-          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:17",
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:21",
           "score": 12
         },
         {
-          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:51",
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:55",
           "score": 12
         },
         {
-          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:59",
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:63",
           "score": 12
         },
         {
@@ -2488,11 +2488,11 @@
           "score": 12
         },
         {
-          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:42",
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:46",
           "score": 12
         },
         {
-          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:58",
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:62",
           "score": 12
         },
         {
@@ -20523,7 +20523,7 @@
           "score": 18
         },
         {
-          "value": "sahool.imagery_automation @ services/sahool-platform/api/imagery_automation.py:44",
+          "value": "sahool.imagery_automation @ services/sahool-platform/api/imagery_automation.py:45",
           "score": 18
         },
         {
@@ -38377,6 +38377,10 @@
       "kind": "database"
     },
     {
+      "path": "migrations/v311_imagery_tracking_snapshot.sql",
+      "kind": "database"
+    },
+    {
       "path": "migrations/v31_fields_manager.sql",
       "kind": "database"
     },
@@ -53540,7 +53544,7 @@
       "candidates": [
         {
           "capability_id": "SEC-001",
-          "score": 15,
+          "score": 16,
           "signals": [
             "content:rls",
             "content:row level security",
@@ -96387,6 +96391,36 @@
           "source": "services/sahool-platform/api/imagery_automation.py",
           "kind": "import",
           "line": 23
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_imagery_automation_rls_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 265
+        },
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 265
+        },
+        {
+          "source": "services/sahool-platform/api/gis_geometry_guard.py",
+          "kind": "import",
+          "line": 266
+        },
+        {
+          "source": "services/sahool-platform/api/imagery_automation.py",
+          "kind": "import",
+          "line": 265
         }
       ],
       "unresolved": []

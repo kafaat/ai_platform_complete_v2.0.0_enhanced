@@ -284,6 +284,14 @@ BEGIN
   END IF;
 END $$;
 
+-- v309: only the dedicated Platform scheduler writes the shared weather cache.
+SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.weather_automation_cache FROM %I', rolname)
+FROM pg_roles
+WHERE rolname IN ('sahool_app', 'sahool_jobs', 'sahool_platform', :'app_role', :'jobs_role')
+  AND EXISTS (SELECT FROM pg_policy WHERE polrelid = to_regclass('public.weather_automation_cache')
+              AND polname = 'weather_cache_worker_update')
+\gexec
+
 -- ── 4. Negative least-privilege guard: shared app/jobs roles MUST NEVER hold sahool_r27_call_platform ──
 SELECT format('REVOKE %I FROM %I', 'sahool_r27_call_platform', r.rolname)
 FROM pg_roles r

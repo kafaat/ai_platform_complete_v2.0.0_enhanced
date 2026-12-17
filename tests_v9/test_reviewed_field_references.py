@@ -359,3 +359,27 @@ def test_internal_routes_never_target_a_remote_or_versioned_collection():
     assert cli._local_routes("sahool-local-ai-rag", routes)
     for key in [*routes, "RAG_REINDEX_PROFILE_MANIFEST"]:
         assert not cli._local_routes("sahool-local-ai-rag", {**routes, key: "https://example.org"})
+
+
+def test_crop_aliases_replace_the_same_reviewed_document(monkeypatch, tmp_path):
+    first = row(revision="unit-v0")
+    second = row(text=TEXT + " Updated reviewed guidance.", revision="unit-v1")
+    first["metadata"]["crop"] = "corn"
+    second["metadata"]["crop"] = "maize"
+    # Only the latest revision is active at this locator after the replacement.
+    first_approvals = approve(monkeypatch, first)
+    next(iter(first_approvals.values()))["applicability"]["crops"] = ["maize"]
+    stack = Stack(owner_reply=httpx.Response(200, json={**SCOPE, "crop": "corn"}))
+    stack.upload(tmp_path, {FILENAME: raw(first)}, field_id="F1")
+    first_id = stack.stored()[0]["metadata"]["document_id"]
+    stack.owner_reply = httpx.Response(200, json={**SCOPE, "crop": "maize"})
+    stack.upload(tmp_path, {FILENAME: raw(first)}, field_id="F1")
+    assert len(stack.stored()) == 1
+    assert stack.stored()[0]["metadata"]["document_id"] == first_id
+
+    approvals = approve(monkeypatch, second)
+    next(iter(approvals.values()))["applicability"]["crops"] = ["maize"]
+    stack.upload(tmp_path, {FILENAME: raw(second)}, field_id="F1")
+    assert len(stack.stored()) == 1
+    assert stack.stored()[0]["metadata"]["document_id"] == first_id
+    assert stack.stored()[0]["metadata"]["source_revision"] == "unit-v1"

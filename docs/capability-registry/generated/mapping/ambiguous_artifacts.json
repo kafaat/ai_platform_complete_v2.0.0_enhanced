@@ -2781,7 +2781,7 @@
     "candidates": [
       {
         "capability_id": "SEC-001",
-        "score": 15,
+        "score": 16,
         "signals": [
           "content:rls",
           "content:row level security",

@@ -941,6 +941,8 @@ v307_r27_owner_write_functions.sql
 #   by R27 roles and two grants on R27 writers). Installs, verifies unchanged, or refuses drift. Needs
 #   v307 (whose verify accepts those five R45 items exactly); before v240.
 v310_staging_ownership_sync.sql
+# v311: compare and write the imagery tracking snapshot under the field geometry lock.
+v311_imagery_tracking_snapshot.sql
 # v309: weather registrations unique per (cell, field), so per tenant; the answer no longer
 #   reveals another tenant's cell (lab receipt 1875-v2). Drops the per-cell PK and the cache FK;
 #   no row rewritten, v73 RLS unchanged and FORCE'd. Catalog-checked, re-run safe. Before v240.

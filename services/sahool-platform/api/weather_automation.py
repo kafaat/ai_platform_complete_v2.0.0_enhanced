@@ -29,6 +29,7 @@ logger = logging.getLogger("sahool.weather_automation")
 
 # مدّة صلاحيّة الـcache (الطقس يوميّ، نحدّثه كلّ ساعة كحدّ أقصى)
 WEATHER_TTL_SECONDS = 3600.0
+_CELL_LOCATION_BASIS = "rounded_cell_v1"
 
 # المواقع المتابَعة = صفوف هذا الجدول المُلتزَمة وحدها. لا يُقرأ ``fields`` هنا عمداً: المسبح
 # يتجاوز RLS ونطاقُه محصورٌ بجدولَي الطقس (tests_v9/test_elevated_context_scope.py).
@@ -127,6 +128,10 @@ class CachedWeather:
                 key: value
                 for key, value in data.items()
                 if key not in {"lat", "lon", "latitude", "longitude", "field_id", "tenant_id"}
+                and (
+                    key != "canonical_state_id"
+                    or data.get("location_basis") == _CELL_LOCATION_BASIS
+                )
             },
             "fetched_at_epoch": round(self.fetched_at, 1),
             "observed_at": self.observed_at,
@@ -430,9 +435,10 @@ class WeatherAutomation:
         refreshed = 0
         failed = 0
         errors: list[str] = []
-        for k, loc in list(self._locations.items()):
+        for k in list(self._locations):
+            lat, lon = k
             try:
-                d = await current_reading(loc["lat"], loc["lon"])
+                d = await current_reading(lat or 0.0, lon or 0.0)
                 # Provenance is read tolerantly: a reading without it is stored as undeclared.
                 valid_time = getattr(d, "valid_time", None)
                 observed = observed_at_utc(valid_time, d.timestamp)
@@ -457,17 +463,18 @@ class WeatherAutomation:
                     "missing_fields": list(getattr(d, "missing_fields", ()) or ()),
                     "limitations": list(getattr(d, "limitations", ()) or ()),
                     "canonical_state_id": getattr(d, "canonical_state_id", None),
+                    "location_basis": _CELL_LOCATION_BASIS,
                     # No field_id: the cell's cache is shared by every tenant registered in
                     # it (v309), so it carries public weather only, never a field's identity.
                     "source": "weather-service",
                 }
-                self._cache[k] = CachedWeather(loc["lat"], loc["lon"], payload, time.time())
-                await self._persist_cache(loc["lat"], loc["lon"], payload)
+                self._cache[k] = CachedWeather(lat, lon, payload, time.time())
+                await self._persist_cache(lat, lon, payload)
                 refreshed += 1
             except Exception as e:  # noqa: BLE001 — عزل لكلّ إحداثيّة
                 failed += 1
-                errors.append(f"({loc['lat']},{loc['lon']}): {type(e).__name__}")
-                logger.warning("فشل سحب طقس %s,%s: %s", loc["lat"], loc["lon"], e)
+                errors.append(f"({lat},{lon}): {type(e).__name__}")
+                logger.warning("فشل سحب طقس %s,%s: %s", lat, lon, e)
 
         return {
             "refreshed": refreshed,

@@ -23,6 +23,7 @@ api/imagery_automation.py — أتمتة سحب الصور الجوّية وحس
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -103,6 +104,19 @@ def _scan_concurrency() -> int:
 DEFAULT_INDICATORS = ["ndvi", "ndre", "ndsi", "ndmi", "msi"]
 
 
+class ImageryTrackingConflict(Exception):
+    """The field or its saved tracking state advanced during processing."""
+
+
+_TRACKING_FIELDS = """
+    f.field_id, f.tenant_id, f.geometry, f.geometry_version,
+    i.geometry_version AS tracked_geometry_version, i.tracking_revision,
+    i.bbox_west, i.bbox_south, i.bbox_east, i.bbox_north,
+    i.last_image_id, i.last_image_date, i.last_indicator_job,
+    i.new_images_found, i.check_errors
+"""
+
+
 @dataclass
 class TrackedField:
     field_id: str
@@ -125,6 +139,9 @@ class TrackedField:
     pending_scene_id: str | None = None
     pending_scene_attempts: int = 0
     pending_scene_state: tuple[TrackedField, str | None] | None = None
+    geometry_version: int | None = None
+    tracking_revision: int | None = None
+    needs_reconciliation: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -236,53 +253,87 @@ class ImageryAutomation:
                 )
             yield
 
-    async def load_from_db(self, *, only_new: bool = False) -> int:
-        """يحمّل الحقول المتابَعة + آخر صورة معروفة من القاعدة عند الإقلاع.
+    def _tracking_from_row(self, row) -> TrackedField:
+        version = row["geometry_version"]
+        current = row["tracked_geometry_version"] == version
+        bbox = [row["bbox_west"], row["bbox_south"], row["bbox_east"], row["bbox_north"]]
+        if not current:
+            geometry = row["geometry"]
+            if isinstance(geometry, str):
+                geometry = json.loads(geometry)
+            if not isinstance(geometry, dict):
+                raise ValueError("imagery requires owner geometry")
+            bbox = self._bbox_from_guard_bbox(guard_field_geometry(geometry).bbox)
+        return TrackedField(
+            field_id=row["field_id"],
+            bbox=bbox,
+            tenant_id=str(row["tenant_id"]),
+            geometry_version=version,
+            tracking_revision=row["tracking_revision"],
+            needs_reconciliation=not current,
+            last_image_id=row["last_image_id"] if current else None,
+            last_image_date=row["last_image_date"] if current else None,
+            last_indicator_job=row["last_indicator_job"] if current else None,
+            new_images_found=row["new_images_found"] or 0,
+            check_errors=row["check_errors"] or 0,
+        )
 
-        صدق: لو لا pool، لا يفعل شيئاً ويُرجع 0. هذا يمنع إعادة معالجة صور
-        سبق أن عُولجت بعد إعادة تشغيل المنصّة.
-
-        عابر للمستأجِرين بالتصميم: مجدوِل خلفيّ يفحص الصور لكلّ الحقول المتابَعة
-        عبر المستأجِرين، فلا يُضبط app.current_tenant على هذه الاتّصالات الخام
-        قصداً. والجدول تحت ENABLE+FORCE RLS بسياسة قراءة فاشلة-مغلقة، فالقراءة
-        بلا سياق تُرجِع **صفر صفوف بلا استثناء** تحت دور مُقيَّد. لذلك يُوصَل
-        هذا المُجدوِل بمسبح المهامّ (BYPASSRLS) في `api/main.py` كالطقس تماماً؛
-        ووصلُه بمسبح التطبيق يُنتِج عطلاً صامتاً لا يُميَّز عن غياب الحقول.
-        """
+    async def load_from_db(self, *, only_new: bool = False) -> int | None:
+        """Refresh tracked fields from the owner geometry and database snapshot."""
         if self._pool is None:
             return 0
-        loaded = 0
         try:
             async with self._pool.acquire() as conn:
                 rows = await conn.fetch(
-                    "SELECT field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north, "
-                    "last_image_id, last_image_date, last_indicator_job, "
-                    "new_images_found, check_errors FROM imagery_automation_fields"
+                    f"SELECT {_TRACKING_FIELDS} FROM imagery_automation_fields i "
+                    "JOIN fields f ON f.field_id = i.field_id AND f.tenant_id = i.tenant_id"
                 )
-                for r in rows:
-                    bbox = [r["bbox_west"], r["bbox_south"], r["bbox_east"], r["bbox_north"]]
-                    tenant_id = str(r["tenant_id"]) if r["tenant_id"] else None
-                    current = self._fields.get(r["field_id"])
-                    if (
-                        only_new
-                        and current is not None
-                        and (current.tenant_id, current.bbox) == (tenant_id, bbox)
-                    ):
-                        continue
-                    self._fields[r["field_id"]] = TrackedField(
-                        field_id=r["field_id"],
-                        bbox=bbox,
-                        tenant_id=tenant_id,
-                        last_image_id=r["last_image_id"],
-                        last_image_date=r["last_image_date"],
-                        last_indicator_job=r["last_indicator_job"],
-                        new_images_found=r["new_images_found"] or 0,
-                        check_errors=r["check_errors"] or 0,
-                    )
-                    loaded += 1
         except Exception as e:  # noqa: BLE001
             logger.warning("فشل تحميل أتمتة الصور من القاعدة: %s", e)
+            return None
+
+        loaded = 0
+        tracked = set()
+        for row in rows:
+            field_id = row["field_id"]
+            try:
+                fresh = self._tracking_from_row(row)
+            except (TypeError, ValueError):
+                logger.warning("Invalid owner geometry for imagery field=%s", field_id)
+                continue
+            tracked.add(field_id)
+            current = self._fields.get(field_id)
+            if (
+                only_new
+                and current is not None
+                and (
+                    current.tenant_id,
+                    current.bbox,
+                    current.geometry_version,
+                    current.tracking_revision,
+                )
+                == (fresh.tenant_id, fresh.bbox, fresh.geometry_version, fresh.tracking_revision)
+            ):
+                continue
+            self._fields[field_id] = fresh
+            loaded += 1
+        for field_id in self._fields.keys() - tracked:
+            self._fields.pop(field_id)
         return loaded
+
+    async def _read_tracking(self, field_id: str, tenant_id: str):
+        async with self._pool.acquire() as conn:
+            async with self._tenant_write_transaction(conn, tenant_id):
+                return await conn.fetchrow(
+                    f"SELECT {_TRACKING_FIELDS}, "
+                    "(SELECT max(h.revision) FROM field_geometry_history h "
+                    "WHERE h.field_id = f.field_id AND h.tenant_id = f.tenant_id) AS geometry_revision "
+                    "FROM fields f LEFT JOIN imagery_automation_fields i "
+                    "ON i.field_id = f.field_id AND i.tenant_id = f.tenant_id "
+                    "WHERE f.field_id = $1 AND f.tenant_id = $2::uuid",
+                    field_id,
+                    tenant_id,
+                )
 
     _IMAGERY_CALLER_ROLE = "sahool_r27_call_platform"
 
@@ -330,29 +381,31 @@ class ImageryAutomation:
         try:
             async with self._pool.acquire() as conn:
                 async with self._tenant_write_transaction(conn, tf.tenant_id):
-                    await self._execute_as_imagery_caller(
-                        conn,
-                        "SELECT public.write_imagery_automation_fields_refresh("
-                        "$1::varchar, $2::uuid, $3::float8, $4::float8, $5::float8, $6::float8, "
-                        "$7::varchar, $8::date, $9::varchar, $10::int4, $11::int4)",
+                    saved = await conn.fetchval(
+                        "SELECT public.write_imagery_tracking_snapshot("
+                        "$1::varchar,$2::text::uuid,$3::bigint,$4::bigint,$5::float8[],"
+                        "$6::varchar,$7::date,$8::varchar,$9::int4,$10::int4)",
                         tf.field_id,
                         tf.tenant_id,
-                        float(tf.bbox[0]),
-                        float(tf.bbox[1]),
-                        float(tf.bbox[2]),
-                        float(tf.bbox[3]),
+                        tf.geometry_version,
+                        tf.tracking_revision,
+                        [float(value) for value in tf.bbox],
                         tf.last_image_id,
                         _coerce_pg_date(tf.last_image_date),
                         tf.last_indicator_job,
                         int(tf.new_images_found),
                         int(tf.check_errors),
                     )
-            return True
         except Exception as e:  # noqa: BLE001
             self._persist_failures += 1
             self._last_persist_error = f"refresh:{tf.field_id}:{e}"
             logger.warning("فشل حفظ حقل الصور %s: %s", tf.field_id, e)
             return False
+        if saved is None:
+            raise ImageryTrackingConflict(tf.field_id)
+        tf.tracking_revision = saved
+        tf.needs_reconciliation = False
+        return True
 
     def register_field(
         self, field_id: str, bbox: list[float], tenant_id: str | None = None
@@ -372,8 +425,18 @@ class ImageryAutomation:
         self, field_id: str, bbox: list[float], tenant_id: str | None = None
     ) -> None:
         """يسجّل + يحفظ في القاعدة (لو توفّر pool)."""
-        self.register_field(field_id, bbox, tenant_id)
-        await self._persist_field(self._fields[field_id])
+        if self._pool is None:
+            self.register_field(field_id, bbox, tenant_id)
+            return
+        row = await self._read_tracking(field_id, tenant_id)
+        if row is None:
+            raise ImageryTrackingConflict(field_id)
+        tf = self._tracking_from_row(row)
+        if bbox != tf.bbox:
+            raise ImageryTrackingConflict(field_id)
+        if await self._persist_field(tf) is False:
+            raise RuntimeError("imagery_tracking_not_persisted")
+        self._fields[field_id] = tf
 
     def unregister_field(self, field_id: str) -> bool:
         return self._fields.pop(field_id, None) is not None
@@ -525,9 +588,12 @@ class ImageryAutomation:
             return None
         if not body.get("queued"):
             return self._cdse_provider_failed(field_id, reason, "cdse_not_queued")
-        tf.new_images_found += 1
-        tf.last_indicator_job = body.get("job_id")
-        await self._persist_field(tf)
+        snapshot = replace(
+            tf, new_images_found=tf.new_images_found + 1, last_indicator_job=body.get("job_id")
+        )
+        error = await self._commit_manual_snapshot(tf, snapshot)
+        if error:
+            return self._tracking_failure(field_id, error, job_id=snapshot.last_indicator_job)
         return {
             "status": "queued",
             "queued": True,
@@ -543,6 +609,25 @@ class ImageryAutomation:
             ),
         }
 
+    async def _commit_manual_snapshot(
+        self, tracked: TrackedField, snapshot: TrackedField
+    ) -> str | None:
+        if self._fields.get(tracked.field_id) is not tracked:
+            return "imagery_tracking_conflict"
+        try:
+            if await self._persist_field(snapshot) is False:
+                if self._fields.get(tracked.field_id) is tracked:
+                    tracked.pending_scene_state = (snapshot, None)
+                return "imagery_tracking_unavailable"
+        except ImageryTrackingConflict:
+            if self._fields.get(tracked.field_id) is tracked:
+                self._fields.pop(tracked.field_id)
+            return "imagery_tracking_conflict"
+        if self._fields.get(tracked.field_id) is not tracked:
+            return "imagery_tracking_conflict"
+        self._fields[tracked.field_id] = snapshot
+        return None
+
     @staticmethod
     def _cdse_provider_failed(field_id: str, reason: str, error: str) -> dict:
         return {
@@ -556,6 +641,17 @@ class ImageryAutomation:
             "note_ar": (
                 "تعذّر مزوّد CDSE — فشلُ مزوّد لا «لا مشهد»، ولا ارتداد إلى مسار Element84 المحجوب."
             ),
+        }
+
+    @staticmethod
+    def _tracking_failure(field_id: str, error: str, *, job_id: str | None = None) -> dict:
+        return {
+            "status": "tracking_failed",
+            "queued": False,
+            "field_id": field_id,
+            "error": error,
+            "job_id": job_id,
+            "real_data": False,
         }
 
     async def trigger_field_imagery_processing(
@@ -587,8 +683,33 @@ class ImageryAutomation:
             raise ValueError("bbox must be [west,south,east,north]")
         inds = indicators or DEFAULT_INDICATORS
         # Ensure the field is tracked by the scheduler as well as processed once now.
-        self.register_field(field_id, stac_bbox, tenant_id=tenant_id)
-        tf = self._fields[field_id]
+        if self._pool is None:
+            self.register_field(field_id, stac_bbox, tenant_id=tenant_id)
+            tf = self._fields[field_id]
+        else:
+            try:
+                row = await self._read_tracking(field_id, tenant_id)
+                if row is None or (
+                    geometry_revision is not None and row["geometry_revision"] != geometry_revision
+                ):
+                    return self._tracking_failure(field_id, "imagery_tracking_conflict")
+                tf = self._tracking_from_row(row)
+                authoritative = row["geometry"]
+                if isinstance(authoritative, str):
+                    authoritative = json.loads(authoritative)
+                if tf.bbox != stac_bbox or (
+                    geometry is not None
+                    and geometry != guard_field_geometry(authoritative).geometry
+                ):
+                    return self._tracking_failure(field_id, "imagery_tracking_conflict")
+                if tf.needs_reconciliation and await self._persist_field(tf) is False:
+                    return self._tracking_failure(field_id, "imagery_tracking_unavailable")
+            except ImageryTrackingConflict:
+                return self._tracking_failure(field_id, "imagery_tracking_conflict")
+            except Exception:  # noqa: BLE001
+                logger.exception("Could not confirm imagery tracking for field=%s", field_id)
+                return self._tracking_failure(field_id, "imagery_tracking_unavailable")
+            self._fields[field_id] = tf
 
         # ── المزوّد الافتراضيّ: CDSE (أقوى) ───────────────────────────────
         # نجرّب CDSE أوّلاً (يحسب المؤشّر خادميّاً على نطاقات Sentinel-2 الكاملة).
@@ -657,6 +778,9 @@ class ImageryAutomation:
                 "note_ar": best_body.get("note") or "لا يوجد مشهد Sentinel-2 مطابق ضمن المعايير.",
             }
 
+        captured = scene.get("datetime") or scene.get("date")
+        if captured is not None and _parse_capture_time(captured) is None:
+            return self._tracking_failure(field_id, "invalid_scene_date")
         band_hrefs = self._band_hrefs_from_scene(scene)
         required = {"red", "nir"}
         if not required.issubset(band_hrefs):
@@ -694,22 +818,27 @@ class ImageryAutomation:
             except Exception as e:  # noqa: BLE001
                 failures.append({"indicator": indicator, "error": type(e).__name__})
 
-        tf.pending_scene_state = None
-        tf.last_image_id = self._scene_id(scene)
-        tf.last_image_date = scene.get("datetime") or scene.get("date")
-        tf.new_images_found += 1 if jobs else 0
-        if jobs:
-            tf.last_indicator_job = jobs[0].get("job_id")
-        if failures:
-            tf.check_errors += len(failures)
-        await self._persist_field(tf)
+        snapshot = replace(
+            tf,
+            pending_scene_state=None,
+            last_image_id=self._scene_id(scene),
+            last_image_date=captured,
+            last_indicator_job=jobs[0].get("job_id") if jobs else tf.last_indicator_job,
+            new_images_found=tf.new_images_found + int(bool(jobs)),
+            check_errors=tf.check_errors + len(failures),
+        )
+        error = await self._commit_manual_snapshot(tf, snapshot)
+        if error:
+            return self._tracking_failure(
+                field_id, error, job_id=snapshot.last_indicator_job if jobs else None
+            )
         return {
             "status": "queued" if jobs else "error",
             "queued": bool(jobs),
             "field_id": field_id,
             "reason": reason,
-            "scene_id": tf.last_image_id,
-            "capture_datetime": tf.last_image_date,
+            "scene_id": snapshot.last_image_id,
+            "capture_datetime": snapshot.last_image_date,
             "jobs": jobs,
             "failures": failures,
             "real_data": False,
@@ -743,7 +872,14 @@ class ImageryAutomation:
         """
         # Recover committed registrations even if the HTTP BackgroundTask was
         # lost. The existing scheduler remains the single retry owner.
-        await self.load_from_db(only_new=True)
+        if await self.load_from_db(only_new=True) is None:
+            return {
+                "scanned": 0,
+                "skipped": 0,
+                "new_images": 0,
+                "failed": 1,
+                "errors": ["imagery_tracking_unavailable"],
+            }
         if not self._fields:
             return {
                 "scanned": 0,
@@ -834,6 +970,8 @@ class ImageryAutomation:
         """
         async with semaphore:
             try:
+                if tf.needs_reconciliation and await self._persist_field(tf) is False:
+                    return (False, "SceneStateNotPersisted")
                 if tf.pending_scene_state is not None:
                     return await self._persist_scanned_scene(tf)
                 # ابحث عن صور Sentinel-2 جديدة لهذا الحقل
@@ -849,6 +987,17 @@ class ImageryAutomation:
                 # الأحدث أوّلاً (نفترض ترتيب raster-service تنازليّاً)
                 newest = items[0]
                 newest_id = self._scene_id(newest)
+                captured = newest.get("datetime") or newest.get("date")
+                capture_time = _parse_capture_time(captured)
+                if captured is not None and capture_time is None:
+                    return (False, "InvalidSceneDate")
+                previous_capture = _parse_capture_time(tf.last_image_date)
+                if (
+                    capture_time is not None
+                    and previous_capture is not None
+                    and capture_time < previous_capture
+                ):
+                    return (False, None)
                 # صورة جديدة؟ (مختلفة عن آخر معروفة)
                 if not newest_id or newest_id == tf.last_image_id:
                     return (False, None)
@@ -890,7 +1039,7 @@ class ImageryAutomation:
                     tf,
                     bbox=list(tf.bbox),
                     last_image_id=newest_id,
-                    last_image_date=newest.get("datetime") or newest.get("date"),
+                    last_image_date=captured,
                     new_images_found=tf.new_images_found + 1,
                 )
                 tf.pending_scene_state = (snapshot, "IndicatorsNotPersisted" if exhausted else None)
@@ -908,17 +1057,29 @@ class ImageryAutomation:
         if self._fields.get(tf.field_id) is not tf or (
             tf.tenant_id,
             tf.bbox,
-            tf.last_indicator_job,
-        ) != (snapshot.tenant_id, snapshot.bbox, snapshot.last_indicator_job):
+            tf.geometry_version,
+            tf.tracking_revision,
+        ) != (
+            snapshot.tenant_id,
+            snapshot.bbox,
+            snapshot.geometry_version,
+            snapshot.tracking_revision,
+        ):
             tf.pending_scene_state = None
             return (False, None)
-        if await self._persist_field(snapshot) is False:
-            return (False, "SceneStateNotPersisted")
+        try:
+            if await self._persist_field(snapshot) is False:
+                return (False, "SceneStateNotPersisted")
+        except ImageryTrackingConflict:
+            tf.pending_scene_state = None
+            return (False, "ImageryTrackingConflict")
         if self._fields.get(tf.field_id) is not tf or tf.pending_scene_state is not pending:
             return (False, None)
         tf.last_image_id = snapshot.last_image_id
         tf.last_image_date = snapshot.last_image_date
+        tf.last_indicator_job = snapshot.last_indicator_job
         tf.new_images_found = snapshot.new_images_found
+        tf.tracking_revision = snapshot.tracking_revision
         tf.pending_scene_state = None
         return (True, error)
 

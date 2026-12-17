@@ -197,3 +197,22 @@ def test_registration_change_discards_the_unsaved_scene(core_on_path, monkeypatc
     assert replacement.last_image_id is None
     assert asyncio.run(ia._persist_scanned_scene(tf)) == (False, None)
     persist.assert_awaited_once()
+
+
+def test_invalid_capture_does_not_block_a_later_scene(core_on_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from api import imagery_automation as mod
+
+    ia, tf = _wire(monkeypatch, _Store(fail_ndvi_writes=0))
+    search = AsyncMock(
+        side_effect=[
+            {"items": [{**SCENE, "datetime": "not-a-date"}]},
+            {"items": [SCENE]},
+        ]
+    )
+    monkeypatch.setattr(mod, "search_imagery_scenes", search)
+    assert _scan(ia, tf) == (False, "InvalidSceneDate")
+    assert tf.pending_scene_state is None
+    assert _scan(ia, tf) == (True, None)
+    assert tf.last_image_id == SCENE["item_id"]
