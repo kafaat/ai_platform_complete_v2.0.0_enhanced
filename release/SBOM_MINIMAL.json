@@ -9125,7 +9125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d5f02765440faab2f52d2f1894e74ff5d5c0c6099562e66a0f7eb91d1f176bb6"
+          "content": "3988405eebebfc6707bfff77513a310cf549160a2dbc49e679d8fe63d900e73d"
         }
       ],
       "name": "migrations/apply_in_compose.sh",
@@ -9145,7 +9145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ab77bcc31288a505c2ac4a703a1382cbdbad6b4e07555ef643601c498a10628d"
+          "content": "1b142226ab7c41f43d20d89b05e273fdaf7a501b8a7cac6a91d6c0dc0b9798c8"
         }
       ],
       "name": "migrations/helpers/provision_platform_roles.psql",

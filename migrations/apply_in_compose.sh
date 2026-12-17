@@ -104,6 +104,14 @@ if [ -n "$PLATFORM_JOBS_DB_PASSWORD" ]; then
 else
   PLATFORM_JOBS_ROLE_ENABLED=false
 fi
+# Expand/contract rollout gate: keep direct imagery_automation_fields writes enabled (false)
+# during mixed-version rollout/rollback until v307 SET LOCAL ROLE writers (#1898) are deployed;
+# set PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES=1 in the contract phase to revoke direct writes.
+if [[ "${PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES:-0}" =~ ^(1|true|yes|on|TRUE|YES|ON)$ ]]; then
+  PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES_BOOL=true
+else
+  PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES_BOOL=false
+fi
 
 # حارس وقت التشغيل (حزمة 72 ساعة): v206_rls_final_hardening.sql يجب أن يبقى
 # آخر مدخل .sql في MANIFEST دائمًا (يُحصّن كلّ ما قبله؛ أيّ هجرة لاحقة تتجاوزه
@@ -497,6 +505,7 @@ psql_exec -v app_role="$APP_ROLE" -v jobs_role="$JOBS_ROLE" -v dbname="$PGDATABA
 echo "─ Configure dedicated sahool-platform principals (sahool_platform / sahool_platform_jobs) ─"
 psql_exec -v platform_enabled="$PLATFORM_ROLE_ENABLED" \
   -v platform_jobs_enabled="$PLATFORM_JOBS_ROLE_ENABLED" \
+  -v revoke_direct_imagery_writes="$PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES_BOOL" \
   -v app_role="$APP_ROLE" -v jobs_role="$JOBS_ROLE" -v dbname="$PGDATABASE" \
   < "$MIG_DIR/helpers/provision_platform_roles.psql"
 

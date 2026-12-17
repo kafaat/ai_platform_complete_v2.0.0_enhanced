@@ -7,7 +7,13 @@
 -- other Compose service to the 14 R27/v310 SECURITY DEFINER routines.
 --
 -- Psql variables: platform_enabled (true|false), platform_jobs_enabled (true|false),
---   app_role, jobs_role, dbname.
+--   revoke_direct_imagery_writes (true|false), app_role, jobs_role, dbname.
+-- Rollout contract (expand -> contract):
+--   - Expand (default revoke_direct_imagery_writes=false): both legacy direct-write code
+--     on main and v307 SET LOCAL ROLE code (#1898) work under sahool_platform /
+--     sahool_platform_jobs, enabling mixed-version rolling deploys and safe rollback.
+--   - Contract (revoke_direct_imagery_writes=true, after #1898 is deployed): revokes direct
+--     INSERT/UPDATE/DELETE/TRUNCATE on imagery_automation_fields from both platform roles.
 -- Secrets come ONLY via environment (\getenv), never -v CLI arguments.
 \set ON_ERROR_STOP on
 \getenv platform_pw PLATFORM_DB_PASSWORD
@@ -71,9 +77,15 @@ WHERE to_regclass('public.' || t.tbl) IS NOT NULL
 \gexec
 
 SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.%I FROM %I', t.tbl, 'sahool_platform')
-FROM (VALUES ('task_cost_history'), ('farm_access_grants'), ('imagery_automation_fields')) AS t(tbl)
+FROM (VALUES ('task_cost_history'), ('farm_access_grants')) AS t(tbl)
 WHERE to_regclass('public.' || t.tbl) IS NOT NULL
 \gexec
+
+\if :revoke_direct_imagery_writes
+SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.imagery_automation_fields FROM %I', 'sahool_platform')
+WHERE to_regclass('public.imagery_automation_fields') IS NOT NULL
+\gexec
+\endif
 
 SELECT format('REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM %I', 'sahool_platform')
 WHERE to_regprocedure('public.record_field_task_cost()') IS NOT NULL
@@ -90,7 +102,18 @@ WHERE left(r.rolname, 11) = 'sahool_r27_'
    OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner')
 \gexec
 
-SELECT format('GRANT %I TO %I', 'sahool_r27_call_platform', 'sahool_platform')
+-- Re-grant membership from a clean slate so pre-existing rogue edge options
+-- (PG16 INHERIT=true or ADMIN=true) are stripped on every upgrade/rerun.
+SELECT format('REVOKE %I FROM %I', 'sahool_r27_call_platform', 'sahool_platform')
+WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_r27_call_platform')
+\gexec
+
+SELECT CASE
+         WHEN current_setting('server_version_num')::int >= 160000 THEN
+           format('GRANT %I TO %I WITH INHERIT FALSE, SET TRUE, ADMIN FALSE', 'sahool_r27_call_platform', 'sahool_platform')
+         ELSE
+           format('GRANT %I TO %I', 'sahool_r27_call_platform', 'sahool_platform')
+       END
 WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_r27_call_platform')
 \gexec
 
@@ -143,9 +166,15 @@ WHERE to_regclass('public.' || t.tbl) IS NOT NULL
 \gexec
 
 SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.%I FROM %I', t.tbl, 'sahool_platform_jobs')
-FROM (VALUES ('task_cost_history'), ('farm_access_grants'), ('imagery_automation_fields')) AS t(tbl)
+FROM (VALUES ('task_cost_history'), ('farm_access_grants')) AS t(tbl)
 WHERE to_regclass('public.' || t.tbl) IS NOT NULL
 \gexec
+
+\if :revoke_direct_imagery_writes
+SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.imagery_automation_fields FROM %I', 'sahool_platform_jobs')
+WHERE to_regclass('public.imagery_automation_fields') IS NOT NULL
+\gexec
+\endif
 
 SELECT format('REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM %I', 'sahool_platform_jobs')
 WHERE to_regprocedure('public.record_field_task_cost()') IS NOT NULL
@@ -157,9 +186,47 @@ WHERE left(r.rolname, 11) = 'sahool_r27_'
    OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner')
 \gexec
 
-SELECT format('GRANT %I TO %I', 'sahool_r27_call_platform', 'sahool_platform_jobs')
+SELECT format('REVOKE %I FROM %I', 'sahool_r27_call_platform', 'sahool_platform_jobs')
 WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_r27_call_platform')
 \gexec
+
+SELECT CASE
+         WHEN current_setting('server_version_num')::int >= 160000 THEN
+           format('GRANT %I TO %I WITH INHERIT FALSE, SET TRUE, ADMIN FALSE', 'sahool_r27_call_platform', 'sahool_platform_jobs')
+         ELSE
+           format('GRANT %I TO %I', 'sahool_r27_call_platform', 'sahool_platform_jobs')
+       END
+WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_r27_call_platform')
+\gexec
+
+-- PG16+ edge-option assertion: verify exact SET=true, INHERIT=false, ADMIN=false on both platform principals.
+DO $$
+DECLARE
+  bad_edges text;
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_r27_call_platform') THEN
+    IF current_setting('server_version_num')::int >= 160000 THEN
+      EXECUTE $q$
+        SELECT string_agg(r.rolname, ', ')
+        FROM pg_auth_members m
+        JOIN pg_roles g ON g.oid = m.roleid AND g.rolname = 'sahool_r27_call_platform'
+        JOIN pg_roles r ON r.oid = m.member
+        WHERE r.rolname IN ('sahool_platform', 'sahool_platform_jobs')
+          AND NOT (m.set_option = true AND m.inherit_option = false AND m.admin_option = false)
+      $q$ INTO bad_edges;
+    ELSE
+      SELECT string_agg(r.rolname, ', ') INTO bad_edges
+      FROM pg_auth_members m
+      JOIN pg_roles g ON g.oid = m.roleid AND g.rolname = 'sahool_r27_call_platform'
+      JOIN pg_roles r ON r.oid = m.member
+      WHERE r.rolname IN ('sahool_platform', 'sahool_platform_jobs')
+        AND m.admin_option = true;
+    END IF;
+    IF bad_edges IS NOT NULL THEN
+      RAISE EXCEPTION 'platform role-edge options invalid for sahool_r27_call_platform: %', bad_edges USING ERRCODE = '42501';
+    END IF;
+  END IF;
+END $$;
 
 \if :platform_jobs_enabled
 ALTER ROLE sahool_platform_jobs LOGIN PASSWORD :'platform_jobs_pw';
