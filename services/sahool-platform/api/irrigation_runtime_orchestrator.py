@@ -128,9 +128,25 @@ async def _latest_capability_graph(conn, *, field_id: str, season_id: str) -> di
         if key in payload and payload[key] != owner_digest:
             raise _MalformedCanonicalRow("canonical_irrigation_capability_graphs.payload")
         payload[key] = owner_digest
-    payload.setdefault("status", str(row["status"]))
-    payload.setdefault("operational_eligible", bool(row["operational_eligible"]))
+    # Eligibility belongs to the owner row, not to an older JSON snapshot.
+    for key, owner_value in (
+        ("status", str(row["status"])),
+        ("operational_eligible", bool(row["operational_eligible"])),
+    ):
+        if key in payload and (
+            type(payload[key]) is not type(owner_value) or payload[key] != owner_value
+        ):
+            raise _MalformedCanonicalRow("canonical_irrigation_capability_graphs.payload")
+        payload[key] = owner_value
     return payload
+
+
+def _capability_graph_operational(capability: dict[str, Any] | None) -> bool:
+    return (
+        capability is not None
+        and capability.get("status") == "verified"
+        and capability.get("operational_eligible") is True
+    )
 
 
 async def _latest_executability_gate(
@@ -487,7 +503,7 @@ async def _domain_changed_since_snapshot(
                 or ""
             )
         )
-        if current_capability != capability_digest:
+        if current_capability != capability_digest or not _capability_graph_operational(capability):
             changed.append("irrigation_capability")
         gate = await _latest_executability_gate(
             conn, field_id=field_id, season_id=season_id, capability_digest=capability_digest
@@ -557,6 +573,10 @@ async def orchestrate_irrigation_recommendation(
         if capability is None:
             return _blocked(
                 field_id=field_id, reason="canonical_irrigation_capability_graph_missing"
+            )
+        if not _capability_graph_operational(capability):
+            return _blocked(
+                field_id=field_id, reason="canonical_irrigation_capability_graph_not_operational"
             )
         capability_digest = str(
             capability.get("irrigation_capability_digest")

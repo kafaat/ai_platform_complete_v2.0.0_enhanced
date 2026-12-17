@@ -146,6 +146,9 @@ async def test_server_owned_orchestrator_builds_and_persists(monkeypatch, jsonb_
         ("payload", "{"),
         ("payload", '{"irrigation_capability_digest": "stale"}'),
         ("payload", '{"capability_digest": null}'),
+        ("payload", '{"status": "blocked"}'),
+        ("payload", '{"operational_eligible": false}'),
+        ("payload", '{"operational_eligible": 1}'),
         ("snapshot", "[]"),
         ("snapshot", "null"),
         ("snapshot", "{"),
@@ -237,6 +240,78 @@ async def test_capability_digest_matches_persisted_owner(jsonb_text, extra, bloc
     else:
         graph = await mod._latest_capability_graph(conn, field_id="f1", season_id="s1")
         assert graph["capability_digest"] == graph["irrigation_capability_digest"] == D
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("jsonb_text", [False, True])
+@pytest.mark.parametrize(
+    "status,eligible,extra,blocked",
+    [
+        ("verified", True, {}, False),
+        ("verified", True, {"status": "verified", "operational_eligible": True}, False),
+        ("blocked", False, {"status": "blocked", "operational_eligible": False}, False),
+        ("degraded", False, {}, False),
+        ("blocked", False, {"status": "verified", "operational_eligible": True}, True),
+        ("verified", False, {"operational_eligible": True}, True),
+        ("verified", True, {"operational_eligible": 1}, True),
+        ("blocked", False, {"operational_eligible": 0}, True),
+        ("verified", True, {"status": "available"}, True),
+        ("verified", True, {"operational_eligible": None}, True),
+        ("verified", True, {"status": None}, True),
+    ],
+)
+async def test_capability_eligibility_matches_persisted_owner(
+    jsonb_text, status, eligible, extra, blocked
+):
+    class GraphConn(FakeConn):
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            row.update(status=status, operational_eligible=eligible, payload=self.jsonb(extra))
+            return row
+
+    conn = GraphConn(jsonb_text=jsonb_text)
+    if blocked:
+        with pytest.raises(mod._MalformedCanonicalRow) as exc:
+            await mod._latest_capability_graph(conn, field_id="f1", season_id="s1")
+        assert exc.value.column == "canonical_irrigation_capability_graphs.payload"
+    else:
+        graph = await mod._latest_capability_graph(conn, field_id="f1", season_id="s1")
+        assert graph["status"] == status
+        assert graph["operational_eligible"] is eligible
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,eligible", [("blocked", False), ("degraded", False), ("verified", False)]
+)
+async def test_nonoperational_owner_graph_stops_before_gate_or_weather(
+    monkeypatch, status, eligible
+):
+    class GraphConn(FakeConn):
+        async def fetchrow(self, sql, *args):
+            if "irrigation_executability_gates" in sql:
+                raise AssertionError("an ineligible graph must not select a commissioning gate")
+            row = await super().fetchrow(sql, *args)
+            if "canonical_irrigation_capability_graphs" in sql:
+                row.update(
+                    status=status,
+                    operational_eligible=eligible,
+                    payload={"status": status, "operational_eligible": eligible},
+                )
+            return row
+
+    conn = GraphConn()
+    monkeypatch.setattr(
+        mod, "resolve_canonical_water_state", AsyncMock(return_value={"season_id": "s1"})
+    )
+    hourly = AsyncMock(side_effect=AssertionError("ineligible graph must stop before weather"))
+    monkeypatch.setattr(mod, "get_hourly_etc_product", hourly)
+    out = await mod.orchestrate_irrigation_recommendation(conn, tenant_id="t1", field_id="f1")
+    assert out["status"] == "blocked"
+    assert out["reason"] == "canonical_irrigation_capability_graph_not_operational"
+    assert out["execution_allowed"] is False
+    hourly.assert_not_awaited()
+    assert conn.executed == []
 
 
 @pytest.mark.asyncio
