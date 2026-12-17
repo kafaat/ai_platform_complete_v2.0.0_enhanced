@@ -1,15 +1,15 @@
 from datetime import UTC, datetime
 
 import pytest
+from api.canonical_irrigation_capability_graph import (
+    build_canonical_irrigation_capability_graph,
+    irrigation_capability_graph_to_mpc_constraints,
+)
 from api.controller_edge_adapter import (
     build_controller_capability_snapshot,
     build_controller_handshake,
     controller_capability_to_graph_input,
     normalize_controller_telemetry,
-)
-from api.canonical_irrigation_capability_graph import (
-    build_canonical_irrigation_capability_graph,
-    irrigation_capability_graph_to_mpc_constraints,
 )
 
 
