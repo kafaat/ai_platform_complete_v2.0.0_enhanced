@@ -3998,7 +3998,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 159,
+    "line": 165,
     "method": "GET",
     "path": "/api/v1/automation/weather/cached",
     "handler": "weather_cached_endpoint",
@@ -4007,7 +4007,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 178,
+    "line": 192,
     "method": "GET",
     "path": "/api/v1/automation/weather/status",
     "handler": "weather_automation_status_endpoint",
@@ -4016,7 +4016,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 193,
+    "line": 207,
     "method": "POST",
     "path": "/api/v1/automation/imagery/register-field",
     "handler": "imagery_register_field_endpoint",
@@ -4025,7 +4025,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 241,
+    "line": 255,
     "method": "GET",
     "path": "/api/v1/automation/imagery/status",
     "handler": "imagery_automation_status_endpoint",
@@ -4034,7 +4034,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/automation.py",
-    "line": 259,
+    "line": 273,
     "method": "POST",
     "path": "/api/v1/automation/alerts/run",
     "handler": "automation_run_alerts_endpoint",

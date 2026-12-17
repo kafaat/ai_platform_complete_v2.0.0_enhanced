@@ -285,10 +285,11 @@ async def test_weather_registration_uses_callers_transaction_and_failure_propaga
 
 @pytest.mark.asyncio
 async def test_second_field_in_the_same_rounded_cell_never_steals_or_fails():
-    """مراجعة #1009: المفتاح موقعٌ مُقرَّب والصفّ يحمل ارتباطاً واحداً.
+    """مراجعة #1009: `DO UPDATE` كان يسرق ارتباطَ حقلٍ سابق، ويُفشِل **إنشاء الحقل** حين
+    يملك الصفَّ مستأجِرٌ آخر لأنّ الصفّ غير مرئيّ تحت FORCE RLS فيُخفِق تحديثُ التعارض.
 
-    `DO UPDATE` كان يسرق ارتباطَ حقلٍ سابق، ويُفشِل **إنشاء الحقل** حين يملك الصفَّ
-    مستأجِرٌ آخر لأنّ الصفّ غير مرئيّ تحت FORCE RLS فيُخفِق تحديثُ التعارض.
+    v309 (lab receipt 1875-v2): the key is (cell, field), so a second field in the cell
+    writes its own row under the same cell key instead of colliding with the first.
     """
     from api.weather_automation import WeatherAutomation
 
@@ -296,11 +297,12 @@ async def test_second_field_in_the_same_rounded_cell_never_steals_or_fails():
     conn = SimpleNamespace(execute=AsyncMock())
     await automation.register_on_connection(conn, lat=15.0, lon=44.0, field_id="first")
     sql = conn.execute.call_args.args[0]
-    assert "ON CONFLICT (location_key) DO NOTHING" in sql
+    assert "ON CONFLICT DO NOTHING" in sql and "ON CONFLICT (location_key)" not in sql
     assert "DO UPDATE" not in sql, "تحديثُ التعارض يسرق ارتباطاً قائماً أو يُفشِل إنشاء الحقل"
-    # حقلٌ ثانٍ في الخليّة نفسها: المفتاح واحد والارتباطُ لأوّل كاتب، بلا استثناء.
+    # حقلٌ ثانٍ في الخليّة نفسها: مفتاح الخليّة نفسه، وصفٌّ خاصّ بحقله.
     await automation.register_on_connection(conn, lat=15.0004, lon=44.0004, field_id="second")
     assert conn.execute.call_args.args[1] == automation._key_str(15.0, 44.0)
+    assert conn.execute.call_args.args[-1] == "second"
 
 
 @pytest.mark.asyncio
@@ -435,7 +437,7 @@ async def test_job_weather_registration_uses_only_committed_location():
     conn.fetchrow.return_value = {"lat": 15.0, "lon": 44.0, "field_id": "original"}
     await service.register_location_persistent(15.0001, 44.0001, "later")
     sql = conn.execute.await_args.args[0]
-    assert "ON CONFLICT (location_key) DO NOTHING" in sql
+    assert "ON CONFLICT DO NOTHING" in sql and "ON CONFLICT (location_key)" not in sql
     assert service._locations[(15.0, 44.0)]["field_id"] == "original"
     conn.fetchrow.side_effect = RuntimeError("readback unavailable")
     await service.register_location_persistent(16.0, 44.0, "unconfirmed")
