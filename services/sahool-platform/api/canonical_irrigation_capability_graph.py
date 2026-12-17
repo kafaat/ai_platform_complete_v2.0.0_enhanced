@@ -111,6 +111,12 @@ def _controller_state(controller: dict[str, Any], machine_id: str) -> dict[str, 
     controller_id = str(controller.get("controller_id") or controller.get("id") or "")
     bound_machine_id = str(controller.get("machine_id") or controller.get("asset_id") or "")
     blockers: list[str] = []
+    # The edge adapter owns snapshot eligibility, including alarm and identity
+    # failures that are not reconstructible from the projected telemetry fields.
+    if controller.get("status") != "verified" or controller.get("operational_eligible") is not True:
+        blockers.append("CONTROLLER_SNAPSHOT_NOT_OPERATIONAL")
+    if controller.get("blocking_reasons"):
+        blockers.append("CONTROLLER_SNAPSHOT_BLOCKED")
     if not controller_id:
         blockers.append("CONTROLLER_IDENTITY_REQUIRED")
     if bound_machine_id and bound_machine_id != machine_id:
@@ -222,6 +228,16 @@ def build_canonical_irrigation_capability_graph(
     energy = scoped("energy", energy_capability)
 
     machine_id = str(machine.get("machine_id") or "")
+    # Controller products are tenant + machine scoped (v176 has no project key).
+    # Never infer the missing machine from the target or retain a foreign payload.
+    controller_scope_errors = [
+        f"OWNER_{key.upper()}_MISMATCH_OR_MISSING"
+        for key, expected in (("tenant_id", tenant_id), ("machine_id", machine_id))
+        if not isinstance(expected, str) or not expected or controller.get(key) != expected
+    ]
+    if controller_scope_errors:
+        scope_errors["controller"] = sorted(controller_scope_errors)
+        controller = {}
     controller_state = _controller_state(controller, machine_id)
     links = {
         "well": _link_state("well", well),
