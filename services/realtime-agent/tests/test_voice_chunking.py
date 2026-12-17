@@ -209,8 +209,10 @@ async def test_both_stage_deadlines_clear_audio_and_emit_only_stable_failure(mon
     errors = []
     cleared = []
     published = []
-    monkeypatch.setattr("realtime_agent.turns.PREPARATION_TIMEOUT_SECONDS", 0.03)
-    monkeypatch.setattr("realtime_agent.turns.PUBLICATION_TIMEOUT_SECONDS", 0.03)
+    timeout_name = f"{stage.upper()}_TIMEOUT_SECONDS"
+    monkeypatch.setattr(f"realtime_agent.turns.{timeout_name}", 0.03)
+    # This test exercises deadlines. Native codec behavior is covered in test_speech.py.
+    monkeypatch.setattr("realtime_agent.turns.decode_audio", lambda _audio: b"\0\0" * 480)
 
     class ShortProviders:
         async def answer(self, _ctx, _question):
@@ -235,11 +237,13 @@ async def test_both_stage_deadlines_clear_audio_and_emit_only_stable_failure(mon
         fetch, Recognizer(), ShortProviders(), publish, lambda: cleared.append(1), on_error=on_error
     )
     runner.submit(b"\0\0" * 320)
-    await asyncio.wait_for(runner._task, 2)
-    await runner.close()
-    assert errors == ["voice_turn_failed"]
-    assert cleared
-    assert len(published) == (1 if stage == "publication" else 0)
+    try:
+        await asyncio.wait_for(runner._task, 2)
+        assert errors == ["voice_turn_failed"]
+        assert len(cleared) == 2  # Once on submit and once on timeout.
+        assert len(published) == (1 if stage == "publication" else 0)
+    finally:
+        await runner.close()
 
 
 async def test_preparation_does_not_consume_paced_publication_budget(monkeypatch):

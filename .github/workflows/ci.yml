@@ -3476,6 +3476,27 @@ jobs:
             mobile/sahool_app/android/app/*.gradle*
             mobile/sahool_app/android/gradle/wrapper/gradle-wrapper.properties
             mobile/sahool_app/pubspec.lock
+      - name: Install the Android NDK required by Flutter
+        run: |
+          ndk_version=28.2.13676358 # Flutter 3.38.9's ndkVersion
+          ndk_dir="${ANDROID_HOME:?Android SDK is required}/ndk/$ndk_version"
+          ndk_ready() {
+            test -x "$ndk_dir/ndk-build" &&
+              grep -Fxq "Pkg.Revision = $ndk_version" "$ndk_dir/source.properties"
+          }
+          for delay in 0 5 15; do
+            if ndk_ready; then
+              break
+            fi
+            sleep "$delay"
+            if ! sdkmanager --install "ndk;$ndk_version"; then
+              echo "Android NDK installation failed; retrying if attempts remain." >&2
+            fi
+          done
+          if ! ndk_ready; then
+            echo "Android NDK $ndk_version is missing or incomplete." >&2
+            exit 1
+          fi
       - name: Build Android debug app from the committed native project
         run: flutter build apk --debug --no-pub
         working-directory: mobile/sahool_app

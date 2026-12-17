@@ -63,7 +63,11 @@ def main() -> int:
     require(fields, "X-Tenant-Id", "tenant header injection")
     require(fields, "SELECT 1 FROM fields WHERE field_id", "tenant-owned field check")
 
-    require(auto, "_set_tenant_context_if_any", "automation RLS tenant helper")
+    require(
+        auto,
+        "async with self._tenant_write_transaction(conn, tf.tenant_id)",
+        "tenant-scoped imagery write transaction",
+    )
     require(auto, "set_config('app.current_tenant'", "RLS current tenant setting")
     require(auto, "async with conn.transaction()", "transaction-local tenant setting")
 

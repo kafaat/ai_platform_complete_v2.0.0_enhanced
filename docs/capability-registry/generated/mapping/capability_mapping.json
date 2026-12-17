@@ -29093,14 +29093,6 @@
           ]
         },
         {
-          "path": "scripts/ci/backfill_ui_sync_gate.py",
-          "score": 8,
-          "signals": [
-            "content:rls",
-            "content:Tenant RLS"
-          ]
-        },
-        {
           "path": "skills/sahool-gis/IRRIGATION_NETWORK.md",
           "score": 8,
           "signals": [
@@ -29165,7 +29157,7 @@
         "mobile": 0,
         "tests": 99,
         "governance": 0,
-        "other_evidence": 95
+        "other_evidence": 94
       },
       "coverage_dimensions": 5,
       "mapped": true

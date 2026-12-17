@@ -26915,7 +26915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cdd4957084e9cc059f6f0c0ca1b32d861a20035a24ed67d3d90e522110af0d71"
+          "content": "48ce02df08870f2b1bfff144b088d38578482f2208d08d5ff124c5b99699dea2"
         }
       ],
       "name": "services/realtime-agent/tests/test_voice_chunking.py",

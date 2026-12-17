@@ -306,7 +306,7 @@
     "architecture_domain": "realtime-voice-experimental",
     "component_kind": "worker",
     "python_files": 20,
-    "python_loc": 2522,
+    "python_loc": 2525,
     "tests": 10,
     "routes": 0,
     "main": "services/realtime-agent/main.py",
