@@ -116,6 +116,11 @@ async def weather_register_endpoint(
     كان ``field_id`` غير المُتحقَّق منه يُكتَب عبر ذلك المسبح بـ``DO UPDATE`` فيسرق
     مستأجِرٌ ارتباطَ موقع حقل مستأجِرٍ آخر. الحقلُ يُتحقَّق من ملكيّته أوّلاً (404).
     والذاكرةُ تُحدَّث بعد الالتزام فقط (لا حقلٌ مُتراجَعٌ عنه في سجلّ المُجدوِل).
+
+    Lab receipt 1875-v2: the answer depends on the caller's tenant's rows only. Since v309 a
+    registration is unique per (cell, field), so another tenant's row in the cell neither
+    blocks this one nor shows in ``registered``; ``total_registered`` counts this tenant's
+    registrations, read in the same transaction, not the process-wide set of cells.
     """
     if not field_id:
         raise HTTPException(status_code=422, detail="field_id مطلوب لتسجيل موقع طقس")
@@ -134,11 +139,12 @@ async def weather_register_endpoint(
                     field_id,
                 )
             )
+            total_registered = await _tenant_registration_count_on(conn, str(user.tenant_id))
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("تسجيل موقع الطقس", e) from e
-    # A conflict preserves the original association, which may be invisible here.
+    # A conflict is this field's own earlier row; the cell is already in the scheduler's fetch list.
     if inserted:
         weather_automation.register_location(lat, lon, field_id)
     return {
@@ -146,7 +152,7 @@ async def weather_register_endpoint(
         "lat": lat,
         "lon": lon,
         "field_id": field_id,
-        "total_registered": weather_automation.registered_count(),
+        "total_registered": total_registered,
         "note_ar": (
             "ستُسحب بيانات الطقس تلقائيّاً ضمن الدورة القادمة."
             if registered
@@ -161,8 +167,16 @@ async def weather_cached_endpoint(
     lon: float,
     user: UserSchema = Depends(get_current_user),
 ):
-    """آخر طقس مسحوب لإحداثيّة سجّلها مستأجِر المُستدعي لحقلٍ له (وإلّا 404 كالغائب)."""
-    c = weather_automation.get_cached(lat, lon) if await _caller_tracks(user, lat, lon) else None
+    """آخر طقس مسحوب لإحداثيّة سجّلها مستأجِر المُستدعي لحقلٍ له (وإلّا 404 كالغائب).
+
+    The cell's cache is shared by every tenant registered in it (v309). A reading fetched
+    before the caller's own registration exists only because another tenant held the cell,
+    so it is not served: the caller sees what a free cell would give it (404 until the
+    scheduler's next fetch).
+    """
+    c = weather_automation.get_cached(lat, lon)
+    tracked = await _caller_tracks(user, lat, lon, fetched_at=c.fetched_at if c else None)
+    c = c if tracked else None
     if c is None:
         return JSONResponse(
             status_code=404,
@@ -299,26 +313,45 @@ async def automation_run_alerts_endpoint(
 
 
 # ─── عزل قراءة الطقس المُخزَّن: الذاكرة مشتركة بين المستأجرين ومفتاحها الإحداثيّة وحدها ──
-async def _tenant_tracks_location_on(conn, tenant_id: str, lat: float, lon: float) -> bool:
+async def _tenant_tracks_location_on(
+    conn, tenant_id: str, lat: float, lon: float, fetched_at: float | None = None
+) -> bool:
     """هل سجّل المستأجِر هذه الخليّة (lat/lon مُقرَّبَين) لحقلٍ يملكه؟ صريحٌ بالمستأجِر لا RLS وحده.
 
-    صفوف ``field_id IS NULL`` لا تُحسَب: سياسة v73 تُظهرها لكلّ مستأجِر."""
+    صفوف ``field_id IS NULL`` لا تُحسَب: سياسة v73 تُظهرها لكلّ مستأجِر.
+    With ``fetched_at`` (epoch seconds), only a registration made no later than that fetch
+    counts: an older reading in a shared cell would reveal another tenant's registration."""
     owned = await conn.fetchval(
         "SELECT 1 FROM weather_automation_locations l JOIN fields f ON f.field_id = l.field_id "
-        "WHERE l.location_key = $1 AND f.tenant_id::text = $2 LIMIT 1",
+        "WHERE l.location_key = $1 AND f.tenant_id::text = $2 "
+        "AND ($3::float8 IS NULL OR l.registered_at IS NULL "
+        "OR l.registered_at <= to_timestamp($3::float8)) LIMIT 1",
         weather_automation._key_str(lat, lon),
         str(tenant_id),
+        fetched_at,
     )
     return bool(owned)
 
 
-async def _caller_tracks(user: UserSchema, lat: float, lon: float) -> bool:
+async def _tenant_registration_count_on(conn, tenant_id: str) -> int:
+    """This tenant's weather registrations (rows bound to its fields), explicit by tenant."""
+    count = await conn.fetchval(
+        "SELECT count(*) FROM weather_automation_locations l "
+        "JOIN fields f ON f.field_id = l.field_id WHERE f.tenant_id::text = $1",
+        str(tenant_id),
+    )
+    return int(count or 0)
+
+
+async def _caller_tracks(
+    user: UserSchema, lat: float, lon: float, *, fetched_at: float | None = None
+) -> bool:
     """كانت النقطة تقرأ ذاكرة العمليّة لأيّ مستخدم: المستأجِر ب يقرأ طقس حقل أ، و200/404
     يكشف أين لمستأجرين آخرين حقول. مدير المنصّة يرى الكلّ كما في ``weather/status``."""
     if _is_platform_operator(user):
         return True
     try:
         async with tenant_connection(user) as conn:
-            return await _tenant_tracks_location_on(conn, str(user.tenant_id), lat, lon)
+            return await _tenant_tracks_location_on(conn, str(user.tenant_id), lat, lon, fetched_at)
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق، لا قراءةٌ بلا تحقّق
         raise _db_unavailable("التحقّق من تتبّع موقع الطقس", e) from e
