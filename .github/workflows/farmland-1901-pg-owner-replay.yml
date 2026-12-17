@@ -1,0 +1,116 @@
+name: Farmland 1901 exact-head restricted PG owner replay
+on:
+  push:
+    branches: [qa/farmland-1901-pg-owner-replay-20261217]
+permissions:
+  contents: read
+jobs:
+  owner-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: b81b436d2e914a374f58044d4ee4de3c92809c1c
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Pinned source and disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = b81b436d2e914a374f58044d4ee4de3c92809c1c
+          test "$(git rev-parse HEAD^{tree})" = 8bd1d791df3a4504353c53083c6f2d177f1ccf7d
+          git worktree add --detach "$RUNNER_TEMP/base" 8529dbbb9bb41ab818d18e761c3f69447339733f
+          scripts/ci/build_postgis_test_image.sh public.ecr.aws/docker/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d 16 sahool-postgis-16:ci
+          docker run -d --name farmland1901-pg -e POSTGRES_DB=farmland1901 -e POSTGRES_USER=farmland_owner -e POSTGRES_PASSWORD=synthetic_test_only -p 127.0.0.1:5435:5432 --pull=never sahool-postgis-16:ci
+          bash scripts/ci/provision_pg_client.sh farmland1901-pg
+          export PATH="$RUNNER_TEMP/pg-client-shims:$PATH"
+          for i in $(seq 1 30); do pg_isready -h 127.0.0.1 -p 5435 -U farmland_owner && break; sleep 2; done
+          pg_isready -h 127.0.0.1 -p 5435 -U farmland_owner
+          PGPASSWORD=synthetic_test_only bash scripts/ci/apply_migration_manifest.sh --host 127.0.0.1 --port 5435 --user farmland_owner --db farmland1901
+          PGPASSWORD=synthetic_test_only psql -h 127.0.0.1 -p 5435 -U farmland_owner -d farmland1901 -v ON_ERROR_STOP=1 -c "CREATE ROLE farmland_reader LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD 'synthetic_test_only'; GRANT USAGE ON SCHEMA public TO farmland_reader; GRANT SELECT ON canonical_irrigation_capability_graphs TO farmland_reader;"
+      - name: Install existing test dependencies
+        run: pip install -r tests_v9/requirements-test.txt
+      - name: Owner row RED and GREEN with actual RLS
+        env:
+          ADMIN_DSN: postgresql://farmland_owner:synthetic_test_only@127.0.0.1:5435/farmland1901
+          APP_DSN: postgresql://farmland_reader:synthetic_test_only@127.0.0.1:5435/farmland1901
+        run: |
+          set -euo pipefail
+          cat >"$RUNNER_TEMP/owner_probe.py" <<'PY'
+          import asyncio
+          import json
+          import os
+          import sys
+          from uuid import uuid4
+          import asyncpg
+          from api import irrigation_runtime_orchestrator as runtime
+
+          async def seed(admin, tenant, field, season, status, eligible, payload, digest):
+              project, source, well, pump, machine, controller, energy = [uuid4() for _ in range(7)]
+              await admin.execute("INSERT INTO irrigation_projects(id,tenant_id,name) VALUES($1,$2,'synthetic')", project, tenant)
+              await admin.execute("INSERT INTO irrigation_water_sources(id,tenant_id,project_id,source_type,name) VALUES($1,$2,$3,'well','synthetic')", source, tenant, project)
+              await admin.execute("INSERT INTO irrigation_wells(id,tenant_id,water_source_id,name) VALUES($1,$2,$3,'synthetic')", well, tenant, source)
+              for table, col, kind in [
+                  ("irrigation_pumps","pump_type","submersible"),
+                  ("irrigation_machines","machine_type","center_pivot"),
+                  ("irrigation_controllers","provider","synthetic"),
+                  ("irrigation_energy_systems","system_type","grid"),
+              ]:
+                  identity = dict(irrigation_pumps=pump, irrigation_machines=machine, irrigation_controllers=controller, irrigation_energy_systems=energy)[table]
+                  await admin.execute(f"INSERT INTO {table}(id,tenant_id,project_id,name,{col}) VALUES($1,$2,$3,'synthetic',$4)",identity,tenant,project,kind)
+              await admin.execute("""INSERT INTO canonical_irrigation_capability_graphs
+                 (tenant_id,project_id,field_id,season_id,well_id,pump_id,machine_id,
+                  controller_id,energy_system_id,capability_id,status,operational_eligible,
+                  maximum_flow_lps,maximum_daily_depth_mm,maximum_safe_depth_mm_event,
+                  terminal_pressure_bar,capability_digest,payload)
+                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,30,20,10,2,$13,$14::jsonb)""",
+                 tenant,project,field,season,well,pump,machine,controller,energy,str(uuid4()),status,eligible,digest,json.dumps(payload))
+
+          async def main():
+              mode=sys.argv[1]
+              admin=await asyncpg.connect(os.environ["ADMIN_DSN"])
+              reader=await asyncpg.connect(os.environ["APP_DSN"])
+              try:
+                  flags=await reader.fetchrow("SELECT rolsuper,rolbypassrls,rolinherit FROM pg_roles WHERE rolname=current_user")
+                  assert flags is not None and not any(flags.values()), dict(flags)
+                  rls=await reader.fetchrow("SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid='canonical_irrigation_capability_graphs'::regclass")
+                  assert all(rls.values()), dict(rls)
+                  field="synthetic-farm180-pivot-"+str(uuid4())
+                  season="synthetic-wheat-season"
+                  a,b=uuid4(),uuid4()
+                  await seed(admin,a,field,season,"blocked",False,{"status":"verified","operational_eligible":True},"a"*64)
+                  await seed(admin,b,field,season,"verified",True,{"status":"verified","operational_eligible":True},"b"*64)
+                  async def read(scope):
+                      async with reader.transaction():
+                          await reader.execute("SELECT set_config('app.current_tenant',$1,true)",str(scope))
+                          return await runtime._latest_capability_graph(reader,field_id=field,season_id=season)
+                  positive=await read(b)
+                  assert positive["capability_digest"]=="b"*64 and positive["status"]=="verified" and positive["operational_eligible"] is True
+                  assert await read(uuid4()) is None
+                  if mode=="red":
+                      stale=await read(a)
+                      assert stale["capability_digest"]=="a"*64
+                      assert stale["status"]=="verified" and stale["operational_eligible"] is True
+                      print("RED reproduced: blocked owner row reported eligible by original reader")
+                  else:
+                      try:
+                          await read(a)
+                      except runtime._MalformedCanonicalRow as exc:
+                          assert exc.column=="canonical_irrigation_capability_graphs.payload"
+                      else:
+                          raise AssertionError("blocked owner row accepted")
+                      print("GREEN: conflicting owner row denied, valid B retained, unknown tenant invisible")
+                  print("SCOPE: actual migrated PostgreSQL + restricted read role; no external weather, UI, dispatch, or independent lab verdict")
+              finally:
+                  await reader.close()
+                  await admin.close()
+          asyncio.run(main())
+          PY
+          (cd "$RUNNER_TEMP/base" && PYTHONPATH="$RUNNER_TEMP/base/services/sahool-platform:$RUNNER_TEMP/base" python "$RUNNER_TEMP/owner_probe.py" red)
+          PYTHONPATH="$PWD/services/sahool-platform:$PWD" python "$RUNNER_TEMP/owner_probe.py" green
+      - name: Stop disposable database
+        if: always()
+        run: docker rm -f farmland1901-pg || true
