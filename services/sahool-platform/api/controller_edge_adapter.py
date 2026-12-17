@@ -296,6 +296,9 @@ def build_controller_capability_snapshot(
 
 def controller_capability_to_graph_input(snapshot: ControllerCapabilitySnapshot) -> dict[str, Any]:
     return {
+        "tenant_id": snapshot.tenant_id,
+        "status": snapshot.status,
+        "operational_eligible": snapshot.operational_eligible,
         "controller_id": snapshot.controller_id,
         "machine_id": snapshot.machine_id,
         "certification_status": snapshot.certification_status,
