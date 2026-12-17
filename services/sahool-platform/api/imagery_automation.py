@@ -241,6 +241,8 @@ class ImageryAutomation:
             logger.warning("فشل تحميل أتمتة الصور من القاعدة: %s", e)
         return loaded
 
+    _IMAGERY_CALLER_ROLE = "sahool_r27_call_platform"
+
     async def register_on_connection(
         self, conn, *, field_id: str, tenant_id: str, bbox: list[float]
     ) -> None:
@@ -248,9 +250,20 @@ class ImageryAutomation:
 
         The caller owns the tenant transaction. A failure must roll it back,
         otherwise an acknowledged field could again lose its processing intent.
+        Switches locally to ``sahool_r27_call_platform`` for the duration of the
+        SECURITY DEFINER owner-write call and restores the prior role immediately
+        on success (if the call raises, the aborted transaction/savepoint rolls
+        back the local role automatically without masking the original error).
         """
         if not tenant_id or len(bbox) != 4:
             raise ValueError("tenant and four bounds are required")
+        previous_role: str | None = None
+        if hasattr(conn, "fetchval"):
+            previous_role = await conn.fetchval("SELECT current_user")
+        switched = False
+        if previous_role and previous_role != self._IMAGERY_CALLER_ROLE:
+            await conn.execute(f"SET LOCAL ROLE {self._IMAGERY_CALLER_ROLE}")
+            switched = True
         await conn.execute(
             "SELECT public.write_imagery_automation_fields_track("
             "$1::varchar, $2::uuid, $3::float8, $4::float8, $5::float8, $6::float8)",
@@ -258,6 +271,9 @@ class ImageryAutomation:
             tenant_id,
             *bbox,
         )
+        if switched and previous_role:
+            quoted = previous_role.replace('"', '""')
+            await conn.execute(f'SET LOCAL ROLE "{quoted}"')
 
     async def _persist_field(self, tf: TrackedField) -> None:
         if self._pool is None:

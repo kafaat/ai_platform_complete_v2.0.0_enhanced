@@ -237,10 +237,10 @@ async def test_field_creation_registers_both_imagery_and_weather_intents():
         lon=44.005,
     )
     assert result == {"imagery": True, "weather": True}
-    tables = [
-        call.args[0].split("INSERT INTO ")[1].split()[0] for call in conn.execute.call_args_list
-    ]
-    assert tables == ["imagery_automation_fields", "weather_automation_locations"]
+    sqls = [call.args[0] for call in conn.execute.call_args_list]
+    assert len(sqls) == 2
+    assert "public.write_imagery_automation_fields_track" in sqls[0]
+    assert sqls[1].split("INSERT INTO ")[1].split()[0] == "weather_automation_locations"
 
 
 @pytest.mark.asyncio

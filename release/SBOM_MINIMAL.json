@@ -28555,7 +28555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "56de41b6ca6b1631b07f4eb7f7d2a087186783a53752db38995e9bb40ab3e4c0"
+          "content": "2f91ba3355809ad7b6fd2c85393b56b65bf8ba8690b7244c15862e317ae85f58"
         }
       ],
       "name": "services/sahool-platform/api/imagery_automation.py",

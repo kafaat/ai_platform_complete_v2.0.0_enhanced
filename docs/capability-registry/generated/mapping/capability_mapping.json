@@ -23046,6 +23046,10 @@
           "score": 8
         },
         {
+          "value": "public.write_imagery_automation_fields_track @ tests_v9/test_readiness_software_repairs.py:550",
+          "score": 8
+        },
+        {
           "value": "sahool.api @ services/sahool-platform/api/platform_runtime.py:61",
           "score": 8
         },
@@ -24522,7 +24526,7 @@
         "backend": 62,
         "routes": 42,
         "database": 5,
-        "events": 78,
+        "events": 79,
         "web": 39,
         "mobile": 5,
         "tests": 92,
@@ -27287,6 +27291,10 @@
           "score": 13
         },
         {
+          "value": "public.write_imagery_automation_fields_track @ tests_v9/test_readiness_followup_fixes_20260916.py:242",
+          "score": 13
+        },
+        {
           "value": "DECISION_SERVICE_SOR_STAGING_CUTOVER_RUNBOOK.md @ services/decision-service/tests/test_outbox_backlog_truthfulness.py:50",
           "score": 10
         },
@@ -29030,7 +29038,7 @@
         "backend": 17,
         "routes": 19,
         "database": 100,
-        "events": 39,
+        "events": 40,
         "web": 0,
         "mobile": 0,
         "tests": 99,
@@ -93412,17 +93420,17 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 457
+          "line": 458
         },
         {
           "source": "services/sahool-platform/api/farm_scope.py",
           "kind": "import",
-          "line": 457
+          "line": 458
         },
         {
           "source": "services/sahool-platform/api/field_models.py",
           "kind": "import",
-          "line": 214
+          "line": 215
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -93432,7 +93440,7 @@
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "import",
-          "line": 459
+          "line": 460
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",

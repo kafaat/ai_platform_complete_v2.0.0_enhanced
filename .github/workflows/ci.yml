@@ -1524,6 +1524,7 @@ jobs:
           END $$;
           GRANT CONNECT ON DATABASE sahool_test TO sahool_app_test;
           GRANT USAGE ON SCHEMA public TO sahool_app_test;
+          GRANT sahool_r27_call_platform TO sahool_app_test;
           GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_app_test;
           GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_app_test;
           GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_app_test;

@@ -541,13 +541,15 @@ async def test_imagery_registration_uses_callers_transaction_and_failure_propaga
     from api.imagery_automation import ImageryAutomation
 
     automation = ImageryAutomation()
-    conn = SimpleNamespace(execute=AsyncMock())
+    conn = SimpleNamespace(execute=AsyncMock(), fetchval=AsyncMock(return_value="sahool_app"))
     await automation.register_on_connection(
         conn, field_id="f1", tenant_id="t1", bbox=[44, 15, 45, 16]
     )
-    args = conn.execute.call_args.args
-    assert "ON CONFLICT (field_id) DO NOTHING" in args[0]
-    assert args[1:] == ("f1", "t1", 44, 15, 45, 16)
+    calls = [call.args for call in conn.execute.call_args_list]
+    assert calls[0] == ("SET LOCAL ROLE sahool_r27_call_platform",)
+    assert "public.write_imagery_automation_fields_track" in calls[1][0]
+    assert calls[1][1:] == ("f1", "t1", 44, 15, 45, 16)
+    assert calls[2] == ('SET LOCAL ROLE "sahool_app"',)
     conn.execute.side_effect = RuntimeError("database unavailable")
     with pytest.raises(RuntimeError, match="database unavailable"):
         await automation.register_on_connection(
