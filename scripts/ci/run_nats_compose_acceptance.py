@@ -225,6 +225,14 @@ def main():
         result["status"] = "FAIL"
         result["reason"] = type(exc).__name__
         detail = str(exc)
+        if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+            stderr = (
+                exc.stderr.decode("utf-8", errors="replace")
+                if isinstance(exc.stderr, bytes)
+                else str(exc.stderr)
+            ).strip()
+            if stderr:
+                detail = f"{detail} | stderr: {stderr}"
         for value in credentials:
             detail = detail.replace(value, "[REDACTED]")
         result["detail"] = detail[:2000]
