@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c3bfac98b56ae0fb18a4ca612caad2aa649ade769631acd2c53bca41a84912ce"
+          "content": "6fbae735df1febc5d45f23b1722de021bc5c4bff8a7e46bf022a61b0e735111f"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -9135,7 +9135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "572b753ae88766492345ec7671b6ed455cc7dc9bc8c945c173de6995675814f1"
+          "content": "779c9b97e7f91e02d2cd61552a2d124b136cb31d2221995e1bbe66860ed93006"
         }
       ],
       "name": "migrations/apply_in_compose.sh",
@@ -9149,6 +9149,16 @@
         }
       ],
       "name": "migrations/bootstrap_postgres.sh",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5d0e449d1538d1c35ffed5111181ef7b9b5b2f0efc8485cdeb5ddb42c70fa938"
+        }
+      ],
+      "name": "migrations/helpers/provision_platform_roles.psql",
       "type": "file"
     },
     {

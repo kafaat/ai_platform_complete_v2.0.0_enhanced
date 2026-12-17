@@ -791,6 +791,14 @@ services:
       JOBS_DB_ROLE: ${JOBS_DB_ROLE:-sahool_jobs}
       JOBS_DB_PASSWORD: ${JOBS_DB_PASSWORD:?JOBS_DB_PASSWORD required}
       INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD:?INGEST_DB_PASSWORD required}
+      # Dedicated sahool-platform principals (sahool_platform / sahool_platform_jobs):
+      # hold sahool_r27_call_platform without broadening shared sahool_app/sahool_jobs.
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD required}
+      PLATFORM_JOBS_DB_PASSWORD: ${PLATFORM_JOBS_DB_PASSWORD:?PLATFORM_JOBS_DB_PASSWORD required}
+      # Expand/contract gate for imagery_automation_fields direct writes (0=expand, 1=sticky contract;
+      # set PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK=1 only for an explicit rollback to legacy writers).
+      PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES: ${PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES:-0}
+      PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK: ${PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK:-0}
       # Scout photo grant administration principal (sahool_scout_grant_admin): NOLOGIN unless
       # enabled here with its own password (read from the environment, never argv).
       SCOUT_MEDIA_GRANTS_ADMIN_ENABLED: ${SCOUT_MEDIA_GRANTS_ADMIN_ENABLED:-0}
@@ -927,9 +935,9 @@ services:
       # sahool-internal are keyed on their own connection address.
       PLATFORM_EDGE_TOKEN: ${PLATFORM_EDGE_TOKEN:?PLATFORM_EDGE_TOKEN required — 32+ chars of A-Z a-z 0-9 _ -, shared by nginx and sahool-platform only}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required — min 32 chars}
-      DATABASE_URL: ${DATABASE_URL:-postgresql://sahool_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD
+      DATABASE_URL: ${PLATFORM_DATABASE_URL:-postgresql://sahool_platform:${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD
         required}@sahool-postgres:5432/sahool?sslmode=verify-full&sslrootcert=/etc/sahool/postgres-ca/ca.pem}
-      JOBS_DATABASE_URL: ${JOBS_DATABASE_URL:-postgresql://sahool_jobs:${JOBS_DB_PASSWORD:?JOBS_DB_PASSWORD
+      JOBS_DATABASE_URL: ${PLATFORM_JOBS_DATABASE_URL:-postgresql://sahool_platform_jobs:${PLATFORM_JOBS_DB_PASSWORD:?PLATFORM_JOBS_DB_PASSWORD
         required}@sahool-postgres:5432/sahool?sslmode=verify-full&sslrootcert=/etc/sahool/postgres-ca/ca.pem}
       FEATURE_NATS_PUBLISHERS: ${FEATURE_NATS_PUBLISHERS:-false}
       NATS_URL: tls://sahool-platform:${NATS_PLATFORM_PASSWORD:?NATS_PLATFORM_PASSWORD مطلوب — هويّة sahool-platform في nats/nats.conf}@sahool-nats:4222

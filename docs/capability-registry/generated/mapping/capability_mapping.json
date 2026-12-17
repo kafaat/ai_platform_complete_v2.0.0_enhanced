@@ -31347,28 +31347,28 @@
       "routes": [],
       "database": [
         {
-          "value": "Beta @ tests_v9/test_apply_in_compose_fail_closed.py:188",
-          "score": 8
-        },
-        {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:183",
-          "score": 8
+          "value": "Beta @ tests_v9/test_apply_in_compose_fail_closed.py:189",
+          "score": 12
         },
         {
           "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:184",
-          "score": 8
+          "score": 12
         },
         {
-          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:579",
-          "score": 8
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:185",
+          "score": 12
         },
         {
           "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:580",
-          "score": 8
+          "score": 12
         },
         {
-          "value": "stray @ tests_v9/test_apply_in_compose_fail_closed.py:302",
-          "score": 8
+          "value": "alpha @ tests_v9/test_apply_in_compose_fail_closed.py:581",
+          "score": 12
+        },
+        {
+          "value": "stray @ tests_v9/test_apply_in_compose_fail_closed.py:303",
+          "score": 12
         }
       ],
       "events": [
@@ -31377,12 +31377,12 @@
           "score": 13
         },
         {
-          "value": "background_tasks.add_task @ tests_v9/test_erp_bridge_fail_closed.py:160",
-          "score": 11
+          "value": "sahool-postgres.railway.internal @ tests_v9/test_apply_in_compose_fail_closed.py:77",
+          "score": 12
         },
         {
-          "value": "sahool-postgres.railway.internal @ tests_v9/test_apply_in_compose_fail_closed.py:76",
-          "score": 8
+          "value": "background_tasks.add_task @ tests_v9/test_erp_bridge_fail_closed.py:160",
+          "score": 11
         }
       ],
       "web": [],
@@ -31399,6 +31399,14 @@
         {
           "path": "tests_v9/test_platform_revocation_unverifiable_fail_closed.py",
           "score": 13,
+          "signals": [
+            "path:fail closed",
+            "content:fail closed"
+          ]
+        },
+        {
+          "path": "tests_v9/test_apply_in_compose_fail_closed.py",
+          "score": 12,
           "signals": [
             "path:fail closed",
             "content:fail closed"
@@ -31460,13 +31468,6 @@
         },
         {
           "path": "services/raster-service/test_tile_isolation_fail_closed.py",
-          "score": 8,
-          "signals": [
-            "path:fail closed"
-          ]
-        },
-        {
-          "path": "tests_v9/test_apply_in_compose_fail_closed.py",
           "score": 8,
           "signals": [
             "path:fail closed"
@@ -81344,17 +81345,17 @@
         {
           "source": "scripts/release/build_release_bundle.py",
           "kind": "source_read",
-          "line": 215
+          "line": 217
         },
         {
           "source": "scripts/runtime/env_doctor.py",
           "kind": "import",
-          "line": 222
+          "line": 224
         },
         {
           "source": "scripts/runtime/env_doctor.py",
           "kind": "loader",
-          "line": 245
+          "line": 247
         },
         {
           "source": "scripts/runtime/env_doctor.py",
@@ -84981,7 +84982,7 @@
         {
           "source": "tests_v9/test_apply_in_compose_live_pg.py",
           "kind": "source_read",
-          "line": 403
+          "line": 404
         }
       ],
       "unresolved": []

@@ -1,0 +1,396 @@
+-- Called AFTER migrations and the generic APP/JOBS grants from apply_in_compose.sh.
+-- sahool_platform and sahool_platform_jobs are the dedicated database principals for
+-- sahool-platform (DATABASE_URL and JOBS_DATABASE_URL respectively). Keeping them
+-- separate from the shared sahool_app (17 services) and sahool_jobs (11 services) roles
+-- lets sahool-platform hold sahool_r27_call_platform membership (NOINHERIT, activated
+-- per transaction via SET LOCAL ROLE sahool_r27_call_platform) without broadening any
+-- other Compose service to the 14 R27/v310 SECURITY DEFINER routines.
+--
+-- Psql variables: platform_enabled (true|false), platform_jobs_enabled (true|false),
+--   revoke_direct_imagery_writes (true|false), allow_imagery_write_rollback (true|false),
+--   app_role, jobs_role, dbname.
+-- Rollout contract (expand -> sticky contract -> explicit rollback):
+--   - Expand (default revoke_direct_imagery_writes=false, allow_imagery_write_rollback=false):
+--     on first provision both legacy direct-write code on main and v307 SET LOCAL ROLE
+--     code (#1898) work under sahool_platform / sahool_platform_jobs.
+--   - Contract (revoke_direct_imagery_writes=true, after #1898 is deployed): revokes direct
+--     INSERT/UPDATE/DELETE/TRUNCATE on imagery_automation_fields from both platform roles.
+--   - Sticky contract: once direct writes have been revoked from either platform role, a
+--     routine restart with revoke_direct_imagery_writes=false keeps them revoked unless
+--     allow_imagery_write_rollback=true is passed explicitly.
+-- Secrets come ONLY via environment (\getenv), never -v CLI arguments.
+-- Atomicity: the entire provisioning, revocation, login enablement, and verification run
+-- inside a single BEGIN ... COMMIT transaction with ON_ERROR_STOP=on.
+\set ON_ERROR_STOP on
+\getenv platform_pw PLATFORM_DB_PASSWORD
+\getenv platform_jobs_pw PLATFORM_JOBS_DB_PASSWORD
+
+BEGIN;
+
+-- Serialize phase transitions before reading any old ACL. Keep the marker outside
+-- public, where bootstrap grants DML on ALL TABLES to shared runtime accounts.
+SELECT pg_advisory_xact_lock(hashtextextended('sahool.platform.imagery.phase', 0));
+CREATE SCHEMA IF NOT EXISTS sahool_platform_control;
+REVOKE ALL ON SCHEMA sahool_platform_control FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS sahool_platform_control.imagery_phase (
+  singleton boolean PRIMARY KEY CHECK (singleton),
+  contracted boolean NOT NULL
+);
+REVOKE ALL ON TABLE sahool_platform_control.imagery_phase FROM PUBLIC;
+DO $$
+DECLARE
+  drift text;
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_namespace
+                 WHERE nspname = 'sahool_platform_control' AND nspowner = current_user::regrole) THEN
+    RAISE EXCEPTION 'unexpected platform control schema owner' USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_class c
+                 JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname = 'sahool_platform_control'
+                   AND c.relname = 'imagery_phase'
+                   AND c.relowner = current_user::regrole) THEN
+    RAISE EXCEPTION 'unexpected platform control table owner' USING ERRCODE = '42501';
+  END IF;
+  SELECT string_agg(DISTINCT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type, ', ') INTO drift
+  FROM pg_namespace n
+  CROSS JOIN LATERAL aclexplode(n.nspacl) a
+  LEFT JOIN pg_roles r ON r.oid = a.grantee
+  WHERE n.nspname = 'sahool_platform_control'
+    AND a.grantee <> current_user::regrole;
+  IF drift IS NOT NULL THEN
+    RAISE EXCEPTION 'unexpected platform control schema privilege: %', drift USING ERRCODE = '42501';
+  END IF;
+  SELECT string_agg(DISTINCT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type, ', ') INTO drift
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN LATERAL aclexplode(c.relacl) a
+  LEFT JOIN pg_roles r ON r.oid = a.grantee
+  WHERE n.nspname = 'sahool_platform_control'
+    AND c.relname = 'imagery_phase'
+    AND a.grantee <> current_user::regrole;
+  IF drift IS NOT NULL THEN
+    RAISE EXCEPTION 'unexpected platform control table privilege: %', drift USING ERRCODE = '42501';
+  END IF;
+END $$;
+
+-- Bootstrap older installations once. Only a complete direct INSERT/UPDATE/DELETE
+-- grant on both existing principals proves legacy expand. PUBLIC does not count.
+-- On later runs the stored phase wins even after a full accidental re-grant.
+WITH legacy AS (
+  SELECT r.oid, count(DISTINCT a.privilege_type) AS writes
+  FROM pg_roles r
+  LEFT JOIN pg_class c ON c.oid = to_regclass('public.imagery_automation_fields')
+  LEFT JOIN LATERAL aclexplode(c.relacl) a
+    ON a.grantee = r.oid AND a.privilege_type IN ('INSERT','UPDATE','DELETE')
+  WHERE r.rolname IN ('sahool_platform','sahool_platform_jobs')
+  GROUP BY r.oid
+)
+INSERT INTO sahool_platform_control.imagery_phase AS phase (singleton, contracted)
+SELECT true, :revoke_direct_imagery_writes OR
+  (NOT :allow_imagery_write_rollback AND count(*) > 0 AND count(*) FILTER (WHERE writes = 3) <> 2)
+FROM legacy
+ON CONFLICT (singleton) DO UPDATE
+SET contracted = :revoke_direct_imagery_writes OR
+                 (phase.contracted AND NOT :allow_imagery_write_rollback);
+
+SELECT set_config('app.platform_login_requested', CASE WHEN :platform_enabled OR :platform_jobs_enabled THEN 'true' ELSE 'false' END, true);
+
+-- ── 1. sahool_platform (tenant-isolated HTTP principal: NOSUPERUSER NOBYPASSRLS NOINHERIT NOREPLICATION) ──
+SELECT format('CREATE ROLE %I NOLOGIN', 'sahool_platform')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_platform')
+\gexec
+
+ALTER ROLE sahool_platform
+  NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION;
+
+GRANT CONNECT ON DATABASE :"dbname" TO sahool_platform;
+GRANT USAGE ON SCHEMA public TO sahool_platform;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_platform;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_platform;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_platform;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sahool_platform;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO sahool_platform;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT EXECUTE ON FUNCTIONS TO sahool_platform;
+
+-- Same restricted-surface revokes as sahool_app (T3, A7, SEASON-RECORD-01, SCOUT-PHOTO,
+-- v276, v287, v305, v306, v307, v310).
+SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', f.sig, 'sahool_platform')
+FROM (VALUES
+        ('public.claim_submissions_for_projection(integer,integer)'),
+        ('public.complete_submission_projection(bigint,text,text)'),
+        ('public.resolve_ingest_source(text)')
+     ) AS f(sig)
+WHERE to_regprocedure(f.sig) IS NOT NULL
+\gexec
+
+SELECT format('REVOKE INSERT, UPDATE, DELETE ON TABLE public.%I FROM %I', t.tbl, 'sahool_platform')
+FROM (VALUES ('admin_boundaries'), ('admin_boundaries_source')) AS t(tbl)
+WHERE to_regclass('public.' || t.tbl) IS NOT NULL
+\gexec
+
+SELECT format('REVOKE DELETE ON TABLE public.%I FROM %I', t.tbl, 'sahool_platform')
+FROM (VALUES
+        ('season_records'), ('season_crop'), ('season_events'),
+        ('season_harvest'), ('season_cost_items')
+     ) AS t(tbl)
+WHERE to_regclass('public.' || t.tbl) IS NOT NULL
+\gexec
+
+SELECT format('REVOKE ALL PRIVILEGES ON TABLE public.%I FROM %I', t.tbl, 'sahool_platform')
+FROM (VALUES
+        ('scout_photo_field_access_grants'), ('scout_photo_grant_audit_events'),
+        ('scout_photo_detection_link_events'), ('scout_photo_lab_link_events'),
+        ('scout_photo_human_review_events'), ('scout_plant_tissue_samples'),
+        ('scout_tissue_custody_events'), ('scout_specialist_credential_events'),
+        ('scout_treatment_review_events'), ('scout_photo_retention_policy_events'),
+        ('scout_photo_retention_events')
+     ) AS t(tbl)
+WHERE to_regclass('public.' || t.tbl) IS NOT NULL
+\gexec
+
+SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.%I FROM %I', t.tbl, 'sahool_platform')
+FROM (VALUES ('task_cost_history'), ('farm_access_grants')) AS t(tbl)
+WHERE to_regclass('public.' || t.tbl) IS NOT NULL
+\gexec
+
+SELECT format('REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM %I', 'sahool_platform')
+WHERE to_regprocedure('public.record_field_task_cost()') IS NOT NULL
+\gexec
+
+SELECT format('REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.%I FROM %I', t.tbl, 'sahool_platform')
+FROM (VALUES ('scouting_task_drafts'), ('scouting_draft_replay_receipts')) AS t(tbl)
+WHERE to_regclass('public.' || t.tbl) IS NOT NULL
+\gexec
+
+SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, 'sahool_platform')
+FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+WHERE left(r.rolname, 11) = 'sahool_r27_'
+   OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner')
+\gexec
+
+-- Strip ALL pre-existing role memberships from sahool_platform before granting ONLY sahool_r27_call_platform.
+SELECT format('REVOKE %I FROM %I', g.rolname, 'sahool_platform')
+FROM pg_auth_members m
+JOIN pg_roles g ON g.oid = m.roleid
+JOIN pg_roles r ON r.oid = m.member AND r.rolname = 'sahool_platform'
+\gexec
+
+SELECT CASE
+         WHEN current_setting('server_version_num')::int >= 160000 THEN
+           format('GRANT %I TO %I WITH INHERIT FALSE, SET TRUE, ADMIN FALSE', 'sahool_r27_call_platform', 'sahool_platform')
+         ELSE
+           format('GRANT %I TO %I', 'sahool_r27_call_platform', 'sahool_platform')
+       END
+WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_r27_call_platform')
+\gexec
+
+-- ── 2. sahool_platform_jobs (cross-tenant platform scanner: NOSUPERUSER BYPASSRLS NOINHERIT NOREPLICATION) ──
+SELECT format('CREATE ROLE %I NOLOGIN', 'sahool_platform_jobs')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_platform_jobs')
+\gexec
+
+ALTER ROLE sahool_platform_jobs
+  NOLOGIN NOSUPERUSER BYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION;
+
+GRANT CONNECT ON DATABASE :"dbname" TO sahool_platform_jobs;
+GRANT USAGE ON SCHEMA public TO sahool_platform_jobs;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sahool_platform_jobs;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_platform_jobs;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_platform_jobs;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sahool_platform_jobs;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO sahool_platform_jobs;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT EXECUTE ON FUNCTIONS TO sahool_platform_jobs;
+
+SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', f.sig, 'sahool_platform_jobs')
+FROM (VALUES
+        ('public.claim_submissions_for_projection(integer,integer)'),
+        ('public.complete_submission_projection(bigint,text,text)'),
+        ('public.resolve_ingest_source(text)')
+     ) AS f(sig)
+WHERE to_regprocedure(f.sig) IS NOT NULL
+\gexec
+
+SELECT format('REVOKE ALL PRIVILEGES ON TABLE public.%I FROM %I', t.tbl, 'sahool_platform_jobs')
+FROM (VALUES
+        ('scout_photo_field_access_grants'), ('scout_photo_grant_audit_events'),
+        ('scout_photo_detection_link_events'), ('scout_photo_lab_link_events'),
+        ('scout_photo_human_review_events'), ('scout_plant_tissue_samples'),
+        ('scout_tissue_custody_events'), ('scout_specialist_credential_events'),
+        ('scout_treatment_review_events'), ('scout_photo_retention_policy_events'),
+        ('scout_photo_retention_events'), ('scouting_task_drafts'),
+        ('scouting_draft_replay_receipts')
+     ) AS t(tbl)
+WHERE to_regclass('public.' || t.tbl) IS NOT NULL
+\gexec
+
+SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.%I FROM %I', t.tbl, 'sahool_platform_jobs')
+FROM (VALUES ('task_cost_history'), ('farm_access_grants')) AS t(tbl)
+WHERE to_regclass('public.' || t.tbl) IS NOT NULL
+\gexec
+
+SELECT format('REVOKE EXECUTE ON FUNCTION public.record_field_task_cost() FROM %I', 'sahool_platform_jobs')
+WHERE to_regprocedure('public.record_field_task_cost()') IS NOT NULL
+\gexec
+
+SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, 'sahool_platform_jobs')
+FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+WHERE left(r.rolname, 11) = 'sahool_r27_'
+   OR r.rolname IN ('sahool_r34_model_context_owner', 'sahool_r38_history_owner', 'sahool_r39_plan_owner')
+\gexec
+
+SELECT format('REVOKE %I FROM %I', g.rolname, 'sahool_platform_jobs')
+FROM pg_auth_members m
+JOIN pg_roles g ON g.oid = m.roleid
+JOIN pg_roles r ON r.oid = m.member AND r.rolname = 'sahool_platform_jobs'
+\gexec
+
+SELECT CASE
+         WHEN current_setting('server_version_num')::int >= 160000 THEN
+           format('GRANT %I TO %I WITH INHERIT FALSE, SET TRUE, ADMIN FALSE', 'sahool_r27_call_platform', 'sahool_platform_jobs')
+         ELSE
+           format('GRANT %I TO %I', 'sahool_r27_call_platform', 'sahool_platform_jobs')
+       END
+WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_r27_call_platform')
+\gexec
+
+-- ── 3. Sticky Contract Enforcement for imagery_automation_fields ──
+-- A missing target cannot certify a successful contract.
+DO $$
+DECLARE
+  principal text;
+BEGIN
+  IF (SELECT contracted FROM sahool_platform_control.imagery_phase WHERE singleton) THEN
+    IF to_regclass('public.imagery_automation_fields') IS NULL THEN
+      RAISE EXCEPTION 'imagery contract requires public.imagery_automation_fields';
+    END IF;
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.imagery_automation_fields
+      FROM sahool_platform, sahool_platform_jobs;
+    -- REVOKE from a named role cannot cancel PUBLIC or indirect privileges.
+    -- Never change unrelated consumers' grants to make this check pass.
+    FOREACH principal IN ARRAY ARRAY['sahool_platform','sahool_platform_jobs'] LOOP
+      IF has_table_privilege(principal, 'public.imagery_automation_fields', 'INSERT,UPDATE,DELETE,TRUNCATE')
+         OR has_any_column_privilege(principal, 'public.imagery_automation_fields', 'INSERT,UPDATE') THEN
+        RAISE EXCEPTION 'effective imagery write remains for % after contract; inspect PUBLIC and column grants', principal
+          USING ERRCODE = '42501';
+      END IF;
+    END LOOP;
+  END IF;
+END $$;
+
+-- ── 4. Negative least-privilege guard: shared app/jobs roles MUST NEVER hold sahool_r27_call_platform ──
+SELECT format('REVOKE %I FROM %I', 'sahool_r27_call_platform', r.rolname)
+FROM pg_roles r
+JOIN pg_auth_members m ON m.member = r.oid
+JOIN pg_roles g ON g.oid = m.roleid AND g.rolname = 'sahool_r27_call_platform'
+WHERE r.rolname IN ('sahool_app', 'sahool_jobs', :'app_role', :'jobs_role')
+\gexec
+
+SELECT format('DO %L', format(
+    'BEGIN RAISE EXCEPTION ''%%'', %L USING ERRCODE = %L; END',
+    'shared runtime role ' || r.rolname || ' still reaches sahool_r27_call_platform; keep it exclusive to sahool_platform/sahool_platform_jobs',
+    '42501'))
+FROM pg_roles r
+WHERE r.rolname IN ('sahool_app', 'sahool_jobs', :'app_role', :'jobs_role')
+  AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_r27_call_platform')
+  AND pg_has_role(r.oid, 'sahool_r27_call_platform', 'MEMBER')
+\gexec
+
+-- ── 5. Complete positive & attribute assertions (P2-01) BEFORE enabling LOGIN ──
+DO $$
+DECLARE
+  caller_exists boolean;
+  edge_count integer;
+  bad_edges text;
+  extra_memberships text;
+  bad_attrs text;
+BEGIN
+  SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_r27_call_platform') INTO caller_exists;
+
+  -- When login is enabled for either platform principal, sahool_r27_call_platform MUST exist.
+  IF current_setting('app.platform_login_requested') = 'true' AND NOT caller_exists THEN
+    RAISE EXCEPTION 'sahool_r27_call_platform role is missing while platform login is enabled (apply v307 first)'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF caller_exists THEN
+    IF current_setting('server_version_num')::int >= 160000 THEN
+      EXECUTE $q$
+        SELECT count(*),
+               string_agg(r.rolname, ', ') FILTER (
+                 WHERE NOT (m.set_option = true AND m.inherit_option = false AND m.admin_option = false)
+               )
+        FROM pg_auth_members m
+        JOIN pg_roles g ON g.oid = m.roleid AND g.rolname = 'sahool_r27_call_platform'
+        JOIN pg_roles r ON r.oid = m.member
+        WHERE r.rolname IN ('sahool_platform', 'sahool_platform_jobs')
+      $q$ INTO edge_count, bad_edges;
+    ELSE
+      SELECT count(*),
+             string_agg(r.rolname, ', ') FILTER (WHERE m.admin_option = true)
+      INTO edge_count, bad_edges
+      FROM pg_auth_members m
+      JOIN pg_roles g ON g.oid = m.roleid AND g.rolname = 'sahool_r27_call_platform'
+      JOIN pg_roles r ON r.oid = m.member
+      WHERE r.rolname IN ('sahool_platform', 'sahool_platform_jobs');
+    END IF;
+
+    IF edge_count <> 2 THEN
+      RAISE EXCEPTION 'expected exactly 2 sahool_r27_call_platform membership edges (sahool_platform + sahool_platform_jobs), found %', edge_count
+        USING ERRCODE = '42501';
+    END IF;
+    IF bad_edges IS NOT NULL THEN
+      RAISE EXCEPTION 'platform role-edge options invalid for sahool_r27_call_platform: %', bad_edges
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  -- Neither platform principal may hold any unexpected membership outside sahool_r27_call_platform.
+  SELECT string_agg(r.rolname || '->' || g.rolname, ', ') INTO extra_memberships
+  FROM pg_auth_members m
+  JOIN pg_roles g ON g.oid = m.roleid
+  JOIN pg_roles r ON r.oid = m.member
+  WHERE r.rolname IN ('sahool_platform', 'sahool_platform_jobs')
+    AND g.rolname <> 'sahool_r27_call_platform';
+  IF extra_memberships IS NOT NULL THEN
+    RAISE EXCEPTION 'unexpected role memberships on platform principals: %', extra_memberships
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- Verify strict role attributes (NOSUPERUSER, NOINHERIT, NOCREATEDB, NOCREATEROLE, NOREPLICATION,
+  -- and NOBYPASSRLS for sahool_platform).
+  SELECT string_agg(rolname, ', ') INTO bad_attrs
+  FROM pg_roles
+  WHERE (
+    rolname = 'sahool_platform'
+    AND (rolsuper OR rolbypassrls OR rolinherit OR rolcreatedb OR rolcreaterole OR rolreplication)
+  ) OR (
+    rolname = 'sahool_platform_jobs'
+    AND (rolsuper OR NOT rolbypassrls OR rolinherit OR rolcreatedb OR rolcreaterole OR rolreplication)
+  );
+  IF bad_attrs IS NOT NULL THEN
+    RAISE EXCEPTION 'invalid role attributes on platform principals: %', bad_attrs
+      USING ERRCODE = '42501';
+  END IF;
+END $$;
+
+-- ── 6. Enable LOGIN only at the end of the atomic transaction, after all checks pass ──
+\if :platform_enabled
+ALTER ROLE sahool_platform LOGIN PASSWORD :'platform_pw';
+\else
+ALTER ROLE sahool_platform NOLOGIN;
+\endif
+
+\if :platform_jobs_enabled
+ALTER ROLE sahool_platform_jobs LOGIN PASSWORD :'platform_jobs_pw';
+\else
+ALTER ROLE sahool_platform_jobs NOLOGIN;
+\endif
+
+COMMIT;
