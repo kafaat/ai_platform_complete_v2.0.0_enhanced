@@ -2,6 +2,8 @@
 
 import copy
 import importlib
+import json
+import runpy
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -44,6 +46,8 @@ def test_complete_inventory_includes_uploads_tenants_and_quarantine():
     before = copy.deepcopy(rows)
     result = reindex.inventory(rows, spec())
     assert result["point_count"] == 3
+    assert result["readable_point_count"] == 2
+    assert result["quarantined_point_count"] == 1
     assert result["tenants"] == {"a": 1, "b": 1, "__seed_quarantine__": 1}
     assert reindex.inventory(list(reversed(rows)), spec()) == result
     assert rows == before
@@ -176,3 +180,87 @@ def test_shadow_index_checks_profile_dimension_before_creating_collection(
     target.ensure_tenant_payload_index.assert_not_called()
     source._request.assert_called_once_with("GET", "/aliases")
     embedder.embed.assert_called_once_with(preparation.document_prefix + "ري القمح")
+
+
+def _run_cli(monkeypatch, tmp_path, mode, spec_data, rows):
+    command = Path(__file__).resolve().parents[1] / "services/qdrant-seed/reindex.py"
+    spec_path = tmp_path / "spec.json"
+    output = tmp_path / "inventory.json"
+    spec_path.write_text(json.dumps(spec_data), encoding="utf-8-sig")
+    monkeypatch.setenv("RAG_REINDEX_QDRANT_URL", "http://fixture")
+    monkeypatch.delenv("RAG_REINDEX_OLLAMA_URL", raising=False)
+    client = Mock()
+    client.scroll_payloads.return_value = rows
+    client.collection_point_count.return_value = len(rows)
+    monkeypatch.setattr("runtime_transport.ReindexQdrantClient", Mock(return_value=client))
+    monkeypatch.setattr(
+        sys, "argv", [str(command), mode, "--spec", str(spec_path), "--output", str(output)]
+    )
+    # The CLI adjusts the import path on startup. Avoid leaking that to other tests.
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    runpy.run_path(str(command), run_name="__main__")
+    assert [call[0] for call in client.method_calls] == [
+        "scroll_payloads",
+        "collection_point_count",
+    ]
+    return json.loads(output.read_text(encoding="utf-8"))
+
+
+def test_inspect_before_digest_is_known_reports_quarantine_without_authorizing_it(
+    monkeypatch, tmp_path
+):
+    rows = [row(f"seed:{i}", pq.SEED_QUARANTINE_TENANT) for i in range(64)]
+    result = _run_cli(monkeypatch, tmp_path, "--inspect", {"source_collection": "source"}, rows)
+    assert result["read_only"] is True
+    assert result["source_collection"] == "source"
+    assert result["point_count"] == result["quarantined_point_count"] == 64
+    assert result["readable_point_count"] == 0
+    assert result["payload_digest"] == reindex.inventory(rows, spec())["payload_digest"]
+
+
+def test_prepare_cli_still_requires_reviewed_digest(monkeypatch, tmp_path):
+    full_spec = {**vars(spec()), "model": "nomic-embed-text"}
+    del full_spec["expected_source_payload_digest"]
+    with pytest.raises(TypeError, match="expected_source_payload_digest"):
+        _run_cli(monkeypatch, tmp_path, "--prepare-shadow", full_spec, [])
+    assert not (tmp_path / "inventory.json").exists()
+
+
+@pytest.mark.parametrize("include_blank", [True, False])
+def test_quarantine_and_blank_chunks_never_start_shadow_writes(include_blank):
+    rows = [row("seed:1", pq.SEED_QUARANTINE_TENANT)]
+    if include_blank:
+        point, payload = row("blank", "tenant")
+        payload["page_content"] = " "
+        del payload["metadata"]["content_digest"]
+        rows.append((point, pq.KnowledgeChunk.from_payload(payload).payload))
+    before = copy.deepcopy(rows)
+    reviewed = replace(
+        spec(), expected_source_payload_digest=reindex.inventory(rows, spec())["payload_digest"]
+    )
+    source = Mock(collection=reviewed.source_collection)
+    source._request.return_value = {"status": "ok", "result": {"aliases": []}}
+    source.scroll_payloads.return_value = rows
+    source.collection_point_count.return_value = len(rows)
+    embedder, factory = Mock(), Mock()
+    with pytest.raises(ValueError, match="no active readable content"):
+        reindex.prepare_shadow_reindex(source, embedder, reviewed, client_factory=factory)
+    embedder.embed.assert_not_called()
+    factory.assert_not_called()
+    source._request.assert_called_once_with("GET", "/aliases")
+    assert rows == before
+
+
+@pytest.mark.parametrize(
+    "marker,value",
+    [
+        ("source_type", "legacy_seed_quarantine"),
+        ("provenance_status", "legacy_unverified_quarantine"),
+        ("source_uri", "sahool://seed-quarantine/1"),
+    ],
+)
+def test_relabelled_legacy_seed_cannot_enter_shadow_as_tenant_document(marker, value):
+    point, payload = row("seed:1", "tenant")
+    payload["metadata"][marker] = value
+    with pytest.raises(ValueError, match="quarantine"):
+        reindex.inventory([(point, payload)], spec())

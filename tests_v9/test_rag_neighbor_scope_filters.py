@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import sys
 from pathlib import Path
 
@@ -141,16 +142,21 @@ def test_tenant_isolation_was_already_intact_and_stays_intact():
 
 
 # ── التعريفُ واحد: لا شرطان يتّفقان اليوم ──────────────────────────────────
-def test_the_sparse_search_and_the_neighbour_expansion_share_one_predicate():
+def test_dense_sparse_and_neighbours_share_one_predicate():
     """**درسُ `RAG-BM25-CROSS-TENANT-CORPUS-STATS-01` مُطبَّقاً هنا.**
 
     شرطانِ متطابقانِ يُكتَبان مرّتين ينحرفان عند أوّل تعديلٍ لأحدهما، ولا يُحمِّر
-    ذلك شيئاً. فيُقاس أنّ الموضعين يستدعيان `matches_scope_filters` نفسَها، وأنّ لا
+    ذلك شيئاً. فيُقاس أنّ المواضع الثلاثة تستدعي `matches_scope_filters` نفسَها، وأنّ لا
     نسخةَ ثانية للشرط عادت إلى المصدر.
     """
     source = MODULE.read_text(encoding="utf-8")
     assert source.count("def matches_scope_filters(") == 1
-    assert source.count("matches_scope_filters(") == 3, "نسخةٌ ثانية للشرط أو موضعٌ لا يستدعيها"
+    for method in (
+        m.HybridQdrantRetriever.retrieve,
+        m.BM25Index.search,
+        m.HybridQdrantRetriever._expand_neighbors,
+    ):
+        assert "matches_scope_filters(" in inspect.getsource(method)
     # The predicate now also admits general references with no local scope.
     # Assert behavior, not one obsolete spelling of its implementation.
     assert m.matches_scope_filters(_chunk("i", "tenant-a", "x", field_id="F1"), {"field_id": "F1"})
@@ -201,3 +207,57 @@ def test_retrieve_passes_its_filters_through_to_the_expansion():
         assert isinstance(passed["filters"], ast.Name) and passed["filters"].id == "filters", (
             "النطاقُ يُمرَّر ثابتاً لا نطاقَ الاستعلام — الاسمُ باقٍ والقيمةُ ذهبت"
         )
+
+
+@pytest.mark.parametrize("query", ["ري القمح", "wheat irrigation"])
+def test_dense_scope_is_checked_before_caching_ranking_and_neighbour_expansion(query):
+    scope = {"field_id": "F1", "crop": "wheat", "region": "YE"}
+    local = _chunk("local", "tenant-a", query, **scope)
+    general = _chunk("general", m.GLOBAL_REFERENCE_TENANT, "FAO", source_class="official_reference")
+    rejected = [
+        _chunk("other", "tenant-b", query, **scope),
+        _chunk("seed", m.SEED_QUARANTINE_TENANT, query, **scope),
+        _chunk("wrong-field", "tenant-a", query, **{**scope, "field_id": "F2"}),
+        _chunk("multi-field", "tenant-a", query, **{**scope, "field_id": ["F1", "F2"]}),
+        _chunk("wrong-crop", "tenant-a", query, **{**scope, "crop": "maize"}),
+        _chunk("wrong-region", "tenant-a", query, **{**scope, "region": "elsewhere"}),
+        _chunk("no-scope", "tenant-a", query),
+        _chunk(
+            "other-ref",
+            m.GLOBAL_REFERENCE_TENANT,
+            query,
+            source_class="official_reference",
+            field_id="F2",
+        ),
+    ]
+
+    class BroadResults:
+        vector_size = 8
+
+        def search(self, vector, *, tenant_id, filters, limit):
+            assert tenant_id == "tenant-a" and filters == scope
+            return [
+                (c.chunk_id, 1.0 - i / 20, c.payload)
+                for i, c in enumerate([*rejected, local, general])
+            ]
+
+    retriever = m.HybridQdrantRetriever(BroadResults())
+    retriever.bm25.rebuild([*rejected, local, general])
+    rows = retriever.retrieve(query, tenant_id="tenant-a", filters=scope, final_k=10)
+    assert [r.chunk.chunk_id for r in rows] == ["local", "general"]
+    assert [(r.dense_rank, r.bm25_rank) for r in rows] == [(1, 1), (2, None)]
+    assert all(r.rerank_score == round(r.fused_score, 6) for r in rows)
+    assert set(retriever._chunks) == {m.chunk_identity(local), m.chunk_identity(general)}
+
+
+def test_source_type_scope_is_stable_before_and_after_sparse_rebuild():
+    original = _chunk("local", "tenant-a", "wheat", field_id="F1")
+    restored = m.KnowledgeChunk.from_payload(original.payload)
+    index = m.BM25Index()
+    for chunk in (original, restored):
+        index.rebuild([chunk])
+        rows = index.search(
+            "wheat", tenant_id="tenant-a", filters={"source_type": "reference_document"}
+        )
+        assert [row.chunk_id for row, _ in rows] == ["local"]
+        assert not index.search("wheat", tenant_id="tenant-a", filters={"source_type": "other"})

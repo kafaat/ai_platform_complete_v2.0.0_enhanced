@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.rag.production_qdrant import (
+    SEED_QUARANTINE_TENANT,
     CollectionProbeStatus,
     EmbeddingProvider,
     KnowledgeChunk,
@@ -44,6 +45,20 @@ def _digest(value: Any) -> str:
 
 
 @dataclass(frozen=True)
+class InventorySpec:
+    """Only read inputs. Inspection obtains the digest needed for a later reviewed write."""
+
+    source_collection: str
+    max_points: int = 10000
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", self.source_collection):
+            raise ValueError("explicit source collection required")
+        if type(self.max_points) is not int or not 1 <= self.max_points <= 100000:
+            raise ValueError("bounded complete inventory required")
+
+
+@dataclass(frozen=True)
 class ReindexSpec:
     source_collection: str
     target_collection: str
@@ -55,8 +70,7 @@ class ReindexSpec:
     retrieval_profile: str = LEGACY_PROFILE
 
     def __post_init__(self) -> None:
-        if not re.fullmatch(r"[a-zA-Z0-9_-]+", self.source_collection):
-            raise ValueError("explicit source collection required")
+        InventorySpec(self.source_collection, self.max_points)
         if not re.fullmatch(r"sahool_rag_reindex_[a-zA-Z0-9_-]+", self.target_collection):
             raise ValueError("target must be an explicitly isolated reindex collection")
         if self.target_collection == self.source_collection:
@@ -77,11 +91,11 @@ class ReindexSpec:
             raise ValueError("Nomic profile requires measured model and document prefix")
         if self.retrieval_profile == LEGACY_PROFILE and self.document_prefix:
             raise ValueError("prefixed documents require the matching query profile")
-        if type(self.max_points) is not int or not 1 <= self.max_points <= 100000:
-            raise ValueError("bounded complete inventory required")
 
 
-def inventory(rows: list[tuple[str, dict[str, Any]]], spec: ReindexSpec) -> dict[str, Any]:
+def inventory(
+    rows: list[tuple[str, dict[str, Any]]], spec: InventorySpec | ReindexSpec
+) -> dict[str, Any]:
     """Validate full stored identities; never silently skip incompatible rows."""
     if not rows or len(rows) > spec.max_points:
         raise ValueError("empty or truncated source inventory cannot certify a reindex")
@@ -91,11 +105,23 @@ def inventory(rows: list[tuple[str, dict[str, Any]]], spec: ReindexSpec) -> dict
     seen_identities: set[tuple[str, str]] = set()
     logical_ids: list[str] = []
     tenants: Counter[str] = Counter()
+    readable = 0
     normalized = []
     for point_id, payload in rows:
         if not canonical_storage_shape(payload):
             raise ValueError("noncanonical payload requires an explicit migration disposition")
         chunk = KnowledgeChunk.from_payload(payload, fallback_id=point_id)
+        # Count nonblank serving chunks as in rebuild_sparse_index. A complete
+        # inventory still preserves every quarantined row for audit.
+        if chunk.tenant_id != SEED_QUARANTINE_TENANT:
+            if (
+                chunk.source_type == "legacy_seed_quarantine"
+                or chunk.metadata.get("provenance_status") == "legacy_unverified_quarantine"
+                or str(chunk.metadata.get("source_uri", "")).startswith("sahool://seed-quarantine/")
+            ):
+                raise ValueError("quarantine markers conflict with serving tenant")
+            if chunk.text.strip():
+                readable += 1
         identity = (chunk.tenant_id, chunk.chunk_id)
         if point_id in seen_points or identity in seen_identities:
             raise ValueError("identity collision requires a separate migration disposition")
@@ -108,6 +134,8 @@ def inventory(rows: list[tuple[str, dict[str, Any]]], spec: ReindexSpec) -> dict
         normalized.append((point_id, payload))
     return {
         "point_count": len(rows),
+        "readable_point_count": readable,
+        "quarantined_point_count": tenants[SEED_QUARANTINE_TENANT],
         "payload_digest": _digest(sorted(normalized, key=lambda row: row[0])),
         "tenants": dict(sorted(tenants.items())),
         "logical_id_digest": _digest(sorted(logical_ids)),
@@ -196,6 +224,8 @@ def prepare_shadow_reindex(
     initial = inventory(initial_rows, spec)
     if initial["payload_digest"] != spec.expected_source_payload_digest:
         raise ValueError("source inventory differs from the reviewed reindex specification")
+    if initial["readable_point_count"] == 0:
+        raise ValueError("no active readable content in source; shadow not created")
     target = client_factory(
         source.base_url,
         spec.target_collection,
