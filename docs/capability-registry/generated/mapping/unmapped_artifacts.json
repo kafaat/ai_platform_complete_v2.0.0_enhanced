@@ -15364,6 +15364,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_weather_shared_cell_privacy.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_weather_signal_engine.py",
     "kind": "tests"
   },

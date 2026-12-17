@@ -73,6 +73,15 @@ class CachedWeather:
     data: dict
     fetched_at: float  # epoch seconds — when the platform fetched it, not when it was valid
 
+    def __post_init__(self) -> None:
+        # Both scheduler refresh and DB hydration can select any registration
+        # in a shared cell. Keep only the public cell coordinates and strip
+        # field identity from legacy payloads without mutating the source.
+        self.lat, self.lon = WeatherAutomation._key(self.lat, self.lon)
+        if isinstance(self.data, dict) and "field_id" in self.data:
+            self.data = self.data.copy()
+            self.data.pop("field_id")
+
     @property
     def observed_at(self) -> str | None:
         data = self.data if isinstance(self.data, dict) else {}
