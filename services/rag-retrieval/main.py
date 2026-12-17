@@ -344,6 +344,8 @@ async def ingest(
             raise HTTPException(status_code=403, detail=exc.code) from exc
         if tenant_id == GLOBAL_REFERENCE_TENANT:
             raise HTTPException(status_code=403, detail="GLOBAL_REFERENCE_INGEST_RESERVED")
+        if tenant_id == "__seed_quarantine__":
+            raise HTTPException(status_code=403, detail="SEED_QUARANTINE_TENANT_RESERVED")
         reserved = sorted(_RESERVED_INGEST_METADATA_KEYS & c.metadata.keys())
         if reserved:
             raise HTTPException(

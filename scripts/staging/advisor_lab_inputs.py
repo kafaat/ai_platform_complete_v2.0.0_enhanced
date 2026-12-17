@@ -53,7 +53,7 @@ def check_inputs(args: argparse.Namespace) -> tuple[int, dict]:
     else:
         if not all(isinstance(item, str) and item.strip() for item in scope):
             return 2, {**report, "blockers": [*blockers, "explicit_field_scope_required"]}
-        if args.tenant_id == "__global__":
+        if args.tenant_id.strip() in {"__global__", "__seed_quarantine__"}:
             return 2, {**report, "blockers": [*blockers, "reserved_tenant"]}
         try:
             rows = payload_excerpts(args.payloads)

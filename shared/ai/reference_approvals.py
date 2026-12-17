@@ -13,7 +13,8 @@
       "applicability": {"crops": ["..."], "regions": ["..."], "jurisdiction": "..."}
     }
 
-Every field above is mandatory; ``source`` may also carry ``source_uri`` and ``locator``.
+Every field above is mandatory. ``source_uri``, ``locator`` and ``license`` are optional
+on ``source`` for existing records. Reviewed field uploads require all three.
 There is no wildcard: crops and regions are listed one by one. A record approves one
 digest at one source revision, so edited text or a new revision needs a new review.
 An approval admits text into the model context only. It grants no decision authority.
@@ -50,7 +51,7 @@ _RECORD_KEYS = {
     "applicability",
 }
 _SOURCE_REQUIRED = ("title", "publisher", "publication_date")
-_SOURCE_KEYS = {*_SOURCE_REQUIRED, "source_uri", "locator"}
+_SOURCE_KEYS = {*_SOURCE_REQUIRED, "source_uri", "locator", "license"}
 _REVIEWER_KEYS = {"name", "identity"}
 _APPLICABILITY_KEYS = {"crops", "regions", "jurisdiction"}
 
