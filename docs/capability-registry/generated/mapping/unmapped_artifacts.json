@@ -13260,6 +13260,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_imagery_registration_response_scope.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_imagery_scan_bounded_concurrency.py",
     "kind": "tests"
   },

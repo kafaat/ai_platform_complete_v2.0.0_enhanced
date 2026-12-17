@@ -5,7 +5,7 @@
 "runtime_verified":false,
 "python_files_parsed":2397,
 "route_handlers":1105,
-"call_edges":136968,
+"call_edges":136969,
 "registration_or_dynamic_import_edges":1186,
 "unresolved_decorator_edges":2189,
 "dead_code_candidates":693,
@@ -468543,7 +468543,14 @@
 "owner":"sahool-platform",
 "file":"services/sahool-platform/api/routers/automation.py",
 "source":"imagery_register_field_endpoint",
-"target":"tracked_count",
+"target":"str",
+"line":218
+},
+{
+"owner":"sahool-platform",
+"file":"services/sahool-platform/api/routers/automation.py",
+"source":"imagery_register_field_endpoint",
+"target":"tenant_status",
 "line":218
 },
 {

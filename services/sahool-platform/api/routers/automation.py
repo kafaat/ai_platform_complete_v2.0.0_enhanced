@@ -215,7 +215,7 @@ async def imagery_register_field_endpoint(
         "registered": True,
         "field_id": req.field_id,
         "bbox": req.bbox,
-        "total_tracked": imagery_automation.tracked_count(),
+        "total_tracked": imagery_automation.tenant_status(str(user.tenant_id))["tracked_fields"],
         "note_ar": "ستُفحَص صور Sentinel الجديدة وتُحسب مؤشّراتها تلقائيّاً.",
     }
 
