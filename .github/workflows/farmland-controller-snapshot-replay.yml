@@ -1,0 +1,42 @@
+name: Farmland controller snapshot RED replay
+on:
+  push:
+    branches: [qa/farmland-controller-snapshot-replay-20261217]
+    paths: ['.github/workflows/farmland-controller-snapshot-replay.yml']
+permissions:
+  contents: read
+jobs:
+  red:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 53d1ccb734ff722438dea75a28816d780fd26c98
+          persist-credentials: false
+      - name: Exact source and native unit replay (RED)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "53d1ccb734ff722438dea75a28816d780fd26c98"
+          test "$(git rev-parse HEAD:services/sahool-platform/api/canonical_irrigation_capability_graph.py)" = "ea361e39352d3094850d5582070e5f44ac1f030b"
+          test "$(git rev-parse HEAD:services/sahool-platform/api/controller_edge_adapter.py)" = "2f86d4ce792778a486dd18885d9c07c7a2ceef70"
+          python -m pip install pytest
+          mkdir -p "$RUNNER_TEMP/farm-controller/tests"
+          cp tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_controller_edge_adapter.py "$RUNNER_TEMP/farm-controller/tests/"
+          cd "$RUNNER_TEMP/farm-controller"
+          set +e
+          PYTHONPATH="$GITHUB_WORKSPACE/services/sahool-platform" python -m pytest -q -c /dev/null tests --junitxml=red.xml
+          rc=$?
+          set -e
+          test "$rc" = 1
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("red.xml").getroot()
+          failed = [c.attrib["name"] for c in root.iter("testcase") if c.find("failure") is not None]
+          print("RED failure names:", failed)
+          assert len(failed) == 14, failed
+          expected = ("test_controller_snapshot_adapter_retains_authority", "test_controller_snapshot_active_alarm_cannot_be_promoted", "test_unbound_controller_payload_does_not_influence_graph", "test_controller_snapshot_cannot_override_owner_block")
+          assert all(n.startswith(expected) for n in failed)
+          assert not list(root.iter("error")) and not list(root.iter("skipped"))
+          PY
