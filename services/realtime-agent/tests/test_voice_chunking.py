@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 
 import httpx
 import pytest
@@ -247,14 +248,30 @@ async def test_both_stage_deadlines_clear_audio_and_emit_only_stable_failure(mon
 
 
 async def test_preparation_does_not_consume_paced_publication_budget(monkeypatch):
-    monkeypatch.setattr("realtime_agent.turns.PREPARATION_TIMEOUT_SECONDS", 0.2)
-    monkeypatch.setattr("realtime_agent.turns.PUBLICATION_TIMEOUT_SECONDS", 0.2)
-    published = []
+    preparation_budget = 3
+    publication_budget = 5
+    monkeypatch.setattr("realtime_agent.turns.PREPARATION_TIMEOUT_SECONDS", preparation_budget)
+    monkeypatch.setattr("realtime_agent.turns.PUBLICATION_TIMEOUT_SECONDS", publication_budget)
+    pcm = b"\0\0" * 480
+    monkeypatch.setattr("realtime_agent.turns.decode_audio", lambda _audio: pcm)
+    events = []
     errors = []
+    real_timeout = asyncio.timeout
+
+    @asynccontextmanager
+    async def record_timeout(seconds):
+        async with real_timeout(seconds):
+            events.append(("enter", seconds))
+            try:
+                yield
+            finally:
+                events.append(("exit", seconds))
+
+    monkeypatch.setattr("realtime_agent.turns.asyncio.timeout", record_timeout)
 
     class ShortProviders:
         async def answer(self, _ctx, _question):
-            await asyncio.sleep(0.12)
+            events.append(("prepare", None))
             return "حرارة الحقل ٢٢."
 
         async def synthesize(self, _ctx, _text):
@@ -263,9 +280,8 @@ async def test_preparation_does_not_consume_paced_publication_budget(monkeypatch
     async def fetch():
         return validate_context(context(), SID)
 
-    async def publish(pcm):
-        await asyncio.sleep(0.12)
-        published.append(pcm)
+    async def publish(audio):
+        events.append(("publish", audio))
 
     async def on_error(code):
         errors.append(code)
@@ -274,10 +290,19 @@ async def test_preparation_does_not_consume_paced_publication_budget(monkeypatch
         fetch, Recognizer(), ShortProviders(), publish, lambda: None, on_error=on_error
     )
     runner.submit(b"\0\0" * 320)
-    await asyncio.wait_for(runner._task, 2)
-    await runner.close()
-    assert len(published) == 1
-    assert errors == []
+    try:
+        await runner._task
+        assert errors == []
+        assert events == [
+            ("enter", preparation_budget),
+            ("prepare", None),
+            ("exit", preparation_budget),
+            ("enter", publication_budget),
+            ("publish", pcm),
+            ("exit", publication_budget),
+        ]
+    finally:
+        await runner.close()
 
 
 async def test_superseded_task_finishing_cancellation_cannot_clear_newer_playback():

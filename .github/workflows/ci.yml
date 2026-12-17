@@ -3479,7 +3479,9 @@ jobs:
       - name: Install the Android NDK required by Flutter
         run: |
           ndk_version=28.2.13676358 # Flutter 3.38.9's ndkVersion
-          ndk_dir="${ANDROID_HOME:?Android SDK is required}/ndk/$ndk_version"
+          android_sdk="${ANDROID_HOME:?Android SDK is required}"
+          ndk_dir="$android_sdk/ndk/$ndk_version"
+          sdkmanager="$android_sdk/cmdline-tools/latest/bin/sdkmanager"
           ndk_ready() {
             test -x "$ndk_dir/ndk-build" &&
               grep -Fxq "Pkg.Revision = $ndk_version" "$ndk_dir/source.properties"
@@ -3489,7 +3491,11 @@ jobs:
               break
             fi
             sleep "$delay"
-            if ! sdkmanager --install "ndk;$ndk_version"; then
+            if [ ! -x "$sdkmanager" ]; then
+              echo "Android SDK manager is missing at $sdkmanager." >&2
+              exit 1
+            fi
+            if ! "$sdkmanager" --sdk_root="$android_sdk" --install "ndk;$ndk_version"; then
               echo "Android NDK installation failed; retrying if attempts remain." >&2
             fi
           done
