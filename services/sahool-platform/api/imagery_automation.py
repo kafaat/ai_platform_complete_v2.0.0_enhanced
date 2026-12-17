@@ -26,7 +26,7 @@ import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
 from api.gis_geometry_guard import guard_field_geometry
@@ -124,7 +124,7 @@ class TrackedField:
     # له في الجدول، فإعادة التشغيل تُصفّره (محاولات أكثر لا فقدان بيانات).
     pending_scene_id: str | None = None
     pending_scene_attempts: int = 0
-    scene_state_unpersisted: bool = False
+    pending_scene_state: tuple[TrackedField, str | None] | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -260,12 +260,19 @@ class ImageryAutomation:
                     "new_images_found, check_errors FROM imagery_automation_fields"
                 )
                 for r in rows:
-                    if only_new and r["field_id"] in self._fields:
+                    bbox = [r["bbox_west"], r["bbox_south"], r["bbox_east"], r["bbox_north"]]
+                    tenant_id = str(r["tenant_id"]) if r["tenant_id"] else None
+                    current = self._fields.get(r["field_id"])
+                    if (
+                        only_new
+                        and current is not None
+                        and (current.tenant_id, current.bbox) == (tenant_id, bbox)
+                    ):
                         continue
                     self._fields[r["field_id"]] = TrackedField(
                         field_id=r["field_id"],
-                        bbox=[r["bbox_west"], r["bbox_south"], r["bbox_east"], r["bbox_north"]],
-                        tenant_id=str(r["tenant_id"]) if r["tenant_id"] else None,
+                        bbox=bbox,
+                        tenant_id=tenant_id,
                         last_image_id=r["last_image_id"],
                         last_image_date=r["last_image_date"],
                         last_indicator_job=r["last_indicator_job"],
@@ -353,12 +360,13 @@ class ImageryAutomation:
         """يسجّل حقلاً للمتابعة (بالذاكرة فوراً). bbox = [west,south,east,north]."""
         if len(bbox) != 4:
             raise ValueError("bbox يجب أن يكون [west, south, east, north]")
-        if field_id in self._fields:
-            self._fields[field_id].bbox = bbox
-            if tenant_id:
-                self._fields[field_id].tenant_id = tenant_id
-        else:
-            self._fields[field_id] = TrackedField(field_id=field_id, bbox=bbox, tenant_id=tenant_id)
+        current = self._fields.get(field_id)
+        effective_tenant = tenant_id or (current.tenant_id if current else None)
+        if current is None or current.bbox != bbox or current.tenant_id != effective_tenant:
+            # A changed registration cannot reuse markers or unsaved scene state from the old scope.
+            self._fields[field_id] = TrackedField(
+                field_id=field_id, bbox=list(bbox), tenant_id=effective_tenant
+            )
 
     async def register_field_persistent(
         self, field_id: str, bbox: list[float], tenant_id: str | None = None
@@ -686,6 +694,7 @@ class ImageryAutomation:
             except Exception as e:  # noqa: BLE001
                 failures.append({"indicator": indicator, "error": type(e).__name__})
 
+        tf.pending_scene_state = None
         tf.last_image_id = self._scene_id(scene)
         tf.last_image_date = scene.get("datetime") or scene.get("date")
         tf.new_images_found += 1 if jobs else 0
@@ -757,7 +766,7 @@ class ImageryAutomation:
             # قرار محلّيّ بلا شبكة ⇒ يبقى تسلسليّاً: لا شيء يُكسَب من موازاته.
             last_capture = _parse_capture_time(tf.last_image_date)
             if (
-                not tf.scene_state_unpersisted
+                tf.pending_scene_state is None
                 and last_capture is not None
                 and (now - last_capture) < min_gap
             ):
@@ -825,11 +834,8 @@ class ImageryAutomation:
         """
         async with semaphore:
             try:
-                if tf.scene_state_unpersisted:
-                    if await self._persist_field(tf) is False:
-                        return (False, "SceneStateNotPersisted")
-                    tf.scene_state_unpersisted = False
-                    return (False, None)
+                if tf.pending_scene_state is not None:
+                    return await self._persist_scanned_scene(tf)
                 # ابحث عن صور Sentinel-2 جديدة لهذا الحقل
                 body = await search_imagery_scenes(
                     bbox=tf.bbox,
@@ -869,9 +875,6 @@ class ImageryAutomation:
                     )
                     return (False, "IndicatorsNotPersisted")
                 exhausted = processed is False
-                tf.last_image_id = newest_id
-                tf.last_image_date = newest.get("datetime") or newest.get("date")
-                tf.new_images_found += 1
                 tf.pending_scene_id = None
                 tf.pending_scene_attempts = 0
                 if exhausted:
@@ -883,15 +886,41 @@ class ImageryAutomation:
                         field_id,
                     )
                 # Retry only the state write on the next scan if the scene is already processed.
-                tf.scene_state_unpersisted = True
-                if await self._persist_field(tf) is False:
-                    return (False, "SceneStateNotPersisted")
-                tf.scene_state_unpersisted = False
-                return (True, "IndicatorsNotPersisted" if exhausted else None)
+                snapshot = replace(
+                    tf,
+                    bbox=list(tf.bbox),
+                    last_image_id=newest_id,
+                    last_image_date=newest.get("datetime") or newest.get("date"),
+                    new_images_found=tf.new_images_found + 1,
+                )
+                tf.pending_scene_state = (snapshot, "IndicatorsNotPersisted" if exhausted else None)
+                return await self._persist_scanned_scene(tf)
             except Exception as e:  # noqa: BLE001 — عزل لكلّ حقل
                 tf.check_errors += 1
                 logger.warning("فشل فحص صور الحقل %s: %s", field_id, e)
                 return (False, type(e).__name__)
+
+    async def _persist_scanned_scene(self, tf: TrackedField) -> tuple[bool, str | None]:
+        pending = tf.pending_scene_state
+        if pending is None:
+            return (False, None)
+        snapshot, error = pending
+        if self._fields.get(tf.field_id) is not tf or (
+            tf.tenant_id,
+            tf.bbox,
+            tf.last_indicator_job,
+        ) != (snapshot.tenant_id, snapshot.bbox, snapshot.last_indicator_job):
+            tf.pending_scene_state = None
+            return (False, None)
+        if await self._persist_field(snapshot) is False:
+            return (False, "SceneStateNotPersisted")
+        if self._fields.get(tf.field_id) is not tf or tf.pending_scene_state is not pending:
+            return (False, None)
+        tf.last_image_id = snapshot.last_image_id
+        tf.last_image_date = snapshot.last_image_date
+        tf.new_images_found = snapshot.new_images_found
+        tf.pending_scene_state = None
+        return (True, error)
 
     async def _trigger_indicators(self, tf: TrackedField, image: dict) -> bool:
         """يطلب حساب المؤشّرات لصورة جديدة عبر raster-service /v1/process/batch.

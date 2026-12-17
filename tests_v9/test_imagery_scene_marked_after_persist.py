@@ -169,12 +169,31 @@ def test_failed_scene_state_write_retries_without_relaunching_indicators(core_on
 
     first = asyncio.run(ia.scan_all())
     assert first["errors"] == ["f1: SceneStateNotPersisted"]
-    assert tf.scene_state_unpersisted
+    assert tf.pending_scene_state is not None
+    assert tf.new_images_found == 0
     second = asyncio.run(ia.scan_all())
     assert second["scanned"] == 1 and second["failed"] == 0
-    assert not tf.scene_state_unpersisted
+    assert second["new_images"] == 1
+    assert tf.pending_scene_state is None
     assert tf.last_image_id == SCENE["item_id"]
     assert tf.new_images_found == 1
     assert persist.await_count == 2
     search.assert_awaited_once()
     indicators.assert_awaited_once()
+
+
+def test_registration_change_discards_the_unsaved_scene(core_on_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    ia, tf = _wire(monkeypatch, _Store(fail_ndvi_writes=0))
+    monkeypatch.setattr(ia, "_trigger_indicators", AsyncMock(return_value=True))
+    persist = AsyncMock(return_value=False)
+    monkeypatch.setattr(ia, "_persist_field", persist)
+    assert _scan(ia, tf) == (False, "SceneStateNotPersisted")
+
+    ia.register_field("f1", [44.0, 15.0, 44.2, 15.2], tenant_id="t2")
+    replacement = ia._fields["f1"]
+    assert replacement.pending_scene_state is None
+    assert replacement.last_image_id is None
+    assert asyncio.run(ia._persist_scanned_scene(tf)) == (False, None)
+    persist.assert_awaited_once()

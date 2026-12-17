@@ -38,17 +38,17 @@ SET LOCAL lock_timeout = '15s';
 ALTER TABLE weather_automation_cache NO FORCE ROW LEVEL SECURITY;
 DO $$
 BEGIN
-    IF EXISTS (SELECT FROM weather_automation_cache WHERE data_json ? 'field_id') THEN
-        RAISE EXCEPTION 'v309 requires a field-independent weather cache; legacy field identifiers remain';
+    IF EXISTS (SELECT FROM weather_automation_cache WHERE data_json ?| ARRAY['field_id', 'tenant_id', 'lat', 'lon', 'latitude', 'longitude']) THEN
+        RAISE EXCEPTION 'v309 requires a field-independent weather cache; legacy identifiers or coordinates remain';
     END IF;
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
         WHERE conrelid = 'weather_automation_cache'::regclass
-          AND conname = 'weather_automation_cache_no_field_identity'
+          AND conname = 'weather_automation_cache_public_payload'
     ) THEN
         ALTER TABLE weather_automation_cache
-            ADD CONSTRAINT weather_automation_cache_no_field_identity
-            CHECK (NOT (data_json ? 'field_id'));
+            ADD CONSTRAINT weather_automation_cache_public_payload
+            CHECK (NOT (data_json ?| ARRAY['field_id', 'tenant_id', 'lat', 'lon', 'latitude', 'longitude']));
     END IF;
 END $$;
 

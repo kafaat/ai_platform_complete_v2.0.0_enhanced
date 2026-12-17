@@ -619,22 +619,46 @@ async def orchestrate_irrigation_recommendation(
         )
     safe_depth_provenance = context.provenance("irrigation.maximum_safe_depth_mm_event")
 
+    async def check_weather_scope() -> str | None:
+        if str(await _active_season_id(conn, field_id)) != season_id:
+            return "season"
+        try:
+            current = await _latest_capability_graph(conn, field_id=field_id, season_id=season_id)
+        except _MalformedCanonicalRow as exc:
+            return exc.column
+        if current is None or not _capability_graph_operational(current):
+            return "irrigation_capability_graph"
+        current_digest = current.get("irrigation_capability_digest") or current.get(
+            "capability_digest"
+        )
+        if current_digest != capability_digest:
+            return "irrigation_capability_graph"
+        return None
+
     water = await resolve_canonical_water_state(
         conn,
         tenant_id=tenant_id,
         field_id=field_id,
         horizon_days=max(1, (horizon_hours + 23) // 24),
         expected_season_id=season_id,
+        check_weather_scope=check_weather_scope,
     )
     water_dict = water if isinstance(water, dict) else water.to_dict()
     if water_dict.get("status") == "blocked" or not water_dict.get("season_id"):
         return _blocked(
             field_id=field_id,
             reason=str(water_dict.get("reason") or "canonical_water_state_blocked"),
+            missing=water_dict.get("missing"),
         )
 
     if str(water_dict["season_id"]) != season_id:
         return _blocked(field_id=field_id, reason="season_mismatch")
+
+    changed = await check_weather_scope()
+    if changed is not None:
+        return _blocked(
+            field_id=field_id, reason="domain_state_changed_during_evaluation", missing=[changed]
+        )
 
     hourly, hourly_product = await _hourly_forecast(
         tenant_id=tenant_id,

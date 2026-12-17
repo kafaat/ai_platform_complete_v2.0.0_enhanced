@@ -317,6 +317,46 @@ async def test_nonoperational_owner_graph_stops_before_gate_or_weather(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("changed", ["season", "irrigation_capability_graph"])
+async def test_scope_change_while_resolving_daily_weather_stops_hourly_weather(
+    monkeypatch, changed
+):
+    class Connection(FakeConn):
+        scope_changed = False
+
+        async def fetchval(self, sql, *args):
+            if "FROM seasons" in sql and self.scope_changed and changed == "season":
+                return "s2"
+            return await super().fetchval(sql, *args)
+
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            if (
+                "canonical_irrigation_capability_graphs" in sql
+                and self.scope_changed
+                and changed == "irrigation_capability_graph"
+            ):
+                row["capability_digest"] = "f" * 64
+            return row
+
+    conn = Connection()
+
+    async def water_state(db, **kwargs):
+        assert await kwargs["check_weather_scope"]() is None
+        db.scope_changed = True
+        return {"season_id": "s1"}
+
+    hourly = AsyncMock()
+    monkeypatch.setattr(mod, "resolve_canonical_water_state", water_state)
+    monkeypatch.setattr(mod, "get_hourly_etc_product", hourly)
+    result = await mod.orchestrate_irrigation_recommendation(conn, tenant_id="t1", field_id="f1")
+    assert result["reason"] == "domain_state_changed_during_evaluation"
+    assert result["missing"] == [changed]
+    hourly.assert_not_awaited()
+    assert conn.executed == []
+
+
+@pytest.mark.asyncio
 async def test_gate_decodes_blocking_reasons_without_splitting_characters():
     class BlockedConn(FakeConn):
         async def fetchrow(self, sql, *args):

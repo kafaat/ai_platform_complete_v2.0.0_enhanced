@@ -166,7 +166,8 @@ def check_env(root: Path, checks: list[Check]) -> None:
     defaults = [
         k
         for k, v in env.items()
-        if k in checked_secrets and any(p.search(v) for p in DEFAULT_SECRET_PATTERNS)
+        if k in checked_secrets
+        and ((v and not v.strip()) or any(p.search(v) for p in DEFAULT_SECRET_PATTERNS))
     ]
     db_url = env.get("DATABASE_URL", "")
     jobs_url = env.get("JOBS_DATABASE_URL", "")
@@ -185,6 +186,22 @@ def check_env(root: Path, checks: list[Check]) -> None:
     if db_url and not db_role_ok:
         status = "fail"
         issues.append("DATABASE_URL must use sahool_app runtime role")
+    for url_name, account in (
+        ("PLATFORM_DATABASE_URL", "sahool_platform"),
+        ("PLATFORM_JOBS_DATABASE_URL", "sahool_platform_jobs"),
+    ):
+        url = env.get(url_name)
+        try:
+            dsn = urlparse(url or "")
+            users = parse_qs(dsn.query, keep_blank_values=True).get("user", [])
+            role_matches = not url or (
+                dsn.username == account and all(user == account for user in users)
+            )
+        except ValueError:
+            role_matches = False
+        if not role_matches:
+            status = "fail"
+            issues.append(f"{url_name} must use {account}")
     minio_root = env.get("MINIO_ROOT_USER", "")
     minio_access = env.get("MINIO_ACCESS_KEY", "")
     s3_access = env.get("S3_ACCESS_KEY", "")

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -90,6 +91,7 @@ async def resolve_canonical_water_state(
     field_id: str,
     horizon_days: int = 7,
     expected_season_id: str | None = None,
+    check_weather_scope: Callable[[], Awaitable[str | None]] | None = None,
 ) -> CanonicalWaterState | dict:
     """Resolve canonical water state or return a fail-closed blocked payload."""
     horizon_days = max(1, min(int(horizon_days), 14))
@@ -180,8 +182,18 @@ async def resolve_canonical_water_state(
             "season_id": season_id,
         }
 
+    async def recheck_weather_scope() -> dict | None:
+        changed = await check_weather_scope() if check_weather_scope is not None else None
+        if changed is None:
+            return None
+        return {**blocked("domain_state_changed_during_evaluation"), "missing": [changed]}
+
+    if invalid := await recheck_weather_scope():
+        return invalid
     async with released(conn):  # PERF-09: no pooled connection is held across this HTTP call
         fc = await get_weather_forecast(lat, lon, days=horizon_days)
+    if invalid := await recheck_weather_scope():
+        return invalid
     days = fc.get("days") or []
     if not isinstance(days, list) or len(days) < horizon_days:
         return {

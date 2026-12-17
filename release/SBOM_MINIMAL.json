@@ -9145,7 +9145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b33897d02a83f999b665130c561af005c4f05f896f9df0dbadf8d73129bcd77c"
+          "content": "0e86e2b2648d46d6beef52c583e60a560b6e5cb1c0992e13a86ab425ea013180"
         }
       ],
       "name": "migrations/bootstrap_postgres.sh",
@@ -9155,7 +9155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c58493c158c57822d533901ed4022776f58a5cc886e4671bd99875a2245fe00"
+          "content": "c7090590b76caf8a1c28d1d3b21a2f1b2a36e9bd217d1774b14b005302beee00"
         }
       ],
       "name": "migrations/helpers/platform_role_env.sh",
@@ -11685,7 +11685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "63a310ce99ab8e1be0471870ac2b54f0f43821fe961c754b66d5c60433e501f4"
+          "content": "a48316a42aba8e0f6ba082982e95034f330e79ebf8d54ab00b841a09dcc46a52"
         }
       ],
       "name": "migrations/v309_weather_registration_per_tenant.down.sql",
@@ -11695,7 +11695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4251c4bf0840c848b7f89b5b3674a5f06e86e97a449dd547bd6a8af47489e5a4"
+          "content": "baecc3578b6719ae99f8a8a289569cf8e0606c4910f8cefe1e002263c34295b9"
         }
       ],
       "name": "migrations/v309_weather_registration_per_tenant.sql",
@@ -27575,7 +27575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9bff1676bc3a2d770853876adce2361b4333e647e1ede11f4abbe744953df46d"
+          "content": "a589a704f9160c83f2992192d5be01793402103d4378f370131d33040cd3fd20"
         }
       ],
       "name": "services/sahool-platform/api/canonical_water_state.py",
@@ -28615,7 +28615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "70dd5b85c82f0bf8cabe66d9441d148c5b26c4588e6af2169ff39b52bb468e09"
+          "content": "9606618c9ae6ddc69c729e1f51d11a17c64239faf51441700ed193b6c9ea6058"
         }
       ],
       "name": "services/sahool-platform/api/imagery_automation.py",
@@ -28945,7 +28945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "68f3769ee964606fbb7b3ae86b1c2042d456dea1cbe9879b32e8eb28453e79c4"
+          "content": "5d29e8ac156df266d4ee5b5e8e1ecfdba0da9c3a750770ece9f61ecb3fba47c6"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
@@ -38345,7 +38345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e509eec2c85603d368524de0607d5c5ffdbb7a7ed15bde0ce037e144cf1de1db"
+          "content": "0f91d3d27f42f3a8b1c40fc773974847f1c64317b9f2d1c7769c8a6fff77b0a9"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",

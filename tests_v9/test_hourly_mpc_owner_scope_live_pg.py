@@ -89,7 +89,10 @@ async def test_hourly_mpc_owner_scope_on_real_pg(
         granted, hidden = await live.seed_farm_scope()
         field = hidden if case == "hidden" else granted
         await live.admin.execute(
-            "UPDATE fields SET area_ha=50, elevation_m=400 WHERE field_id=$1", field
+            "UPDATE fields SET area_ha=50, elevation_m=400, lat=$2, lon=$3 WHERE field_id=$1",
+            field,
+            perf_harness.domain.lat,
+            perf_harness.domain.lon,
         )
         if case == "farm-less":
             await live.admin.execute("UPDATE fields SET farm_id=NULL WHERE field_id=$1", field)

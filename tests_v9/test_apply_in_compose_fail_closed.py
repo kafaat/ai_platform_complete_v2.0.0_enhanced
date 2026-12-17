@@ -639,3 +639,33 @@ def test_platform_template_password_is_refused_before_database_writes(
     assert variable in result.stderr
     assert placeholder not in result.stderr
     assert not _psql_calls(log)
+
+
+@pytest.mark.parametrize(
+    "setting, value",
+    [
+        ("PLATFORM_DB_PASSWORD", "   "),
+        ("PLATFORM_JOBS_DB_PASSWORD", "\t"),
+        ("APP_DB_ROLE", "sahool_platform"),
+        ("JOBS_DB_ROLE", "sahool_r27_call_platform"),
+        ("ODOO_DB_ROLE", "sahool_platform_jobs"),
+    ],
+)
+def test_invalid_platform_credentials_and_roles_fail_before_writes(tmp_path, setting, value):
+    log = _workspace(tmp_path, ready=True)
+    result = _run(tmp_path, SAHOOL_MIGRATE_APPLY="1", **{setting: value})
+    assert result.returncode != 0
+    assert not _psql_calls(log)
+
+
+def test_doctor_refuses_platform_url_query_overriding_the_role(monkeypatch, tmp_path):
+    from scripts.runtime.env_doctor import check_env
+
+    monkeypatch.setenv(
+        "PLATFORM_DATABASE_URL",
+        "postgresql://sahool_platform@database/sahool?user=sahool_platform_jobs",
+    )
+    results = []
+    check_env(tmp_path, results)
+    assert results[0].status == "fail"
+    assert "PLATFORM_DATABASE_URL" in results[0].message

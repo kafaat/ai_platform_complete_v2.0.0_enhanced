@@ -14,7 +14,7 @@ SET LOCAL lock_timeout = '15s';
 
 ALTER TABLE weather_automation_locations NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE weather_automation_cache NO FORCE ROW LEVEL SECURITY;
-ALTER TABLE weather_automation_cache DROP CONSTRAINT IF EXISTS weather_automation_cache_no_field_identity;
+ALTER TABLE weather_automation_cache DROP CONSTRAINT IF EXISTS weather_automation_cache_public_payload;
 
 DELETE FROM weather_automation_locations l
 USING (
