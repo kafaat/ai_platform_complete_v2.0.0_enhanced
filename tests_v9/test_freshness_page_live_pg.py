@@ -1119,22 +1119,17 @@ async def test_imagery_registration_uses_restricted_owner_writer(database_urls):
 
 
 async def test_imagery_persist_writers_use_restricted_owner_functions(database_urls):
-    """Prove _persist_field, _persist_ndvi, and _persist_spectral under v307 + FORCE RLS.
+    """Exercise the guarded snapshot and the two v307 metric writers under FORCE RLS.
 
-    - Unauthorized restricted LOGIN role (no direct INSERT/UPDATE, no sahool_r27_call_platform):
-      direct INSERT/UPDATE fails and all three persist methods return False + record
-      observable persist_failures (never false success).
-    - Restricted NOINHERIT writer role granted ONLY SELECT + sahool_r27_call_platform:
-      direct INSERT/UPDATE still fails, while _persist_field, _persist_ndvi, and
-      _persist_spectral succeed via v307 SECURITY DEFINER functions and restore current_user.
-    - Cross-tenant writes (tenant B targeting tenant A's field_id) return False, increment
-      persist_failures, and leave tenant A's row intact under FORCE RLS.
+    The unprivileged login cannot write directly or execute the owner functions.
+    The restricted writer uses explicit snapshot permission and the metric caller role.
+    A cross-tenant snapshot conflicts and cross-tenant metric writes fail.
     """
     from datetime import date
     from urllib.parse import urlparse, urlunparse
 
     import asyncpg
-    from api.imagery_automation import ImageryAutomation, TrackedField
+    from api.imagery_automation import ImageryAutomation, ImageryTrackingConflict, TrackedField
 
     admin_url, _ = database_urls
     parsed = urlparse(admin_url)
@@ -1153,10 +1148,15 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
         port = f":{parsed.port}" if parsed.port else ""
         return urlunparse(parsed._replace(netloc=f"{role_name}:{pw}@{host}{port}"))
 
+    signature = (
+        "public.write_imagery_tracking_snapshot(varchar,uuid,bigint,bigint,"
+        "double precision[],varchar,date,varchar,integer,integer)"
+    )
     admin = await asyncpg.connect(admin_url)
     try:
-        await admin.execute(
-            "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2)",
+        geometry_version = await admin.fetchval(
+            "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2) "
+            "RETURNING geometry_version",
             field_id,
             tenant_a,
         )
@@ -1169,6 +1169,7 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
                 f'GRANT SELECT ON TABLE public.imagery_automation_fields TO "{role_name}";'
             )
         await admin.execute(f'GRANT sahool_r27_call_platform TO "{writer_role}"')
+        await admin.execute(f'GRANT EXECUTE ON FUNCTION {signature} TO "{writer_role}"')
 
         def _make_tf(
             tid: str,
@@ -1186,6 +1187,7 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
                 field_id=field_id,
                 bbox=bbox,
                 tenant_id=tid,
+                geometry_version=geometry_version,
                 last_image_id=image_id,
                 last_image_date=day,
                 last_indicator_job=job_id,
@@ -1247,7 +1249,7 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
                 == 0
             )
 
-        # 2) Restricted writer role: direct INSERT/UPDATE still fails; all 3 v307 paths succeed.
+        # 2) The snapshot and both metric writes succeed through their owner functions.
         async with asyncpg.create_pool(_role_url(writer_role), min_size=1, max_size=2) as wpool:
             async with wpool.acquire() as wconn:
                 with pytest.raises(asyncpg.InsufficientPrivilegeError):
@@ -1321,10 +1323,11 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
                 found=99,
                 errors=99,
             )
-            assert await writer_auto._persist_field(tf_foreign) is False
+            with pytest.raises(ImageryTrackingConflict):
+                await writer_auto._persist_field(tf_foreign)
             assert await writer_auto._persist_ndvi(tf_foreign) is False
             assert await writer_auto._persist_spectral(tf_foreign) is False
-            assert writer_auto.status()["persist_failures"] == 3
+            assert writer_auto.status()["persist_failures"] == 2
 
             after = await _read_row()
             assert tuple(after) == tuple(row)
@@ -1337,6 +1340,7 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
             "DELETE FROM fields WHERE field_id = $1",
             field_id,
         )
+        await admin.execute(f'REVOKE EXECUTE ON FUNCTION {signature} FROM "{writer_role}"')
         for role_name in (unauth_role, writer_role):
             await admin.execute(f'REVOKE ALL ON DATABASE "{db_name}" FROM "{role_name}"')
             await admin.execute(f'REVOKE ALL ON SCHEMA public FROM "{role_name}"')
