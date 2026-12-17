@@ -22,6 +22,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
+GATEWAY_TIMEOUT_SECONDS = 65
+
 
 class Blocked(Exception):
     """Only fixed codes, never response text or credentials."""
@@ -68,7 +70,7 @@ def gateway(url, token, ca_file=None):
             data = json.dumps(body, allow_nan=False).encode()
         request = Request(target, data=data, method=method, headers=headers)
         try:
-            with opener.open(request, timeout=65) as response:
+            with opener.open(request, timeout=GATEWAY_TIMEOUT_SECONDS) as response:
                 raw = response.read(2_000_001)
                 require(len(raw) <= 2_000_000, "response_too_large")
                 return json.loads(raw)
@@ -218,11 +220,14 @@ def check_scene(pack, today):
     acquired = day(quality.get("acquisition_date"))
     sid = quality.get("scene_id")
     ndvi = (timeline.get("per_indicator") or {}).get("ndvi") or {}
+    # The date catalogue collapses multiple COGs into a daily representative.
+    # Only the signed grid supplies the scene, cloud and source-pixel statistics.
+    identity = quality.get("grid_identity")
+    revision = identity.get("geometry_revision") if isinstance(identity, dict) else None
     matched = any(
         isinstance(row, dict)
         and row.get("has_cog") is True
         and row.get("date") == quality.get("acquisition_date")
-        and row.get("scene_id") == sid
         for row in ndvi.get("dates") or []
     )
     if (
@@ -231,8 +236,13 @@ def check_scene(pack, today):
         or not 0 <= (today - acquired).days <= 5
         or not re.fullmatch(r"cdse:sh:[0-9]+", sid or "")
         or quality.get("signed_ndvi_verified") is not True
-        or not quality.get("algorithm_version")
-        or not quality.get("qa_mask_version")
+        or type(revision) is not int
+        or revision < 0
+        or not re.fullmatch(
+            r"cdse-evalscript-sha256:[0-9a-f]{64}", quality.get("algorithm_version") or ""
+        )
+        or quality.get("qa_mask_version")
+        not in ("cdse-native-scl-datamask/2", "cdse-native-scl-datamask/3")
         or not number(quality.get("valid_pixel_ratio"), 0.0000001, 1)
         or not number(quality.get("coverage_ratio"), 0.0000001, 1)
         or not number(quality.get("cloud_pct"), 0, 100)
@@ -309,6 +319,13 @@ def sync_field(call, args, field, record, report):
         pack = call(path + "/ai-context-pack", params={"days": 30, "include_events": "false"})
         scoped(pack, tenant, field)
         require(pack.get("tenant_id") == tenant, "missing_tenant")
+        # The owner assembles this pack on demand within one gateway request.
+        try:
+            generated = datetime.fromisoformat(pack.get("generated_at"))
+            age = (datetime.now(UTC) - generated).total_seconds()
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise Blocked("unverified_memory_timestamp") from exc
+        require(0 <= age <= GATEWAY_TIMEOUT_SECONDS, "unverified_memory_timestamp")
         profile = pack.get("field_profile")
         scoped(profile, tenant, field)
         require(
@@ -443,7 +460,7 @@ def sync_field(call, args, field, record, report):
         ):
             missing.append("matching_persisted_ndvi")
         report["field_state"] = state.get("validity")
-        if state.get("validity") in {"conflicted", "insufficient"}:
+        if state.get("validity") not in ("valid", "degraded"):
             missing.append("field_state_incomplete")
     report["memory_generated_at"] = pack.get("generated_at")
 

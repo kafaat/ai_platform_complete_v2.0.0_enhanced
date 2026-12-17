@@ -51,7 +51,7 @@ def approve(monkeypatch, *rows, until="2099-12-31", locator="unit-test"):
             meta["source_revision"],
             reviewed_on="2025-01-16",
             valid_until=until,
-            applicability={"crops": ["طماطم"], "regions": ["صنعاء"], "jurisdiction": "YE"},
+            applicability={"crops": ["tomato"], "regions": ["صنعاء"], "jurisdiction": "YE"},
         )
         record["source"].update(
             source_uri=meta["source_uri"], license=meta["license"], locator=locator
@@ -81,7 +81,9 @@ def test_exact_excerpt_survives_sparse_rebuild_and_scope(monkeypatch, tmp_path):
     assert not stack.search(TEXT, field_id="F1", crop="wheat")
     assert stack.stored()[0]["metadata"]["prescriptive_eligible"] is False
     for query in ("للري", "irrigation"):
-        (hit,) = retriever.retrieve(query, tenant_id="tenant-a", filters=SCOPE)
+        (hit,) = retriever.retrieve(
+            query, tenant_id="tenant-a", filters={**SCOPE, "crop": "tomato"}
+        )
         annotation = hit.as_annotation()
         assert annotation["decision_authority"] == "none"
         assert annotation["retrieval"]["dense_rank"] == 1
@@ -90,9 +92,51 @@ def test_exact_excerpt_survives_sparse_rebuild_and_scope(monkeypatch, tmp_path):
         for key in ("publisher", "section", "source_uri", "source_revision", "license"):
             assert annotation[key]
         good, held = partition_generation_references(
-            [annotation], approvals=approvals, crop="طماطم", region="صنعاء", jurisdiction="YE"
+            [annotation], approvals=approvals, crop="tomato", region="صنعاء", jurisdiction="YE"
         )
         assert good == [annotation] and held == []
+
+
+@pytest.mark.parametrize("label", ["ذرة صفراء", "الذرة الشامية", "corn", "maize"])
+def test_registry_label_is_searchable_by_the_owner_crop_card(monkeypatch, tmp_path, label):
+    from core.crop_intelligence.knowledge_layer import compose_advisor_crop_reference
+
+    scope = {**SCOPE, "crop": label}
+    entry = row()
+    entry["metadata"]["crop"] = label
+    approvals = approve(monkeypatch, entry)
+    next(iter(approvals.values()))["applicability"]["crops"] = ["maize"]
+    stack = Stack(owner_reply=httpx.Response(200, json=scope))
+    card = compose_advisor_crop_reference(scope, {"crops": [label]})
+    assert card["crop_id"] == "maize"
+    stack.upload(tmp_path, {FILENAME: raw(entry)}, field_id="F1")
+    assert stack.rag._retriever.rebuild_sparse_index()["loaded_chunks"] == 1
+    assert stack.stored()[0]["metadata"]["crop"] == card["crop_id"]
+    query = {"field_id": "F1", "crop": card["crop_id"]}
+    assert len(stack.search("irrigation", **query)) == 1
+    assert not stack.search("irrigation", tenant="tenant-b", **query)
+    assert not stack.search("irrigation", field_id="F2", crop="maize")
+    other_season = compose_advisor_crop_reference(scope, {"crops": ["قمح"]})
+    assert other_season["crop_id"] == "wheat"
+    assert not stack.search("irrigation", field_id="F1", crop=other_season["crop_id"])
+
+
+@pytest.mark.parametrize(
+    "label,approved",
+    [("طماطم", "طماطم"), ("ذرة صفراء", "wheat"), ("unlisted crop", "unlisted crop")],
+)
+def test_missing_or_unapproved_canonical_crop_blocks_publication(
+    monkeypatch, tmp_path, label, approved
+):
+    entry = row()
+    entry["metadata"]["crop"] = label
+    approvals = approve(monkeypatch, entry)
+    next(iter(approvals.values()))["applicability"]["crops"] = [approved]
+    stack = Stack(owner_reply=httpx.Response(200, json={**SCOPE, "crop": label}))
+    with pytest.raises(HTTPException) as error:
+        stack.upload(tmp_path, {FILENAME: raw(entry)}, field_id="F1")
+    assert error.value.status_code == 422
+    assert not stack.ingest_calls and not stack.stored()
 
 
 def test_new_revision_replaces_only_its_locator(monkeypatch, tmp_path):
@@ -246,7 +290,9 @@ def test_cli_only_confirms_bound_receipts(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli.subprocess, "run", fake)
     assert cli.main(args) == 0 and calls == []
     assert cli.main([*args, "--apply"]) == 0 and len(calls) == 4
-    assert "PUBLICATION_CONFIRMED" in capsys.readouterr().out
+    receipt_output = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert receipt_output["status"] == "PUBLICATION_CONFIRMED"
+    assert receipt_output["crop_id"] == "tomato"
     for change in ({"revision": "v2"}, {"tenant_id": "other"}, {"superseded": True}):
         answer["reviewed_receipts"] = [{**receipt, **change}]
         assert cli.main([*args, "--apply"]) == 3

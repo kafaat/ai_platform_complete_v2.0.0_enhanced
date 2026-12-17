@@ -861,32 +861,6 @@ async def query_rag(
             )
         ],
     )
-    retriever = vs.as_retriever(search_kwargs={"k": k, "filter": tenant_filter})
-
-    try:
-        docs = await asyncio.to_thread(retriever.invoke, question)
-        if len(docs) == k and any(seed_claim_details(doc.metadata) for doc in docs):
-            # Preserve the tenant-only indexed filter on strict Qdrant collections.
-            # Unreviewed legacy hits must not crowd all usable documents out of the top k.
-            more = vs.as_retriever(
-                search_kwargs={"k": k + len(UNREVIEWED_SEED_IDS), "filter": tenant_filter}
-            )
-            docs = await asyncio.to_thread(more.invoke, question)
-    except Exception as e:  # noqa: BLE001 — تعطّل Qdrant/Ollama ⇒ 503 صادق
-        logger.warning("فشل استرجاع المعرفة: %s", type(e).__name__)
-        raise HTTPException(503, "خدمة المعرفة غير متاحة حاليّاً (تعذّر الاسترجاع)") from e
-
-    # عقدُ الترميز على كلّ نتيجة، كالمسترجِع القانونيّ: متّجهاتُ ``search_document:`` لا تُرتَّب
-    # باستعلامٍ خام — رفضٌ صريح قبل أن يُجيب النموذجُ منها (REPORT3-RAG-06-01).
-    try:
-        init_retry.assert_legacy_encoder_hits((d.metadata for d in docs), COLLECTION_NAME)
-    except init_retry.InitNotReady as exc:
-        logger.error("رُفِض استرجاعٌ بعقد ترميزٍ غير مدعوم: %s", exc.detail)
-        raise HTTPException(503, "خدمة المعرفة غير متاحة حاليّاً (عقد ترميز غير مدعوم)") from exc
-
-    # ARCH-S3 EXPAND: compare canonical retrieval out-of-band. The direct path is
-    # still the declared primary until live parity is accepted; no response data
-    # comes from shadow and no canonical failure is silently used as a fallback.
     today = datetime.now(UTC).date()
 
     def _usable(meta: dict) -> bool:
@@ -909,7 +883,33 @@ async def query_rag(
                 return False
         return True
 
-    docs = [d for d in docs if not seed_claim_details(d.metadata) and _usable(d.metadata)][:k]
+    # Strict Qdrant collections may index only tenant_id. Reuse that same filter
+    # when any held row crowds out usable hits. The first refill accommodates all
+    # known seed claims. Further growth is bounded even for a fully held corpus.
+    limit, ceiling = k, 512
+    try:
+        while True:
+            retriever = vs.as_retriever(search_kwargs={"k": limit, "filter": tenant_filter})
+            hits = await asyncio.to_thread(retriever.invoke, question)
+
+            # عقدُ الترميز على كلّ نتيجة، كالمسترجِع القانونيّ: متّجهاتُ ``search_document:`` لا تُرتَّب
+            # باستعلامٍ خام — رفضٌ صريح قبل أن يُجيب النموذجُ منها (REPORT3-RAG-06-01).
+            init_retry.assert_legacy_encoder_hits((d.metadata for d in hits), COLLECTION_NAME)
+            usable = [d for d in hits if not seed_claim_details(d.metadata) and _usable(d.metadata)]
+            docs = usable[:k]
+            if len(docs) == k or len(hits) < limit or limit >= ceiling:
+                break
+            limit = min(ceiling, max(limit * 2, k + len(UNREVIEWED_SEED_IDS)))
+    except init_retry.InitNotReady as exc:
+        logger.error("رُفِض استرجاعٌ بعقد ترميزٍ غير مدعوم: %s", exc.detail)
+        raise HTTPException(503, "خدمة المعرفة غير متاحة حاليّاً (عقد ترميز غير مدعوم)") from exc
+    except Exception as e:  # noqa: BLE001 — تعطّل Qdrant/Ollama ⇒ 503 صادق
+        logger.warning("فشل استرجاع المعرفة: %s", type(e).__name__)
+        raise HTTPException(503, "خدمة المعرفة غير متاحة حاليّاً (تعذّر الاسترجاع)") from e
+
+    # ARCH-S3 EXPAND: compare canonical retrieval out-of-band. The direct path is
+    # still the declared primary until live parity is accepted; no response data
+    # comes from shadow and no canonical failure is silently used as a fallback.
     await _shadow_canonical_retrieval(question, tenant_id, k, docs, field_id=field_id, crop=crop)
 
     # لا سياق ⇒ رفض صريح بلا مصادر (لا نستدعي النموذج لئلّا يُجيب من معرفته).

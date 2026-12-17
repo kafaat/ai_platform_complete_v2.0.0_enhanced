@@ -36,7 +36,7 @@
     "architecture_domain": "agents",
     "component_kind": "service",
     "python_files": 44,
-    "python_loc": 10171,
+    "python_loc": 10198,
     "tests": 1,
     "routes": 15,
     "main": "services/ai_agronomist/main.py",
