@@ -78,3 +78,80 @@ def test_chaos_harness_does_not_hide_e2e_or_outbox_failures() -> None:
     assert "e2e_field_imagery_ai.sh || true" not in script
     assert "outbox_reliability_check.sh || true" not in script
     assert "bash scripts/recovery/recovery_smoke.sh" in script
+
+
+def test_live_runtime_job_stays_isolated_and_cleans_only_attempted_stacks():
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/sahool-production-gates.yml").read_text())[
+        "jobs"
+    ]
+    job = jobs["runtime-stack-e2e-chaos"]
+    assert "github.event_name == 'workflow_dispatch'" in job["if"]
+    assert "vars.RUN_LIVE_RUNTIME_TESTS == 'true'" in job["if"]
+    assert job["env"]["BASE_URL"] == "http://localhost"
+    assert "github.run_attempt" in job["env"]["COMPOSE_PROJECT_NAME"]
+    steps = {step.get("name"): step for step in job["steps"]}
+    start = steps["Start Docker Compose runtime"]["run"]
+    assert start.index("config --quiet") < start.index("attempted=true") < start.index("up -d")
+    assert "steps.runtime.outputs.attempted == 'true'" in steps["Stop runtime"]["if"]
+    assert "rag_live_parity_receipt_guard.py" in steps["Verify live RAG parity"]["run"]
+
+
+def test_chaos_requires_each_outage_and_recovers_on_failure(tmp_path):
+    import os
+    import shutil
+
+    for directory in ("scripts", "scripts/recovery", "bin"):
+        (tmp_path / directory).mkdir(exist_ok=True)
+    shutil.copy(ROOT / "scripts/chaos/run_chaos_tests.sh", tmp_path / "chaos.sh")
+    for name in ("scripts/runtime_smoke.sh", "scripts/recovery/recovery_smoke.sh"):
+        (tmp_path / name).write_text("exit 0\n")
+    services = [
+        "sahool-redis",
+        "sahool-nats",
+        "sahool-raster-service",
+        "sahool-rag-retrieval",
+        "sahool-knowledge-graph",
+        "sahool-ai-agronomist",
+    ]
+    (tmp_path / "services").write_text("\n".join(services) + "\n")
+    docker = tmp_path / "bin/docker"
+    docker.write_text(
+        """#!/bin/bash
+shift 3
+case "$1" in
+  ps) if [[ "$*" == *--services* ]]; then
+        if [[ "$CASE" == missing ]]; then tail -n +2 services
+        elif [[ -e stopped && "$CASE" != still_running ]]; then grep -vxF "$(cat stopped)" services
+        else cat services; fi
+      fi ;;
+  stop) echo stop >> calls
+        echo "$2" > stopped
+        if [[ "$CASE" == stop_failed ]]; then exit 9; fi ;;
+  up) echo restore >> calls
+      if [[ "$CASE" != not_restored ]]; then rm -f stopped; fi ;;
+esac
+exit 0
+"""
+    )
+    docker.chmod(0o700)
+    curl = tmp_path / "bin/curl"
+    curl.write_text("#!/bin/bash\nexit 0\n")
+    curl.chmod(0o700)
+    for case in ("missing", "still_running", "stop_failed", "not_restored", "ok"):
+        (tmp_path / "calls").write_text("")
+        (tmp_path / "stopped").unlink(missing_ok=True)
+        result = subprocess.run(
+            ["bash", "chaos.sh"],
+            cwd=tmp_path,
+            env={"PATH": f"{tmp_path}/bin:{os.defpath}", "CASE": case, "CHAOS_WAIT_SECONDS": "0"},
+            capture_output=True,
+            timeout=10,
+        )
+        calls = (tmp_path / "calls").read_text().splitlines()
+        assert (result.returncode == 0) == (case == "ok"), case
+        if case == "ok":
+            assert calls == ["stop", "restore"] * len(services)
+        elif case != "missing":
+            assert "restore" in calls
