@@ -27,35 +27,44 @@
 
 BEGIN;
 
--- Snapshot sticky contract state BEFORE any broad GRANT runs: if either platform role
--- already existed and had direct imagery_automation_fields writes revoked, a routine
--- restart with revoke_direct_imagery_writes=false must NOT silently re-grant them.
+-- Serialize phase transitions before reading any old ACL. Keep the marker outside
+-- public, where bootstrap grants DML on ALL TABLES to shared runtime accounts.
+SELECT pg_advisory_xact_lock(hashtextextended('sahool.platform.imagery.phase', 0));
+CREATE SCHEMA IF NOT EXISTS sahool_platform_control;
 DO $$
-DECLARE
-  already_revoked boolean := false;
 BEGIN
-  IF to_regclass('public.imagery_automation_fields') IS NOT NULL THEN
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_platform')
-       AND NOT has_table_privilege('sahool_platform', 'public.imagery_automation_fields', 'INSERT')
-       AND NOT has_table_privilege('sahool_platform', 'public.imagery_automation_fields', 'UPDATE')
-       AND NOT has_table_privilege('sahool_platform', 'public.imagery_automation_fields', 'DELETE')
-       AND NOT has_table_privilege('sahool_platform', 'public.imagery_automation_fields', 'TRUNCATE') THEN
-      already_revoked := true;
-    END IF;
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_platform_jobs')
-       AND NOT has_table_privilege('sahool_platform_jobs', 'public.imagery_automation_fields', 'INSERT')
-       AND NOT has_table_privilege('sahool_platform_jobs', 'public.imagery_automation_fields', 'UPDATE')
-       AND NOT has_table_privilege('sahool_platform_jobs', 'public.imagery_automation_fields', 'DELETE')
-       AND NOT has_table_privilege('sahool_platform_jobs', 'public.imagery_automation_fields', 'TRUNCATE') THEN
-      already_revoked := true;
-    END IF;
+  IF NOT EXISTS (SELECT FROM pg_namespace
+                 WHERE nspname = 'sahool_platform_control' AND nspowner = current_user::regrole) THEN
+    RAISE EXCEPTION 'unexpected platform control schema owner' USING ERRCODE = '42501';
   END IF;
-  PERFORM set_config('app.platform_imagery_contract_sticky', CASE WHEN already_revoked THEN 'true' ELSE 'false' END, true);
 END $$;
+REVOKE ALL ON SCHEMA sahool_platform_control FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS sahool_platform_control.imagery_phase (
+  singleton boolean PRIMARY KEY CHECK (singleton),
+  contracted boolean NOT NULL
+);
+REVOKE ALL ON TABLE sahool_platform_control.imagery_phase FROM PUBLIC;
 
--- Record requested flags in transaction-local GUCs for atomic SQL checks below.
-SELECT set_config('app.platform_revoke_requested', CASE WHEN :revoke_direct_imagery_writes THEN 'true' ELSE 'false' END, true);
-SELECT set_config('app.platform_rollback_allowed', CASE WHEN :allow_imagery_write_rollback THEN 'true' ELSE 'false' END, true);
+-- Bootstrap older installations once. Only a complete direct INSERT/UPDATE/DELETE
+-- grant on both existing principals proves legacy expand. PUBLIC does not count.
+-- On later runs the stored phase wins even after a full accidental re-grant.
+WITH legacy AS (
+  SELECT r.oid, count(DISTINCT a.privilege_type) AS writes
+  FROM pg_roles r
+  LEFT JOIN pg_class c ON c.oid = to_regclass('public.imagery_automation_fields')
+  LEFT JOIN LATERAL aclexplode(c.relacl) a
+    ON a.grantee = r.oid AND a.privilege_type IN ('INSERT','UPDATE','DELETE')
+  WHERE r.rolname IN ('sahool_platform','sahool_platform_jobs')
+  GROUP BY r.oid
+)
+INSERT INTO sahool_platform_control.imagery_phase AS phase (singleton, contracted)
+SELECT true, :revoke_direct_imagery_writes OR
+  (NOT :allow_imagery_write_rollback AND count(*) > 0 AND count(*) FILTER (WHERE writes = 3) <> 2)
+FROM legacy
+ON CONFLICT (singleton) DO UPDATE
+SET contracted = :revoke_direct_imagery_writes OR
+                 (phase.contracted AND NOT :allow_imagery_write_rollback);
+
 SELECT set_config('app.platform_login_requested', CASE WHEN :platform_enabled OR :platform_jobs_enabled THEN 'true' ELSE 'false' END, true);
 
 -- ── 1. sahool_platform (tenant-isolated HTTP principal: NOSUPERUSER NOBYPASSRLS NOINHERIT NOREPLICATION) ──
@@ -223,18 +232,28 @@ WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_r27_call_platform')
 \gexec
 
 -- ── 3. Sticky Contract Enforcement for imagery_automation_fields ──
--- Revoke when explicitly requested OR when previously revoked (unless explicit rollback is set).
-SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.imagery_automation_fields FROM %I', r.rolname)
-FROM (VALUES ('sahool_platform'), ('sahool_platform_jobs')) AS r(rolname)
-WHERE to_regclass('public.imagery_automation_fields') IS NOT NULL
-  AND (
-    current_setting('app.platform_revoke_requested') = 'true'
-    OR (
-      current_setting('app.platform_imagery_contract_sticky') = 'true'
-      AND current_setting('app.platform_rollback_allowed') <> 'true'
-    )
-  )
-\gexec
+-- A missing target cannot certify a successful contract.
+DO $$
+DECLARE
+  principal text;
+BEGIN
+  IF (SELECT contracted FROM sahool_platform_control.imagery_phase WHERE singleton) THEN
+    IF to_regclass('public.imagery_automation_fields') IS NULL THEN
+      RAISE EXCEPTION 'imagery contract requires public.imagery_automation_fields';
+    END IF;
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.imagery_automation_fields
+      FROM sahool_platform, sahool_platform_jobs;
+    -- REVOKE from a named role cannot cancel PUBLIC or indirect privileges.
+    -- Never change unrelated consumers' grants to make this check pass.
+    FOREACH principal IN ARRAY ARRAY['sahool_platform','sahool_platform_jobs'] LOOP
+      IF has_table_privilege(principal, 'public.imagery_automation_fields', 'INSERT,UPDATE,DELETE,TRUNCATE')
+         OR has_any_column_privilege(principal, 'public.imagery_automation_fields', 'INSERT,UPDATE') THEN
+        RAISE EXCEPTION 'effective imagery write remains for % after contract; inspect PUBLIC and column grants', principal
+          USING ERRCODE = '42501';
+      END IF;
+    END LOOP;
+  END IF;
+END $$;
 
 -- ── 4. Negative least-privilege guard: shared app/jobs roles MUST NEVER hold sahool_r27_call_platform ──
 SELECT format('REVOKE %I FROM %I', 'sahool_r27_call_platform', r.rolname)
