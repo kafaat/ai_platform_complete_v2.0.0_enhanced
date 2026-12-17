@@ -1,6 +1,12 @@
 from datetime import UTC, datetime
 
 import pytest
+from api.controller_edge_adapter import (
+    build_controller_capability_snapshot,
+    build_controller_handshake,
+    controller_capability_to_graph_input,
+    normalize_controller_telemetry,
+)
 from api.canonical_irrigation_capability_graph import (
     build_canonical_irrigation_capability_graph,
     irrigation_capability_graph_to_mpc_constraints,
@@ -110,6 +116,9 @@ def _energy(**overrides):
 
 def _controller(**overrides):
     data = {
+        "tenant_id": "tenant-1",
+        "status": "verified",
+        "operational_eligible": True,
         "controller_id": "controller-1",
         "machine_id": "machine-1",
         "certification_status": "certified",
@@ -308,6 +317,94 @@ def test_unbound_owner_payload_does_not_influence_blocked_graph(link, key, kind)
     assert left.to_dict() == right.to_dict()
     assert "private-" not in str(left.to_dict())
     assert irrigation_capability_graph_to_mpc_constraints(left)["status"] == "blocked"
+
+
+def _real_controller_snapshot(*, tenant="tenant-1", alarms=None):
+    now = datetime(2026, 12, 17, tzinfo=UTC)
+    handshake = build_controller_handshake(
+        tenant_id=tenant,
+        controller_id="controller-1",
+        machine_id="machine-1",
+        protocol="mqtt",
+        provider="synthetic",
+        model=None,
+        firmware_version=None,
+        integration_mode="dry_run",
+        capabilities={"read_status": True, "read_position": True, "start_stop": True},
+        certification_status="certified",
+        identity_fingerprint="synthetic-identity-1234",
+        observed_at=now,
+    )
+    telemetry = normalize_controller_telemetry(
+        handshake=handshake,
+        payload={"connection_status": "online", "alarm_codes": alarms or []},
+        sequence_number=1,
+        observed_at=now,
+        received_at=now,
+        source_message_id="synthetic-event-1",
+    )
+    return build_controller_capability_snapshot(handshake=handshake, telemetry=telemetry, now=now)
+
+
+def test_controller_snapshot_adapter_retains_authority():
+    snapshot = _real_controller_snapshot(alarms=["synthetic-alarm"])
+    assert snapshot.status == "blocked"
+    projected = controller_capability_to_graph_input(snapshot)
+    assert projected["tenant_id"] == snapshot.tenant_id
+    assert projected["status"] == snapshot.status
+    assert projected["operational_eligible"] is False
+
+
+def test_controller_snapshot_active_alarm_cannot_be_promoted():
+    snapshot = _real_controller_snapshot(alarms=["synthetic-alarm"])
+    assert snapshot.operational_eligible is False
+    graph = _build(controller=controller_capability_to_graph_input(snapshot))
+    assert graph.operational_eligible is False
+    assert irrigation_capability_graph_to_mpc_constraints(graph)["status"] == "blocked"
+
+
+def test_real_verified_controller_snapshot_reaches_graph():
+    snapshot = _real_controller_snapshot()
+    assert snapshot.operational_eligible is True
+    graph = _build(controller=controller_capability_to_graph_input(snapshot))
+    assert graph.operational_eligible is True
+
+
+@pytest.mark.parametrize("key", ["tenant_id", "machine_id"])
+@pytest.mark.parametrize("kind", ["foreign", "missing", "null", "empty"])
+def test_unbound_controller_payload_does_not_influence_graph(key, kind):
+    def variant(marker):
+        controller = _controller(
+            controller_id=f"private-controller-{marker}",
+            capability_digest=marker * 64,
+            capabilities={"read_status": True, "read_position": True, "start_stop": True},
+        )
+        if kind == "missing":
+            controller.pop(key)
+        else:
+            controller[key] = {"foreign": "other-owner", "null": None, "empty": ""}[kind]
+        return _build(controller=controller, now=datetime(2026, 12, 17, tzinfo=UTC))
+
+    first, second = variant("1"), variant("2")
+    assert first.operational_eligible is False
+    assert second.operational_eligible is False
+    assert first.to_dict() == second.to_dict()
+    assert "private-controller-" not in str(first.to_dict())
+    assert irrigation_capability_graph_to_mpc_constraints(first)["status"] == "blocked"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"status": "blocked"},
+        {"operational_eligible": False},
+        {"operational_eligible": 1},
+        {"blocking_reasons": ["CONTROLLER_ACTIVE_ALARM"]},
+    ],
+)
+def test_controller_snapshot_cannot_override_owner_block(overrides):
+    graph = _build(controller=_controller(**overrides))
+    assert graph.operational_eligible is False
 
 
 pytestmark = pytest.mark.unit
