@@ -1369,12 +1369,7 @@ async def field_available_dates(
     ),
     months: int = Query(24, ge=1, le=24),
 ):
-    """Return real imagery acquisition dates with ready/COG status for a field.
-
-    This endpoint is used by MapHub's scene selector. It must be tenant-filtered
-    and must report dates from actual persisted/generated COGs, not from the UI
-    or a provider search alone.
-    """
+    """Return tenant-scoped acquisition dates with persisted COG status for MapHub."""
     await _require_field_tenant(field_id, hide_existence=True)
     wanted = [_normalize_index(index)] if index else []
     by_date, _add = create_date_accumulator(
@@ -1385,9 +1380,11 @@ async def field_available_dates(
 
     for lid in _field_layers.get(field_id, []):
         lyr = _layers.get(lid)
-        if not lyr or not lyr.get("cog_url"):
+        if not lyr or lyr.get("field_id", field_id) != field_id:
             continue
         idx = lyr.get("index")
+        if not layer_serves_timeseries(lyr, idx, _REQ_TENANT.get()):
+            continue
         if wanted and _normalize_index(idx) not in wanted:
             continue
         _add(
@@ -1395,9 +1392,12 @@ async def field_available_dates(
             idx=idx,
             has_cog=True,
             cloud_pct=lyr.get("cloud_pct"),
-            scene_id=(lyr.get("provenance") or {}).get("scene_id")
-            if isinstance(lyr.get("provenance"), dict)
-            else None,
+            scene_id=lyr.get("scene_id")
+            or (
+                lyr["provenance"].get("scene_id")
+                if isinstance(lyr.get("provenance"), dict)
+                else None
+            ),
         )
 
     try:

@@ -818,6 +818,27 @@ def indicator_grid_from_payload(
     provenance = product.get("provenance") if isinstance(product, dict) else None
     if isinstance(provenance, dict) and provenance.get("scene_id"):
         quality["scene_id"] = provenance["scene_id"]
+        if (
+            payload.get("signed_ndvi_verified") is True
+            and payload.get("index") == "ndvi"
+            and product.get("quality_gate_passed") is True
+            and product.get("estimated") is False
+            and product.get("field_id") == payload.get("field_id")
+            and product.get("index") == "ndvi"
+            and provenance.get("algorithm_version")
+            and provenance.get("qa_mask_version")
+        ):
+            # The full-resolution COG mean is distinct from the display grid's mean.
+            stats = payload.get("stats")
+            if payload.get("stats_basis") == "source_pixels" and isinstance(stats, dict):
+                mean = stats.get("mean")
+                if type(mean) in (float, int) and -1 <= mean <= 1:
+                    quality["source_pixel_mean"] = mean
+            quality.update(
+                signed_ndvi_verified=True,
+                algorithm_version=provenance["algorithm_version"],
+                qa_mask_version=provenance["qa_mask_version"],
+            )
     acq = payload.get("acquisition_date") or payload.get("date")
     if isinstance(provenance, dict):
         acq = provenance.get("acquisition_datetime") or provenance.get("capture_datetime") or acq
