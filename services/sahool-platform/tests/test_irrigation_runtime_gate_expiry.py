@@ -8,23 +8,37 @@ from api import irrigation_runtime_orchestrator as runtime
 
 
 @pytest.mark.parametrize(
-    ("initial_allowed", "final_allowed", "elapsed", "final_digest", "final_coords", "expected"),
+    (
+        "initial_allowed",
+        "final_allowed",
+        "elapsed",
+        "final_digest",
+        "final_coords",
+        "final_graph",
+        "expected",
+    ),
     [
-        (True, True, 60, "gate", (20, 45), ["executability_gate"]),
-        (True, False, 0, "gate", (20, 45), ["executability_gate"]),
-        (False, True, 0, "gate", (20, 45), ["executability_gate"]),
-        (True, True, 0, "gate", (20, 45), []),
-        (False, False, 0, "gate", (20, 45), []),
-        (True, True, 0, "different", (20, 45), ["executability_gate"]),
-        (True, True, 0, "gate", (21, 45), ["field_location"]),
-        (True, True, 0, "gate", (20, 46), ["field_location"]),
-        (True, True, 0, "gate", (None, 45), ["field_location"]),
-        (True, True, 0, "gate", (20, None), ["field_location"]),
-        (True, True, 60, "gate", (21, 46), ["field_location", "executability_gate"]),
+        (True, True, 60, "gate", (20, 45), ("verified", True), ["executability_gate"]),
+        (True, False, 0, "gate", (20, 45), ("verified", True), ["executability_gate"]),
+        (False, True, 0, "gate", (20, 45), ("verified", True), ["executability_gate"]),
+        (True, True, 0, "gate", (20, 45), ("verified", True), []),
+        (False, False, 0, "gate", (20, 45), ("verified", True), []),
+        (True, True, 0, "different", (20, 45), ("verified", True), ["executability_gate"]),
+        (True, True, 0, "gate", (21, 45), ("verified", True), ["field_location"]),
+        (True, True, 0, "gate", (20, 46), ("verified", True), ["field_location"]),
+        (True, True, 0, "gate", (None, 45), ("verified", True), ["field_location"]),
+        (True, True, 0, "gate", (20, None), ("verified", True), ["field_location"]),
+        (
+            True, True, 60, "gate", (21, 46), ("verified", True),
+            ["field_location", "executability_gate"],
+        ),
+        (True, True, 0, "gate", (20, 45), ("blocked", False), ["irrigation_capability"]),
+        (True, True, 0, "gate", (20, 45), ("degraded", False), ["irrigation_capability"]),
+        (True, True, 0, "gate", (20, 45), ("verified", False), ["irrigation_capability"]),
     ],
 )
 def test_reopened_transaction_rechecks_effective_commissioning_gate(
-    monkeypatch, initial_allowed, final_allowed, elapsed, final_digest, final_coords, expected
+    monkeypatch, initial_allowed, final_allowed, elapsed, final_digest, final_coords, final_graph, expected
 ):
     base = datetime(2026, 12, 12, 12, tzinfo=UTC)
 
@@ -55,7 +69,11 @@ def test_reopened_transaction_rechecks_effective_commissioning_gate(
             raise AssertionError(sql)
 
     async def capability(*args, **kwargs):
-        return {"capability_digest": "cap"}
+        return {
+            "capability_digest": "cap",
+            "status": final_graph[0],
+            "operational_eligible": final_graph[1],
+        }
 
     monkeypatch.setattr(runtime, "datetime", Clock)
     monkeypatch.setattr(runtime, "_latest_capability_graph", capability)
