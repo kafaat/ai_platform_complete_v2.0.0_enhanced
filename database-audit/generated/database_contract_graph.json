@@ -15202,7 +15202,8 @@
         "services/raster-service/follow_up_runtime.py",
         "services/sahool-platform/api/imagery_automation.py",
         "services/sahool-platform/api/routers/fields.py",
-        "services/sahool-platform/api/routers/seasons.py"
+        "services/sahool-platform/api/routers/seasons.py",
+        "services/sahool-platform/workers/advisor_ndvi_projection.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/spatial_sync.py",
@@ -15646,6 +15647,7 @@
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/sahool-platform/tests/test_ui20_field_workspace_backend_facade_guard.py",
         "services/sahool-platform/tests/test_yield_map_ingestion.py",
+        "services/sahool-platform/workers/advisor_ndvi_projection.py",
         "services/scout-ingest-service/grants_admin_api.py",
         "services/scout-ingest-service/main.py",
         "services/scout-ingest-service/media_api.py",
@@ -16114,7 +16116,8 @@
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/automation.py",
         "services/sahool-platform/api/routers/field_completeness.py",
-        "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py"
+        "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
+        "services/sahool-platform/workers/advisor_ndvi_projection.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/imagery_automation.py"
@@ -22724,7 +22727,8 @@
       "code_readers": [
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/freshness_store.py",
-        "services/sahool-platform/api/weather_automation.py"
+        "services/sahool-platform/api/weather_automation.py",
+        "services/sahool-platform/workers/advisor_weather_cell.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/weather_automation.py"
@@ -22758,7 +22762,8 @@
         "services/sahool-platform/api/field_state_projection.py",
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/routers/automation.py",
-        "services/sahool-platform/api/weather_automation.py"
+        "services/sahool-platform/api/weather_automation.py",
+        "services/sahool-platform/workers/advisor_weather_cell.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/weather_automation.py"

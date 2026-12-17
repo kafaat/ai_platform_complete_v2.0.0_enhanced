@@ -9946,6 +9946,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_advisor_signed_grid.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/raster-service/test_cdse_ndvi_signed_reflectance.py",
           "signal": "pytest.mark.unit"
         },
@@ -10176,6 +10181,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_advisor_field_sync.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_agronomic_replay_shape.py",
           "signal": "pytest.mark.unit"
         },
@@ -10363,6 +10373,7 @@
         "mobile/sahool_app/test/features/satellite/satellite_screen_test.dart",
         "services/indicators-service/tests/test_observation_store.py",
         "services/raster-service/test_acquisition_date_provenance.py",
+        "services/raster-service/test_advisor_signed_grid.py",
         "services/raster-service/test_cdse_ndvi_signed_reflectance.py",
         "services/raster-service/test_clip_grid.py",
         "services/raster-service/test_clip_polygon_all_paths.py",
@@ -10408,6 +10419,7 @@
         "services/vegetation-analysis-service/test_vegetation_production_contract.py",
         "services/vegetation-analysis-service/test_water_stress_availability.py",
         "tests/test_real_data.py",
+        "tests_v9/test_advisor_field_sync.py",
         "tests_v9/test_agronomic_replay_shape.py",
         "tests_v9/test_confidence_failures.py",
         "tests_v9/test_cropwise_evidence_quality.py",

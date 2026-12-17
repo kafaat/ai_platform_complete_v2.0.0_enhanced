@@ -117,6 +117,37 @@ async def observe(client, tenant, field, scene, acquired):
     return revision, mean
 
 
+def _projection_is_current(row, scene, acquired, revision, mean):
+    require(row and row["revision"] == revision, "field_or_geometry_mismatch")
+    last = row["last_image_date"]
+    require(
+        last is None
+        or last < acquired
+        or (last == acquired and row["last_image_id"] in {None, scene}),
+        "newer_or_conflicting_scene",
+    )
+    previous, value = row["last_ndvi_date"], row["last_ndvi_mean"]
+    require((previous is None) == (value is None), "partial_existing_measurement")
+    if previous is None:
+        return False
+    require(previous <= acquired, "newer_measurement")
+    if previous < acquired:
+        return False
+    require(value == mean, "conflicting_measurement")
+    return True
+
+
+def _verify_projection_readback(before, after, acquired, revision, mean):
+    require(
+        after
+        and after["revision"] == revision
+        and after["last_ndvi_date"] == acquired
+        and after["last_ndvi_mean"] == mean
+        and all(after[key] == before[key] for key in ("last_image_id", "last_image_date")),
+        "projection_readback_failed",
+    )
+
+
 async def project(conn, tenant, field, scene, acquired, revision, mean):
     selectors(tenant, field, scene, acquired)
     require(type(revision) is int and revision >= 0 and finite(mean, -1, 1), "invalid_observation")
@@ -126,31 +157,11 @@ async def project(conn, tenant, field, scene, acquired, revision, mean):
         await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
         require(await conn.fetchval(ACCESS), "owner_function_or_role_unavailable")
         row = await conn.fetchrow(READ, tenant, field)
-        require(row and row["revision"] == revision, "field_or_geometry_mismatch")
-        last = row["last_image_date"]
-        require(
-            last is None
-            or last < acquired
-            or (last == acquired and row["last_image_id"] in {None, scene}),
-            "newer_or_conflicting_scene",
-        )
-        previous, value = row["last_ndvi_date"], row["last_ndvi_mean"]
-        require((previous is None) == (value is None), "partial_existing_measurement")
-        if previous is not None:
-            require(previous <= acquired, "newer_measurement")
-            if previous == acquired:
-                require(value == mean, "conflicting_measurement")
-                return "already_current"
+        if _projection_is_current(row, scene, acquired, revision, mean):
+            return "already_current"
         await conn.fetchval(WRITE, field, mean, acquired)
         after = await conn.fetchrow(READ, tenant, field)
-        require(
-            after
-            and after["revision"] == revision
-            and after["last_ndvi_date"] == acquired
-            and after["last_ndvi_mean"] == mean
-            and all(after[key] == row[key] for key in ("last_image_id", "last_image_date")),
-            "projection_readback_failed",
-        )
+        _verify_projection_readback(row, after, acquired, revision, mean)
     return "projected"
 
 

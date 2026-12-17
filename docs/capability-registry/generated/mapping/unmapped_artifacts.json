@@ -10488,6 +10488,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/workers/advisor_weather_cell.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sam2-inference/__init__.py",
     "kind": "backend"
   },
@@ -11497,6 +11501,18 @@
   },
   {
     "path": "tests/runtime/test_phase9_iot_execution_runtime.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests/runtime/test_v27_advisor_probe.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests/runtime/test_v27_db_inventory.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests/runtime/test_v27_optional_services.py",
     "kind": "tests"
   },
   {
@@ -14485,6 +14501,10 @@
   },
   {
     "path": "tests_v9/test_resolve_merge_conflicts.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_reviewed_field_references.py",
     "kind": "tests"
   },
   {

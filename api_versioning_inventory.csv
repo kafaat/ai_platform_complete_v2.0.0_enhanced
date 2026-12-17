@@ -199,11 +199,11 @@ knowledge-graph,services/knowledge-graph/main.py,227,POST,/v1/nodes,upsert_node,
 knowledge-graph,services/knowledge-graph/main.py,240,POST,/v1/edges,upsert_edge,versioned
 knowledge-graph,services/knowledge-graph/main.py,257,GET,/v1/edges,edges,versioned
 knowledge-graph,services/knowledge-graph/main.py,282,POST,/graphql,graphql,graphql_facade
-local-ai-rag,services/local-ai-rag/main.py,1092,POST,/v1/query,query_endpoint,versioned
-local-ai-rag,services/local-ai-rag/main.py,1109,POST,/v1/ingest,ingest_endpoint,versioned
-local-ai-rag,services/local-ai-rag/main.py,1168,GET,/healthz,healthz,infra
-local-ai-rag,services/local-ai-rag/main.py,1186,GET,/health,legacy_health,infra
-local-ai-rag,services/local-ai-rag/main.py,1191,GET,/readyz,readyz,infra
+local-ai-rag,services/local-ai-rag/main.py,1123,POST,/v1/query,query_endpoint,versioned
+local-ai-rag,services/local-ai-rag/main.py,1140,POST,/v1/ingest,ingest_endpoint,versioned
+local-ai-rag,services/local-ai-rag/main.py,1201,GET,/healthz,healthz,infra
+local-ai-rag,services/local-ai-rag/main.py,1219,GET,/health,legacy_health,infra
+local-ai-rag,services/local-ai-rag/main.py,1224,GET,/readyz,readyz,infra
 mcp_servers,services/mcp_servers/generic_context_server.py,213,GET,/healthz,healthz,infra
 mcp_servers,services/mcp_servers/generic_context_server.py,218,GET,/readyz,readyz,infra
 mcp_servers,services/mcp_servers/generic_context_server.py,227,GET,/v1/mcp/tools,list_tools,versioned
@@ -252,7 +252,7 @@ rag-retrieval,services/rag-retrieval/main.py,224,GET,/healthz,healthz,infra
 rag-retrieval,services/rag-retrieval/main.py,229,GET,/metrics,metrics,infra
 rag-retrieval,services/rag-retrieval/main.py,290,GET,/readyz,readyz,infra
 rag-retrieval,services/rag-retrieval/main.py,330,POST,/v1/ingest,ingest,versioned
-rag-retrieval,services/rag-retrieval/main.py,429,POST,/v1/search,search,versioned
+rag-retrieval,services/rag-retrieval/main.py,431,POST,/v1/search,search,versioned
 raster-service,services/raster-service/main.py,64,GET,/runtime-identity,runtime_evidence_identity,infra
 raster-service,services/raster-service/routers/analysis.py,33,POST,/v1/zones/classify,zones_classify,versioned
 raster-service,services/raster-service/routers/analysis.py,51,POST,/v1/change/detect,change_detect,versioned

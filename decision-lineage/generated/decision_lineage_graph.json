@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 936,
+      "evidence_count": 939,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -756,6 +756,8 @@
         "services/sahool-platform/tests/test_yield_server_features.py",
         "services/sahool-platform/tests/test_zoning_grid_transport.py",
         "services/sahool-platform/validate_observations.py",
+        "services/sahool-platform/workers/advisor_ndvi_projection.py",
+        "services/sahool-platform/workers/advisor_weather_cell.py",
         "services/sahool-platform/workers/canonical_execution_learning_worker.py",
         "services/scout-ingest-service/credential_status.py",
         "services/scout-ingest-service/detection_link_api.py",
@@ -904,6 +906,7 @@
         "shared/ai/engine_proposal_review.py",
         "shared/ai/recommendation_runtime/decision_contracts.py",
         "shared/ai/recommendation_runtime/flags.py",
+        "shared/ai/reviewed_references.py",
         "shared/ai/structured_advisory.py",
         "shared/ai/tool_schema.py",
         "shared/autonomous_farm_os_phase9.py",
@@ -1910,7 +1913,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 481,
+      "evidence_count": 482,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2386,6 +2389,7 @@
         "shared/ai/recommendation_runtime/recommendation_runtime_pipeline.py",
         "shared/ai/recommendation_runtime/runtime_guardrail_adapter.py",
         "shared/ai/reference_approvals.py",
+        "shared/ai/reviewed_references.py",
         "shared/ai/seed_claims.py",
         "shared/ai/structured_advisory.py",
         "shared/ai/tool_audit.py",
@@ -3716,7 +3720,7 @@
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py"
       ],
-      "source_evidence_count": 936,
+      "source_evidence_count": 939,
       "target_evidence_count": 637,
       "static_supported": true,
       "runtime_verified": false
@@ -3941,7 +3945,7 @@
         "shared/ai/recommendation_runtime/human_review_repository.py"
       ],
       "source_evidence_count": 228,
-      "target_evidence_count": 481,
+      "target_evidence_count": 482,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3991,7 +3995,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 481,
+      "source_evidence_count": 482,
       "target_evidence_count": 56,
       "static_supported": true,
       "runtime_verified": false
@@ -4212,5 +4216,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "22b24888c076a8d18ed70c68eb1740cd0f60c27c0df1b1fe52d56937849aa069"
+  "content_sha256": "ea4fbcc7f6f655a18c8e03bc263bda124ed9ba7536e96fa9e715f2cafb1b57d8"
 }

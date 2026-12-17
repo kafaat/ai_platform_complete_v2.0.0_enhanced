@@ -176,7 +176,8 @@ def local_platform(container):
 def platform_job(target, script, selectors):
     """Send only job selectors via stdin to the verified local platform."""
     host, cid = target
-    source = Path(__file__).with_name(script).read_text(encoding="utf-8")
+    workers = Path(__file__).resolve().parents[1] / "services" / "sahool-platform" / "workers"
+    source = (workers / script).read_text(encoding="utf-8")
     proc = subprocess.run(
         ["docker", host, "exec", "-i", cid, "python", "-c", source],
         input=json.dumps(selectors, allow_nan=False).encode(),

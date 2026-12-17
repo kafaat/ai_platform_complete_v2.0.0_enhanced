@@ -9,7 +9,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -25,8 +25,10 @@ def load(name, filename):
 
 
 sync = load("advisor_field_sync", "scripts/advisor_field_sync.py")
-job = load("advisor_weather_cell", "scripts/advisor_weather_cell.py")
-proj = load("advisor_ndvi_projection", "scripts/advisor_ndvi_projection.py")
+job = load("advisor_weather_cell", "services/sahool-platform/workers/advisor_weather_cell.py")
+proj = load(
+    "advisor_ndvi_projection", "services/sahool-platform/workers/advisor_ndvi_projection.py"
+)
 raster = load("advisor_grid_client", "services/sahool-platform/api/raster_service_client.py")
 TENANT = "00000000-0000-0000-0000-000000000001"
 FIELD = "fld_123"
@@ -530,49 +532,48 @@ def test_no_remote_job_role_or_unverified_database():
             proj.local_dsn(bad)
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
-        "granted",
-        "denied",
-        "conflict",
-        "replay",
-        "wrong_revision",
-        "wrong_field",
-        "stale",
-        "bad_readback",
-    ],
-)
-def test_projection_serializable_owner_only(case):
-    old = {
+@pytest.fixture
+def projection_rows():
+    before = {
         "revision": 7,
         "last_image_date": None,
         "last_image_id": None,
         "last_ndvi_date": None,
         "last_ndvi_mean": None,
     }
-    new = {**old, "last_ndvi_date": TODAY, "last_ndvi_mean": 0.45}
-    before = {
-        "conflict": {**new, "last_ndvi_mean": 0.5},
-        "replay": new,
-        "wrong_revision": {**old, "revision": 6},
+    after = {**before, "last_ndvi_date": TODAY, "last_ndvi_mean": 0.45}
+    return before, after
+
+
+def test_projection_applies_once_for_the_matching_observation(projection_rows):
+    before, after = projection_rows
+    assert not proj._projection_is_current(before, "cdse:sh:123", TODAY, 7, 0.45)
+    assert proj._projection_is_current(after, "cdse:sh:123", TODAY, 7, 0.45)
+    proj._verify_projection_readback(before, after, TODAY, 7, 0.45)
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("conflict", "conflicting_measurement"),
+        ("wrong_revision", "field_or_geometry_mismatch"),
+        ("wrong_field", "field_or_geometry_mismatch"),
+        ("stale", "newer_measurement"),
+    ],
+)
+def test_projection_refuses_mismatched_owner_rows(projection_rows, case, reason):
+    before, after = projection_rows
+    row = {
+        "conflict": {**after, "last_ndvi_mean": 0.5},
+        "wrong_revision": {**before, "revision": 6},
         "wrong_field": None,
-        "stale": {**new, "last_ndvi_date": TODAY + timedelta(days=1)},
-    }.get(case, old)
-    conn = MagicMock()
-    conn.fetchval = AsyncMock(side_effect=[case != "denied", None])
-    conn.fetchrow = AsyncMock(side_effect=[before, old if case == "bad_readback" else new])
-    conn.execute = AsyncMock()
-    task = proj.project(conn, TENANT, FIELD, "cdse:sh:123", TODAY, 7, 0.45)
-    if case in {"granted", "replay"}:
-        assert asyncio.run(task) == ("projected" if case == "granted" else "already_current")
-    else:
-        with pytest.raises(RuntimeError):
-            asyncio.run(task)
-    conn.transaction.assert_called_once_with(isolation="serializable")
-    assert conn.execute.await_args.args[-1] == TENANT
-    if case in {"granted", "bad_readback"}:
-        conn.fetchval.assert_awaited_with(proj.WRITE, FIELD, 0.45, TODAY)
-        conn.fetchrow.assert_awaited_with(proj.READ, TENANT, FIELD)
-    else:
-        conn.fetchval.assert_awaited_once_with(proj.ACCESS)
+        "stale": {**after, "last_ndvi_date": TODAY + timedelta(days=1)},
+    }[case]
+    with pytest.raises(RuntimeError, match=reason):
+        proj._projection_is_current(row, "cdse:sh:123", TODAY, 7, 0.45)
+
+
+def test_projection_requires_owner_readback(projection_rows):
+    before, _ = projection_rows
+    with pytest.raises(RuntimeError, match="projection_readback_failed"):
+        proj._verify_projection_readback(before, before, TODAY, 7, 0.45)

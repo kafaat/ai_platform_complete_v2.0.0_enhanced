@@ -3088,6 +3088,29 @@
     ]
   },
   {
+    "path": "scripts/advisor_field_sync.py",
+    "kind": "other",
+    "candidates": [
+      {
+        "capability_id": "WX-002",
+        "score": 10,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
+        ]
+      },
+      {
+        "capability_id": "SAT-003",
+        "score": 8,
+        "signals": [
+          "content:NDVI",
+          "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
     "path": "scripts/certification/evidence_lab.py",
     "kind": "other",
     "candidates": [

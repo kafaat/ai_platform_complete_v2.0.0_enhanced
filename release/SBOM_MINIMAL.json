@@ -115,6 +115,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "6c3bc3a621cff08e6fd04fd2613597d7e55ffb3dfa87f67ffcf82f302497477f"
+        }
+      ],
+      "name": "docker-compose.v27.local.yml",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "237d2af1d8bdbeb593946fa247d25f0c5499e48df5ab2900d6a7c6ec043f0284"
         }
       ],
@@ -5675,7 +5685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "35505d000ded4c3aad533cf99ffc136cea6ece3d6f25e9e771e109e65e13d6d4"
+          "content": "60397086820183fa572fa22a8eccfc6879c9072d1b115b51ebcff2633643616a"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -23095,7 +23105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "06bed410db4380fa431044f8ca1098fcad0a2c9ba5f22e038b00753dbde21fc0"
+          "content": "8f2bd3ac00340b10958253d5ff1dcd26623492899505ea5ba7e5b08e48a04ba0"
         }
       ],
       "name": "services/local-ai-rag/main.py",
@@ -23555,7 +23565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b2533e9e8a3c82923291a0ee7d3e75719952a9aeaab04b9e39271e762bead751"
+          "content": "970529fff7b744bc97764f50c8a24c471be1b3eed4da7e7f030889e4ac0d7178"
         }
       ],
       "name": "services/qdrant-seed/reindex.py",
@@ -23615,7 +23625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2e5495431e409c05c9dce62b93d54ffa4211d639c22999e6ffc6533403e056d0"
+          "content": "1bcec4bbd6f3ac00605c0a990bf927462308ec521eb3431f262acb6859b3a4d4"
         }
       ],
       "name": "services/rag-retrieval/main.py",
@@ -23625,7 +23635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "068ed164823a3a5a615fd13b16d820bba54820e8e4bb24afd26c2cb4564f0b9d"
+          "content": "be4066e2b9796a503db3aed89891490f49a8b2d11b615b89bce0993094272696"
         }
       ],
       "name": "services/rag-retrieval/reindex_manifest.py",
@@ -24025,7 +24035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d5ea2bef1471f74ef195d704dec38204e032321098bb589689c7bbd3a61cb2a1"
+          "content": "4039dd271a464799f896b93fe66d34717734c586dfa0306772f599a4196103df"
         }
       ],
       "name": "services/raster-service/layer_lookup.py",
@@ -24595,7 +24605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "267663288087d57181461efa51e4c4c2345066c6b7750dbf1376691ba40e9d28"
+          "content": "98bc6eb76eceada379d84c195abc1ebef0dc1365de99acf062349d140495369e"
         }
       ],
       "name": "services/raster-service/routers/fields.py",
@@ -24889,6 +24899,16 @@
         }
       ],
       "name": "services/raster-service/test_acquisition_date_provenance.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f1fa863e6b50c6f687b3b37b55bc40428d1b2383e4a3826a9acabf0c2da89bc7"
+        }
+      ],
+      "name": "services/raster-service/test_advisor_signed_grid.py",
       "type": "file"
     },
     {
@@ -29275,7 +29295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "40f7e7d3abd114c815ce2d5e455788a0ecb06f853e3ae9ff1ed3db223234a796"
+          "content": "3ff80f926796a4107cfd0dd839a495d3b7ca121a89c72ae86f6b8508d52f6caa"
         }
       ],
       "name": "services/sahool-platform/api/raster_service_client.py",
@@ -34325,7 +34345,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "943ee556071715c8780dbef799925f717ae46d5b3e0b4b88094b1111d191ac3c"
+          "content": "9ed233dc01d9a6c518233f5589ffbb86bc17ee867783b950d66bfda20554d83d"
         }
       ],
       "name": "services/sahool-platform/core/rag/production_qdrant.py",
@@ -41225,6 +41245,26 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "09bf47fca76abcc5158f5697072f5a1af024e680b0da933a0c83d215cbcb8c69"
+        }
+      ],
+      "name": "services/sahool-platform/workers/advisor_ndvi_projection.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b0600a3df82c90a24084c86a685e0257fde605c98b9d0716d9c9797a0f6f1b1b"
+        }
+      ],
+      "name": "services/sahool-platform/workers/advisor_weather_cell.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "a1c5f25f719033ba6833abbcd31f4e85ef8c8dce1d278903cc3e09e41f3b2bca"
         }
       ],
@@ -44455,10 +44495,20 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "098641aee18e4435be60d3c25ab446ecda8a5669f6cb03ee9723262c3858d4ae"
+          "content": "b07299f407c2b8c9594ad5e306253895a5d03ff6a90750b0b8880b0f02009570"
         }
       ],
       "name": "shared/ai/reference_approvals.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "282a1c64fbb242423e4bc3900c5aae7c25d4e6f0349e1af558cd6ae9decf935d"
+        }
+      ],
+      "name": "shared/ai/reviewed_references.py",
       "type": "file"
     },
     {

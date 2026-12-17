@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "6e92aefec6f4627f8f376cbb1eeb877f23c2611d",
+  "measured_on": "bf272e7036f7767270d33d5250586b9d9bc1cf06",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "490ef6585f366ab15d557428a384cb901353b5744f056c64ae92888bfabfa154",
+  "measurement_input_digest": "f516b423986066e27a646c731467f675edc72b5b6567cd1c844bd802232f382e",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "3bee224329df765ae287283462588c69fdf3cb94addb7a1514e11168a77a191b",
+  "measurement_basis_digest": "74c8e004ac22bd7c7c0d8f6fe377eb5cca35c173e0551adaa4830e55c5ba6aa0",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -37,6 +37,10 @@
     {
       "path": "scripts/ops/recompute_water_lab_verdicts.py",
       "sha256": "0bc64403f8dd98790d7d559824a5e1fb12840a69d6b7c71a0801c46e72d41b05"
+    },
+    {
+      "path": "scripts/runtime/v27_db_inventory.py",
+      "sha256": "2af68b2f5a780b282c52a87d391f70353fe2f1cdf0f7015e8b9028bee27f8167"
     },
     {
       "path": "scripts/security/validate_rls_write_policies.py",
@@ -193,6 +197,10 @@
     {
       "path": "services/sahool-platform/core/workflow_engine.py",
       "sha256": "830cd4b5739adaf681c1978c5e9640c67098930194f8692b9a8c4b047d6de426"
+    },
+    {
+      "path": "services/sahool-platform/workers/advisor_ndvi_projection.py",
+      "sha256": "09bf47fca76abcc5158f5697072f5a1af024e680b0da933a0c83d215cbcb8c69"
     },
     {
       "path": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
