@@ -1,0 +1,53 @@
+name: Farmland graph owner payload RED
+on:
+  push:
+    branches: [qa/farmland-graph-owner-scope-20261217]
+    paths: [.github/workflows/farmland-graph-payload-red.yml]
+permissions:
+  contents: read
+jobs:
+  red:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: d965d7b098f210e44920d9189c3369afb398de60
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest==9.1.1
+      - name: Same owner-bound source, new native noninterference tests
+        env:
+          PYTHONPATH: services/sahool-platform
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d965d7b098f210e44920d9189c3369afb398de60
+          test "$(git rev-parse HEAD^)" = a3487db8570c674ca408a8cd28af044db25b8bac
+          test "$(git diff --name-only HEAD^ HEAD)" = tests_v9/test_canonical_irrigation_capability_graph.py
+          rc=0
+          python -m pytest -q --noconftest -o addopts= tests_v9/test_canonical_irrigation_capability_graph.py --junitxml="$RUNNER_TEMP/red.xml" || rc=$?
+          test "$rc" = 1
+          python - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          root = ET.parse(pathlib.Path(os.environ["RUNNER_TEMP"]) / "red.xml")
+          cases = root.findall(".//testcase")
+          failures = [c for c in cases if c.find("failure") is not None]
+          assert len(cases)==55, len(cases)
+          assert len(failures)==16, len(failures)
+          assert not any(c.find("error") is not None or c.find("skipped") is not None for c in cases)
+          for c in failures:
+              assert c.attrib["name"].startswith("test_unbound_owner_payload_does_not_influence_blocked_graph"), c.attrib
+              assert "left.to_dict() == right.to_dict()" in (c.find("failure").text or "")
+          print("RED: 16 expected noninterference assertion failures, 39 controls passed; synthetic graph unit tests only")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-graph-owner-payload-red
+          path: ${{ runner.temp }}/red.xml
+          if-no-files-found: error
+          retention-days: 7
