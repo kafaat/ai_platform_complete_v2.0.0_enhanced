@@ -128,7 +128,7 @@ _INGEST_CALLERS = [
 
 
 def test_only_local_ai_rag_calls_the_canonical_ingest():
-    writers = sorted(str(p.relative_to(ROOT)) for p in _all_sources() if _calls_rag_ingest(p))
+    writers = sorted(p.relative_to(ROOT).as_posix() for p in _all_sources() if _calls_rag_ingest(p))
     assert writers == _INGEST_CALLERS, (
         "a second writer of rag-retrieval /v1/ingest bypasses local-ai-rag's per-document "
         "serialisation (RAG-INGEST-CROSS-REPLICA-PUBLICATION-NOT-COORDINATED-01): " + str(writers)
@@ -294,9 +294,9 @@ def test_the_writer_detector_sees_every_way_to_reach_an_ingest_route(tmp_path, s
 
 def test_nothing_else_drives_the_index_write_path_directly():
     drivers = sorted(
-        str(p.relative_to(ROOT))
+        p.relative_to(ROOT).as_posix()
         for p in _all_sources()
-        if _drives_index_writes(p) and str(p.relative_to(ROOT)) not in _KNOWN_WRITE_PATHS
+        if _drives_index_writes(p) and p.relative_to(ROOT).as_posix() not in _KNOWN_WRITE_PATHS
     )
     assert drivers == [], (
         "a module calling the retriever's ingest/withdraw/settle or the Qdrant upsert "
@@ -390,3 +390,24 @@ def test_the_reference_seeder_accepts_only_the_reserved_tenants(tenant):
 def test_the_reference_seeder_refuses_a_tenant_it_could_publish_past_the_lock(tenant):
     with pytest.raises(RuntimeError):
         _seed_tenant_check(tenant)
+
+
+@pytest.mark.parametrize("flavour", ["windows", "posix"])
+def test_writer_allowlists_use_repository_paths(monkeypatch, flavour):
+    from pathlib import PurePosixPath, PureWindowsPath
+
+    root = PureWindowsPath("C:/v27") if flavour == "windows" else PurePosixPath("/v27")
+    monkeypatch.setitem(globals(), "ROOT", root)
+    sources = [root / name for name in _INGEST_CALLERS + sorted(_KNOWN_WRITE_PATHS)]
+    monkeypatch.setitem(globals(), "_all_sources", lambda: iter(sources))
+    monkeypatch.setitem(
+        globals(), "_calls_rag_ingest", lambda p: p in sources[: len(_INGEST_CALLERS)]
+    )
+    monkeypatch.setitem(
+        globals(), "_drives_index_writes", lambda p: p in sources[len(_INGEST_CALLERS) :]
+    )
+    test_only_local_ai_rag_calls_the_canonical_ingest()
+    test_nothing_else_drives_the_index_write_path_directly()
+    sources.append(root / "other/production_qdrant.py")
+    with pytest.raises(AssertionError, match="other/production_qdrant"):
+        test_nothing_else_drives_the_index_write_path_directly()

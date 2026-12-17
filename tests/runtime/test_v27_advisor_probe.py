@@ -153,3 +153,17 @@ def test_observe_requires_same_current_profile(case, monkeypatch, capsys):
     monkeypatch.setattr(urllib.request, "build_opener", lambda *a: client)
     probe._observe()
     assert json.loads(capsys.readouterr().out)["operational"] is (case == "matching")
+
+
+def test_unavailable_rag_does_not_report_measured_embedding_mismatch(monkeypatch, capsys):
+    import urllib.error
+    import urllib.request
+
+    client = Mock()
+    client.open.side_effect = urllib.error.HTTPError("local", 503, "unavailable", {}, None)
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *a: client)
+    probe._observe()
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["operational"] is False
+    assert receipt["embedding_parity"] is None
+    assert receipt["sparse_count"] is None
