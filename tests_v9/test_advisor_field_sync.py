@@ -51,7 +51,7 @@ def fixture_pack():
         "field_profile": {**SCOPE, **POINT, "region": "test-region"},
         "readiness": {"complete": True, "warnings": []},
         "active_season": dict(ACTIVE),
-        "generated_at": NOW.isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "weather_history": {"available": True},
         "crop_knowledge": {
             "crop_id": "maize",
@@ -69,8 +69,9 @@ def fixture_pack():
                 "cloud_pct": 0,
                 "coverage_ratio": 0.9,
                 "source_pixel_mean": 0.4,
-                "algorithm_version": "test-algorithm",
-                "qa_mask_version": "test-qa",
+                "algorithm_version": "cdse-evalscript-sha256:" + "a" * 64,
+                "qa_mask_version": "cdse-native-scl-datamask/3",
+                "grid_identity": {"geometry_revision": 7},
                 "signed_ndvi_verified": True,
             },
             "ndvi_grid": [[0.0, 0.4]],
@@ -160,6 +161,7 @@ def test_apply_never_promotes_queued_or_unpersisted_data_to_success():
     assert set(report["missing"]) == {
         "recent_signed_ndvi_with_scene_cloud_coverage",
         "persistent_weather_for_field",
+        "field_state_incomplete",
         "matching_persisted_ndvi",
     }
     assert call.call_args_list[3].kwargs["body"] == {}
@@ -200,7 +202,11 @@ def test_invalid_season_never_sent(key, value):
     "key,value",
     [
         ("signed_ndvi_verified", False),
-        ("scene_id", "cdse:sh:999"),
+        ("scene_id", "not-cdse"),
+        ("algorithm_version", "invalid"),
+        ("qa_mask_version", "unknown"),
+        ("grid_identity", None),
+        ("grid_identity", {"geometry_revision": False}),
         ("coverage_ratio", None),
         ("valid_pixel_ratio", False),
         ("cloud_pct", float("nan")),
@@ -213,6 +219,21 @@ def test_ndvi_proof_is_conjunctive(key, value):
     pack = fixture_pack()
     assert sync.check_scene(pack, TODAY)
     pack["imagery_timeline"]["ndvi_grid_quality"][key] = value
+    assert sync.check_scene(pack, TODAY) is None
+
+
+def test_day_representative_does_not_replace_signed_scene():
+    pack = fixture_pack()
+    timeline = pack["imagery_timeline"]
+    representative = timeline["per_indicator"]["ndvi"]["dates"][0]
+    representative.update(scene_id="cdse:sh:999", cloud_pct=0.1)
+    timeline["ndvi_grid_quality"]["cloud_pct"] = 9
+    scene = sync.check_scene(pack, TODAY)
+    assert scene["scene_id"] == "cdse:sh:123"
+    assert scene["cloud_pct"] == 9
+    representative["has_cog"] = False
+    assert sync.check_scene(pack, TODAY) is None
+    representative.update(has_cog=True, date=(TODAY - timedelta(days=1)).isoformat())
     assert sync.check_scene(pack, TODAY) is None
 
 
@@ -317,7 +338,48 @@ def test_wrong_logged_in_tenant_fails_before_any_field_reads(monkeypatch, capsys
     call.assert_called_once_with("/auth/me")
 
 
-def test_verified_field_projection_remains_scoped():
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        None,
+        0,
+        "invalid",
+        "2026-12-17T12:00:00",
+        (NOW - timedelta(days=1)).isoformat(),
+        (NOW + timedelta(days=1)).isoformat(),
+    ],
+    ids=["missing", "not_string", "invalid", "naive", "stale", "future"],
+)
+def test_memory_timestamp_must_be_current_before_first_write(stamp):
+    pack = fixture_pack()
+    if stamp is None:
+        pack.pop("generated_at")
+    else:
+        pack["generated_at"] = stamp
+    call = Mock(
+        side_effect=[
+            {**SCOPE, **POINT, "farm_id": "farm", "geometry": {"coordinates": [[1]]}},
+            pack,
+        ]
+    )
+    with pytest.raises(sync.Blocked, match="unverified_memory_timestamp"):
+        sync.sync_field(call, SimpleNamespace(tenant_id=TENANT, apply=True), FIELD, SEASON, {})
+    assert all("method" not in c.kwargs for c in call.call_args_list)
+
+
+@pytest.mark.parametrize(
+    "validity, expected",
+    [
+        ("valid", []),
+        ("degraded", []),
+        ("conflicted", ["field_state_incomplete"]),
+        ("insufficient", ["field_state_incomplete"]),
+        (None, ["field_state_incomplete"]),
+        ("unknown", ["field_state_incomplete"]),
+        ([], ["field_state_incomplete"]),
+    ],
+)
+def test_verified_field_projection_remains_scoped(validity, expected):
     pack = fixture_pack()
     call = Mock(
         side_effect=[
@@ -330,7 +392,7 @@ def test_verified_field_projection_remains_scoped():
             {
                 "field_id": FIELD,
                 "inputs": {"weather_age_hours": 0.3},
-                "validity": "valid",
+                **({"validity": validity} if validity is not None else {}),
                 "remote_sensing": {
                     "ndvi_date": TODAY.isoformat(),
                     "available": True,
@@ -342,8 +404,8 @@ def test_verified_field_projection_remains_scoped():
     args = SimpleNamespace(tenant_id=TENANT, apply=True, wait_seconds=0, weather_container=None)
     report = {"missing": []}
     sync.sync_field(call, args, FIELD, None, report)
-    assert report["missing"] == []
-    assert report["field_state"] == "valid"
+    assert report["missing"] == expected
+    assert report["field_state"] == validity
     assert all(not c.args[0].endswith("/imagery/refresh") for c in call.call_args_list)
 
 
@@ -421,6 +483,8 @@ def test_projection_stdin_never_transports_claimed_measurements(monkeypatch):
 )
 def test_projection_follows_registration_and_precedes_state(monkeypatch, registered, result):
     pack = fixture_pack()
+    # The daily representative and the independently verified grid can differ.
+    pack["imagery_timeline"]["per_indicator"]["ndvi"]["dates"][0]["scene_id"] = "cdse:sh:999"
     job_call = Mock(return_value=result)
     monkeypatch.setattr(sync, "run_projection", job_call)
     monkeypatch.setattr(sync, "run_weather", Mock(return_value=observation()))
@@ -461,6 +525,8 @@ def test_projection_follows_registration_and_precedes_state(monkeypatch, registe
     job_call.assert_called_once_with(
         args.weather_target, TENANT, FIELD, sync.check_scene(pack, TODAY)
     )
+    assert job_call.call_args.args[-1]["scene_id"] == "cdse:sh:123"
+    assert all(not c.args[0].endswith("/imagery/refresh") for c in call.call_args_list)
     assert call.call_args.args[0].endswith("/state")
     assert report["missing"] == ([] if result == "projected" else [result])
 
@@ -505,6 +571,16 @@ def test_projection_verified_raster_only(monkeypatch):
     assert fetch.call_args.kwargs["tenant_id"] == TENANT
     for key, bad in (
         ("stats_basis", "grid"),
+        (
+            "indicator_product",
+            {
+                **payload["indicator_product"],
+                "provenance": {
+                    **payload["indicator_product"]["provenance"],
+                    "scene_id": "cdse:sh:999",
+                },
+            },
+        ),
         ("grid_identity", {}),
         ("signed_ndvi_verified", False),
         ("tenant_id", "another"),

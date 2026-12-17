@@ -19805,7 +19805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dfe96e396e6581eb22398f5a275cfd4ff712241116c358f27bba0b9a39cf81cf"
+          "content": "48b08deb2ace933f88ada10bae62166c9cddd4c11a04a399e155212cd28cacd5"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -23085,7 +23085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c11af744ebb0c7dc93417a5b5ccfac90d8f6a11e2e0b2c2e9cf0991b901aff9c"
+          "content": "86f95d0c59e3c622874557d642bc53ddf881c4218f250d9315a181eaa233a03f"
         }
       ],
       "name": "services/local-ai-rag/Dockerfile",
@@ -23105,7 +23105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8f2bd3ac00340b10958253d5ff1dcd26623492899505ea5ba7e5b08e48a04ba0"
+          "content": "17e8831751ae36583c917cc6dc071944bc7a42e28d0ecda88ea59f86f2c0625e"
         }
       ],
       "name": "services/local-ai-rag/main.py",
@@ -31535,7 +31535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "334af4a29f0b7b8e2e7cb8f6a1b1666274c39ed89b9f1638c9edbea1691d7ac2"
+          "content": "d2b017b8a5e0c65d6f3be7595d35851ebba70ab852b98e89b3b4a2557b259eb0"
         }
       ],
       "name": "services/sahool-platform/api/weather_automation.py",
@@ -44485,7 +44485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "282a1c64fbb242423e4bc3900c5aae7c25d4e6f0349e1af558cd6ae9decf935d"
+          "content": "a7be4a76470a83d3c7f5d90105e47e31b29487d2089c6626288e089063ee38f2"
         }
       ],
       "name": "shared/ai/reviewed_references.py",

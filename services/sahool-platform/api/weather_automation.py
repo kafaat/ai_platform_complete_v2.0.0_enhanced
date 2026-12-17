@@ -110,9 +110,15 @@ class CachedWeather:
         observation_age = self.observation_age_seconds
         data = self.data if isinstance(self.data, dict) else {}
         return {
-            "lat": self.lat,
-            "lon": self.lon,
-            "data": self.data,
+            # A cell can serve multiple registrations. Never return the selected
+            # registration's coordinates or identity from a legacy cache entry.
+            "lat": round(self.lat, 3),
+            "lon": round(self.lon, 3),
+            "data": {
+                key: value
+                for key, value in data.items()
+                if key not in {"lat", "lon", "latitude", "longitude", "field_id", "tenant_id"}
+            },
             "fetched_at_epoch": round(self.fetched_at, 1),
             "observed_at": self.observed_at,
             "age_seconds": round(self.age_seconds, 1),
@@ -230,35 +236,33 @@ class WeatherAutomation:
         return {"tracked": len(fresh), "added": added, "removed": len(removed)}
 
     async def is_registered_cell(self, pool, field_id: str, lat: float, lon: float) -> bool:
-        return bool(
-            await pool.fetchval(
-                "SELECT 1 FROM weather_automation_locations "
-                "WHERE field_id = $1 AND location_key = $2 AND lat = $3 AND lon = $4",
-                field_id,
-                self._key_str(lat, lon),
-                lat,
-                lon,
-            )
+        # Registration retains the original point when a boundary edit stays
+        # in the same cell. Verify both keys with the registration's rounding.
+        key = self._key_str(lat, lon)
+        row = await pool.fetchrow(
+            "SELECT lat, lon FROM weather_automation_locations "
+            "WHERE field_id = $1 AND location_key = $2",
+            field_id,
+            key,
         )
+        return row is not None and self._key_str(row["lat"], row["lon"]) == key
 
     async def has_persisted_cell(
         self, pool, field_id: str, lat: float, lon: float, started: datetime, payload: dict
     ) -> bool:
-        return bool(
-            await pool.fetchval(
-                "SELECT 1 FROM weather_automation_cache c "
-                "JOIN weather_automation_locations l ON l.location_key = c.location_key "
-                "WHERE l.field_id = $1 AND c.location_key = $2 AND l.lat = $3 AND l.lon = $4 "
-                "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
-                "AND c.fetched_at >= $5 AND c.data_json = $6::jsonb",
-                field_id,
-                self._key_str(lat, lon),
-                lat,
-                lon,
-                started,
-                json.dumps(payload, allow_nan=False),
-            )
+        key = self._key_str(lat, lon)
+        row = await pool.fetchrow(
+            "SELECT l.lat, l.lon FROM weather_automation_cache c "
+            "JOIN weather_automation_locations l ON l.location_key = c.location_key "
+            "WHERE l.field_id = $1 AND c.location_key = $2 "
+            "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
+            "AND c.fetched_at >= $3 AND c.data_json = $4::jsonb",
+            field_id,
+            key,
+            started,
+            json.dumps(payload, allow_nan=False),
         )
+        return row is not None and self._key_str(row["lat"], row["lon"]) == key
 
     async def _persist_cache(self, lat: float, lon: float, payload: dict) -> None:
         if self._pool is None:
