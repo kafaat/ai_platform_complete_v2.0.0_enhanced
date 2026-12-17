@@ -1,0 +1,58 @@
+name: Materialize verified Farmland 1907 tree
+on:
+  push:
+    branches: [qa/farmland-graph-owner-scope-20261217]
+    paths: [.github/workflows/farmland-1907-materialize.yml]
+permissions:
+  contents: read
+jobs:
+  materialize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      SEED: a488a07946dcedab1f226e94742fc9518283511c
+      BASE: d59a7f699aa3d360131d8cce6d7197d01c0b28e2
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a488a07946dcedab1f226e94742fc9518283511c
+          fetch-depth: 0
+      - name: Validate artifact and materialize only its generated tree
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/fix/farmland-graph-owner-payload-20261217 | cut -f1)" = "$SEED"
+          test "$(git ls-remote origin refs/heads/codex/farmland-graph-owner-scope-20261217 | cut -f1)" = a3487db8570c674ca408a8cd28af044db25b8bac
+          test -z "$(git status --porcelain)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17159704315/zip" > "$RUNNER_TEMP/verified.zip"
+          printf '%s  %s\n' 7cf98176532cf1f59db6fca1478feeb030c3f0e6bcd6b74a111a6994c89bf7ff "$RUNNER_TEMP/verified.zip" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/verified"
+          unzip -q "$RUNNER_TEMP/verified.zip" -d "$RUNNER_TEMP/verified"
+          cd "$RUNNER_TEMP/verified"
+          sha256sum -c SHA256SUMS
+          grep -Fx "seed=$SEED" identity
+          grep -Fx "base_observed=$BASE" identity
+          grep -Fx "seed_tree=$(git -C "$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}')" identity
+          GENERATED_TREE=$(sed -n 's/^generated_tree=//p' identity)
+          test "$GENERATED_TREE" = 3f8c3d5515452f21446cb9c4f3a8747c1bcb530c
+          cd "$GITHUB_WORKSPACE"
+          git apply --index --check "$RUNNER_TEMP/verified/generated.patch"
+          git apply --index "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --name-status | diff -u "$RUNNER_TEMP/verified/paths.txt" -
+          test "$(git diff --cached --name-only | wc -l)" = 13
+          git diff --cached --exit-code -- .github services shared tests tests_v9 migrations mobile frontend
+          git diff --cached --check
+          test "$(git write-tree)" = "$GENERATED_TREE"
+          ref=refs/heads/ci/farmland-1907-verified-tree-20261217
+          test "$(git ls-remote origin "$ref" | cut -f1)" = "$SEED"
+          git -c user.name='Farmland verified artifact' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' -c core.hooksPath=/dev/null commit -m 'Materialize verified #1907 generated tree from run 50148159272'
+          test "$(git rev-parse 'HEAD^{tree}')" = "$GENERATED_TREE"
+          git push origin "HEAD:$ref"
+          test "$(git ls-remote origin "$ref" | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "VERIFIED_HEAD=$(git rev-parse HEAD)"
+          echo "VERIFIED_TREE=$GENERATED_TREE"
