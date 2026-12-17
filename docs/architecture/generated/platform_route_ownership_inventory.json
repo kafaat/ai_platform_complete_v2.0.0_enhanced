@@ -5,9 +5,9 @@
     "mapped_routes": 627,
     "surface_routes": 627
   },
-  "inventory_sha256": "d3bfd105db3068ada783179781915a07edb53ca58046e75e8ef3b30da9ea5acd",
+  "inventory_sha256": "8cee4e081323ac33cdcae9189f2e967b592d1d8ca67dac8071dc622774af6c65",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "03fb813aff79a1d014c8e97c22950f904c98d01e2dfbb71fe80f44fdbc7f9ed0",
+  "map_sha256": "3d1d0e03cfdd7eb4a8378dc468992dc015bd2f1873354a590e8349f76883a905",
   "routes": [
     {
       "classification": null,
@@ -505,7 +505,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/automation.py",
       "function": "imagery_automation_status_endpoint",
-      "line": 223,
+      "line": 240,
       "method": "GET",
       "owner": "raster-service",
       "owner_type": "compute-store",
@@ -5237,7 +5237,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/automation.py",
       "function": "automation_run_alerts_endpoint",
-      "line": 241,
+      "line": 258,
       "method": "POST",
       "owner": "weather-service",
       "owner_type": "system-of-record-target",

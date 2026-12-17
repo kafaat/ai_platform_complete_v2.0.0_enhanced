@@ -1,5 +1,5 @@
 {
-  "edge_count": 1289,
+  "edge_count": 1290,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -4693,6 +4693,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/platform_runtime.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://imagery_automation_fields",
+      "to": "db://imagery_automation_fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/automation.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -12910,7 +12920,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 700,
+    "READS": 701,
     "ROUTES_TO": 87,
     "WRITES": 430
   },
@@ -12927,8 +12937,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1131,
-      "resolved": 1130,
+      "observed": 1132,
+      "resolved": 1131,
       "unresolved_component_paths": 0
     }
   }
