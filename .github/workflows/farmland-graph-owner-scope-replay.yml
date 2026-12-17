@@ -1,0 +1,114 @@
+name: Farmland graph owner scope replay
+on:
+  push:
+    branches:
+      - qa/farmland-graph-owner-scope-20261217
+    paths:
+      - .github/workflows/farmland-graph-owner-scope-replay.yml
+permissions:
+  contents: read
+jobs:
+  owner-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d59a7f699aa3d360131d8cce6d7197d01c0b28e2
+          persist-credentials: false
+      - name: Replay exact source on pinned main and temporary candidate
+        run: |
+          python3 - <<'PY'
+          import ast
+          import importlib.util
+          import pathlib
+          import subprocess
+          import sys
+          
+          source = pathlib.Path("services/sahool-platform/api/canonical_irrigation_capability_graph.py")
+          fixtures = pathlib.Path("tests_v9/test_canonical_irrigation_capability_graph.py")
+          assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "d59a7f699aa3d360131d8cce6d7197d01c0b28e2"
+          for file, expected in [(source, "24e71272bde18eeb6ca503a7e9b750ad030bf0d6"), (fixtures, "39b0f7803a1f7b4866218e6f37077e39652cc4ed")]:
+              assert subprocess.check_output(["git", "hash-object", str(file)], text=True).strip() == expected
+          base = source.read_text()
+          anchor = '    blockers: list[str] = []\n    limitations: list[str] = []\n    for name in REQUIRED_LINKS:'
+          patch = '''    # These four canonical owner products carry tenant and project identity.
+              # An asset ID or digest alone does not establish that they belong to this graph.
+              for name, capability in (
+                  ("well", well),
+                  ("hydraulic", hydraulic),
+                  ("sprinkler", sprinkler),
+                  ("energy", energy),
+              ):
+                  for key, expected in (("tenant_id", tenant_id), ("project_id", project_id)):
+                      if not isinstance(expected, str) or not expected or capability.get(key) != expected:
+                          state = links[name]
+                          state["state"] = "blocked"
+                          state["operational_eligible"] = False
+                          state["blocking_reasons"] = sorted(
+                              set(state["blocking_reasons"]) | {f"OWNER_{key.upper()}_MISMATCH_OR_MISSING"}
+                          )
+          
+          '''
+          assert base.count(anchor) == 1
+          fixture_ast = ast.parse(fixtures.read_text())
+          test_defs = [n for n in fixture_ast.body if isinstance(n, ast.FunctionDef)]
+          def load(name):
+              spec = importlib.util.spec_from_file_location(name, source)
+              module = importlib.util.module_from_spec(spec)
+              sys.modules[name] = module
+              # Compile exact on-disk source so same-size bytecode caching cannot affect the replay.
+              exec(compile(source.read_text(), str(source), "exec"), module.__dict__)
+              scope = {
+                  "build_canonical_irrigation_capability_graph": module.build_canonical_irrigation_capability_graph,
+                  "irrigation_capability_graph_to_mpc_constraints": module.irrigation_capability_graph_to_mpc_constraints,
+              }
+              exec(compile(ast.Module(body=test_defs, type_ignores=[]), str(fixtures), "exec"), scope)
+              for link in ("well", "hydraulic", "sprinkler", "energy"):
+                  original = scope["_" + link]
+                  def bound(_original=original, **overrides):
+                      return _original(**({"tenant_id": "tenant-1", "project_id": "project-1"} | overrides))
+                  scope["_" + link] = bound
+              return module, scope
+          
+          def replay(label, expect_block):
+              module, scope = load(label)
+              positive = scope["_build"]()
+              assert positive.status == "verified"
+              assert module.irrigation_capability_graph_to_mpc_constraints(positive)["status"] == "available"
+              cases = 0
+              for link in ("well", "hydraulic", "sprinkler", "energy"):
+                  for key in ("tenant_id", "project_id"):
+                      for kind, value in (("foreign", "other-owner"), ("missing", None), ("null", None), ("empty", "")):
+                          capability = scope["_" + link]()
+                          if kind == "missing":
+                              capability.pop(key)
+                          else:
+                              capability[key] = value
+                          graph = scope["_build"](**{link + "_capability": capability})
+                          constraint = module.irrigation_capability_graph_to_mpc_constraints(graph)
+                          if expect_block:
+                              assert graph.status == "blocked" and graph.operational_eligible is False
+                              assert graph.weakest_link == link
+                              assert constraint["status"] == "blocked"
+                              assert f"{link.upper()}::OWNER_{key.upper()}_MISMATCH_OR_MISSING" in graph.blocking_reasons
+                          else:
+                              # All these are explicit negative controls: the old source wrongly authorizes them.
+                              assert graph.status == "verified" and constraint["status"] == "available"
+                          print(label, link, key, kind, graph.status, constraint["status"])
+                          cases += 1
+              existing = [fn for name, fn in scope.items() if name.startswith("test_")]
+              for fn in existing:
+                  fn()
+              print(label, "negative_controls", cases, "existing_fixture_tests", len(existing), "positive_control", 1)
+          
+          try:
+              replay("RED", False)
+              source.write_text(base.replace(anchor, patch + anchor))
+              replay("GREEN", True)
+          finally:
+              source.write_text(base)
+          assert subprocess.check_output(["git", "diff", "--name-only"], text=True).strip() == ""
+          print("SOURCE_RESTORED; isolated graph/MPC constraint replay only; no PG/HTTP/RLS or production acceptance")
+          
+          PY
