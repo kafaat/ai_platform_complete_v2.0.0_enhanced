@@ -1,0 +1,48 @@
+name: Derive Farmland 1901 exact-head capability impact
+on:
+  push:
+    branches: [ci/prepare-farmland-1901-generated-20261217]
+    paths: [.github/workflows/derive-farmland-1901-impact.yml]
+permissions:
+  contents: read
+jobs:
+  impact:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: b81b436d2e914a374f58044d4ee4de3c92809c1c
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install PyYAML==6.0.2
+      - name: Derive, do not waive or predeclare impact
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "b81b436d2e914a374f58044d4ee4de3c92809c1c"
+          test "$(git rev-parse 'HEAD^{tree}')" = "8bd1d791df3a4504353c53083c6f2d177f1ccf7d"
+          test -z "$(git status --porcelain)"
+          rc=0
+          python scripts/ci/pr_capability_impact_gate.py --base 8529dbbb9bb41ab818d18e761c3f69447339733f --head b81b436d2e914a374f58044d4ee4de3c92809c1c --output "$RUNNER_TEMP/impact.json" || rc=$?
+          test "$rc" -le 1
+          python - <<'PY'
+          import json, os, pathlib
+          a=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"impact.json").read_text())
+          assert a["git"]["base"]=="8529dbbb9bb41ab818d18e761c3f69447339733f" and a["git"]["head"]=="b81b436d2e914a374f58044d4ee4de3c92809c1c"
+          assert a["runtime_claims"] is False and a["production_certification"] is False
+          print("AFFECTED="+",".join(a["affected"]))
+          print("DIRECT="+",".join(a["direct"]))
+          print("GOVERNANCE_WIDE="+str(a["governance_wide"]))
+          print("DERIVATION_ONLY: declaration gate still required")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-1901-exact-impact
+          path: ${{ runner.temp }}/impact.json
+          if-no-files-found: error
+          retention-days: 7
