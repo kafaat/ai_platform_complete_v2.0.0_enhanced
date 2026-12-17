@@ -19,12 +19,14 @@ SECRET = "must-never-be-disclosed"
 
 def test_overlay_is_registered_and_changes_only_profiles():
     local = "docker-compose.v27.local.yml"
-    roster = json.loads((ROOT / "docs/architecture/compose_file_roster.json").read_text("utf-8"))
+    roster = json.loads(
+        (ROOT / "docs/architecture/compose_file_roster.json").read_text(encoding="utf-8")
+    )
     assert roster["files"][local]["role"] == "overlay"
     assert "scripts/runtime/v27_optional_services.py" in roster["files"][local]["consumers"]
-    overlay = yaml.safe_load((ROOT / local).read_text("utf-8"))
+    overlay = yaml.safe_load((ROOT / local).read_text(encoding="utf-8"))
     assert overlay == {"services": {n: {"profiles": [p]} for n, p in tool.PROFILES.items()}}
-    base = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text("utf-8"))["services"]
+    base = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))["services"]
     for name in (BOT, WORKER):
         assert base[name]["healthcheck"]
         assert not any(name in spec.get("depends_on", {}) for spec in base.values())

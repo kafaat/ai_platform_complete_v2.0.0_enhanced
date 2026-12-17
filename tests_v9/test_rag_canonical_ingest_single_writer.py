@@ -153,7 +153,7 @@ def test_the_reviewed_uploader_cannot_write_to_rag_retrieval_directly():
     assert posts[0] in ast.walk(sender)
     assert "RAG_RETRIEVAL_URL" not in ast.unparse(sender)
     assert "sahool-rag-retrieval:8000" not in ast.unparse(sender)
-    assert "sahool-rag-retrieval:8000/v1/ingest" not in source
+    assert "sahool-rag-retrieval:8000/v1/ingest" not in source, "ingest must use the single writer"
     writes = [
         node
         for node in ast.walk(tree)
