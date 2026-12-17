@@ -503,9 +503,7 @@ async def _domain_changed_since_snapshot(
                 or ""
             )
         )
-        if current_capability != capability_digest or not _capability_graph_operational(
-            capability
-        ):
+        if current_capability != capability_digest or not _capability_graph_operational(capability):
             changed.append("irrigation_capability")
         gate = await _latest_executability_gate(
             conn, field_id=field_id, season_id=season_id, capability_digest=capability_digest

@@ -29,7 +29,12 @@ from api import irrigation_runtime_orchestrator as runtime
         (True, True, 0, "gate", (None, 45), ("verified", True), ["field_location"]),
         (True, True, 0, "gate", (20, None), ("verified", True), ["field_location"]),
         (
-            True, True, 60, "gate", (21, 46), ("verified", True),
+            True,
+            True,
+            60,
+            "gate",
+            (21, 46),
+            ("verified", True),
             ["field_location", "executability_gate"],
         ),
         (True, True, 0, "gate", (20, 45), ("blocked", False), ["irrigation_capability"]),
@@ -38,7 +43,14 @@ from api import irrigation_runtime_orchestrator as runtime
     ],
 )
 def test_reopened_transaction_rechecks_effective_commissioning_gate(
-    monkeypatch, initial_allowed, final_allowed, elapsed, final_digest, final_coords, final_graph, expected
+    monkeypatch,
+    initial_allowed,
+    final_allowed,
+    elapsed,
+    final_digest,
+    final_coords,
+    final_graph,
+    expected,
 ):
     base = datetime(2026, 12, 12, 12, tzinfo=UTC)
 

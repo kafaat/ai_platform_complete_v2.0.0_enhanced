@@ -284,7 +284,9 @@ async def test_capability_eligibility_matches_persisted_owner(
 @pytest.mark.parametrize(
     "status,eligible", [("blocked", False), ("degraded", False), ("verified", False)]
 )
-async def test_nonoperational_owner_graph_stops_before_gate_or_weather(monkeypatch, status, eligible):
+async def test_nonoperational_owner_graph_stops_before_gate_or_weather(
+    monkeypatch, status, eligible
+):
     class GraphConn(FakeConn):
         async def fetchrow(self, sql, *args):
             if "irrigation_executability_gates" in sql:
