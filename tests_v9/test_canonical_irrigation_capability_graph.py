@@ -366,6 +366,7 @@ def test_controller_owner_and_machine_binding_isolation(key, kind):
     [
         {"status": "blocked"},
         {"operational_eligible": False},
+        {"operational_eligible": 1},
         {"blocking_reasons": ["CONTROLLER_ACTIVE_ALARM"]},
     ],
 )
@@ -375,7 +376,8 @@ def test_graph_never_upgrades_blocked_controller(overrides):
     assert irrigation_capability_graph_to_mpc_constraints(graph)["status"] == "blocked"
 
 
-def test_real_controller_alarm_survives_adapter_to_graph():
+@pytest.mark.parametrize("integration_mode", ["dry_run", "human_approved_control"])
+def test_real_controller_alarm_survives_adapter_to_graph(integration_mode):
     from api.controller_edge_adapter import (
         build_controller_capability_snapshot,
         build_controller_handshake,
@@ -392,7 +394,7 @@ def test_real_controller_alarm_survives_adapter_to_graph():
         provider="synthetic",
         model=None,
         firmware_version=None,
-        integration_mode="human_approved_control",
+        integration_mode=integration_mode,
         capabilities={"read_status": True, "read_position": True, "start_stop": True},
         certification_status="certified",
         identity_fingerprint="synthetic-fingerprint",
@@ -410,7 +412,11 @@ def test_real_controller_alarm_survives_adapter_to_graph():
         snapshot = build_controller_capability_snapshot(
             handshake=handshake, telemetry=telemetry, now=now
         )
-        graph = _build(controller=controller_capability_to_graph_input(snapshot), now=now)
+        projected = controller_capability_to_graph_input(snapshot)
+        assert projected["tenant_id"] == snapshot.tenant_id
+        assert projected["status"] == snapshot.status
+        assert projected["operational_eligible"] is snapshot.operational_eligible
+        graph = _build(controller=projected, now=now)
         assert graph.operational_eligible is (not alarms)
         if alarms:
             assert "CONTROLLER::CONTROLLER_ACTIVE_ALARM" in graph.blocking_reasons
