@@ -26,7 +26,7 @@ import asyncio
 import logging
 import os
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from api.gis_geometry_guard import guard_field_geometry
 from api.raster_service_client import (
@@ -180,6 +180,20 @@ FOR SHARE OF f
     )
 
 
+def _coerce_pg_date(value: date | datetime | str | None) -> date | None:
+    """Convert ISO date/timestamp strings or date objects to ``datetime.date`` for asyncpg."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    raw = str(value).strip()
+    if not raw:
+        return None
+    return date.fromisoformat(raw[:10])
+
+
 class ImageryAutomation:
     """يتابع حقولاً، يكتشف صوراً جديدة، يُطلق حساب المؤشّرات.
 
@@ -201,6 +215,8 @@ class ImageryAutomation:
         self._batch_waits_unknown = 0
         #   disabled  = الانتظار مُعطَّل بالميزانيّة (IMAGERY_BATCH_WAIT_BUDGET_S=0)
         self._batch_waits_disabled = 0
+        self._persist_failures = 0
+        self._last_persist_error: str | None = None
 
     def set_pool(self, pool) -> None:
         """يربط pool القاعدة لتمكين الاستمرار الدائم."""
@@ -216,7 +232,11 @@ class ImageryAutomation:
         BYPASSRLS.
         """
         if tenant_id:
-            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant_id))
+            await conn.execute(
+                "SELECT set_config('app.current_tenant', $1, true), "
+                "set_config('app.tenant_id', $1, true)",
+                str(tenant_id),
+            )
 
     async def load_from_db(self, *, only_new: bool = False) -> int:
         """يحمّل الحقول المتابَعة + آخر صورة معروفة من القاعدة عند الإقلاع.
@@ -259,6 +279,23 @@ class ImageryAutomation:
             logger.warning("فشل تحميل أتمتة الصور من القاعدة: %s", e)
         return loaded
 
+    _IMAGERY_CALLER_ROLE = "sahool_r27_call_platform"
+
+    async def _execute_as_imagery_caller(self, conn, query: str, *args) -> None:
+        """Switch locally to ``sahool_r27_call_platform`` for a v307 SECURITY DEFINER call
+        and restore the prior ``current_user`` immediately on success."""
+        previous_role: str | None = None
+        if hasattr(conn, "fetchval"):
+            previous_role = await conn.fetchval("SELECT current_user")
+        switched = False
+        if previous_role and previous_role != self._IMAGERY_CALLER_ROLE:
+            await conn.execute(f"SET LOCAL ROLE {self._IMAGERY_CALLER_ROLE}")
+            switched = True
+        await conn.execute(query, *args)
+        if switched and previous_role:
+            quoted = previous_role.replace('"', '""')
+            await conn.execute(f'SET LOCAL ROLE "{quoted}"')
+
     async def register_on_connection(
         self, conn, *, field_id: str, tenant_id: str, bbox: list[float]
     ) -> None:
@@ -266,55 +303,52 @@ class ImageryAutomation:
 
         The caller owns the tenant transaction. A failure must roll it back,
         otherwise an acknowledged field could again lose its processing intent.
+        Switches locally to ``sahool_r27_call_platform`` for the duration of the
+        SECURITY DEFINER owner-write call and restores the prior role immediately
+        on success (if the call raises, the aborted transaction/savepoint rolls
+        back the local role automatically without masking the original error).
         """
         if not tenant_id or len(bbox) != 4:
             raise ValueError("tenant and four bounds are required")
-        await conn.execute(
-            "INSERT INTO imagery_automation_fields "
-            "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north) "
-            "VALUES ($1,$2::uuid,$3,$4,$5,$6) ON CONFLICT (field_id) DO NOTHING",
+        await self._execute_as_imagery_caller(
+            conn,
+            "SELECT public.write_imagery_automation_fields_track("
+            "$1::varchar, $2::uuid, $3::float8, $4::float8, $5::float8, $6::float8)",
             field_id,
             tenant_id,
             *bbox,
         )
 
-    async def _persist_field(self, tf: TrackedField) -> None:
+    async def _persist_field(self, tf: TrackedField) -> bool:
         if self._pool is None:
-            return
+            return True
         try:
             async with self._pool.acquire() as conn:
                 async with conn.transaction():
                     await self._set_tenant_context_if_any(conn, tf.tenant_id)
-                    await conn.execute(
-                        "INSERT INTO imagery_automation_fields "
-                        "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north, "
-                        " last_image_id, last_image_date, last_checked_at, "
-                        " last_indicator_job, new_images_found, check_errors) "
-                        "VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,NOW(),$9,$10,$11) "
-                        "ON CONFLICT (field_id) DO UPDATE SET "
-                        " tenant_id=COALESCE(EXCLUDED.tenant_id, imagery_automation_fields.tenant_id), "
-                        " bbox_west=EXCLUDED.bbox_west, bbox_south=EXCLUDED.bbox_south, "
-                        " bbox_east=EXCLUDED.bbox_east, bbox_north=EXCLUDED.bbox_north, "
-                        " last_image_id=EXCLUDED.last_image_id, "
-                        " last_image_date=EXCLUDED.last_image_date, "
-                        " last_checked_at=NOW(), "
-                        " last_indicator_job=EXCLUDED.last_indicator_job, "
-                        " new_images_found=EXCLUDED.new_images_found, "
-                        " check_errors=EXCLUDED.check_errors",
+                    await self._execute_as_imagery_caller(
+                        conn,
+                        "SELECT public.write_imagery_automation_fields_refresh("
+                        "$1::varchar, $2::uuid, $3::float8, $4::float8, $5::float8, $6::float8, "
+                        "$7::varchar, $8::date, $9::varchar, $10::int4, $11::int4)",
                         tf.field_id,
                         tf.tenant_id,
-                        tf.bbox[0],
-                        tf.bbox[1],
-                        tf.bbox[2],
-                        tf.bbox[3],
+                        float(tf.bbox[0]),
+                        float(tf.bbox[1]),
+                        float(tf.bbox[2]),
+                        float(tf.bbox[3]),
                         tf.last_image_id,
-                        tf.last_image_date,
+                        _coerce_pg_date(tf.last_image_date),
                         tf.last_indicator_job,
-                        tf.new_images_found,
-                        tf.check_errors,
+                        int(tf.new_images_found),
+                        int(tf.check_errors),
                     )
+            return True
         except Exception as e:  # noqa: BLE001
+            self._persist_failures += 1
+            self._last_persist_error = f"refresh:{tf.field_id}:{e}"
             logger.warning("فشل حفظ حقل الصور %s: %s", tf.field_id, e)
+            return False
 
     def register_field(
         self, field_id: str, bbox: list[float], tenant_id: str | None = None
@@ -381,6 +415,8 @@ class ImageryAutomation:
                 "poll_interval_s": _batch_poll_interval_s(),
             },
             "scan_concurrency": _scan_concurrency(),
+            "persist_failures": self._persist_failures,
+            "last_persist_error": self._last_persist_error,
             "fields": [f.to_dict() for f in self._fields.values()],
         }
 
@@ -1070,7 +1106,7 @@ class ImageryAutomation:
             return False
 
     async def _persist_ndvi(self, tf: TrackedField) -> bool:
-        """يحفظ متوسّط NDVI + تاريخه في imagery_automation_fields (fail-safe).
+        """يحفظ متوسّط NDVI + تاريخه في imagery_automation_fields عبر دالة المالك v307.
 
         يُرجِع هل التزمت الكتابة (بلا pool: لا شيء يُحفَظ ⇒ ``True``)."""
         if self._pool is None:
@@ -1079,20 +1115,23 @@ class ImageryAutomation:
             async with self._pool.acquire() as conn:
                 async with conn.transaction():
                     await self._set_tenant_context_if_any(conn, tf.tenant_id)
-                    await conn.execute(
-                        "UPDATE imagery_automation_fields "
-                        "SET last_ndvi_mean = $2, last_ndvi_date = $3::date WHERE field_id = $1",
+                    await self._execute_as_imagery_caller(
+                        conn,
+                        "SELECT public.write_imagery_automation_fields_vegetation("
+                        "$1::text, $2::float8, $3::date)",
                         tf.field_id,
                         tf.last_ndvi_mean,
-                        tf.last_ndvi_date,
+                        _coerce_pg_date(tf.last_ndvi_date),
                     )
             return True
-        except Exception as e:  # noqa: BLE001 — حفظ best-effort
+        except Exception as e:  # noqa: BLE001 — حفظ best-effort مع أثر تشغيلي مرصود
+            self._persist_failures += 1
+            self._last_persist_error = f"vegetation:{tf.field_id}:{e}"
             logger.warning("حفظ NDVI تعذّر للحقل %s: %s", tf.field_id, e)
             return False
 
     async def _persist_spectral(self, tf: TrackedField) -> bool:
-        """يحفظ NDMI/MSI + تاريخيهما في imagery_automation_fields (fail-safe، D2b).
+        """يحفظ NDMI/MSI + تاريخيهما في imagery_automation_fields عبر دالة المالك v307.
 
         COALESCE يُبقي القيمة المخزَّنة حين يكون المؤشّر الحاليّ None (لا يمحو قراءة
         سابقة بمؤشّر مفقود في صورة لاحقة). يُرجِع هل التزمت الكتابة.
@@ -1103,21 +1142,20 @@ class ImageryAutomation:
             async with self._pool.acquire() as conn:
                 async with conn.transaction():
                     await self._set_tenant_context_if_any(conn, tf.tenant_id)
-                    await conn.execute(
-                        "UPDATE imagery_automation_fields SET "
-                        "last_ndmi_mean = COALESCE($2, last_ndmi_mean), "
-                        "last_ndmi_date = COALESCE($3::date, last_ndmi_date), "
-                        "last_msi_mean = COALESCE($4, last_msi_mean), "
-                        "last_msi_date = COALESCE($5::date, last_msi_date) "
-                        "WHERE field_id = $1",
+                    await self._execute_as_imagery_caller(
+                        conn,
+                        "SELECT public.write_imagery_automation_fields_moisture("
+                        "$1::text, $2::float8, $3::date, $4::float8, $5::date)",
                         tf.field_id,
                         tf.last_ndmi_mean,
-                        tf.last_ndmi_date,
+                        _coerce_pg_date(tf.last_ndmi_date),
                         tf.last_msi_mean,
-                        tf.last_msi_date,
+                        _coerce_pg_date(tf.last_msi_date),
                     )
             return True
-        except Exception as e:  # noqa: BLE001 — حفظ best-effort
+        except Exception as e:  # noqa: BLE001 — حفظ best-effort مع أثر تشغيلي مرصود
+            self._persist_failures += 1
+            self._last_persist_error = f"moisture:{tf.field_id}:{e}"
             logger.warning("حفظ NDMI/MSI تعذّر للحقل %s: %s", tf.field_id, e)
             return False
 

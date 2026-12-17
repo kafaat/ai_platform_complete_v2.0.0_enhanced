@@ -16122,9 +16122,7 @@
         "services/sahool-platform/api/routers/field_completeness.py",
         "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py"
       ],
-      "code_writers": [
-        "services/sahool-platform/api/imagery_automation.py"
-      ],
+      "code_writers": [],
       "created_in": "v9_automation_persistence.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
