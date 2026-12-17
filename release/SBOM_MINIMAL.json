@@ -27435,7 +27435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bedb7cc0fa8180410e2f42cc324aa7178cec17ef265aeef8e01e4fd1fd8a28d9"
+          "content": "e8040fbb218f0dcdb27e4f42fa76779ee49100776a03685d4951af868b238641"
         }
       ],
       "name": "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
