@@ -2,7 +2,8 @@
 """Live certification for SAHOOL's local AI/RAG runtime.
 
 The default probes validate the deployed chain without mutating production data:
-  Ollama version/models/chat/embed
+  operational RAG and advisor readiness
+  -> Ollama version/models/chat/embed
   -> Qdrant auth + vector schema
   -> canonical RAG readiness + tenant guards
   -> hybrid retrieval (dense and BM25 both contribute)
@@ -30,6 +31,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -154,7 +156,11 @@ def _qdrant_vector_size(payload: dict[str, Any] | None) -> int | None:
     vectors = (
         (((payload or {}).get("result") or {}).get("config") or {}).get("params", {}).get("vectors")
     )
-    if isinstance(vectors, dict) and type(vectors.get("size")) is int:
+    if (
+        isinstance(vectors, dict)
+        and vectors.get("distance") == "Cosine"
+        and type(vectors.get("size")) is int
+    ):
         return int(vectors["size"])
     return None
 
@@ -169,6 +175,94 @@ def _fail(name: str, detail: str, **evidence: Any) -> Check:
 
 def _evidence_required(name: str, detail: str, **evidence: Any) -> Check:
     return Check(name, "EVIDENCE_REQUIRED", detail, evidence)
+
+
+def _in_scope(row: Any, tenant_id: str, field_id: str | None) -> bool:
+    if not isinstance(row, dict) or row.get("generation_hold_reason"):
+        return False
+    if (
+        row.get("source_type") == "legacy_seed_quarantine"
+        or row.get("claim_verification") == "not_verified_against_original"
+    ):
+        return False
+    if row.get("tenant_id") == GLOBAL_REFERENCE_TENANT:
+        return row.get("field_id") is None or row.get("field_id") == field_id
+    return row.get("tenant_id") == tenant_id and (
+        field_id is None or row.get("field_id") == field_id
+    )
+
+
+def _citations_ok(
+    rows: Any, evidence_ids: Any, tenant_id: str, field_id: str, hits: list[dict]
+) -> bool:
+    # The advisor applies the approval manifest to the owner's crop and region.
+    # Recheck the actual returned text and its link to the evidence envelope.
+    if not isinstance(rows, list) or not rows or not isinstance(evidence_ids, list):
+        return False
+    for row in rows:
+        if not _in_scope(row, tenant_id, field_id):
+            return False
+        if not all(
+            isinstance(row.get(k), str) and row[k].strip()
+            for k in ("chunk_id", "source_revision", "source_uri", "text")
+        ):
+            return False
+        if (
+            row["chunk_id"] not in evidence_ids
+            or row.get("content_digest") != hashlib.sha256(row["text"].encode("utf-8")).hexdigest()
+        ):
+            return False
+    # The advisor can expand the query using graph terms. At least one
+    # tenant citation must still bind to a measured field-scoped hybrid hit.
+    keys = ("tenant_id", "field_id", "chunk_id", "source_revision", "content_digest", "source_uri")
+    return any(
+        row["tenant_id"] == tenant_id and all(hit.get(k) == row.get(k) for k in keys)
+        for row in rows
+        for hit in hits
+    )
+
+
+def _complete_advisory(doc: dict[str, Any]) -> bool:
+    envelope = doc.get("advisory")
+    readiness = doc.get("ai_context_pack_readiness")
+    return (
+        isinstance(readiness, dict)
+        and readiness.get("complete") is True
+        and not readiness.get("warnings")
+        and isinstance(envelope, dict)
+        and envelope.get("schema") == "sahool.advisory_envelope/1"
+        and envelope.get("decision") == "advisory_only"
+        and envelope.get("requires_human_review") is False
+        and envelope.get("evidence_missing") == []
+        and envelope.get("limitations") == []
+        and envelope.get("evidence_used") == doc.get("evidence_ids")
+        and doc.get("pending_approvals") == []
+        and _finite_number(doc.get("confidence"))
+        and 0 <= doc["confidence"] <= 1
+        and envelope.get("confidence") == doc["confidence"]
+    )
+
+
+def _advisor_ready(result: HTTPResult, identity: Any) -> bool:
+    doc = result.body or {}
+    deps = doc.get("dependencies")
+    details = doc.get("details")
+    rag = details.get("rag") if isinstance(details, dict) else None
+    return (
+        result.status == 200
+        and doc.get("service") == "ai-agronomist"
+        and doc.get("status") == "ready"
+        and isinstance(deps, dict)
+        and {"rag", "knowledge_graph", "guardrails"} <= deps.keys()
+        and all(value is True for value in deps.values())
+        and isinstance(rag, dict)
+        and rag.get("status") == "ready"
+        and "reason" in rag
+        and rag["reason"] is None
+        and isinstance(identity, dict)
+        and identity.get("basis") == "profile_bound"
+        and rag.get("embedding_space_identity") == identity
+    )
 
 
 def certify(
@@ -192,12 +286,74 @@ def certify(
     checks: list[Check] = []
     audit_write_requested = False
 
+    def report() -> dict[str, Any]:
+        statuses = {c.status for c in checks}
+        status = (
+            "FAIL"
+            if "FAIL" in statuses
+            else ("EVIDENCE_REQUIRED" if "EVIDENCE_REQUIRED" in statuses else "PASS")
+        )
+        return {
+            "schema": "sahool.ai-rag-live-certification/v1",
+            "observed_at": datetime.now(UTC).isoformat(),
+            "status": status,
+            "evidence_scope": "grounded_chat_requested"
+            if require_generation
+            else "runtime_transport",
+            "read_only": not audit_write_requested,
+            "audit_write_requested": audit_write_requested,
+            "audit_write_scope": "advisor_chat" if audit_write_requested else None,
+            "authority_promotion": False,
+            "tenant_id": tenant_id,
+            "field_id": field_id,
+            "collection": collection,
+            "expected_ollama_version": expected_ollama_version,
+            "chat_model": chat_model,
+            "embedding_model": embed_model,
+            "checks": [asdict(c) for c in checks],
+        }
+
+    # A diagnostic preflight is the only request permitted on an empty corpus.
+    ready = _request("GET", f"{rag_url.rstrip('/')}/readyz", timeout_s=timeout_s)
+    r = ready.body or {}
+    if not (ready.status == 200 and rag_operational_ready(r)):
+        checks.append(
+            _fail(
+                "rag_ready",
+                f"HTTP {ready.status}: no operational retrieval proof",
+                http_status=ready.status,
+                embedding_parity=r.get("embedding_contract_parity") is True,
+                sparse_hydrated=r.get("sparse_index_hydrated") is True,
+            )
+        )
+        return report()
+    advisor = _request("GET", f"{ai_url.rstrip('/')}/readyz", timeout_s=timeout_s)
+    if not _advisor_ready(advisor, r.get("embedding_space_identity")):
+        checks.append(_fail("rag_ready", "Advisor did not confirm the same live RAG profile"))
+        checks.append(_fail("advisor_ready", f"HTTP {advisor.status}: prerequisites not confirmed"))
+        return report()
+    checks.append(_pass("advisor_ready", "Dependencies ready on the same RAG profile"))
+
+    # Import the owner contract after preflight so --help and diagnostics
+    # still work in an older image. The official retrieval image has /app on
+    # PYTHONPATH. A direct checkout needs the two service source directories.
+    if __file__ != "<stdin>":
+        for service in ("sahool-platform", "rag-retrieval"):
+            path = str(_REPO_ROOT / "services" / service)
+            if path not in sys.path:
+                sys.path.insert(0, path)
+    from retrieval_profile import (
+        DENSE_WEIGHT,
+        NOMIC_DIGEST,
+        NOMIC_PROFILE,
+        NOMIC_VECTOR_SIZE,
+        SPARSE_WEIGHT,
+    )
+
     # Ollama: exact version and model inventory.
     version = _request("GET", f"{ollama_url.rstrip('/')}/api/version", timeout_s=timeout_s)
     if version.status != 200 or not version.body:
-        raise RuntimeError(
-            f"Ollama version endpoint unavailable: HTTP {version.status} {version.text[:160]}"
-        )
+        raise RuntimeError(f"Ollama version endpoint unavailable: HTTP {version.status}")
     actual_version = str(version.body.get("version") or "")
     checks.append(
         _pass("ollama_version", actual_version, actual_version=actual_version)
@@ -211,9 +367,7 @@ def certify(
 
     models = _request("GET", f"{ollama_url.rstrip('/')}/v1/models", timeout_s=timeout_s)
     if models.status != 200 or not models.body:
-        raise RuntimeError(
-            f"Ollama model endpoint unavailable: HTTP {models.status} {models.text[:160]}"
-        )
+        raise RuntimeError(f"Ollama model endpoint unavailable: HTTP {models.status}")
     ids = _model_ids(models.body)
     checks.append(
         _pass("ollama_chat_model", chat_model, models=ids)
@@ -233,7 +387,7 @@ def certify(
         timeout_s=timeout_s,
     )
     vec = (embedding.body or {}).get("embedding") if embedding.status == 200 else None
-    if not isinstance(vec, list) or not vec or not all(_finite_number(x) for x in vec):
+    if not isinstance(vec, list) or not any(vec) or not all(_finite_number(x) for x in vec):
         checks.append(
             _fail("ollama_embedding_smoke", f"HTTP {embedding.status}: invalid embedding")
         )
@@ -301,7 +455,7 @@ def certify(
         checks.append(
             _pass("qdrant_authenticated", f"HTTP {qdrant.status}")
             if qdrant.status == 200 and qdrant.body
-            else _fail("qdrant_authenticated", f"HTTP {qdrant.status}: {qdrant.text[:160]}")
+            else _fail("qdrant_authenticated", f"HTTP {qdrant.status}")
         )
 
     qdrant_dim = _qdrant_vector_size(qdrant.body if qdrant else None)
@@ -316,9 +470,6 @@ def certify(
         )
     )
 
-    # Canonical retrieval readiness must prove sparse reconstruction, not only HTTP liveness.
-    ready = _request("GET", f"{rag_url.rstrip('/')}/readyz", timeout_s=timeout_s)
-    r = ready.body or {}
     tags = _request("GET", f"{ollama_url.rstrip('/')}/api/tags", timeout_s=timeout_s)
     live_digest = _live_model_digest(tags.body, embed_model) if tags.status == 200 else None
     identity = r.get("embedding_space_identity")
@@ -329,11 +480,12 @@ def certify(
     )
     rag_model = r.get("embedding_model")
     binding = {
-        "collection_matches": r.get("collection") == collection,
+        "collection_matches": r.get("collection") == collection
+        and bool(re.fullmatch(r"sahool_rag_reindex_[a-zA-Z0-9_-]+", collection)),
         "dimensions_match": (
             embedding_dim > 0
             and type(r.get("vector_size")) is int
-            and r["vector_size"] == qdrant_dim == embedding_dim
+            and r["vector_size"] == qdrant_dim == embedding_dim == NOMIC_VECTOR_SIZE
         ),
         "model_matches": (
             r.get("embedding_provider") == "ollama"
@@ -341,8 +493,9 @@ def certify(
             and _canonical_model(rag_model) == _canonical_model(embed_model)
         ),
         "live_profile_digest_matches": (
-            live_digest is not None
+            live_digest == NOMIC_DIGEST
             and isinstance(identity, dict)
+            and identity.get("retrieval_profile") == NOMIC_PROFILE
             and identity.get("basis") == "profile_bound"
             and all(
                 isinstance(identity.get(key), str) and identity[key].strip()
@@ -366,6 +519,9 @@ def certify(
         if ready_ok
         else _fail("rag_ready", f"HTTP {ready.status}: operational retrieval not proven", **binding)
     )
+
+    if any(check.status != "PASS" for check in checks):
+        return report()
 
     mismatch = _request(
         "POST",
@@ -396,16 +552,28 @@ def certify(
         else _fail("rag_global_tenant_reserved", f"expected 403, got {reserved.status}")
     )
 
+    if any(check.status != "PASS" for check in checks):
+        return report()
+
     hybrid = _request(
         "POST",
         f"{rag_url.rstrip('/')}/v1/search",
-        payload={"tenant_id": tenant_id, "query": hybrid_query, "final_k": 5},
+        payload={
+            "tenant_id": tenant_id,
+            "query": hybrid_query,
+            "final_k": 5,
+            "field_id": field_id,
+            "crop": crop,
+        },
         headers={"X-Tenant-Id": tenant_id, "X-Agent-Token": os.getenv("SAHOOL_AGENT_TOKEN", "")},
         timeout_s=timeout_s,
     )
     annotations = (hybrid.body or {}).get("annotations") if hybrid.status == 200 else None
     rows = annotations if isinstance(annotations, list) else []
     hybrid_rows = []
+    measured_hits = []
+    rankings = []
+    scoped = all(_in_scope(row, tenant_id, field_id) for row in rows)
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -422,9 +590,39 @@ def certify(
             and _finite_number(sparse)
             and dense > 0
             and sparse > 0
+            and row.get("role") == "hit"
+            and (not field_id or row.get("tenant_id") == tenant_id)
+            and all(
+                type(retr.get(k)) is int and 1 <= retr[k] <= 12 for k in ("dense_rank", "bm25_rank")
+            )
+            and retr.get("fusion_method") == "weighted_rrf"
+            and retr.get("fusion_version") == "weighted_rrf_v1"
+            and _finite_number(retr.get("fused_score"))
+            and math.isclose(
+                retr["fused_score"],
+                DENSE_WEIGHT / (60 + retr["dense_rank"]) + SPARSE_WEIGHT / (60 + retr["bm25_rank"]),
+            )
+            and _finite_number(retr.get("rerank_score"))
+            and retr["rerank_score"] == round(retr["fused_score"], 6)
         ):
             hybrid_rows.append(chunk_id)
-    hybrid_ok = hybrid.status == 200 and bool(hybrid_rows)
+            measured_hits.append(row)
+            rankings.append(
+                {
+                    "chunk_id": chunk_id,
+                    **{
+                        k: retr[k]
+                        for k in (
+                            "dense_rank",
+                            "bm25_rank",
+                            "fused_score",
+                            "rerank_score",
+                            "fusion_version",
+                        )
+                    },
+                }
+            )
+    hybrid_ok = hybrid.status == 200 and scoped and bool(hybrid_rows)
     checks.append(
         _pass(
             "rag_hybrid_query",
@@ -432,6 +630,7 @@ def certify(
             hit_count=len(rows),
             hybrid_hit_count=len(hybrid_rows),
             hybrid_chunk_ids=hybrid_rows[:5],
+            ranking_trace=rankings[:5],
         )
         if hybrid_ok
         else _fail(
@@ -439,8 +638,11 @@ def certify(
             f"HTTP {hybrid.status} hits={len(rows)} hybrid_hits={len(hybrid_rows)}",
             hit_count=len(rows),
             hybrid_hit_count=len(hybrid_rows),
+            scope_verified=scoped,
         )
     )
+    if not hybrid_ok:
+        return report()
 
     # Provider snapshot proves the AI Agronomist is actually bound to the upgraded local runtime.
     provider = _request("GET", f"{ai_url.rstrip('/')}/healthz/ai-provider", timeout_s=timeout_s)
@@ -463,7 +665,7 @@ def certify(
             wire_format=p.get("wire_format"),
         )
         if provider_ok
-        else _fail("ai_local_provider_binding", f"HTTP {provider.status}: {provider.text[:300]}")
+        else _fail("ai_local_provider_binding", f"HTTP {provider.status}: binding not verified")
     )
 
     # Optional end-to-end generation must use a real canonical field/policy. We do not inject a fake field state.
@@ -482,11 +684,11 @@ def certify(
                     "--field-id is required to prove generation against canonical field state/policy",
                 )
             )
-        elif not (ready_ok and hybrid_ok):
+        elif not provider_ok:
             checks.append(
                 _evidence_required(
                     "grounded_generation",
-                    "Prove the configured retrieval chain and hybrid query before requesting chat",
+                    "Verify local provider binding before requesting chat",
                 )
             )
         else:
@@ -548,9 +750,14 @@ def certify(
                 and g["answer_ar"] == validation.get("answer_ar")
                 and isinstance(audit_event, dict)
                 and audit_event.get("persisted") is True
+                and audit_event.get("status") == "recorded"
+                and _complete_advisory(g)
+                and (not crop or g.get("retrieval_crop") == crop)
                 and audit_event.get("advisory_validation") == validation
-                and isinstance(rag_evidence, list)
-                and bool(rag_evidence)
+                and g.get("rag_available") is True
+                and _citations_ok(
+                    rag_evidence, g.get("evidence_ids"), tenant_id, field_id, measured_hits
+                )
             )
             checks.append(
                 _pass(
@@ -567,34 +774,12 @@ def certify(
                 if gen_ok
                 else _fail(
                     "grounded_generation",
-                    f"HTTP {generated.status}: mode={g.get('mode')} status={g.get('generation_status')}",
-                    response=g,
+                    f"HTTP {generated.status}: grounded publication not verified",
+                    http_status=generated.status,
                 )
             )
 
-    statuses = {c.status for c in checks}
-    status = (
-        "FAIL"
-        if "FAIL" in statuses
-        else ("EVIDENCE_REQUIRED" if "EVIDENCE_REQUIRED" in statuses else "PASS")
-    )
-    return {
-        "schema": "sahool.ai-rag-live-certification/v1",
-        "observed_at": datetime.now(UTC).isoformat(),
-        "status": status,
-        "evidence_scope": "grounded_chat_requested" if require_generation else "runtime_transport",
-        "read_only": not audit_write_requested,
-        "audit_write_requested": audit_write_requested,
-        "audit_write_scope": "advisor_chat" if audit_write_requested else None,
-        "authority_promotion": False,
-        "tenant_id": tenant_id,
-        "field_id": field_id,
-        "collection": collection,
-        "expected_ollama_version": expected_ollama_version,
-        "chat_model": chat_model,
-        "embedding_model": embed_model,
-        "checks": [asdict(c) for c in checks],
-    }
+    return report()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -639,6 +824,7 @@ def main(argv: list[str] | None = None) -> int:
             timeout_s=args.timeout,
         )
     except (
+        ImportError,
         urllib.error.URLError,
         TimeoutError,
         ConnectionError,
@@ -658,7 +844,7 @@ def main(argv: list[str] | None = None) -> int:
             "audit_write_requested": None if args.require_generation else False,
             "audit_write_scope": "advisor_chat" if args.require_generation else None,
             "authority_promotion": False,
-            "error": str(exc),
+            "error": type(exc).__name__,
         }
 
     rendered = json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
