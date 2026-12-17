@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "bf272e7036f7767270d33d5250586b9d9bc1cf06",
+  "measured_on": "d7ab5d77d0608f4df6e4cbce488a21f4ee77be75",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "f516b423986066e27a646c731467f675edc72b5b6567cd1c844bd802232f382e",
+  "measurement_input_digest": "73b708b3604113999e2f1b976dc0e8b7d629275d182e54df170f4d23888c9db8",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "74c8e004ac22bd7c7c0d8f6fe377eb5cca35c173e0551adaa4830e55c5ba6aa0",
+  "measurement_basis_digest": "b1b8f5b7b3957b16d282dd8c11dd2728858aab7eb55e3ebb7227b67f92f510d2",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -13,6 +13,10 @@
     {
       "path": "agents/notification/agent.py",
       "sha256": "6f46e3039377d3f7febb19d5a8d70e58084afa461f4b9bc392b88e47940bfe3a"
+    },
+    {
+      "path": "scripts/advisor_ndvi_projection.py",
+      "sha256": "6f824156d902844239950db617f1beaaca22a7d8666696da0dd1759c040b9897"
     },
     {
       "path": "scripts/ci/agronomic_lineage_integrity_gate.py",
@@ -164,7 +168,7 @@
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",
-      "sha256": "56de41b6ca6b1631b07f4eb7f7d2a087186783a53752db38995e9bb40ab3e4c0"
+      "sha256": "b17edd0e9a4a78b495252e9bb8558329bfaba36bb7d98fc9ee46457a5e237fc2"
     },
     {
       "path": "services/sahool-platform/api/irrigation_reservation_adapter.py",
@@ -197,10 +201,6 @@
     {
       "path": "services/sahool-platform/core/workflow_engine.py",
       "sha256": "830cd4b5739adaf681c1978c5e9640c67098930194f8692b9a8c4b047d6de426"
-    },
-    {
-      "path": "services/sahool-platform/workers/advisor_ndvi_projection.py",
-      "sha256": "09bf47fca76abcc5158f5697072f5a1af024e680b0da933a0c83d215cbcb8c69"
     },
     {
       "path": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
@@ -280,7 +280,7 @@
     "services/actuator-service/actuator_runtime.py:1777",
     "services/auth/main.py:993",
     "services/raster-service/cache_invalidation_worker.py:126",
-    "services/sahool-platform/api/imagery_automation.py:201",
+    "services/sahool-platform/api/imagery_automation.py:219",
     "services/sahool-platform/api/phase_runtime_store.py:100",
     "services/sahool-platform/api/phase_runtime_store.py:101",
     "services/sahool-platform/api/phase_runtime_workers.py:60",

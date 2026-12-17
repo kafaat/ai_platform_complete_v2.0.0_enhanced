@@ -16,13 +16,7 @@ from urllib.parse import urlsplit
 
 
 async def refresh(worker, pool, field_id, lat, lon):
-    key = worker._key_str(lat, lon)
-    registered = (
-        "SELECT 1 FROM weather_automation_locations "
-        "WHERE field_id = $1 AND location_key = $2 AND lat = $3 AND lon = $4"
-    )
-    args = field_id, key, lat, lon
-    if not await pool.fetchval(registered, *args):
+    if not await worker.is_registered_cell(pool, field_id, lat, lon):
         raise RuntimeError("registered_cell_required")
 
     worker.register_location(lat, lon, field_id)
@@ -44,21 +38,12 @@ async def refresh(worker, pool, field_id, lat, lon):
 
     # The worker logs but swallows a cache write failure. Only a matching,
     # post-registration DB readback confirms that the write is visible.
-    if not await pool.fetchval(registered, *args):
+    if not await worker.is_registered_cell(pool, field_id, lat, lon):
         raise RuntimeError("registration_changed")
     started = await pool.fetchval("SELECT clock_timestamp()")
     worker.set_pool(pool)
     await worker._persist_cache(lat, lon, observation.data)
-    confirmed = await pool.fetchval(
-        "SELECT 1 FROM weather_automation_cache c "
-        "JOIN weather_automation_locations l ON l.location_key = c.location_key "
-        "WHERE l.field_id = $1 AND c.location_key = $2 AND l.lat = $3 AND l.lon = $4 "
-        "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
-        "AND c.fetched_at >= $5 AND c.data_json = $6::jsonb",
-        *args,
-        started,
-        json.dumps(observation.data, allow_nan=False),
-    )
+    confirmed = await worker.has_persisted_cell(pool, field_id, lat, lon, started, observation.data)
     if not confirmed or time.time() < observation.fetched_at:
         raise RuntimeError("persistence_unconfirmed")
     return {"found": True, **observation.to_dict()}

@@ -10488,10 +10488,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/workers/advisor_weather_cell.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sam2-inference/__init__.py",
     "kind": "backend"
   },

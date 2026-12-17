@@ -73,10 +73,6 @@
       "category": "C",
       "why": "عنوان خلفيّة خدمة الموديل لكلّ بيئة؛ يُحقَن بيئيّاً؛ phase_runtime_workers.py."
     },
-    "NO_PROXY": {
-      "category": "C",
-      "why": "يضبط عامل إسقاط NDVI في Platform القيمة داخل عمليته على sahool-raster-service قبل جلب القياس. القيمة ثابتة في العامل، وغيابها من Compose مقصود حتى يبقى اعتماد الخدمة داخل شبكته."
-    },
     "OLLAMA_API_KEY": {
       "category": "B",
       "why": "سرّ مزوّد LLM من مدير الأسرار؛ غيابه=المزوّد غير مُهيّأ؛ لا في compose؛ ai_generation.py."

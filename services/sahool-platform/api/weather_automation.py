@@ -19,6 +19,7 @@ api/weather_automation.py — أتمتة سحب الطقس (من weather-service
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import dataclass
@@ -227,6 +228,37 @@ class WeatherAutomation:
             self._cache.pop(k, None)
         self._locations = fresh
         return {"tracked": len(fresh), "added": added, "removed": len(removed)}
+
+    async def is_registered_cell(self, pool, field_id: str, lat: float, lon: float) -> bool:
+        return bool(
+            await pool.fetchval(
+                "SELECT 1 FROM weather_automation_locations "
+                "WHERE field_id = $1 AND location_key = $2 AND lat = $3 AND lon = $4",
+                field_id,
+                self._key_str(lat, lon),
+                lat,
+                lon,
+            )
+        )
+
+    async def has_persisted_cell(
+        self, pool, field_id: str, lat: float, lon: float, started: datetime, payload: dict
+    ) -> bool:
+        return bool(
+            await pool.fetchval(
+                "SELECT 1 FROM weather_automation_cache c "
+                "JOIN weather_automation_locations l ON l.location_key = c.location_key "
+                "WHERE l.field_id = $1 AND c.location_key = $2 AND l.lat = $3 AND l.lon = $4 "
+                "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
+                "AND c.fetched_at >= $5 AND c.data_json = $6::jsonb",
+                field_id,
+                self._key_str(lat, lon),
+                lat,
+                lon,
+                started,
+                json.dumps(payload, allow_nan=False),
+            )
+        )
 
     async def _persist_cache(self, lat: float, lon: float, payload: dict) -> None:
         if self._pool is None:

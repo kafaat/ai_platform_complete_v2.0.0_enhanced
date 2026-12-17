@@ -112,7 +112,7 @@ field_feature_store_candidate,v118_phase9_autonomous_farm_os.sql,124,True,True,T
 field_form_assignments,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_form_definitions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_form_versions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
-field_geometry_history,v96_spatial_geometry_integrity.sql,101,True,True,True,True,True,,1,1,1,True,False,6,2
+field_geometry_history,v96_spatial_geometry_integrity.sql,101,True,True,True,True,True,,1,1,1,True,False,5,2
 field_geometry_versions,v105_enterprise_imagery_best_practices.sql,110,True,True,True,True,True,,1,1,1,True,False,0,1
 field_indicators,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0
 field_irrigation_source_assignments,v214_field_irrigation_source_assignments.sql,218,True,True,True,True,True,,1,1,1,True,False,1,0
@@ -123,7 +123,7 @@ field_state_snapshots,v60_event_snapshots.sql,65,True,True,False,False,True,,0,0
 field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,16,5
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,1,0
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,90,13
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,89,13
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -138,7 +138,7 @@ hourly_energy_envelopes,v174_energy_agricultural_microgrid_capability.sql,179,Tr
 hourly_irrigation_mpc_actions,v179_hourly_energy_aware_irrigation_mpc.sql,184,True,True,True,True,True,,1,1,1,True,False,0,1
 hourly_irrigation_mpc_schedules,v179_hourly_energy_aware_irrigation_mpc.sql,184,True,True,True,True,True,,1,1,1,True,False,2,2
 hydraulic_capacity_evaluations,v195_irrigation_capacity_reservation_core.sql,200,True,True,False,False,True,,0,0,0,False,True,3,1
-imagery_automation_fields,v9_automation_persistence.sql,7,True,True,False,False,True,v9_automation_persistence.sql,0,0,0,False,True,8,1
+imagery_automation_fields,v9_automation_persistence.sql,7,True,True,False,False,True,v9_automation_persistence.sql,0,0,0,False,True,7,1
 inspection_evidence_versions,v274_inspection_evidence_versions.sql,260,True,True,True,True,True,,2,2,2,True,False,1,1
 inspection_handoffs,v275_inspection_handoffs.sql,261,True,True,True,True,True,,2,2,2,True,False,2,1
 inventory_batches,v22_inventory.sql,26,True,True,False,False,True,,0,0,0,False,True,3,2
@@ -351,8 +351,8 @@ vri_prescriptions,v180_governed_vri_prescription.sql,185,True,True,True,True,Tru
 water_lab_result_sets,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,1,1
 water_ledger,v98_water_ledger.sql,103,True,True,True,True,True,,1,1,1,True,False,17,4
 weather_alerts,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,0,0
-weather_automation_cache,v9_automation_persistence.sql,7,False,False,True,True,False,,1,1,1,True,False,4,1
-weather_automation_locations,v9_automation_persistence.sql,7,False,False,True,True,False,,1,1,1,True,False,5,1
+weather_automation_cache,v9_automation_persistence.sql,7,False,False,True,True,False,,1,1,1,True,False,3,1
+weather_automation_locations,v9_automation_persistence.sql,7,False,False,True,True,False,,1,1,1,True,False,4,1
 weather_forecasts,v74_weather_intelligence.sql,79,False,False,False,False,False,,0,0,0,False,False,0,0
 weather_grid,v74_weather_intelligence.sql,79,False,False,False,False,False,,0,0,0,False,False,0,0
 weather_observations,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0

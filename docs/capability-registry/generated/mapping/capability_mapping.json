@@ -17,15 +17,15 @@
     "capabilities_multidimensional": 47,
     "files_scanned": 8148,
     "files_by_kind": {
-      "backend": 1342,
+      "backend": 1340,
       "database": 396,
       "governance": 92,
       "mobile": 427,
-      "other": 2322,
+      "other": 2324,
       "tests": 2945,
       "web": 624
     },
-    "unmapped_artifacts": 3880,
+    "unmapped_artifacts": 3879,
     "ambiguous_artifacts": 290,
     "files_by_reading": {
       "python_functional": 4469,
@@ -22124,15 +22124,6 @@
           ]
         },
         {
-          "path": "services/sahool-platform/workers/advisor_ndvi_projection.py",
-          "score": 16,
-          "signals": [
-            "path:NDVI",
-            "content:NDVI",
-            "dedup:NDVI=ndvi"
-          ]
-        },
-        {
           "path": "services/raster-service/ndvi_revision_inventory.py",
           "score": 15,
           "signals": [
@@ -22824,11 +22815,11 @@
       ],
       "events": [
         {
-          "value": "public.imagery_automation_fields @ services/sahool-platform/workers/advisor_ndvi_projection.py:33",
+          "value": "public.imagery_automation_fields @ scripts/advisor_ndvi_projection.py:33",
           "score": 16
         },
         {
-          "value": "advisor_weather_cell.py @ scripts/advisor_field_sync.py:193",
+          "value": "advisor_weather_cell.py @ scripts/advisor_field_sync.py:192",
           "score": 8
         },
         {
@@ -24303,6 +24294,15 @@
           ]
         },
         {
+          "path": "scripts/advisor_ndvi_projection.py",
+          "score": 16,
+          "signals": [
+            "path:NDVI",
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "docs/audits/NDVI_RASTER_BACKEND_SIMULATION_FIX_20260626.md",
           "score": 15,
           "signals": [
@@ -24569,7 +24569,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 63,
+        "backend": 62,
         "routes": 42,
         "database": 5,
         "events": 80,
@@ -24577,7 +24577,7 @@
         "mobile": 5,
         "tests": 94,
         "governance": 0,
-        "other_evidence": 34
+        "other_evidence": 35
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -33316,7 +33316,7 @@
           "score": 11
         },
         {
-          "value": "advisor_weather_cell.py @ scripts/advisor_field_sync.py:193",
+          "value": "advisor_weather_cell.py @ scripts/advisor_field_sync.py:192",
           "score": 10
         },
         {
@@ -45629,10 +45629,6 @@
     },
     {
       "path": "services/sahool-platform/validate_observations.py",
-      "kind": "backend"
-    },
-    {
-      "path": "services/sahool-platform/workers/advisor_weather_cell.py",
       "kind": "backend"
     },
     {
@@ -82662,34 +82658,34 @@
           "line": 27
         },
         {
-          "source": "services/sahool-platform/api/raster_service_client.py",
-          "kind": "loader",
-          "line": 32
-        },
-        {
-          "source": "services/sahool-platform/api/raster_service_client.py",
-          "kind": "source_read",
-          "line": 32
-        },
-        {
-          "source": "services/sahool-platform/workers/advisor_ndvi_projection.py",
+          "source": "scripts/advisor_ndvi_projection.py",
           "kind": "loader",
           "line": 29
         },
         {
-          "source": "services/sahool-platform/workers/advisor_ndvi_projection.py",
+          "source": "scripts/advisor_ndvi_projection.py",
           "kind": "source_read",
-          "line": 30
+          "line": 29
         },
         {
-          "source": "services/sahool-platform/workers/advisor_weather_cell.py",
+          "source": "scripts/advisor_weather_cell.py",
           "kind": "loader",
           "line": 28
         },
         {
-          "source": "services/sahool-platform/workers/advisor_weather_cell.py",
+          "source": "scripts/advisor_weather_cell.py",
           "kind": "source_read",
           "line": 28
+        },
+        {
+          "source": "services/sahool-platform/api/raster_service_client.py",
+          "kind": "loader",
+          "line": 30
+        },
+        {
+          "source": "services/sahool-platform/api/raster_service_client.py",
+          "kind": "source_read",
+          "line": 30
         }
       ],
       "unresolved": []

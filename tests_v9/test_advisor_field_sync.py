@@ -25,10 +25,8 @@ def load(name, filename):
 
 
 sync = load("advisor_field_sync", "scripts/advisor_field_sync.py")
-job = load("advisor_weather_cell", "services/sahool-platform/workers/advisor_weather_cell.py")
-proj = load(
-    "advisor_ndvi_projection", "services/sahool-platform/workers/advisor_ndvi_projection.py"
-)
+job = load("advisor_weather_cell", "scripts/advisor_weather_cell.py")
+proj = load("advisor_ndvi_projection", "scripts/advisor_ndvi_projection.py")
 raster = load("advisor_grid_client", "services/sahool-platform/api/raster_service_client.py")
 TENANT = "00000000-0000-0000-0000-000000000001"
 FIELD = "fld_123"
@@ -287,7 +285,9 @@ def test_single_cell_workers_require_db_readback(confirmed):
     obs.to_dict.return_value = observation()
     worker.refresh_all = AsyncMock(return_value={"refreshed": 1})
     worker._persist_cache = AsyncMock()
-    pool = Mock(fetchval=AsyncMock(side_effect=[1, 1, NOW, confirmed]))
+    worker.is_registered_cell = AsyncMock(return_value=True)
+    worker.has_persisted_cell = AsyncMock(return_value=confirmed)
+    pool = Mock(fetchval=AsyncMock(return_value=NOW))
     if confirmed:
         assert asyncio.run(job.refresh(worker, pool, FIELD, **POINT))["found"]
     else:
@@ -299,7 +299,8 @@ def test_single_cell_workers_require_db_readback(confirmed):
 
 def test_unregistered_cell_never_calls_provider():
     worker = Mock()
-    pool = Mock(fetchval=AsyncMock(return_value=None))
+    worker.is_registered_cell = AsyncMock(return_value=False)
+    pool = Mock()
     with pytest.raises(RuntimeError, match="registered_cell"):
         asyncio.run(job.refresh(worker, pool, FIELD, **POINT))
     worker.register_location.assert_not_called()

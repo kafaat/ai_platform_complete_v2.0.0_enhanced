@@ -5685,7 +5685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "60397086820183fa572fa22a8eccfc6879c9072d1b115b51ebcff2633643616a"
+          "content": "35505d000ded4c3aad533cf99ffc136cea6ece3d6f25e9e771e109e65e13d6d4"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -28575,7 +28575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "56de41b6ca6b1631b07f4eb7f7d2a087186783a53752db38995e9bb40ab3e4c0"
+          "content": "b17edd0e9a4a78b495252e9bb8558329bfaba36bb7d98fc9ee46457a5e237fc2"
         }
       ],
       "name": "services/sahool-platform/api/imagery_automation.py",
@@ -31535,7 +31535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "84a5a1cb59f697dd2f8910116383cf7a44c663448c0a501d6e8f4b1b6332d9d6"
+          "content": "334af4a29f0b7b8e2e7cb8f6a1b1666274c39ed89b9f1638c9edbea1691d7ac2"
         }
       ],
       "name": "services/sahool-platform/api/weather_automation.py",
@@ -41239,26 +41239,6 @@
         }
       ],
       "name": "services/sahool-platform/validate_observations.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "09bf47fca76abcc5158f5697072f5a1af024e680b0da933a0c83d215cbcb8c69"
-        }
-      ],
-      "name": "services/sahool-platform/workers/advisor_ndvi_projection.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "b0600a3df82c90a24084c86a685e0257fde605c98b9d0716d9c9797a0f6f1b1b"
-        }
-      ],
-      "name": "services/sahool-platform/workers/advisor_weather_cell.py",
       "type": "file"
     },
     {

@@ -33,16 +33,6 @@ SELECT EXISTS (
  AND pg_catalog.row_security_active('public.imagery_automation_fields'::regclass)
 )
 """
-READ = """
-SELECT i.last_ndvi_date, i.last_ndvi_mean, i.last_image_date, i.last_image_id,
- (SELECT MAX(h.revision) FROM public.field_geometry_history h
-  WHERE h.tenant_id = f.tenant_id AND h.field_id = f.field_id) AS revision
-FROM public.fields f
-JOIN public.imagery_automation_fields i
- ON i.field_id = f.field_id AND i.tenant_id = f.tenant_id
-WHERE f.tenant_id = $1::uuid AND f.field_id = $2 AND f.geometry IS NOT NULL
-FOR SHARE OF f
-"""
 WRITE = "SELECT public.write_imagery_automation_fields_vegetation($1::text,$2::float8,$3::date)"
 
 
@@ -149,6 +139,8 @@ def _verify_projection_readback(before, after, acquired, revision, mean):
 
 
 async def project(conn, tenant, field, scene, acquired, revision, mean):
+    from api.imagery_automation import read_ndvi_projection_state
+
     selectors(tenant, field, scene, acquired)
     require(type(revision) is int and revision >= 0 and finite(mean, -1, 1), "invalid_observation")
     async with conn.transaction(isolation="serializable"):
@@ -156,11 +148,11 @@ async def project(conn, tenant, field, scene, acquired, revision, mean):
         await conn.execute("SET LOCAL lock_timeout = '3s'")
         await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
         require(await conn.fetchval(ACCESS), "owner_function_or_role_unavailable")
-        row = await conn.fetchrow(READ, tenant, field)
+        row = await read_ndvi_projection_state(conn, tenant, field)
         if _projection_is_current(row, scene, acquired, revision, mean):
             return "already_current"
         await conn.fetchval(WRITE, field, mean, acquired)
-        after = await conn.fetchrow(READ, tenant, field)
+        after = await read_ndvi_projection_state(conn, tenant, field)
         _verify_projection_readback(row, after, acquired, revision, mean)
     return "projected"
 

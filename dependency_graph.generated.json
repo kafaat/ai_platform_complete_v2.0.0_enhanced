@@ -1,5 +1,5 @@
 {
-  "edge_count": 1295,
+  "edge_count": 1290,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3572,16 +3572,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/advisor_ndvi_projection.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://field_geometry_history",
-      "to": "db://field_geometry_history",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4552,16 +4542,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/advisor_ndvi_projection.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://fields",
-      "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/gis_cloud_native.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4743,16 +4723,6 @@
     },
     {
       "evidence": "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://imagery_automation_fields",
-      "to": "db://imagery_automation_fields",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/workers/advisor_ndvi_projection.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6652,16 +6622,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/workers/advisor_weather_cell.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://weather_automation_cache",
-      "to": "db://weather_automation_cache",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/field_state_projection.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -6693,16 +6653,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/weather_automation.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://weather_automation_locations",
-      "to": "db://weather_automation_locations",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/workers/advisor_weather_cell.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -12970,7 +12920,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 706,
+    "READS": 701,
     "ROUTES_TO": 87,
     "WRITES": 430
   },
@@ -12987,8 +12937,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1137,
-      "resolved": 1136,
+      "observed": 1132,
+      "resolved": 1131,
       "unresolved_component_paths": 0
     }
   }

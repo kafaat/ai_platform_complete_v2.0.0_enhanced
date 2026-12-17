@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 939,
+      "evidence_count": 937,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -756,8 +756,6 @@
         "services/sahool-platform/tests/test_yield_server_features.py",
         "services/sahool-platform/tests/test_zoning_grid_transport.py",
         "services/sahool-platform/validate_observations.py",
-        "services/sahool-platform/workers/advisor_ndvi_projection.py",
-        "services/sahool-platform/workers/advisor_weather_cell.py",
         "services/sahool-platform/workers/canonical_execution_learning_worker.py",
         "services/scout-ingest-service/credential_status.py",
         "services/scout-ingest-service/detection_link_api.py",
@@ -3720,7 +3718,7 @@
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py"
       ],
-      "source_evidence_count": 939,
+      "source_evidence_count": 937,
       "target_evidence_count": 637,
       "static_supported": true,
       "runtime_verified": false
@@ -4216,5 +4214,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "ea4fbcc7f6f655a18c8e03bc263bda124ed9ba7536e96fa9e715f2cafb1b57d8"
+  "content_sha256": "9af32fd8cdc847fe58088aedb5250abae95bf1e4bf0595b2ccd6b7d83fbbc57d"
 }

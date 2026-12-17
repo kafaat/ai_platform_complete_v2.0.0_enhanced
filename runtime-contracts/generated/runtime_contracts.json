@@ -2038,7 +2038,6 @@
         "MODEL_SERVING_BACKEND_URL",
         "NATS_URL",
         "NL_SQL_MODEL",
-        "NO_PROXY",
         "OFFLINE_PENDING_MAX_ATTEMPTS",
         "OLLAMA_BASE_URL",
         "OPENROUTER_APP_TITLE",
@@ -2224,8 +2223,6 @@
           "services/sahool-platform/core/pest_escalation_flow.py",
           "services/sahool-platform/core/tenant_audit.py",
           "services/sahool-platform/core/workflow_engine.py",
-          "services/sahool-platform/workers/advisor_ndvi_projection.py",
-          "services/sahool-platform/workers/advisor_weather_cell.py",
           "services/sahool-platform/workers/canonical_execution_learning_worker.py"
         ],
         "metrics": [
