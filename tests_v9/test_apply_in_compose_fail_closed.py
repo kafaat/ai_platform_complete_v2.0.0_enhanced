@@ -45,6 +45,7 @@ def _workspace(tmp_path: Path, *, ready: bool) -> Path:
     for helper in (
         "provision_scout_photo_grant_admin.psql",
         "provision_water_budget_approver.psql",
+        "provision_platform_roles.psql",
     ):
         (mig / "helpers" / helper).write_text(
             (ROOT / "migrations" / "helpers" / helper).read_text(encoding="utf-8"),

@@ -24,6 +24,13 @@ def test_platform_database_url_has_local_default():
     import yaml
 
     compose = yaml.safe_load(Path("docker-compose.v9.yml").read_text(encoding="utf-8"))
-    url = str(compose["services"]["sahool-platform"]["environment"]["DATABASE_URL"])
+    env = compose["services"]["sahool-platform"]["environment"]
+    url = str(env["DATABASE_URL"])
+    jobs_url = str(env["JOBS_DATABASE_URL"])
     assert url != "${DATABASE_URL}", "DATABASE_URL عارٍ بلا افتراضٍ محلّيّ في خدمة المنصّة"
-    assert url.startswith("${DATABASE_URL:-postgresql://sahool_app:${APP_DB_PASSWORD"), url
+    assert url.startswith(
+        "${PLATFORM_DATABASE_URL:-postgresql://sahool_platform:${PLATFORM_DB_PASSWORD"
+    ), url
+    assert jobs_url.startswith(
+        "${PLATFORM_JOBS_DATABASE_URL:-postgresql://sahool_platform_jobs:${PLATFORM_JOBS_DB_PASSWORD"
+    ), jobs_url

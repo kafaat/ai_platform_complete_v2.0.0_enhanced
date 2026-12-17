@@ -89,6 +89,22 @@ else
   SCOUT_GRANT_ADMIN_DB_ENABLED=false
 fi
 
+# Dedicated sahool-platform principals (sahool_platform / sahool_platform_jobs):
+# NOLOGIN unless their own passwords are supplied via environment (read via \getenv, never argv).
+PLATFORM_DB_PASSWORD="${PLATFORM_DB_PASSWORD:-}"
+PLATFORM_JOBS_DB_PASSWORD="${PLATFORM_JOBS_DB_PASSWORD:-}"
+export PLATFORM_DB_PASSWORD PLATFORM_JOBS_DB_PASSWORD
+if [ -n "$PLATFORM_DB_PASSWORD" ]; then
+  PLATFORM_ROLE_ENABLED=true
+else
+  PLATFORM_ROLE_ENABLED=false
+fi
+if [ -n "$PLATFORM_JOBS_DB_PASSWORD" ]; then
+  PLATFORM_JOBS_ROLE_ENABLED=true
+else
+  PLATFORM_JOBS_ROLE_ENABLED=false
+fi
+
 # حارس وقت التشغيل (حزمة 72 ساعة): v206_rls_final_hardening.sql يجب أن يبقى
 # آخر مدخل .sql في MANIFEST دائمًا (يُحصّن كلّ ما قبله؛ أيّ هجرة لاحقة تتجاوزه
 # تعيد فتح ثغرات RLS التي يغلقها). الحارس الساكن في CI وحده لا يكفي — هذا
@@ -476,6 +492,14 @@ echo "─ Configure water-budget approver (NOLOGIN, no members) ─"
 psql_exec -v app_role="$APP_ROLE" -v jobs_role="$JOBS_ROLE" -v dbname="$PGDATABASE" \
   < "$MIG_DIR/helpers/provision_water_budget_approver.psql"
 
+# Dedicated sahool-platform principals: hold sahool_r27_call_platform (NOINHERIT) without
+# broadening shared sahool_app (17 services) or sahool_jobs (11 services).
+echo "─ Configure dedicated sahool-platform principals (sahool_platform / sahool_platform_jobs) ─"
+psql_exec -v platform_enabled="$PLATFORM_ROLE_ENABLED" \
+  -v platform_jobs_enabled="$PLATFORM_JOBS_ROLE_ENABLED" \
+  -v app_role="$APP_ROLE" -v jobs_role="$JOBS_ROLE" -v dbname="$PGDATABASE" \
+  < "$MIG_DIR/helpers/provision_platform_roles.psql"
+
 # ── سحب CONNECT الضمنيّ من PUBLIC + منح صريح للأدوار المُدارة ──
 # PostgreSQL يمنح CONNECT على أيّ قاعدة جديدة لـPUBLIC افتراضيًّا — أيّ دور
 # يُنشأ لاحقًا (كـodoo_app) يتّصل بالمنصّة تلقائيًّا ويهزم أيّ REVOKE موجَّه.
@@ -486,6 +510,8 @@ REVOKE CONNECT ON DATABASE :"dbname" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"dbname" TO :"app_role";
 GRANT CONNECT ON DATABASE :"dbname" TO :"jobs_role";
 GRANT CONNECT ON DATABASE :"dbname" TO sahool_ingest;
+GRANT CONNECT ON DATABASE :"dbname" TO sahool_platform;
+GRANT CONNECT ON DATABASE :"dbname" TO sahool_platform_jobs;
 SQL
 
 # ── دور Odoo المقيَّد (DB-P0-03) ──
@@ -523,8 +549,8 @@ SQL
 # الأوّل. BYPASSRLS معتمد فقط لدور المهامّ (عابر مستأجرين بالتصميم) وresolver
 # (مالك دوالّ DEFINER). متغيّرات psql لا تُستبدَل داخل DO $$…$$ — نمرّر عبر GUC.
 echo "─ تأكيد سمات الأدوار المُدارة (SUPERUSER/BYPASSRLS) ─"
-MANAGED_CSV="${APP_ROLE},${JOBS_ROLE},sahool_ingest,sahool_ingest_resolver,sahool_scout_grant_admin,${ODOO_ROLE}"
-BYPASS_OK_CSV="${JOBS_ROLE},sahool_ingest_resolver"
+MANAGED_CSV="${APP_ROLE},${JOBS_ROLE},sahool_ingest,sahool_ingest_resolver,sahool_scout_grant_admin,sahool_platform,sahool_platform_jobs,${ODOO_ROLE}"
+BYPASS_OK_CSV="${JOBS_ROLE},sahool_ingest_resolver,sahool_platform_jobs"
 psql_exec -v managed="$MANAGED_CSV" -v bypass_ok="$BYPASS_OK_CSV" <<'SQL'
 SET app.managed_roles = :'managed';
 SET app.bypassrls_allowed = :'bypass_ok';
