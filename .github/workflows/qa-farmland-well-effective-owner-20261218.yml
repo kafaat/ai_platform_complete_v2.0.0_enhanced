@@ -1,85 +1,104 @@
-name: Farmland 1913 relocation verified artifact transport
+name: Farmland 1913 fail-closed certification and official generation
 on:
   push:
     branches: ['qa/farmland-well-effective-owner-20261218']
 permissions:
   contents: read
 jobs:
-  transfer:
-    permissions:
-      contents: write
-      actions: read
+  replay:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sahool_test
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: sahool_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U sahool_test"
+          --health-interval 10s --health-timeout 5s --health-retries 10
     env:
-      GH_TOKEN: ${{ github.token }}
-      SEED: 17ccc866678426bf6784e92ece129dd69676d39c
-      BASE: 9538912121f723ebc72d55269841983e27eb4bc0
-      MAIN: d59a7f699aa3d360131d8cce6d7197d01c0b28e2
-      TARGET: qa/farmland-1913-relocation-verified-20261218
+      PYTHONPATH: services/sahool-platform:.
+      IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+      IRRIGATION_CAPABILITY_PUBLICATION_CERTIFICATION_REQUIRED: "1"
+      JWT_SECRET: test_secret_min_32_chars_for_sahool_v9
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 17ccc866678426bf6784e92ece129dd69676d39c
-          fetch-depth: 1
-      - name: Verify and transport official generated patch only
+          ref: 59eb4c383256fe6ca5c804bb58c8387bd6714f96
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Verify exact candidate tree
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SEED"
-          test "$(git rev-parse HEAD^{tree})" = 347273fb4a82526896a6a588c2c986fd106a37d3
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$MAIN"
-          test "$(git ls-remote origin refs/heads/codex/farmland-graph-owner-scope-20261217 | cut -f1)" = "$BASE"
-          test "$(git ls-remote origin refs/heads/codex/farmland-well-effective-owner-20261218 | cut -f1)" = "$SEED"
-          test -z "$(git ls-remote origin refs/heads/$TARGET)"
-          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17199385000 --jq '.workflow_run.id' | grep -Fx 50230338546
-          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17199385000 --jq '.workflow_run.head_sha' | grep -Fx 6078f4ae2ae4db2d509930a700f2eadfb03a74fe
-          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17199385000/zip > "$RUNNER_TEMP/verified.zip"
-          echo "69d89f94cba43af274a63d2ac1a55f54679e14ab421f66129f6fa6aac87aed72  $RUNNER_TEMP/verified.zip" | sha256sum -c -
-          mkdir "$RUNNER_TEMP/verified"
-          unzip -q "$RUNNER_TEMP/verified.zip" -d "$RUNNER_TEMP/verified"
-          (cd "$RUNNER_TEMP/verified"; sha256sum -c SHA256SUMS)
-          test "$(cat "$RUNNER_TEMP/verified/head.txt")" = "$SEED"
-          git apply --check --index "$RUNNER_TEMP/verified/generated.patch"
-          git apply --index "$RUNNER_TEMP/verified/generated.patch"
-          cat > "$RUNNER_TEMP/allowed" <<'EOF'
-          SERVICE_REGISTRY.md
-          database-audit/generated/database_contract_graph.json
-          database-audit/generated/database_tables.csv
-          dependency_graph.generated.json
-          docs/architecture/PLATFORM_CATALOG.generated.md
-          docs/capability-registry/generated/impact/impact_index_summary.json
-          docs/capability-registry/generated/management/management_manifest.json
-          docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md
-          docs/capability-registry/generated/mapping/capability_mapping.json
-          docs/capability-registry/generated/mapping/mapping_manifest.json
-          docs/capability-registry/generated/mapping/unmapped_artifacts.json
-          event-audit/generated/EVENT_CONTRACT_REPORT.md
-          event-audit/generated/event_contract_graph.json
-          event-audit/generated/event_contract_summary.json
-          execution-audit/generated/.audit.sha256
-          execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
-          execution-audit/generated/duplicate_definitions.json
-          execution-audit/generated/execution_audit_summary.json
-          execution-audit/generated/execution_dependency_audit.json
-          frontend/src/lib/platformCatalog.generated.ts
-          governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
-          governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256
-          platform_catalog.generated.json
-          release/FILE_CHECKSUMS.sha256
-          release/SAHOOL_RELEASE_MANIFEST_20260626.json
-          release/SBOM_MINIMAL.json
-          runtime_capability_manifest.generated.json
-          service_inventory.csv
-          service_inventory.generated.json
-          EOF
-          git diff --cached --name-only | LC_ALL=C sort > "$RUNNER_TEMP/actual"
-          LC_ALL=C sort "$RUNNER_TEMP/allowed" | diff -u - "$RUNNER_TEMP/actual"
-          test -z "$(git diff --cached --diff-filter=ACDRTUXB --name-only)"
-          test "$(git write-tree)" = "$(cat "$RUNNER_TEMP/verified/tree.txt")"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore(farmland): transport verified relocation artifacts"
-          test "$(git rev-parse HEAD^)" = "$SEED"
-          test "$(git rev-parse HEAD^{tree})" = "$(cat "$RUNNER_TEMP/verified/tree.txt")"
-          git push origin "HEAD:refs/heads/$TARGET"
-          git rev-parse HEAD HEAD^{tree}
+          test "$(git rev-parse HEAD)" = 59eb4c383256fe6ca5c804bb58c8387bd6714f96
+          test "$(git rev-parse HEAD^{tree})" = 0099284d687691263893196323804fa53a70dc2b
+      - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
+      - run: pip install -c constraints-ci-tools.txt ruff PyYAML
+      - name: Certification refuses missing database rather than skipping
+        run: |
+          set -euo pipefail
+          set +e
+          env -u IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN python -m pytest -q -m integration tests_v9/test_irrigation_capability_producer_live_pg.py --junitxml="$RUNNER_TEMP/required-no-dsn.xml"
+          status=$?
+          set -e
+          test "$status" -eq 1
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          r=ET.parse(os.path.join(os.environ['RUNNER_TEMP'],'required-no-dsn.xml'))
+          cases=r.findall('.//testcase')
+          assert len(cases)==1
+          failure=cases[0].find('failure')
+          assert failure is not None
+          assert 'IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN is required for certification' in (failure.text or '')
+          assert not any(r.findall('.//'+tag) for tag in ('error','skipped'))
+          PY
+      - name: Native governance and real restricted PostgreSQL GREEN
+        run: |
+          set -euo pipefail
+          python -m pytest -q -m unit tests_v9/test_lab_ci_certification_steps.py::test_every_pytest_call_names_existing_files_and_an_enforced_gate tests_v9/test_lab_ci_certification_steps.py::test_readme_lists_every_ci_certification_step tests_v9/test_orphan_evidence_live_consumers.py::test_healed_modules_are_no_longer_exempt_from_reachability --junitxml="$RUNNER_TEMP/structural-green.xml"
+          python -m pytest -q -m integration tests_v9/test_irrigation_capability_producer_live_pg.py --junitxml="$RUNNER_TEMP/green.xml"
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          for name,count in (("green.xml",1),("structural-green.xml",3)):
+              r=ET.parse(os.path.join(os.environ['RUNNER_TEMP'],name))
+              assert len(r.findall('.//testcase')) == count
+              assert not any(r.findall('.//'+tag) for tag in ('failure','error','skipped'))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-1913-required-certification-tests
+          path: |
+            ${{ runner.temp }}/required-no-dsn.xml
+            ${{ runner.temp }}/structural-green.xml
+            ${{ runner.temp }}/green.xml
+      - name: Check formatting and official regeneration
+        run: |
+          set -euo pipefail
+          ruff check scripts/ci/platform_module_reachability_guard.py tests_v9/test_irrigation_capability_producer_live_pg.py
+          ruff format --check scripts/ci/platform_module_reachability_guard.py tests_v9/test_irrigation_capability_producer_live_pg.py
+          python scripts/ci/fake_connection_debt_guard.py --check
+          git add -u
+          bash scripts/ci/regenerate_all_generated.sh
+      - name: Record regeneration artifacts without writing to PR
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/farmland-generated"
+          git add -u
+          git diff --cached --name-status HEAD
+          git diff --cached --binary --full-index HEAD > "$RUNNER_TEMP/farmland-generated/generated.patch"
+          git write-tree > "$RUNNER_TEMP/farmland-generated/tree.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/farmland-generated/head.txt"
+          cd "$RUNNER_TEMP/farmland-generated"
+          sha256sum generated.patch tree.txt head.txt > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-1913-required-certification-generated
+          path: ${{ runner.temp }}/farmland-generated
+          if-no-files-found: error
