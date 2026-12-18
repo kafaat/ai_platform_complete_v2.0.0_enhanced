@@ -13360,6 +13360,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_irrigation_capability_producer_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_irrigation_commissioning_certification.py",
     "kind": "tests"
   },

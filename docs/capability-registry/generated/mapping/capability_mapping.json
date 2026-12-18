@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8153,
+    "files_scanned": 8154,
     "files_by_kind": {
       "backend": 1340,
       "database": 399,
       "governance": 92,
       "mobile": 427,
       "other": 2324,
-      "tests": 2947,
+      "tests": 2948,
       "web": 624
     },
-    "unmapped_artifacts": 3882,
+    "unmapped_artifacts": 3883,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4471,
+      "python_functional": 4472,
       "raw": 3682
     },
-    "test_dependency_files": 2282,
-    "test_dependency_edges": 7187,
+    "test_dependency_files": 2283,
+    "test_dependency_edges": 7196,
     "test_dependency_bounded_files": 1325,
     "test_dependency_unresolved_relations": 21
   },
@@ -48605,6 +48605,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_irrigation_capability_producer_live_pg.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_irrigation_commissioning_certification.py",
       "kind": "tests"
     },
@@ -72973,7 +72977,7 @@
       ],
       "edges": [
         {
-          "source": "shared/governance/platform_route_budget.py",
+          "source": "scripts/ci/platform_route_classification.py",
           "kind": "import",
           "line": 15
         }
@@ -87153,12 +87157,17 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 2
+          "line": 4
         },
         {
           "source": "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
           "kind": "import",
-          "line": 2
+          "line": 4
+        },
+        {
+          "source": "services/sahool-platform/api/controller_edge_adapter.py",
+          "kind": "import",
+          "line": 381
         }
       ],
       "unresolved": []
@@ -97220,6 +97229,58 @@
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "source_read",
           "line": 221
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_irrigation_capability_producer_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "shared_test_helper",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
+          "kind": "import",
+          "line": 15
+        },
+        {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 20
+        },
+        {
+          "source": "services/sahool-platform/api/routers/irrigation_engineering.py",
+          "kind": "import",
+          "line": 20
+        },
+        {
+          "source": "tests_v9/test_canonical_irrigation_capability_graph.py",
+          "kind": "import",
+          "line": 23
         }
       ],
       "unresolved": []

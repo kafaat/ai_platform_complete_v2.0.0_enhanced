@@ -6,29 +6,29 @@
     },
     {
       "path": "docs/architecture/platform_extraction_map.json",
-      "sha256": "4ff5dd1cf273d3cccfce7aeba00e786eba76e5e9edf53ba1a4a67fe43a5dae30"
+      "sha256": "929d0dc2a2bf055d73744440d7fed9c69064acc19b953e9da98fbc2948f92551"
     },
     {
       "path": "docs/architecture/generated/platform_route_budget_inventory.json",
-      "sha256": "89b7d3b725ab57419aa1cfedc661ffdae691623e2162dc9827e38d65817469c1"
+      "sha256": "32abe4079a0ab291226319e9e3921513dad860b890efa18b6d270780009df01d"
     },
     {
       "path": "docs/architecture/generated/platform_route_ownership_inventory.json",
-      "sha256": "a451621254a278abf83fb7f40ef632f412513785ba143da935d1f455531e136f"
+      "sha256": "e4ea058d20ac60ccb2053b398e808190d55a151821542ec61ea08c4143612c9c"
     }
   ],
   "schema_version": "sahool.platform-route-governance-attestation.v1",
   "statement": {
     "api_route_declarations": 4,
-    "budget_inventory_sha256": "9a4693995a7be36e846e162af485053d56706fbaf4b732d58d2d321bf85e081f",
+    "budget_inventory_sha256": "5fa515835551931a21eaeb800b144a252fbc4a8b1377b62f373533f8d9cac041",
     "classification_sha256": "c8a152411892b5aa921e717ade91f6235f80e62da01cad148bda7de686b6971f",
-    "domain_budget_routes": 619,
+    "domain_budget_routes": 620,
     "domain_route_budget": 623,
-    "full_ownership_surface": 627,
+    "full_ownership_surface": 628,
     "infrastructure_routes": 4,
-    "map_sha256": "4ff5dd1cf273d3cccfce7aeba00e786eba76e5e9edf53ba1a4a67fe43a5dae30",
-    "ownership_inventory_sha256": "526a3077b30f3414c589f0dc74bc1550234276d283233e0ca4bc3589af24b63a",
-    "raw_routes": 623
+    "map_sha256": "929d0dc2a2bf055d73744440d7fed9c69064acc19b953e9da98fbc2948f92551",
+    "ownership_inventory_sha256": "ce2e6a894c335afac3d768f94c349e514822e46105797a689f72f36ef04ec6ce",
+    "raw_routes": 624
   },
-  "statement_sha256": "99540558151978b8b891cb21954882a5cd2d076d35a466a6bb1a9c3aca046c2b"
+  "statement_sha256": "b12a30d3a01960ade084f6bac9bfe8c9bd6c8ae80a4831f7e0c22b112ddc8b89"
 }

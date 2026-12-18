@@ -13018,7 +13018,9 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v176_controller_edge_adapter_framework.sql",
       "has_tenant_id": true,
@@ -13045,7 +13047,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v174_energy_agricultural_microgrid_capability.sql",
       "has_tenant_id": true,
@@ -13073,7 +13077,8 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/irrigation_authoritative_resolver.py"
+        "services/sahool-platform/api/irrigation_authoritative_resolver.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
       "code_writers": [],
       "created_in": "v171_pump_hydraulic_network_capability.sql",
@@ -13103,9 +13108,12 @@
     {
       "code_readers": [
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
-        "services/sahool-platform/api/irrigation_source_binding.py"
+        "services/sahool-platform/api/irrigation_source_binding.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "created_in": "v175_unified_irrigation_capability_graph.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -13131,7 +13139,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v172_irrigation_machine_capability.sql",
       "has_tenant_id": true,
@@ -13343,7 +13353,9 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v173_sprinkler_runoff_capability.sql",
       "has_tenant_id": true,
@@ -13370,7 +13382,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v170_water_source_well_digital_twin.sql",
       "has_tenant_id": true,
@@ -15671,7 +15685,8 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/irrigation_source_binding.py"
+        "services/sahool-platform/api/irrigation_source_binding.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
       "code_writers": [],
       "created_in": "v214_field_irrigation_source_assignments.sql",
@@ -15965,6 +15980,7 @@
         "services/sahool-platform/api/lab_store.py",
         "services/sahool-platform/api/main.py",
         "services/sahool-platform/api/onboarding.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/platform_runtime.py",
         "services/sahool-platform/api/routers/automation.py",
@@ -17037,7 +17053,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v176_controller_edge_adapter_framework.sql",
       "has_tenant_id": true,
@@ -17064,7 +17082,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v168_irrigation_engineering_foundation.sql",
       "has_tenant_id": true,
@@ -17091,7 +17111,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v174_energy_agricultural_microgrid_capability.sql",
       "has_tenant_id": true,
@@ -17118,7 +17140,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v168_irrigation_engineering_foundation.sql",
       "has_tenant_id": true,
@@ -17429,7 +17453,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v168_irrigation_engineering_foundation.sql",
       "has_tenant_id": true,
@@ -17672,7 +17698,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v168_irrigation_engineering_foundation.sql",
       "has_tenant_id": true,
@@ -17726,7 +17754,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v168_irrigation_engineering_foundation.sql",
       "has_tenant_id": true,
@@ -17917,7 +17947,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v173_sprinkler_runoff_capability.sql",
       "has_tenant_id": true,
@@ -18224,7 +18256,8 @@
     {
       "code_readers": [
         "services/sahool-platform/api/irrigation_authoritative_reservation.py",
-        "services/sahool-platform/api/irrigation_source_binding.py"
+        "services/sahool-platform/api/irrigation_source_binding.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
       "code_writers": [],
       "created_in": "v168_irrigation_engineering_foundation.sql",
@@ -18306,7 +18339,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
+      ],
       "code_writers": [],
       "created_in": "v168_irrigation_engineering_foundation.sql",
       "has_tenant_id": true,

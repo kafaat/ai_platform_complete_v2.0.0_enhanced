@@ -59,6 +59,9 @@ def test_verified_read_only_snapshot_and_graph_contract():
     assert "READ_ONLY_NO_COMMAND_EXECUTION" in s.limitations
     graph = controller_capability_to_graph_input(s)
     assert len(graph["capability_digest"]) == 64 and graph["telemetry_fresh"]
+    assert graph["tenant_id"] == s.tenant_id
+    assert graph["status"] == s.status
+    assert graph["operational_eligible"] is s.operational_eligible
 
 
 def test_replay_sequence_is_rejected():
