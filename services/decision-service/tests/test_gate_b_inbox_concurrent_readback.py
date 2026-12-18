@@ -111,7 +111,13 @@ def test_concurrent_insert_readback(monkeypatch, winner):
     ],
 )
 def test_replay_preserves_event_lineage(
-    monkeypatch, concurrent, old_correlation, old_causation, new_correlation, new_causation, expected
+    monkeypatch,
+    concurrent,
+    old_correlation,
+    old_causation,
+    new_correlation,
+    new_causation,
+    expected,
 ):
     fields = dict(evaluation_id="eval-A", reservation_ids=["r-A"])
     old = SimpleNamespace(**fields, correlation_id=old_correlation, causation_id=old_causation)
