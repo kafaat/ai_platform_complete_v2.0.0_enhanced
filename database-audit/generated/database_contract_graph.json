@@ -13108,7 +13108,8 @@
     {
       "code_readers": [
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
-        "services/sahool-platform/api/irrigation_source_binding.py"
+        "services/sahool-platform/api/irrigation_source_binding.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/persisted_canonical_repositories.py"

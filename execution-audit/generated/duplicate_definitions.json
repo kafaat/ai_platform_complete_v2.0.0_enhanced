@@ -1,11 +1,8 @@
 {
   "schema_version": 1,
   "scope_semantics": "same_lexical_scope_only",
-  "python_files_parsed": 2397,
-  "parse_errors": [
-    "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
-    "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py"
-  ],
+  "python_files_parsed": 2399,
+  "parse_errors": [],
   "duplicate_definitions": [],
   "finding_count": 0
 }

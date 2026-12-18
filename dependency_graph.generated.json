@@ -1,5 +1,5 @@
 {
-  "edge_count": 1308,
+  "edge_count": 1309,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2573,6 +2573,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://canonical_irrigation_capability_graphs",
+      "to": "db://canonical_irrigation_capability_graphs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13100,7 +13110,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 719,
+    "READS": 720,
     "ROUTES_TO": 87,
     "WRITES": 430
   },
@@ -13117,8 +13127,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1150,
-      "resolved": 1149,
+      "observed": 1151,
+      "resolved": 1150,
       "unresolved_component_paths": 0
     }
   }
