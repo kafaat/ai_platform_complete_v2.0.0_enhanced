@@ -2,17 +2,23 @@
 
 import json
 import os
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import asyncpg
+import httpx
 import pytest
 from api.irrigation_capability_producer import (
     CapabilityInputsUnavailable,
     publish_irrigation_capability_graph,
 )
 from api.irrigation_runtime_orchestrator import _latest_capability_graph
+from api.routers import irrigation_engineering
+from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from test_canonical_irrigation_capability_graph import (
     _controller,
     _energy,
@@ -31,7 +37,7 @@ pytestmark = [
 
 
 @pytest.mark.asyncio
-async def test_owner_bound_publication_and_rls():
+async def test_owner_bound_publication_and_rls(monkeypatch):
     schema = "graph_" + uuid4().hex
     role = schema + "_app"
     db = await asyncpg.connect(_DSN)
@@ -226,22 +232,42 @@ async def test_owner_bound_publication_and_rls():
             assert not await db.fetchval(
                 "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
             )
-            with pytest.raises(CapabilityInputsUnavailable):
-                await publish_irrigation_capability_graph(
-                    db, tenant_id=str(tenant), project_id=wrong_project, **assets
-                )
-            graph = await publish_irrigation_capability_graph(
-                db, tenant_id=str(tenant), project_id=project, **assets
+
+            @asynccontextmanager
+            async def scoped_connection(user):
+                assert user.tenant_id == tenant
+                yield db
+
+            monkeypatch.setattr(irrigation_engineering, "tenant_connection", scoped_connection)
+            app = FastAPI()
+            app.include_router(irrigation_engineering.router)
+            endpoint = next(
+                route
+                for route in app.routes
+                if isinstance(route, APIRoute) and route.name == "publish_capability_graph"
             )
-            assert graph.operational_eligible, graph.blocking_reasons
+            app.dependency_overrides[endpoint.dependant.dependencies[0].call] = lambda: (
+                SimpleNamespace(tenant_id=tenant)
+            )
+            prefix = "/api/v1/irrigation/engineering/projects"
+            body = {key: str(value) for key, value in assets.items()}
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                denied = await client.post(f"{prefix}/{wrong_project}/capability-graph", json=body)
+                assert denied.status_code == 404
+                published = await client.post(f"{prefix}/{project}/capability-graph", json=body)
+                assert published.status_code == 200, published.text
+            graph = published.json()
+            assert graph["operational_eligible"], graph["blocking_reasons"]
             assert (
                 await db.fetchval(
                     "SELECT capability_digest FROM canonical_irrigation_capability_graphs"
                 )
-                == graph.capability_digest
+                == graph["capability_digest"]
             )
             persisted = await _latest_capability_graph(db, field_id="field", season_id="season")
-            assert persisted["capability_digest"] == graph.capability_digest
+            assert persisted["capability_digest"] == graph["capability_digest"]
             await db.execute(
                 "UPDATE irrigation_controller_telemetry SET payload_digest=$1", "2" * 64
             )
