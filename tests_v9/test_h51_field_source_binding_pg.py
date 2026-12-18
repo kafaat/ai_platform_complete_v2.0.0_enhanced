@@ -18,7 +18,7 @@ Requires (env), mirroring the IRR-F01 certification pattern:
   TEST_DATABASE_ADMIN_URL  — owner/superuser DSN, used ONLY to seed dependency rows across tenants.
   H51_CERTIFICATION_REQUIRED=1 — turn every skip (no DB, no driver, no admin DSN, wrong role,
                                  missing migration) into a HARD failure; no green-but-skipped cert.
-The database must already have migrations through v214 applied.
+The database must already have migrations through v312 applied.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ import asyncio
 import os
 import sys
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -353,6 +354,99 @@ async def test_binding_samples_are_as_of_evaluation_time(
         else:
             assert gate["status"] == "blocked" and expected_reason in gate["blocking_reasons"], gate
         assert blend["gate_effect"] == "advisory_worst_source_gate_unchanged"
+    finally:
+        await app.close()
+        await admin.close()
+
+
+@pytest.mark.asyncio
+async def test_selected_observed_ions_reach_blend_under_rls():
+    """Exercise sample SQL, tenant scope, and the advisory blend without a fake connection."""
+    app = await _connect(APP_URL)
+    admin = await _connect(ADMIN_URL)
+    try:
+        await _assert_app_role_restricted(app)
+        now = datetime(2026, 1, 10, tzinfo=UTC)
+        tenant, other = str(uuid4()), str(uuid4())
+        field = f"h51-ions-{uuid4()}"
+        sources = [await _seed_source(admin, tenant, ec_limit=3) for _ in range(2)]
+        foreign = await _seed_source(admin, other, ec_limit=3)
+
+        async def bind(scope, src, ratio):
+            await admin.execute(
+                """INSERT INTO field_irrigation_source_assignments
+                   (tenant_id,field_id,water_source_id,valid_from,mixing_ratio)
+                   VALUES($1,$2,$3,$4,$5)""",
+                scope,
+                field,
+                src,
+                now - timedelta(days=30),
+                ratio,
+            )
+
+        async def sample(scope, src, at, ec, sodium, calcium, magnesium, grade="certified"):
+            await admin.execute(
+                """INSERT INTO irrigation_water_quality_samples
+                   (tenant_id,water_source_id,sampled_at,ec_ds_m,quality,
+                    sodium_meq_l,calcium_meq_l,magnesium_meq_l)
+                   VALUES($1,$2,$3,$4,$5,$6,$7,$8)""",
+                scope,
+                src,
+                at,
+                ec,
+                grade,
+                sodium,
+                calcium,
+                magnesium,
+            )
+
+        for src in sources:
+            await bind(tenant, src, 0.5)
+        await bind(other, foreign, 1)
+        past = now - timedelta(days=3)
+        await sample(tenant, sources[0], past, 1, 2, 1, 1)
+        await sample(tenant, sources[1], past, 3, 8, 2, 1)
+        await sample(other, foreign, past, 2, 0, 1, 1)
+
+        async def read(scope):
+            await app.execute("SELECT set_config('app.current_tenant',$1,false)", scope)
+            return await resolve_active_bindings(app, field, now=now)
+
+        rows = await read(tenant)
+        by_source = {row["water_source_id"]: row for row in rows}
+        assert set(by_source) == set(sources)
+        assert by_source[sources[0]]["water_quality"]["sodium_meq_l"] == 2
+        blend = summarize_blend_water_quality(rows)
+        assert blend["ec_ds_m"]["value"] == pytest.approx(2)
+        assert blend["sar"]["value"] == pytest.approx(5 / (1.25**0.5), abs=0.01)
+        assert blend["gate_effect"] == "advisory_worst_source_gate_unchanged"
+
+        foreign_rows = await read(other)
+        assert [row["water_source_id"] for row in foreign_rows] == [foreign]
+        assert summarize_blend_water_quality(foreign_rows)["sar"]["value"] == 0
+        assert await read(str(uuid4())) == []
+
+        # A newer certified sample with a missing ion must not borrow the older observation.
+        await sample(tenant, sources[1], now, 3, 8, 2, None)
+        rows = await read(tenant)
+        by_source = {row["water_source_id"]: row for row in rows}
+        assert by_source[sources[1]]["water_quality"]["magnesium_meq_l"] is None
+        blend = summarize_blend_water_quality(rows)
+        assert blend["sar"]["value"] is None
+        assert blend["ec_ds_m"]["value"] == pytest.approx(2)
+
+        # Invalid non-finite or negative observations are refused by the actual DB constraint.
+        for bad in (Decimal("NaN"), Decimal("Infinity"), Decimal("-1")):
+            with pytest.raises(asyncpg.CheckViolationError):
+                await sample(tenant, sources[1], now, 3, 8, 2, bad)
+
+        # Finite NUMERIC beyond float range is retained as a DB observation but not used in SAR.
+        await sample(tenant, sources[1], now - timedelta(days=1), 3, 8, 2, Decimal("1e1000"))
+        # Select that sample at its own evaluation instant, before the NULL sample.
+        rows = await resolve_active_bindings(app, field, now=now - timedelta(days=1))
+        by_source = {row["water_source_id"]: row for row in rows}
+        assert by_source[sources[1]]["water_quality"]["magnesium_meq_l"] is None
+        assert summarize_blend_water_quality(rows)["sar"]["value"] is None
     finally:
         await app.close()
         await admin.close()
