@@ -591,6 +591,35 @@ def _trusted_region_for_generation(
     return None
 
 
+def _owner_jurisdiction(
+    field_state: dict[str, Any] | None, field_id: str | None, tenant_id: str | None
+) -> str | None:
+    """Recheck applicability against the current field, even after publication.
+
+    The approval gate skips a None jurisdiction for general questions. For field
+    questions an empty value deliberately matches no valid approval.
+    """
+    if not field_id:
+        return None
+    pack = _extract_ai_context_pack(field_state)
+    if (
+        not tenant_id
+        or not isinstance(pack, dict)
+        or pack.get("field_id") != field_id
+        or str(pack.get("tenant_id")) != str(tenant_id)
+    ):
+        return ""
+    profile = pack.get("field_profile")
+    if (
+        not isinstance(profile, dict)
+        or profile.get("field_id") != field_id
+        or str(profile.get("tenant_id", tenant_id)) != str(tenant_id)
+    ):
+        return ""
+    country = profile.get("country")
+    return country.strip() if isinstance(country, str) else ""
+
+
 def _generation_scope(
     req: Any, retrieval_crop: str | None, owner_region: str | None = None
 ) -> dict[str, str | None]:
@@ -1567,6 +1596,7 @@ async def build_evidence_response(
     # Keep unreviewed seed pointers auditable while excluding their claim text from generation.
     usable, unreviewed = partition_generation_references(
         rag_payload.get("annotations") or [],
+        jurisdiction=_owner_jurisdiction(field_state, req.field_id, tenant_id),
         **_generation_scope(req, retrieval_crop, retrieval_region),
     )
     rag_payload = {**rag_payload, "annotations": usable}

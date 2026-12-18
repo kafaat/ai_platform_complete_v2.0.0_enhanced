@@ -1423,10 +1423,10 @@
     },
     {
       "kind": "router",
-      "line": 62,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.irrigation_engineering",
       "node_id": "services.sahool-platform.api.routers.irrigation_engineering:router",
-      "route_count": 13,
+      "route_count": 12,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -2938,7 +2938,7 @@
     },
     {
       "expression": "route.router",
-      "line": 184,
+      "line": 189,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -2947,7 +2947,7 @@
     },
     {
       "expression": "route.router",
-      "line": 509,
+      "line": 628,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3333,7 +3333,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "ca5641edc288245cffeb27f18d34de54411a8a9e0b9c4edc65f84e74f729c359",
+  "inventory_sha256": "2dd7520cf51624e1ebe11d62a03026c6bf058df8f38151b99c51aaa0cc132b4d",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4609,10 +4609,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 62,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.irrigation_engineering",
       "node_id": "services.sahool-platform.api.routers.irrigation_engineering:router",
-      "route_count": 13,
+      "route_count": 12,
       "safe_to_delete": false,
       "symbol": "router"
     },
@@ -6043,7 +6043,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 184,
+      "line": 189,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"
@@ -6051,7 +6051,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 509,
+      "line": 628,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"

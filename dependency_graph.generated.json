@@ -1,5 +1,5 @@
 {
-  "edge_count": 1304,
+  "edge_count": 1289,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3572,16 +3572,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://field_irrigation_source_assignments",
-      "to": "db://field_irrigation_source_assignments",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3873,16 +3863,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/imagery_automation.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://fields",
-      "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4882,46 +4862,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_controller_telemetry",
-      "to": "db://irrigation_controller_telemetry",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_controllers",
-      "to": "db://irrigation_controllers",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_energy_loads",
-      "to": "db://irrigation_energy_loads",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_energy_systems",
-      "to": "db://irrigation_energy_systems",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4989,16 +4929,6 @@
       "relation": "READS",
       "resource": "db://irrigation_learning_proposals",
       "to": "db://irrigation_learning_proposals",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_machines",
-      "to": "db://irrigation_machines",
       "to_kind": "resource"
     },
     {
@@ -5109,26 +5039,6 @@
       "relation": "READS",
       "resource": "db://irrigation_manual_ledger_reconciliations",
       "to": "db://irrigation_manual_ledger_reconciliations",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_projects",
-      "to": "db://irrigation_projects",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_pumps",
-      "to": "db://irrigation_pumps",
       "to_kind": "resource"
     },
     {
@@ -5272,16 +5182,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_sprinkler_packages",
-      "to": "db://irrigation_sprinkler_packages",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/irrigation_authoritative_resolver.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5382,16 +5282,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_water_sources",
-      "to": "db://irrigation_water_sources",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5399,16 +5289,6 @@
       "relation": "READS",
       "resource": "db://irrigation_water_sources",
       "to": "db://irrigation_water_sources",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_wells",
-      "to": "db://irrigation_wells",
       "to_kind": "resource"
     },
     {
@@ -6043,16 +5923,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/field_state_projection.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://seasons",
-      "to": "db://seasons",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -10172,16 +10042,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://canonical_irrigation_capability_graphs",
-      "to": "db://canonical_irrigation_capability_graphs",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -11069,16 +10929,6 @@
       "relation": "WRITES",
       "resource": "db://hydraulic_capacity_evaluations",
       "to": "db://hydraulic_capacity_evaluations",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/imagery_automation.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://imagery_automation_fields",
-      "to": "db://imagery_automation_fields",
       "to_kind": "resource"
     },
     {
@@ -13060,9 +12910,9 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 714,
+    "READS": 701,
     "ROUTES_TO": 87,
-    "WRITES": 431
+    "WRITES": 429
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -13077,8 +12927,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1146,
-      "resolved": 1145,
+      "observed": 1131,
+      "resolved": 1130,
       "unresolved_component_paths": 0
     }
   }

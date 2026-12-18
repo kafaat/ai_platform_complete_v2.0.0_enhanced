@@ -24,6 +24,13 @@ RUN if [ -n "${PIP_TRUSTED_HOST}" ]; then \
     fi
 COPY shared/ /app/shared/
 COPY services/local-ai-rag/ /app/
+# Use the same crop labels and IDs as the field owner's Advisor card.
+COPY services/sahool-platform/core/__init__.py /app/core/__init__.py
+COPY services/sahool-platform/core/engines/__init__.py /app/core/engines/__init__.py
+COPY services/sahool-platform/core/season_phenology.py /app/core/season_phenology.py
+COPY services/sahool-platform/core/crop_cards/ /app/core/crop_cards/
+COPY services/sahool-platform/core/engines/fao56.py /app/core/engines/fao56.py
+RUN python -c "from core.season_phenology import resolve_crop_id; assert resolve_crop_id('corn') == 'maize'"
 RUN useradd -m sahool && chown -R sahool:sahool /app
 USER sahool
 EXPOSE 8000

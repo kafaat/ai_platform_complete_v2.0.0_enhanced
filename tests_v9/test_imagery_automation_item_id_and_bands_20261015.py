@@ -62,7 +62,8 @@ async def test_stac_item_id_is_discovered_without_fabricated_multiband_cog(monke
     monkeypatch.setattr(mod, "process_indicator_batch", fake_batch)
     monkeypatch.setattr(mod.ImageryAutomation, "_persist_field", persist)
     scheduler = mod.ImageryAutomation()
-    field = mod.TrackedField(field_id="f1", bbox=[44.0, 15.0, 44.1, 15.1], tenant_id="t1")
+    scheduler.register_field("f1", [44.0, 15.0, 44.1, 15.1], tenant_id="t1")
+    field = scheduler._fields["f1"]
 
     first = await scheduler._scan_one("f1", field, "2026-10-01", "2026-10-14", asyncio.Semaphore(1))
     assert first == (True, None)

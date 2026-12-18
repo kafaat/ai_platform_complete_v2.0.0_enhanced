@@ -45,6 +45,7 @@ def _workspace(tmp_path: Path, *, ready: bool) -> Path:
     for helper in (
         "provision_scout_photo_grant_admin.psql",
         "provision_water_budget_approver.psql",
+        "provision_platform_roles.psql",
     ):
         (mig / "helpers" / helper).write_text(
             (ROOT / "migrations" / "helpers" / helper).read_text(encoding="utf-8"),
@@ -598,3 +599,73 @@ def test_public_qualified_column_is_queried_and_missing_is_reported(tmp_path):
     assert "first_missing=v001.sql" in result.stdout
     assert "'column','alpha','extra'" in log.read_text(encoding="utf-8")
     assert _extracted(tmp_path / "migrations")[2] == 1
+
+
+@pytest.mark.parametrize(
+    "extra_env",
+    [
+        {"PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES": "maybe"},
+        {"PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES": "2"},
+        {"PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK": "invalid"},
+        {
+            "PLATFORM_REVOKE_DIRECT_IMAGERY_WRITES": "1",
+            "PLATFORM_ALLOW_IMAGERY_WRITE_ROLLBACK": "1",
+        },
+    ],
+)
+def test_invalid_or_contradictory_platform_rollout_flags_fail_closed_before_psql(
+    tmp_path, extra_env
+):
+    """Malformed or contradictory rollout booleans must fail closed before calling psql."""
+    log = _workspace(tmp_path, ready=True)
+    result = _run(tmp_path, SAHOOL_MIGRATE_APPLY="1", **extra_env)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert log.read_text(encoding="utf-8").strip() == ""
+
+
+@pytest.mark.parametrize(
+    "variable,placeholder",
+    [
+        ("PLATFORM_DB_PASSWORD", "sahool_platform_pass_change_me"),
+        ("PLATFORM_JOBS_DB_PASSWORD", "sahool_platform_jobs_pass_change_me"),
+    ],
+)
+def test_platform_template_password_is_refused_before_database_writes(
+    tmp_path, variable, placeholder
+):
+    log = _workspace(tmp_path, ready=True)
+    result = _run(tmp_path, SAHOOL_MIGRATE_APPLY="1", **{variable: placeholder})
+    assert result.returncode != 0
+    assert variable in result.stderr
+    assert placeholder not in result.stderr
+    assert not _psql_calls(log)
+
+
+@pytest.mark.parametrize(
+    "setting, value",
+    [
+        ("PLATFORM_DB_PASSWORD", "   "),
+        ("PLATFORM_JOBS_DB_PASSWORD", "\t"),
+        ("APP_DB_ROLE", "sahool_platform"),
+        ("JOBS_DB_ROLE", "sahool_r27_call_platform"),
+        ("ODOO_DB_ROLE", "sahool_platform_jobs"),
+    ],
+)
+def test_invalid_platform_credentials_and_roles_fail_before_writes(tmp_path, setting, value):
+    log = _workspace(tmp_path, ready=True)
+    result = _run(tmp_path, SAHOOL_MIGRATE_APPLY="1", **{setting: value})
+    assert result.returncode != 0
+    assert not _psql_calls(log)
+
+
+def test_doctor_refuses_platform_url_query_overriding_the_role(monkeypatch, tmp_path):
+    from scripts.runtime.env_doctor import check_env
+
+    monkeypatch.setenv(
+        "PLATFORM_DATABASE_URL",
+        "postgresql://sahool_platform@database/sahool?user=sahool_platform_jobs",
+    )
+    results = []
+    check_env(tmp_path, results)
+    assert results[0].status == "fail"
+    assert "PLATFORM_DATABASE_URL" in results[0].message

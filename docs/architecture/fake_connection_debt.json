@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "49750eff0eefca0d65a317879cceab8963eb1934",
+  "measured_on": "8908b2e28c2f3460e5065fc1249eaee78b6dc658",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -117,7 +117,6 @@
     "tests_v9/test_hourly_mpc_owner_scope_live_pg.py",
     "tests_v9/test_imagery_dates_no_truncation_v29_6.py",
     "tests_v9/test_irrigation_and_decision_architecture.py",
-    "tests_v9/test_irrigation_capability_producer_live_pg.py",
     "tests_v9/test_irrigation_manual_slice_routes.py",
     "tests_v9/test_jsonb_text_payload_decoding.py",
     "tests_v9/test_learning_review_persistence_gap.py",
@@ -267,9 +266,6 @@
       "UNIQUE"
     ],
     "tests_v9/test_readiness_followup_fixes_20260916.py": [
-      "UNIQUE"
-    ],
-    "tests_v9/test_readiness_software_repairs.py": [
       "UNIQUE"
     ],
     "tests_v9/test_roadmap_phase23.py": [

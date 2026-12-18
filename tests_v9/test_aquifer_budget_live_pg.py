@@ -1206,8 +1206,9 @@ async def test_mpc_paths_read_the_approved_share_and_keep_the_block_without_it(l
     """IRRIGATION-AQUIFER-ALLOCATION-UNVERIFIED-01 wiring, on the real tables and HTTP routes.
 
     A well field with approved budget rows over the plan window passes the shared-aquifer gate
-    of BOTH MPC paths (so the canonical-state error of this location-less field surfaces); a
-    well field with only a declared synthetic budget, or a window that runs past the last
+    of both MPC paths. Daily MPC reaches the missing location. Hourly MPC reads its active
+    season and reaches the missing owner graph before paying for weather. A well field with
+    only a declared synthetic budget, or a window that runs past the last
     approved period, stays blocked with ``AQUIFER_ALLOCATION_UNVERIFIED``.
     """
     from types import SimpleNamespace
@@ -1268,10 +1269,17 @@ async def test_mpc_paths_read_the_approved_share_and_keep_the_block_without_it(l
 
     for key in ("f1", "other"):
         await admin.execute(
-            "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2::uuid)",
+            "INSERT INTO fields (field_id, name, tenant_id, area_ha) VALUES ($1, $1, $2::uuid, 1)",
             live[key],
             str(tenant),
         )
+    await admin.execute(
+        "INSERT INTO seasons (season_id, tenant_id, field_id, status) "
+        "VALUES ($1, $2::uuid, $3, 'active')",
+        f"aq-s1-{tenant}",
+        str(tenant),
+        live["f1"],
+    )
     pool = await asyncpg.create_pool(APP_DSN, min_size=1, max_size=2, statement_cache_size=0)
     try:
         monkeypatch.setattr(platform, "_DB_POOL", pool)
@@ -1292,10 +1300,15 @@ async def test_mpc_paths_read_the_approved_share_and_keep_the_block_without_it(l
                 ("recommendation", {"horizon_days": 1}),
                 ("hourly-recommendation", {"horizon_hours": 24, "persist": False}),
             ):
-                # Budgeted well: the gate passes, so the field's own missing location shows.
                 passed = await post("f1", endpoint, payload)
-                assert passed.status_code == 422, (endpoint, passed.text)
-                assert "lat/lon" in passed.json()["detail"]
+                if endpoint == "recommendation":
+                    assert passed.status_code == 422, (endpoint, passed.text)
+                    assert "lat/lon" in passed.json()["detail"]
+                else:
+                    assert passed.status_code == 200, (endpoint, passed.text)
+                    assert (
+                        passed.json()["reason"] == "canonical_irrigation_capability_graph_missing"
+                    )
                 # Synthetic-only well: the gate still blocks before any other error.
                 blocked = await post("other", endpoint, payload)
                 assert blocked.status_code == 200, (endpoint, blocked.text)

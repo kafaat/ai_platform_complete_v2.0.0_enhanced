@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "49750eff0eefca0d65a317879cceab8963eb1934",
+  "measured_on": "785154b7dc3bb61e0077006c17a5c8845d38e491",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -110,12 +110,8 @@
       "automation_rules::sahool-platform",
       "backfill_run_items::sahool-platform",
       "backfill_runs::sahool-platform",
-      "canonical_controller_capabilities::sahool-platform",
-      "canonical_energy_capabilities::sahool-platform",
       "canonical_hydraulic_capabilities::sahool-platform",
-      "canonical_irrigation_machine_capabilities::sahool-platform",
-      "canonical_sprinkler_runoff_capabilities::sahool-platform",
-      "canonical_well_capabilities::sahool-platform",
+      "canonical_irrigation_capability_graphs::sahool-platform",
       "crop_root_policies::sahool-platform",
       "decision_policies::agriai-engine",
       "device_telemetry::actuator-service",
@@ -148,21 +144,12 @@
       "imagery_automation_fields::raster-service",
       "invitations::sahool-platform",
       "iot_devices::actuator-service",
-      "irrigation_controller_telemetry::sahool-platform",
-      "irrigation_controllers::sahool-platform",
-      "irrigation_energy_loads::sahool-platform",
-      "irrigation_energy_systems::sahool-platform",
       "irrigation_executability_gates::sahool-platform",
       "irrigation_hydraulic_nodes::sahool-platform",
       "irrigation_hydraulic_segments::sahool-platform",
-      "irrigation_machines::sahool-platform",
-      "irrigation_projects::sahool-platform",
-      "irrigation_pumps::sahool-platform",
-      "irrigation_sprinkler_packages::sahool-platform",
       "irrigation_target_bindings::sahool-platform",
       "irrigation_water_quality_samples::sahool-platform",
       "irrigation_water_sources::sahool-platform",
-      "irrigation_wells::sahool-platform",
       "machine_control_profiles::sahool-platform",
       "management_zones::field-management-service",
       "market_price_history::mcp_servers",
@@ -233,37 +220,13 @@
         ],
         "table_name_value_sites": []
       },
-      "canonical_controller_capabilities": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "canonical_energy_capabilities": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
       "canonical_hydraulic_capabilities": {
         "measured_readers": [
           "sahool-platform"
         ],
         "table_name_value_sites": []
       },
-      "canonical_irrigation_machine_capabilities": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "canonical_sprinkler_runoff_capabilities": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "canonical_well_capabilities": {
+      "canonical_irrigation_capability_graphs": {
         "measured_readers": [
           "sahool-platform"
         ],
@@ -313,29 +276,13 @@
         ],
         "table_name_value_sites": []
       },
-      "irrigation_controller_telemetry": {
+      "imagery_automation_fields": {
         "measured_readers": [
           "sahool-platform"
         ],
-        "table_name_value_sites": []
-      },
-      "irrigation_controllers": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "irrigation_energy_loads": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "irrigation_energy_systems": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
+        "table_name_value_sites": [
+          "services/sahool-platform/api/routers/etc_dual.py"
+        ]
       },
       "irrigation_executability_gates": {
         "measured_readers": [
@@ -355,30 +302,6 @@
         ],
         "table_name_value_sites": []
       },
-      "irrigation_machines": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "irrigation_projects": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "irrigation_pumps": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "irrigation_sprinkler_packages": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
       "irrigation_target_bindings": {
         "measured_readers": [
           "sahool-platform"
@@ -392,12 +315,6 @@
         "table_name_value_sites": []
       },
       "irrigation_water_sources": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "irrigation_wells": {
         "measured_readers": [
           "sahool-platform"
         ],
@@ -665,6 +582,11 @@
       "autonomous_recommendations",
       "boundary_extraction_jobs",
       "calibration_evidence",
+      "canonical_controller_capabilities",
+      "canonical_energy_capabilities",
+      "canonical_irrigation_machine_capabilities",
+      "canonical_sprinkler_runoff_capabilities",
+      "canonical_well_capabilities",
       "command_verification_loop",
       "connector_registry",
       "crop_stages",
@@ -700,19 +622,28 @@
       "irrigation_configs",
       "irrigation_controller_command_requests",
       "irrigation_controller_handshakes",
+      "irrigation_controller_telemetry",
+      "irrigation_controllers",
+      "irrigation_energy_loads",
+      "irrigation_energy_systems",
       "irrigation_engineering_calculations",
       "irrigation_execution_authorizations_v2",
       "irrigation_generators",
       "irrigation_grid_connections",
       "irrigation_hybrid_inverters",
       "irrigation_machine_spans",
+      "irrigation_machines",
       "irrigation_mainlines",
       "irrigation_production_certifications",
+      "irrigation_projects",
       "irrigation_pump_curve_points",
+      "irrigation_pumps",
       "irrigation_pv_arrays",
+      "irrigation_sprinkler_packages",
       "irrigation_sprinkler_zones",
       "irrigation_well_measurements",
       "irrigation_well_pumping_tests",
+      "irrigation_wells",
       "knowledge_snippets",
       "lab_requests",
       "learning_drift_reports",
@@ -1063,7 +994,7 @@
       }
     }
   },
-  "violation_count": 66,
+  "violation_count": 65,
   "violations": {
     "actuator_command_outbox::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"
@@ -1173,9 +1104,6 @@
     ],
     "geometry_locks::sahool-platform": [
       "services/sahool-platform/api/routers/gis_cloud_native.py"
-    ],
-    "imagery_automation_fields::sahool-platform": [
-      "services/sahool-platform/api/imagery_automation.py"
     ],
     "invitations::auth": [
       "services/auth/routers/invitations.py"

@@ -12,7 +12,7 @@
 #   ٤. يتحقّق: extensions + عدد الجداول + جداول مفتاحيّة
 #
 # متغيّرات (اختياريّة):
-#   PGPASSWORD (غيابُه ⇒ كلمةٌ عشوائيّة لهذه الحاوية تُطبَع في الخاتمة)، PGPORT (5432)، PGDATABASE (sahool)
+#   PGPASSWORD (غيابُه ⇒ كلمةٌ عشوائيّة لهذه الحاوية)، PGPORT (5432)، PGDATABASE (sahool)
 #
 # ── نموذج الدورين (مهمّ لأمان RLS) ────────────────────────────────
 #   مالك الهجرات (PGUSER، الافتراضي sahool_user) دور مُمتاز (superuser في صورة
@@ -20,9 +20,10 @@
 #   **يتجاوز RLS حتى مع FORCE**، فلو اتّصل التطبيق به لانهار عزل المستأجرين.
 #   لذلك نُنشئ بعد الهجرات دوراً مقيّداً للتشغيل: sahool_app
 #   (NOSUPERUSER NOBYPASSRLS LOGIN) بصلاحيّات DML + EXECUTE + USAGE فقط.
-#   على المُشغّل توجيه DATABASE_URL للتطبيق نحو sahool_app (لا sahool_user)
-#   ليبقى RLS فعّالاً وقت التشغيل.
-#   APP_DB_PASSWORD كلمة سرّ دور التطبيق المقيّد (غيابُه ⇒ عشوائيّة تُطبَع في الخاتمة).
+#   تستخدم الخدمات المشتركة sahool_app. تستخدم المنصّة الحسابين sahool_platform
+#   وsahool_platform_jobs، مع سرّ مستقل لكل حساب عبر PLATFORM_DB_PASSWORD
+#   وPLATFORM_JOBS_DB_PASSWORD. غياب السرّ يبقي الحساب NOLOGIN.
+#   APP_DB_PASSWORD كلمة سرّ دور التطبيق المقيّد (غيابُه ⇒ عشوائيّة لهذه الحاوية).
 #   لا كلمةَ مرورٍ مكتوبة هنا: المكتوبُ في المستودع سرٌّ منشور يقبله المنفذ المحلّيّ
 #   (MIGRATOR-SCRIPT-DEFAULT-ROLE-PASSWORDS-01). الحاويةُ تُعاد إنشاؤها في كلّ تشغيل.
 # ══════════════════════════════════════════════════════════════════
@@ -35,9 +36,34 @@ PG_PASSWORD="${PGPASSWORD:-$(_random_pw)}"
 PG_PORT="${PGPORT:-5432}"
 PG_DB="${PGDATABASE:-sahool}"
 PG_USER="${PGUSER:-sahool_user}"
+export PGUSER="$PG_USER"
 APP_ROLE="${APP_DB_ROLE:-sahool_app}"
+JOBS_ROLE="${JOBS_DB_ROLE:-sahool_jobs}"
 APP_PASSWORD="${APP_DB_PASSWORD:-$(_random_pw)}"
+export APP_PASSWORD INGEST_DB_PASSWORD
 MIG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$(dirname "${BASH_SOURCE[0]}")/helpers/platform_role_env.sh"
+
+: "${INGEST_DB_PASSWORD:?INGEST_DB_PASSWORD is required; refusing known development fallback}"
+for secret_name in PG_PASSWORD APP_PASSWORD INGEST_DB_PASSWORD; do
+  if [[ "${!secret_name}" != *[![:space:]]* ]]; then
+    echo "✗ $secret_name must contain a nonblank secret" >&2
+    exit 2
+  fi
+done
+
+# Scout photo grant administration (scout-ingest admin API, sahool_scout_grant_admin): a separate
+# least-privileged principal, NOLOGIN unless explicitly enabled with its own password.
+SCOUT_MEDIA_GRANTS_ADMIN_ENABLED="${SCOUT_MEDIA_GRANTS_ADMIN_ENABLED:-0}"
+SCOUT_GRANT_ADMIN_DB_PASSWORD="${SCOUT_GRANT_ADMIN_DB_PASSWORD:-}"
+export SCOUT_GRANT_ADMIN_DB_PASSWORD
+if [[ "${SCOUT_MEDIA_GRANTS_ADMIN_ENABLED,,}" =~ ^(1|true|yes|on)$ ]]; then
+  : "${SCOUT_GRANT_ADMIN_DB_PASSWORD:?SCOUT_GRANT_ADMIN_DB_PASSWORD required for grant administration}"
+  SCOUT_GRANT_ADMIN_DB_ENABLED=true
+else
+  SCOUT_GRANT_ADMIN_DB_ENABLED=false
+fi
 
 echo "═══ SAHOOL PostgreSQL Bootstrap ═══"
 
@@ -50,8 +76,8 @@ fi
 # ١. شغّل الحاوية (احذف القديمة لو موجودة)
 echo "─ ١. تشغيل حاوية PostGIS ($PG_IMAGE) ─"
 docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true
-docker run -d --name "$PG_CONTAINER" \
-  -e POSTGRES_PASSWORD="$PG_PASSWORD" \
+POSTGRES_PASSWORD="$PG_PASSWORD" docker run -d --name "$PG_CONTAINER" \
+  -e POSTGRES_PASSWORD \
   -e POSTGRES_USER="$PG_USER" \
   -e POSTGRES_DB="$PG_DB" \
   -p "127.0.0.1:${PG_PORT}:5432" \
@@ -73,17 +99,6 @@ done
 echo "─ ٣. تطبيق الـmigrations (ترتيب MANIFEST، لا أبجدي) ─"
 psql_exec() { docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" "$@"; }
 
-# Scout photo grant administration (scout-ingest admin API, sahool_scout_grant_admin): a separate
-# least-privileged principal, NOLOGIN unless explicitly enabled with its own password.
-SCOUT_MEDIA_GRANTS_ADMIN_ENABLED="${SCOUT_MEDIA_GRANTS_ADMIN_ENABLED:-0}"
-SCOUT_GRANT_ADMIN_DB_PASSWORD="${SCOUT_GRANT_ADMIN_DB_PASSWORD:-}"
-export SCOUT_GRANT_ADMIN_DB_PASSWORD
-if [[ "${SCOUT_MEDIA_GRANTS_ADMIN_ENABLED,,}" =~ ^(1|true|yes|on)$ ]]; then
-  : "${SCOUT_GRANT_ADMIN_DB_PASSWORD:?SCOUT_GRANT_ADMIN_DB_PASSWORD required for grant administration}"
-  SCOUT_GRANT_ADMIN_DB_ENABLED=true
-else
-  SCOUT_GRANT_ADMIN_DB_ENABLED=false
-fi
 # The admin password reaches only the provisioning psql process (never argv, never migrations).
 psql_exec_admin() { docker exec -i -e SCOUT_GRANT_ADMIN_DB_PASSWORD "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" "$@"; }
 while IFS= read -r line; do
@@ -123,7 +138,9 @@ echo "─ ٥. إنشاء دور التطبيق المقيّد ($APP_ROLE — NOB
 # ملاحظة: استبدال متغيّرات psql بصيغة colon-quote لا يحدث داخل سلاسل dollar-quoted
 # ($$...$$)، لذلك يُنشأ الدور عبر CREATE ROLE مشروط بـ\gexec (خارج أيّ DO)،
 # ثمّ تُثبَّت السمات وكلمة السرّ بـALTER ROLE (آمن للتكرار).
-psql_exec -v app_role="$APP_ROLE" -v app_pw="$APP_PASSWORD" <<'SQL'
+docker exec -i -e APP_PASSWORD "$PG_CONTAINER" \
+  psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" -v app_role="$APP_ROLE" <<'SQL'
+\getenv app_pw APP_PASSWORD
 -- ١) أنشئ الدور فقط إن لم يكن موجوداً (يُولّد SQL ثمّ يُنفّذ بـ\gexec)
 SELECT format('CREATE ROLE %I LOGIN', :'app_role')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role')
@@ -276,8 +293,9 @@ echo "  ✓ sahool_ingest_resolver جاهز (يملك resolve_ingest_source؛ EX
 # أقلّ منح: SELECT+INSERT على external_submissions + EXECUTE على resolve_ingest_source.
 # NOBYPASSRLS (RLS فعّال؛ الخدمة تضبط app.current_tenant) · **لا UPDATE/DELETE** (تحديث الحالة لكاتب B1.3).
 echo "─ ٥.٢ دور خدمة الإدخال sahool_ingest (NOBYPASSRLS، SELECT+INSERT فقط) ─"
-: "${INGEST_DB_PASSWORD:?INGEST_DB_PASSWORD is required; refusing known development fallback}"
-psql_exec -v ing_pw="${INGEST_DB_PASSWORD}" <<'SQL'
+docker exec -i -e INGEST_DB_PASSWORD "$PG_CONTAINER" \
+  psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" <<'SQL'
+\getenv ing_pw INGEST_DB_PASSWORD
 SELECT format('CREATE ROLE %I LOGIN', 'sahool_ingest')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sahool_ingest')
 \gexec
@@ -433,10 +451,22 @@ echo "─ Configure water-budget approver (NOLOGIN, no members) ─"
 psql_exec_admin -v app_role="$APP_ROLE" -v jobs_role="${JOBS_DB_ROLE:-sahool_jobs}" -v dbname="$PG_DB" \
   < "$MIG_DIR/helpers/provision_water_budget_approver.psql"
 
+# Fresh installations already run the role-switched imagery writers.
+echo "─ Configure dedicated sahool-platform principals (sahool_platform / sahool_platform_jobs) ─"
+docker exec -i -e PLATFORM_DB_PASSWORD -e PLATFORM_JOBS_DB_PASSWORD "$PG_CONTAINER" \
+  psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" \
+  -v platform_enabled="$PLATFORM_ROLE_ENABLED" \
+  -v platform_jobs_enabled="$PLATFORM_JOBS_ROLE_ENABLED" \
+  -v revoke_direct_imagery_writes=true -v allow_imagery_write_rollback=false \
+  -v app_role="$APP_ROLE" -v jobs_role="${JOBS_DB_ROLE:-sahool_jobs}" -v dbname="$PG_DB" \
+  < "$MIG_DIR/helpers/provision_platform_roles.psql"
+
 echo ""
 echo "═══ تمّ ✓ ═══"
 # نموذج الدورين: الهجرات بالمالك المُمتاز، التطبيق بالدور المقيّد ليبقى RLS فعّالاً.
-echo "للهجرات/الإدارة:  DATABASE_URL=postgresql://$PG_USER:$PG_PASSWORD@127.0.0.1:$PG_PORT/$PG_DB"
-echo "للتطبيق (RLS فعّال): DATABASE_URL=postgresql://$APP_ROLE:$APP_PASSWORD@127.0.0.1:$PG_PORT/$PG_DB"
+echo "للهجرات والإدارة استخدم $PG_USER على 127.0.0.1:$PG_PORT/$PG_DB."
+echo "للخدمات المشتركة استخدم $APP_ROLE على قاعدة البيانات نفسها."
+echo "للمنصّة: DATABASE_URL بحساب sahool_platform وJOBS_DATABASE_URL بحساب sahool_platform_jobs."
+echo "لتوصيل الخدمات استخدم كلمات المرور التي زوّدت بها المهيّئ."
 echo "⚠ لا توجّه التطبيق لـ$PG_USER (مُمتاز/superuser ⇒ يتجاوز RLS ويُبطل عزل المستأجرين)."
 echo "للإيقاف:  docker rm -f $PG_CONTAINER"
