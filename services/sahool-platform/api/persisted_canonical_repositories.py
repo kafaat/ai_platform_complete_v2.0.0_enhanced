@@ -572,7 +572,7 @@ class CapabilityInputsUnavailable(ValueError):
     """The requested chain or its canonical inputs cannot be verified."""
 
 
-async def publish_irrigation_capability_graph(
+async def _resolve_irrigation_capability_graph(
     conn,
     *,
     tenant_id: str,
@@ -583,7 +583,7 @@ async def publish_irrigation_capability_graph(
     package_id: UUID,
     energy_system_id: UUID,
 ):
-    """Build and persist within the caller's authenticated tenant transaction."""
+    """Resolve the current owner-bound graph without publishing or writing it."""
     now = datetime.now(UTC)
     owner = await conn.fetchrow(
         """
@@ -711,6 +711,31 @@ async def publish_irrigation_capability_graph(
         required_energy_load_ids=[str(row["id"]) for row in loads],
         now=now,
     )
+    return graph, owner["well_id"]
+
+
+async def publish_irrigation_capability_graph(
+    conn,
+    *,
+    tenant_id: str,
+    project_id: UUID,
+    machine_id: UUID,
+    pump_id: UUID,
+    controller_id: UUID,
+    package_id: UUID,
+    energy_system_id: UUID,
+):
+    """Build and persist within the caller's authenticated tenant transaction."""
+    graph, well_id = await _resolve_irrigation_capability_graph(
+        conn,
+        tenant_id=tenant_id,
+        project_id=project_id,
+        machine_id=machine_id,
+        pump_id=pump_id,
+        controller_id=controller_id,
+        package_id=package_id,
+        energy_system_id=energy_system_id,
+    )
     await conn.execute(
         """
         INSERT INTO canonical_irrigation_capability_graphs (
@@ -725,7 +750,7 @@ async def publish_irrigation_capability_graph(
         project_id,
         graph.field_id,
         graph.season_id,
-        owner["well_id"],
+        well_id,
         pump_id,
         machine_id,
         controller_id,
@@ -741,3 +766,75 @@ async def publish_irrigation_capability_graph(
         json.dumps(graph.to_dict()),
     )
     return graph
+
+
+async def revalidate_persisted_irrigation_graph(
+    conn, *, tenant_id: str, field_id: str, season_id: str, capability_digest: str
+) -> bool:
+    """Rebuild from the exact relational owner and current source versions, without writes.
+
+    A historical graph with missing source identities must be republished. Never
+    substitute another package or fall back to an older eligible source version.
+    Compare all stable graph facts, not just the six digests; timestamps of the
+    fresh evaluation and its newly generated digest are intentionally excluded.
+    """
+    try:
+        row = await conn.fetchrow(
+            """
+            SELECT tenant_id, project_id, field_id, season_id, well_id, pump_id,
+                   machine_id, controller_id, energy_system_id, payload,
+                   capability_digest, status, operational_eligible
+              FROM canonical_irrigation_capability_graphs
+             WHERE tenant_id=$1 AND field_id=$2 AND season_id=$3
+               AND capability_digest=$4
+             ORDER BY created_at DESC, capability_id DESC LIMIT 1
+            """,
+            UUID(tenant_id),
+            field_id,
+            season_id,
+            capability_digest,
+        )
+        if row is None or row["status"] != "verified" or row["operational_eligible"] is not True:
+            return False
+        payload = decode_jsonb(row["payload"], {})
+        if not isinstance(payload, dict) or payload.get("capability_digest") != capability_digest:
+            return False
+        identity_keys = (
+            "tenant_id",
+            "project_id",
+            "field_id",
+            "season_id",
+            "well_id",
+            "pump_id",
+            "machine_id",
+            "controller_id",
+            "energy_system_id",
+        )
+        if any(payload.get(key) != str(row[key]) for key in identity_keys):
+            return False
+        evidence = payload.get("evidence")
+        if not isinstance(evidence, dict):
+            return False
+        water_source_id = UUID(evidence["well_water_source_id"])
+        package_id = UUID(evidence["sprinkler_package_id"])
+        current, well_id = await _resolve_irrigation_capability_graph(
+            conn,
+            tenant_id=tenant_id,
+            project_id=row["project_id"],
+            machine_id=row["machine_id"],
+            pump_id=row["pump_id"],
+            controller_id=row["controller_id"],
+            package_id=package_id,
+            energy_system_id=row["energy_system_id"],
+        )
+    except (CapabilityInputsUnavailable, KeyError, TypeError, ValueError, AttributeError):
+        return False
+    if well_id != row["well_id"] or not current.operational_eligible:
+        return False
+    if current.evidence.get("well_water_source_id") != str(water_source_id):
+        return False
+
+    ignored = {"generated_at", "effective_at", "capability_digest"}
+    stored = {key: value for key, value in payload.items() if key not in ignored}
+    rebuilt = {key: value for key, value in current.to_dict().items() if key not in ignored}
+    return json.dumps(stored, sort_keys=True) == json.dumps(rebuilt, sort_keys=True)
