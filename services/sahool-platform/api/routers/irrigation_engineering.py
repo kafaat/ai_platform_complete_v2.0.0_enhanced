@@ -30,8 +30,10 @@ from api.irrigation_engineering_workspace import (
     EngineeringResult,
     InteractiveIrrigationCalculationRequest,
     InteractiveIrrigationCalculationResult,
+    IrrigationSystemSpecification,  # noqa: F401 - request-schema compatibility
     ReservoirBoosterNetworkRequest,
     ReservoirBoosterNetworkResult,
+    WaterDemandInput,  # noqa: F401 - request-schema compatibility
     calculate_interactive_irrigation_engineering,
     calculate_irrigation_engineering,
     calculate_reservoir_booster_network,
@@ -40,6 +42,7 @@ from api.irrigation_manual_execution import (
     ApprovedPlanRefused,
     DeviationReasonRequired,
     ManualAsAppliedResult,
+    ManualExecutionConfirmation,  # noqa: F401 - request-schema compatibility
     ManualExecutionConfirmRequest,
     ManualExecutionState,
     ManualRecommendationInput,
@@ -49,6 +52,7 @@ from api.irrigation_manual_execution import (
 )
 from api.irrigation_manual_ledger_bridge import (
     ManualExecutionVerifyRequest,
+    ManualVerificationInput,  # noqa: F401 - request-schema compatibility
     ManualVerificationResult,
     build_manual_water_ledger_event,
     verify_manual_as_applied,
