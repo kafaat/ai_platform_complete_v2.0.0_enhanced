@@ -62,7 +62,9 @@ def test_published_mpc_cap_includes_pipe_velocity():
 def test_unequal_pipes_use_their_own_limits():
     result = _build([_pipe(200.0, 1.0), _pipe(100.0, 4.0)])
     assert result.operational_eligible
-    assert result.maximum_deliverable_flow_lps == pytest.approx(math.pi * 0.2**2 / 4 * 1000, abs=1e-6)
+    assert result.maximum_deliverable_flow_lps == pytest.approx(
+        math.pi * 0.2**2 / 4 * 1000, abs=1e-6
+    )
 
 
 def test_request_above_pipe_capacity_cannot_be_authorized():
