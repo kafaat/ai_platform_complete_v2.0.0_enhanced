@@ -1,0 +1,112 @@
+name: Farmland well effective-time owner replay
+on:
+  push:
+    branches: ['qa/farmland-well-effective-owner-20261218']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sahool_test
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: sahool_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U sahool_test"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      PYTHONPATH: services/sahool-platform:.
+      IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+      JWT_SECRET: test_secret_min_32_chars_for_sahool_v9
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Pin source and original test
+        run: |
+          set -euo pipefail
+          test "$(git hash-object services/sahool-platform/api/irrigation_capability_producer.py)" = 794728f615a5effbb92caf641017f549b2bb80f8
+          test "$(git hash-object tests_v9/test_irrigation_capability_producer_live_pg.py)" = 89aa471e9a0b2e4aa067deb1109761d8692f1bcf
+          git show -s --format='%H %T'
+      - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
+      - name: Original positive control
+        run: |
+          set -euo pipefail
+          python -m pytest -q -m integration tests_v9/test_irrigation_capability_producer_live_pg.py --junitxml=/tmp/baseline.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          r=ET.parse('/tmp/baseline.xml')
+          assert len(r.findall('.//testcase')) == 1
+          assert not any(r.findall('.//'+tag) for tag in ('failure','error','skipped'))
+          PY
+      - name: RED future-effective well cannot authorize current graph
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('tests_v9/test_irrigation_capability_producer_live_pg.py')
+          s=p.read_text()
+          anchor='            await db.execute(\n                "UPDATE irrigation_controller_telemetry SET payload_digest=$1", "2" * 64\n            )'
+          assert s.count(anchor)==1
+          probe = (
+              '            await db.execute("UPDATE canonical_well_capabilities SET effective_at = now() + interval \'1 day\'")\n'
+              '            with pytest.raises(CapabilityInputsUnavailable):\n'
+              '                await publish_irrigation_capability_graph(db, tenant_id=str(tenant), project_id=project, **assets)\n'
+              '            assert await db.fetchval("SELECT count(*) FROM canonical_irrigation_capability_graphs") == 1\n'
+              '            await db.execute("UPDATE canonical_well_capabilities SET effective_at=$1", now)\n'
+          )
+          p.write_text(s.replace(anchor,probe+anchor))
+          PY
+          set +e
+          python -m pytest -q -m integration tests_v9/test_irrigation_capability_producer_live_pg.py --junitxml=/tmp/red.xml
+          rc=$?
+          set -e
+          test "$rc" = 1
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          r=ET.parse('/tmp/red.xml')
+          f=r.findall('.//failure')
+          assert len(f)==1 and 'DID NOT RAISE' in (f[0].get('message','')+(f[0].text or '')), ET.tostring(r.getroot())
+          assert not r.findall('.//error') and not r.findall('.//skipped')
+          print('RED: future-effective well incorrectly accepted by pinned owner producer')
+          PY
+      - name: GREEN candidate without falling back to older owner product
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('services/sahool-platform/api/irrigation_capability_producer.py')
+          s=p.read_text()
+          old='SELECT payload, capability_digest, status, operational_eligible\n        FROM canonical_well_capabilities'
+          new='SELECT payload, capability_digest, status, operational_eligible, effective_at\n        FROM canonical_well_capabilities'
+          assert s.count(old)==1
+          s=s.replace(old,new)
+          old='        raw = row[column]'
+          assert s.count(old)==1
+          s=s.replace(old,'        if name == "well" and row["effective_at"] > now:\n            raise CapabilityInputsUnavailable\n'+old)
+          p.write_text(s)
+          PY
+          python -m pytest -q -m integration tests_v9/test_irrigation_capability_producer_live_pg.py --junitxml=/tmp/green.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          r=ET.parse('/tmp/green.xml')
+          assert len(r.findall('.//testcase'))==1
+          assert not any(r.findall('.//'+tag) for tag in ('failure','error','skipped'))
+          print('GREEN: future-effective well refused; original publication, stale controller and RLS controls retained')
+          PY
+          git diff -- services/sahool-platform/api/irrigation_capability_producer.py tests_v9/test_irrigation_capability_producer_live_pg.py
+      - name: Evidence digests
+        if: always()
+        run: |
+          for f in /tmp/baseline.xml /tmp/red.xml /tmp/green.xml; do
+            if test -f "$f"; then sha256sum "$f"; fi
+          done
