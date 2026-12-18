@@ -1,5 +1,5 @@
 {
-  "edge_count": 1304,
+  "edge_count": 1310,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2522,7 +2522,37 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://canonical_controller_capabilities",
+      "to": "db://canonical_controller_capabilities",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://canonical_energy_capabilities",
+      "to": "db://canonical_energy_capabilities",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/irrigation_authoritative_resolver.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://canonical_hydraulic_capabilities",
+      "to": "db://canonical_hydraulic_capabilities",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2549,6 +2579,16 @@
       "relation": "READS",
       "resource": "db://canonical_irrigation_capability_graphs",
       "to": "db://canonical_irrigation_capability_graphs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://canonical_irrigation_machine_capabilities",
+      "to": "db://canonical_irrigation_machine_capabilities",
       "to_kind": "resource"
     },
     {
@@ -2589,6 +2629,26 @@
       "relation": "READS",
       "resource": "db://canonical_salinity_states",
       "to": "db://canonical_salinity_states",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://canonical_sprinkler_runoff_capabilities",
+      "to": "db://canonical_sprinkler_runoff_capabilities",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://canonical_well_capabilities",
+      "to": "db://canonical_well_capabilities",
       "to_kind": "resource"
     },
     {
@@ -13060,7 +13120,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 714,
+    "READS": 720,
     "ROUTES_TO": 87,
     "WRITES": 431
   },
@@ -13077,8 +13137,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1146,
-      "resolved": 1145,
+      "observed": 1152,
+      "resolved": 1151,
       "unresolved_component_paths": 0
     }
   }

@@ -5685,7 +5685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "011de1b7b7265c9498b7884c60471cd5ed18aed840658cee9987ffc02b6b6f88"
+          "content": "cb094853ba7b49e2510c369d09b3a8846da5879d5b16821fa53c20621820e3d5"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -28655,7 +28655,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5ba7d3ccc10343e4d2944dd59e4b7c99d11db55d28b4de0c60f88199b0c102f8"
+          "content": "7ac8eedbd85d246e792fa6c0a6baff337a0dab8d4f955c7fd94bc9fffda0a69f"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_capability_producer.py",

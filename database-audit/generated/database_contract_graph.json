@@ -12637,7 +12637,9 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/irrigation_capability_producer.py"
+      ],
       "code_writers": [],
       "created_in": "v176_controller_edge_adapter_framework.sql",
       "has_tenant_id": true,
@@ -12664,7 +12666,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/irrigation_capability_producer.py"
+      ],
       "code_writers": [],
       "created_in": "v174_energy_agricultural_microgrid_capability.sql",
       "has_tenant_id": true,
@@ -12692,7 +12696,8 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/irrigation_authoritative_resolver.py"
+        "services/sahool-platform/api/irrigation_authoritative_resolver.py",
+        "services/sahool-platform/api/irrigation_capability_producer.py"
       ],
       "code_writers": [],
       "created_in": "v171_pump_hydraulic_network_capability.sql",
@@ -12752,7 +12757,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/irrigation_capability_producer.py"
+      ],
       "code_writers": [],
       "created_in": "v172_irrigation_machine_capability.sql",
       "has_tenant_id": true,
@@ -12964,7 +12971,9 @@
       "write_policy_with_check": true
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/irrigation_capability_producer.py"
+      ],
       "code_writers": [],
       "created_in": "v173_sprinkler_runoff_capability.sql",
       "has_tenant_id": true,
@@ -12991,7 +13000,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/sahool-platform/api/irrigation_capability_producer.py"
+      ],
       "code_writers": [],
       "created_in": "v170_water_source_well_digital_twin.sql",
       "has_tenant_id": true,
