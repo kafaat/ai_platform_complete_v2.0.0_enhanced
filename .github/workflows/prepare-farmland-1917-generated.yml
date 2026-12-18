@@ -1,0 +1,85 @@
+name: Prepare Farmland 1917 exact-head generated evidence
+on:
+  push:
+    branches: [ci/prepare-farmland-1917-generated-20261218]
+    paths: [.github/workflows/prepare-farmland-1917-generated.yml]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  SEED: f5e3929fd9ac85cf5a7f32d954e4a28a8942a7aa
+  BASE: cc459dcaf651b2e4399a5dd960f2059d22a449a0
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: f5e3929fd9ac85cf5a7f32d954e4a28a8942a7aa
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install official generator dependencies
+        run: |
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0
+      - name: Verify source scope and route ownership references
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" "$SEED"
+          printf '%s\n' services/sahool-platform/api/canonical_hydraulic_capability.py tests_v9/test_canonical_hydraulic_velocity_envelope.py | LC_ALL=C sort > "$RUNNER_TEMP/expected"
+          git diff --name-only "$BASE" "$SEED" | LC_ALL=C sort > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          test -z "$(git status --porcelain)"
+      - name: Lint exact changed files
+        run: |
+          ruff check services/sahool-platform/api/canonical_hydraulic_capability.py tests_v9/test_canonical_hydraulic_velocity_envelope.py
+          ruff format --diff services/sahool-platform/api/canonical_hydraulic_capability.py tests_v9/test_canonical_hydraulic_velocity_envelope.py
+      - name: Native RED and GREEN kernel replay
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/wat04/api" "$RUNNER_TEMP/verified"
+          touch "$RUNNER_TEMP/wat04/api/__init__.py"
+          src=services/sahool-platform/api/canonical_hydraulic_capability.py
+          git show "$BASE:$src" > "$RUNNER_TEMP/wat04/api/canonical_hydraulic_capability.py"
+          test "$(git hash-object "$RUNNER_TEMP/wat04/api/canonical_hydraulic_capability.py")" = 001347ee402b83c148336fc0c1b56fe67e371ee1
+          cp tests_v9/test_canonical_hydraulic{_velocity_envelope,_capability}.py "$RUNNER_TEMP/wat04/"
+          cp "$src" "$RUNNER_TEMP/wat04/green.py"
+          (
+            cd "$RUNNER_TEMP/wat04"
+            set +e
+            python -m pytest -q --noconftest -o markers=unit test_canonical_hydraulic_velocity_envelope.py > "$RUNNER_TEMP/verified/red.txt" 2>&1
+            rc=$?
+            set -e
+            cat "$RUNNER_TEMP/verified/red.txt"
+            test "$rc" = 1
+            grep -q '5 failed' "$RUNNER_TEMP/verified/red.txt"
+            cp green.py api/canonical_hydraulic_capability.py
+            test "$(git hash-object api/canonical_hydraulic_capability.py)" = 978024d737a2cbdf19bb5d2baf2333c7230acfc1
+            test "$(git hash-object test_canonical_hydraulic_velocity_envelope.py)" = 3db8e7cb6e45d8ae1900855a59bbec830e9e8acc
+            python -m pytest -q --noconftest -o markers=unit test_canonical_hydraulic_velocity_envelope.py test_canonical_hydraulic_capability.py | tee "$RUNNER_TEMP/verified/green.txt"
+          )
+      - name: Official regeneration and read-only validation
+        run: |
+          set -euo pipefail
+          bash scripts/ci/regenerate_all_generated.sh
+          git add -A
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e docs/architecture/platform_extraction_map.json ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          git diff --cached --check
+          git diff --cached --stat
+          mkdir -p "$RUNNER_TEMP/verified"
+          git diff --cached --binary --full-index > "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/verified/paths.txt"
+          git diff --cached --name-only -z | tar --null -T - -czf "$RUNNER_TEMP/verified/changed-files.tar.gz"
+          printf 'seed=%s\nbase_observed=%s\nseed_tree=%s\ngenerated_tree=%s\n' "$SEED" "$BASE" "$(git rev-parse 'HEAD^{tree}')" "$(git write-tree)" > "$RUNNER_TEMP/verified/identity"
+          (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt changed-files.tar.gz identity red.txt green.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-farmland-1917-durable
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: error
+          retention-days: 7
