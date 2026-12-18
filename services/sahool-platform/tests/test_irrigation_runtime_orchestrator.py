@@ -256,7 +256,9 @@ async def test_capability_digest_matches_persisted_owner(jsonb_text, extra, bloc
         ("blocked", False, {}, False),
     ],
 )
-async def test_capability_status_matches_persisted_owner(jsonb_text, status, eligible, payload, blocked):
+async def test_capability_status_matches_persisted_owner(
+    jsonb_text, status, eligible, payload, blocked
+):
     class GraphConn(FakeConn):
         async def fetchrow(self, sql, *args):
             row = await super().fetchrow(sql, *args)
