@@ -299,6 +299,9 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
             )
             persisted = await _latest_capability_graph(db, field_id="field", season_id="season")
             assert persisted["capability_digest"] == graph["capability_digest"]
+            assert graph["evidence"]["well_water_source_id"] == str(water)
+            assert graph["evidence"]["sprinkler_package_id"] == str(package)
+            assert persisted["evidence"] == graph["evidence"]
             await db.execute(
                 "UPDATE canonical_well_capabilities SET effective_at = now() + interval '1 day'"
             )
