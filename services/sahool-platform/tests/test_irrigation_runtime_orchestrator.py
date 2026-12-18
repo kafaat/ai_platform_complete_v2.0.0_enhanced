@@ -795,8 +795,10 @@ def _hourly_aquifer_plan(remaining: str):
     )
 
 
-async def _hourly_with_well(monkeypatch, plan, *, well=True, well_graph=False):
-    """The real orchestrator and solver over the module's FakeConn, the field on a well."""
+async def _hourly_with_well(
+    monkeypatch, plan, *, well=True, well_graph=False, source_checks=(True, True)
+):
+    """Real solver; source authority is a controlled unit-test seam, not a DB proof."""
 
     async def fake_water(*args, **kwargs):
         return {
@@ -858,6 +860,8 @@ async def _hourly_with_well(monkeypatch, plan, *, well=True, well_graph=False):
     monkeypatch.setattr(mod, "get_hourly_etc_product", fake_hourly)
     # raising=False: before the wiring the seam does not exist and the well blocks outright.
     monkeypatch.setattr(mod, "approved_aquifer_plan_budget", budget, raising=False)
+    revalidation = AsyncMock(side_effect=source_checks)
+    monkeypatch.setattr(mod, "revalidate_persisted_irrigation_graph", revalidation)
     conn = WellConn()
     out = await mod.orchestrate_irrigation_recommendation(
         conn, tenant_id="t1", field_id="f1", horizon_hours=24
@@ -879,6 +883,7 @@ async def test_approved_aquifer_share_caps_the_hourly_schedule(monkeypatch, well
     plan = _hourly_aquifer_plan("300")
     out, reads, conn = await _hourly_with_well(monkeypatch, plan, well_graph=well_graph)
     assert out.get("status") in {"verified", "degraded"}, out
+    assert mod.revalidate_persisted_irrigation_graph.await_count == (2 if well_graph else 0)
     # Read twice (horizon gate, then the solver's own hour window) — never reserved.
     assert len(reads) == 2
     assert out["actions"]
@@ -894,6 +899,19 @@ async def test_approved_aquifer_share_caps_the_hourly_schedule(monkeypatch, well
     written = " ".join(sql for sql, _ in conn.executed)
     assert "irrigation_resource_reservations" not in written
     assert "irrigation_water_allocations" not in written
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source_checks", [(False,), (True, False)])
+async def test_source_revocation_blocks_hourly_schedule_without_writes(monkeypatch, source_checks):
+    out, _, conn = await _hourly_with_well(
+        monkeypatch, _hourly_aquifer_plan("300"), well_graph=True, source_checks=source_checks
+    )
+    assert out["status"] == "blocked"
+    assert out["reason"] == "canonical_irrigation_sources_changed"
+    assert out["execution_allowed"] is False
+    assert conn.executed == []
+    assert mod.revalidate_persisted_irrigation_graph.await_count == len(source_checks)
 
 
 @pytest.mark.asyncio
