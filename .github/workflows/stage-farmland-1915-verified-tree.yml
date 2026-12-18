@@ -1,0 +1,54 @@
+name: Stage exact verified Farmland 1915 generated tree
+on:
+  push:
+    branches: [ci/prepare-farmland-1915-generated-20261218]
+    paths: [.github/workflows/stage-farmland-1915-verified-tree.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SEED: ce3b04ff4a16882b18e19fa82616378a310d95d9
+      SEED_TREE: 903fb09b509905bef9bd02f146e334ca357b2aa6
+      BASE: c9ef0e7b32c26b4d34d4f7196d2b2101e9fd6bb9
+      GENERATED_TREE: e713df5c75dbc564f32530ed415a6b6b11d5f168
+      SCRATCH: ci/farmland-1915-verified-tree-20261218
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ce3b04ff4a16882b18e19fa82616378a310d95d9
+          fetch-depth: 0
+      - name: Verify and stage official artifact without updating the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SEED_TREE"
+          test "$(git ls-remote origin "refs/heads/$SCRATCH" | cut -f1)" = "$SEED"
+          test "$(git ls-remote origin refs/heads/codex/farmland-commissioning-gate-ambiguity-20261218 | cut -f1)" = "$SEED"
+          test "$(git ls-remote origin refs/heads/codex/farmland-graph-owner-scope-20261217 | cut -f1)" = "$BASE"
+          test -z "$(git status --porcelain)"
+          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17246485712/zip > "$RUNNER_TEMP/verified.zip"
+          echo "792c47e3f4c49cf9a1e5a20b36c5671cb7bf7987c68ab80d256df613b625df5a  $RUNNER_TEMP/verified.zip" | sha256sum -c
+          mkdir "$RUNNER_TEMP/verified"
+          unzip -q "$RUNNER_TEMP/verified.zip" -d "$RUNNER_TEMP/verified"
+          (cd "$RUNNER_TEMP/verified" && sha256sum -c SHA256SUMS)
+          grep -Fx "seed=$SEED" "$RUNNER_TEMP/verified/identity"
+          grep -Fx "seed_tree=$SEED_TREE" "$RUNNER_TEMP/verified/identity"
+          grep -Fx "base_observed=$BASE" "$RUNNER_TEMP/verified/identity"
+          grep -Fx "generated_tree=$GENERATED_TREE" "$RUNNER_TEMP/verified/identity"
+          git apply --index --check "$RUNNER_TEMP/verified/generated.patch"
+          git apply --index "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/verified/paths.txt" "$RUNNER_TEMP/actual"
+          git diff --cached --check
+          test "$(git write-tree)" = "$GENERATED_TREE"
+          git -c user.name='Farmland verified artifact staging' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore(farmland): apply verified official #1915 generated artifacts'
+          test "$(git rev-parse HEAD^)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$GENERATED_TREE"
+          git push origin "HEAD:refs/heads/$SCRATCH"
+          printf 'verified_commit=%s\nverified_tree=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')"
