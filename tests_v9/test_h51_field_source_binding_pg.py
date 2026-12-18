@@ -48,9 +48,13 @@ except ImportError:  # pragma: no cover - driver presence is environment-depende
 
 from api.canonical_well_capability import (  # noqa: E402
     WATER_QUALITY_NOT_DECISION_GRADE,
+    WATER_QUALITY_REQUIRED,
     evaluate_water_salinity_gate,
 )
-from api.irrigation_source_binding import resolve_active_bindings  # noqa: E402
+from api.irrigation_source_binding import (  # noqa: E402
+    resolve_active_bindings,
+    summarize_blend_water_quality,
+)
 
 APP_URL = os.getenv("TEST_DATABASE_URL", "").strip()
 ADMIN_URL = os.getenv("TEST_DATABASE_ADMIN_URL", "").strip() or APP_URL
@@ -192,9 +196,11 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
         assert all(row["non_decision_grade_sample_present"] is False for row in absent)
 
         # A newer measured sample cannot displace a certified one, but a newer decision-grade
-        # sample with a missing EC (or a future timestamp) must reach the gate as stored.
+        # sample with missing EC must reach the gate as stored. Future observations are
+        # outside the evaluation time and cannot displace an eligible past sample.
+        past = now - timedelta(days=4)
         for source in sources[:3]:
-            await _add_sample(admin, tenant, source, ec=1, quality="certified", days_ago=4)
+            await _add_sample(admin, tenant, source, ec=1, quality="certified", sampled_at=past)
         await _add_sample(admin, tenant, sources[0], ec=5, quality="measured", days_ago=1)
         await _add_sample(
             admin, tenant, sources[1], ec=None, quality="field_validated", sampled_at=now
@@ -220,11 +226,17 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
             "ec_ds_m": None,
             "sampled_at": now.isoformat(),
             "quality": "field_validated",
+            "sodium_meq_l": None,
+            "calcium_meq_l": None,
+            "magnesium_meq_l": None,
         }
         assert qualities[2] == {
-            "ec_ds_m": 4,
-            "sampled_at": future.isoformat(),
+            "ec_ds_m": 1,
+            "sampled_at": past.isoformat(),
             "quality": "certified",
+            "sodium_meq_l": None,
+            "calcium_meq_l": None,
+            "magnesium_meq_l": None,
         }
         assert qualities[3] is None
         # Equal-time conflicting evidence must not permit the lower EC to clear the gate.
@@ -245,6 +257,102 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
         foreign_rows = await read(other)
         assert [row["water_source_id"] for row in foreign_rows] == [foreign]
         assert foreign_rows[0]["water_quality"]["ec_ds_m"] == 7
+    finally:
+        await app.close()
+        await admin.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "expected_sar", "expected_flag", "expected_reason"),
+    [
+        ("past_and_future", 2.0, False, None),
+        ("future_certified_only", None, False, WATER_QUALITY_REQUIRED),
+        ("future_measured_only", None, False, WATER_QUALITY_REQUIRED),
+        ("at_cutoff", 3.0, False, None),
+        ("past_measured_future_certified", None, True, WATER_QUALITY_NOT_DECISION_GRADE),
+        ("no_observations", None, False, WATER_QUALITY_REQUIRED),
+    ],
+)
+async def test_binding_samples_are_as_of_evaluation_time(
+    case, expected_sar, expected_flag, expected_reason
+):
+    """The evaluation instant governs both observation and lower-grade presence."""
+    app = await _connect(APP_URL)
+    admin = await _connect(ADMIN_URL)
+    try:
+        await _assert_app_role_restricted(app)
+        now = datetime(2026, 1, 10, tzinfo=UTC)
+        tenant = str(uuid4())
+        field = f"h51-time-{uuid4()}"
+        src = await _seed_source(admin, tenant, ec_limit=3.0)
+        await admin.execute(
+            """INSERT INTO field_irrigation_source_assignments
+               (tenant_id,field_id,water_source_id,valid_from,mixing_ratio)
+               VALUES($1,$2,$3,$4,1)""",
+            tenant,
+            field,
+            src,
+            now - timedelta(days=30),
+        )
+
+        async def sample(at, grade, sodium):
+            await admin.execute(
+                """INSERT INTO irrigation_water_quality_samples
+                   (tenant_id, water_source_id, sampled_at, ec_ds_m, quality,
+                    sodium_meq_l, calcium_meq_l, magnesium_meq_l)
+                   VALUES($1,$2,$3,1,$4,$5,1,1)""",
+                tenant,
+                src,
+                at,
+                grade,
+                sodium,
+            )
+
+        past = now - timedelta(days=8)
+        future = now + timedelta(days=10)
+        if case in {"past_and_future", "at_cutoff"}:
+            await sample(past, "certified", 2)
+        if case in {
+            "past_and_future",
+            "future_certified_only",
+            "past_measured_future_certified",
+            "at_cutoff",
+        }:
+            await sample(future, "certified", 8)
+        if case == "future_measured_only":
+            await sample(future, "measured", 8)
+        if case == "past_measured_future_certified":
+            await sample(past, "measured", 2)
+        if case == "at_cutoff":
+            await sample(now, "certified", 3)
+        await app.execute("SELECT set_config('app.current_tenant',$1,false)", tenant)
+        bindings = await resolve_active_bindings(app, field, now=now)
+        assert len(bindings) == 1
+        b = bindings[0]
+        blend = summarize_blend_water_quality(bindings)
+        assert blend["sar"]["value"] == expected_sar
+        assert b["non_decision_grade_sample_present"] is expected_flag
+        if expected_sar is None:
+            assert b["water_quality"] is None
+            assert blend["ec_ds_m"]["value"] is None
+        else:
+            assert (
+                b["water_quality"]["sampled_at"]
+                == (now if case == "at_cutoff" else past).isoformat()
+            )
+        gate = evaluate_water_salinity_gate(
+            maximum_allowed_ec_ds_m=b["maximum_allowed_ec_ds_m"],
+            water_quality=b["water_quality"],
+            now=now,
+            require_decision_grade=True,
+            non_decision_grade_sample_present=b["non_decision_grade_sample_present"],
+        )
+        if expected_reason is None:
+            assert gate["status"] == "clear", gate
+        else:
+            assert gate["status"] == "blocked" and expected_reason in gate["blocking_reasons"], gate
+        assert blend["gate_effect"] == "advisory_worst_source_gate_unchanged"
     finally:
         await app.close()
         await admin.close()
