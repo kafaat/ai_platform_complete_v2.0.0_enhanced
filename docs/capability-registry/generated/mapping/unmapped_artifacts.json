@@ -6932,10 +6932,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/irrigation_capability_producer.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/irrigation_capacity_reservation.py",
     "kind": "backend"
   },

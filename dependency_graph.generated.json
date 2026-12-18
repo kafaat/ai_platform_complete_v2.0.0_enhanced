@@ -1,5 +1,5 @@
 {
-  "edge_count": 1310,
+  "edge_count": 1309,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2522,7 +2522,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2532,7 +2532,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2552,7 +2552,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2582,7 +2582,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2632,7 +2632,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -2642,7 +2642,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3632,7 +3632,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3642,7 +3642,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3942,16 +3942,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://fields",
-      "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3993,6 +3983,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/onboarding.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4942,7 +4942,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4952,7 +4952,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4962,7 +4962,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4972,7 +4972,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5052,7 +5052,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5172,7 +5172,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5182,7 +5182,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5332,7 +5332,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5442,16 +5442,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://irrigation_water_sources",
-      "to": "db://irrigation_water_sources",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/irrigation_source_binding.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5462,7 +5452,17 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_water_sources",
+      "to": "db://irrigation_water_sources",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6103,16 +6103,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/field_state_projection.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://seasons",
-      "to": "db://seasons",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -10232,7 +10222,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13120,7 +13110,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 720,
+    "READS": 719,
     "ROUTES_TO": 87,
     "WRITES": 431
   },
@@ -13137,8 +13127,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1152,
-      "resolved": 1151,
+      "observed": 1151,
+      "resolved": 1150,
       "unresolved_component_paths": 0
     }
   }

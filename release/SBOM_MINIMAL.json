@@ -5685,7 +5685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb094853ba7b49e2510c369d09b3a8846da5879d5b16821fa53c20621820e3d5"
+          "content": "4bf9b7390fbb83838e21f61b117ac285a39686b0ccb123b838120785eab039b4"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -28655,16 +28655,6 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7ac8eedbd85d246e792fa6c0a6baff337a0dab8d4f955c7fd94bc9fffda0a69f"
-        }
-      ],
-      "name": "services/sahool-platform/api/irrigation_capability_producer.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
           "content": "1c3f7e5e90759d0409cfc6291e46895c1a3e3f88a05a16d35471ea0882a36461"
         }
       ],
@@ -29145,7 +29135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6c11a3c4585f71fb8e36333c41a3d4f4f2ffa3f2b02d6dff035a0e6dd2682ab5"
+          "content": "e91944a4a537f673c8892635f8353800adc14a63f1e375e55b00f38a5b27baef"
         }
       ],
       "name": "services/sahool-platform/api/persisted_canonical_repositories.py",
@@ -30275,7 +30265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9ca5dd8def4d05ed3149acabc6a60375ed65a07309e97d3bc34f878e619a9747"
+          "content": "4435d53477f8f8134ee5d5eac68d43d4f0ba67d3d0d9de83c3d0b0edcea3bf54"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_engineering.py",

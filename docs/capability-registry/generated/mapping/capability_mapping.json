@@ -15,9 +15,9 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8150,
+    "files_scanned": 8149,
     "files_by_kind": {
-      "backend": 1341,
+      "backend": 1340,
       "database": 396,
       "governance": 92,
       "mobile": 427,
@@ -25,10 +25,10 @@
       "tests": 2946,
       "web": 624
     },
-    "unmapped_artifacts": 3881,
+    "unmapped_artifacts": 3880,
     "ambiguous_artifacts": 290,
     "files_by_reading": {
-      "python_functional": 4471,
+      "python_functional": 4470,
       "raw": 3679
     },
     "test_dependency_files": 2280,
@@ -42073,10 +42073,6 @@
     },
     {
       "path": "services/sahool-platform/api/irrigation_authoritative_resolver.py",
-      "kind": "backend"
-    },
-    {
-      "path": "services/sahool-platform/api/irrigation_capability_producer.py",
       "kind": "backend"
     },
     {
@@ -97067,14 +97063,14 @@
           "line": 13
         },
         {
-          "source": "services/sahool-platform/api/irrigation_capability_producer.py",
+          "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
           "kind": "import",
           "line": 14
         },
         {
-          "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+          "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
           "kind": "import",
-          "line": 18
+          "line": 15
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
