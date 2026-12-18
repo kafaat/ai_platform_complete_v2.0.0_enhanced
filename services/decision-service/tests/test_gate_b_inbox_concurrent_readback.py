@@ -21,14 +21,40 @@ EVENT = "synthetic-reservation-event"
 KIND = "irrigation.reservation.dispatch_requested"
 
 
-@pytest.mark.parametrize("winner", ["same", "changed", "missing"])
-def test_concurrent_insert_readback(monkeypatch, winner):
-    payload = SimpleNamespace(evaluation_id="eval-A", reservation_ids=["r-A"])
-    winning_payload = (
-        payload
-        if winner == "same"
-        else SimpleNamespace(evaluation_id="eval-B", reservation_ids=["r-B"])
+@pytest.mark.parametrize(
+    ("winner", "correlation_id", "causation_id", "race"),
+    [
+        ("same", "corr-A", "cause-A", False),
+        ("same", "corr-A", "cause-A", True),
+        ("same", None, None, False),
+        ("same", None, None, True),
+        ("changed", "corr-A", "cause-A", False),
+        ("changed", "corr-A", "cause-A", True),
+        ("correlation_changed", "corr-A", "cause-A", False),
+        ("correlation_changed", "corr-A", "cause-A", True),
+        ("correlation_changed", None, "cause-A", False),
+        ("correlation_changed", None, "cause-A", True),
+        ("causation_changed", "corr-A", "cause-A", False),
+        ("causation_changed", "corr-A", "cause-A", True),
+        ("causation_changed", "corr-A", None, False),
+        ("causation_changed", "corr-A", None, True),
+        ("missing", None, None, True),
+    ],
+)
+def test_concurrent_insert_readback(monkeypatch, winner, correlation_id, causation_id, race):
+    payload = SimpleNamespace(
+        evaluation_id="eval-A",
+        reservation_ids=["r-A"],
+        correlation_id=correlation_id,
+        causation_id=causation_id,
     )
+    winning_payload = SimpleNamespace(**vars(payload))
+    if winner == "changed":
+        winning_payload.evaluation_id = "eval-B"
+    elif winner == "correlation_changed":
+        winning_payload.correlation_id = None if correlation_id else "corr-B"
+    elif winner == "causation_changed":
+        winning_payload.causation_id = None if causation_id else "cause-B"
     winning_row = {
         "request_hash": persistence._reservation_intent_hash(
             source_event_id=EVENT, event_type=KIND, payload=winning_payload
@@ -41,6 +67,8 @@ def test_concurrent_insert_readback(monkeypatch, winner):
         "evaluation_id": winning_payload.evaluation_id,
         "execution_ref_type": None,
         "execution_ref_id": None,
+        "correlation_id": winning_payload.correlation_id,
+        "causation_id": winning_payload.causation_id,
         "received_at": "2026-12-12T00:00:00Z",
     }
 
@@ -63,7 +91,7 @@ def test_concurrent_insert_readback(monkeypatch, winner):
             self.reads += 1
             if self.reads == 1:
                 assert sql.startswith("SELECT") and args == (TENANT, EVENT)
-                return None  # winner not yet committed
+                return None if race else winning_row
             if self.reads == 2:
                 assert "ON CONFLICT" in sql and args[1:3] == (TENANT, EVENT)
                 return None  # another delivery won the unique index
@@ -84,13 +112,13 @@ def test_concurrent_insert_readback(monkeypatch, winner):
             tenant_id=TENANT, source_event_id=EVENT, event_type=KIND, payload=payload
         )
     )
-    assert conn.closed and conn.reads == 3
+    assert conn.closed and conn.reads == (3 if race else 1)
     if winner == "same":
         assert result["status"] == "duplicate" and result["receipt_id"] == "rcpt_winner"
     else:
         reason = (
             "source_event_payload_mismatch"
-            if winner == "changed"
+            if winner != "missing"
             else "source_event_readback_unverified"
         )
         assert result == {"status": "conflict", "reason": reason}
