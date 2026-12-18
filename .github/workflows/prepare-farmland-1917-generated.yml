@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SEED: f5e3929fd9ac85cf5a7f32d954e4a28a8942a7aa
+  SEED: 71a4a908f381f7d3e7751af37ebb450ef3a2f98e
   BASE: cc459dcaf651b2e4399a5dd960f2059d22a449a0
 jobs:
   verify:
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: f5e3929fd9ac85cf5a7f32d954e4a28a8942a7aa
+          ref: 71a4a908f381f7d3e7751af37ebb450ef3a2f98e
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -59,8 +59,8 @@ jobs:
             test "$rc" = 1
             grep -q '5 failed' "$RUNNER_TEMP/verified/red.txt"
             cp green.py api/canonical_hydraulic_capability.py
-            test "$(git hash-object api/canonical_hydraulic_capability.py)" = 978024d737a2cbdf19bb5d2baf2333c7230acfc1
-            test "$(git hash-object test_canonical_hydraulic_velocity_envelope.py)" = 3db8e7cb6e45d8ae1900855a59bbec830e9e8acc
+            test "$(git hash-object api/canonical_hydraulic_capability.py)" = 828e15c456ba3893d5a221c5a7fd611606e8acdb
+            test "$(git hash-object test_canonical_hydraulic_velocity_envelope.py)" = 3c0ed69f636cf8b3727bff967a6b1cfc3967abf2
             python -m pytest -q --noconftest -o markers=unit test_canonical_hydraulic_velocity_envelope.py test_canonical_hydraulic_capability.py | tee "$RUNNER_TEMP/verified/green.txt"
           )
       - name: Official regeneration and read-only validation
