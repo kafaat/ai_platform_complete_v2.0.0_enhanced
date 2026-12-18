@@ -153,3 +153,289 @@ async def test_migrated_policy_isolates_and_returns_zero_without_context():
             )
         finally:
             await admin.close()
+
+
+@pytest.mark.asyncio
+async def test_snapshot_conflicts_preserve_new_geometry_and_newer_worker_state(monkeypatch):
+    """Only the guarded owner function can advance state for this restricted role."""
+    role = f"imagery_revision_{uuid.uuid4().hex[:12]}"
+    field_id = _field_id("imagery-snapshot")
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    worker_a = await asyncpg.connect(_ADMIN_DSN)
+    worker_b = await asyncpg.connect(_ADMIN_DSN)
+    pool = None
+    func = (
+        "public.write_imagery_tracking_snapshot("
+        "$1::varchar,$2::text::uuid,$3::bigint,$4::bigint,$5::float8[],"
+        "$6::varchar,$7::date,$8::varchar,$9::int4,$10::int4)"
+    )
+
+    def geometry(west):
+        import json
+
+        return json.dumps(
+            {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [west, 15],
+                        [west + 0.001, 15],
+                        [west + 0.001, 15.001],
+                        [west, 15.001],
+                        [west, 15],
+                    ]
+                ],
+            }
+        )
+
+    async def save(conn, version, revision, west, scene, captured, job, count):
+        return await conn.fetchval(
+            f"SELECT {func}",
+            field_id,
+            _TENANT_A,
+            version,
+            revision,
+            [west, 15, west + 0.001, 15.001],
+            scene,
+            captured,
+            job,
+            count,
+            0,
+        )
+
+    try:
+        await admin.execute(f"CREATE ROLE {role} NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        await admin.execute(f"GRANT USAGE ON SCHEMA public TO {role}")
+        await admin.execute(
+            f"GRANT SELECT ON fields, field_geometry_history, imagery_automation_fields TO {role}"
+        )
+        await admin.execute(
+            "GRANT EXECUTE ON FUNCTION public.write_imagery_tracking_snapshot("
+            "varchar, uuid, bigint, bigint, double precision[], varchar, date, varchar, integer, integer)"
+            f" TO {role}"
+        )
+        await admin.execute(f"GRANT sahool_r27_call_platform TO {role}")
+        version = await admin.fetchval(
+            "INSERT INTO fields (field_id, name, tenant_id, geometry) "
+            "VALUES ($1,$1,$2::uuid,$3) RETURNING geometry_version",
+            field_id,
+            _TENANT_A,
+            geometry(44),
+        )
+        for worker in (worker_a, worker_b):
+            await worker.execute(f"SET ROLE {role}")
+            await worker.execute("SELECT set_config('app.current_tenant', $1, false)", _TENANT_A)
+            assert not await worker.fetchval(
+                "SELECT has_table_privilege(current_user, $1, 'UPDATE')", _TABLE
+            )
+
+        initial = await save(worker_a, version, None, 44, None, None, None, 0)
+        assert initial is not None
+        updated = await admin.fetchval(
+            "UPDATE fields SET geometry=$2 WHERE field_id=$1 RETURNING geometry_version",
+            field_id,
+            geometry(45),
+        )
+        assert updated > version
+        seen = await save(worker_b, updated, initial, 45, None, None, None, 0)
+        assert seen is not None and seen != initial
+
+        from datetime import date
+
+        assert (
+            await save(worker_a, version, initial, 44, "old-geometry", date(2026, 12, 1), None, 1)
+            is None
+        )
+        assert (
+            await save(worker_b, updated, seen, 45, "scene-b", date(2026, 12, 7), "manual-new", 2)
+            is not None
+        )
+        assert (
+            await save(worker_a, updated, seen, 45, "scene-a", date(2026, 12, 1), None, 1) is None
+        )
+        stored = await admin.fetchrow(
+            f"SELECT bbox_west, last_image_id, last_image_date, last_indicator_job, new_images_found "
+            f"FROM {_TABLE} WHERE field_id=$1",
+            field_id,
+        )
+        assert tuple(stored) == (45.0, "scene-b", date(2026, 12, 7), "manual-new", 2)
+
+        import asyncio
+        import json
+
+        from api import imagery_automation as imagery
+        from api.gis_geometry_guard import guard_field_geometry
+
+        async def set_worker_scope(conn):
+            await conn.execute(f"SET ROLE {role}")
+            await conn.execute("SELECT set_config('app.current_tenant', $1, false)", _TENANT_A)
+
+        pool = await asyncpg.create_pool(_ADMIN_DSN, setup=set_worker_scope, min_size=0)
+        a, b = imagery.ImageryAutomation(), imagery.ImageryAutomation()
+        a.set_pool(pool)
+        b.set_pool(pool)
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def provider(_field_id, *, tenant_id, payload):
+            west = payload["bbox"][0]
+            if west == 45:
+                started.set()
+                await release.wait()
+            return {"available": True, "queued": True, "job_id": f"job-{int(west)}"}
+
+        async def launch(worker, west):
+            guarded = guard_field_geometry(json.loads(geometry(west)))
+            return await worker.trigger_field_imagery_processing(
+                field_id=field_id, tenant_id=_TENANT_A, bbox=guarded.bbox, geometry=guarded.geometry
+            )
+
+        monkeypatch.setattr(imagery, "process_field_cdse", provider)
+        old = asyncio.create_task(launch(a, 45))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=4)
+            await admin.execute(
+                "UPDATE fields SET geometry=$2 WHERE field_id=$1", field_id, geometry(46)
+            )
+            assert (await launch(b, 46))["queued"]
+        finally:
+            release.set()
+            old_result = await old
+        assert old_result["error"] == "imagery_tracking_conflict" and not old_result["queued"]
+        assert (
+            await admin.fetchval(
+                f"SELECT last_indicator_job FROM {_TABLE} WHERE field_id=$1", field_id
+            )
+            == "job-46"
+        )
+
+        await admin.execute(
+            "UPDATE fields SET geometry=$2 WHERE field_id=$1", field_id, geometry(47)
+        )
+        real_persist = b._persist_field
+        calls = []
+        searched = []
+
+        async def temporary_outage(snapshot):
+            calls.append(snapshot.bbox[0])
+            if len(calls) == 1:
+                return False
+            return await real_persist(snapshot)
+
+        async def search(**kwargs):
+            searched.append(kwargs["bbox"][0])
+            return {"items": []}
+
+        monkeypatch.setattr(b, "_persist_field", temporary_outage)
+        monkeypatch.setattr(imagery, "search_imagery_scenes", search)
+        assert (await b.scan_all())["failed"] == 1
+        assert searched == []
+        assert (await b.scan_all())["failed"] == 0
+        assert searched == [47.0]
+        assert (
+            await admin.fetchval(f"SELECT bbox_west FROM {_TABLE} WHERE field_id=$1", field_id)
+            == 47.0
+        )
+
+        monkeypatch.setattr(b, "_persist_field", real_persist)
+        started.clear()
+        release.clear()
+        launches = []
+        selected = {
+            47.0: ("scene-old", "2026-12-08"),
+            48.0: ("scene-new", "2026-12-09"),
+        }
+
+        async def search_with_raster(**kwargs):
+            scene_id, captured = selected[kwargs["bbox"][0]]
+            return {
+                "items": [
+                    {
+                        "id": scene_id,
+                        "datetime": captured,
+                        "raster_url": "https://example.invalid/synthetic.tif",
+                    }
+                ]
+            }
+
+        async def raster_batch(*, tenant_id, payload):
+            scene = payload["scene_id"]
+            launches.append(scene)
+            if scene == "scene-old":
+                started.set()
+                await release.wait()
+            return {"status": "completed", "job_id": scene}
+
+        async def raster_result(job_id, *, tenant_id):
+            value = 0.2 if job_id.startswith("scene-old_") else 0.8
+            if job_id.startswith("scene-retry_"):
+                value = 0.6
+            return {"stats": {"mean": value, "valid_pixels": 10}}
+
+        async def stored_measurements():
+            return await admin.fetchrow(
+                f"SELECT last_image_id, new_images_found, last_ndvi_mean, last_ndmi_mean, "
+                f"last_msi_mean FROM {_TABLE} WHERE field_id=$1",
+                field_id,
+            )
+
+        monkeypatch.setattr(imagery, "search_imagery_scenes", search_with_raster)
+        monkeypatch.setattr(imagery, "process_indicator_batch", raster_batch)
+        monkeypatch.setattr(imagery, "get_job_result", raster_result)
+        delayed = asyncio.create_task(a.scan_all())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=4)
+            await admin.execute(
+                "UPDATE fields SET geometry=$2 WHERE field_id=$1", field_id, geometry(48)
+            )
+            assert (await b.scan_all())["new_images"] == 1
+        finally:
+            release.set()
+            delayed_result = await delayed
+
+        assert delayed_result["new_images"] == 0 and delayed_result["failed"] == 1
+        before = await stored_measurements()
+        assert before["last_image_id"] == "scene-new"
+        assert tuple(
+            before[key] for key in ("last_ndvi_mean", "last_ndmi_mean", "last_msi_mean")
+        ) == pytest.approx((0.8, 0.8, 0.8))
+
+        selected[48.0] = ("scene-retry", "2026-12-10")
+        write_indicators = b._write_indicators
+
+        async def fail_after_metric_writes(conn, snapshot):
+            await write_indicators(conn, snapshot)
+            raise RuntimeError("synthetic failure before commit")
+
+        monkeypatch.setattr(b, "_write_indicators", fail_after_metric_writes)
+        assert (await b.scan_all())["new_images"] == 0
+        assert await stored_measurements() == before
+        monkeypatch.setattr(b, "_write_indicators", write_indicators)
+        assert (await b.scan_all())["new_images"] == 1
+        after = await stored_measurements()
+        assert after["last_image_id"] == "scene-retry"
+        assert after["new_images_found"] == before["new_images_found"] + 1
+        assert after["last_ndvi_mean"] == pytest.approx(0.6)
+        assert launches == ["scene-old", "scene-new", "scene-retry"]
+
+        await admin.execute(
+            "UPDATE fields SET geometry=$2 WHERE field_id=$1", field_id, geometry(49)
+        )
+        monkeypatch.setattr(imagery, "search_imagery_scenes", search)
+        assert (await b.scan_all())["failed"] == 0
+        reset = await stored_measurements()
+        assert tuple(
+            reset[key]
+            for key in ("last_image_id", "last_ndvi_mean", "last_ndmi_mean", "last_msi_mean")
+        ) == (None, None, None, None)
+    finally:
+        if pool is not None:
+            await pool.close()
+        await worker_a.close()
+        await worker_b.close()
+        try:
+            await admin.execute(f"DELETE FROM {_TABLE} WHERE field_id=$1", field_id)
+            await admin.execute("DELETE FROM fields WHERE field_id=$1", field_id)
+            await admin.execute(f"DROP OWNED BY {role}")
+            await admin.execute(f"DROP ROLE {role}")
+        finally:
+            await admin.close()

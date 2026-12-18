@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 937,
+      "evidence_count": 938,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -116,6 +116,7 @@
         "migrations/v301_calibration_evidence_review_boundary.down.sql",
         "migrations/v301_calibration_evidence_review_boundary.sql",
         "migrations/v304_water_ledger_rain_provenance.down.sql",
+        "migrations/v309_weather_registration_per_tenant.sql",
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
@@ -3718,7 +3719,7 @@
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py"
       ],
-      "source_evidence_count": 937,
+      "source_evidence_count": 938,
       "target_evidence_count": 637,
       "static_supported": true,
       "runtime_verified": false
@@ -4214,5 +4215,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "9af32fd8cdc847fe58088aedb5250abae95bf1e4bf0595b2ccd6b7d83fbbc57d"
+  "content_sha256": "014625831d7136405ff4a605484261378564164cf47a4be567ffd13e0630a164"
 }

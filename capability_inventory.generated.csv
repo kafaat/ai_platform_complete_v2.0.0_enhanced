@@ -555,6 +555,7 @@ sahool-platform.irrigation.engineering.commissioning,mixed,sahool-platform,GET /
 sahool-platform.irrigation.engineering.interactive-calculate,command,sahool-platform,POST /api/v1/irrigation/engineering/interactive-calculate,frontend,route,False
 sahool-platform.irrigation.engineering.manual-executions,mixed,sahool-platform,GET /api/v1/irrigation/engineering/manual-executions|POST /api/v1/irrigation/engineering/manual-executions|POST /api/v1/irrigation/engineering/manual-executions/{execution_id}/confirm|POST /api/v1/irrigation/engineering/manual-executions/{execution_id}/reconcile|POST /api/v1/irrigation/engineering/manual-executions/{execution_id}/transition|POST /api/v1/irrigation/engineering/manual-executions/{execution_id}/verify,frontend,route,False
 sahool-platform.irrigation.engineering.network-calculate,command,sahool-platform,POST /api/v1/irrigation/engineering/network-calculate,frontend,route,False
+sahool-platform.irrigation.engineering.projects,command,sahool-platform,POST /api/v1/irrigation/engineering/projects/{project_id}/capability-graph,frontend,route,False
 sahool-platform.irrigation.executions.reconcile,command,sahool-platform,POST /api/v1/irrigation/executions/reconcile,frontend,route,False
 sahool-platform.irrigation.moisture-decision,query,sahool-platform,GET /api/v1/irrigation/moisture-decision,frontend,route,False
 sahool-platform.irrigation.mpc.capabilities,query,sahool-platform,GET /api/v1/irrigation/mpc/capabilities,frontend,route,False

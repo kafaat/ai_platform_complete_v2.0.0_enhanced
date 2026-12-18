@@ -3144,6 +3144,10 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v311_imagery_tracking_snapshot.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },
@@ -11732,6 +11736,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_advisor_weather_recovery.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_advisory_contract_m2.py",
     "kind": "tests"
   },
@@ -13349,6 +13357,10 @@
   },
   {
     "path": "tests_v9/test_irrigation_and_decision_architecture.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_irrigation_capability_producer_live_pg.py",
     "kind": "tests"
   },
   {
@@ -15361,6 +15373,10 @@
   },
   {
     "path": "tests_v9/test_weather_runtime_smoke_regressions.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_weather_shared_cell_privacy.py",
     "kind": "tests"
   },
   {

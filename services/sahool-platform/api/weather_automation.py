@@ -29,6 +29,7 @@ logger = logging.getLogger("sahool.weather_automation")
 
 # مدّة صلاحيّة الـcache (الطقس يوميّ، نحدّثه كلّ ساعة كحدّ أقصى)
 WEATHER_TTL_SECONDS = 3600.0
+_CELL_LOCATION_BASIS = "rounded_cell_v1"
 
 # المواقع المتابَعة = صفوف هذا الجدول المُلتزَمة وحدها. لا يُقرأ ``fields`` هنا عمداً: المسبح
 # يتجاوز RLS ونطاقُه محصورٌ بجدولَي الطقس (tests_v9/test_elevated_context_scope.py).
@@ -73,6 +74,15 @@ class CachedWeather:
     data: dict
     fetched_at: float  # epoch seconds — when the platform fetched it, not when it was valid
 
+    def __post_init__(self) -> None:
+        # Both scheduler refresh and DB hydration can select any registration
+        # in a shared cell. Keep only the public cell coordinates and strip
+        # field identity from legacy payloads without mutating the source.
+        self.lat, self.lon = WeatherAutomation._key(self.lat, self.lon)
+        if isinstance(self.data, dict) and "field_id" in self.data:
+            self.data = self.data.copy()
+            self.data.pop("field_id")
+
     @property
     def observed_at(self) -> str | None:
         data = self.data if isinstance(self.data, dict) else {}
@@ -110,9 +120,19 @@ class CachedWeather:
         observation_age = self.observation_age_seconds
         data = self.data if isinstance(self.data, dict) else {}
         return {
-            "lat": self.lat,
-            "lon": self.lon,
-            "data": self.data,
+            # A cell can serve multiple registrations. Never return the selected
+            # registration's coordinates or identity from a legacy cache entry.
+            "lat": round(self.lat, 3),
+            "lon": round(self.lon, 3),
+            "data": {
+                key: value
+                for key, value in data.items()
+                if key not in {"lat", "lon", "latitude", "longitude", "field_id", "tenant_id"}
+                and (
+                    key != "canonical_state_id"
+                    or data.get("location_basis") == _CELL_LOCATION_BASIS
+                )
+            },
             "fetched_at_epoch": round(self.fetched_at, 1),
             "observed_at": self.observed_at,
             "age_seconds": round(self.age_seconds, 1),
@@ -230,35 +250,33 @@ class WeatherAutomation:
         return {"tracked": len(fresh), "added": added, "removed": len(removed)}
 
     async def is_registered_cell(self, pool, field_id: str, lat: float, lon: float) -> bool:
-        return bool(
-            await pool.fetchval(
-                "SELECT 1 FROM weather_automation_locations "
-                "WHERE field_id = $1 AND location_key = $2 AND lat = $3 AND lon = $4",
-                field_id,
-                self._key_str(lat, lon),
-                lat,
-                lon,
-            )
+        # Registration retains the original point when a boundary edit stays
+        # in the same cell. Verify both keys with the registration's rounding.
+        key = self._key_str(lat, lon)
+        row = await pool.fetchrow(
+            "SELECT lat, lon FROM weather_automation_locations "
+            "WHERE field_id = $1 AND location_key = $2",
+            field_id,
+            key,
         )
+        return row is not None and self._key_str(row["lat"], row["lon"]) == key
 
     async def has_persisted_cell(
         self, pool, field_id: str, lat: float, lon: float, started: datetime, payload: dict
     ) -> bool:
-        return bool(
-            await pool.fetchval(
-                "SELECT 1 FROM weather_automation_cache c "
-                "JOIN weather_automation_locations l ON l.location_key = c.location_key "
-                "WHERE l.field_id = $1 AND c.location_key = $2 AND l.lat = $3 AND l.lon = $4 "
-                "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
-                "AND c.fetched_at >= $5 AND c.data_json = $6::jsonb",
-                field_id,
-                self._key_str(lat, lon),
-                lat,
-                lon,
-                started,
-                json.dumps(payload, allow_nan=False),
-            )
+        key = self._key_str(lat, lon)
+        row = await pool.fetchrow(
+            "SELECT l.lat, l.lon FROM weather_automation_cache c "
+            "JOIN weather_automation_locations l ON l.location_key = c.location_key "
+            "WHERE l.field_id = $1 AND c.location_key = $2 "
+            "AND (l.registered_at IS NULL OR c.fetched_at >= l.registered_at) "
+            "AND c.fetched_at >= $3 AND c.data_json = $4::jsonb",
+            field_id,
+            key,
+            started,
+            json.dumps(payload, allow_nan=False),
         )
+        return row is not None and self._key_str(row["lat"], row["lon"]) == key
 
     async def _persist_cache(self, lat: float, lon: float, payload: dict) -> None:
         if self._pool is None:
@@ -417,9 +435,10 @@ class WeatherAutomation:
         refreshed = 0
         failed = 0
         errors: list[str] = []
-        for k, loc in list(self._locations.items()):
+        for k in list(self._locations):
+            lat, lon = k
             try:
-                d = await current_reading(loc["lat"], loc["lon"])
+                d = await current_reading(lat or 0.0, lon or 0.0)
                 # Provenance is read tolerantly: a reading without it is stored as undeclared.
                 valid_time = getattr(d, "valid_time", None)
                 observed = observed_at_utc(valid_time, d.timestamp)
@@ -444,17 +463,18 @@ class WeatherAutomation:
                     "missing_fields": list(getattr(d, "missing_fields", ()) or ()),
                     "limitations": list(getattr(d, "limitations", ()) or ()),
                     "canonical_state_id": getattr(d, "canonical_state_id", None),
+                    "location_basis": _CELL_LOCATION_BASIS,
                     # No field_id: the cell's cache is shared by every tenant registered in
                     # it (v309), so it carries public weather only, never a field's identity.
                     "source": "weather-service",
                 }
-                self._cache[k] = CachedWeather(loc["lat"], loc["lon"], payload, time.time())
-                await self._persist_cache(loc["lat"], loc["lon"], payload)
+                self._cache[k] = CachedWeather(lat, lon, payload, time.time())
+                await self._persist_cache(lat, lon, payload)
                 refreshed += 1
             except Exception as e:  # noqa: BLE001 — عزل لكلّ إحداثيّة
                 failed += 1
-                errors.append(f"({loc['lat']},{loc['lon']}): {type(e).__name__}")
-                logger.warning("فشل سحب طقس %s,%s: %s", loc["lat"], loc["lon"], e)
+                errors.append(f"({lat},{lon}): {type(e).__name__}")
+                logger.warning("فشل سحب طقس %s,%s: %s", lat, lon, e)
 
         return {
             "refreshed": refreshed,

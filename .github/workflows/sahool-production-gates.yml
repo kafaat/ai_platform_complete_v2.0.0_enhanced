@@ -5,6 +5,13 @@ on:
   push:
     branches: [main, release/**]
   workflow_dispatch:
+    inputs:
+      rag_fixture_run_id:
+        description: Run containing the reviewed sahool-chaos-rag-fixture artifact
+        type: string
+      rag_fixture_manifest_sha256:
+        description: SHA-256 of fixture.json from the reviewed test artifact
+        type: string
 
 permissions:
   contents: read
@@ -260,12 +267,16 @@ jobs:
     runs-on: ubuntu-24.04
     if: github.event_name == 'workflow_dispatch' && vars.RUN_LIVE_RUNTIME_TESTS == 'true'
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
     env:
       TESTED_SHA: ${{ github.sha }}
       SAHOOL_BUILD_ID: ci-${{ github.run_id }}-${{ github.run_attempt }}
       COMPOSE_PROJECT_NAME: chaos-${{ github.run_id }}-${{ github.run_attempt }}
       SAHOOL_ENV: test
       BASE_URL: https://localhost
+      FIXTURE_SHA256: ${{ inputs.rag_fixture_manifest_sha256 }}
     needs:
       - production-validation-gate
       - security-audit
@@ -279,6 +290,19 @@ jobs:
           python-version: "3.12"
       - name: Install RAG contract reader
         run: python -m pip install PyYAML==6.0.3
+      - name: Check reviewed test fixture reference
+        env:
+          FIXTURE_RUN_ID: ${{ inputs.rag_fixture_run_id }}
+        run: |
+          [[ "$FIXTURE_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$FIXTURE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+      - name: Download reviewed test fixture
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sahool-chaos-rag-fixture
+          path: ${{ runner.temp }}/chaos-rag-fixture
+          run-id: ${{ inputs.rag_fixture_run_id }}
+          github-token: ${{ github.token }}
       - name: Check isolated runtime configuration
         env:
           IMAGE_PIN: ${{ vars.ZLMEDIAKIT_IMAGE }}
@@ -286,15 +310,26 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          fixture="$RUNNER_TEMP/chaos-rag-fixture"
+          collection=$(python scripts/qdrant/chaos_test_fixture.py verify "$fixture" "$FIXTURE_SHA256")
+          override="$RUNNER_TEMP/chaos-compose.yml"
+          printf '%s\n' 'services:' '  sahool-qdrant-seed:' '    profiles: [chaos-unused-default-seed]' > "$override"
+          {
+            printf 'COMPOSE_FILE=%s:%s\n' "$GITHUB_WORKSPACE/docker-compose.v9.yml" "$override"
+            printf 'RAG_PROFILE_COLLECTION=%s\n' "$collection"
+            printf 'RAG_PROFILE_MANIFEST_FILE=%s\n' "$fixture/profile.json"
+            printf 'RAG_PROFILE_EMBEDDING_MODEL=nomic-embed-text\n'
+          } >> "$GITHUB_ENV"
           python - <<'PYTHON'
           import os, re
           from pathlib import Path
+          from urllib.parse import quote
           from scripts.runtime.env_doctor import check_compose_required_vars
           checks = []
           root = Path.cwd()
           check_compose_required_vars(root, checks, ["docker-compose.v9.yml"], ".env")
           allowed = set(next(c.detail["missing_names"] for c in checks if c.name == "compose-required-vars"))
-          allowed.discard("ZLMEDIAKIT_IMAGE")
+          allowed -= {"ZLMEDIAKIT_IMAGE", "DATABASE_URL"}
           rows = {}
           for line in os.environ.get("SANDBOX_ENV", "").splitlines():
               if not line.strip() or line.lstrip().startswith("#"):
@@ -308,6 +343,11 @@ jobs:
               if not re.fullmatch(r"[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}", pin):
                   raise SystemExit("Invalid ZLMEDIAKIT_IMAGE")
               rows["ZLMEDIAKIT_IMAGE"] = pin
+          password = quote(rows["APP_DB_PASSWORD"], safe="")
+          rows["DATABASE_URL"] = (
+              f"postgresql://sahool_app:{password}@sahool-postgres:5432/sahool"
+              "?sslmode=verify-full&sslrootcert=/etc/sahool/postgres-ca/ca.pem"
+          )
           with open(".env", "x", encoding="utf-8") as target:
               for key, value in rows.items():
                   print(f"::add-mask::{value}")
@@ -319,45 +359,49 @@ jobs:
       - name: Start Docker Compose runtime
         id: runtime
         run: |
-          docker compose -f docker-compose.v9.yml config --quiet
+          docker compose config --quiet
           echo "attempted=true" >> "$GITHUB_OUTPUT"
-          docker compose -f docker-compose.v9.yml up -d
+          docker compose up -d sahool-rag-retrieval
+      - name: Restore reviewed test collections
+        run: |
+          fixture="$RUNNER_TEMP/chaos-rag-fixture"
+          docker compose cp "$fixture" sahool-rag-retrieval:/tmp/sahool-chaos-rag-fixture
+          docker compose cp scripts/qdrant/chaos_test_fixture.py sahool-rag-retrieval:/tmp/chaos_test_fixture.py
+          docker compose cp scripts/qdrant/snapshot_manager.py sahool-rag-retrieval:/tmp/snapshot_manager.py
+          docker compose exec -T -e CHAOS_PROJECT_NAME="$COMPOSE_PROJECT_NAME" sahool-rag-retrieval \
+            python /tmp/chaos_test_fixture.py load /tmp/sahool-chaos-rag-fixture "$FIXTURE_SHA256"
+      - name: Start remaining Compose services
+        run: |
+          docker compose up -d
           gateway_ca="$GITHUB_WORKSPACE/nginx/ssl/fullchain.pem"
           test -s "$gateway_ca"
           printf 'CURL_CA_BUNDLE=%s\nSSL_CERT_FILE=%s\n' "$gateway_ca" "$gateway_ca" >> "$GITHUB_ENV"
-          docker compose -f docker-compose.v9.yml ps
+          docker compose ps
       - name: Runtime doctor
         run: python3 scripts/runtime/env_doctor.py --mode runtime --format text
+      - name: Create isolated field and owner
+        run: python -m scripts.runtime.chaos_field_fixture
       - name: Runtime smoke
         run: bash scripts/runtime_smoke.sh
-      - name: Field imagery AI E2E
-        env:
-          SAHOOL_JWT: ${{ secrets.SAHOOL_JWT }}
-          TENANT_ID: ${{ secrets.TEST_TENANT_ID }}
-          FIELD_ID: ${{ secrets.TEST_FIELD_ID }}
-        run: bash scripts/e2e/e2e_field_imagery_ai.sh
-      - name: Chaos and recovery
-        env:
-          SAHOOL_JWT: ${{ secrets.SAHOOL_JWT }}
-          TENANT_ID: ${{ secrets.TEST_TENANT_ID }}
-          FIELD_ID: ${{ secrets.TEST_FIELD_ID }}
-        run: bash scripts/chaos/run_chaos_tests.sh
-      - name: Verify live RAG parity
-        env:
-          TENANT_ID: ${{ secrets.TEST_TENANT_ID }}
+      - name: Verify legacy RAG parity in the isolated stack
         run: |
           set -euo pipefail
           umask 077
           out="$RUNNER_TEMP/chaos-parity"
           mkdir "$out"
           : "${TENANT_ID:?test tenant required}"
-          dc=(docker compose -f docker-compose.v9.yml)
+          dc=(docker compose)
           "${dc[@]}" exec -T sahool-rag-retrieval python - <<'PYTHON'
           import json, urllib.request
-          from shared.ai.rag_readiness import rag_operational_ready
           with urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=45) as response:
-              if response.status != 200 or not rag_operational_ready(json.load(response)):
-                  raise SystemExit("RAG not ready")
+              status = json.load(response)
+          if (
+              status.get("status") != "ready"
+              or status.get("collection") != "sahool_agri_kb"
+              or status.get("collection_vector_schema_parity") is not True
+              or not status.get("sparse_index_count", 0) > 0
+          ):
+              raise SystemExit("legacy retrieval is not ready for a parity measurement")
           PYTHON
           contract=$(sha256sum docs/architecture/rag_embedding_contract.json | cut -d' ' -f1)
           "${dc[@]}" exec -T sahool-rag-retrieval python - \
@@ -369,16 +413,44 @@ jobs:
             --receipt "$out/rag_live_parity_receipt.json" --subject-sha "$GITHUB_SHA"
           python scripts/ci/c8_rag_production_certification.py \
             --receipt "$out/rag_live_parity_receipt.json" --subject-sha "$GITHUB_SHA"
-      - name: Retain validated parity receipt only
+      - name: Start admitted retrieval profile in the isolated stack
+        run: |
+          set -euo pipefail
+          export COMPOSE_FILE="$COMPOSE_FILE:$GITHUB_WORKSPACE/docker-compose.rag-profile.yml"
+          docker compose config --quiet
+          docker compose up -d --no-deps sahool-rag-retrieval
+          printf 'COMPOSE_FILE=%s\n' "$COMPOSE_FILE" >> "$GITHUB_ENV"
+          docker compose exec -T -e RAG_PROFILE_COLLECTION="$RAG_PROFILE_COLLECTION" sahool-rag-retrieval python - <<'PYTHON'
+          import json, os, time, urllib.error, urllib.request
+          from shared.ai.rag_readiness import rag_operational_ready
+
+          deadline = time.monotonic() + 120
+          while time.monotonic() < deadline:
+              try:
+                  with urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=20) as response:
+                      status = json.load(response)
+                  if status.get("collection") == os.environ["RAG_PROFILE_COLLECTION"] and rag_operational_ready(status):
+                      break
+              except (urllib.error.URLError, TimeoutError):
+                  pass
+              time.sleep(2)
+          else:
+              raise SystemExit("the mounted retrieval profile did not become ready")
+          PYTHON
+      - name: Field imagery AI E2E
+        run: bash scripts/e2e/e2e_field_imagery_ai.sh
+      - name: Chaos and recovery
+        run: bash scripts/chaos/run_chaos_tests.sh
+      - name: Retain validated isolated legacy parity receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rag-parity-${{ github.sha }}-${{ github.run_attempt }}
+          name: chaos-legacy-rag-parity-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/chaos-parity/rag_live_parity_receipt.json
           if-no-files-found: error
           retention-days: 7
       - name: Stop runtime
         if: always() && steps.runtime.outputs.attempted == 'true'
-        run: docker compose -f docker-compose.v9.yml down -v
+        run: docker compose down -v
       - name: Remove ephemeral test inputs
         if: always()
         run: rm -f -- .env

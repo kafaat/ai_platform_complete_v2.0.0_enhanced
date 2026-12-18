@@ -58,6 +58,8 @@ def safe_env() -> dict[str, str]:
             "DB_PASSWORD": "strong-pass",
             "INGEST_DB_PASSWORD": "strong-pass",
             "JOBS_DB_PASSWORD": "strong-pass",
+            "PLATFORM_DB_PASSWORD": "strong-pass",
+            "PLATFORM_JOBS_DB_PASSWORD": "strong-pass",
             "JWT_SECRET": "strong-jwt-secret",
             # Fernet-compatible test value (32 zero bytes, URL-safe base64). The
             # compose contract remains fail-closed; only this isolated doctor

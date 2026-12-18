@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.v9.yml}"
+export COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.v9.yml}"
 BASE_URL="${BASE_URL:-http://localhost}"
 FIELD_ID="${FIELD_ID:-}"
 TENANT_ID="${TENANT_ID:-}"
 SAHOOL_JWT="${SAHOOL_JWT:-}"
 CHAOS_WAIT_SECONDS="${CHAOS_WAIT_SECONDS:-15}"
+AUTH_HEADER=()
+if [[ -n "$SAHOOL_JWT" ]]; then
+  AUTH_HEADER=(-H "Authorization: Bearer $SAHOOL_JWT")
+fi
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "docker is required for chaos tests." >&2
   exit 127
 fi
 
-compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
+compose() { docker compose "$@"; }
 smoke() {
   BASE_URL="$BASE_URL" bash scripts/runtime_smoke.sh || return 1
 }
@@ -34,6 +38,15 @@ trap restore_on_exit EXIT
 running_services() {
   compose ps --status running --services
 }
+probe_outage() {
+  local stopped="$1" owner="$2" path="$3" code
+  code=$(curl --max-time 10 -sS "${AUTH_HEADER[@]}" -o /dev/null -w '%{http_code}' "$BASE_URL$path")
+  if [[ "$stopped" == "$owner" ]]; then
+    [[ "$code" =~ ^50[234]$ ]] || { echo "[fail] unavailable $owner returned $code" >&2; return 1; }
+  else
+    [[ "$code" == "200" ]] || { echo "[fail] healthy $owner returned $code" >&2; return 1; }
+  fi
+}
 chaos_stop_start() {
   local svc="$1"
   echo "[chaos] stopping $svc"
@@ -47,8 +60,10 @@ chaos_stop_start() {
     exit 1
   fi
   echo "[chaos] checking degraded behavior after $svc stop"
-  curl --max-time 10 -fsS "$BASE_URL/api/ai-agronomist/healthz" >/dev/null || true
-  curl --max-time 10 -fsS "$BASE_URL/api/raster/healthz" >/dev/null || true
+  probe_outage "$svc" sahool-ai-agronomist /api/ai-agronomist/healthz
+  probe_outage "$svc" sahool-raster-service /api/raster/healthz
+  probe_outage "$svc" sahool-rag-retrieval /api/rag/healthz
+  probe_outage "$svc" sahool-knowledge-graph /api/knowledge-graph/readyz
   restore_service "$svc"
   running=$(running_services)
   grep -Fxq "$svc" <<< "$running" || { echo "[fail] $svc did not recover" >&2; exit 1; }

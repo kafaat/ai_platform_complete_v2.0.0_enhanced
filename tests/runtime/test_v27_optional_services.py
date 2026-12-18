@@ -238,14 +238,16 @@ def test_configured_running_but_unhealthy_worker_fails(runtime, capsys):
     assert not any("stop" in cmd for cmd in runtime.calls)
 
 
-@pytest.mark.parametrize("case", ["loop", "stable", "replaced", "healthy", "token"])
+@pytest.mark.parametrize(
+    "case", ["first_restart", "loop", "stable", "replaced", "healthy", "token"]
+)
 def test_bot_startup_needs_current_restart_evidence(runtime, monkeypatch, capsys, case):
     import time
 
     runtime.rows.pop(WORKER)
     bot = runtime.rows[BOT]
     bot["State"] = {"Status": "running", "Health": {"Status": "starting"}}
-    bot["RestartCount"] = 751
+    bot["RestartCount"] = 0 if case == "first_restart" else 751
 
     def tick(seconds):
         if case != "stable":
@@ -259,6 +261,7 @@ def test_bot_startup_needs_current_restart_evidence(runtime, monkeypatch, capsys
 
     monkeypatch.setattr(time, "sleep", tick)
     code = tool.main(["--stop-unconfigured"])
-    assert code == (0 if case == "loop" else 1)
-    assert any("stop" in cmd for cmd in runtime.calls) == (case == "loop")
+    should_stop = case in {"first_restart", "loop"}
+    assert code == (0 if should_stop else 1)
+    assert any("stop" in cmd for cmd in runtime.calls) is should_stop
     assert SECRET not in capsys.readouterr().out

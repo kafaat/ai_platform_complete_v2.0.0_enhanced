@@ -541,13 +541,15 @@ async def test_imagery_registration_uses_callers_transaction_and_failure_propaga
     from api.imagery_automation import ImageryAutomation
 
     automation = ImageryAutomation()
-    conn = SimpleNamespace(execute=AsyncMock())
+    conn = SimpleNamespace(execute=AsyncMock(), fetchval=AsyncMock(return_value="sahool_app"))
     await automation.register_on_connection(
         conn, field_id="f1", tenant_id="t1", bbox=[44, 15, 45, 16]
     )
-    args = conn.execute.call_args.args
-    assert "ON CONFLICT (field_id) DO NOTHING" in args[0]
-    assert args[1:] == ("f1", "t1", 44, 15, 45, 16)
+    calls = [call.args for call in conn.execute.call_args_list]
+    assert calls[0] == ("SET LOCAL ROLE sahool_r27_call_platform",)
+    assert "public.write_imagery_automation_fields_track" in calls[1][0]
+    assert calls[1][1:] == ("f1", "t1", 44, 15, 45, 16)
+    assert calls[2] == ('SET LOCAL ROLE "sahool_app"',)
     conn.execute.side_effect = RuntimeError("database unavailable")
     with pytest.raises(RuntimeError, match="database unavailable"):
         await automation.register_on_connection(
@@ -562,7 +564,14 @@ async def test_scan_recovers_registration_when_background_kick_was_lost(monkeypa
     row = {
         "field_id": "f1",
         "tenant_id": "t1",
-        "bbox_west": 44,
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[44, 15], [44.001, 15], [44.001, 15.001], [44, 15.001], [44, 15]]],
+        },
+        "geometry_version": 2,
+        "tracked_geometry_version": None,
+        "tracking_revision": 0,
+        "bbox_west": 43,
         "bbox_south": 15,
         "bbox_east": 45,
         "bbox_north": 16,
@@ -582,5 +591,83 @@ async def test_scan_recovers_registration_when_background_kick_was_lost(monkeypa
     monkeypatch.setattr(automation, "_scan_one", scan)
     result = await automation.scan_all()
     assert result["scanned"] == 1
-    assert automation._fields["f1"].tenant_id == "t1"
-    assert scan.await_count == 1
+    tracked = automation._fields["f1"]
+    assert tracked.tenant_id == "t1"
+    assert tracked.geometry_version == 2
+    assert tracked.bbox == [44, 15, 44.001, 15.001]
+    assert tracked.needs_reconciliation
+    scan.assert_awaited_once()
+    assert scan.await_args.args[:2] == ("f1", tracked)
+
+
+async def test_imagery_snapshot_uses_owner_writers_and_records_failures():
+    from datetime import date
+
+    from api.imagery_automation import ImageryAutomation, TrackedField
+
+    conn = SimpleNamespace(
+        execute=AsyncMock(),
+        fetchval=AsyncMock(side_effect=[8, "sahool_app", "sahool_app"]),
+        transaction=lambda: asynccontextmanager(lambda: (yield))(),
+    )
+
+    @asynccontextmanager
+    async def tx():
+        yield
+
+    conn.transaction = tx
+
+    @asynccontextmanager
+    async def acquire():
+        yield conn
+
+    automation = ImageryAutomation()
+    automation.set_pool(SimpleNamespace(acquire=acquire))
+    tf = TrackedField(
+        field_id="f1",
+        bbox=[44.0, 15.0, 45.0, 16.0],
+        tenant_id="t1",
+        geometry_version=2,
+        tracking_revision=7,
+        last_image_id="img-1",
+        last_image_date="2026-04-02T09:00:00Z",
+        last_indicator_job="job-1",
+        last_ndvi_mean=0.55,
+        last_ndvi_date="2026-04-02",
+        last_ndmi_mean=0.2,
+        last_ndmi_date="2026-04-02",
+        last_msi_mean=0.8,
+        last_msi_date="2026-04-02",
+        new_images_found=1,
+        check_errors=0,
+    )
+    assert await automation._persist_field(tf) is True
+    assert automation.status()["persist_failures"] == 0
+
+    assert tf.tracking_revision == 8
+    snapshot_call = conn.fetchval.await_args_list[0].args
+    assert "public.write_imagery_tracking_snapshot" in snapshot_call[0]
+    assert snapshot_call[1:] == (
+        "f1",
+        "t1",
+        2,
+        7,
+        [44.0, 15.0, 45.0, 16.0],
+        "img-1",
+        date(2026, 4, 2),
+        "job-1",
+        1,
+        0,
+    )
+    calls = [c.args for c in conn.execute.call_args_list]
+    veg_call = [c for c in calls if "write_imagery_automation_fields_vegetation" in c[0]][0]
+    assert veg_call[1:] == ("f1", 0.55, date(2026, 4, 2))
+    moist_call = [c for c in calls if "write_imagery_automation_fields_moisture" in c[0]][0]
+    assert moist_call[1:] == ("f1", 0.2, date(2026, 4, 2), 0.8, date(2026, 4, 2))
+    assert calls.count(("SET LOCAL ROLE sahool_r27_call_platform",)) == 2
+    assert calls.count(('SET LOCAL ROLE "sahool_app"',)) == 2
+
+    conn.execute.side_effect = RuntimeError("permission denied")
+    assert await automation._persist_field(tf) is False
+    assert automation.status()["persist_failures"] == 1
+    assert "permission denied" in (automation.status()["last_persist_error"] or "")

@@ -54,18 +54,24 @@ def _functions(names: set[str], namespace: dict) -> dict:
 # ── sources ─────────────────────────────────────────────────────────────────
 
 
-def _query(monkeypatch, metas, answer, **scope):
+def _query(monkeypatch, metas, answer, *, trace=None, **scope):
     class _Doc:
         def __init__(self, meta):
-            self.page_content = "سياق"
+            self.page_content = meta.get("source_file", "سياق")
             self.metadata = meta
 
     class _VS:
-        def as_retriever(self, **_kw):
-            return types.SimpleNamespace(invoke=lambda _q: [_Doc(m) for m in metas])
+        def as_retriever(self, *, search_kwargs):
+            if trace is not None:
+                trace["searches"].append(search_kwargs)
+            return types.SimpleNamespace(
+                invoke=lambda _q: [_Doc(m) for m in metas[: search_kwargs["k"]]]
+            )
 
     class _LLM:
         def invoke(self, _prompt):
+            if trace is not None:
+                trace["prompts"].append(_prompt)
             return types.SimpleNamespace(content=answer)
 
     async def _shadow(*_a, **_k):
@@ -251,3 +257,47 @@ def test_unreviewed_legacy_seed_does_not_ground_local_generation(monkeypatch):
     assert alone["answer"] == REFUSAL and alone["sources"] == []
     mixed = _query(monkeypatch, [seed, _FILE], "جواب من الوثيقة")
     assert [s["source"] for s in mixed["sources"]] == ["wheat.pdf"]
+
+
+@pytest.mark.parametrize("held_count", [2, 64])
+def test_reviewed_excerpts_cannot_crowd_out_legacy_sources(monkeypatch, held_count):
+    held = {
+        **_FILE,
+        "field_id": "F1",
+        "source_class": "curated_reference",
+        "source_file": "held.pdf",
+    }
+    rows = [held] * held_count + [
+        {**_FILE, "source_file": "seed.pdf", "chunk_id": "seed:150"},
+        {**_FILE, "source_file": "expired.pdf", "valid_until": "2021-01-01"},
+        {**_FILE, "source_file": "other.pdf", "field_id": "F2"},
+        _FILE,
+        {**_FILE, "source_file": "weather.pdf"},
+        {**_FILE, "source_file": "beyond.pdf"},
+    ]
+    trace = {"searches": [], "prompts": []}
+    result = _query(monkeypatch, rows, "grounded", k=2, field_id="F1", trace=trace)
+    assert [s["source"] for s in result["sources"]] == ["wheat.pdf", "weather.pdf"]
+    assert len(trace["searches"]) >= 2
+    assert all(
+        s["filter"]
+        == {"must": [{"key": "metadata.tenant_id", "match": {"any": ["t1", "__global__"]}}]}
+        for s in trace["searches"]
+    )
+    (prompt,) = trace["prompts"]
+    assert "wheat.pdf" in prompt and "weather.pdf" in prompt
+    assert not any(
+        name in prompt
+        for name in ("held.pdf", "seed.pdf", "expired.pdf", "other.pdf", "beyond.pdf")
+    )
+
+
+def test_legacy_expansion_bounded_and_no_eligible_hits_never_generate(monkeypatch):
+    trace = {"searches": [], "prompts": []}
+    held = {**_FILE, "field_id": "F1", "source_class": "curated_reference"}
+    answer = _query(monkeypatch, [held] * 2000, "unsafe", k=1, trace=trace)
+    assert answer["answer"] == REFUSAL and answer["sources"] == []
+    assert not trace["prompts"]
+    sizes = [s["k"] for s in trace["searches"]]
+    assert 1 < len(sizes) <= 6
+    assert sizes == sorted(set(sizes)) and sizes[-1] <= 512

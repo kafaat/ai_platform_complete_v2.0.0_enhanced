@@ -7,6 +7,7 @@ are not execution contracts.
 
 from __future__ import annotations
 
+import uuid
 from enum import StrEnum
 from typing import Any
 
@@ -142,3 +143,12 @@ class ControllerContract(BaseModel):
         if any(marker in ref for marker in ("password=", "secret=", "token=")):
             raise ValueError("credential_reference must be an opaque secret-manager reference")
         return self
+
+
+class CapabilityGraphPublicationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    machine_id: uuid.UUID
+    pump_id: uuid.UUID
+    controller_id: uuid.UUID
+    package_id: uuid.UUID
+    energy_system_id: uuid.UUID

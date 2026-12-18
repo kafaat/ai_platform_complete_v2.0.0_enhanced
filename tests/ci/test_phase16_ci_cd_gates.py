@@ -94,10 +94,26 @@ def test_live_runtime_job_stays_isolated_and_cleans_only_attempted_stacks():
     steps = {step.get("name"): step for step in job["steps"]}
     start = steps["Start Docker Compose runtime"]["run"]
     assert start.index("config --quiet") < start.index("attempted=true") < start.index("up -d")
-    assert start.index("up -d") < start.index("nginx/ssl/fullchain.pem")
-    assert "CURL_CA_BUNDLE=%s\\nSSL_CERT_FILE=%s\\n" in start
+    remaining = steps["Start remaining Compose services"]["run"]
+    assert remaining.index("up -d") < remaining.index("nginx/ssl/fullchain.pem")
+    assert "CURL_CA_BUNDLE=%s\\nSSL_CERT_FILE=%s\\n" in remaining
     assert "steps.runtime.outputs.attempted == 'true'" in steps["Stop runtime"]["if"]
-    assert "rag_live_parity_receipt_guard.py" in steps["Verify live RAG parity"]["run"]
+    names = list(steps)
+    field = names.index("Create isolated field and owner")
+    legacy = names.index("Verify legacy RAG parity in the isolated stack")
+    profile = names.index("Start admitted retrieval profile in the isolated stack")
+    assert field < names.index("Runtime smoke")
+    assert (
+        names.index("Restore reviewed test collections")
+        < names.index("Start remaining Compose services")
+        < legacy
+        < profile
+    )
+    assert profile < names.index("Field imagery AI E2E") < names.index("Chaos and recovery")
+    assert "rag_live_parity_receipt_guard.py" in steps[names[legacy]]["run"]
+    assert "sahool_agri_kb" in steps[names[legacy]]["run"]
+    assert "docker-compose.rag-profile.yml" in steps[names[profile]]["run"]
+    assert "rag_operational_ready(status)" in steps[names[profile]]["run"]
 
 
 def test_chaos_requires_each_outage_and_recovers_on_failure(tmp_path):
@@ -121,7 +137,7 @@ def test_chaos_requires_each_outage_and_recovers_on_failure(tmp_path):
     docker = tmp_path / "bin/docker"
     docker.write_text(
         """#!/bin/bash
-shift 3
+shift
 case "$1" in
   ps) if [[ "$*" == *--services* ]]; then
         if [[ "$CASE" == missing ]]; then tail -n +2 services
@@ -140,9 +156,34 @@ exit 0
     )
     docker.chmod(0o700)
     curl = tmp_path / "bin/curl"
-    curl.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+    curl.write_text(
+        """#!/bin/bash
+case "${!#}" in
+  */ai-agronomist/*) owner=sahool-ai-agronomist ;;
+  */raster/*) owner=sahool-raster-service ;;
+  */rag/*) owner=sahool-rag-retrieval ;;
+  */knowledge-graph/*) owner=sahool-knowledge-graph ;;
+  *) exit 2 ;;
+esac
+if [[ "$CASE" == outage_timeout ]]; then exit 28; fi
+if [[ -e stopped && "$(cat stopped)" == "$owner" && "$CASE" != false_outage ]]; then
+  printf 503
+else
+  printf 200
+fi
+""",
+        encoding="utf-8",
+    )
     curl.chmod(0o700)
-    for case in ("missing", "still_running", "stop_failed", "not_restored", "ok"):
+    for case in (
+        "missing",
+        "still_running",
+        "stop_failed",
+        "not_restored",
+        "outage_timeout",
+        "false_outage",
+        "ok",
+    ):
         (tmp_path / "calls").write_text("", encoding="utf-8")
         (tmp_path / "stopped").unlink(missing_ok=True)
         result = subprocess.run(

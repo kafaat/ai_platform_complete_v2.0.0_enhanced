@@ -171,7 +171,7 @@ def reconcile(args: argparse.Namespace, report: dict) -> None:
         and bot.status == "running"
         and bot.health == "starting"
         and type(bot.restarts) is int
-        and bot.restarts > 0
+        and bot.restarts >= 0
     ):
         time.sleep(2)
         again = snapshot(host)

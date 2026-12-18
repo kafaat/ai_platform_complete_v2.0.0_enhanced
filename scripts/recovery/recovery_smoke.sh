@@ -31,7 +31,7 @@ need_ok() {
 
 need_ok "gateway raster" "$BASE_URL/api/raster/healthz"
 need_ok "gateway rag" "$BASE_URL/api/rag/healthz"
-need_ok "gateway knowledge-graph" "$BASE_URL/api/knowledge-graph/healthz"
+need_ok "gateway knowledge-graph" "$BASE_URL/api/knowledge-graph/readyz"
 need_ok "gateway ai-agronomist" "$BASE_URL/api/ai-agronomist/healthz"
 
 if [[ -n "$FIELD_ID" ]]; then

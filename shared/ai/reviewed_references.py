@@ -58,6 +58,19 @@ def reviewed_chunks(raw: bytes, tenant_id: str, scope: dict) -> list[dict]:
     if not isinstance(rows, list) or not rows:
         raise ValueError("reference_excerpts_required")
 
+    # The field owner selects a canonical crop. Bundle aliases must resolve
+    # to that crop, and approval must explicitly cover the ID the
+    # Advisor requests. A different active season cannot select this excerpt.
+    try:
+        from core.crop_cards.loader import load_crop_card
+        from core.season_phenology import resolve_crop_id
+    except ImportError as exc:
+        raise ValueError("crop_catalog_unavailable") from exc
+    label = scope.get("crop")
+    crop_id = resolve_crop_id(label) if isinstance(label, str) else None
+    if not crop_id or not load_crop_card(crop_id):
+        raise ValueError("reference_crop_unresolved")
+
     today = datetime.now(UTC).date()
     # Check the full active approval set so two separate uploads cannot silently
     # replace distinct paragraphs sharing the same chapter-level locator.
@@ -79,8 +92,10 @@ def reviewed_chunks(raw: bytes, tenant_id: str, scope: dict) -> list[dict]:
             or not all(isinstance(v, str) and v and v == v.strip() for v in meta.values())
         ):
             raise ValueError("invalid_reference_metadata")
-        if meta["tenant_id"] != tenant_id or any(
-            meta[key] != scope.get(key) for key in ("field_id", "crop", "region")
+        if (
+            meta["tenant_id"] != tenant_id
+            or resolve_crop_id(meta["crop"]) != crop_id
+            or any(meta[key] != scope.get(key) for key in ("field_id", "region"))
         ):
             raise ValueError("reference_scope_mismatch")
         if normalize_scope(scope.get("country")) != normalize_scope(meta["jurisdiction"]):
@@ -88,7 +103,7 @@ def reviewed_chunks(raw: bytes, tenant_id: str, scope: dict) -> list[dict]:
         reason = generation_hold_reason(
             {**meta, "text": text},
             approvals,
-            crop=scope.get("crop"),
+            crop=crop_id,
             region=scope.get("region"),
             jurisdiction=meta["jurisdiction"],
             as_of=today,
@@ -117,7 +132,7 @@ def reviewed_chunks(raw: bytes, tenant_id: str, scope: dict) -> list[dict]:
                 "reviewed-v1",
                 tenant_id,
                 field_id,
-                scope["crop"],
+                crop_id,
                 scope["region"],
                 normalize_scope(scope["country"]),
                 source["source_uri"],
@@ -139,6 +154,7 @@ def reviewed_chunks(raw: bytes, tenant_id: str, scope: dict) -> list[dict]:
             "metadata": {
                 **meta,
                 **scope,
+                "crop": crop_id,
                 "publisher": source["publisher"],
                 "title": source["title"],
                 "section": source["locator"],

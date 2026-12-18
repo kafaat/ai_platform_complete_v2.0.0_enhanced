@@ -134,3 +134,30 @@ module-budget increase, shared-service rollout or new retrieval authority is add
 Earlier runtime-provenance receipts retain their original source paths and hashes.
 `module-owner-relocation.json` records their successor paths; historical evidence
 is not relabeled as measurement of the relocated source.
+
+
+## معرّفات المراجع المراجَعة
+
+يستخدم مفتاح المرجع معرّف المحصول الموحّد مع المستأجر والحقل والموضع المراجَع.
+أعد تحميل مجموعة المراجع المعتمدة كاملةً في فهرس الإصدار الجديد قبل تبديل المؤشر.
+يضمن هذا خروج مفاتيح المرادفات القديمة من نطاق البحث بعد التبديل. يبقى فهرس
+الإصدار السابق متاحًا لمسار الاستعادة الموثّق أعلاه.
+
+## Isolated Chaos workflow
+
+A manually dispatched run requires `RUN_LIVE_RUNTIME_TESTS=true`, the test-only
+Compose password inputs, and a digest-pinned `sahool-chaos-rag-fixture` artifact
+from an independently reviewed lab run in this repository. Supply that run ID
+and the SHA-256 of `fixture.json` in the workflow inputs. The fixture contains
+only test data. Its manifest has `scope: "isolated_chaos_test"` and a `sha256`
+object with exactly the digests of `legacy.snapshot`, `profile.snapshot`, and
+`profile.json`. The latter is the actual admitted reindex manifest. The model
+and collection must match the test snapshots. The legacy fixture needs
+test-only global reference documents for the five parity queries, because the
+workflow creates a fresh owner and tenant through Auth.
+
+The workflow restores snapshots only into the empty Qdrant instance of its
+disposable Compose project. It measures legacy parity against
+`sahool_agri_kb` first, then adds the profile overlay and verifies the separate
+profile-bound collection through retrieval readiness. The isolated parity
+artifact records the test run and does not qualify a production cutover.
