@@ -220,3 +220,38 @@ def test_dedup_is_per_tenant():
         assert a["inbox_id"] != b["inbox_id"]
 
     _run(go())
+
+
+@pytest.mark.parametrize(
+    "event_type",
+    ["irrigation.reservation.dispatch_requested", "irrigation.reservation.dispatch_failed"],
+)
+@pytest.mark.parametrize(
+    "field,original,changed",
+    [
+        ("correlation_id", "corr-A", "corr-B"),
+        ("correlation_id", None, "corr-A"),
+        ("causation_id", "cause-A", "cause-B"),
+        ("causation_id", "cause-A", None),
+    ],
+)
+def test_redelivery_cannot_change_lineage(event_type, field, original, changed):
+    async def go():
+        event_id = "evt_" + uuid4().hex
+        payload = _intent(**{field: original})
+        args = dict(tenant_id=TENANT, source_event_id=event_id, event_type=event_type)
+        first = await record_reservation_dispatch_intent(**args, payload=payload)
+        assert first["status"] in {"received", "failure_notice"}
+        altered = SimpleNamespace(**(vars(payload) | {field: changed}))
+        conflict = await record_reservation_dispatch_intent(**args, payload=altered)
+        assert conflict == {"status": "conflict", "reason": "source_event_payload_mismatch"}
+        replay = await record_reservation_dispatch_intent(**args, payload=payload)
+        assert replay["status"] == "duplicate"
+        assert replay["receipt_id"] == first["receipt_id"]
+        other = await record_reservation_dispatch_intent(
+            **(args | {"tenant_id": OTHER_TENANT}), payload=altered
+        )
+        assert other["status"] == first["status"]
+        assert other["receipt_id"] != first["receipt_id"]
+
+    _run(go())
