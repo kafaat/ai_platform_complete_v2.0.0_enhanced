@@ -366,10 +366,12 @@ jobs:
         run: |
           fixture="$RUNNER_TEMP/chaos-rag-fixture"
           docker compose cp "$fixture" sahool-rag-retrieval:/tmp/sahool-chaos-rag-fixture
-          docker compose cp scripts/qdrant/chaos_test_fixture.py sahool-rag-retrieval:/tmp/chaos_test_fixture.py
-          docker compose cp scripts/qdrant/snapshot_manager.py sahool-rag-retrieval:/tmp/snapshot_manager.py
-          docker compose exec -T -e CHAOS_PROJECT_NAME="$COMPOSE_PROJECT_NAME" sahool-rag-retrieval \
-            python /tmp/chaos_test_fixture.py load /tmp/sahool-chaos-rag-fixture "$FIXTURE_SHA256"
+          tools=/tmp/sahool-chaos-tools
+          docker compose exec -T sahool-rag-retrieval mkdir -p "$tools/scripts/qdrant"
+          docker compose cp scripts/qdrant/chaos_test_fixture.py "sahool-rag-retrieval:$tools/scripts/qdrant/"
+          docker compose cp scripts/qdrant/snapshot_manager.py "sahool-rag-retrieval:$tools/scripts/qdrant/"
+          docker compose exec -T -w "$tools" -e CHAOS_PROJECT_NAME="$COMPOSE_PROJECT_NAME" sahool-rag-retrieval \
+            python scripts/qdrant/chaos_test_fixture.py load /tmp/sahool-chaos-rag-fixture "$FIXTURE_SHA256"
       - name: Start remaining Compose services
         run: |
           docker compose up -d
