@@ -35,9 +35,21 @@ print('tilejson ok')
 PY
 
 echo "==> AI agronomist evidence flow"
+payload=$(python - "$TENANT_ID" "$FIELD_ID" "$DATE" <<'PY_PAYLOAD'
+import json
+import sys
+
+tenant, field, day = sys.argv[1:]
+print(json.dumps({
+    "tenant_id": tenant,
+    "field_id": field,
+    "question": "اشرح حالة هذا الحقل بناء على المؤشرات المتاحة",
+    "selected_imagery_date": None if day == "latest" else day,
+}, ensure_ascii=False))
+PY_PAYLOAD
+)
 curl -fsS --max-time 30 "${AUTH[@]}" -X POST "${BASE_URL}/api/ai-agronomist/chat" \
-  -d "{\"tenant_id\":\"${TENANT_ID}\",\"field_id\":\"${FIELD_ID}\",\"question\":\"اشرح حالة هذا الحقل بناء على المؤشرات المتاحة\",\"selected_imagery_date\":\"${DATE}\"}" \
-  | tee /tmp/sahool_ai.json >/dev/null
+  -d "$payload" | tee /tmp/sahool_ai.json >/dev/null
 python - <<'PY'
 import json
 from pathlib import Path

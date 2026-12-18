@@ -15,20 +15,20 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8154,
+    "files_scanned": 8156,
     "files_by_kind": {
       "backend": 1340,
       "database": 399,
       "governance": 92,
       "mobile": 427,
-      "other": 2324,
+      "other": 2326,
       "tests": 2948,
       "web": 624
     },
     "unmapped_artifacts": 3883,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4472,
+      "python_functional": 4474,
       "raw": 3682
     },
     "test_dependency_files": 2283,
@@ -80727,6 +80727,7 @@
       "test": "tests/ci/test_phase16_ci_cd_gates.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess"
       ],

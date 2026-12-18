@@ -76,6 +76,7 @@ def _observe():
         and {"rag", "knowledge_graph", "guardrails"} <= deps.keys()
         and all(v is True for v in deps.values())
     )
+    parity = r.get("embedding_contract_parity")
     count = r.get("sparse_index_count")
     print(
         json.dumps(
@@ -84,7 +85,7 @@ def _observe():
                 "advisor_http": ai,
                 "operational": confirmed,
                 "sparse_count": count if type(count) is int else None,
-                "embedding_parity": r.get("embedding_contract_parity") is True,
+                "embedding_parity": parity if isinstance(parity, bool) else None,
             }
         )
     )

@@ -24,7 +24,7 @@ PY
 probe "nginx" "${BASE_URL}/healthz"
 probe "raster" "${BASE_URL}/api/raster/healthz"
 probe "rag" "${BASE_URL}/api/rag/healthz"
-probe "knowledge-graph" "${BASE_URL}/api/knowledge-graph/healthz"
+probe "knowledge-graph" "${BASE_URL}/api/knowledge-graph/readyz"
 probe "ai-agronomist" "${BASE_URL}/api/ai-agronomist/healthz"
 probe "guardrails" "${BASE_URL}/api/guardrails/healthz"
 echo "runtime smoke completed"

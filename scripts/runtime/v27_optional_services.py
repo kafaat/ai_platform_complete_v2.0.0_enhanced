@@ -11,6 +11,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import NamedTuple
 
@@ -64,6 +65,7 @@ class Container(NamedTuple):
     status: str
     enabled: bool
     health: str
+    restarts: int = 0
 
 
 def snapshot(host: str) -> dict[str, Container]:
@@ -108,6 +110,7 @@ def snapshot(host: str) -> dict[str, Container]:
             state["Status"],
             enabled(env, name),
             state.get("Health", {}).get("Status", ""),
+            row.get("RestartCount", 0),
         )
     if PLATFORM not in seen or seen[PLATFORM].status != "running" or len(seen) != len(ids):
         raise Blocked("live_v27_platform_required")
@@ -158,7 +161,34 @@ def reconcile(args: argparse.Namespace, report: dict) -> None:
         raise Blocked("compose_inputs_incomplete")
     host = local_host()
     current = snapshot(host)
-    report["stop_candidates"] = [n for n in PROFILES if candidate(n, current)]
+    # A tokenless bot may be between restarts. Historical counts alone
+    # cannot distinguish a past incident from an ongoing restart loop.
+    bot = current.get(BOT)
+    cycling = False
+    if (
+        bot
+        and not bot.enabled
+        and bot.status == "running"
+        and bot.health == "starting"
+        and type(bot.restarts) is int
+        and bot.restarts >= 0
+    ):
+        time.sleep(2)
+        again = snapshot(host)
+        if {k: v.id for k, v in current.items()} != {k: v.id for k, v in again.items()}:
+            raise Blocked("runtime_changed")
+        current = again
+        latest = current[BOT]
+        cycling = (
+            not latest.enabled
+            and latest.status == "running"
+            and latest.health == "starting"
+            and type(latest.restarts) is int
+            and latest.restarts > bot.restarts
+        )
+    report["stop_candidates"] = [
+        n for n in PROFILES if candidate(n, current) or (n == BOT and cycling)
+    ]
     if args.stop_unconfigured:
         # Only the two known runtime faults qualify. Never recreate a service
         # while configuration is incomplete. Preserve the independent failure.

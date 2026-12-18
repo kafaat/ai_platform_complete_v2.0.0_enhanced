@@ -45,7 +45,7 @@ def test_recovery_smoke_checks_gateway_and_versioned_tilejson():
     for path in [
         "/api/raster/healthz",
         "/api/rag/healthz",
-        "/api/knowledge-graph/healthz",
+        "/api/knowledge-graph/readyz",
         "/api/ai-agronomist/healthz",
         "/available-dates",
         "/tilejson?index=",
