@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 59eb4c383256fe6ca5c804bb58c8387bd6714f96
+          ref: 9b524e0764b7ccc80abc60c1f03db5e886b9d9b3
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -36,8 +36,8 @@ jobs:
       - name: Verify exact candidate tree
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 59eb4c383256fe6ca5c804bb58c8387bd6714f96
-          test "$(git rev-parse HEAD^{tree})" = 0099284d687691263893196323804fa53a70dc2b
+          test "$(git rev-parse HEAD)" = 9b524e0764b7ccc80abc60c1f03db5e886b9d9b3
+          test "$(git rev-parse HEAD^{tree})" = ccf1a0615769f47ac02adab6081e037df24caf89
       - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
       - run: pip install -c constraints-ci-tools.txt ruff PyYAML
       - name: Certification refuses missing database rather than skipping
