@@ -1,0 +1,277 @@
+"""Owner-bound graph publication through real v168–v176/v214 PostgreSQL policies."""
+
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+import asyncpg
+import pytest
+from api.irrigation_capability_producer import (
+    CapabilityInputsUnavailable,
+    publish_irrigation_capability_graph,
+)
+from api.irrigation_runtime_orchestrator import _latest_capability_graph
+from test_canonical_irrigation_capability_graph import (
+    _controller,
+    _energy,
+    _hydraulic,
+    _machine,
+    _sprinkler,
+    _well,
+)
+
+_DSN = os.getenv("IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN")
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.security,
+    pytest.mark.skipif(not _DSN, reason="requires a disposable PostgreSQL instance"),
+]
+
+
+@pytest.mark.asyncio
+async def test_owner_bound_publication_and_rls():
+    schema = "graph_" + uuid4().hex
+    role = schema + "_app"
+    db = await asyncpg.connect(_DSN)
+    try:
+        await db.execute(f"CREATE SCHEMA {schema}; CREATE ROLE {role} NOLOGIN NOBYPASSRLS")
+        await db.execute(f"SET search_path TO {schema}, public")
+        # Field and season are pre-existing platform dependencies. The irrigation
+        # tables, foreign keys and RLS policies below come from their migrations.
+        await db.execute("""
+            CREATE TABLE fields (field_id text PRIMARY KEY, tenant_id uuid, farm_id text);
+            CREATE TABLE seasons (season_id text PRIMARY KEY, tenant_id uuid, field_id text, status text)
+        """)
+        root = Path(__file__).resolve().parents[1] / "migrations"
+        for version in (168, 170, 171, 172, 173, 174, 175, 176, 214):
+            await db.execute(next(root.glob(f"v{version}_*.sql")).read_text())
+        await db.execute(f"GRANT USAGE ON SCHEMA {schema} TO {role}")
+        await db.execute(f"GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA {schema} TO {role}")
+
+        tenant, foreign_tenant, project, wrong_project = (uuid4() for _ in range(4))
+        water, well, pump, machine, controller, package, energy, pump_load, machine_load = (
+            uuid4() for _ in range(9)
+        )
+        await db.execute("INSERT INTO fields VALUES ('field', $1, 'farm')", tenant)
+        await db.execute("INSERT INTO seasons VALUES ('season', $1, 'field', 'active')", tenant)
+        for project_id in (project, wrong_project):
+            await db.execute(
+                "INSERT INTO irrigation_projects(id,tenant_id,field_id,season_id,name) "
+                "VALUES ($1,$2,'field','season','project')",
+                project_id,
+                tenant,
+            )
+        await db.execute(
+            "INSERT INTO irrigation_water_sources(id,tenant_id,project_id,source_type,name) "
+            "VALUES ($1,$2,$3,'well','water')",
+            water,
+            tenant,
+            project,
+        )
+        await db.execute(
+            "INSERT INTO irrigation_wells(id,tenant_id,water_source_id,name) VALUES ($1,$2,$3,'well')",
+            well,
+            tenant,
+            water,
+        )
+        await db.execute(
+            "INSERT INTO irrigation_pumps(id,tenant_id,project_id,water_source_id,well_id,name,pump_type) "
+            "VALUES ($1,$2,$3,$4,$5,'pump','submersible')",
+            pump,
+            tenant,
+            project,
+            water,
+            well,
+        )
+        await db.execute(
+            "INSERT INTO irrigation_machines(id,tenant_id,project_id,field_id,name,machine_type) "
+            "VALUES ($1,$2,$3,'field','machine','center_pivot')",
+            machine,
+            tenant,
+            project,
+        )
+        await db.execute(
+            "INSERT INTO irrigation_controllers(id,tenant_id,project_id,machine_id,name,provider) "
+            "VALUES ($1,$2,$3,$4,'controller','synthetic')",
+            controller,
+            tenant,
+            project,
+            machine,
+        )
+        await db.execute(
+            "INSERT INTO irrigation_sprinkler_packages(id,tenant_id,machine_id,name,application_mode,"
+            "tested_peak_application_mm_h,test_quality) VALUES ($1,$2,$3,'package','spray',10,'certified')",
+            package,
+            tenant,
+            machine,
+        )
+        await db.execute(
+            "INSERT INTO irrigation_energy_systems(id,tenant_id,project_id,name,system_type) "
+            "VALUES ($1,$2,$3,'energy','grid')",
+            energy,
+            tenant,
+            project,
+        )
+        await db.executemany(
+            "INSERT INTO irrigation_energy_loads(id,tenant_id,energy_system_id,asset_id,load_type,"
+            "rated_kw,priority,certification_status) VALUES ($1,$2,$3,$4,$5,50,1,'certified')",
+            [
+                (pump_load, tenant, energy, pump, "main_pump"),
+                (machine_load, tenant, energy, machine, "pivot_drive"),
+            ],
+        )
+        await db.execute(
+            "INSERT INTO field_irrigation_source_assignments(tenant_id,field_id,water_source_id) "
+            "VALUES ($1,'field',$2)",
+            tenant,
+            water,
+        )
+        now = datetime.now(UTC)
+        owner = {"tenant_id": str(tenant), "project_id": str(project)}
+        rows = [
+            (
+                "well",
+                {"well_id": well, "water_source_id": water, "effective_at": now},
+                _well(**owner, well_id=str(well), water_source_id=str(water)),
+            ),
+            (
+                "hydraulic",
+                {"well_id": well, "pump_id": pump, "target_asset_id": str(machine)},
+                _hydraulic(
+                    **owner, well_id=str(well), pump_id=str(pump), target_asset_id=str(machine)
+                ),
+            ),
+            (
+                "irrigation_machine",
+                {"machine_id": machine},
+                _machine(**owner, machine_id=str(machine)),
+            ),
+            (
+                "sprinkler_runoff",
+                {"machine_id": machine, "package_id": package},
+                _sprinkler(**owner, machine_id=str(machine), package_id=str(package)),
+            ),
+            (
+                "energy",
+                {"energy_system_id": energy},
+                _energy(
+                    **owner,
+                    energy_system_id=str(energy),
+                    hourly_envelopes=[
+                        {
+                            "hour": now.isoformat(),
+                            "maximum_continuous_load_kw": 90,
+                            "maximum_starting_kva": 120,
+                            "permitted_load_ids": [str(pump_load), str(machine_load)],
+                        }
+                    ],
+                ),
+            ),
+        ]
+        for table, keys, payload in rows:
+            values = {
+                "capability_id": table,
+                "tenant_id": tenant,
+                "project_id": project,
+                "status": "verified",
+                "operational_eligible": True,
+                "capability_digest": payload["capability_digest"],
+                "payload": json.dumps(payload),
+                **keys,
+            }
+            await db.execute(
+                f"INSERT INTO canonical_{table}_capabilities ({', '.join(values)}) VALUES "
+                f"({', '.join(f'${i}' for i in range(1, len(values) + 1))})",
+                *values.values(),
+            )
+        snapshot = _controller(
+            tenant_id=str(tenant),
+            controller_id=str(controller),
+            machine_id=str(machine),
+            last_observed_at=now.isoformat(),
+            telemetry_digest="1" * 64,
+        )
+        await db.execute(
+            "INSERT INTO canonical_controller_capabilities(tenant_id,controller_id,machine_id,"
+            "status,operational_eligible,snapshot,capability_digest) "
+            "VALUES ($1,$2,$3,'verified',true,$4,$5)",
+            tenant,
+            controller,
+            machine,
+            json.dumps(snapshot),
+            snapshot["capability_digest"],
+        )
+        await db.execute(
+            "INSERT INTO irrigation_controller_telemetry(tenant_id,controller_id,machine_id,"
+            "sequence_number,observed_at,received_at,source_message_id,normalized_payload,payload_digest) "
+            "VALUES ($1,$2,$3,1,$4,$4,'event','{}',$5)",
+            tenant,
+            controller,
+            machine,
+            now,
+            "1" * 64,
+        )
+        assets = dict(
+            machine_id=machine,
+            pump_id=pump,
+            controller_id=controller,
+            package_id=package,
+            energy_system_id=energy,
+        )
+        async with db.transaction():
+            await db.execute(f"SET LOCAL ROLE {role}")
+            await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+            assert not await db.fetchval(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
+            )
+            with pytest.raises(CapabilityInputsUnavailable):
+                await publish_irrigation_capability_graph(
+                    db, tenant_id=str(tenant), project_id=wrong_project, **assets
+                )
+            graph = await publish_irrigation_capability_graph(
+                db, tenant_id=str(tenant), project_id=project, **assets
+            )
+            assert graph.operational_eligible, graph.blocking_reasons
+            assert (
+                await db.fetchval(
+                    "SELECT capability_digest FROM canonical_irrigation_capability_graphs"
+                )
+                == graph.capability_digest
+            )
+            persisted = await _latest_capability_graph(db, field_id="field", season_id="season")
+            assert persisted["capability_digest"] == graph.capability_digest
+            await db.execute(
+                "UPDATE irrigation_controller_telemetry SET payload_digest=$1", "2" * 64
+            )
+            blocked = await publish_irrigation_capability_graph(
+                db, tenant_id=str(tenant), project_id=project, **assets
+            )
+            assert "CONTROLLER::CONTROLLER_TELEMETRY_STALE" in blocked.blocking_reasons
+
+            await db.execute(
+                "UPDATE canonical_irrigation_machine_capabilities "
+                "SET payload=jsonb_set(payload, '{project_id}', to_jsonb($1::text))",
+                str(wrong_project),
+            )
+            with pytest.raises(CapabilityInputsUnavailable):
+                await publish_irrigation_capability_graph(
+                    db, tenant_id=str(tenant), project_id=project, **assets
+                )
+            assert (
+                await db.fetchval("SELECT count(*) FROM canonical_irrigation_capability_graphs")
+                == 2
+            )
+            await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(foreign_tenant))
+            assert (
+                await db.fetchval("SELECT count(*) FROM canonical_irrigation_capability_graphs")
+                == 0
+            )
+            with pytest.raises(CapabilityInputsUnavailable):
+                await publish_irrigation_capability_graph(
+                    db, tenant_id=str(tenant), project_id=project, **assets
+                )
+    finally:
+        await db.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE; DROP ROLE IF EXISTS {role}")
+        await db.close()
