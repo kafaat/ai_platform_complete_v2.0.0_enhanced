@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "49750eff0eefca0d65a317879cceab8963eb1934",
+  "measured_on": "51418ba32db98069b57df344dc58f7fc30a98431",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -312,6 +312,14 @@
           "weather-signal-engine"
         ],
         "table_name_value_sites": []
+      },
+      "imagery_automation_fields": {
+        "measured_readers": [
+          "sahool-platform"
+        ],
+        "table_name_value_sites": [
+          "services/sahool-platform/api/routers/etc_dual.py"
+        ]
       },
       "irrigation_controller_telemetry": {
         "measured_readers": [
@@ -1063,7 +1071,7 @@
       }
     }
   },
-  "violation_count": 66,
+  "violation_count": 65,
   "violations": {
     "actuator_command_outbox::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"
@@ -1173,9 +1181,6 @@
     ],
     "geometry_locks::sahool-platform": [
       "services/sahool-platform/api/routers/gis_cloud_native.py"
-    ],
-    "imagery_automation_fields::sahool-platform": [
-      "services/sahool-platform/api/imagery_automation.py"
     ],
     "invitations::auth": [
       "services/auth/routers/invitations.py"

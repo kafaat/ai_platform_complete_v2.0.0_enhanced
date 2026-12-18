@@ -128,17 +128,25 @@ async def _latest_capability_graph(conn, *, field_id: str, season_id: str) -> di
         if key in payload and payload[key] != owner_digest:
             raise _MalformedCanonicalRow("canonical_irrigation_capability_graphs.payload")
         payload[key] = owner_digest
-    # Relational owner status is authoritative for every graph, including non-well
-    # graphs that do not enter the well-source revalidation branch.
-    owner_status = str(row["status"])
-    owner_eligible = bool(row["operational_eligible"])
-    if ("status" in payload and payload["status"] != owner_status) or (
-        "operational_eligible" in payload and payload["operational_eligible"] is not owner_eligible
+    # Eligibility belongs to the owner row, not to an older JSON snapshot.
+    for key, owner_value in (
+        ("status", str(row["status"])),
+        ("operational_eligible", bool(row["operational_eligible"])),
     ):
-        raise _MalformedCanonicalRow("canonical_irrigation_capability_graphs.payload")
-    payload["status"] = owner_status
-    payload["operational_eligible"] = owner_eligible
+        if key in payload and (
+            type(payload[key]) is not type(owner_value) or payload[key] != owner_value
+        ):
+            raise _MalformedCanonicalRow("canonical_irrigation_capability_graphs.payload")
+        payload[key] = owner_value
     return payload
+
+
+def _capability_graph_operational(capability: dict[str, Any] | None) -> bool:
+    return (
+        capability is not None
+        and capability.get("status") == "verified"
+        and capability.get("operational_eligible") is True
+    )
 
 
 async def _latest_executability_gate(
@@ -435,6 +443,14 @@ async def _aquifer_gate(
     return None, budget
 
 
+async def _active_season_id(conn, field_id: str) -> str | None:
+    return await conn.fetchval(
+        "SELECT season_id FROM seasons WHERE field_id=$1 AND status='active' "
+        "ORDER BY created_at DESC LIMIT 1",
+        field_id,
+    )
+
+
 async def _domain_changed_since_snapshot(
     conn,
     *,
@@ -455,11 +471,7 @@ async def _domain_changed_since_snapshot(
     """
     changed: list[str] = []
     evidence = water.get("evidence") or {}
-    active_season = await conn.fetchval(
-        "SELECT season_id FROM seasons WHERE field_id=$1 AND status='active' "
-        "ORDER BY created_at DESC LIMIT 1",
-        field_id,
-    )
+    active_season = await _active_season_id(conn, field_id)
     if active_season is None or str(active_season) != season_id:
         changed.append("season")
     ledger = await conn.fetchrow(
@@ -495,7 +507,7 @@ async def _domain_changed_since_snapshot(
                 or ""
             )
         )
-        if current_capability != capability_digest:
+        if current_capability != capability_digest or not _capability_graph_operational(capability):
             changed.append("irrigation_capability")
         gate = await _latest_executability_gate(
             conn, field_id=field_id, season_id=season_id, capability_digest=capability_digest
@@ -538,20 +550,10 @@ async def orchestrate_irrigation_recommendation(
     )
     if blocker:
         return _blocked(field_id=field_id, reason=blocker)
-    water = await resolve_canonical_water_state(
-        conn,
-        tenant_id=tenant_id,
-        field_id=field_id,
-        horizon_days=max(1, (horizon_hours + 23) // 24),
-    )
-    water_dict = water if isinstance(water, dict) else water.to_dict()
-    if water_dict.get("status") == "blocked" or not water_dict.get("season_id"):
-        return _blocked(
-            field_id=field_id,
-            reason=str(water_dict.get("reason") or "canonical_water_state_blocked"),
-        )
-
-    season_id = str(water_dict["season_id"])
+    active_season = await _active_season_id(conn, field_id)
+    if active_season is None:
+        return _blocked(field_id=field_id, reason="no_active_season")
+    season_id = str(active_season)
     if expected_season_id is not None and expected_season_id != season_id:
         return _blocked(field_id=field_id, reason="season_mismatch")
     area = await conn.fetchval("SELECT area_ha FROM fields WHERE field_id=$1", field_id)
@@ -565,6 +567,10 @@ async def orchestrate_irrigation_recommendation(
         if capability is None:
             return _blocked(
                 field_id=field_id, reason="canonical_irrigation_capability_graph_missing"
+            )
+        if not _capability_graph_operational(capability):
+            return _blocked(
+                field_id=field_id, reason="canonical_irrigation_capability_graph_not_operational"
             )
         capability_digest = str(
             capability.get("irrigation_capability_digest")
@@ -620,6 +626,47 @@ async def orchestrate_irrigation_recommendation(
             missing=list(context.blocking_reasons),
         )
     safe_depth_provenance = context.provenance("irrigation.maximum_safe_depth_mm_event")
+
+    async def check_weather_scope() -> str | None:
+        if str(await _active_season_id(conn, field_id)) != season_id:
+            return "season"
+        try:
+            current = await _latest_capability_graph(conn, field_id=field_id, season_id=season_id)
+        except _MalformedCanonicalRow as exc:
+            return exc.column
+        if current is None or not _capability_graph_operational(current):
+            return "irrigation_capability_graph"
+        current_digest = current.get("irrigation_capability_digest") or current.get(
+            "capability_digest"
+        )
+        if current_digest != capability_digest:
+            return "irrigation_capability_graph"
+        return None
+
+    water = await resolve_canonical_water_state(
+        conn,
+        tenant_id=tenant_id,
+        field_id=field_id,
+        horizon_days=max(1, (horizon_hours + 23) // 24),
+        expected_season_id=season_id,
+        check_weather_scope=check_weather_scope,
+    )
+    water_dict = water if isinstance(water, dict) else water.to_dict()
+    if water_dict.get("status") == "blocked" or not water_dict.get("season_id"):
+        return _blocked(
+            field_id=field_id,
+            reason=str(water_dict.get("reason") or "canonical_water_state_blocked"),
+            missing=water_dict.get("missing"),
+        )
+
+    if str(water_dict["season_id"]) != season_id:
+        return _blocked(field_id=field_id, reason="season_mismatch")
+
+    changed = await check_weather_scope()
+    if changed is not None:
+        return _blocked(
+            field_id=field_id, reason="domain_state_changed_during_evaluation", missing=[changed]
+        )
 
     hourly, hourly_product = await _hourly_forecast(
         tenant_id=tenant_id,

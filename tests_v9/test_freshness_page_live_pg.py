@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -344,8 +345,8 @@ async def test_weather_age_counts_from_the_observation_not_the_refetch(database_
                 tenant,
             )
             await conn.execute(
-                "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id) "
-                "VALUES ($1, $2, 1, $1)",
+                "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id, registered_at) "
+                "VALUES ($1, $2, 1, $1, now())",
                 prefix + suffix,
                 lat,
             )
@@ -369,6 +370,112 @@ async def test_weather_age_counts_from_the_observation_not_the_refetch(database_
         assert weather_at[prefix + "a-old"] == pytest.approx(observed)
         for suffix in ("b-legacy", "c-malformed", "d-out-of-range"):
             assert weather_at[prefix + suffix] == pytest.approx(now.timestamp())
+    finally:
+        await transaction.rollback()
+        await conn.close()
+
+
+async def test_shared_cell_weather_fetched_before_a_fields_registration_is_not_its_weather(
+    database_urls, monkeypatch
+):
+    """v309: tenants registered in one cell share its cache. A reading fetched before a
+    field's own registration exists only because another tenant held the cell, so neither
+    SQL freshness reader nor the cached-weather gate counts it: the late field sees what a
+    free cell would give it until the next fetch, and then the shared reading. That holds for
+    every reader of the row: its age, its quality declaration, and the payload the projection
+    derives ET0 from.
+    """
+    import api.main  # noqa: F401 - resolves the router import cycle
+    import asyncpg
+    from api import field_state_projection
+    from api.field_state_projection import gather_field_freshness
+    from api.freshness_store import read_freshness_page
+    from api.routers.automation import _tenant_tracks_location_on
+
+    admin_url, _ = database_urls
+    conn = await asyncpg.connect(admin_url)
+    transaction = conn.transaction()
+    await transaction.start()
+    try:
+        early, late = uuid4(), uuid4()
+        prefix = uuid4().hex[:16]
+        lat, lon = round(20 + early.int % 5000 / 1000, 3), round(50 + late.int % 5000 / 1000, 3)
+        key = f"{lat},{lon}"
+        assert not await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM weather_automation_cache WHERE location_key = $1)", key
+        ), "synthetic location collision"
+        fetched = await conn.fetchval("SELECT now() - interval '2 hours'")
+        for suffix, tenant, registered in (
+            ("early", early, 3),
+            ("late", late, 1),
+        ):
+            await conn.execute(
+                "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2)",
+                prefix + suffix,
+                tenant,
+            )
+            await conn.execute(
+                "INSERT INTO weather_automation_locations "
+                "(location_key, lat, lon, field_id, registered_at) "
+                "VALUES ($1, $2, $3, $4, now() - make_interval(hours => $5))",
+                key,
+                lat,
+                lon,
+                prefix + suffix,
+                registered,
+            )
+        await conn.execute(
+            "INSERT INTO weather_automation_cache (location_key, data_json, fetched_at) "
+            "VALUES ($1, $3::jsonb, $2)",
+            key,
+            fetched,
+            json.dumps({"quality_status": "degraded", "reading": "shared"}),
+        )
+        et0_payloads: list[str] = []
+
+        async def capture_et0(payload, *args, **kwargs):
+            et0_payloads.append(json.loads(payload)["reading"])
+            return None
+
+        monkeypatch.setattr(field_state_projection, "_et0_from_weather_payload", capture_et0)
+
+        async def projected_et0_reads(suffix):
+            et0_payloads.clear()
+            await field_state_projection.recompute_field_state(conn, prefix + suffix, persist=False)
+            return list(et0_payloads)
+
+        async def seen(tenant, suffix, fetched_epoch):
+            state = await gather_field_freshness(conn, prefix + suffix)
+            page = {row[0]: row[3] for row in await read_freshness_page(conn, str(tenant), None)}
+            gate = await _tenant_tracks_location_on(conn, str(tenant), lat, lon, fetched_epoch)
+            return state["weather_age_hours"], page[prefix + suffix], gate
+
+        age, weather_at, gate = await seen(early, "early", fetched.timestamp())
+        assert age == pytest.approx(2, abs=1e-3)
+        assert weather_at == pytest.approx(fetched.timestamp())
+        assert gate is True
+        assert await seen(late, "late", fetched.timestamp()) == (None, None, False)
+        quality = {
+            suffix: (await gather_field_freshness(conn, prefix + suffix))["weather_quality_status"]
+            for suffix in ("early", "late")
+        }
+        assert quality == {"early": "degraded", "late": None}
+        assert await projected_et0_reads("early") == ["shared"]
+        assert await projected_et0_reads("late") == []
+        assert await _tenant_tracks_location_on(conn, str(late), lat, lon) is True
+
+        refetched = await conn.fetchval(
+            "UPDATE weather_automation_cache SET fetched_at = now() WHERE location_key = $1 "
+            "RETURNING fetched_at",
+            key,
+        )
+        age, weather_at, gate = await seen(late, "late", refetched.timestamp())
+        assert age == pytest.approx(0, abs=1e-3)
+        assert weather_at == pytest.approx(refetched.timestamp())
+        assert gate is True
+        late_fresh = await gather_field_freshness(conn, prefix + "late")
+        assert late_fresh["weather_quality_status"] == "degraded"
+        assert await projected_et0_reads("late") == ["shared"]
     finally:
         await transaction.rollback()
         await conn.close()
@@ -438,6 +545,11 @@ async def test_cached_weather_is_served_only_for_a_cell_the_callers_tenant_track
 async def test_weather_registration_proves_persisted_field_on_real_pg(database_urls, monkeypatch):
     """Exercise the actual tenant transaction using a restricted asyncpg pool.
 
+    Lab receipt 1875-v2: registrations were unique per rounded cell across tenants, so the
+    answer (``registered`` and ``total_registered``) told a caller whether another tenant
+    already held the cell. Since v309 a registration is unique per (cell, field): each
+    tenant's answer depends on its own rows only, and a neighbour's rows stay invisible.
+
     Auth uses the test dependency, not JWT. Only uniquely seeded synthetic rows
     are committed and cleaned up. No live weather provider is contacted.
     """
@@ -445,19 +557,33 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
     import httpx
     from api import main
     from api.routers import automation
-    from api.weather_automation import WeatherAutomation
+    from api.weather_automation import CachedWeather, WeatherAutomation
     from core.canonical_schemas import UserRole, UserSchema
 
     admin_url, app_url = database_urls
-    tenant_a, tenant_b = uuid4(), uuid4()
+    tenants = [uuid4() for _ in range(5)]
+    tenant_a, tenant_b, tenant_c, tenant_d, tenant_e = tenants
     prefix = uuid4().hex[:16]
-    first, peer, foreign = (prefix + suffix for suffix in ("a", "peer", "b"))
+    first, peer, foreign, lone, racer_d, racer_e = (
+        prefix + suffix for suffix in ("a", "peer", "b", "c", "d", "e")
+    )
+    owners = {
+        first: tenant_a,
+        peer: tenant_a,
+        foreign: tenant_b,
+        lone: tenant_c,
+        racer_d: tenant_d,
+        racer_e: tenant_e,
+    }
     weather = WeatherAutomation()
     monkeypatch.setattr(automation, "weather_automation", weather)
     lat = round(10 + (tenant_a.int % 5000) / 1000, 3)
     lon = round(40 + (tenant_b.int % 5000) / 1000, 3)
     key = weather._key_str(lat, lon)
     null_key = weather._key_str(lat + 0.01, lon)
+    lone_lat, race_lat = lat + 0.02, lat + 0.03
+    lone_key, race_key = weather._key_str(lone_lat, lon), weather._key_str(race_lat, lon)
+    keys = [key, null_key, lone_key, race_key]
     admin = await asyncpg.connect(admin_url)
     seeded = False
     try:
@@ -465,13 +591,9 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
             assert not await admin.fetchval(
                 "SELECT EXISTS (SELECT 1 FROM weather_automation_locations "
                 "WHERE location_key = ANY($1::varchar[]))",
-                [key, null_key],
+                keys,
             ), "synthetic location collision"
-            for field_id, tenant in (
-                (first, tenant_a),
-                (peer, tenant_a),
-                (foreign, tenant_b),
-            ):
+            for field_id, tenant in owners.items():
                 await admin.execute(
                     "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2)",
                     field_id,
@@ -485,7 +607,7 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
                 lon,
             )
         seeded = True
-        async with asyncpg.create_pool(app_url, min_size=1, max_size=2) as pool:
+        async with asyncpg.create_pool(app_url, min_size=2, max_size=3) as pool:
             async with pool.acquire() as conn:
                 assert await conn.fetchval(
                     "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles "
@@ -498,16 +620,16 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
             saved_pool = main._DB_POOL
             main._DB_POOL = pool
             try:
-                users = [
-                    UserSchema(
+                users = {
+                    tenant: UserSchema(
                         tenant_id=str(tenant),
                         user_id=uuid4().hex,
                         role=UserRole.OWNER,
                         name_ar="اختبار",
                     )
-                    for tenant in (tenant_a, tenant_b)
-                ]
-                user = users[0]
+                    for tenant in tenants
+                }
+                user = users[tenant_a]
                 monkeypatch.setitem(
                     main.app.dependency_overrides, main.get_current_user, lambda: user
                 )
@@ -516,50 +638,142 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
                 ) as client:
 
                     async def register(field_id, latitude=lat):
-                        return await client.post(
+                        response = await client.post(
                             "/api/v1/automation/weather/register",
                             params={"field_id": field_id, "lat": latitude, "lon": lon},
                         )
-
-                    response = await register(first)
-                    assert response.status_code == 200, response.text
-                    assert response.json()["registered"] is True
-                    response = await register(first, lat + 0.0001)
-                    assert response.status_code == 200, response.text
-                    assert response.json()["registered"] is True
-                    for field_id, latitude in ((peer, lat), (first, lat + 0.01)):
-                        response = await register(field_id, latitude)
                         assert response.status_code == 200, response.text
-                        assert response.json()["registered"] is False
-                        assert response.json()["field_id"] == field_id
-                    user = users[1]
-                    response = await register(foreign)
-                    assert response.status_code == 200, response.text
-                    assert response.json()["registered"] is False
-                    assert response.json()["field_id"] == foreign
-                    assert first not in response.text
+                        return response.json()
+
+                    def shape(body):
+                        return {k: v for k, v in body.items() if k not in {"lat", "field_id"}}
+
+                    assert (await register(first))["registered"] is True
+                    again = await register(first, lat + 0.0001)
+                    assert again["registered"] is True and again["total_registered"] == 1
+                    body = await register(peer)
+                    assert body["registered"] is True and body["total_registered"] == 2
+                    body = await register(first, lat + 0.01)
+                    assert body["registered"] is True and body["total_registered"] == 3
+
+                    user = users[tenant_b]
+                    beside = await register(foreign)
+                    user = users[tenant_c]
+                    alone = await register(lone, lone_lat)
+                    assert beside["registered"] is True
+                    assert beside["total_registered"] == 1
+                    assert shape(beside) == shape(alone)
+                    assert first not in str(beside) and peer not in str(beside)
+
+                    user = users[tenant_b]
+                    async with main.tenant_connection(user) as conn:
+                        visible = await conn.fetch(
+                            "SELECT field_id FROM weather_automation_locations "
+                            "WHERE location_key = $1",
+                            key,
+                        )
+                    assert [row["field_id"] for row in visible] == [foreign]
+
+                    await admin.execute(
+                        "INSERT INTO weather_automation_cache (location_key, data_json, fetched_at) "
+                        "VALUES ($1, $2::jsonb, statement_timestamp() - interval '1 hour')",
+                        key,
+                        '{"temperature_c": 30}',
+                    )
                     async with main.tenant_connection(user) as conn:
                         assert (
                             await conn.fetchval(
-                                "SELECT field_id FROM weather_automation_locations "
+                                "SELECT data_json FROM weather_automation_cache "
                                 "WHERE location_key = $1",
                                 key,
                             )
                             is None
                         )
-                    assert (await register(first)).status_code == 404
+                        for field_id, hours in ((foreign, 2), (None, 0)):
+                            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                                async with conn.transaction():
+                                    await conn.execute(
+                                        "INSERT INTO weather_automation_locations "
+                                        "(location_key, lat, lon, field_id, registered_at) "
+                                        "VALUES ($1, $2, $3, $4, statement_timestamp() - make_interval(hours => $5))",
+                                        null_key,
+                                        lat,
+                                        lon,
+                                        field_id,
+                                        hours,
+                                    )
+                        assert (
+                            await conn.execute(
+                                "UPDATE weather_automation_locations SET registered_at = "
+                                "statement_timestamp() - interval '2 hours' WHERE field_id = $1",
+                                foreign,
+                            )
+                            == "UPDATE 0"
+                        )
 
-                assert weather.registered_count() == 1
-                assert weather._locations[weather._key(lat, lon)]["field_id"] == first
+                    response = await client.post(
+                        "/api/v1/automation/weather/register",
+                        params={"field_id": first, "lat": lat, "lon": lon},
+                    )
+                    assert response.status_code == 404
+
+                await admin.execute(
+                    "UPDATE weather_automation_locations SET registered_at = now() - "
+                    "interval '3 hours' WHERE location_key = $1 AND field_id = $2",
+                    key,
+                    first,
+                )
+                weather._cache[weather._key(lat, lon)] = CachedWeather(
+                    lat, lon, {"temperature_c": 30}, time.time() - 3600
+                )
+
+                async def cached(tenant, latitude):
+                    out = await automation.weather_cached_endpoint(
+                        lat=latitude, lon=lon, user=users[tenant]
+                    )
+                    return getattr(out, "status_code", 200), getattr(out, "body", None)
+
+                owner_read = await automation.weather_cached_endpoint(
+                    lat=lat, lon=lon, user=users[tenant_a]
+                )
+                assert owner_read["found"] is True
+                beside_read = await cached(tenant_b, lat)
+                assert beside_read[0] == 404
+                assert beside_read == await cached(tenant_c, lone_lat)
+
+                raced = await asyncio.gather(
+                    automation.weather_register_endpoint(
+                        lat=race_lat, lon=lon, field_id=racer_d, user=users[tenant_d]
+                    ),
+                    automation.weather_register_endpoint(
+                        lat=race_lat, lon=lon, field_id=racer_e, user=users[tenant_e]
+                    ),
+                )
+                assert [body["registered"] for body in raced] == [True, True]
+                assert [body["total_registered"] for body in raced] == [1, 1]
+                assert shape(raced[0]) == shape(raced[1])
+
+                assert weather.registered_count() == 4
+                assert weather._key(lat, lon) in weather._locations
                 rows = await admin.fetch(
                     "SELECT location_key, field_id FROM weather_automation_locations "
                     "WHERE location_key = ANY($1::varchar[])",
-                    [key, null_key],
+                    keys,
                 )
-                assert {row["location_key"]: row["field_id"] for row in rows} == {
-                    key: first,
-                    null_key: None,
-                }
+                assert sorted(
+                    (row["location_key"], row["field_id"] or "") for row in rows
+                ) == sorted(
+                    [
+                        (key, first),
+                        (key, peer),
+                        (key, foreign),
+                        (null_key, ""),
+                        (null_key, first),
+                        (lone_key, lone),
+                        (race_key, racer_d),
+                        (race_key, racer_e),
+                    ]
+                )
             finally:
                 main._DB_POOL = saved_pool
     finally:
@@ -567,18 +781,21 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
             if seeded:
                 async with admin.transaction():
                     await admin.execute(
+                        "DELETE FROM weather_automation_cache WHERE location_key = $1", key
+                    )
+                    await admin.execute(
                         "DELETE FROM weather_automation_locations "
-                        "WHERE (location_key = $1 AND field_id = $2) "
+                        "WHERE (location_key = ANY($1::varchar[]) AND field_id = ANY($2::varchar[])) "
                         "OR (location_key = $3 AND field_id IS NULL)",
-                        key,
-                        first,
+                        keys,
+                        list(owners),
                         null_key,
                     )
                     await admin.execute(
                         "DELETE FROM fields WHERE field_id = ANY($1::varchar[]) "
                         "AND tenant_id = ANY($2::uuid[])",
-                        [first, peer, foreign],
-                        [tenant_a, tenant_b],
+                        list(owners),
+                        tenants,
                     )
         finally:
             await admin.close()
@@ -587,6 +804,8 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
 @pytest.mark.parametrize("reverse", [False, True])
 async def test_imagery_registration_committed_tenant_intent_pg(database_urls, monkeypatch, reverse):
     """Real ASGI and PostgreSQL tenant transactions, not a connection substitute."""
+    from urllib.parse import urlparse, urlunparse
+
     import asyncpg
     import httpx
     from api import main
@@ -594,7 +813,14 @@ async def test_imagery_registration_committed_tenant_intent_pg(database_urls, mo
     from api.routers import automation
     from core.canonical_schemas import UserRole, UserSchema
 
-    admin_url, app_url = database_urls
+    admin_url, _ = database_urls
+    parsed = urlparse(admin_url)
+    db_name = parsed.path.lstrip("/")
+    asgi_role = f"r29_asgi_{uuid4().hex[:10]}"
+    asgi_pw = f"pw_{uuid4().hex}"
+    host = parsed.hostname or "localhost"
+    port = f":{parsed.port}" if parsed.port else ""
+    asgi_url = urlunparse(parsed._replace(netloc=f"{asgi_role}:{asgi_pw}@{host}{port}"))
     tenants = [uuid4(), uuid4()]
     if reverse:
         tenants.reverse()
@@ -618,7 +844,15 @@ async def test_imagery_registration_committed_tenant_intent_pg(database_urls, mo
                     field_id,
                     owner,
                 )
-        async with asyncpg.create_pool(app_url, min_size=1, max_size=2) as pool:
+        await admin.execute(
+            f"CREATE ROLE \"{asgi_role}\" LOGIN PASSWORD '{asgi_pw}' "
+            "NOSUPERUSER NOBYPASSRLS NOINHERIT;"
+            f'GRANT CONNECT ON DATABASE "{db_name}" TO "{asgi_role}";'
+            f'GRANT USAGE ON SCHEMA public TO "{asgi_role}";'
+            f'GRANT SELECT ON ALL TABLES IN SCHEMA public TO "{asgi_role}";'
+            f'GRANT sahool_r27_call_platform TO "{asgi_role}";'
+        )
+        async with asyncpg.create_pool(asgi_url, min_size=1, max_size=2) as pool:
             async with pool.acquire() as conn:
                 assert await conn.fetchval(
                     "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles "
@@ -761,5 +995,392 @@ async def test_imagery_registration_committed_tenant_intent_pg(database_urls, mo
                     field_ids,
                     tenants,
                 )
+            await admin.execute(f'REVOKE ALL ON DATABASE "{db_name}" FROM "{asgi_role}"')
+            await admin.execute(f'REVOKE ALL ON SCHEMA public FROM "{asgi_role}"')
+            await admin.execute(f'REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "{asgi_role}"')
+            await admin.execute(f'DROP ROLE IF EXISTS "{asgi_role}"')
         finally:
             await admin.close()
+
+
+async def test_imagery_registration_uses_restricted_owner_writer(database_urls):
+    """Prove the R29/v307 writer contract on real LOGIN roles (no superuser session_user).
+
+    - An unauthorized restricted app role (no direct table write, no sahool_r27_call_platform)
+      cannot INSERT directly and cannot invoke register_on_connection (fail-closed).
+    - A restricted NOINHERIT writer role granted ONLY sahool_r27_call_platform (and SELECT,
+      with NO direct INSERT/UPDATE/DELETE on imagery_automation_fields):
+      1) still fails on direct INSERT,
+      2) succeeds via register_on_connection inside a tenant transaction and restores
+         current_user back to itself immediately afterward,
+      3) is rejected by FORCE RLS when tenant_id does not match app.current_tenant.
+    """
+    from urllib.parse import urlparse, urlunparse
+
+    import asyncpg
+    from api.imagery_automation import ImageryAutomation
+
+    admin_url, _ = database_urls
+    parsed = urlparse(admin_url)
+    db_name = parsed.path.lstrip("/")
+    tag = uuid4().hex[:10]
+    unauth_role = f"r29_unauth_{tag}"
+    writer_role = f"r29_writer_{tag}"
+    pw = f"pw_{uuid4().hex}"
+    tenant, other = uuid4(), uuid4()
+    field_id = f"owner-{tag}"
+    foreign_field_id = f"foreign-{tag}"
+    bbox = [-1.25, 12.5, -1.0, 12.75]
+
+    def role_dsn(role_name: str) -> str:
+        host = parsed.hostname or "localhost"
+        port = f":{parsed.port}" if parsed.port else ""
+        return urlunparse(parsed._replace(netloc=f"{role_name}:{pw}@{host}{port}"))
+
+    admin = await asyncpg.connect(admin_url)
+    try:
+        for role_name in (unauth_role, writer_role):
+            await admin.execute(
+                f"CREATE ROLE \"{role_name}\" LOGIN PASSWORD '{pw}' "
+                "NOSUPERUSER NOBYPASSRLS NOINHERIT;"
+                f'GRANT CONNECT ON DATABASE "{db_name}" TO "{role_name}";'
+                f'GRANT USAGE ON SCHEMA public TO "{role_name}";'
+                f'GRANT SELECT ON TABLE public.imagery_automation_fields TO "{role_name}";'
+            )
+        await admin.execute(f'GRANT sahool_r27_call_platform TO "{writer_role}"')
+        await admin.execute(
+            "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, 'own', $2), ($3, 'other', $4)",
+            field_id,
+            tenant,
+            foreign_field_id,
+            other,
+        )
+
+        automation = ImageryAutomation()
+
+        # 1) Negative control: unauthorized role fails on direct INSERT and register_on_connection.
+        unauth_conn = await asyncpg.connect(role_dsn(unauth_role))
+        try:
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with unauth_conn.transaction():
+                    await unauth_conn.execute(
+                        "SELECT set_config('app.current_tenant', $1, true)", str(tenant)
+                    )
+                    await unauth_conn.execute(
+                        "INSERT INTO imagery_automation_fields "
+                        "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north) "
+                        "VALUES ($1, $2::uuid, $3, $4, $5, $6)",
+                        field_id,
+                        str(tenant),
+                        *bbox,
+                    )
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with unauth_conn.transaction():
+                    await unauth_conn.execute(
+                        "SELECT set_config('app.current_tenant', $1, true)", str(tenant)
+                    )
+                    await automation.register_on_connection(
+                        unauth_conn, field_id=field_id, tenant_id=str(tenant), bbox=bbox
+                    )
+        finally:
+            await unauth_conn.close()
+
+        # 2) Authorized caller role: direct INSERT still denied; owner writer succeeds + RLS holds.
+        writer_conn = await asyncpg.connect(role_dsn(writer_role))
+        try:
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with writer_conn.transaction():
+                    await writer_conn.execute(
+                        "SELECT set_config('app.current_tenant', $1, true)", str(tenant)
+                    )
+                    await writer_conn.execute(
+                        "INSERT INTO imagery_automation_fields "
+                        "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north) "
+                        "VALUES ($1, $2::uuid, $3, $4, $5, $6)",
+                        field_id,
+                        str(tenant),
+                        *bbox,
+                    )
+
+            async with writer_conn.transaction():
+                await writer_conn.execute(
+                    "SELECT set_config('app.current_tenant', $1, true)", str(tenant)
+                )
+                await automation.register_on_connection(
+                    writer_conn, field_id=field_id, tenant_id=str(tenant), bbox=bbox
+                )
+                assert await writer_conn.fetchval("SELECT current_user") == writer_role
+                row = await writer_conn.fetchrow(
+                    "SELECT field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north "
+                    "FROM imagery_automation_fields WHERE field_id=$1 AND tenant_id=$2",
+                    field_id,
+                    tenant,
+                )
+                assert row is not None
+                assert row["field_id"] == field_id
+                assert str(row["tenant_id"]) == str(tenant)
+                assert [
+                    row["bbox_west"],
+                    row["bbox_south"],
+                    row["bbox_east"],
+                    row["bbox_north"],
+                ] == bbox
+
+            # 3) Cross-tenant write rejected by FORCE RLS even through SECURITY DEFINER writer.
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with writer_conn.transaction():
+                    await writer_conn.execute(
+                        "SELECT set_config('app.current_tenant', $1, true)", str(tenant)
+                    )
+                    await automation.register_on_connection(
+                        writer_conn,
+                        field_id=foreign_field_id,
+                        tenant_id=str(other),
+                        bbox=bbox,
+                    )
+        finally:
+            await writer_conn.close()
+    finally:
+        await admin.execute(
+            "DELETE FROM imagery_automation_fields WHERE field_id = ANY($1::varchar[])",
+            [field_id, foreign_field_id],
+        )
+        await admin.execute(
+            "DELETE FROM fields WHERE field_id = ANY($1::varchar[])",
+            [field_id, foreign_field_id],
+        )
+        for role_name in (unauth_role, writer_role):
+            await admin.execute(f'REVOKE ALL ON DATABASE "{db_name}" FROM "{role_name}"')
+            await admin.execute(f'REVOKE ALL ON SCHEMA public FROM "{role_name}"')
+            await admin.execute(
+                f'REVOKE ALL ON TABLE public.imagery_automation_fields FROM "{role_name}"'
+            )
+            await admin.execute(f'DROP ROLE IF EXISTS "{role_name}"')
+        await admin.close()
+
+
+async def test_imagery_persist_writers_use_restricted_owner_functions(database_urls):
+    """Exercise the guarded snapshot and the two v307 metric writers under FORCE RLS.
+
+    The unprivileged login cannot write directly or execute the owner functions.
+    The restricted writer uses explicit snapshot permission and the metric caller role.
+    A cross-tenant snapshot conflicts before writing any indicator values.
+    """
+    from datetime import date
+    from urllib.parse import urlparse, urlunparse
+
+    import asyncpg
+    from api.imagery_automation import ImageryAutomation, ImageryTrackingConflict, TrackedField
+
+    admin_url, _ = database_urls
+    parsed = urlparse(admin_url)
+    db_name = parsed.path.lstrip("/")
+    tag = uuid4().hex[:10]
+    tenant_a = uuid4()
+    tenant_b = uuid4()
+    field_id = f"f-persist-a-{tag}"
+    bbox = [44.0, 15.0, 44.1, 15.1]
+    unauth_role = f"r29_punauth_{tag}"
+    writer_role = f"r29_pwriter_{tag}"
+    pw = f"pw_{uuid4().hex}"
+
+    def _role_url(role_name: str) -> str:
+        host = parsed.hostname or "localhost"
+        port = f":{parsed.port}" if parsed.port else ""
+        return urlunparse(parsed._replace(netloc=f"{role_name}:{pw}@{host}{port}"))
+
+    signature = (
+        "public.write_imagery_tracking_snapshot(varchar,uuid,bigint,bigint,"
+        "double precision[],varchar,date,varchar,integer,integer)"
+    )
+    admin = await asyncpg.connect(admin_url)
+    try:
+        geometry_version = await admin.fetchval(
+            "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2) "
+            "RETURNING geometry_version",
+            field_id,
+            tenant_a,
+        )
+        for role_name in (unauth_role, writer_role):
+            await admin.execute(
+                f"CREATE ROLE \"{role_name}\" LOGIN PASSWORD '{pw}' "
+                "NOSUPERUSER NOBYPASSRLS NOINHERIT;"
+                f'GRANT CONNECT ON DATABASE "{db_name}" TO "{role_name}";'
+                f'GRANT USAGE ON SCHEMA public TO "{role_name}";'
+                f'GRANT SELECT ON TABLE public.imagery_automation_fields TO "{role_name}";'
+            )
+        await admin.execute(f'GRANT sahool_r27_call_platform TO "{writer_role}"')
+        await admin.execute(f'GRANT EXECUTE ON FUNCTION {signature} TO "{writer_role}"')
+
+        def _make_tf(
+            tid: str,
+            *,
+            image_id: str,
+            day: str,
+            job_id: str,
+            veg: float,
+            moisture: float,
+            stress: float,
+            found: int,
+            errors: int,
+        ) -> TrackedField:
+            return TrackedField(
+                field_id=field_id,
+                bbox=bbox,
+                tenant_id=tid,
+                geometry_version=geometry_version,
+                last_image_id=image_id,
+                last_image_date=day,
+                last_indicator_job=job_id,
+                last_ndvi_mean=veg,
+                last_ndvi_date=day[:10],
+                last_ndmi_mean=moisture,
+                last_ndmi_date=day[:10],
+                last_msi_mean=stress,
+                last_msi_date=day[:10],
+                new_images_found=found,
+                check_errors=errors,
+            )
+
+        async def _read_row():
+            return await admin.fetchrow(
+                "SELECT * FROM imagery_automation_fields WHERE field_id = $1",
+                field_id,
+            )
+
+        # 1) The unauthorized role cannot write the snapshot or its measurements.
+        async with asyncpg.create_pool(_role_url(unauth_role), min_size=1, max_size=2) as upool:
+            async with upool.acquire() as uconn:
+                with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                    async with uconn.transaction():
+                        await uconn.execute(
+                            "SELECT set_config('app.current_tenant', $1, true)", str(tenant_a)
+                        )
+                        await uconn.execute(
+                            "INSERT INTO imagery_automation_fields "
+                            "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north) "
+                            "VALUES ($1, $2, $3, $4, $5, $6)",
+                            field_id,
+                            tenant_a,
+                            *bbox,
+                        )
+            unauth_auto = ImageryAutomation()
+            unauth_auto.set_pool(upool)
+            tf_unauth = _make_tf(
+                str(tenant_a),
+                image_id="S2A_UNAUTH",
+                day="2026-04-01",
+                job_id="job-unauth",
+                veg=0.45,
+                moisture=0.12,
+                stress=0.88,
+                found=1,
+                errors=0,
+            )
+            assert await unauth_auto._persist_field(tf_unauth) is False
+            assert unauth_auto.status()["persist_failures"] == 1
+            assert unauth_auto.status()["last_persist_error"] is not None
+            assert (
+                await admin.fetchval(
+                    "SELECT COUNT(*) FROM imagery_automation_fields WHERE field_id = $1",
+                    field_id,
+                )
+                == 0
+            )
+
+        # 2) The snapshot and both metric writes succeed through their owner functions.
+        async with asyncpg.create_pool(_role_url(writer_role), min_size=1, max_size=2) as wpool:
+            async with wpool.acquire() as wconn:
+                with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                    async with wconn.transaction():
+                        await wconn.execute(
+                            "SELECT set_config('app.current_tenant', $1, true)", str(tenant_a)
+                        )
+                        await wconn.execute(
+                            "INSERT INTO imagery_automation_fields "
+                            "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north) "
+                            "VALUES ($1, $2, $3, $4, $5, $6)",
+                            field_id,
+                            tenant_a,
+                            *bbox,
+                        )
+
+            writer_auto = ImageryAutomation()
+            writer_auto.set_pool(wpool)
+            tf_ok = _make_tf(
+                str(tenant_a),
+                image_id="S2A_OK_001",
+                day="2026-04-02T10:15:00Z",
+                job_id="job-ok-1",
+                veg=0.62,
+                moisture=0.21,
+                stress=0.74,
+                found=2,
+                errors=1,
+            )
+            assert await writer_auto._persist_field(tf_ok) is True
+            assert writer_auto.status()["persist_failures"] == 0
+
+            async with wpool.acquire() as wconn:
+                assert await wconn.fetchval("SELECT current_user") == writer_role
+                with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                    async with wconn.transaction():
+                        await wconn.execute(
+                            "SELECT set_config('app.current_tenant', $1, true)", str(tenant_a)
+                        )
+                        await wconn.execute(
+                            "UPDATE imagery_automation_fields SET check_errors = 99 WHERE field_id = $1",
+                            field_id,
+                        )
+
+            row = await _read_row()
+            assert row is not None
+            assert row["tenant_id"] == tenant_a
+            assert row["last_image_id"] == "S2A_OK_001"
+            assert row["last_image_date"] == date(2026, 4, 2)
+            assert row["last_indicator_job"] == "job-ok-1"
+            assert row["new_images_found"] == 2
+            assert row["check_errors"] == 1
+            assert row["last_ndvi_mean"] == pytest.approx(0.62)
+            assert row["last_ndvi_date"] == date(2026, 4, 2)
+            assert row["last_ndmi_mean"] == pytest.approx(0.21)
+            assert row["last_ndmi_date"] == date(2026, 4, 2)
+            assert row["last_msi_mean"] == pytest.approx(0.74)
+            assert row["last_msi_date"] == date(2026, 4, 2)
+
+            # 3) Cross-tenant isolation under FORCE RLS: tenant B cannot mutate tenant A's row.
+            tf_foreign = _make_tf(
+                str(tenant_b),
+                image_id="S2A_HIJACK",
+                day="2026-04-09",
+                job_id="job-hijack",
+                veg=0.99,
+                moisture=0.99,
+                stress=0.99,
+                found=99,
+                errors=99,
+            )
+            with pytest.raises(ImageryTrackingConflict):
+                await writer_auto._persist_field(tf_foreign)
+            assert writer_auto.status()["persist_failures"] == 0
+
+            after = await _read_row()
+            assert tuple(after) == tuple(row)
+    finally:
+        await admin.execute(
+            "DELETE FROM imagery_automation_fields WHERE field_id = $1",
+            field_id,
+        )
+        await admin.execute(
+            "DELETE FROM fields WHERE field_id = $1",
+            field_id,
+        )
+        await admin.execute(f'REVOKE EXECUTE ON FUNCTION {signature} FROM "{writer_role}"')
+        for role_name in (unauth_role, writer_role):
+            await admin.execute(f'REVOKE ALL ON DATABASE "{db_name}" FROM "{role_name}"')
+            await admin.execute(f'REVOKE ALL ON SCHEMA public FROM "{role_name}"')
+            await admin.execute(
+                f'REVOKE ALL ON TABLE public.imagery_automation_fields FROM "{role_name}"'
+            )
+            await admin.execute(f'DROP ROLE IF EXISTS "{role_name}"')
+        await admin.close()

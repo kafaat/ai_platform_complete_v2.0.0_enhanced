@@ -61,8 +61,9 @@ REQUIRED_ENV = [
     "MINIO_ACCESS_KEY",
     "MINIO_SECRET_KEY",
 ]
+OPTIONAL_PLATFORM_SECRETS = {"PLATFORM_DB_PASSWORD", "PLATFORM_JOBS_DB_PASSWORD"}
 DEFAULT_SECRET_PATTERNS = [
-    re.compile(r"changeme", re.I),
+    re.compile(r"change[_-]?me", re.I),
     re.compile(r"placeholder", re.I),
     re.compile(r"example", re.I),
     re.compile(r"dev-secret", re.I),
@@ -142,7 +143,7 @@ def load_env_file(path: Path) -> dict[str, str]:
 def merged_env(root: Path) -> dict[str, str]:
     vals = load_env_file(root / ".env.example")
     vals.update(load_env_file(root / ".env"))
-    runtime_keys = set(REQUIRED_ENV) | {"S3_ACCESS_KEY"}
+    runtime_keys = set(REQUIRED_ENV) | OPTIONAL_PLATFORM_SECRETS | {"S3_ACCESS_KEY"}
     vals.update({k: v for k, v in os.environ.items() if k in runtime_keys or k.endswith("_URL")})
     return vals
 
@@ -161,10 +162,12 @@ def check_required_files(root: Path, checks: list[Check]) -> None:
 def check_env(root: Path, checks: list[Check]) -> None:
     env = merged_env(root)
     missing = [k for k in REQUIRED_ENV if not env.get(k)]
+    checked_secrets = set(REQUIRED_ENV) | OPTIONAL_PLATFORM_SECRETS
     defaults = [
         k
         for k, v in env.items()
-        if k in REQUIRED_ENV and any(p.search(v) for p in DEFAULT_SECRET_PATTERNS)
+        if k in checked_secrets
+        and ((v and not v.strip()) or any(p.search(v) for p in DEFAULT_SECRET_PATTERNS))
     ]
     db_url = env.get("DATABASE_URL", "")
     jobs_url = env.get("JOBS_DATABASE_URL", "")
@@ -183,6 +186,22 @@ def check_env(root: Path, checks: list[Check]) -> None:
     if db_url and not db_role_ok:
         status = "fail"
         issues.append("DATABASE_URL must use sahool_app runtime role")
+    for url_name, account in (
+        ("PLATFORM_DATABASE_URL", "sahool_platform"),
+        ("PLATFORM_JOBS_DATABASE_URL", "sahool_platform_jobs"),
+    ):
+        url = env.get(url_name)
+        try:
+            dsn = urlparse(url or "")
+            users = parse_qs(dsn.query, keep_blank_values=True).get("user", [])
+            role_matches = not url or (
+                dsn.username == account and all(user == account for user in users)
+            )
+        except ValueError:
+            role_matches = False
+        if not role_matches:
+            status = "fail"
+            issues.append(f"{url_name} must use {account}")
     minio_root = env.get("MINIO_ROOT_USER", "")
     minio_access = env.get("MINIO_ACCESS_KEY", "")
     s3_access = env.get("S3_ACCESS_KEY", "")

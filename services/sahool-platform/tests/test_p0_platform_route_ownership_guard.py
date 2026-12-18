@@ -12,7 +12,10 @@ METHODS = {"get", "post", "put", "patch", "delete", "api_route"}
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from shared.governance.platform_route_budget import is_infrastructure_route  # noqa: E402
+from scripts.ci.platform_route_classification import (  # noqa: E402
+    collect_platform_routes,
+    partition_routes,
+)
 
 
 def _decorator_route(dec: ast.AST):
@@ -77,18 +80,11 @@ def test_every_platform_route_has_explicit_target_owner():
 
 def test_platform_route_budget_does_not_grow():
     baseline = json.loads(MAP_PATH.read_text(encoding="utf-8"))
-    raw_routes = _current_platform_routes()
-    domain_routes = []
-    infrastructure_routes = []
-    for route_key in raw_routes:
-        # route key: api/file.py::METHOD /path::function
-        method_path = route_key.split("::", 2)[1]
-        method, path = method_path.split(" ", 1)
-        target = infrastructure_routes if is_infrastructure_route(method, path) else domain_routes
-        target.append(route_key)
+    raw_routes = collect_platform_routes(PLATFORM)
+    infrastructure_routes, domain_routes = partition_routes(raw_routes)
     current_count = len(domain_routes)
     assert len(raw_routes) == len(domain_routes) + len(infrastructure_routes)
-    assert any("GET /runtime-identity" in key for key in infrastructure_routes)
+    assert any(route.key == ("GET", "/runtime-identity") for route in infrastructure_routes)
     assert current_count <= int(baseline["baseline_route_count"]), (
         f"sahool-platform domain route count grew from {baseline['baseline_route_count']} to {current_count} "
         f"(raw={len(raw_routes)}, infrastructure={len(infrastructure_routes)}). "

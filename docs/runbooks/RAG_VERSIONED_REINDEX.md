@@ -134,3 +134,11 @@ module-budget increase, shared-service rollout or new retrieval authority is add
 Earlier runtime-provenance receipts retain their original source paths and hashes.
 `module-owner-relocation.json` records their successor paths; historical evidence
 is not relabeled as measurement of the relocated source.
+
+
+## معرّفات المراجع المراجَعة
+
+يستخدم مفتاح المرجع معرّف المحصول الموحّد مع المستأجر والحقل والموضع المراجَع.
+أعد تحميل مجموعة المراجع المعتمدة كاملةً في فهرس الإصدار الجديد قبل تبديل المؤشر.
+يضمن هذا خروج مفاتيح المرادفات القديمة من نطاق البحث بعد التبديل. يبقى فهرس
+الإصدار السابق متاحًا لمسار الاستعادة الموثّق أعلاه.

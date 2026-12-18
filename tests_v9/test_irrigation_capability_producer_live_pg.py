@@ -327,8 +327,25 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
             )
             assert not await current(graph["capability_digest"])
             assert await current(newer.capability_digest)
+            # Keep an older, usable snapshot in the same owner scope. The newer
+            # future-effective row must block publication instead of falling back.
             await db.execute(
-                "UPDATE canonical_well_capabilities SET effective_at = now() + interval '1 day'"
+                """
+                INSERT INTO canonical_well_capabilities (
+                    capability_id, tenant_id, project_id, water_source_id, well_id,
+                    effective_at, status, operational_eligible, capability_digest, payload, created_at
+                )
+                SELECT 'older-well', tenant_id, project_id, water_source_id, well_id,
+                    effective_at - interval '1 day', status, operational_eligible, $1::text,
+                    jsonb_set(payload, '{capability_digest}', to_jsonb($1::text)),
+                    created_at - interval '1 day'
+                FROM canonical_well_capabilities WHERE capability_id = 'well'
+                """,
+                "7" * 64,
+            )
+            await db.execute(
+                "UPDATE canonical_well_capabilities SET effective_at = now() + interval '1 day' "
+                "WHERE capability_id = 'well'"
             )
             assert not await current(newer.capability_digest)
             with pytest.raises(CapabilityInputsUnavailable):
@@ -339,7 +356,10 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
                 await db.fetchval("SELECT count(*) FROM canonical_irrigation_capability_graphs")
                 == 2
             )
-            await db.execute("UPDATE canonical_well_capabilities SET effective_at=$1", now)
+            await db.execute(
+                "UPDATE canonical_well_capabilities SET effective_at=$1 WHERE capability_id = 'well'",
+                now,
+            )
             assert await current(newer.capability_digest)
             await db.execute(
                 "UPDATE irrigation_controller_telemetry SET payload_digest=$1", "2" * 64

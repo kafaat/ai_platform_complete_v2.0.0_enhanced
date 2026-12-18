@@ -158,3 +158,8 @@ def build_manual_water_ledger_event(
         "verification_digest": verification_digest,
     }
     return ManualLedgerEvent(**body, ledger_event_digest=_digest(body))
+
+
+class ManualExecutionVerifyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    verification: ManualVerificationInput

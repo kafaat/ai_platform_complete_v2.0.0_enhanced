@@ -136,6 +136,34 @@ def canonical_patches(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_changed_scope_during_daily_weather_prevents_et0(monkeypatch, canonical_patches):
+    from unittest.mock import AsyncMock
+
+    from api import canonical_water_state as water_state
+
+    forecast = water_state.get_weather_forecast
+    changed = False
+
+    async def changed_during_forecast(*args, **kwargs):
+        nonlocal changed
+        changed = True
+        return await forecast(*args, **kwargs)
+
+    async def weather_scope():
+        return "season" if changed else None
+
+    et0 = AsyncMock()
+    monkeypatch.setattr(water_state, "get_weather_forecast", changed_during_forecast)
+    monkeypatch.setattr(water_state, "get_et0_series", et0)
+    result = await water_state.resolve_canonical_water_state(
+        FakeConn(), tenant_id="tenant-1", field_id="fld-1", check_weather_scope=weather_scope
+    )
+    assert result["reason"] == "domain_state_changed_during_evaluation"
+    assert result["missing"] == ["season"]
+    et0.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_canonical_state_uses_server_truth_and_digests(monkeypatch, canonical_patches):
     import api.canonical_water_state as water_state
 
