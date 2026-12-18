@@ -786,15 +786,20 @@ async def revalidate_persisted_irrigation_graph(
                    capability_digest, status, operational_eligible
               FROM canonical_irrigation_capability_graphs
              WHERE tenant_id=$1 AND field_id=$2 AND season_id=$3
-               AND capability_digest=$4
-             ORDER BY created_at DESC, capability_id DESC LIMIT 1
+             ORDER BY created_at DESC, capability_id DESC LIMIT 1 FOR SHARE
             """,
             UUID(tenant_id),
             field_id,
             season_id,
-            capability_digest,
         )
-        if row is None or row["status"] != "verified" or row["operational_eligible"] is not True:
+        # A newer publication supersedes this snapshot, even if its sources
+        # are still valid. Never select an older graph by the requested digest.
+        if (
+            row is None
+            or row["capability_digest"] != capability_digest
+            or row["status"] != "verified"
+            or row["operational_eligible"] is not True
+        ):
             return False
         payload = decode_jsonb(row["payload"], {})
         if not isinstance(payload, dict) or payload.get("capability_digest") != capability_digest:
