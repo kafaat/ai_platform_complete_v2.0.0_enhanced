@@ -3110,7 +3110,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 472,
+      "evidence_count": 473,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3225,6 +3225,7 @@
         "services/decision-service/tests/test_execution_outcome_receipt_gate.py",
         "services/decision-service/tests/test_execution_plan_boundary_normalisation.py",
         "services/decision-service/tests/test_execution_request_feed.py",
+        "services/decision-service/tests/test_gate_b_inbox_concurrent_readback.py",
         "services/decision-service/tests/test_gate_b_reservation_dispatch_inbox.py",
         "services/decision-service/tests/test_learning_update_review_contract.py",
         "services/decision-service/tests/test_migration_033_pg16.py",
@@ -4205,7 +4206,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 73,
-      "target_evidence_count": 472,
+      "target_evidence_count": 473,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4215,5 +4216,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "014625831d7136405ff4a605484261378564164cf47a4be567ffd13e0630a164"
+  "content_sha256": "de4cb70232e10a56e9dac309e3e43f660fe157b0e1c3c3ad2c41c4f5e1ff57b5"
 }
