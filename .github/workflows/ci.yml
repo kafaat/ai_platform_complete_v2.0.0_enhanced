@@ -2190,6 +2190,7 @@ jobs:
 
       - name: Owner-bound irrigation graph publication (real-PG, restricted role)
         env:
+          IRRIGATION_CAPABILITY_PUBLICATION_CERTIFICATION_REQUIRED: "1"
           IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_irrigation_capability_producer_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=

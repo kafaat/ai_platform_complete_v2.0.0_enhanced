@@ -29,15 +29,18 @@ from test_canonical_irrigation_capability_graph import (
 )
 
 _DSN = os.getenv("IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN")
+_REQUIRED = os.getenv("IRRIGATION_CAPABILITY_PUBLICATION_CERTIFICATION_REQUIRED") == "1"
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.security,
-    pytest.mark.skipif(not _DSN, reason="requires a disposable PostgreSQL instance"),
+    pytest.mark.skipif(not _DSN and not _REQUIRED, reason="requires a disposable PostgreSQL instance"),
 ]
 
 
 @pytest.mark.asyncio
 async def test_owner_bound_publication_and_rls(monkeypatch):
+    if not _DSN:
+        pytest.fail("IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN is required for certification")
     schema = "graph_" + uuid4().hex
     role = schema + "_app"
     password = uuid4().hex + uuid4().hex
