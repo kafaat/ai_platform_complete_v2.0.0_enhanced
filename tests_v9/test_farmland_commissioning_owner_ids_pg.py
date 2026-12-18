@@ -121,6 +121,43 @@ async def test_commissioning_owner_ids_and_gate_tenant_isolation():
                 assert gate["executability_digest"] == digest
                 assert gate["status"] == "blocked" and gate["execution_allowed"] is False
                 assert "SYNTHETIC_NOT_CERTIFIED" in gate["blocking_reasons"]
+            # Two conflicting owner snapshots can share transaction-stable NOW().
+            # A unique older gate must not be used as a fallback for an ambiguous latest pair.
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenants[0]))
+            for digest, age in ((uuid4().hex * 2, "1 day"), (uuid4().hex * 2, "0 seconds")):
+                await conn.execute(
+                    """INSERT INTO irrigation_executability_gates
+                       (tenant_id,project_id,field_id,season_id,machine_id,
+                        irrigation_capability_digest,commissioning_certification_digest,
+                        execution_allowed,blocking_reasons,executability_digest,snapshot,created_at)
+                       SELECT tenant_id,project_id,field_id,season_id,machine_id,
+                        irrigation_capability_digest,commissioning_certification_digest,
+                        FALSE,blocking_reasons,$3,snapshot,created_at - $4::text::interval
+                       FROM irrigation_executability_gates
+                       WHERE tenant_id=$1 AND executability_digest=$2""",
+                    tenants[0],
+                    digests[0],
+                    digest,
+                    age,
+                )
+            assert (
+                await _latest_executability_gate(
+                    conn,
+                    field_id=field_id,
+                    season_id=season_id,
+                    capability_digest=capability_digest,
+                )
+                is None
+            )
+            # Ambiguity in A must not invalidate B's unique owner snapshot.
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenants[1]))
+            gate = await _latest_executability_gate(
+                conn,
+                field_id=field_id,
+                season_id=season_id,
+                capability_digest=capability_digest,
+            )
+            assert gate is not None and gate["executability_digest"] == digests[1]
             await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(uuid4()))
             assert (
                 await _latest_executability_gate(

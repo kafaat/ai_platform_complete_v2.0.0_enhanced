@@ -156,11 +156,17 @@ async def _latest_executability_gate(
         """
         SELECT snapshot, execution_allowed, valid_until, blocking_reasons,
                executability_digest, commissioning_certification_digest
-          FROM irrigation_executability_gates
-         WHERE field_id::text=$1 AND season_id::text=$2
-           AND irrigation_capability_digest=$3
-         ORDER BY created_at DESC
-         LIMIT 1
+          FROM (
+            SELECT snapshot, execution_allowed, valid_until, blocking_reasons,
+                   executability_digest, commissioning_certification_digest,
+                   count(*) OVER (PARTITION BY created_at) AS same_time_count
+              FROM irrigation_executability_gates
+             WHERE field_id::text=$1 AND season_id::text=$2
+               AND irrigation_capability_digest=$3
+             ORDER BY created_at DESC
+             LIMIT 1
+          ) latest
+         WHERE same_time_count = 1
         """,
         field_id,
         season_id,
