@@ -103,6 +103,23 @@ ALTER TABLE weather_automation_locations FORCE ROW LEVEL SECURITY;
 ALTER TABLE weather_automation_cache ENABLE ROW LEVEL SECURITY;
 ALTER TABLE weather_automation_cache FORCE ROW LEVEL SECURITY;
 
+-- Registration timestamps are the observation access boundary. Normal tenant writers
+-- can insert owned registrations but cannot backdate or retarget an existing row.
+ALTER TABLE weather_automation_locations ALTER COLUMN registered_at SET DEFAULT statement_timestamp();
+DROP POLICY IF EXISTS weather_location_tenant_registration ON weather_automation_locations;
+CREATE POLICY weather_location_tenant_registration ON weather_automation_locations
+    AS RESTRICTIVE FOR INSERT WITH CHECK (
+        field_id IS NOT NULL
+        AND NULLIF(current_setting('app.current_tenant', true), '') IS NOT NULL
+        AND registered_at = statement_timestamp()
+    );
+DROP POLICY IF EXISTS weather_location_no_tenant_update ON weather_automation_locations;
+CREATE POLICY weather_location_no_tenant_update ON weather_automation_locations
+    AS RESTRICTIVE FOR UPDATE USING (false) WITH CHECK (false);
+DROP POLICY IF EXISTS weather_location_no_global_delete ON weather_automation_locations;
+CREATE POLICY weather_location_no_global_delete ON weather_automation_locations
+    AS RESTRICTIVE FOR DELETE USING (field_id IS NOT NULL);
+
 -- Restricted tenant readers can only use observations taken after a visible
 -- registration. The dedicated scheduler's BYPASSRLS pool is the write path.
 DROP POLICY IF EXISTS weather_cache_registration_time ON weather_automation_cache;
@@ -112,6 +129,7 @@ CREATE POLICY weather_cache_registration_time ON weather_automation_cache
         AND EXISTS (
             SELECT 1 FROM weather_automation_locations l
             WHERE l.location_key = weather_automation_cache.location_key
+              AND l.field_id IS NOT NULL
               AND (l.registered_at IS NULL OR weather_automation_cache.fetched_at >= l.registered_at)
         )
     );

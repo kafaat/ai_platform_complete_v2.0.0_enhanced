@@ -345,8 +345,8 @@ async def test_weather_age_counts_from_the_observation_not_the_refetch(database_
                 tenant,
             )
             await conn.execute(
-                "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id) "
-                "VALUES ($1, $2, 1, $1)",
+                "INSERT INTO weather_automation_locations (location_key, lat, lon, field_id, registered_at) "
+                "VALUES ($1, $2, 1, $1, now())",
                 prefix + suffix,
                 lat,
             )
@@ -673,6 +673,44 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
                             key,
                         )
                     assert [row["field_id"] for row in visible] == [foreign]
+
+                    await admin.execute(
+                        "INSERT INTO weather_automation_cache (location_key, data_json, fetched_at) "
+                        "VALUES ($1, $2::jsonb, statement_timestamp() - interval '1 hour')",
+                        key,
+                        '{"temperature_c": 30}',
+                    )
+                    async with main.tenant_connection(user) as conn:
+                        assert (
+                            await conn.fetchval(
+                                "SELECT data_json FROM weather_automation_cache "
+                                "WHERE location_key = $1",
+                                key,
+                            )
+                            is None
+                        )
+                        for field_id, hours in ((foreign, 2), (None, 0)):
+                            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                                async with conn.transaction():
+                                    await conn.execute(
+                                        "INSERT INTO weather_automation_locations "
+                                        "(location_key, lat, lon, field_id, registered_at) "
+                                        "VALUES ($1, $2, $3, $4, statement_timestamp() - make_interval(hours => $5))",
+                                        null_key,
+                                        lat,
+                                        lon,
+                                        field_id,
+                                        hours,
+                                    )
+                        assert (
+                            await conn.execute(
+                                "UPDATE weather_automation_locations SET registered_at = "
+                                "statement_timestamp() - interval '2 hours' WHERE field_id = $1",
+                                foreign,
+                            )
+                            == "UPDATE 0"
+                        )
+
                     response = await client.post(
                         "/api/v1/automation/weather/register",
                         params={"field_id": first, "lat": lat, "lon": lon},
@@ -742,6 +780,9 @@ async def test_weather_registration_proves_persisted_field_on_real_pg(database_u
         try:
             if seeded:
                 async with admin.transaction():
+                    await admin.execute(
+                        "DELETE FROM weather_automation_cache WHERE location_key = $1", key
+                    )
                     await admin.execute(
                         "DELETE FROM weather_automation_locations "
                         "WHERE (location_key = ANY($1::varchar[]) AND field_id = ANY($2::varchar[])) "
@@ -1123,7 +1164,7 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
 
     The unprivileged login cannot write directly or execute the owner functions.
     The restricted writer uses explicit snapshot permission and the metric caller role.
-    A cross-tenant snapshot conflicts and cross-tenant metric writes fail.
+    A cross-tenant snapshot conflicts before writing any indicator values.
     """
     from datetime import date
     from urllib.parse import urlparse, urlunparse
@@ -1207,7 +1248,7 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
                 field_id,
             )
 
-        # 1) Unauthorized role: direct INSERT/UPDATE fails; all 3 persist methods fail observably.
+        # 1) The unauthorized role cannot write the snapshot or its measurements.
         async with asyncpg.create_pool(_role_url(unauth_role), min_size=1, max_size=2) as upool:
             async with upool.acquire() as uconn:
                 with pytest.raises(asyncpg.InsufficientPrivilegeError):
@@ -1237,9 +1278,7 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
                 errors=0,
             )
             assert await unauth_auto._persist_field(tf_unauth) is False
-            assert await unauth_auto._persist_ndvi(tf_unauth) is False
-            assert await unauth_auto._persist_spectral(tf_unauth) is False
-            assert unauth_auto.status()["persist_failures"] == 3
+            assert unauth_auto.status()["persist_failures"] == 1
             assert unauth_auto.status()["last_persist_error"] is not None
             assert (
                 await admin.fetchval(
@@ -1280,8 +1319,6 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
                 errors=1,
             )
             assert await writer_auto._persist_field(tf_ok) is True
-            assert await writer_auto._persist_ndvi(tf_ok) is True
-            assert await writer_auto._persist_spectral(tf_ok) is True
             assert writer_auto.status()["persist_failures"] == 0
 
             async with wpool.acquire() as wconn:
@@ -1325,9 +1362,7 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
             )
             with pytest.raises(ImageryTrackingConflict):
                 await writer_auto._persist_field(tf_foreign)
-            assert await writer_auto._persist_ndvi(tf_foreign) is False
-            assert await writer_auto._persist_spectral(tf_foreign) is False
-            assert writer_auto.status()["persist_failures"] == 2
+            assert writer_auto.status()["persist_failures"] == 0
 
             after = await _read_row()
             assert tuple(after) == tuple(row)

@@ -83,6 +83,13 @@ BEGIN
             bbox_west = p_bounds[1], bbox_south = p_bounds[2],
             bbox_east = p_bounds[3], bbox_north = p_bounds[4],
             last_image_id = p_scene, last_image_date = p_captured, last_indicator_job = p_job,
+            -- Measurements from an identified earlier geometry do not describe the new geometry.
+            last_ndvi_mean = CASE WHEN geometry_version <> p_geometry_version THEN NULL ELSE last_ndvi_mean END,
+            last_ndvi_date = CASE WHEN geometry_version <> p_geometry_version THEN NULL ELSE last_ndvi_date END,
+            last_ndmi_mean = CASE WHEN geometry_version <> p_geometry_version THEN NULL ELSE last_ndmi_mean END,
+            last_ndmi_date = CASE WHEN geometry_version <> p_geometry_version THEN NULL ELSE last_ndmi_date END,
+            last_msi_mean = CASE WHEN geometry_version <> p_geometry_version THEN NULL ELSE last_msi_mean END,
+            last_msi_date = CASE WHEN geometry_version <> p_geometry_version THEN NULL ELSE last_msi_date END,
             last_checked_at = now(), new_images_found = p_images, check_errors = p_errors
         WHERE field_id = p_field AND tenant_id = p_tenant AND tracking_revision = p_tracking_revision
           AND (geometry_version IS DISTINCT FROM p_geometry_version OR last_image_date IS NULL

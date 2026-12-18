@@ -26,7 +26,7 @@
       "web": 624
     },
     "unmapped_artifacts": 3882,
-    "ambiguous_artifacts": 292,
+    "ambiguous_artifacts": 291,
     "files_by_reading": {
       "python_functional": 4471,
       "raw": 3682
@@ -2348,6 +2348,14 @@
           ]
         },
         {
+          "path": "migrations/v309_weather_registration_per_tenant.down.sql",
+          "score": 14,
+          "signals": [
+            "path:tenant",
+            "content:tenant"
+          ]
+        },
+        {
           "path": "migrations/v309_weather_registration_per_tenant.sql",
           "score": 14,
           "signals": [
@@ -2412,6 +2420,22 @@
           "score": 14
         },
         {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:16",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:25",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:59",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:67",
+          "score": 14
+        },
+        {
           "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.sql:103",
           "score": 14
         },
@@ -2432,11 +2456,31 @@
           "score": 14
         },
         {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:15",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:20",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:50",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:66",
+          "score": 14
+        },
+        {
           "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.sql:101",
           "score": 14
         },
         {
           "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.sql:102",
+          "score": 14
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.sql:108",
           "score": 14
         },
         {
@@ -2458,42 +2502,6 @@
         {
           "value": "tenant_ai_policies @ migrations/v125_tenant_ai_capabilities.sql:11",
           "score": 13
-        },
-        {
-          "path": "migrations/v309_weather_registration_per_tenant.down.sql",
-          "score": 12,
-          "signals": [
-            "path:tenant",
-            "content:tenant"
-          ]
-        },
-        {
-          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:16",
-          "score": 12
-        },
-        {
-          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:21",
-          "score": 12
-        },
-        {
-          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:55",
-          "score": 12
-        },
-        {
-          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:63",
-          "score": 12
-        },
-        {
-          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:15",
-          "score": 12
-        },
-        {
-          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:46",
-          "score": 12
-        },
-        {
-          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:62",
-          "score": 12
         },
         {
           "value": "kg_edges @ services/knowledge-graph/kg_store.py:644",
@@ -3169,7 +3177,7 @@
       "evidence_counts": {
         "backend": 17,
         "routes": 2,
-        "database": 48,
+        "database": 50,
         "events": 9,
         "web": 1,
         "mobile": 0,
@@ -23151,7 +23159,7 @@
           "score": 8
         },
         {
-          "value": "public.write_imagery_tracking_snapshot @ tests_v9/test_readiness_software_repairs.py:651",
+          "value": "public.write_imagery_tracking_snapshot @ tests_v9/test_readiness_software_repairs.py:649",
           "score": 8
         },
         {
@@ -29162,7 +29170,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 905
+        "database": 898
       },
       "evidence_counts": {
         "backend": 17,
@@ -53516,28 +53524,6 @@
           "signals": [
             "path:field task",
             "content:field task"
-          ]
-        }
-      ]
-    },
-    {
-      "path": "migrations/v309_weather_registration_per_tenant.down.sql",
-      "kind": "database",
-      "candidates": [
-        {
-          "capability_id": "FM-001",
-          "score": 12,
-          "signals": [
-            "path:tenant",
-            "content:tenant"
-          ]
-        },
-        {
-          "capability_id": "SEC-001",
-          "score": 9,
-          "signals": [
-            "content:rls",
-            "content:row level security"
           ]
         }
       ]
@@ -94632,7 +94618,7 @@
         {
           "source": "services/sahool-platform/api/imagery_automation.py",
           "kind": "import",
-          "line": 771
+          "line": 812
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -96409,22 +96395,22 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 265
+          "line": 266
         },
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 265
+          "line": 266
         },
         {
           "source": "services/sahool-platform/api/gis_geometry_guard.py",
           "kind": "import",
-          "line": 266
+          "line": 267
         },
         {
           "source": "services/sahool-platform/api/imagery_automation.py",
           "kind": "import",
-          "line": 265
+          "line": 266
         }
       ],
       "unresolved": []
@@ -96604,12 +96590,12 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 66
+          "line": 53
         },
         {
           "source": "services/sahool-platform/api/imagery_automation.py",
           "kind": "import",
-          "line": 66
+          "line": 53
         }
       ],
       "unresolved": []

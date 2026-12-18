@@ -600,7 +600,7 @@ async def test_scan_recovers_registration_when_background_kick_was_lost(monkeypa
     assert scan.await_args.args[:2] == ("f1", tracked)
 
 
-async def test_imagery_persist_methods_use_owner_writers_and_record_failures():
+async def test_imagery_snapshot_uses_owner_writers_and_records_failures():
     from datetime import date
 
     from api.imagery_automation import ImageryAutomation, TrackedField
@@ -642,8 +642,6 @@ async def test_imagery_persist_methods_use_owner_writers_and_record_failures():
         check_errors=0,
     )
     assert await automation._persist_field(tf) is True
-    assert await automation._persist_ndvi(tf) is True
-    assert await automation._persist_spectral(tf) is True
     assert automation.status()["persist_failures"] == 0
 
     assert tf.tracking_revision == 8
@@ -671,7 +669,5 @@ async def test_imagery_persist_methods_use_owner_writers_and_record_failures():
 
     conn.execute.side_effect = RuntimeError("permission denied")
     assert await automation._persist_field(tf) is False
-    assert await automation._persist_ndvi(tf) is False
-    assert await automation._persist_spectral(tf) is False
-    assert automation.status()["persist_failures"] == 3
+    assert automation.status()["persist_failures"] == 1
     assert "permission denied" in (automation.status()["last_persist_error"] or "")

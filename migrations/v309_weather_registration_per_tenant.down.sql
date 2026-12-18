@@ -14,6 +14,10 @@ SET LOCAL lock_timeout = '15s';
 
 ALTER TABLE weather_automation_locations NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE weather_automation_cache NO FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS weather_location_tenant_registration ON weather_automation_locations;
+DROP POLICY IF EXISTS weather_location_no_tenant_update ON weather_automation_locations;
+DROP POLICY IF EXISTS weather_location_no_global_delete ON weather_automation_locations;
+ALTER TABLE weather_automation_locations ALTER COLUMN registered_at SET DEFAULT now();
 DROP POLICY IF EXISTS weather_cache_registration_time ON weather_automation_cache;
 DROP POLICY IF EXISTS weather_cache_worker_insert ON weather_automation_cache;
 DROP POLICY IF EXISTS weather_cache_worker_update ON weather_automation_cache;

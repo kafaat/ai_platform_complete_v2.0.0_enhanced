@@ -121,7 +121,7 @@ def _patch_job_result(monkeypatch, result_payload):
 async def test_collect_ndvi_value_extracts_mean_from_subjob_result(core_on_path, monkeypatch):
     from api.imagery_automation import ImageryAutomation, TrackedField
 
-    ia = ImageryAutomation()  # pool=None ⇒ _persist_ndvi لا-عمل، نفحص tf
+    ia = ImageryAutomation()
     tf = TrackedField(field_id="fld_1", bbox=[44.0, 15.0, 44.1, 15.1])
     calls = _patch_job_result(
         monkeypatch, {"stats": {"mean": 0.62, "valid_pixels": 1500, "std": 0.1}}

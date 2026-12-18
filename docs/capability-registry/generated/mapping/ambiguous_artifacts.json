@@ -2754,28 +2754,6 @@
     ]
   },
   {
-    "path": "migrations/v309_weather_registration_per_tenant.down.sql",
-    "kind": "database",
-    "candidates": [
-      {
-        "capability_id": "FM-001",
-        "score": 12,
-        "signals": [
-          "path:tenant",
-          "content:tenant"
-        ]
-      },
-      {
-        "capability_id": "SEC-001",
-        "score": 9,
-        "signals": [
-          "content:rls",
-          "content:row level security"
-        ]
-      }
-    ]
-  },
-  {
     "path": "migrations/v309_weather_registration_per_tenant.sql",
     "kind": "database",
     "candidates": [

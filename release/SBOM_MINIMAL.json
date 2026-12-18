@@ -11685,7 +11685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6242d48c7487f5b532e665e1a6b46a7dc33f536a2d846feebb7ba8b4c415ee2f"
+          "content": "fcb337ac09a777415ee56a0712f89658d513f9edfe6006ef5f46ec0d112ce5c3"
         }
       ],
       "name": "migrations/v309_weather_registration_per_tenant.down.sql",
@@ -11695,7 +11695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "715692dcbe7309e160dea925b486d8a4e2c0f026838d07c0d895dfcee691bda7"
+          "content": "f7295a3ef239e30b0aef0b28795690f88cbd401c3af00575cf61c18f0a0353da"
         }
       ],
       "name": "migrations/v309_weather_registration_per_tenant.sql",
@@ -11735,7 +11735,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "32a71c6d0d24c440d1a607932002363c4e52f32a00cf85e3495a2e1d8c86bc10"
+          "content": "c543403e9a4f62538ca84aec96fb18314b2ba72f4efe059e4fdcb99c88459761"
         }
       ],
       "name": "migrations/v311_imagery_tracking_snapshot.sql",
@@ -28625,7 +28625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "df648010482d96ad31aac3e7f718ecf20061c6e55dc29422f5af05cf846d43c8"
+          "content": "2a6254aa553e198d2868fe1b18036749b9c00edfc8cc4620811cb513e613a3fc"
         }
       ],
       "name": "services/sahool-platform/api/imagery_automation.py",

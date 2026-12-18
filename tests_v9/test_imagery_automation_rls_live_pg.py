@@ -214,6 +214,7 @@ async def test_snapshot_conflicts_preserve_new_geometry_and_newer_worker_state(m
             "varchar, uuid, bigint, bigint, double precision[], varchar, date, varchar, integer, integer)"
             f" TO {role}"
         )
+        await admin.execute(f"GRANT sahool_r27_call_platform TO {role}")
         version = await admin.fetchval(
             "INSERT INTO fields (field_id, name, tenant_id, geometry) "
             "VALUES ($1,$1,$2::uuid,$3) RETURNING geometry_version",
@@ -334,6 +335,98 @@ async def test_snapshot_conflicts_preserve_new_geometry_and_newer_worker_state(m
             await admin.fetchval(f"SELECT bbox_west FROM {_TABLE} WHERE field_id=$1", field_id)
             == 47.0
         )
+
+        monkeypatch.setattr(b, "_persist_field", real_persist)
+        started.clear()
+        release.clear()
+        launches = []
+        selected = {
+            47.0: ("scene-old", "2026-12-08"),
+            48.0: ("scene-new", "2026-12-09"),
+        }
+
+        async def search_with_raster(**kwargs):
+            scene_id, captured = selected[kwargs["bbox"][0]]
+            return {
+                "items": [
+                    {
+                        "id": scene_id,
+                        "datetime": captured,
+                        "raster_url": "https://example.invalid/synthetic.tif",
+                    }
+                ]
+            }
+
+        async def raster_batch(*, tenant_id, payload):
+            scene = payload["scene_id"]
+            launches.append(scene)
+            if scene == "scene-old":
+                started.set()
+                await release.wait()
+            return {"status": "completed", "job_id": scene}
+
+        async def raster_result(job_id, *, tenant_id):
+            value = 0.2 if job_id.startswith("scene-old_") else 0.8
+            if job_id.startswith("scene-retry_"):
+                value = 0.6
+            return {"stats": {"mean": value, "valid_pixels": 10}}
+
+        async def stored_measurements():
+            return await admin.fetchrow(
+                f"SELECT last_image_id, new_images_found, last_ndvi_mean, last_ndmi_mean, "
+                f"last_msi_mean FROM {_TABLE} WHERE field_id=$1",
+                field_id,
+            )
+
+        monkeypatch.setattr(imagery, "search_imagery_scenes", search_with_raster)
+        monkeypatch.setattr(imagery, "process_indicator_batch", raster_batch)
+        monkeypatch.setattr(imagery, "get_job_result", raster_result)
+        delayed = asyncio.create_task(a.scan_all())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=4)
+            await admin.execute(
+                "UPDATE fields SET geometry=$2 WHERE field_id=$1", field_id, geometry(48)
+            )
+            assert (await b.scan_all())["new_images"] == 1
+        finally:
+            release.set()
+            delayed_result = await delayed
+
+        assert delayed_result["new_images"] == 0 and delayed_result["failed"] == 1
+        before = await stored_measurements()
+        assert before["last_image_id"] == "scene-new"
+        assert tuple(
+            before[key] for key in ("last_ndvi_mean", "last_ndmi_mean", "last_msi_mean")
+        ) == pytest.approx((0.8, 0.8, 0.8))
+
+        selected[48.0] = ("scene-retry", "2026-12-10")
+        write_indicators = b._write_indicators
+
+        async def fail_after_metric_writes(conn, snapshot):
+            await write_indicators(conn, snapshot)
+            raise RuntimeError("synthetic failure before commit")
+
+        monkeypatch.setattr(b, "_write_indicators", fail_after_metric_writes)
+        assert (await b.scan_all())["new_images"] == 0
+        assert await stored_measurements() == before
+        monkeypatch.setattr(b, "_write_indicators", write_indicators)
+        assert (await b.scan_all())["new_images"] == 1
+        after = await stored_measurements()
+        assert after["last_image_id"] == "scene-retry"
+        assert after["new_images_found"] == before["new_images_found"] + 1
+        assert after["last_ndvi_mean"] == pytest.approx(0.6)
+        assert launches == ["scene-old", "scene-new", "scene-retry"]
+
+        await admin.execute(
+            "UPDATE fields SET geometry=$2 WHERE field_id=$1", field_id, geometry(49)
+        )
+        monkeypatch.setattr(imagery, "search_imagery_scenes", search)
+        assert (await b.scan_all())["failed"] == 0
+        reset = await stored_measurements()
+        assert tuple(
+            reset[key]
+            for key in ("last_image_id", "last_ndvi_mean", "last_ndmi_mean", "last_msi_mean")
+        ) == (None, None, None, None)
     finally:
         if pool is not None:
             await pool.close()

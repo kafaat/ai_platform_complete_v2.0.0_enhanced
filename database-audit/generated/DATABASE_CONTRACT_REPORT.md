@@ -18,9 +18,9 @@
 - **rls_enabled**: 237
 - **rls_forced**: 220
 - **tenant_rls_gaps**: 139
-- **policies**: 246
-- **surviving_policies**: 239
-- **policy_declarations**: 246
+- **policies**: 249
+- **surviving_policies**: 242
+- **policy_declarations**: 249
 - **runtime_verified**: False
 - **production_certified**: False
 

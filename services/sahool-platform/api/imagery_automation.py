@@ -156,7 +156,7 @@ class TrackedField:
         }
 
 
-def _parse_capture_time(value: str | None) -> datetime | None:
+def _parse_capture_time(value: date | datetime | str | None) -> datetime | None:
     """يحلّل وقت التقاط STAC (``last_image_date``) إلى datetime واعٍ بالمنطقة الزمنيّة.
 
     يقبل ISO8601 كامل (``2026-07-25T10:30:00Z``) أو تاريخاً وحده (``2026-07-25``).
@@ -172,10 +172,7 @@ def _parse_capture_time(value: str | None) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
-        try:
-            parsed = datetime.strptime(raw[:10], "%Y-%m-%d")
-        except ValueError:
-            return None
+        return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed
@@ -201,16 +198,8 @@ FOR SHARE OF f
 
 def _coerce_pg_date(value: date | datetime | str | None) -> date | None:
     """Convert ISO date/timestamp strings or date objects to ``datetime.date`` for asyncpg."""
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    raw = str(value).strip()
-    if not raw:
-        return None
-    return date.fromisoformat(raw[:10])
+    captured = _parse_capture_time(value)
+    return captured.date() if captured is not None else None
 
 
 class ImageryAutomation:
@@ -396,6 +385,8 @@ class ImageryAutomation:
                         int(tf.new_images_found),
                         int(tf.check_errors),
                     )
+                    if saved is not None:
+                        await self._write_indicators(conn, tf)
         except Exception as e:  # noqa: BLE001
             self._persist_failures += 1
             self._last_persist_error = f"refresh:{tf.field_id}:{e}"
@@ -1010,7 +1001,14 @@ class ImageryAutomation:
                 tf.pending_scene_attempts += 1
                 # اطلب حساب المؤشّرات (NDVI) لو توفّر رابط الراستر. `False` صريحة فقط =
                 # عطل عابر قابل للإعادة؛ None (نسخ قديمة/بدائل اختبار) = لا شيء يُعاد.
-                processed = await self._trigger_indicators(tf, newest)
+                snapshot = replace(
+                    tf,
+                    bbox=list(tf.bbox),
+                    last_image_id=newest_id,
+                    last_image_date=capture_time.isoformat() if capture_time else None,
+                    new_images_found=tf.new_images_found + 1,
+                )
+                processed = await self._trigger_indicators(snapshot, newest)
                 if processed is False and tf.pending_scene_attempts < _scene_max_attempts():
                     tf.check_errors += 1
                     # يُحفَظ عدّاد الأخطاء فقط؛ last_image_id يبقى القديم ⇒ يُعاد في الدورة التالية.
@@ -1034,14 +1032,8 @@ class ImageryAutomation:
                         newest_id,
                         field_id,
                     )
-                # Retry only the state write on the next scan if the scene is already processed.
-                snapshot = replace(
-                    tf,
-                    bbox=list(tf.bbox),
-                    last_image_id=newest_id,
-                    last_image_date=captured,
-                    new_images_found=tf.new_images_found + 1,
-                )
+                # Retry the same snapshot without launching another raster batch.
+                snapshot.check_errors = tf.check_errors
                 tf.pending_scene_state = (snapshot, "IndicatorsNotPersisted" if exhausted else None)
                 return await self._persist_scanned_scene(tf)
             except Exception as e:  # noqa: BLE001 — عزل لكلّ حقل
@@ -1090,9 +1082,8 @@ class ImageryAutomation:
         NDRE (نيتروجين) + NDSI (ملوحة — حرج لليمن). صدق: لو لا رابط راستر
         صالح، لا يطلب (لا يدّعي معالجة).
 
-        G13: يُرجِع ``True`` حين انتهى المشهد (قيم حُفِظت، أو لا شيء قابل للمعالجة/لا
-        بكسلات صالحة — إعادته لا تُغيّر شيئاً)، و``False`` حين عطلٍ عابر (استثناء، دفعة
-        لم تكتمل، تعذّر قراءة/حفظ) يستحقّ الإعادة. المستدعي لا يُعلّم المشهد قبل ``True``.
+        يجمع القيم على لقطة المشهد بعد اكتمال الدفعة. يعيد ``False`` عند تعذّر الجمع
+        مؤقتًا. يحفظ المستدعي اللقطة وقيمها في معاملة واحدة بعد التحقق من إصدار الهندسة.
         """
         # A single STAC NIR asset is one spectral band, not a multi-band COG.
         # Never pretend it contains red/green/rededge/SWIR: that would publish
@@ -1136,9 +1127,9 @@ class ImageryAutomation:
             # للدفعة، لا مرّةً لكلّ مؤشّر.
             if not await self._await_batch_terminal(tf, body):
                 return False
-            # Stage D: best-effort — استخرج متوسّط NDVI الحقيقيّ واحفظه (fail-safe).
+            # Stage D: best-effort — اجمع متوسّط NDVI الحقيقيّ (fail-safe).
             ndvi_ok = await self._collect_ndvi_value(tf, image, body)
-            # D2b: best-effort — استخرج NDMI/MSI (تأكيد الإجهاد الطيفيّ) واحفظهما.
+            # D2b: best-effort — اجمع NDMI/MSI (تأكيد الإجهاد الطيفيّ).
             spectral_ok = await self._collect_spectral_values(tf, image, body)
             # `is not False`: بدائل قديمة تُرجِع None تُعَدّ نجاحاً (لا تغيير سلوك لها).
             return ndvi_ok is not False and spectral_ok is not False
@@ -1253,15 +1244,11 @@ class ImageryAutomation:
 
     @staticmethod
     def _image_date(image: dict) -> str | None:
-        return (image.get("datetime") or image.get("date") or "")[:10] or None
+        captured = _coerce_pg_date(image.get("datetime") or image.get("date"))
+        return captured.isoformat() if captured is not None else None
 
     async def _collect_ndvi_value(self, tf: TrackedField, image: dict, batch_body: dict) -> bool:
-        """best-effort: يستخرج متوسّط NDVI الحقيقيّ من نتيجة المعالجة ويحفظه.
-
-        fail-safe تامّ: أيّ تعذّر ⇒ تخطٍّ صامت، العمود يبقى NULL (لا تلفيق). يُرجِع
-        ``False`` عند عطل عابر (قراءة/حفظ) كي لا يُعلَّم المشهد معالَجاً (G13)؛ وغياب
-        القيمة (لا بكسلات صالحة) نتيجة نهائيّة ⇒ ``True``.
-        """
+        """اجمع متوسّط NDVI الحقيقيّ. تعذّر القراءة قابل للإعادة، وغياب قيمة صالحة نهائي."""
         try:
             job_id = batch_body.get("job_id") or tf.last_indicator_job
             if not job_id:
@@ -1271,7 +1258,7 @@ class ImageryAutomation:
                 return True
             tf.last_ndvi_mean = mean
             tf.last_ndvi_date = self._image_date(image)
-            return await self._persist_ndvi(tf)
+            return True
         except Exception as e:  # noqa: BLE001 — best-effort، لا يكسر الأتمتة أبداً
             logger.debug("جمع قيمة NDVI تخطٍّ للحقل %s: %s", tf.field_id, e)
             return False
@@ -1279,11 +1266,7 @@ class ImageryAutomation:
     async def _collect_spectral_values(
         self, tf: TrackedField, image: dict, batch_body: dict
     ) -> bool:
-        """best-effort (D2b): يستخرج NDMI/MSI ويحفظهما — تأكيد الإجهاد الطيفيّ.
-
-        كلّ مؤشّر مستقلّ: المتوفّر يُحفَظ والغائب يبقى NULL (صدق — لا تلفيق). fail-safe
-        تامّ: أيّ تعذّر ⇒ تخطٍّ صامت لا يكسر الأتمتة؛ ``False`` = عطل عابر (G13).
-        """
+        """اجمع قيم NDMI وMSI المتاحة. يعيد تعذّر القراءة نتيجة قابلة للإعادة."""
         try:
             job_id = batch_body.get("job_id") or tf.last_indicator_job
             if not job_id:
@@ -1297,64 +1280,33 @@ class ImageryAutomation:
             if msi is not None:
                 tf.last_msi_mean = msi
                 tf.last_msi_date = img_date
-            if ndmi is not None or msi is not None:
-                return await self._persist_spectral(tf)
             return True
         except Exception as e:  # noqa: BLE001 — best-effort، لا يكسر الأتمتة أبداً
             logger.debug("جمع NDMI/MSI تخطٍّ للحقل %s: %s", tf.field_id, e)
             return False
 
-    async def _persist_ndvi(self, tf: TrackedField) -> bool:
-        """يحفظ متوسّط NDVI + تاريخه في imagery_automation_fields عبر دالة المالك v307.
-
-        يُرجِع هل التزمت الكتابة (بلا pool: لا شيء يُحفَظ ⇒ ``True``)."""
-        if self._pool is None:
-            return True
-        try:
-            async with self._pool.acquire() as conn:
-                async with self._tenant_write_transaction(conn, tf.tenant_id):
-                    await self._execute_as_imagery_caller(
-                        conn,
-                        "SELECT public.write_imagery_automation_fields_vegetation("
-                        "$1::text, $2::float8, $3::date)",
-                        tf.field_id,
-                        tf.last_ndvi_mean,
-                        _coerce_pg_date(tf.last_ndvi_date),
-                    )
-            return True
-        except Exception as e:  # noqa: BLE001 — حفظ best-effort مع أثر تشغيلي مرصود
-            self._persist_failures += 1
-            self._last_persist_error = f"vegetation:{tf.field_id}:{e}"
-            logger.warning("حفظ NDVI تعذّر للحقل %s: %s", tf.field_id, e)
-            return False
-
-    async def _persist_spectral(self, tf: TrackedField) -> bool:
-        """يحفظ NDMI/MSI + تاريخيهما في imagery_automation_fields عبر دالة المالك v307.
-
-        COALESCE يُبقي القيمة المخزَّنة حين يكون المؤشّر الحاليّ None (لا يمحو قراءة
-        سابقة بمؤشّر مفقود في صورة لاحقة). يُرجِع هل التزمت الكتابة.
-        """
-        if self._pool is None:
-            return True
-        try:
-            async with self._pool.acquire() as conn:
-                async with self._tenant_write_transaction(conn, tf.tenant_id):
-                    await self._execute_as_imagery_caller(
-                        conn,
-                        "SELECT public.write_imagery_automation_fields_moisture("
-                        "$1::text, $2::float8, $3::date, $4::float8, $5::date)",
-                        tf.field_id,
-                        tf.last_ndmi_mean,
-                        _coerce_pg_date(tf.last_ndmi_date),
-                        tf.last_msi_mean,
-                        _coerce_pg_date(tf.last_msi_date),
-                    )
-            return True
-        except Exception as e:  # noqa: BLE001 — حفظ best-effort مع أثر تشغيلي مرصود
-            self._persist_failures += 1
-            self._last_persist_error = f"moisture:{tf.field_id}:{e}"
-            logger.warning("حفظ NDMI/MSI تعذّر للحقل %s: %s", tf.field_id, e)
-            return False
+    async def _write_indicators(self, conn, tf: TrackedField) -> None:
+        """Commit the collected measurements with the guarded scene snapshot."""
+        if tf.last_ndvi_mean is not None:
+            await self._execute_as_imagery_caller(
+                conn,
+                "SELECT public.write_imagery_automation_fields_vegetation("
+                "$1::text, $2::float8, $3::date)",
+                tf.field_id,
+                tf.last_ndvi_mean,
+                _coerce_pg_date(tf.last_ndvi_date),
+            )
+        if tf.last_ndmi_mean is not None or tf.last_msi_mean is not None:
+            await self._execute_as_imagery_caller(
+                conn,
+                "SELECT public.write_imagery_automation_fields_moisture("
+                "$1::text, $2::float8, $3::date, $4::float8, $5::date)",
+                tf.field_id,
+                tf.last_ndmi_mean,
+                _coerce_pg_date(tf.last_ndmi_date),
+                tf.last_msi_mean,
+                _coerce_pg_date(tf.last_msi_date),
+            )
 
 
 # مثيل وحيد للتطبيق
