@@ -17,10 +17,21 @@ from uuid import UUID
 
 # Pinned by migrations/v307_r27_owner_write_functions.sql (R31).
 ACCESS = """
-SELECT EXISTS (
- SELECT 1 FROM pg_catalog.pg_proc p
+SELECT CASE
+ WHEN actor.rolname = 'sahool_platform'
+  AND caller.oid IS NOT NULL AND NOT caller.rolsuper AND NOT caller.rolbypassrls
+  AND pg_catalog.has_function_privilege(caller.oid, p.oid, 'EXECUTE')
+  AND CASE WHEN current_setting('server_version_num')::int >= 160000
+           THEN pg_catalog.pg_has_role(actor.oid, caller.oid, 'SET')
+           ELSE pg_catalog.pg_has_role(actor.oid, caller.oid, 'MEMBER')
+      END
+ THEN 'scoped'
+ WHEN pg_catalog.has_function_privilege(actor.oid, p.oid, 'EXECUTE') THEN 'direct'
+END
+ FROM pg_catalog.pg_proc p
  JOIN pg_catalog.pg_roles owner ON owner.oid = p.proowner
  JOIN pg_catalog.pg_roles actor ON actor.rolname = current_user
+ LEFT JOIN pg_catalog.pg_roles caller ON caller.rolname = 'sahool_r27_call_platform'
  WHERE p.oid = pg_catalog.to_regprocedure(
    'public.write_imagery_automation_fields_vegetation(text,float8,date)')
  AND actor.rolname IN ('sahool_app', 'sahool_platform')
@@ -29,9 +40,7 @@ SELECT EXISTS (
  AND p.prosecdef AND p.prokind = 'f'
  AND p.proconfig = ARRAY['search_path=pg_catalog, public, pg_temp']
  AND pg_catalog.md5(p.prosrc) = '55e5a15147585b46888795dbc3b49fe7'
- AND pg_catalog.has_function_privilege(current_user, p.oid, 'EXECUTE')
  AND pg_catalog.row_security_active('public.imagery_automation_fields'::regclass)
-)
 """
 WRITE = "SELECT public.write_imagery_automation_fields_vegetation($1::text,$2::float8,$3::date)"
 
@@ -139,7 +148,7 @@ def _verify_projection_readback(before, after, acquired, revision, mean):
 
 
 async def project(conn, tenant, field, scene, acquired, revision, mean):
-    from api.imagery_automation import read_ndvi_projection_state
+    from api.imagery_automation import imagery_automation, read_ndvi_projection_state
 
     selectors(tenant, field, scene, acquired)
     require(type(revision) is int and revision >= 0 and finite(mean, -1, 1), "invalid_observation")
@@ -147,11 +156,15 @@ async def project(conn, tenant, field, scene, acquired, revision, mean):
         await conn.execute("SET LOCAL search_path = pg_catalog")
         await conn.execute("SET LOCAL lock_timeout = '3s'")
         await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
-        require(await conn.fetchval(ACCESS), "owner_function_or_role_unavailable")
+        access = await conn.fetchval(ACCESS)
+        require(access in {"direct", "scoped"}, "owner_function_or_role_unavailable")
         row = await read_ndvi_projection_state(conn, tenant, field)
         if _projection_is_current(row, scene, acquired, revision, mean):
             return "already_current"
-        await conn.fetchval(WRITE, field, mean, acquired)
+        if access == "scoped":
+            await imagery_automation._execute_as_imagery_caller(conn, WRITE, field, mean, acquired)
+        else:
+            await conn.fetchval(WRITE, field, mean, acquired)
         after = await read_ndvi_projection_state(conn, tenant, field)
         _verify_projection_readback(row, after, acquired, revision, mean)
     return "projected"

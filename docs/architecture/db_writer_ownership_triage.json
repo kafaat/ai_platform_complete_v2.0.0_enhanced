@@ -1,7 +1,7 @@
 {
  "$comment": "فرزُ مخالفات ملكيّة الكتابة: كلُّ صفٍّ مقيسٌ بمحرّك db_writer_ownership_guard نفسِه (write_sites + العقد + الأساس)، والصنفُ مشتقٌّ بقاعدةٍ صريحة (derive_category في الحارس) لا مختار، وعددُ الكُتّاب بُعدٌ مستقلٌّ عن الصنف. المصنوعةُ تصنّف ولا تحكم ولا تحلّ: status=triaged لكلّ صفّ. تُولَّد مع الأساس بـ--generate ويُقاس بياتُها صفّاً صفّاً في --check. 'owner_writes_table: false' تعني «لم يُرصد موضع» بحدّ الماسح (حرفيّاتُ SQL في بايثون؛ ملفّاتُ SQLite-only خارج النطاق وتُرى في excluded_write_sites) لا «لا يكتب». 'deployment_evidence' لقطةٌ مؤرَّخة من مراجعةٍ خارجيّة لا حالةٌ حيّة، وcutover_ready فيها false دائماً.",
  "baseline": "docs/architecture/db_writer_ownership_baseline.json",
- "measured_on": "e29d1e32fe15b16975227bab46f1ef4aa4617651",
+ "measured_on": "51418ba32db98069b57df344dc58f7fc30a98431",
  "category_vocabulary": [
   "owner-name-not-in-tree",
   "tooling-writer",
@@ -9,9 +9,9 @@
   "owner-never-writes"
  ],
  "counts": {
-  "total": 66,
+  "total": 65,
   "by_category": {
-   "owner-never-writes": 57,
+   "owner-never-writes": 56,
    "dual-writer": 4,
    "tooling-writer": 5
   },
@@ -1248,40 +1248,6 @@
    "multiple_non_owner_writers": false,
    "owner_writes_table": false,
    "writer_kind": "service-router",
-   "category": "owner-never-writes",
-   "remedy": "لم يُرصد للمالك المُعلَن موضعُ كتابةٍ في نطاق الماسح (حرفيّاتُ SQL في بايثون؛ غيابُ الموضع ليس نفياً)، والكاتبُ المرصودُ الوحيدُ هو المخالف. الخياران: (أ) استخراجُ الكتابة إلى المالك بواجهةٍ يملكها ثمّ استدعاؤها (نمطُ البند ٣) — ممكنٌ فقط إن كان المالكُ منشوراً وقتَ الانتقال لا في لقطةٍ قديمة؛ (ب) إعادةُ إعلان الكاتب مالكاً/كاتباً إن لم يعد الاستخراجُ مقصوداً — يرفضه `ownership_extraction_alignment_guard` ما دام المالكُ هدفَ استخراجٍ حيّ، فهو قرارُ مالكٍ لا سطر.",
-   "decision_owner": "owner",
-   "status": "triaged",
-   "deployment_evidence": {
-    "observed_on": "2026-09-20",
-    "source": "docs/evidence/railway_audit_review_20260920.md",
-    "owner_deployed": true,
-    "writer_deployed": true,
-    "cutover_ready": false,
-    "freshness": "historical_snapshot"
-   }
-  },
-  "imagery_automation_fields::sahool-platform": {
-   "table": "imagery_automation_fields",
-   "writer": "sahool-platform",
-   "files": [
-    "services/sahool-platform/api/imagery_automation.py"
-   ],
-   "declared_owner": "raster-service",
-   "declared_writers": [
-    "raster-service"
-   ],
-   "owner_dir_in_tree": true,
-   "measured_writers_of_table": [
-    "sahool-platform"
-   ],
-   "measured_writer_count": 1,
-   "non_owner_writers": [
-    "sahool-platform"
-   ],
-   "multiple_non_owner_writers": false,
-   "owner_writes_table": false,
-   "writer_kind": "service-module",
    "category": "owner-never-writes",
    "remedy": "لم يُرصد للمالك المُعلَن موضعُ كتابةٍ في نطاق الماسح (حرفيّاتُ SQL في بايثون؛ غيابُ الموضع ليس نفياً)، والكاتبُ المرصودُ الوحيدُ هو المخالف. الخياران: (أ) استخراجُ الكتابة إلى المالك بواجهةٍ يملكها ثمّ استدعاؤها (نمطُ البند ٣) — ممكنٌ فقط إن كان المالكُ منشوراً وقتَ الانتقال لا في لقطةٍ قديمة؛ (ب) إعادةُ إعلان الكاتب مالكاً/كاتباً إن لم يعد الاستخراجُ مقصوداً — يرفضه `ownership_extraction_alignment_guard` ما دام المالكُ هدفَ استخراجٍ حيّ، فهو قرارُ مالكٍ لا سطر.",
    "decision_owner": "owner",

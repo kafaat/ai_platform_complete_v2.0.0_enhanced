@@ -23,10 +23,12 @@ api/imagery_automation.py — أتمتة سحب الصور الجوّية وحس
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime, timedelta
 
 from api.gis_geometry_guard import guard_field_geometry
 from api.raster_service_client import (
@@ -102,6 +104,19 @@ def _scan_concurrency() -> int:
 DEFAULT_INDICATORS = ["ndvi", "ndre", "ndsi", "ndmi", "msi"]
 
 
+class ImageryTrackingConflict(Exception):
+    """The field or its saved tracking state advanced during processing."""
+
+
+_TRACKING_FIELDS = """
+    f.field_id, f.tenant_id, f.geometry, f.geometry_version,
+    i.geometry_version AS tracked_geometry_version, i.tracking_revision,
+    i.bbox_west, i.bbox_south, i.bbox_east, i.bbox_north,
+    i.last_image_id, i.last_image_date, i.last_indicator_job,
+    i.new_images_found, i.check_errors
+"""
+
+
 @dataclass
 class TrackedField:
     field_id: str
@@ -123,6 +138,10 @@ class TrackedField:
     # له في الجدول، فإعادة التشغيل تُصفّره (محاولات أكثر لا فقدان بيانات).
     pending_scene_id: str | None = None
     pending_scene_attempts: int = 0
+    pending_scene_state: tuple[TrackedField, str | None] | None = None
+    geometry_version: int | None = None
+    tracking_revision: int | None = None
+    needs_reconciliation: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -137,7 +156,7 @@ class TrackedField:
         }
 
 
-def _parse_capture_time(value: str | None) -> datetime | None:
+def _parse_capture_time(value: date | datetime | str | None) -> datetime | None:
     """يحلّل وقت التقاط STAC (``last_image_date``) إلى datetime واعٍ بالمنطقة الزمنيّة.
 
     يقبل ISO8601 كامل (``2026-07-25T10:30:00Z``) أو تاريخاً وحده (``2026-07-25``).
@@ -153,10 +172,7 @@ def _parse_capture_time(value: str | None) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
-        try:
-            parsed = datetime.strptime(raw[:10], "%Y-%m-%d")
-        except ValueError:
-            return None
+        return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return parsed
@@ -180,6 +196,12 @@ FOR SHARE OF f
     )
 
 
+def _coerce_pg_date(value: date | datetime | str | None) -> date | None:
+    """Convert ISO date/timestamp strings or date objects to ``datetime.date`` for asyncpg."""
+    captured = _parse_capture_time(value)
+    return captured.date() if captured is not None else None
+
+
 class ImageryAutomation:
     """يتابع حقولاً، يكتشف صوراً جديدة، يُطلق حساب المؤشّرات.
 
@@ -201,63 +223,123 @@ class ImageryAutomation:
         self._batch_waits_unknown = 0
         #   disabled  = الانتظار مُعطَّل بالميزانيّة (IMAGERY_BATCH_WAIT_BUDGET_S=0)
         self._batch_waits_disabled = 0
+        self._persist_failures = 0
+        self._last_persist_error: str | None = None
 
     def set_pool(self, pool) -> None:
         """يربط pool القاعدة لتمكين الاستمرار الدائم."""
         self._pool = pool
 
-    async def _set_tenant_context_if_any(self, conn, tenant_id: str | None) -> None:
-        """Set RLS tenant context for writes to tenant-scoped automation rows.
+    @asynccontextmanager
+    async def _tenant_write_transaction(self, conn, tenant_id: str | None):
+        """Keep the local tenant context and the owner write in the same transaction."""
+        async with conn.transaction():
+            if tenant_id:
+                await conn.execute(
+                    "SELECT set_config('app.current_tenant', $1, true), "
+                    "set_config('app.tenant_id', $1, true)",
+                    str(tenant_id),
+                )
+            yield
 
-        The automation worker uses a raw asyncpg pool rather than tenant_connection().
-        Under FORCE RLS, INSERT/UPDATE to imagery_automation_fields must run with
-        app.current_tenant set to the row tenant, otherwise PostgreSQL correctly
-        rejects the write. This helper keeps the worker fail-closed without using
-        BYPASSRLS.
-        """
-        if tenant_id:
-            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant_id))
+    def _tracking_from_row(self, row) -> TrackedField:
+        version = row["geometry_version"]
+        current = row["tracked_geometry_version"] == version
+        bbox = [row["bbox_west"], row["bbox_south"], row["bbox_east"], row["bbox_north"]]
+        if not current:
+            geometry = row["geometry"]
+            if isinstance(geometry, str):
+                geometry = json.loads(geometry)
+            if not isinstance(geometry, dict):
+                raise ValueError("imagery requires owner geometry")
+            bbox = self._bbox_from_guard_bbox(guard_field_geometry(geometry).bbox)
+        return TrackedField(
+            field_id=row["field_id"],
+            bbox=bbox,
+            tenant_id=str(row["tenant_id"]),
+            geometry_version=version,
+            tracking_revision=row["tracking_revision"],
+            needs_reconciliation=not current,
+            last_image_id=row["last_image_id"] if current else None,
+            last_image_date=row["last_image_date"] if current else None,
+            last_indicator_job=row["last_indicator_job"] if current else None,
+            new_images_found=row["new_images_found"] or 0,
+            check_errors=row["check_errors"] or 0,
+        )
 
-    async def load_from_db(self, *, only_new: bool = False) -> int:
-        """يحمّل الحقول المتابَعة + آخر صورة معروفة من القاعدة عند الإقلاع.
-
-        صدق: لو لا pool، لا يفعل شيئاً ويُرجع 0. هذا يمنع إعادة معالجة صور
-        سبق أن عُولجت بعد إعادة تشغيل المنصّة.
-
-        عابر للمستأجِرين بالتصميم: مجدوِل خلفيّ يفحص الصور لكلّ الحقول المتابَعة
-        عبر المستأجِرين، فلا يُضبط app.current_tenant على هذه الاتّصالات الخام
-        قصداً. والجدول تحت ENABLE+FORCE RLS بسياسة قراءة فاشلة-مغلقة، فالقراءة
-        بلا سياق تُرجِع **صفر صفوف بلا استثناء** تحت دور مُقيَّد. لذلك يُوصَل
-        هذا المُجدوِل بمسبح المهامّ (BYPASSRLS) في `api/main.py` كالطقس تماماً؛
-        ووصلُه بمسبح التطبيق يُنتِج عطلاً صامتاً لا يُميَّز عن غياب الحقول.
-        """
+    async def load_from_db(self, *, only_new: bool = False) -> int | None:
+        """Refresh tracked fields from the owner geometry and database snapshot."""
         if self._pool is None:
             return 0
-        loaded = 0
         try:
             async with self._pool.acquire() as conn:
                 rows = await conn.fetch(
-                    "SELECT field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north, "
-                    "last_image_id, last_image_date, last_indicator_job, "
-                    "new_images_found, check_errors FROM imagery_automation_fields"
+                    f"SELECT {_TRACKING_FIELDS} FROM imagery_automation_fields i "
+                    "JOIN fields f ON f.field_id = i.field_id AND f.tenant_id = i.tenant_id"
                 )
-                for r in rows:
-                    if only_new and r["field_id"] in self._fields:
-                        continue
-                    self._fields[r["field_id"]] = TrackedField(
-                        field_id=r["field_id"],
-                        bbox=[r["bbox_west"], r["bbox_south"], r["bbox_east"], r["bbox_north"]],
-                        tenant_id=str(r["tenant_id"]) if r["tenant_id"] else None,
-                        last_image_id=r["last_image_id"],
-                        last_image_date=r["last_image_date"],
-                        last_indicator_job=r["last_indicator_job"],
-                        new_images_found=r["new_images_found"] or 0,
-                        check_errors=r["check_errors"] or 0,
-                    )
-                    loaded += 1
         except Exception as e:  # noqa: BLE001
             logger.warning("فشل تحميل أتمتة الصور من القاعدة: %s", e)
+            return None
+
+        loaded = 0
+        tracked = set()
+        for row in rows:
+            field_id = row["field_id"]
+            try:
+                fresh = self._tracking_from_row(row)
+            except (TypeError, ValueError):
+                logger.warning("Invalid owner geometry for imagery field=%s", field_id)
+                continue
+            tracked.add(field_id)
+            current = self._fields.get(field_id)
+            if (
+                only_new
+                and current is not None
+                and (
+                    current.tenant_id,
+                    current.bbox,
+                    current.geometry_version,
+                    current.tracking_revision,
+                )
+                == (fresh.tenant_id, fresh.bbox, fresh.geometry_version, fresh.tracking_revision)
+            ):
+                continue
+            self._fields[field_id] = fresh
+            loaded += 1
+        for field_id in self._fields.keys() - tracked:
+            self._fields.pop(field_id)
         return loaded
+
+    async def _read_tracking(self, field_id: str, tenant_id: str):
+        async with self._pool.acquire() as conn:
+            async with self._tenant_write_transaction(conn, tenant_id):
+                return await conn.fetchrow(
+                    f"SELECT {_TRACKING_FIELDS}, "
+                    "(SELECT max(h.revision) FROM field_geometry_history h "
+                    "WHERE h.field_id = f.field_id AND h.tenant_id = f.tenant_id) AS geometry_revision "
+                    "FROM fields f LEFT JOIN imagery_automation_fields i "
+                    "ON i.field_id = f.field_id AND i.tenant_id = f.tenant_id "
+                    "WHERE f.field_id = $1 AND f.tenant_id = $2::uuid",
+                    field_id,
+                    tenant_id,
+                )
+
+    _IMAGERY_CALLER_ROLE = "sahool_r27_call_platform"
+
+    async def _execute_as_imagery_caller(self, conn, query: str, *args) -> None:
+        """Switch locally to ``sahool_r27_call_platform`` for a v307 SECURITY DEFINER call
+        and restore the prior ``current_user`` immediately on success."""
+        previous_role: str | None = None
+        if hasattr(conn, "fetchval"):
+            previous_role = await conn.fetchval("SELECT current_user")
+        switched = False
+        if previous_role and previous_role != self._IMAGERY_CALLER_ROLE:
+            await conn.execute(f"SET LOCAL ROLE {self._IMAGERY_CALLER_ROLE}")
+            switched = True
+        await conn.execute(query, *args)
+        if switched and previous_role:
+            quoted = previous_role.replace('"', '""')
+            await conn.execute(f'SET LOCAL ROLE "{quoted}"')
 
     async def register_on_connection(
         self, conn, *, field_id: str, tenant_id: str, bbox: list[float]
@@ -266,55 +348,55 @@ class ImageryAutomation:
 
         The caller owns the tenant transaction. A failure must roll it back,
         otherwise an acknowledged field could again lose its processing intent.
+        Switches locally to ``sahool_r27_call_platform`` for the duration of the
+        SECURITY DEFINER owner-write call and restores the prior role immediately
+        on success (if the call raises, the aborted transaction/savepoint rolls
+        back the local role automatically without masking the original error).
         """
         if not tenant_id or len(bbox) != 4:
             raise ValueError("tenant and four bounds are required")
-        await conn.execute(
-            "INSERT INTO imagery_automation_fields "
-            "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north) "
-            "VALUES ($1,$2::uuid,$3,$4,$5,$6) ON CONFLICT (field_id) DO NOTHING",
+        await self._execute_as_imagery_caller(
+            conn,
+            "SELECT public.write_imagery_automation_fields_track("
+            "$1::varchar, $2::uuid, $3::float8, $4::float8, $5::float8, $6::float8)",
             field_id,
             tenant_id,
             *bbox,
         )
 
-    async def _persist_field(self, tf: TrackedField) -> None:
+    async def _persist_field(self, tf: TrackedField) -> bool:
         if self._pool is None:
-            return
+            return True
         try:
             async with self._pool.acquire() as conn:
-                async with conn.transaction():
-                    await self._set_tenant_context_if_any(conn, tf.tenant_id)
-                    await conn.execute(
-                        "INSERT INTO imagery_automation_fields "
-                        "(field_id, tenant_id, bbox_west, bbox_south, bbox_east, bbox_north, "
-                        " last_image_id, last_image_date, last_checked_at, "
-                        " last_indicator_job, new_images_found, check_errors) "
-                        "VALUES ($1,$2::uuid,$3,$4,$5,$6,$7,$8,NOW(),$9,$10,$11) "
-                        "ON CONFLICT (field_id) DO UPDATE SET "
-                        " tenant_id=COALESCE(EXCLUDED.tenant_id, imagery_automation_fields.tenant_id), "
-                        " bbox_west=EXCLUDED.bbox_west, bbox_south=EXCLUDED.bbox_south, "
-                        " bbox_east=EXCLUDED.bbox_east, bbox_north=EXCLUDED.bbox_north, "
-                        " last_image_id=EXCLUDED.last_image_id, "
-                        " last_image_date=EXCLUDED.last_image_date, "
-                        " last_checked_at=NOW(), "
-                        " last_indicator_job=EXCLUDED.last_indicator_job, "
-                        " new_images_found=EXCLUDED.new_images_found, "
-                        " check_errors=EXCLUDED.check_errors",
+                async with self._tenant_write_transaction(conn, tf.tenant_id):
+                    saved = await conn.fetchval(
+                        "SELECT public.write_imagery_tracking_snapshot("
+                        "$1::varchar,$2::text::uuid,$3::bigint,$4::bigint,$5::float8[],"
+                        "$6::varchar,$7::date,$8::varchar,$9::int4,$10::int4)",
                         tf.field_id,
                         tf.tenant_id,
-                        tf.bbox[0],
-                        tf.bbox[1],
-                        tf.bbox[2],
-                        tf.bbox[3],
+                        tf.geometry_version,
+                        tf.tracking_revision,
+                        [float(value) for value in tf.bbox],
                         tf.last_image_id,
-                        tf.last_image_date,
+                        _coerce_pg_date(tf.last_image_date),
                         tf.last_indicator_job,
-                        tf.new_images_found,
-                        tf.check_errors,
+                        int(tf.new_images_found),
+                        int(tf.check_errors),
                     )
+                    if saved is not None:
+                        await self._write_indicators(conn, tf)
         except Exception as e:  # noqa: BLE001
+            self._persist_failures += 1
+            self._last_persist_error = f"refresh:{tf.field_id}:{e}"
             logger.warning("فشل حفظ حقل الصور %s: %s", tf.field_id, e)
+            return False
+        if saved is None:
+            raise ImageryTrackingConflict(tf.field_id)
+        tf.tracking_revision = saved
+        tf.needs_reconciliation = False
+        return True
 
     def register_field(
         self, field_id: str, bbox: list[float], tenant_id: str | None = None
@@ -322,19 +404,30 @@ class ImageryAutomation:
         """يسجّل حقلاً للمتابعة (بالذاكرة فوراً). bbox = [west,south,east,north]."""
         if len(bbox) != 4:
             raise ValueError("bbox يجب أن يكون [west, south, east, north]")
-        if field_id in self._fields:
-            self._fields[field_id].bbox = bbox
-            if tenant_id:
-                self._fields[field_id].tenant_id = tenant_id
-        else:
-            self._fields[field_id] = TrackedField(field_id=field_id, bbox=bbox, tenant_id=tenant_id)
+        current = self._fields.get(field_id)
+        effective_tenant = tenant_id or (current.tenant_id if current else None)
+        if current is None or current.bbox != bbox or current.tenant_id != effective_tenant:
+            # A changed registration cannot reuse markers or unsaved scene state from the old scope.
+            self._fields[field_id] = TrackedField(
+                field_id=field_id, bbox=list(bbox), tenant_id=effective_tenant
+            )
 
     async def register_field_persistent(
         self, field_id: str, bbox: list[float], tenant_id: str | None = None
     ) -> None:
         """يسجّل + يحفظ في القاعدة (لو توفّر pool)."""
-        self.register_field(field_id, bbox, tenant_id)
-        await self._persist_field(self._fields[field_id])
+        if self._pool is None:
+            self.register_field(field_id, bbox, tenant_id)
+            return
+        row = await self._read_tracking(field_id, tenant_id)
+        if row is None:
+            raise ImageryTrackingConflict(field_id)
+        tf = self._tracking_from_row(row)
+        if bbox != tf.bbox:
+            raise ImageryTrackingConflict(field_id)
+        if await self._persist_field(tf) is False:
+            raise RuntimeError("imagery_tracking_not_persisted")
+        self._fields[field_id] = tf
 
     def unregister_field(self, field_id: str) -> bool:
         return self._fields.pop(field_id, None) is not None
@@ -381,6 +474,8 @@ class ImageryAutomation:
                 "poll_interval_s": _batch_poll_interval_s(),
             },
             "scan_concurrency": _scan_concurrency(),
+            "persist_failures": self._persist_failures,
+            "last_persist_error": self._last_persist_error,
             "fields": [f.to_dict() for f in self._fields.values()],
         }
 
@@ -484,9 +579,12 @@ class ImageryAutomation:
             return None
         if not body.get("queued"):
             return self._cdse_provider_failed(field_id, reason, "cdse_not_queued")
-        tf.new_images_found += 1
-        tf.last_indicator_job = body.get("job_id")
-        await self._persist_field(tf)
+        snapshot = replace(
+            tf, new_images_found=tf.new_images_found + 1, last_indicator_job=body.get("job_id")
+        )
+        error = await self._commit_manual_snapshot(tf, snapshot)
+        if error:
+            return self._tracking_failure(field_id, error, job_id=snapshot.last_indicator_job)
         return {
             "status": "queued",
             "queued": True,
@@ -502,6 +600,25 @@ class ImageryAutomation:
             ),
         }
 
+    async def _commit_manual_snapshot(
+        self, tracked: TrackedField, snapshot: TrackedField
+    ) -> str | None:
+        if self._fields.get(tracked.field_id) is not tracked:
+            return "imagery_tracking_conflict"
+        try:
+            if await self._persist_field(snapshot) is False:
+                if self._fields.get(tracked.field_id) is tracked:
+                    tracked.pending_scene_state = (snapshot, None)
+                return "imagery_tracking_unavailable"
+        except ImageryTrackingConflict:
+            if self._fields.get(tracked.field_id) is tracked:
+                self._fields.pop(tracked.field_id)
+            return "imagery_tracking_conflict"
+        if self._fields.get(tracked.field_id) is not tracked:
+            return "imagery_tracking_conflict"
+        self._fields[tracked.field_id] = snapshot
+        return None
+
     @staticmethod
     def _cdse_provider_failed(field_id: str, reason: str, error: str) -> dict:
         return {
@@ -515,6 +632,17 @@ class ImageryAutomation:
             "note_ar": (
                 "تعذّر مزوّد CDSE — فشلُ مزوّد لا «لا مشهد»، ولا ارتداد إلى مسار Element84 المحجوب."
             ),
+        }
+
+    @staticmethod
+    def _tracking_failure(field_id: str, error: str, *, job_id: str | None = None) -> dict:
+        return {
+            "status": "tracking_failed",
+            "queued": False,
+            "field_id": field_id,
+            "error": error,
+            "job_id": job_id,
+            "real_data": False,
         }
 
     async def trigger_field_imagery_processing(
@@ -546,8 +674,33 @@ class ImageryAutomation:
             raise ValueError("bbox must be [west,south,east,north]")
         inds = indicators or DEFAULT_INDICATORS
         # Ensure the field is tracked by the scheduler as well as processed once now.
-        self.register_field(field_id, stac_bbox, tenant_id=tenant_id)
-        tf = self._fields[field_id]
+        if self._pool is None:
+            self.register_field(field_id, stac_bbox, tenant_id=tenant_id)
+            tf = self._fields[field_id]
+        else:
+            try:
+                row = await self._read_tracking(field_id, tenant_id)
+                if row is None or (
+                    geometry_revision is not None and row["geometry_revision"] != geometry_revision
+                ):
+                    return self._tracking_failure(field_id, "imagery_tracking_conflict")
+                tf = self._tracking_from_row(row)
+                authoritative = row["geometry"]
+                if isinstance(authoritative, str):
+                    authoritative = json.loads(authoritative)
+                if tf.bbox != stac_bbox or (
+                    geometry is not None
+                    and geometry != guard_field_geometry(authoritative).geometry
+                ):
+                    return self._tracking_failure(field_id, "imagery_tracking_conflict")
+                if tf.needs_reconciliation and await self._persist_field(tf) is False:
+                    return self._tracking_failure(field_id, "imagery_tracking_unavailable")
+            except ImageryTrackingConflict:
+                return self._tracking_failure(field_id, "imagery_tracking_conflict")
+            except Exception:  # noqa: BLE001
+                logger.exception("Could not confirm imagery tracking for field=%s", field_id)
+                return self._tracking_failure(field_id, "imagery_tracking_unavailable")
+            self._fields[field_id] = tf
 
         # ── المزوّد الافتراضيّ: CDSE (أقوى) ───────────────────────────────
         # نجرّب CDSE أوّلاً (يحسب المؤشّر خادميّاً على نطاقات Sentinel-2 الكاملة).
@@ -616,6 +769,9 @@ class ImageryAutomation:
                 "note_ar": best_body.get("note") or "لا يوجد مشهد Sentinel-2 مطابق ضمن المعايير.",
             }
 
+        captured = scene.get("datetime") or scene.get("date")
+        if captured is not None and _parse_capture_time(captured) is None:
+            return self._tracking_failure(field_id, "invalid_scene_date")
         band_hrefs = self._band_hrefs_from_scene(scene)
         required = {"red", "nir"}
         if not required.issubset(band_hrefs):
@@ -653,21 +809,27 @@ class ImageryAutomation:
             except Exception as e:  # noqa: BLE001
                 failures.append({"indicator": indicator, "error": type(e).__name__})
 
-        tf.last_image_id = self._scene_id(scene)
-        tf.last_image_date = scene.get("datetime") or scene.get("date")
-        tf.new_images_found += 1 if jobs else 0
-        if jobs:
-            tf.last_indicator_job = jobs[0].get("job_id")
-        if failures:
-            tf.check_errors += len(failures)
-        await self._persist_field(tf)
+        snapshot = replace(
+            tf,
+            pending_scene_state=None,
+            last_image_id=self._scene_id(scene),
+            last_image_date=captured,
+            last_indicator_job=jobs[0].get("job_id") if jobs else tf.last_indicator_job,
+            new_images_found=tf.new_images_found + int(bool(jobs)),
+            check_errors=tf.check_errors + len(failures),
+        )
+        error = await self._commit_manual_snapshot(tf, snapshot)
+        if error:
+            return self._tracking_failure(
+                field_id, error, job_id=snapshot.last_indicator_job if jobs else None
+            )
         return {
             "status": "queued" if jobs else "error",
             "queued": bool(jobs),
             "field_id": field_id,
             "reason": reason,
-            "scene_id": tf.last_image_id,
-            "capture_datetime": tf.last_image_date,
+            "scene_id": snapshot.last_image_id,
+            "capture_datetime": snapshot.last_image_date,
             "jobs": jobs,
             "failures": failures,
             "real_data": False,
@@ -701,7 +863,14 @@ class ImageryAutomation:
         """
         # Recover committed registrations even if the HTTP BackgroundTask was
         # lost. The existing scheduler remains the single retry owner.
-        await self.load_from_db(only_new=True)
+        if await self.load_from_db(only_new=True) is None:
+            return {
+                "scanned": 0,
+                "skipped": 0,
+                "new_images": 0,
+                "failed": 1,
+                "errors": ["imagery_tracking_unavailable"],
+            }
         if not self._fields:
             return {
                 "scanned": 0,
@@ -723,7 +892,11 @@ class ImageryAutomation:
             # السابقة (لا وقت التقاط ⇒ يُفحَص). لا يُعدّ فحصاً ولا يضرب raster-service.
             # قرار محلّيّ بلا شبكة ⇒ يبقى تسلسليّاً: لا شيء يُكسَب من موازاته.
             last_capture = _parse_capture_time(tf.last_image_date)
-            if last_capture is not None and (now - last_capture) < min_gap:
+            if (
+                tf.pending_scene_state is None
+                and last_capture is not None
+                and (now - last_capture) < min_gap
+            ):
                 skipped += 1
                 continue
             tf.last_checked_at = now.isoformat()
@@ -788,6 +961,10 @@ class ImageryAutomation:
         """
         async with semaphore:
             try:
+                if tf.needs_reconciliation and await self._persist_field(tf) is False:
+                    return (False, "SceneStateNotPersisted")
+                if tf.pending_scene_state is not None:
+                    return await self._persist_scanned_scene(tf)
                 # ابحث عن صور Sentinel-2 جديدة لهذا الحقل
                 body = await search_imagery_scenes(
                     bbox=tf.bbox,
@@ -801,6 +978,17 @@ class ImageryAutomation:
                 # الأحدث أوّلاً (نفترض ترتيب raster-service تنازليّاً)
                 newest = items[0]
                 newest_id = self._scene_id(newest)
+                captured = newest.get("datetime") or newest.get("date")
+                capture_time = _parse_capture_time(captured)
+                if captured is not None and capture_time is None:
+                    return (False, "InvalidSceneDate")
+                previous_capture = _parse_capture_time(tf.last_image_date)
+                if (
+                    capture_time is not None
+                    and previous_capture is not None
+                    and capture_time < previous_capture
+                ):
+                    return (False, None)
                 # صورة جديدة؟ (مختلفة عن آخر معروفة)
                 if not newest_id or newest_id == tf.last_image_id:
                     return (False, None)
@@ -813,7 +1001,14 @@ class ImageryAutomation:
                 tf.pending_scene_attempts += 1
                 # اطلب حساب المؤشّرات (NDVI) لو توفّر رابط الراستر. `False` صريحة فقط =
                 # عطل عابر قابل للإعادة؛ None (نسخ قديمة/بدائل اختبار) = لا شيء يُعاد.
-                processed = await self._trigger_indicators(tf, newest)
+                snapshot = replace(
+                    tf,
+                    bbox=list(tf.bbox),
+                    last_image_id=newest_id,
+                    last_image_date=capture_time.isoformat() if capture_time else None,
+                    new_images_found=tf.new_images_found + 1,
+                )
+                processed = await self._trigger_indicators(snapshot, newest)
                 if processed is False and tf.pending_scene_attempts < _scene_max_attempts():
                     tf.check_errors += 1
                     # يُحفَظ عدّاد الأخطاء فقط؛ last_image_id يبقى القديم ⇒ يُعاد في الدورة التالية.
@@ -827,9 +1022,6 @@ class ImageryAutomation:
                     )
                     return (False, "IndicatorsNotPersisted")
                 exhausted = processed is False
-                tf.last_image_id = newest_id
-                tf.last_image_date = newest.get("datetime") or newest.get("date")
-                tf.new_images_found += 1
                 tf.pending_scene_id = None
                 tf.pending_scene_attempts = 0
                 if exhausted:
@@ -840,13 +1032,48 @@ class ImageryAutomation:
                         newest_id,
                         field_id,
                     )
-                # احفظ الحالة الجديدة (لا إعادة معالجة بعد إعادة التشغيل)
-                await self._persist_field(tf)
-                return (True, "IndicatorsNotPersisted" if exhausted else None)
+                # Retry the same snapshot without launching another raster batch.
+                snapshot.check_errors = tf.check_errors
+                tf.pending_scene_state = (snapshot, "IndicatorsNotPersisted" if exhausted else None)
+                return await self._persist_scanned_scene(tf)
             except Exception as e:  # noqa: BLE001 — عزل لكلّ حقل
                 tf.check_errors += 1
                 logger.warning("فشل فحص صور الحقل %s: %s", field_id, e)
                 return (False, type(e).__name__)
+
+    async def _persist_scanned_scene(self, tf: TrackedField) -> tuple[bool, str | None]:
+        pending = tf.pending_scene_state
+        if pending is None:
+            return (False, None)
+        snapshot, error = pending
+        if self._fields.get(tf.field_id) is not tf or (
+            tf.tenant_id,
+            tf.bbox,
+            tf.geometry_version,
+            tf.tracking_revision,
+        ) != (
+            snapshot.tenant_id,
+            snapshot.bbox,
+            snapshot.geometry_version,
+            snapshot.tracking_revision,
+        ):
+            tf.pending_scene_state = None
+            return (False, None)
+        try:
+            if await self._persist_field(snapshot) is False:
+                return (False, "SceneStateNotPersisted")
+        except ImageryTrackingConflict:
+            tf.pending_scene_state = None
+            return (False, "ImageryTrackingConflict")
+        if self._fields.get(tf.field_id) is not tf or tf.pending_scene_state is not pending:
+            return (False, None)
+        tf.last_image_id = snapshot.last_image_id
+        tf.last_image_date = snapshot.last_image_date
+        tf.last_indicator_job = snapshot.last_indicator_job
+        tf.new_images_found = snapshot.new_images_found
+        tf.tracking_revision = snapshot.tracking_revision
+        tf.pending_scene_state = None
+        return (True, error)
 
     async def _trigger_indicators(self, tf: TrackedField, image: dict) -> bool:
         """يطلب حساب المؤشّرات لصورة جديدة عبر raster-service /v1/process/batch.
@@ -855,9 +1082,8 @@ class ImageryAutomation:
         NDRE (نيتروجين) + NDSI (ملوحة — حرج لليمن). صدق: لو لا رابط راستر
         صالح، لا يطلب (لا يدّعي معالجة).
 
-        G13: يُرجِع ``True`` حين انتهى المشهد (قيم حُفِظت، أو لا شيء قابل للمعالجة/لا
-        بكسلات صالحة — إعادته لا تُغيّر شيئاً)، و``False`` حين عطلٍ عابر (استثناء، دفعة
-        لم تكتمل، تعذّر قراءة/حفظ) يستحقّ الإعادة. المستدعي لا يُعلّم المشهد قبل ``True``.
+        يجمع القيم على لقطة المشهد بعد اكتمال الدفعة. يعيد ``False`` عند تعذّر الجمع
+        مؤقتًا. يحفظ المستدعي اللقطة وقيمها في معاملة واحدة بعد التحقق من إصدار الهندسة.
         """
         # A single STAC NIR asset is one spectral band, not a multi-band COG.
         # Never pretend it contains red/green/rededge/SWIR: that would publish
@@ -901,9 +1127,9 @@ class ImageryAutomation:
             # للدفعة، لا مرّةً لكلّ مؤشّر.
             if not await self._await_batch_terminal(tf, body):
                 return False
-            # Stage D: best-effort — استخرج متوسّط NDVI الحقيقيّ واحفظه (fail-safe).
+            # Stage D: best-effort — اجمع متوسّط NDVI الحقيقيّ (fail-safe).
             ndvi_ok = await self._collect_ndvi_value(tf, image, body)
-            # D2b: best-effort — استخرج NDMI/MSI (تأكيد الإجهاد الطيفيّ) واحفظهما.
+            # D2b: best-effort — اجمع NDMI/MSI (تأكيد الإجهاد الطيفيّ).
             spectral_ok = await self._collect_spectral_values(tf, image, body)
             # `is not False`: بدائل قديمة تُرجِع None تُعَدّ نجاحاً (لا تغيير سلوك لها).
             return ndvi_ok is not False and spectral_ok is not False
@@ -1018,15 +1244,11 @@ class ImageryAutomation:
 
     @staticmethod
     def _image_date(image: dict) -> str | None:
-        return (image.get("datetime") or image.get("date") or "")[:10] or None
+        captured = _coerce_pg_date(image.get("datetime") or image.get("date"))
+        return captured.isoformat() if captured is not None else None
 
     async def _collect_ndvi_value(self, tf: TrackedField, image: dict, batch_body: dict) -> bool:
-        """best-effort: يستخرج متوسّط NDVI الحقيقيّ من نتيجة المعالجة ويحفظه.
-
-        fail-safe تامّ: أيّ تعذّر ⇒ تخطٍّ صامت، العمود يبقى NULL (لا تلفيق). يُرجِع
-        ``False`` عند عطل عابر (قراءة/حفظ) كي لا يُعلَّم المشهد معالَجاً (G13)؛ وغياب
-        القيمة (لا بكسلات صالحة) نتيجة نهائيّة ⇒ ``True``.
-        """
+        """اجمع متوسّط NDVI الحقيقيّ. تعذّر القراءة قابل للإعادة، وغياب قيمة صالحة نهائي."""
         try:
             job_id = batch_body.get("job_id") or tf.last_indicator_job
             if not job_id:
@@ -1036,7 +1258,7 @@ class ImageryAutomation:
                 return True
             tf.last_ndvi_mean = mean
             tf.last_ndvi_date = self._image_date(image)
-            return await self._persist_ndvi(tf)
+            return True
         except Exception as e:  # noqa: BLE001 — best-effort، لا يكسر الأتمتة أبداً
             logger.debug("جمع قيمة NDVI تخطٍّ للحقل %s: %s", tf.field_id, e)
             return False
@@ -1044,11 +1266,7 @@ class ImageryAutomation:
     async def _collect_spectral_values(
         self, tf: TrackedField, image: dict, batch_body: dict
     ) -> bool:
-        """best-effort (D2b): يستخرج NDMI/MSI ويحفظهما — تأكيد الإجهاد الطيفيّ.
-
-        كلّ مؤشّر مستقلّ: المتوفّر يُحفَظ والغائب يبقى NULL (صدق — لا تلفيق). fail-safe
-        تامّ: أيّ تعذّر ⇒ تخطٍّ صامت لا يكسر الأتمتة؛ ``False`` = عطل عابر (G13).
-        """
+        """اجمع قيم NDMI وMSI المتاحة. يعيد تعذّر القراءة نتيجة قابلة للإعادة."""
         try:
             job_id = batch_body.get("job_id") or tf.last_indicator_job
             if not job_id:
@@ -1062,64 +1280,33 @@ class ImageryAutomation:
             if msi is not None:
                 tf.last_msi_mean = msi
                 tf.last_msi_date = img_date
-            if ndmi is not None or msi is not None:
-                return await self._persist_spectral(tf)
             return True
         except Exception as e:  # noqa: BLE001 — best-effort، لا يكسر الأتمتة أبداً
             logger.debug("جمع NDMI/MSI تخطٍّ للحقل %s: %s", tf.field_id, e)
             return False
 
-    async def _persist_ndvi(self, tf: TrackedField) -> bool:
-        """يحفظ متوسّط NDVI + تاريخه في imagery_automation_fields (fail-safe).
-
-        يُرجِع هل التزمت الكتابة (بلا pool: لا شيء يُحفَظ ⇒ ``True``)."""
-        if self._pool is None:
-            return True
-        try:
-            async with self._pool.acquire() as conn:
-                async with conn.transaction():
-                    await self._set_tenant_context_if_any(conn, tf.tenant_id)
-                    await conn.execute(
-                        "UPDATE imagery_automation_fields "
-                        "SET last_ndvi_mean = $2, last_ndvi_date = $3::date WHERE field_id = $1",
-                        tf.field_id,
-                        tf.last_ndvi_mean,
-                        tf.last_ndvi_date,
-                    )
-            return True
-        except Exception as e:  # noqa: BLE001 — حفظ best-effort
-            logger.warning("حفظ NDVI تعذّر للحقل %s: %s", tf.field_id, e)
-            return False
-
-    async def _persist_spectral(self, tf: TrackedField) -> bool:
-        """يحفظ NDMI/MSI + تاريخيهما في imagery_automation_fields (fail-safe، D2b).
-
-        COALESCE يُبقي القيمة المخزَّنة حين يكون المؤشّر الحاليّ None (لا يمحو قراءة
-        سابقة بمؤشّر مفقود في صورة لاحقة). يُرجِع هل التزمت الكتابة.
-        """
-        if self._pool is None:
-            return True
-        try:
-            async with self._pool.acquire() as conn:
-                async with conn.transaction():
-                    await self._set_tenant_context_if_any(conn, tf.tenant_id)
-                    await conn.execute(
-                        "UPDATE imagery_automation_fields SET "
-                        "last_ndmi_mean = COALESCE($2, last_ndmi_mean), "
-                        "last_ndmi_date = COALESCE($3::date, last_ndmi_date), "
-                        "last_msi_mean = COALESCE($4, last_msi_mean), "
-                        "last_msi_date = COALESCE($5::date, last_msi_date) "
-                        "WHERE field_id = $1",
-                        tf.field_id,
-                        tf.last_ndmi_mean,
-                        tf.last_ndmi_date,
-                        tf.last_msi_mean,
-                        tf.last_msi_date,
-                    )
-            return True
-        except Exception as e:  # noqa: BLE001 — حفظ best-effort
-            logger.warning("حفظ NDMI/MSI تعذّر للحقل %s: %s", tf.field_id, e)
-            return False
+    async def _write_indicators(self, conn, tf: TrackedField) -> None:
+        """Commit the collected measurements with the guarded scene snapshot."""
+        if tf.last_ndvi_mean is not None:
+            await self._execute_as_imagery_caller(
+                conn,
+                "SELECT public.write_imagery_automation_fields_vegetation("
+                "$1::text, $2::float8, $3::date)",
+                tf.field_id,
+                tf.last_ndvi_mean,
+                _coerce_pg_date(tf.last_ndvi_date),
+            )
+        if tf.last_ndmi_mean is not None or tf.last_msi_mean is not None:
+            await self._execute_as_imagery_caller(
+                conn,
+                "SELECT public.write_imagery_automation_fields_moisture("
+                "$1::text, $2::float8, $3::date, $4::float8, $5::date)",
+                tf.field_id,
+                tf.last_ndmi_mean,
+                _coerce_pg_date(tf.last_ndmi_date),
+                tf.last_msi_mean,
+                _coerce_pg_date(tf.last_msi_date),
+            )
 
 
 # مثيل وحيد للتطبيق

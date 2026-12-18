@@ -15,6 +15,7 @@ from api.irrigation_runtime_orchestrator import _latest_capability_graph
 from api.persisted_canonical_repositories import (
     CapabilityInputsUnavailable,
     publish_irrigation_capability_graph,
+    revalidate_persisted_irrigation_graph,
 )
 from api.routers import irrigation_engineering
 from fastapi import FastAPI
@@ -299,21 +300,71 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
             )
             persisted = await _latest_capability_graph(db, field_id="field", season_id="season")
             assert persisted["capability_digest"] == graph["capability_digest"]
-            await db.execute(
-                "UPDATE canonical_well_capabilities SET effective_at = now() + interval '1 day'"
+            assert graph["evidence"]["well_water_source_id"] == str(water)
+            assert graph["evidence"]["sprinkler_package_id"] == str(package)
+            assert persisted["evidence"] == graph["evidence"]
+
+            async def current(digest):
+                return await revalidate_persisted_irrigation_graph(
+                    db,
+                    tenant_id=str(tenant),
+                    field_id="field",
+                    season_id="season",
+                    capability_digest=digest,
+                )
+
+            assert await current(graph["capability_digest"])
+            # A second valid publication supersedes the first even with identical sources.
+            newer = await publish_irrigation_capability_graph(
+                db, tenant_id=str(tenant), project_id=project, **assets
             )
+            assert newer.operational_eligible
+            assert newer.capability_digest != graph["capability_digest"]
+            await db.execute(
+                "UPDATE canonical_irrigation_capability_graphs "
+                "SET created_at=clock_timestamp() WHERE capability_digest=$1",
+                newer.capability_digest,
+            )
+            assert not await current(graph["capability_digest"])
+            assert await current(newer.capability_digest)
+            # Keep an older, usable snapshot in the same owner scope. The newer
+            # future-effective row must block publication instead of falling back.
+            await db.execute(
+                """
+                INSERT INTO canonical_well_capabilities (
+                    capability_id, tenant_id, project_id, water_source_id, well_id,
+                    effective_at, status, operational_eligible, capability_digest, payload, created_at
+                )
+                SELECT 'older-well', tenant_id, project_id, water_source_id, well_id,
+                    effective_at - interval '1 day', status, operational_eligible, $1::text,
+                    jsonb_set(payload, '{capability_digest}', to_jsonb($1::text)),
+                    created_at - interval '1 day'
+                FROM canonical_well_capabilities WHERE capability_id = 'well'
+                """,
+                "7" * 64,
+            )
+            await db.execute(
+                "UPDATE canonical_well_capabilities SET effective_at = now() + interval '1 day' "
+                "WHERE capability_id = 'well'"
+            )
+            assert not await current(newer.capability_digest)
             with pytest.raises(CapabilityInputsUnavailable):
                 await publish_irrigation_capability_graph(
                     db, tenant_id=str(tenant), project_id=project, **assets
                 )
             assert (
                 await db.fetchval("SELECT count(*) FROM canonical_irrigation_capability_graphs")
-                == 1
+                == 2
             )
-            await db.execute("UPDATE canonical_well_capabilities SET effective_at=$1", now)
+            await db.execute(
+                "UPDATE canonical_well_capabilities SET effective_at=$1 WHERE capability_id = 'well'",
+                now,
+            )
+            assert await current(newer.capability_digest)
             await db.execute(
                 "UPDATE irrigation_controller_telemetry SET payload_digest=$1", "2" * 64
             )
+            assert not await current(newer.capability_digest)
             blocked = await publish_irrigation_capability_graph(
                 db, tenant_id=str(tenant), project_id=project, **assets
             )
@@ -330,9 +381,10 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
                 )
             assert (
                 await db.fetchval("SELECT count(*) FROM canonical_irrigation_capability_graphs")
-                == 2
+                == 3
             )
             await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(foreign_tenant))
+            assert not await current(newer.capability_digest)
             assert (
                 await db.fetchval("SELECT count(*) FROM canonical_irrigation_capability_graphs")
                 == 0

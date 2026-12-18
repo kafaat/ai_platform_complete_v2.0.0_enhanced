@@ -2587,6 +2587,16 @@
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "READS",
+      "resource": "db://canonical_irrigation_capability_graphs",
+      "to": "db://canonical_irrigation_capability_graphs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
       "resource": "db://canonical_irrigation_machine_capabilities",
       "to": "db://canonical_irrigation_machine_capabilities",
       "to_kind": "resource"
@@ -11122,16 +11132,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/imagery_automation.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://imagery_automation_fields",
-      "to": "db://imagery_automation_fields",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/routers/inventory.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13110,9 +13110,9 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 719,
+    "READS": 720,
     "ROUTES_TO": 87,
-    "WRITES": 431
+    "WRITES": 430
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {

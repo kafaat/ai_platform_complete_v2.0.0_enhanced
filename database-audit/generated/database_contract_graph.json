@@ -297,6 +297,8 @@
       "v306_scouting_draft_replay_receipts.sql",
       "v307_r27_owner_write_functions.sql",
       "v310_staging_ownership_sync.sql",
+      "v311_imagery_tracking_snapshot.sql",
+      "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -2486,6 +2488,69 @@
       "name": "scouting_draft_replay_reviewer",
       "source": "v306_scouting_draft_replay_receipts.sql",
       "table": "scouting_draft_replay_receipts"
+    },
+    {
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 110,
+      "name": "weather_location_tenant_registration",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 117,
+      "name": "weather_location_immutable_update",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 120,
+      "name": "weather_location_no_global_delete",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 126,
+      "name": "weather_cache_registration_time",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 137,
+      "name": "weather_cache_worker_insert",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 140,
+      "name": "weather_cache_worker_update",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 143,
+      "name": "weather_cache_worker_delete",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
     }
   ],
   "policy_declarations": [
@@ -4666,6 +4731,69 @@
       "name": "scouting_draft_replay_reviewer",
       "source": "v306_scouting_draft_replay_receipts.sql",
       "table": "scouting_draft_replay_receipts"
+    },
+    {
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 110,
+      "name": "weather_location_tenant_registration",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 117,
+      "name": "weather_location_immutable_update",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 120,
+      "name": "weather_location_no_global_delete",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 126,
+      "name": "weather_cache_registration_time",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 137,
+      "name": "weather_cache_worker_insert",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 140,
+      "name": "weather_cache_worker_update",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 143,
+      "name": "weather_cache_worker_delete",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
     }
   ],
   "policy_history": [
@@ -8835,6 +8963,132 @@
     },
     {
       "action": "drop",
+      "in_manifest_projection": true,
+      "line": 109,
+      "name": "weather_location_tenant_registration",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "action": "create",
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 110,
+      "name": "weather_location_tenant_registration",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 116,
+      "name": "weather_location_immutable_update",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 117,
+      "name": "weather_location_immutable_update",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 119,
+      "name": "weather_location_no_global_delete",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 120,
+      "name": "weather_location_no_global_delete",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 125,
+      "name": "weather_cache_registration_time",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 126,
+      "name": "weather_cache_registration_time",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 136,
+      "name": "weather_cache_worker_insert",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "action": "create",
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 137,
+      "name": "weather_cache_worker_insert",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 139,
+      "name": "weather_cache_worker_update",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 140,
+      "name": "weather_cache_worker_update",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 142,
+      "name": "weather_cache_worker_delete",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 143,
+      "name": "weather_cache_worker_delete",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "action": "drop",
       "in_manifest_projection": false,
       "line": 15,
       "name": "sc_farm_scope",
@@ -8872,6 +9126,62 @@
       "name": "sc_farm_scope",
       "source": "v287_farm_access_grants.down.sql",
       "table": "farms"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": false,
+      "line": 17,
+      "name": "weather_location_tenant_registration",
+      "source": "v309_weather_registration_per_tenant.down.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": false,
+      "line": 18,
+      "name": "weather_location_immutable_update",
+      "source": "v309_weather_registration_per_tenant.down.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": false,
+      "line": 19,
+      "name": "weather_location_no_global_delete",
+      "source": "v309_weather_registration_per_tenant.down.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": false,
+      "line": 21,
+      "name": "weather_cache_registration_time",
+      "source": "v309_weather_registration_per_tenant.down.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": false,
+      "line": 22,
+      "name": "weather_cache_worker_insert",
+      "source": "v309_weather_registration_per_tenant.down.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": false,
+      "line": 23,
+      "name": "weather_cache_worker_update",
+      "source": "v309_weather_registration_per_tenant.down.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": false,
+      "line": 24,
+      "name": "weather_cache_worker_delete",
+      "source": "v309_weather_registration_per_tenant.down.sql",
+      "table": "weather_automation_cache"
     }
   ],
   "projection": {
@@ -9011,6 +9321,8 @@
       "v306_scouting_draft_replay_receipts.sql",
       "v307_r27_owner_write_functions.sql",
       "v310_staging_ownership_sync.sql",
+      "v311_imagery_tracking_snapshot.sql",
+      "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9059,6 +9371,7 @@
       "v305_advisor_scouting_drafts.down.sql",
       "v306_scouting_draft_replay_receipts.down.sql",
       "v307_r27_owner_write_functions.down.sql",
+      "v309_weather_registration_per_tenant.down.sql",
       "v310_staging_ownership_sync.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
@@ -9367,6 +9680,8 @@
       "v306_scouting_draft_replay_receipts.sql",
       "v307_r27_owner_write_functions.sql",
       "v310_staging_ownership_sync.sql",
+      "v311_imagery_tracking_snapshot.sql",
+      "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
     ],
@@ -9496,6 +9811,8 @@
       "v304_water_ledger_rain_provenance.sql",
       "v307_r27_owner_write_functions.sql",
       "v310_staging_ownership_sync.sql",
+      "v311_imagery_tracking_snapshot.sql",
+      "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
       "v237_tenant_isolation_hardening.down.sql",
@@ -9513,6 +9830,7 @@
       "v304_water_ledger_rain_provenance.down.sql",
       "v305_advisor_scouting_drafts.down.sql",
       "v307_r27_owner_write_functions.down.sql",
+      "v309_weather_registration_per_tenant.down.sql",
       "v310_staging_ownership_sync.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
@@ -9520,16 +9838,16 @@
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 297,
+    "manifest_entries": 299,
     "manifest_missing_count": 0,
-    "policies": 242,
-    "policy_declarations": 242,
+    "policies": 249,
+    "policy_declarations": 249,
     "production_certified": false,
     "rls_enabled": 237,
     "rls_forced": 220,
     "runtime_verified": false,
-    "sql_files": 336,
-    "surviving_policies": 235,
+    "sql_files": 339,
+    "surviving_policies": 242,
     "tables": 369,
     "tenant_column_unknown": 0,
     "tenant_rls_gaps": 139,
@@ -11591,11 +11909,74 @@
     },
     {
       "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 126,
+      "name": "weather_cache_registration_time",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 143,
+      "name": "weather_cache_worker_delete",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 137,
+      "name": "weather_cache_worker_insert",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 140,
+      "name": "weather_cache_worker_update",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_cache"
+    },
+    {
+      "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
       "line": 21,
       "name": "tenant_isolation",
       "source": "v73_weather_automation_rls.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 117,
+      "name": "weather_location_immutable_update",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 120,
+      "name": "weather_location_no_global_delete",
+      "source": "v309_weather_registration_per_tenant.sql",
+      "table": "weather_automation_locations"
+    },
+    {
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 110,
+      "name": "weather_location_tenant_registration",
+      "source": "v309_weather_registration_per_tenant.sql",
       "table": "weather_automation_locations"
     },
     {
@@ -12727,7 +13108,8 @@
     {
       "code_readers": [
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
-        "services/sahool-platform/api/irrigation_source_binding.py"
+        "services/sahool-platform/api/irrigation_source_binding.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/persisted_canonical_repositories.py"
@@ -16131,9 +16513,7 @@
         "services/sahool-platform/api/routers/field_completeness.py",
         "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py"
       ],
-      "code_writers": [
-        "services/sahool-platform/api/imagery_automation.py"
-      ],
+      "code_writers": [],
       "created_in": "v9_automation_persistence.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -22768,11 +23148,11 @@
       "has_tenant_id_at_creation": false,
       "has_tenant_id_at_initial_create": false,
       "manifest_position": 7,
-      "policy_count": 1,
-      "policy_declaration_count": 1,
+      "policy_count": 5,
+      "policy_declaration_count": 5,
       "rls_enabled": true,
       "rls_forced": true,
-      "surviving_policy_count": 1,
+      "surviving_policy_count": 5,
       "table": "weather_automation_cache",
       "tenant_column_history": [
         {
@@ -22802,11 +23182,11 @@
       "has_tenant_id_at_creation": false,
       "has_tenant_id_at_initial_create": false,
       "manifest_position": 7,
-      "policy_count": 1,
-      "policy_declaration_count": 1,
+      "policy_count": 4,
+      "policy_declaration_count": 4,
       "rls_enabled": true,
       "rls_forced": true,
-      "surviving_policy_count": 1,
+      "surviving_policy_count": 4,
       "table": "weather_automation_locations",
       "tenant_column_history": [
         {

@@ -467,3 +467,14 @@ async def persist_commissioning_certificate(
         certificate.reviewed_by,
         certificate.supersedes_certificate_id,
     )
+
+
+class ExecutionAuthorizationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    requested_mode: str
+    certificate: CommissioningCertificate | None = None
+    decision_approved: bool
+    telemetry_fresh: bool = False
+    blocking_alarm: bool = False
+    execution_window_valid: bool
+    adapter_capable: bool = False

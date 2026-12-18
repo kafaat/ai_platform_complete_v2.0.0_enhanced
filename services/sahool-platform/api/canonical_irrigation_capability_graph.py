@@ -327,6 +327,8 @@ def build_canonical_irrigation_capability_graph(
         "sprinkler_capability_digest": sprinkler.get("capability_digest"),
         "energy_capability_digest": energy.get("capability_digest"),
         "controller_capability_digest": controller_state.get("capability_digest"),
+        "well_water_source_id": well.get("water_source_id"),
+        "sprinkler_package_id": sprinkler.get("package_id"),
     }
     base = {
         "schema_version": SCHEMA_VERSION,

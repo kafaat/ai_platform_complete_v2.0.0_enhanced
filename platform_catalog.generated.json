@@ -18264,7 +18264,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "2a1aa578d55191780fdca30afc96b893d9d1efd11ecc335566d463cd39d8ec12",
+  "fingerprint": "b74e9396950b613b52c2c23091cccd970a9606284a163cc88aecdb4efa48dacc",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18325,9 +18325,9 @@
         "CALLS": 65,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 719,
+        "READS": 720,
         "ROUTES_TO": 87,
-        "WRITES": 431
+        "WRITES": 430
       }
     },
     "u3_wiring_ownership": {

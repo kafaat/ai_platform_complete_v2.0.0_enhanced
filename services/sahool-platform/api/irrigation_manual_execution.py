@@ -338,3 +338,8 @@ async def live_plan_recheck(
         "planned_start": state["planned_start"],
         "planned_end": state["planned_end"],
     }
+
+
+class ManualExecutionConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmation: ManualExecutionConfirmation
