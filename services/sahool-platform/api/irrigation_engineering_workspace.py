@@ -1560,3 +1560,9 @@ def manual_source_args(
         ),
         str(result["created_by"]),
     )
+
+
+class EngineeringCalculationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    specification: IrrigationSystemSpecification
+    water_demand: WaterDemandInput

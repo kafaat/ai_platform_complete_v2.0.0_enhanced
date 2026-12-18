@@ -19,18 +19,19 @@ from api.irrigation_commissioning_runtime import (
     CommissioningCertificate,
     CommissioningCertificateInput,
     ExecutionAuthorization,
+    ExecutionAuthorizationRequest,
     authorize_execution,
     build_commissioning_certificate,
     persist_commissioning_certificate,
 )
+from api.irrigation_engineering_contracts import CapabilityGraphPublicationRequest
 from api.irrigation_engineering_workspace import (
+    EngineeringCalculationRequest,
     EngineeringResult,
     InteractiveIrrigationCalculationRequest,
     InteractiveIrrigationCalculationResult,
-    IrrigationSystemSpecification,
     ReservoirBoosterNetworkRequest,
     ReservoirBoosterNetworkResult,
-    WaterDemandInput,
     calculate_interactive_irrigation_engineering,
     calculate_irrigation_engineering,
     calculate_reservoir_booster_network,
@@ -39,7 +40,7 @@ from api.irrigation_manual_execution import (
     ApprovedPlanRefused,
     DeviationReasonRequired,
     ManualAsAppliedResult,
-    ManualExecutionConfirmation,
+    ManualExecutionConfirmRequest,
     ManualExecutionState,
     ManualRecommendationInput,
     derive_manual_as_applied,
@@ -47,7 +48,7 @@ from api.irrigation_manual_execution import (
     transition_manual_execution,
 )
 from api.irrigation_manual_ledger_bridge import (
-    ManualVerificationInput,
+    ManualExecutionVerifyRequest,
     ManualVerificationResult,
     build_manual_water_ledger_event,
     verify_manual_as_applied,
@@ -60,12 +61,6 @@ from api.persisted_canonical_repositories import (
 from api.platform_runtime import require_permission, tenant_connection
 
 router = APIRouter(prefix="/api/v1/irrigation/engineering", tags=["irrigation-engineering"])
-
-
-class EngineeringCalculationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    specification: IrrigationSystemSpecification
-    water_demand: WaterDemandInput
 
 
 @router.post("/calculate", response_model=EngineeringResult)
@@ -105,15 +100,6 @@ async def calculate_network_engineering(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-class CapabilityGraphPublicationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    machine_id: uuid.UUID
-    pump_id: uuid.UUID
-    controller_id: uuid.UUID
-    package_id: uuid.UUID
-    energy_system_id: uuid.UUID
-
-
 @router.post("/projects/{project_id}/capability-graph")
 async def publish_capability_graph(
     project_id: uuid.UUID,
@@ -131,17 +117,6 @@ async def publish_capability_graph(
 
 
 # ── IRR-X1.1 Digital Commissioning Runtime ───────────────────────────────────
-class ExecutionAuthorizationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    requested_mode: str
-    certificate: CommissioningCertificate | None = None
-    decision_approved: bool
-    telemetry_fresh: bool = False
-    blocking_alarm: bool = False
-    execution_window_valid: bool
-    adapter_capable: bool = False
-
-
 @router.post("/commissioning/certificates", response_model=CommissioningCertificate)
 async def issue_commissioning_certificate(
     req: CommissioningCertificateInput,
@@ -224,11 +199,6 @@ class ManualExecutionCreateRequest(BaseModel):
 class ManualExecutionTransitionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     target_state: ManualExecutionState
-
-
-class ManualExecutionConfirmRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    confirmation: ManualExecutionConfirmation
 
 
 @router.get("/manual-executions")
@@ -561,11 +531,6 @@ async def confirm_manual_execution(
 
 
 # ── IRR-X1.3 Verified As-Applied + Water Ledger Bridge ───────────────────────
-class ManualExecutionVerifyRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    verification: ManualVerificationInput
-
-
 @router.post(
     "/manual-executions/{execution_id}/verify",
     response_model=ManualVerificationResult,
