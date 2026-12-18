@@ -22,7 +22,7 @@ from api.irrigation_source_binding import (
     approved_aquifer_plan_budget,
     aquifer_allocation_blocker,
 )
-from api.persisted_canonical_repositories import decode_jsonb
+from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
 from api.weather_service_client import get_hourly_etc_product
 from shared.knowledge.context_resolver import ContextResolver
 from shared.knowledge.irrigation_context import IRRIGATION_RECOMMENDATION_CONTEXT
@@ -600,6 +600,14 @@ async def orchestrate_irrigation_recommendation(
     well_graph = bool(capability.get("well_id") or evidence.get("well_capability_digest"))
     if well_graph and horizon_budget is None:
         return _blocked(field_id=field_id, reason=AQUIFER_ALLOCATION_UNVERIFIED)
+    if well_graph and not await revalidate_persisted_irrigation_graph(
+        conn,
+        tenant_id=tenant_id,
+        field_id=field_id,
+        season_id=season_id,
+        capability_digest=capability_digest,
+    ):
+        return _blocked(field_id=field_id, reason="canonical_irrigation_sources_changed")
 
     # عقدُ المعرفة يُحَلّ **قبل** الجدولة: المعرفة التي تقوم عليها التوصية
     # مُعلَنةٌ في مكانٍ واحد ويُفشِل غيابُها هنا بسببٍ يسمّي المفتاح، بدل أن
@@ -761,6 +769,16 @@ async def orchestrate_irrigation_recommendation(
                 reason="domain_state_changed_during_evaluation",
                 missing=changed,
             )
+    # Revalidate again after upstream calls and before returning or persisting.
+    # This is read-only; publication and approval remain explicit owner actions.
+    if well_graph and not await revalidate_persisted_irrigation_graph(
+        conn,
+        tenant_id=tenant_id,
+        field_id=field_id,
+        season_id=season_id,
+        capability_digest=capability_digest,
+    ):
+        return _blocked(field_id=field_id, reason="canonical_irrigation_sources_changed")
     if persist and schedule["status"] in {"verified", "degraded", "blocked"}:
         # The HTTP lease reopens after upstream I/O. Apply v287's write scope in
         # the final transaction, not merely the field's earlier read visibility.
