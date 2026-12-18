@@ -139,7 +139,6 @@ INHERITED_UNREACHABLE = frozenset(
         "api/irrigation_commissioning_certification.py",
         "api/irrigation_decision_evidence_chain.py",
         "api/irrigation_dispatch_relay.py",
-        "api/irrigation_engineering_contracts.py",
         "api/irrigation_execution_request_port.py",
         "api/irrigation_path_query.py",
         "api/trial_randomization.py",
