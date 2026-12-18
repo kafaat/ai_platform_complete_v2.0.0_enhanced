@@ -2348,14 +2348,6 @@
           ]
         },
         {
-          "path": "migrations/v309_weather_registration_per_tenant.down.sql",
-          "score": 14,
-          "signals": [
-            "path:tenant",
-            "content:tenant"
-          ]
-        },
-        {
           "path": "migrations/v309_weather_registration_per_tenant.sql",
           "score": 14,
           "signals": [
@@ -2420,22 +2412,6 @@
           "score": 14
         },
         {
-          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:16",
-          "score": 14
-        },
-        {
-          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:25",
-          "score": 14
-        },
-        {
-          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:59",
-          "score": 14
-        },
-        {
-          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:67",
-          "score": 14
-        },
-        {
           "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.sql:103",
           "score": 14
         },
@@ -2453,22 +2429,6 @@
         },
         {
           "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.sql:66",
-          "score": 14
-        },
-        {
-          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:15",
-          "score": 14
-        },
-        {
-          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:20",
-          "score": 14
-        },
-        {
-          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:50",
-          "score": 14
-        },
-        {
-          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:66",
           "score": 14
         },
         {
@@ -2500,7 +2460,47 @@
           ]
         },
         {
+          "path": "migrations/v309_weather_registration_per_tenant.down.sql",
+          "score": 13,
+          "signals": [
+            "path:tenant",
+            "content:tenant"
+          ]
+        },
+        {
           "value": "tenant_ai_policies @ migrations/v125_tenant_ai_capabilities.sql:11",
+          "score": 13
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:16",
+          "score": 13
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:25",
+          "score": 13
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:59",
+          "score": 13
+        },
+        {
+          "value": "weather_automation_cache @ migrations/v309_weather_registration_per_tenant.down.sql:67",
+          "score": 13
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:15",
+          "score": 13
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:20",
+          "score": 13
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:50",
+          "score": 13
+        },
+        {
+          "value": "weather_automation_locations @ migrations/v309_weather_registration_per_tenant.down.sql:66",
           "score": 13
         },
         {

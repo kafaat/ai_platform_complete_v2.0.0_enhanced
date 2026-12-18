@@ -2503,7 +2503,7 @@
       "has_with_check": true,
       "in_manifest_projection": true,
       "line": 117,
-      "name": "weather_location_no_tenant_update",
+      "name": "weather_location_immutable_update",
       "source": "v309_weather_registration_per_tenant.sql",
       "table": "weather_automation_locations"
     },
@@ -4746,7 +4746,7 @@
       "has_with_check": true,
       "in_manifest_projection": true,
       "line": 117,
-      "name": "weather_location_no_tenant_update",
+      "name": "weather_location_immutable_update",
       "source": "v309_weather_registration_per_tenant.sql",
       "table": "weather_automation_locations"
     },
@@ -8983,7 +8983,7 @@
       "action": "drop",
       "in_manifest_projection": true,
       "line": 116,
-      "name": "weather_location_no_tenant_update",
+      "name": "weather_location_immutable_update",
       "source": "v309_weather_registration_per_tenant.sql",
       "table": "weather_automation_locations"
     },
@@ -8993,7 +8993,7 @@
       "has_with_check": true,
       "in_manifest_projection": true,
       "line": 117,
-      "name": "weather_location_no_tenant_update",
+      "name": "weather_location_immutable_update",
       "source": "v309_weather_registration_per_tenant.sql",
       "table": "weather_automation_locations"
     },
@@ -9139,7 +9139,7 @@
       "action": "drop",
       "in_manifest_projection": false,
       "line": 18,
-      "name": "weather_location_no_tenant_update",
+      "name": "weather_location_immutable_update",
       "source": "v309_weather_registration_per_tenant.down.sql",
       "table": "weather_automation_locations"
     },
@@ -11954,19 +11954,19 @@
     },
     {
       "has_using": true,
-      "has_with_check": false,
+      "has_with_check": true,
       "in_manifest_projection": true,
-      "line": 120,
-      "name": "weather_location_no_global_delete",
+      "line": 117,
+      "name": "weather_location_immutable_update",
       "source": "v309_weather_registration_per_tenant.sql",
       "table": "weather_automation_locations"
     },
     {
       "has_using": true,
-      "has_with_check": true,
+      "has_with_check": false,
       "in_manifest_projection": true,
-      "line": 117,
-      "name": "weather_location_no_tenant_update",
+      "line": 120,
+      "name": "weather_location_no_global_delete",
       "source": "v309_weather_registration_per_tenant.sql",
       "table": "weather_automation_locations"
     },

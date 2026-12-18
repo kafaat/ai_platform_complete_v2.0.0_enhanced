@@ -113,8 +113,8 @@ CREATE POLICY weather_location_tenant_registration ON weather_automation_locatio
         AND NULLIF(current_setting('app.current_tenant', true), '') IS NOT NULL
         AND registered_at = statement_timestamp()
     );
-DROP POLICY IF EXISTS weather_location_no_tenant_update ON weather_automation_locations;
-CREATE POLICY weather_location_no_tenant_update ON weather_automation_locations
+DROP POLICY IF EXISTS weather_location_immutable_update ON weather_automation_locations;
+CREATE POLICY weather_location_immutable_update ON weather_automation_locations
     AS RESTRICTIVE FOR UPDATE USING (false) WITH CHECK (false);
 DROP POLICY IF EXISTS weather_location_no_global_delete ON weather_automation_locations;
 CREATE POLICY weather_location_no_global_delete ON weather_automation_locations

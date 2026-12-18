@@ -11685,7 +11685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fcb337ac09a777415ee56a0712f89658d513f9edfe6006ef5f46ec0d112ce5c3"
+          "content": "4d563d9af428fa613988d8c1d3326bf044b25c1f644f7ef08f1d142ae80342b3"
         }
       ],
       "name": "migrations/v309_weather_registration_per_tenant.down.sql",
@@ -11695,7 +11695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f7295a3ef239e30b0aef0b28795690f88cbd401c3af00575cf61c18f0a0353da"
+          "content": "0f824e126139ec25a345c01a5f888e067d2ed6ab2bf45dbe56ed594f7fd657b7"
         }
       ],
       "name": "migrations/v309_weather_registration_per_tenant.sql",
