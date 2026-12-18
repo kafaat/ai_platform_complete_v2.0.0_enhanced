@@ -2188,6 +2188,12 @@ jobs:
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_feasibility_stored_schedule_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
+      - name: Owner-bound irrigation graph publication (real-PG, restricted role)
+        env:
+          IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_irrigation_capability_producer_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
       # Shared-aquifer budget on the existing allocation source (v170 + v293,
       # IRRIGATION-AQUIFER-ALLOCATION-UNVERIFIED-01). Declared synthetic budgets only: two wells
       # of one aquifer cannot exceed its share, concurrent reservations serialize on the aquifer,

@@ -13,6 +13,10 @@ from pydantic import BaseModel, ConfigDict
 
 from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
 from api.decision_service_client import get_execution_plan_state
+from api.irrigation_capability_producer import (
+    CapabilityInputsUnavailable,
+    publish_irrigation_capability_graph,
+)
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
     CURRENT_CERTIFICATE_SQL,
@@ -99,6 +103,31 @@ async def calculate_network_engineering(
         return calculate_reservoir_booster_network(req)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class CapabilityGraphPublicationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    machine_id: uuid.UUID
+    pump_id: uuid.UUID
+    controller_id: uuid.UUID
+    package_id: uuid.UUID
+    energy_system_id: uuid.UUID
+
+
+@router.post("/projects/{project_id}/capability-graph")
+async def publish_capability_graph(
+    project_id: uuid.UUID,
+    req: CapabilityGraphPublicationRequest,
+    user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
+) -> dict:
+    async with tenant_connection(user) as conn:
+        try:
+            graph = await publish_irrigation_capability_graph(
+                conn, tenant_id=str(user.tenant_id), project_id=project_id, **req.model_dump()
+            )
+        except CapabilityInputsUnavailable as exc:
+            raise HTTPException(status_code=404, detail="CAPABILITY_INPUTS_UNAVAILABLE") from exc
+    return graph.to_dict()
 
 
 # ── IRR-X1.1 Digital Commissioning Runtime ───────────────────────────────────

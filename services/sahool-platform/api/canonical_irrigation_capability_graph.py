@@ -110,10 +110,12 @@ class CanonicalIrrigationCapabilityGraph:
 def _controller_state(controller: dict[str, Any], machine_id: str) -> dict[str, Any]:
     controller_id = str(controller.get("controller_id") or controller.get("id") or "")
     bound_machine_id = str(controller.get("machine_id") or controller.get("asset_id") or "")
-    blockers: list[str] = []
+    blockers = list(controller.get("blocking_reasons") or [])
+    if controller.get("status") != "verified" or controller.get("operational_eligible") is not True:
+        blockers.append("CONTROLLER_CAPABILITY_NOT_OPERATIONAL")
     if not controller_id:
         blockers.append("CONTROLLER_IDENTITY_REQUIRED")
-    if bound_machine_id and bound_machine_id != machine_id:
+    if not bound_machine_id or bound_machine_id != machine_id:
         blockers.append("CONTROLLER_MACHINE_BINDING_MISMATCH")
     if str(controller.get("certification_status") or "") != "certified":
         blockers.append("CERTIFIED_CONTROLLER_REQUIRED")
@@ -199,14 +201,38 @@ def build_canonical_irrigation_capability_graph(
     full SHA-256 digest. Any missing or blocked link blocks the whole graph.
     """
     now = now or datetime.now(UTC)
-    well = _as_dict(well_capability)
-    hydraulic = _as_dict(hydraulic_capability)
-    machine = _as_dict(machine_capability)
-    sprinkler = _as_dict(sprinkler_capability)
-    energy = _as_dict(energy_capability)
+    scope_errors: dict[str, list[str]] = {}
+
+    def scoped(name: str, product: Any) -> dict[str, Any]:
+        capability = _as_dict(product)
+        owner_keys = (("tenant_id", tenant_id),)
+        # Controller snapshots bind to a tenant and machine, not a project.
+        if name != "controller":
+            owner_keys += (("project_id", project_id),)
+        reasons = [
+            f"OWNER_{key.upper()}_MISMATCH_OR_MISSING"
+            for key, expected in owner_keys
+            if not isinstance(expected, str) or not expected or capability.get(key) != expected
+        ]
+        if reasons:
+            # Do not let an unbound product influence diagnostics, evidence,
+            # identifiers, quantities, energy windows or the graph digest.
+            scope_errors[name] = sorted(reasons)
+            return {}
+        return capability
+
+    well = scoped("well", well_capability)
+    hydraulic = scoped("hydraulic", hydraulic_capability)
+    machine = scoped("machine", machine_capability)
+    sprinkler = scoped("sprinkler", sprinkler_capability)
+    energy = scoped("energy", energy_capability)
 
     machine_id = str(machine.get("machine_id") or "")
-    controller_state = _controller_state(controller, machine_id)
+    controller_input = scoped("controller", controller)
+    if controller_input and (not machine_id or controller_input.get("machine_id") != machine_id):
+        scope_errors["controller"] = ["CONTROLLER_MACHINE_BINDING_MISMATCH_OR_MISSING"]
+        controller_input = {}
+    controller_state = _controller_state(controller_input, machine_id)
     links = {
         "well": _link_state("well", well),
         "hydraulic": _link_state("hydraulic", hydraulic),
@@ -216,22 +242,10 @@ def build_canonical_irrigation_capability_graph(
         "controller": _link_state("controller", controller_state),
     }
 
-    # These four canonical owner products carry tenant and project identity.
-    # An asset ID or digest alone does not establish that they belong to this graph.
-    for name, capability in (
-        ("well", well),
-        ("hydraulic", hydraulic),
-        ("sprinkler", sprinkler),
-        ("energy", energy),
-    ):
-        for key, expected in (("tenant_id", tenant_id), ("project_id", project_id)):
-            if not isinstance(expected, str) or not expected or capability.get(key) != expected:
-                state = links[name]
-                state["state"] = "blocked"
-                state["operational_eligible"] = False
-                state["blocking_reasons"] = sorted(
-                    set(state["blocking_reasons"]) | {f"OWNER_{key.upper()}_MISMATCH_OR_MISSING"}
-                )
+    # Only generic scope errors survive rejection. _link_state has already
+    # marked the empty input blocked and has no foreign digest or reasons.
+    for name, reasons in scope_errors.items():
+        links[name]["blocking_reasons"] = reasons
 
     blockers: list[str] = []
     limitations: list[str] = []

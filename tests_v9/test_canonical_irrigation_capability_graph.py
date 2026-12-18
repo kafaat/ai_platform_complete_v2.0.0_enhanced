@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from api.canonical_irrigation_capability_graph import (
     build_canonical_irrigation_capability_graph,
@@ -46,6 +48,8 @@ def _hydraulic(**overrides):
 
 def _machine(**overrides):
     data = {
+        "tenant_id": "tenant-1",
+        "project_id": "project-1",
         "status": "verified",
         "operational_eligible": True,
         "machine_id": "machine-1",
@@ -108,6 +112,9 @@ def _energy(**overrides):
 
 def _controller(**overrides):
     data = {
+        "tenant_id": "tenant-1",
+        "status": "verified",
+        "operational_eligible": True,
         "controller_id": "controller-1",
         "machine_id": "machine-1",
         "certification_status": "certified",
@@ -248,6 +255,171 @@ def test_graph_rejects_unbound_owner_product(link, key, kind):
     assert graph.weakest_link == link
     assert f"{link.upper()}::OWNER_{key.upper()}_MISMATCH_OR_MISSING" in graph.blocking_reasons
     assert irrigation_capability_graph_to_mpc_constraints(graph)["status"] == "blocked"
+
+
+@pytest.mark.parametrize("link", ["well", "hydraulic", "sprinkler", "energy"])
+@pytest.mark.parametrize("key", ["tenant_id", "project_id"])
+@pytest.mark.parametrize("kind", ["foreign", "missing"])
+def test_unbound_owner_payload_does_not_influence_blocked_graph(link, key, kind):
+    factories = {
+        "well": _well,
+        "hydraulic": _hydraulic,
+        "sprinkler": _sprinkler,
+        "energy": _energy,
+    }
+
+    def foreign_variant(marker, amount):
+        capability = factories[link](
+            capability_digest=marker * 64,
+            limitations=[f"private-limitation-{marker}"],
+            blocking_reasons=[f"private-reason-{marker}"],
+            well_id=f"private-well-{marker}",
+            pump_id=f"private-pump-{marker}",
+            machine_id=f"private-machine-{marker}",
+            energy_system_id=f"private-energy-{marker}",
+            maximum_flow_lps=amount,
+            maximum_daily_volume_m3=amount,
+            remaining_daily_volume_m3=amount,
+            remaining_seasonal_volume_m3=amount,
+            maximum_deliverable_flow_lps=amount,
+            terminal_pressure_bar=amount,
+            electrical_power_kw=amount,
+            specific_energy_kwh_m3=amount,
+            maximum_safe_depth_mm_event=amount,
+            runoff_safety_factor=amount,
+            minimum_rest_hours=amount,
+            hourly_envelopes=[
+                {
+                    "hour": f"private-hour-{marker}",
+                    "maximum_continuous_load_kw": amount,
+                    "permitted_load_ids": [f"private-load-{marker}"],
+                    "energy_cost_per_kwh": amount,
+                }
+            ],
+        )
+        if kind == "missing":
+            capability.pop(key)
+        else:
+            capability[key] = "foreign-owner"
+        return _build(
+            now=datetime(2026, 12, 17, tzinfo=UTC),
+            **{f"{link}_capability": capability},
+        )
+
+    left = foreign_variant("1", 71.0)
+    right = foreign_variant("2", 82.0)
+    assert left.status == right.status == "blocked"
+    assert left.operational_eligible is right.operational_eligible is False
+    assert left.to_dict() == right.to_dict()
+    assert "private-" not in str(left.to_dict())
+    assert irrigation_capability_graph_to_mpc_constraints(left)["status"] == "blocked"
+
+
+@pytest.mark.parametrize("key", ["tenant_id", "project_id"])
+@pytest.mark.parametrize("kind", ["foreign", "missing", "null", "empty"])
+def test_machine_owner_isolation(key, kind):
+    def variant(marker):
+        machine = _machine(
+            capability_digest=marker * 64,
+            machine_id=f"private-machine-{marker}",
+            design_flow_lps=11.0 if marker == "1" else 22.0,
+            limitations=[f"private-limitation-{marker}"],
+        )
+        if kind == "missing":
+            machine.pop(key)
+        else:
+            machine[key] = {"foreign": "other-owner", "null": None, "empty": ""}[kind]
+        return _build(machine_capability=machine, now=datetime(2026, 12, 17, tzinfo=UTC))
+
+    first, second = variant("1"), variant("2")
+    assert first.status == second.status == "blocked"
+    assert first.to_dict() == second.to_dict()
+    assert "private-" not in str(first.to_dict())
+    assert f"MACHINE::OWNER_{key.upper()}_MISMATCH_OR_MISSING" in first.blocking_reasons
+    assert irrigation_capability_graph_to_mpc_constraints(first)["status"] == "blocked"
+
+
+@pytest.mark.parametrize("key", ["tenant_id", "machine_id"])
+@pytest.mark.parametrize("kind", ["foreign", "missing", "null", "empty"])
+def test_controller_owner_and_machine_binding_isolation(key, kind):
+    def variant(marker):
+        controller = _controller(
+            controller_id=f"private-controller-{marker}",
+            capability_digest=marker * 64,
+            blocking_reasons=[f"private-reason-{marker}"],
+        )
+        if kind == "missing":
+            controller.pop(key)
+        else:
+            controller[key] = {"foreign": "other-owner", "null": None, "empty": ""}[kind]
+        return _build(controller=controller, now=datetime(2026, 12, 17, tzinfo=UTC))
+
+    first, second = variant("1"), variant("2")
+    assert first.status == second.status == "blocked"
+    assert first.to_dict() == second.to_dict()
+    assert "private-" not in str(first.to_dict())
+    assert irrigation_capability_graph_to_mpc_constraints(first)["status"] == "blocked"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"status": "blocked"},
+        {"operational_eligible": False},
+        {"operational_eligible": 1},
+        {"blocking_reasons": ["CONTROLLER_ACTIVE_ALARM"]},
+    ],
+)
+def test_graph_never_upgrades_blocked_controller(overrides):
+    graph = _build(controller=_controller(**overrides))
+    assert graph.status == "blocked"
+    assert irrigation_capability_graph_to_mpc_constraints(graph)["status"] == "blocked"
+
+
+@pytest.mark.parametrize("integration_mode", ["dry_run", "human_approved_control"])
+def test_real_controller_alarm_survives_adapter_to_graph(integration_mode):
+    from api.controller_edge_adapter import (
+        build_controller_capability_snapshot,
+        build_controller_handshake,
+        controller_capability_to_graph_input,
+        normalize_controller_telemetry,
+    )
+
+    now = datetime(2026, 12, 17, tzinfo=UTC)
+    handshake = build_controller_handshake(
+        tenant_id="tenant-1",
+        controller_id="controller-1",
+        machine_id="machine-1",
+        protocol="mqtt",
+        provider="synthetic",
+        model=None,
+        firmware_version=None,
+        integration_mode=integration_mode,
+        capabilities={"read_status": True, "read_position": True, "start_stop": True},
+        certification_status="certified",
+        identity_fingerprint="synthetic-fingerprint",
+        observed_at=now,
+    )
+    for alarms in ([], ["LOW_PRESSURE"]):
+        telemetry = normalize_controller_telemetry(
+            handshake=handshake,
+            payload={"connection_status": "online", "alarm_codes": alarms},
+            sequence_number=1,
+            observed_at=now,
+            received_at=now,
+            source_message_id="synthetic-message",
+        )
+        snapshot = build_controller_capability_snapshot(
+            handshake=handshake, telemetry=telemetry, now=now
+        )
+        projected = controller_capability_to_graph_input(snapshot)
+        assert projected["tenant_id"] == snapshot.tenant_id
+        assert projected["status"] == snapshot.status
+        assert projected["operational_eligible"] is snapshot.operational_eligible
+        graph = _build(controller=projected, now=now)
+        assert graph.operational_eligible is (not alarms)
+        if alarms:
+            assert "CONTROLLER::CONTROLLER_ACTIVE_ALARM" in graph.blocking_reasons
 
 
 pytestmark = pytest.mark.unit

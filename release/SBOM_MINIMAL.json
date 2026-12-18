@@ -5685,7 +5685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "35505d000ded4c3aad533cf99ffc136cea6ece3d6f25e9e771e109e65e13d6d4"
+          "content": "011de1b7b7265c9498b7884c60471cd5ed18aed840658cee9987ffc02b6b6f88"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -27435,7 +27435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e8040fbb218f0dcdb27e4f42fa76779ee49100776a03685d4951af868b238641"
+          "content": "0d5b2c962c8c3cc0cc0c6cf6ee72984657040bf017ce421c6f5564e04d15d096"
         }
       ],
       "name": "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
@@ -27705,7 +27705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "336bbe99c95ff99be680d192b49a9cf0d105f1b0ea19809ab3b919a924d030b4"
+          "content": "d65c0fd8658f83f38d7d1d56bc60af2c323dc2c2fcce7d2f3ff1746b854e777d"
         }
       ],
       "name": "services/sahool-platform/api/controller_edge_adapter.py",
@@ -28649,6 +28649,16 @@
         }
       ],
       "name": "services/sahool-platform/api/irrigation_authoritative_resolver.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5ba7d3ccc10343e4d2944dd59e4b7c99d11db55d28b4de0c60f88199b0c102f8"
+        }
+      ],
+      "name": "services/sahool-platform/api/irrigation_capability_producer.py",
       "type": "file"
     },
     {
@@ -30265,7 +30275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "eb844b04c3f3bfa1afeb13df603b0e4905770d32ea74e204166504f7e1c262a3"
+          "content": "9ca5dd8def4d05ed3149acabc6a60375ed65a07309e97d3bc34f878e619a9747"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_engineering.py",

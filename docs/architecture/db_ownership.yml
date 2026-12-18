@@ -1702,27 +1702,27 @@ tables:
   canonical_controller_capabilities:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v176_controller_edge_adapter_framework.sql"
   canonical_energy_capabilities:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v174_energy_agricultural_microgrid_capability.sql"
   canonical_hydraulic_capabilities:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v171_pump_hydraulic_network_capability.sql"
   canonical_irrigation_capability_graphs:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v175_unified_irrigation_capability_graph.sql"
   canonical_irrigation_machine_capabilities:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v172_irrigation_machine_capability.sql"
   canonical_root_zone_profiles:
     owner: sahool-platform
@@ -1732,12 +1732,12 @@ tables:
   canonical_sprinkler_runoff_capabilities:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v173_sprinkler_runoff_capability.sql"
   canonical_well_capabilities:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v170_water_source_well_digital_twin.sql"
   crop_root_policies:
     owner: sahool-platform
@@ -1802,22 +1802,22 @@ tables:
   irrigation_controller_telemetry:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v176_controller_edge_adapter_framework.sql"
   irrigation_controllers:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v168_irrigation_engineering_foundation.sql"
   irrigation_energy_loads:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v174_energy_agricultural_microgrid_capability.sql"
   irrigation_energy_systems:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v168_irrigation_engineering_foundation.sql"
   irrigation_executability_gates:
     owner: sahool-platform
@@ -1864,7 +1864,7 @@ tables:
   irrigation_machines:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v168_irrigation_engineering_foundation.sql"
   irrigation_mainlines:
     owner: sahool-platform
@@ -1884,7 +1884,7 @@ tables:
   irrigation_projects:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v168_irrigation_engineering_foundation.sql"
   irrigation_pump_curve_points:
     owner: sahool-platform
@@ -1894,7 +1894,7 @@ tables:
   irrigation_pumps:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v168_irrigation_engineering_foundation.sql"
   irrigation_pv_arrays:
     owner: sahool-platform
@@ -1904,7 +1904,7 @@ tables:
   irrigation_sprinkler_packages:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v173_sprinkler_runoff_capability.sql"
   irrigation_sprinkler_zones:
     owner: sahool-platform
@@ -1924,12 +1924,12 @@ tables:
   irrigation_water_sources:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v168_irrigation_engineering_foundation.sql"
   field_irrigation_source_assignments:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v214_field_irrigation_source_assignments.sql"
   irrigation_well_measurements:
     owner: sahool-platform
@@ -1944,7 +1944,7 @@ tables:
   irrigation_wells:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: []
+    readers: [sahool-platform]
     source: "migrations/v168_irrigation_engineering_foundation.sql"
   vri_as_applied_variances:
     owner: sahool-platform
