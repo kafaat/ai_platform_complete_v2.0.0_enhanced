@@ -259,6 +259,13 @@ jobs:
   runtime-stack-e2e-chaos:
     runs-on: ubuntu-24.04
     if: github.event_name == 'workflow_dispatch' && vars.RUN_LIVE_RUNTIME_TESTS == 'true'
+    timeout-minutes: 60
+    env:
+      TESTED_SHA: ${{ github.sha }}
+      SAHOOL_BUILD_ID: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_PROJECT_NAME: chaos-${{ github.run_id }}-${{ github.run_attempt }}
+      SAHOOL_ENV: test
+      BASE_URL: https://localhost
     needs:
       - production-validation-gate
       - security-audit
@@ -270,31 +277,108 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Install RAG contract reader
+        run: python -m pip install PyYAML==6.0.3
+      - name: Check isolated runtime configuration
+        env:
+          IMAGE_PIN: ${{ vars.ZLMEDIAKIT_IMAGE }}
+          SANDBOX_ENV: ${{ secrets.SAHOOL_CHAOS_TEST_DOTENV }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python - <<'PYTHON'
+          import os, re
+          from pathlib import Path
+          from scripts.runtime.env_doctor import check_compose_required_vars
+          checks = []
+          root = Path.cwd()
+          check_compose_required_vars(root, checks, ["docker-compose.v9.yml"], ".env")
+          allowed = set(next(c.detail["missing_names"] for c in checks if c.name == "compose-required-vars"))
+          allowed.discard("ZLMEDIAKIT_IMAGE")
+          rows = {}
+          for line in os.environ.get("SANDBOX_ENV", "").splitlines():
+              if not line.strip() or line.lstrip().startswith("#"):
+                  continue
+              key, sep, value = line.partition("=")
+              if key not in allowed or not sep or key in rows or not re.fullmatch(r"[A-Za-z0-9_.,:/@+=%-]+", value):
+                  raise SystemExit("Invalid isolated test input")
+              rows[key] = value
+          pin = os.environ.get("IMAGE_PIN", "")
+          if pin:
+              if not re.fullmatch(r"[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}", pin):
+                  raise SystemExit("Invalid ZLMEDIAKIT_IMAGE")
+              rows["ZLMEDIAKIT_IMAGE"] = pin
+          with open(".env", "x", encoding="utf-8") as target:
+              for key, value in rows.items():
+                  print(f"::add-mask::{value}")
+                  print(f"{key}={value}", file=target)
+          PYTHON
+          python3 scripts/runtime/env_doctor.py --mode compose-vars --format text
       - name: Preflight environment doctor
         run: python3 scripts/runtime/env_doctor.py --mode preflight --format text
       - name: Start Docker Compose runtime
+        id: runtime
         run: |
-          docker compose -f docker-compose.v9.yml config
+          docker compose -f docker-compose.v9.yml config --quiet
+          echo "attempted=true" >> "$GITHUB_OUTPUT"
           docker compose -f docker-compose.v9.yml up -d
+          gateway_ca="$GITHUB_WORKSPACE/nginx/ssl/fullchain.pem"
+          test -s "$gateway_ca"
+          printf 'CURL_CA_BUNDLE=%s\nSSL_CERT_FILE=%s\n' "$gateway_ca" "$gateway_ca" >> "$GITHUB_ENV"
           docker compose -f docker-compose.v9.yml ps
       - name: Runtime doctor
-        run: BASE_URL=${{ vars.BASE_URL || 'http://localhost' }} python3 scripts/runtime/env_doctor.py --mode runtime --format text
+        run: python3 scripts/runtime/env_doctor.py --mode runtime --format text
       - name: Runtime smoke
-        run: BASE_URL=${{ vars.BASE_URL || 'http://localhost' }} bash scripts/runtime_smoke.sh
+        run: bash scripts/runtime_smoke.sh
       - name: Field imagery AI E2E
         env:
-          BASE_URL: ${{ vars.BASE_URL || 'http://localhost' }}
           SAHOOL_JWT: ${{ secrets.SAHOOL_JWT }}
           TENANT_ID: ${{ secrets.TEST_TENANT_ID }}
           FIELD_ID: ${{ secrets.TEST_FIELD_ID }}
         run: bash scripts/e2e/e2e_field_imagery_ai.sh
       - name: Chaos and recovery
         env:
-          BASE_URL: ${{ vars.BASE_URL || 'http://localhost' }}
           SAHOOL_JWT: ${{ secrets.SAHOOL_JWT }}
           TENANT_ID: ${{ secrets.TEST_TENANT_ID }}
           FIELD_ID: ${{ secrets.TEST_FIELD_ID }}
         run: bash scripts/chaos/run_chaos_tests.sh
+      - name: Verify live RAG parity
+        env:
+          TENANT_ID: ${{ secrets.TEST_TENANT_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$RUNNER_TEMP/chaos-parity"
+          mkdir "$out"
+          : "${TENANT_ID:?test tenant required}"
+          dc=(docker compose -f docker-compose.v9.yml)
+          "${dc[@]}" exec -T sahool-rag-retrieval python - <<'PYTHON'
+          import json, urllib.request
+          from shared.ai.rag_readiness import rag_operational_ready
+          with urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=45) as response:
+              if response.status != 200 or not rag_operational_ready(json.load(response)):
+                  raise SystemExit("RAG not ready")
+          PYTHON
+          contract=$(sha256sum docs/architecture/rag_embedding_contract.json | cut -d' ' -f1)
+          "${dc[@]}" exec -T sahool-rag-retrieval python - \
+            --subject-sha "$GITHUB_SHA" --tenant-id "$TENANT_ID" --contract-sha256 "$contract" \
+            --query "القمح GDD النضج المناخ اليمني" --query "الري بالتنقيط مياه الري" \
+            --query "صدأ القمح" --query "NDVI غطاء نباتي" --query "إنتاجية القمح اليمن" \
+            --out - < scripts/architecture/rag_live_parity_probe.py > "$out/rag_live_parity_receipt.json"
+          python scripts/architecture/rag_live_parity_receipt_guard.py \
+            --receipt "$out/rag_live_parity_receipt.json" --subject-sha "$GITHUB_SHA"
+          python scripts/ci/c8_rag_production_certification.py \
+            --receipt "$out/rag_live_parity_receipt.json" --subject-sha "$GITHUB_SHA"
+      - name: Retain validated parity receipt only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rag-parity-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/chaos-parity/rag_live_parity_receipt.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Stop runtime
-        if: always()
+        if: always() && steps.runtime.outputs.attempted == 'true'
         run: docker compose -f docker-compose.v9.yml down -v
+      - name: Remove ephemeral test inputs
+        if: always()
+        run: rm -f -- .env

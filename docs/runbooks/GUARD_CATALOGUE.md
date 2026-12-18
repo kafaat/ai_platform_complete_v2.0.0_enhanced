@@ -1231,7 +1231,7 @@
 | `c11_closed_loop_lineage_certification.py` | — | `structural-lint` |
 | `c12_governed_learning_promotion_certification.py` | — | `structural-lint` |
 | `c13_physical_shrink_certification.py` | — | `structural-lint` |
-| `c8_rag_production_certification.py` | — | `structural-lint` |
+| `c8_rag_production_certification.py` | — | `structural-lint` · `runtime-stack-e2e-chaos` |
 | `c9_decision_authority_certification.py` | — | `structural-lint` |
 | `calibration_dataset_boundary_gate.py` | — | `structural-lint` |
 | `capability_core_consumption_guard.py` | Ratchet the platform capability cores against silently returning to orphaned. | `capability-registry` |

@@ -80586,6 +80586,7 @@
       "test": "tests/ci/test_phase16_ci_cd_gates.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess"
       ],
