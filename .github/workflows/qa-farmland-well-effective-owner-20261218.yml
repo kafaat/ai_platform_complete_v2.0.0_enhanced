@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: dd1f1cd2ad96688e00c459b2ba167da73a62531f
+          ref: f96ae6e822cc94cb8057e99aec060b19ea8831ea
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -35,9 +35,9 @@ jobs:
       - name: Verify pinned draft and source blobs
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = dd1f1cd2ad96688e00c459b2ba167da73a62531f
+          test "$(git rev-parse HEAD)" = f96ae6e822cc94cb8057e99aec060b19ea8831ea
           test "$(git hash-object services/sahool-platform/api/irrigation_capability_producer.py)" = 30bf275f5cc37d46e54bfe86d4d8538725ebb1ec
-          test "$(git hash-object tests_v9/test_irrigation_capability_producer_live_pg.py)" = fc6b8403da3e91d8eb3920d876cfe31cca3cf82f
+          test "$(git hash-object tests_v9/test_irrigation_capability_producer_live_pg.py)" = 5213692189a62cccb5cb2e11ecebcfca47425d8c
       - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
       - run: pip install -c constraints-ci-tools.txt ruff PyYAML
       - name: Run exact committed GREEN with disposable PostgreSQL
@@ -62,6 +62,13 @@ jobs:
           assert before==[ast.dump(ast.parse(Path(p).read_text())) for p in files]
           subprocess.run(['ruff','check',*files],check=True)
           PY
+      - name: Check connection debt without exceptions
+        run: python scripts/ci/fake_connection_debt_guard.py --check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-1913-real-pool-replay
+          path: ${{ runner.temp }}/green.xml
+          if-no-files-found: error
       - name: Official regeneration and final check
         run: |
           set -euo pipefail
