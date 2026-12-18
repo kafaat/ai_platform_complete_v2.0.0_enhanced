@@ -28,18 +28,45 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: fe4eb193fbb91a6c0770f776f02c1aca4764cec1
+          ref: 9691c3eb31cf23b7dee0962d9d77d85c9a366849
           persist-credentials: false
+          fetch-depth: 5
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
       - name: Verify exact candidate tree
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = fe4eb193fbb91a6c0770f776f02c1aca4764cec1
+          test "$(git rev-parse HEAD)" = 9691c3eb31cf23b7dee0962d9d77d85c9a366849
           git rev-parse HEAD^{tree}
       - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
       - run: pip install -c constraints-ci-tools.txt ruff PyYAML
+      - name: Native RED GREEN owner graph status contract
+        run: |
+          set -euo pipefail
+          source=services/sahool-platform/api/irrigation_runtime_orchestrator.py
+          testfile=services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py
+          cp "$source" "$RUNNER_TEMP/graph-green.py"
+          trap 'cp "$RUNNER_TEMP/graph-green.py" "$source"' EXIT
+          git show fe4eb193fbb91a6c0770f776f02c1aca4764cec1:$source > "$source"
+          set +e
+          python -m pytest -q "$testfile" -k test_capability_status_matches_persisted_owner --junitxml="$RUNNER_TEMP/owner-status-red.xml"
+          status=$?
+          set -e
+          cp "$RUNNER_TEMP/graph-green.py" "$source"
+          test "$status" -eq 1
+          python -m pytest -q "$testfile" -k test_capability_status_matches_persisted_owner --junitxml="$RUNNER_TEMP/owner-status-green.xml"
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          for name, failures in (("owner-status-red.xml", 14), ("owner-status-green.xml", 0)):
+              root=ET.parse(os.path.join(os.environ["RUNNER_TEMP"], name))
+              assert len(root.findall(".//testcase")) == 20
+              assert len(root.findall(".//failure")) == failures
+              assert not any(root.findall(".//"+tag) for tag in ("error", "skipped"))
+              if failures:
+                  assert all("DID NOT RAISE" in (f.text or "") for f in root.findall(".//failure"))
+          PY
+          git diff --exit-code HEAD -- "$source" "$testfile"
       - name: Certification refuses missing database rather than skipping
         run: |
           set -euo pipefail
@@ -78,6 +105,8 @@ jobs:
             ${{ runner.temp }}/required-no-dsn.xml
             ${{ runner.temp }}/structural-green.xml
             ${{ runner.temp }}/green.xml
+            ${{ runner.temp }}/owner-status-red.xml
+            ${{ runner.temp }}/owner-status-green.xml
       - name: Check formatting and official regeneration
         run: |
           set -euo pipefail
