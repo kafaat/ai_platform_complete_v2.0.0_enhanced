@@ -33,7 +33,9 @@ _REQUIRED = os.getenv("IRRIGATION_CAPABILITY_PUBLICATION_CERTIFICATION_REQUIRED"
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.security,
-    pytest.mark.skipif(not _DSN and not _REQUIRED, reason="requires a disposable PostgreSQL instance"),
+    pytest.mark.skipif(
+        not _DSN and not _REQUIRED, reason="requires a disposable PostgreSQL instance"
+    ),
 ]
 
 
