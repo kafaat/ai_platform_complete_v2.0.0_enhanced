@@ -110,7 +110,7 @@ async def _latest_capability_graph(conn, *, field_id: str, season_id: str) -> di
         SELECT payload, well_id, capability_digest, status, operational_eligible
           FROM canonical_irrigation_capability_graphs
          WHERE field_id=$1 AND season_id=$2
-         ORDER BY created_at DESC
+         ORDER BY created_at DESC, capability_id DESC
          LIMIT 1
         """,
         field_id,
