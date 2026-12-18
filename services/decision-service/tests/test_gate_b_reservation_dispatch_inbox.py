@@ -161,6 +161,36 @@ def test_same_event_different_payload_is_rejected_conflict():
     _run(go())
 
 
+@pytest.mark.parametrize(
+    ("field", "original", "changed"),
+    [
+        ("correlation_id", "corr-A", "corr-B"),
+        ("correlation_id", None, "corr-A"),
+        ("causation_id", "cause-A", None),
+        ("causation_id", None, "cause-A"),
+    ],
+)
+def test_redelivery_rejects_changed_lineage(field, original, changed):
+    async def go():
+        event_id = "evt_" + uuid4().hex
+        payload = _intent(**{field: original})
+        args = {
+            "tenant_id": TENANT,
+            "source_event_id": event_id,
+            "event_type": "irrigation.reservation.dispatch_requested",
+        }
+        first = await record_reservation_dispatch_intent(**args, payload=payload)
+        assert first["status"] == "received"
+        modified = SimpleNamespace(**(vars(payload) | {field: changed}))
+        conflict = await record_reservation_dispatch_intent(**args, payload=modified)
+        assert conflict == {"status": "conflict", "reason": "source_event_payload_mismatch"}
+        replay = await record_reservation_dispatch_intent(**args, payload=payload)
+        assert replay["status"] == "duplicate"
+        assert replay["receipt_id"] == first["receipt_id"]
+
+    _run(go())
+
+
 def test_dispatch_failed_records_failure_notice():
     async def go():
         event_id = "evt_" + uuid4().hex
