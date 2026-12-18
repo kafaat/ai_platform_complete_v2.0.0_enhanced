@@ -10071,6 +10071,25 @@
     },
     {
       "approval_required": false,
+      "capability_id": "sahool-platform.irrigation.engineering.projects",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /api/v1/irrigation/engineering/projects/{project_id}/capability-graph"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
+      "owner": "sahool-platform",
+      "producer": "sahool-platform",
+      "required_context": [
+        "tenant"
+      ]
+    },
+    {
+      "approval_required": false,
       "capability_id": "sahool-platform.irrigation.executions.reconcile",
       "consumers": [
         "frontend"
@@ -17970,20 +17989,20 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 848,
+    "capabilities": 849,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 100,
     "capabilities_idempotent": 77,
     "capabilities_season_scoped": 10,
-    "capabilities_tenant_scoped": 481,
+    "capabilities_tenant_scoped": 482,
     "components": 37,
     "cross_service_duplicate_method_paths": 12,
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1184,
+    "route_rows": 1185,
     "ui_waivers": 54,
-    "unique_method_path": 1061
+    "unique_method_path": 1062
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18245,7 +18264,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "8baa4bad2151c16dfc82bc5fb5a62cae34224ebaf6b1cdbfd9581d6f21fc92bd",
+  "fingerprint": "f249b39e7538028e0aaa9e2fd578e3900c7b8f00f4f773b62d75c6079101f257",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18299,16 +18318,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1289,
+      "edge_count": 1308,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 65,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 701,
+        "READS": 719,
         "ROUTES_TO": 87,
-        "WRITES": 429
+        "WRITES": 430
       }
     },
     "u3_wiring_ownership": {
