@@ -1,96 +1,117 @@
-name: Farmland 1913 verified artifact transport
+name: Farmland graph publication canonical repository relocation
 on:
   push:
     branches: ['qa/farmland-well-effective-owner-20261218']
 permissions:
   contents: read
 jobs:
-  transfer:
-    permissions:
-      contents: write
-      actions: read
+  replay:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sahool_test
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: sahool_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U sahool_test"
+          --health-interval 10s --health-timeout 5s --health-retries 10
     env:
-      GH_TOKEN: ${{ github.token }}
-      SEED: f96ae6e822cc94cb8057e99aec060b19ea8831ea
-      BASE: 9538912121f723ebc72d55269841983e27eb4bc0
-      MAIN: d59a7f699aa3d360131d8cce6d7197d01c0b28e2
-      TARGET: qa/farmland-1913-verified-artifacts-20261218
+      PYTHONPATH: services/sahool-platform:.
+      IRRIGATION_CAPABILITY_DISPOSABLE_PG_DSN: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+      JWT_SECRET: test_secret_min_32_chars_for_sahool_v9
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: f96ae6e822cc94cb8057e99aec060b19ea8831ea
-          fetch-depth: 1
-      - name: Verify and transport official generated patch only
+          ref: 17ccc866678426bf6784e92ece129dd69676d39c
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Verify exact candidate and removed module
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SEED"
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$MAIN"
-          test "$(git ls-remote origin refs/heads/codex/farmland-graph-owner-scope-20261217 | cut -f1)" = "$BASE"
-          test "$(git ls-remote origin refs/heads/codex/farmland-well-effective-owner-20261218 | cut -f1)" = "$SEED"
-          test "$(git ls-remote origin "refs/heads/$TARGET" | cut -f1)" = "$SEED"
-          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17191477474 --jq '.workflow_run.id' | grep -Fx 50214869781
-          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17191477474 --jq '.workflow_run.head_sha' | grep -Fx a3a703d356d630d7955d9d9d8cdf32000de68651
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/50214869781 --jq '.conclusion' | grep -Fx success
-          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17191477474/zip > "$RUNNER_TEMP/verified.zip"
-          echo "4007a5f90eb31b02702617b640e8933c44f2ba1caf0b0f5f0671f76cf75c8e65  $RUNNER_TEMP/verified.zip" | sha256sum -c -
-          mkdir "$RUNNER_TEMP/verified"
-          unzip -q "$RUNNER_TEMP/verified.zip" -d "$RUNNER_TEMP/verified"
-          (cd "$RUNNER_TEMP/verified"; sha256sum -c SHA256SUMS)
-          test "$(cat "$RUNNER_TEMP/verified/head.txt")" = "$SEED"
-          git apply --check --index "$RUNNER_TEMP/verified/generated.patch"
-          git apply --index "$RUNNER_TEMP/verified/generated.patch"
-          cat > "$RUNNER_TEMP/allowed" <<'EOF'
-          SERVICE_REGISTRY.md
-          database-audit/generated/database_contract_graph.json
-          database-audit/generated/database_tables.csv
-          dependency_graph.generated.json
-          docs/architecture/PLATFORM_CATALOG.generated.md
-          docs/architecture/fake_connection_debt.json
-          docs/capability-registry/generated/impact/impact_index_summary.json
-          docs/capability-registry/generated/management/management_manifest.json
-          docs/capability-registry/generated/mapping/capability_mapping.json
-          docs/capability-registry/generated/mapping/mapping_manifest.json
-          execution-audit/generated/.audit.sha256
-          execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
-          execution-audit/generated/execution_audit_summary.json
-          execution-audit/generated/execution_dependency_audit.json
-          frontend/src/lib/platformCatalog.generated.ts
-          governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
-          governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256
-          platform_catalog.generated.json
-          release/FILE_CHECKSUMS.sha256
-          release/SAHOOL_RELEASE_MANIFEST_20260626.json
-          release/SBOM_MINIMAL.json
-          runtime_capability_manifest.generated.json
-          service_inventory.csv
-          service_inventory.generated.json
-          tests_v9/test_irrigation_capability_producer_live_pg.py
-          EOF
-          git diff --cached --name-only | LC_ALL=C sort > "$RUNNER_TEMP/actual"
-          LC_ALL=C sort "$RUNNER_TEMP/allowed" | diff -u - "$RUNNER_TEMP/actual"
-          test "$(git write-tree)" = "$(cat "$RUNNER_TEMP/verified/tree.txt")"
-          python3 - <<'PY'
-          import ast, json, subprocess
+          test "$(git rev-parse HEAD)" = 17ccc866678426bf6784e92ece129dd69676d39c
+          test "$(git rev-parse HEAD^{tree})" = 347273fb4a82526896a6a588c2c986fd106a37d3
+          test ! -e services/sahool-platform/api/irrigation_capability_producer.py
+          git fetch --depth=1 origin aac86d195de0a47d7ffe59ac4c0b408a94fc12f8
+          git show aac86d195de0a47d7ffe59ac4c0b408a94fc12f8:services/sahool-platform/api/irrigation_capability_producer.py > "$RUNNER_TEMP/old_producer.py"
+          python - <<'PY'
+          import ast, os
           from pathlib import Path
-          test = 'tests_v9/test_irrigation_capability_producer_live_pg.py'
-          old = subprocess.check_output(['git','show','HEAD:'+test], text=True)
-          assert ast.dump(ast.parse(old), include_attributes=False) == ast.dump(ast.parse(Path(test).read_text()), include_attributes=False)
-          path = 'docs/architecture/fake_connection_debt.json'
-          old = json.loads(subprocess.check_output(['git','show','HEAD:'+path],text=True))
-          new = json.loads(Path(path).read_text())
-          for key in ('admissions','proven_live','claiming_db_enforced'):
-              assert old[key] == new[key], key
-          assert set(old['fake_connection_tests']) - set(new['fake_connection_tests']) == {test}
-          assert not set(new['fake_connection_tests']) - set(old['fake_connection_tests'])
-          print('AST unchanged; debt shrank by exactly one; admissions and claims unchanged')
+          old = ast.parse((Path(os.environ["RUNNER_TEMP"]) / "old_producer.py").read_text(encoding="utf-8"))
+          new = ast.parse(Path("services/sahool-platform/api/persisted_canonical_repositories.py").read_text(encoding="utf-8"))
+          def relevant(tree):
+              return [ast.dump(node, include_attributes=False) for node in tree.body
+                      if isinstance(node, (ast.Assign, ast.ClassDef, ast.AsyncFunctionDef))
+                      and (getattr(node, "name", "") in ("CapabilityInputsUnavailable", "publish_irrigation_capability_graph")
+                           or isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "_PRODUCTS" for t in node.targets))]
+          assert len(relevant(old)) == 3 and relevant(old) == relevant(new), "producer AST changed"
+          print("Producer SQL, ownership logic, class and function AST identical; one implementation")
           PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore(farmland): transport verified official 1913 artifacts"
-          test "$(git rev-parse HEAD^)" = "$SEED"
-          test "$(git rev-parse HEAD^{tree})" = "$(cat "$RUNNER_TEMP/verified/tree.txt")"
-          test "$(git ls-remote origin "refs/heads/$TARGET" | cut -f1)" = "$SEED"
-          git push origin "HEAD:refs/heads/$TARGET"
-          git rev-parse HEAD HEAD^{tree}
+      - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
+      - run: pip install -c constraints-ci-tools.txt ruff PyYAML
+      - name: Native RED and GREEN for module budget and locale guard
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/red" aac86d195de0a47d7ffe59ac4c0b408a94fc12f8
+          set +e
+          (cd "$RUNNER_TEMP/red"; PYTHONPATH=services/sahool-platform:. python -m pytest -q services/sahool-platform/tests/test_p0_platform_module_growth_guard.py::test_platform_python_module_budget_does_not_grow services/sahool-platform/tests/test_p0_platform_module_growth_guard.py::test_no_new_untracked_platform_modules tests_v9/test_text_encoding_locale.py::test_no_new_file_decodes_text_with_the_machines_locale --junitxml="$RUNNER_TEMP/red.xml")
+          red=$?
+          set -e
+          test "$red" -eq 1
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          r=ET.parse(os.path.join(os.environ['RUNNER_TEMP'],'red.xml'))
+          cases=r.findall('.//testcase')
+          assert len(cases)==3 and all(c.find('failure') is not None for c in cases), "not three intended RED failures"
+          assert not any(r.findall('.//'+tag) for tag in ('error','skipped'))
+          PY
+          python -m pytest -q services/sahool-platform/tests/test_p0_platform_module_growth_guard.py::test_platform_python_module_budget_does_not_grow services/sahool-platform/tests/test_p0_platform_module_growth_guard.py::test_no_new_untracked_platform_modules tests_v9/test_text_encoding_locale.py::test_no_new_file_decodes_text_with_the_machines_locale --junitxml="$RUNNER_TEMP/structural-green.xml"
+      - name: Replay actual publication through restricted PostgreSQL
+        run: |
+          set -euo pipefail
+          python -m pytest -q -m integration tests_v9/test_irrigation_capability_producer_live_pg.py --junitxml="$RUNNER_TEMP/green.xml"
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          for name,count in (("green.xml",1),("structural-green.xml",3)):
+              r=ET.parse(os.path.join(os.environ['RUNNER_TEMP'],name))
+              assert len(r.findall('.//testcase')) == count
+              assert not any(r.findall('.//'+tag) for tag in ('failure','error','skipped'))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-1913-relocation-native-tests
+          path: |
+            ${{ runner.temp }}/red.xml
+            ${{ runner.temp }}/structural-green.xml
+            ${{ runner.temp }}/green.xml
+      - name: Check formatting and official regeneration
+        run: |
+          set -euo pipefail
+          ruff check services/sahool-platform/api/persisted_canonical_repositories.py services/sahool-platform/api/routers/irrigation_engineering.py tests_v9/test_irrigation_capability_producer_live_pg.py
+          ruff format --check services/sahool-platform/api/persisted_canonical_repositories.py services/sahool-platform/api/routers/irrigation_engineering.py tests_v9/test_irrigation_capability_producer_live_pg.py
+          python scripts/ci/fake_connection_debt_guard.py --check
+          git add -u
+          bash scripts/ci/regenerate_all_generated.sh
+      - name: Record regeneration artifacts without writing to PR
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/farmland-generated"
+          git add -u
+          git diff --cached --name-status HEAD
+          git diff --cached --binary --full-index HEAD > "$RUNNER_TEMP/farmland-generated/generated.patch"
+          git write-tree > "$RUNNER_TEMP/farmland-generated/tree.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/farmland-generated/head.txt"
+          cd "$RUNNER_TEMP/farmland-generated"
+          sha256sum generated.patch tree.txt head.txt > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: farmland-1913-relocation-generated
+          path: ${{ runner.temp }}/farmland-generated
+          if-no-files-found: error
