@@ -423,3 +423,51 @@ def test_real_controller_alarm_survives_adapter_to_graph(integration_mode):
 
 
 pytestmark = pytest.mark.unit
+
+
+def test_graph_records_exact_owner_source_identities():
+    graph = _build(
+        well_capability=_well(water_source_id="water-1"),
+        sprinkler_capability=_sprinkler(package_id="package-1"),
+    )
+    assert graph.operational_eligible is True
+    assert graph.evidence["well_water_source_id"] == "water-1"
+    assert graph.evidence["sprinkler_package_id"] == "package-1"
+    assert graph.evidence["well_capability_digest"] == "a" * 64
+    assert graph.evidence["sprinkler_capability_digest"] == "d" * 64
+
+
+@pytest.mark.parametrize("changed", ["well", "sprinkler"])
+def test_graph_digest_binds_exact_source_identity_at_fixed_time(changed):
+    now = datetime(2026, 12, 18, tzinfo=UTC)
+    first = _build(
+        now=now,
+        well_capability=_well(water_source_id="water-1"),
+        sprinkler_capability=_sprinkler(package_id="package-1"),
+    )
+    second = _build(
+        now=now,
+        well_capability=_well(water_source_id="water-2" if changed == "well" else "water-1"),
+        sprinkler_capability=_sprinkler(
+            package_id="package-2" if changed == "sprinkler" else "package-1"
+        ),
+    )
+    assert first.operational_eligible is second.operational_eligible is True
+    assert first.capability_digest != second.capability_digest
+
+
+@pytest.mark.parametrize("link", ["well", "sprinkler"])
+def test_graph_does_not_record_source_identity_from_foreign_owner(link):
+    graph = _build(
+        **{
+            f"{link}_capability": (
+                _well(tenant_id="foreign", water_source_id="private-water")
+                if link == "well"
+                else _sprinkler(tenant_id="foreign", package_id="private-package")
+            )
+        }
+    )
+    assert graph.operational_eligible is False
+    key = "well_water_source_id" if link == "well" else "sprinkler_package_id"
+    assert graph.evidence.get(key) is None
+    assert "private-" not in str(graph.to_dict())
