@@ -2616,6 +2616,15 @@ def _reservation_intent_hash(*, source_event_id: str, event_type: str, payload: 
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
+def _reservation_replay_matches(row: Any, request_hash: str, payload: Any) -> bool:
+    # Keep historical request hashes and receipt IDs stable; bind the stored envelope too.
+    return (
+        row["request_hash"] == request_hash
+        and row["correlation_id"] == getattr(payload, "correlation_id", None)
+        and row["causation_id"] == getattr(payload, "causation_id", None)
+    )
+
+
 def _authoritative_inbox(row: Any, *, replay: bool) -> dict[str, Any]:
     received_at = row["received_at"]
     return {
@@ -2676,7 +2685,7 @@ async def record_reservation_dispatch_intent(
                 source_event_id,
             )
             if prior:
-                if prior["request_hash"] != request_hash:
+                if not _reservation_replay_matches(prior, request_hash, payload):
                     return {"status": "conflict", "reason": "source_event_payload_mismatch"}
                 return {"status": "duplicate", **_authoritative_inbox(prior, replay=True)}
             inbox_id = (
@@ -2720,7 +2729,7 @@ async def record_reservation_dispatch_intent(
                 )
                 if row is None:
                     return {"status": "conflict", "reason": "source_event_readback_unverified"}
-                if row["request_hash"] != request_hash:
+                if not _reservation_replay_matches(row, request_hash, payload):
                     return {"status": "conflict", "reason": "source_event_payload_mismatch"}
                 return {"status": "duplicate", **_authoritative_inbox(row, replay=True)}
             await _touch_consumer_heartbeat(conn, RESERVATION_INBOX_CONSUMER, source_event_id)
