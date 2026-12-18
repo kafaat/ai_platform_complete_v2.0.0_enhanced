@@ -264,7 +264,8 @@ jobs:
       TESTED_SHA: ${{ github.sha }}
       SAHOOL_BUILD_ID: ci-${{ github.run_id }}-${{ github.run_attempt }}
       COMPOSE_PROJECT_NAME: chaos-${{ github.run_id }}-${{ github.run_attempt }}
-      BASE_URL: http://localhost
+      SAHOOL_ENV: test
+      BASE_URL: https://localhost
     needs:
       - production-validation-gate
       - security-audit
@@ -321,6 +322,9 @@ jobs:
           docker compose -f docker-compose.v9.yml config --quiet
           echo "attempted=true" >> "$GITHUB_OUTPUT"
           docker compose -f docker-compose.v9.yml up -d
+          gateway_ca="$GITHUB_WORKSPACE/nginx/ssl/fullchain.pem"
+          test -s "$gateway_ca"
+          printf 'CURL_CA_BUNDLE=%s\nSSL_CERT_FILE=%s\n' "$gateway_ca" "$gateway_ca" >> "$GITHUB_ENV"
           docker compose -f docker-compose.v9.yml ps
       - name: Runtime doctor
         run: python3 scripts/runtime/env_doctor.py --mode runtime --format text

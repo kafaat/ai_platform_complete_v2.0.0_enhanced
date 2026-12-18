@@ -89,11 +89,14 @@ def test_live_runtime_job_stays_isolated_and_cleans_only_attempted_stacks():
     job = jobs["runtime-stack-e2e-chaos"]
     assert "github.event_name == 'workflow_dispatch'" in job["if"]
     assert "vars.RUN_LIVE_RUNTIME_TESTS == 'true'" in job["if"]
-    assert job["env"]["BASE_URL"] == "http://localhost"
+    assert job["env"]["SAHOOL_ENV"] == "test"
+    assert job["env"]["BASE_URL"] == "https://localhost"
     assert "github.run_attempt" in job["env"]["COMPOSE_PROJECT_NAME"]
     steps = {step.get("name"): step for step in job["steps"]}
     start = steps["Start Docker Compose runtime"]["run"]
     assert start.index("config --quiet") < start.index("attempted=true") < start.index("up -d")
+    assert start.index("up -d") < start.index("nginx/ssl/fullchain.pem")
+    assert "CURL_CA_BUNDLE=%s\\nSSL_CERT_FILE=%s\\n" in start
     assert "steps.runtime.outputs.attempted == 'true'" in steps["Stop runtime"]["if"]
     assert "rag_live_parity_receipt_guard.py" in steps["Verify live RAG parity"]["run"]
 
