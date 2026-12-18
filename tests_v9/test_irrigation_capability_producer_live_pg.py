@@ -2,7 +2,6 @@
 
 import json
 import os
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +10,7 @@ from uuid import uuid4
 import asyncpg
 import httpx
 import pytest
+from api import platform_runtime
 from api.irrigation_capability_producer import (
     CapabilityInputsUnavailable,
     publish_irrigation_capability_graph,
@@ -40,9 +40,13 @@ pytestmark = [
 async def test_owner_bound_publication_and_rls(monkeypatch):
     schema = "graph_" + uuid4().hex
     role = schema + "_app"
+    password = uuid4().hex + uuid4().hex
     db = await asyncpg.connect(_DSN)
     try:
-        await db.execute(f"CREATE SCHEMA {schema}; CREATE ROLE {role} NOLOGIN NOBYPASSRLS")
+        await db.execute(f"CREATE SCHEMA {schema}")
+        await db.execute(
+            f"CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT PASSWORD '{password}'"
+        )
         await db.execute(f"SET search_path TO {schema}, public")
         # Field and season are pre-existing platform dependencies. The irrigation
         # tables, foreign keys and RLS policies below come from their migrations.
@@ -226,31 +230,37 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
             package_id=package,
             energy_system_id=energy,
         )
-        async with db.transaction():
-            await db.execute(f"SET LOCAL ROLE {role}")
-            await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
-            assert not await db.fetchval(
-                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
-            )
-
-            @asynccontextmanager
-            async def scoped_connection(user):
-                assert user.tenant_id == tenant
-                yield db
-
-            monkeypatch.setattr(irrigation_engineering, "tenant_connection", scoped_connection)
-            app = FastAPI()
-            app.include_router(irrigation_engineering.router)
-            endpoint = next(
-                route
-                for route in app.routes
-                if isinstance(route, APIRoute) and route.name == "publish_capability_graph"
-            )
-            app.dependency_overrides[endpoint.dependant.dependencies[0].call] = lambda: (
-                SimpleNamespace(tenant_id=tenant)
-            )
-            prefix = "/api/v1/irrigation/engineering/projects"
-            body = {key: str(value) for key, value in assets.items()}
+        # Use the actual runtime tenant transaction and a real restricted login.
+        # This reduced migration fixture does not include v287; farm-scope
+        # enforcement and JWT verification require the separate full-stack proof.
+        monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "off")
+        app = FastAPI()
+        app.include_router(irrigation_engineering.router)
+        endpoint = next(
+            route
+            for route in app.routes
+            if isinstance(route, APIRoute) and route.name == "publish_capability_graph"
+        )
+        user = SimpleNamespace(tenant_id=tenant, user_id=uuid4(), role="owner")
+        app.dependency_overrides[endpoint.dependant.dependencies[0].call] = lambda: user
+        prefix = "/api/v1/irrigation/engineering/projects"
+        body = {key: str(value) for key, value in assets.items()}
+        pool = await asyncpg.create_pool(
+            _DSN,
+            user=role,
+            password=password,
+            server_settings={"search_path": f"{schema}, public"},
+            min_size=1,
+            max_size=1,
+        )
+        previous_pool = platform_runtime._DB_POOL
+        platform_runtime._DB_POOL = pool
+        try:
+            async with pool.acquire() as conn:
+                assert await conn.fetchval("SELECT current_user") == role
+                assert not await conn.fetchval(
+                    "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
+                )
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -258,6 +268,22 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
                 assert denied.status_code == 404
                 published = await client.post(f"{prefix}/{project}/capability-graph", json=body)
                 assert published.status_code == 200, published.text
+                user.tenant_id = foreign_tenant
+                denied = await client.post(f"{prefix}/{project}/capability-graph", json=body)
+                assert denied.status_code == 404
+                user.tenant_id = tenant
+            async with pool.acquire() as conn:
+                assert not await conn.fetchval("SELECT current_setting('app.current_tenant', true)")
+        finally:
+            platform_runtime._DB_POOL = previous_pool
+            await pool.close()
+
+        async with db.transaction():
+            await db.execute(f"SET LOCAL ROLE {role}")
+            await db.execute("SELECT set_config('app.current_tenant',$1,true)", str(tenant))
+            assert not await db.fetchval(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
+            )
             graph = published.json()
             assert graph["operational_eligible"], graph["blocking_reasons"]
             assert (
