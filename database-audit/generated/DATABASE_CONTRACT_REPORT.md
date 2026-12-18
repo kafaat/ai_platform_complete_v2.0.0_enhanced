@@ -8,8 +8,8 @@
 
 ## Summary
 
-- **manifest_entries**: 297
-- **sql_files**: 336
+- **manifest_entries**: 299
+- **sql_files**: 339
 - **manifest_missing_count**: 0
 - **unlisted_sql_count**: 0
 - **tables**: 369
@@ -18,9 +18,9 @@
 - **rls_enabled**: 237
 - **rls_forced**: 220
 - **tenant_rls_gaps**: 139
-- **policies**: 242
-- **surviving_policies**: 235
-- **policy_declarations**: 242
+- **policies**: 249
+- **surviving_policies**: 242
+- **policy_declarations**: 249
 - **runtime_verified**: False
 - **production_certified**: False
 

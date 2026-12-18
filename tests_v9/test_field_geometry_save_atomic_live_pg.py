@@ -134,6 +134,7 @@ class Live:
             f'GRANT USAGE ON SCHEMA public TO "{self.role}";'
             f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{self.role}";'
             f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{self.role}";'
+            f'GRANT sahool_r27_call_platform TO "{self.role}";'
         )
         role = self.role
 

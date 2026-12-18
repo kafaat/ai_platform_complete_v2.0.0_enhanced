@@ -179,7 +179,8 @@ def test_the_advisor_passes_that_scope_to_the_approval_gate():
     assert len(calls) == 1, "one approval gate on the advisor path"
     (call,) = calls
     assert [ast.unparse(k) for k in call.keywords] == [
-        "**_generation_scope(req, retrieval_crop, retrieval_region)"
+        "jurisdiction=_owner_jurisdiction(field_state, req.field_id, tenant_id)",
+        "**_generation_scope(req, retrieval_crop, retrieval_region)",
     ]
     # The region handed to the gate is the owner read, computed from the fetched field state.
     assigns = [
@@ -270,3 +271,41 @@ def test_rag_search_sends_no_region_filter_for_a_field_question():
         if "region" in keys and "final_k" in keys:
             regions.append(ast.unparse(node.values[keys.index("region")]))
     assert regions == ["None if req.field_id else req.region"]
+
+
+@pytest.mark.parametrize(
+    "country, tenant, field, allowed",
+    [
+        (" unit-jurisdiction ", "t-1", "f-1", True),
+        ("changed", "t-1", "f-1", False),
+        (None, "t-1", "f-1", False),
+        ("unit-jurisdiction", "t-2", "f-1", False),
+        ("unit-jurisdiction", "t-1", "f-2", False),
+    ],
+)
+def test_field_country_is_rechecked_at_generation(country, tenant, field, allowed):
+    state = _owner_field_state("unit-region")
+    profile = state["ai_context_pack"]["field_profile"]
+    profile.update(country=country, tenant_id=tenant, field_id=field)
+    jurisdiction = runtime._owner_jurisdiction(state, "f-1", "t-1")
+    usable, held = partition_generation_references(
+        [_excerpt()],
+        approvals=_approvals(),
+        crop="unit-crop",
+        region="unit-region",
+        jurisdiction=jurisdiction,
+        as_of=ON,
+    )
+    assert bool(usable) == allowed
+    if not allowed:
+        assert held[0]["generation_hold_reason"] == "jurisdiction_not_applicable"
+        assert "text" not in held[0]
+
+
+def test_field_jurisdiction_is_required_only_for_a_field_and_bound_to_its_owner_pack():
+    assert runtime._owner_jurisdiction(None, None, "t-1") is None
+    assert runtime._owner_jurisdiction(None, "f-1", "t-1") == ""
+    state = _owner_field_state("unit-region")
+    state["ai_context_pack"]["field_profile"]["country"] = "unit-jurisdiction"
+    assert runtime._owner_jurisdiction(state, "f-1", "another") == ""
+    assert runtime._owner_jurisdiction(state, "another", "t-1") == ""

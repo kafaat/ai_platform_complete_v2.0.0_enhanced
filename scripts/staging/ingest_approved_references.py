@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "services" / "sahool-platform"))
 
 from scripts.runtime import v27_optional_services as runtime  # noqa: E402
 from shared.ai.reference_approvals import MANIFEST_PATH  # noqa: E402
@@ -167,7 +168,11 @@ def main(argv=None):
             "country": args.jurisdiction,
         }
         chunks = reviewed_chunks(raw, args.tenant_id, scope)
-        report.update(excerpts=len(chunks), bundle_sha256=hashlib.sha256(raw).hexdigest())
+        report.update(
+            excerpts=len(chunks),
+            crop_id=chunks[0]["metadata"]["crop"],
+            bundle_sha256=hashlib.sha256(raw).hexdigest(),
+        )
         if args.apply:
             publish(args, raw, chunks)
         report["status"] = "PUBLICATION_CONFIRMED" if args.apply else "INPUTS_MATCHED"

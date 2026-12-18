@@ -545,7 +545,10 @@ async def test_refreshed_cell_cache_carries_no_field_identity(monkeypatch):
         }
     )
 
+    requested = []
+
     async def current(lat, lon, **_kw):
+        requested.append((lat, lon))
         return reading
 
     persisted: list[dict] = []
@@ -553,7 +556,11 @@ async def test_refreshed_cell_cache_carries_no_field_identity(monkeypatch):
     class _JobsConn:
         async def fetch(self, sql, *args):
             assert sql.startswith("SELECT location_key, lat, lon, field_id"), sql
-            return [{"location_key": "15.0,44.0", "lat": 15.0, "lon": 44.0, "field_id": "fa"}]
+            rows = [
+                {"location_key": "15.0,44.0", "lat": 15.0001, "lon": 44.0001, "field_id": "fa"},
+                {"location_key": "15.0,44.0", "lat": 15.0002, "lon": 44.0002, "field_id": "fb"},
+            ]
+            return rows if not requested else list(reversed(rows))
 
         async def execute(self, sql, *args):
             assert sql.startswith("INSERT INTO weather_automation_cache"), sql
@@ -569,8 +576,12 @@ async def test_refreshed_cell_cache_carries_no_field_identity(monkeypatch):
     wa.set_pool(_JobsPool())
     assert (await wa.refresh_all())["refreshed"] == 1
 
+    assert (await wa.refresh_all())["refreshed"] == 1
+    assert requested == [(15.0, 44.0), (15.0, 44.0)]
+    assert persisted[0] == persisted[1]
+
     cached = wa.get_cached(15.0, 44.0)
-    assert cached is not None and len(persisted) == 1
+    assert cached is not None and len(persisted) == 2
     for payload in (cached.data, persisted[0]):
         assert "field_id" not in payload and "fa" not in payload.values()
         assert payload["source"] == "weather-service"

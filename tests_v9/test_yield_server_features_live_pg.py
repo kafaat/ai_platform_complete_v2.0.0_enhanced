@@ -141,31 +141,30 @@ async def _journey(monkeypatch) -> dict:
         monkeypatch.setattr(ysf, "load_ndvi_points", no_ndvi)
         monkeypatch.setattr(ysf, "load_weather_rain", dry_weather)
 
+    from urllib.parse import urlparse, urlunparse
+
     tenants = {"a": str(uuid.uuid4()), "b": str(uuid.uuid4())}
     owner = await asyncpg.connect(ADMIN_DSN)
-    app_conn = await asyncpg.connect(DSN)
-    try:
-        privileged = await app_conn.fetchval(
-            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
-        )
-    finally:
-        await app_conn.close()
-    role = None
-    if privileged:
-        role = f"ysf_rls_{uuid.uuid4().hex[:10]}"
-        await owner.execute(
-            f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
-            f'GRANT USAGE ON SCHEMA public TO "{role}";'
-            f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{role}";'
-            f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
-            f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO "{role}";'
-        )
+    parsed = urlparse(ADMIN_DSN)
+    db_name = parsed.path.lstrip("/")
+    role = f"ysf_rls_{uuid.uuid4().hex[:10]}"
+    role_pw = f"pw_{uuid.uuid4().hex}"
+    host = parsed.hostname or "localhost"
+    port = f":{parsed.port}" if parsed.port else ""
+    role_dsn = urlunparse(parsed._replace(netloc=f"{role}:{role_pw}@{host}{port}"))
+    await owner.execute(
+        f"CREATE ROLE \"{role}\" LOGIN PASSWORD '{role_pw}' "
+        "NOSUPERUSER NOBYPASSRLS NOINHERIT;"
+        f'GRANT CONNECT ON DATABASE "{db_name}" TO "{role}";'
+        f'GRANT USAGE ON SCHEMA public TO "{role}";'
+        f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{role}";'
+        f'REVOKE INSERT, UPDATE, DELETE ON TABLE public.imagery_automation_fields FROM "{role}";'
+        f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
+        f'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO "{role}";'
+        f'GRANT sahool_r27_call_platform TO "{role}";'
+    )
 
-    async def setup(conn):
-        if role:
-            await conn.execute(f'SET ROLE "{role}"')
-
-    pool = await asyncpg.create_pool(DSN, min_size=1, max_size=4, setup=setup)
+    pool = await asyncpg.create_pool(role_dsn, min_size=1, max_size=4)
     monkeypatch.setattr(main, "_DB_POOL", pool)
     # Not part of what this proves: the per-client minute window is shared by every test in the
     # process, so the suite before this one must not decide its setup (as test_farm_access_scope_live_pg).

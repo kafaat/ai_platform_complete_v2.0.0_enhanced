@@ -64,7 +64,7 @@ medium,agriai-engine,function,is_supported,services/agriai-engine/sim_crop_regis
 medium,agriai-engine,function,simulation_capability_report,services/agriai-engine/simulation_capability.py,109,0,review_before_delete,False,False,False
 medium,agriai-engine,function,teardown_module,services/agriai-engine/tests/test_production_readiness_truth.py,60,0,review_before_delete,False,False,False
 medium,ai-agronomist,function,store_backend_name,services/ai_agronomist/agent_stores.py,427,0,review_before_delete,False,False,False
-medium,ai-agronomist,function,build_evidence_response,services/ai_agronomist/ai_evidence_runtime.py,1400,0,review_before_delete,False,False,False
+medium,ai-agronomist,function,build_evidence_response,services/ai_agronomist/ai_evidence_runtime.py,1429,0,review_before_delete,False,False,False
 medium,ai-agronomist,function,approved_resume_envelope,services/ai_agronomist/approval_authz.py,163,0,review_before_delete,False,False,False
 medium,ai-agronomist,class,InMemoryFeedbackRepository,services/ai_agronomist/feedback_repository.py,32,0,review_before_delete,False,False,False
 medium,ai-agronomist,function,new_feedback_id,services/ai_agronomist/feedback_repository.py,73,0,review_before_delete,False,False,False
@@ -162,7 +162,7 @@ medium,sahool-platform,function,run_digital_twin_scenario,services/sahool-platfo
 medium,sahool-platform,function,produce_autonomous_recommendations,services/sahool-platform/api/gis_phase7_enterprise.py,63,0,review_before_delete,False,False,False
 medium,sahool-platform,function,assess_planet_scale_readiness,services/sahool-platform/api/gis_phase7_enterprise.py,70,0,review_before_delete,False,False,False
 medium,sahool-platform,function,tile_cdn_policy,services/sahool-platform/api/gis_phase7_enterprise.py,74,0,review_before_delete,False,False,False
-medium,sahool-platform,function,read_ndvi_projection_state,services/sahool-platform/api/imagery_automation.py,165,0,review_before_delete,False,False,False
+medium,sahool-platform,function,read_ndvi_projection_state,services/sahool-platform/api/imagery_automation.py,181,0,review_before_delete,False,False,False
 medium,sahool-platform,class,IPMStage,services/sahool-platform/api/ipm_advisor.py,24,0,review_before_delete,False,False,False
 medium,sahool-platform,function,supported_pests,services/sahool-platform/api/ipm_advisor.py,332,0,review_before_delete,False,False,False
 medium,sahool-platform,function,reserve_authoritative_intent,services/sahool-platform/api/irrigation_authoritative_reservation.py,100,0,review_before_delete,False,False,False
