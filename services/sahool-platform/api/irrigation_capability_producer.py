@@ -6,28 +6,73 @@ from uuid import UUID
 
 from api.canonical_irrigation_capability_graph import build_canonical_irrigation_capability_graph
 
-# Product keys and snapshot column names are fixed by migrations v170–v176.
+# Select the latest product even when it is blocked, so older snapshots cannot clear a blocker.
 _PRODUCTS = (
-    ("well", "canonical_well_capabilities", "payload", ("well_id", "water_source_id")),
+    (
+        "well",
+        "payload",
+        ("tenant_id", "project_id", "well_id", "water_source_id"),
+        """
+        SELECT payload, capability_digest, status, operational_eligible
+        FROM canonical_well_capabilities
+        WHERE tenant_id = $1 AND project_id = $2 AND well_id = $3 AND water_source_id = $4
+        ORDER BY created_at DESC, capability_digest DESC LIMIT 1 FOR SHARE
+        """,
+    ),
     (
         "hydraulic",
-        "canonical_hydraulic_capabilities",
         "payload",
-        ("well_id", "pump_id", "target_asset_id"),
+        ("tenant_id", "project_id", "well_id", "pump_id", "target_asset_id"),
+        """
+        SELECT payload, capability_digest, status, operational_eligible
+        FROM canonical_hydraulic_capabilities
+        WHERE tenant_id = $1 AND project_id = $2 AND well_id = $3 AND pump_id = $4 AND target_asset_id = $5
+        ORDER BY created_at DESC, capability_digest DESC LIMIT 1 FOR SHARE
+        """,
     ),
-    ("machine", "canonical_irrigation_machine_capabilities", "payload", ("machine_id",)),
+    (
+        "machine",
+        "payload",
+        ("tenant_id", "project_id", "machine_id"),
+        """
+        SELECT payload, capability_digest, status, operational_eligible
+        FROM canonical_irrigation_machine_capabilities
+        WHERE tenant_id = $1 AND project_id = $2 AND machine_id = $3
+        ORDER BY created_at DESC, capability_digest DESC LIMIT 1 FOR SHARE
+        """,
+    ),
     (
         "sprinkler",
-        "canonical_sprinkler_runoff_capabilities",
         "payload",
-        ("machine_id", "package_id"),
+        ("tenant_id", "project_id", "machine_id", "package_id"),
+        """
+        SELECT payload, capability_digest, status, operational_eligible
+        FROM canonical_sprinkler_runoff_capabilities
+        WHERE tenant_id = $1 AND project_id = $2 AND machine_id = $3 AND package_id = $4
+        ORDER BY created_at DESC, capability_digest DESC LIMIT 1 FOR SHARE
+        """,
     ),
-    ("energy", "canonical_energy_capabilities", "payload", ("energy_system_id",)),
+    (
+        "energy",
+        "payload",
+        ("tenant_id", "project_id", "energy_system_id"),
+        """
+        SELECT payload, capability_digest, status, operational_eligible
+        FROM canonical_energy_capabilities
+        WHERE tenant_id = $1 AND project_id = $2 AND energy_system_id = $3
+        ORDER BY created_at DESC, capability_digest DESC LIMIT 1 FOR SHARE
+        """,
+    ),
     (
         "controller",
-        "canonical_controller_capabilities",
         "snapshot",
-        ("machine_id", "controller_id"),
+        ("tenant_id", "machine_id", "controller_id"),
+        """
+        SELECT snapshot, capability_digest, status, operational_eligible
+        FROM canonical_controller_capabilities
+        WHERE tenant_id = $1 AND machine_id = $2 AND controller_id = $3
+        ORDER BY created_at DESC, capability_digest DESC LIMIT 1 FOR SHARE
+        """,
     ),
 )
 
@@ -116,18 +161,10 @@ async def publish_irrigation_capability_graph(
     if {row["asset_id"] for row in loads} != {pump_id, machine_id}:
         raise CapabilityInputsUnavailable
     products = {}
-    for name, table, column, keys in _PRODUCTS:
-        scope = {"tenant_id": UUID(tenant_id)}
-        if name != "controller":
-            scope["project_id"] = project_id
-        scope.update({key: asset_ids[key] for key in keys})
-        predicates = " AND ".join(f"{key} = ${i}" for i, key in enumerate(scope, start=1))
-        ordering = "created_at DESC, capability_digest DESC"
-        row = await conn.fetchrow(
-            f"SELECT {column}, capability_digest, status, operational_eligible "
-            f"FROM {table} WHERE {predicates} ORDER BY {ordering} LIMIT 1 FOR SHARE",
-            *scope.values(),
-        )
+    owner_keys = {"tenant_id": UUID(tenant_id), "project_id": project_id, **asset_ids}
+    for name, column, keys, query in _PRODUCTS:
+        scope = {key: owner_keys[key] for key in keys}
+        row = await conn.fetchrow(query, *scope.values())
         if row is None:
             raise CapabilityInputsUnavailable
         raw = row[column]
