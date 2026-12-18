@@ -13,7 +13,7 @@ _PRODUCTS = (
         "payload",
         ("tenant_id", "project_id", "well_id", "water_source_id"),
         """
-        SELECT payload, capability_digest, status, operational_eligible
+        SELECT payload, capability_digest, status, operational_eligible, effective_at
         FROM canonical_well_capabilities
         WHERE tenant_id = $1 AND project_id = $2 AND well_id = $3 AND water_source_id = $4
         ORDER BY created_at DESC, capability_digest DESC LIMIT 1 FOR SHARE
@@ -166,6 +166,8 @@ async def publish_irrigation_capability_graph(
         scope = {key: owner_keys[key] for key in keys}
         row = await conn.fetchrow(query, *scope.values())
         if row is None:
+            raise CapabilityInputsUnavailable
+        if name == "well" and row["effective_at"] > now:
             raise CapabilityInputsUnavailable
         raw = row[column]
         try:
