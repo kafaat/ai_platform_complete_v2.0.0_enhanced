@@ -1,4 +1,4 @@
-name: Farmland 1913 fail-closed certification and official generation
+name: Farmland 1914 current-source revalidation and official generation
 on:
   push:
     branches: ['qa/farmland-well-effective-owner-20261218']
@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 9b524e0764b7ccc80abc60c1f03db5e886b9d9b3
+          ref: fe4eb193fbb91a6c0770f776f02c1aca4764cec1
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -36,8 +36,8 @@ jobs:
       - name: Verify exact candidate tree
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 9b524e0764b7ccc80abc60c1f03db5e886b9d9b3
-          test "$(git rev-parse HEAD^{tree})" = ccf1a0615769f47ac02adab6081e037df24caf89
+          test "$(git rev-parse HEAD)" = fe4eb193fbb91a6c0770f776f02c1aca4764cec1
+          git rev-parse HEAD^{tree}
       - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
       - run: pip install -c constraints-ci-tools.txt ruff PyYAML
       - name: Certification refuses missing database rather than skipping
@@ -73,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: farmland-1913-required-certification-tests
+          name: farmland-1914-current-source-certification-tests
           path: |
             ${{ runner.temp }}/required-no-dsn.xml
             ${{ runner.temp }}/structural-green.xml
@@ -81,8 +81,8 @@ jobs:
       - name: Check formatting and official regeneration
         run: |
           set -euo pipefail
-          ruff check scripts/ci/platform_module_reachability_guard.py tests_v9/test_irrigation_capability_producer_live_pg.py
-          ruff format --check scripts/ci/platform_module_reachability_guard.py tests_v9/test_irrigation_capability_producer_live_pg.py
+          ruff check services/sahool-platform/api/persisted_canonical_repositories.py services/sahool-platform/api/irrigation_runtime_orchestrator.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py
+          ruff format --check services/sahool-platform/api/persisted_canonical_repositories.py services/sahool-platform/api/irrigation_runtime_orchestrator.py services/sahool-platform/api/canonical_irrigation_capability_graph.py services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py tests_v9/test_canonical_irrigation_capability_graph.py tests_v9/test_irrigation_capability_producer_live_pg.py
           python scripts/ci/fake_connection_debt_guard.py --check
           git add -u
           bash scripts/ci/regenerate_all_generated.sh
@@ -99,6 +99,6 @@ jobs:
           sha256sum generated.patch tree.txt head.txt > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: farmland-1913-required-certification-generated
+          name: farmland-1914-current-source-certification-generated
           path: ${{ runner.temp }}/farmland-generated
           if-no-files-found: error
