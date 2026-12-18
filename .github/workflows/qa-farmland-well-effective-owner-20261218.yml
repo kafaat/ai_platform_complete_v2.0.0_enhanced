@@ -62,8 +62,29 @@ jobs:
           assert before==[ast.dump(ast.parse(Path(p).read_text())) for p in files]
           subprocess.run(['ruff','check',*files],check=True)
           PY
-      - name: Check connection debt without exceptions
-        run: python scripts/ci/fake_connection_debt_guard.py --check
+      - name: Regenerate measured debt shrink and enforce unchanged admissions
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts/ci')
+          import fake_connection_debt_guard as guard
+          path=Path('docs/architecture/fake_connection_debt.json')
+          before=json.loads(path.read_text())
+          found=guard.survey()
+          target='tests_v9/test_irrigation_capability_producer_live_pg.py'
+          assert not found['unparsed']
+          assert set(before['fake_connection_tests'])-set(found['fake']) == {target}
+          assert not (set(found['fake'])-set(before['fake_connection_tests']))
+          assert found['claiming']==before['claiming_db_enforced']
+          guard._generate()
+          after=json.loads(path.read_text())
+          for key in ('admissions','proven_live','claiming_db_enforced'):
+              assert before[key]==after[key], key
+          assert set(after['fake_connection_tests'])==set(before['fake_connection_tests'])-{target}
+          PY
+          python scripts/ci/fake_connection_debt_guard.py --check
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: farmland-1913-real-pool-replay
