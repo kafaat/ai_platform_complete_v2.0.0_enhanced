@@ -240,6 +240,41 @@ async def test_capability_digest_matches_persisted_owner(jsonb_text, extra, bloc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("jsonb_text", [False, True])
+@pytest.mark.parametrize(
+    "status,eligible,payload,blocked",
+    [
+        ("blocked", False, {"status": "verified", "operational_eligible": True}, True),
+        ("blocked", False, {"status": "verified", "operational_eligible": False}, True),
+        ("verified", False, {"status": "verified", "operational_eligible": True}, True),
+        ("verified", True, {"status": "verified", "operational_eligible": False}, True),
+        ("verified", True, {"status": "verified", "operational_eligible": "true"}, True),
+        ("verified", True, {"status": "verified", "operational_eligible": 1}, True),
+        ("verified", True, {"status": None, "operational_eligible": True}, True),
+        ("verified", True, {"status": "verified", "operational_eligible": True}, False),
+        ("blocked", False, {"status": "blocked", "operational_eligible": False}, False),
+        ("blocked", False, {}, False),
+    ],
+)
+async def test_capability_status_matches_persisted_owner(jsonb_text, status, eligible, payload, blocked):
+    class GraphConn(FakeConn):
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            row.update(status=status, operational_eligible=eligible, payload=self.jsonb(payload))
+            return row
+
+    conn = GraphConn(jsonb_text=jsonb_text)
+    if blocked:
+        with pytest.raises(mod._MalformedCanonicalRow) as exc:
+            await mod._latest_capability_graph(conn, field_id="f1", season_id="s1")
+        assert exc.value.column == "canonical_irrigation_capability_graphs.payload"
+    else:
+        graph = await mod._latest_capability_graph(conn, field_id="f1", season_id="s1")
+        assert graph["status"] == status
+        assert graph["operational_eligible"] is eligible
+
+
+@pytest.mark.asyncio
 async def test_gate_decodes_blocking_reasons_without_splitting_characters():
     class BlockedConn(FakeConn):
         async def fetchrow(self, sql, *args):

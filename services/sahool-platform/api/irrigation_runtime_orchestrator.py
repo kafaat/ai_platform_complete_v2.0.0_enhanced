@@ -128,8 +128,16 @@ async def _latest_capability_graph(conn, *, field_id: str, season_id: str) -> di
         if key in payload and payload[key] != owner_digest:
             raise _MalformedCanonicalRow("canonical_irrigation_capability_graphs.payload")
         payload[key] = owner_digest
-    payload.setdefault("status", str(row["status"]))
-    payload.setdefault("operational_eligible", bool(row["operational_eligible"]))
+    # Relational owner status is authoritative for every graph, including non-well
+    # graphs that do not enter the well-source revalidation branch.
+    owner_status = str(row["status"])
+    owner_eligible = bool(row["operational_eligible"])
+    if ("status" in payload and payload["status"] != owner_status) or (
+        "operational_eligible" in payload and payload["operational_eligible"] is not owner_eligible
+    ):
+        raise _MalformedCanonicalRow("canonical_irrigation_capability_graphs.payload")
+    payload["status"] = owner_status
+    payload["operational_eligible"] = owner_eligible
     return payload
 
 
