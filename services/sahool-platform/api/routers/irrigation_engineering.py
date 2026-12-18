@@ -13,10 +13,6 @@ from pydantic import BaseModel, ConfigDict
 
 from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
 from api.decision_service_client import get_execution_plan_state
-from api.irrigation_capability_producer import (
-    CapabilityInputsUnavailable,
-    publish_irrigation_capability_graph,
-)
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
     CURRENT_CERTIFICATE_SQL,
@@ -57,6 +53,10 @@ from api.irrigation_manual_ledger_bridge import (
     verify_manual_as_applied,
 )
 from api.irrigation_source_binding import aquifer_allocation_blocker
+from api.persisted_canonical_repositories import (
+    CapabilityInputsUnavailable,
+    publish_irrigation_capability_graph,
+)
 from api.platform_runtime import require_permission, tenant_connection
 
 router = APIRouter(prefix="/api/v1/irrigation/engineering", tags=["irrigation-engineering"])
