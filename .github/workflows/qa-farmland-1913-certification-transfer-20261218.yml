@@ -1,0 +1,60 @@
+name: Farmland 1913 verified certification artifacts transfer
+on:
+  push:
+    branches: ['qa/farmland-1913-certification-transfer-20261218']
+permissions:
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      SEED: 9b524e0764b7ccc80abc60c1f03db5e886b9d9b3
+      TARGET: codex/farmland-well-effective-owner-20261218
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 9b524e0764b7ccc80abc60c1f03db5e886b9d9b3
+          persist-credentials: true
+      - name: Verify artifact and transfer only generated release files to draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse HEAD^{tree})" = ccf1a0615769f47ac02adab6081e037df24caf89
+          test "$(git ls-remote origin "refs/heads/$TARGET" | cut -f1)" = "$SEED"
+          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/50246720458 --jq '.conclusion' | grep -Fx success
+          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17205396626 --jq '.workflow_run.id' | grep -Fx 50246720458
+          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17205396626 --jq '.workflow_run.head_sha' | grep -Fx cad3082ea85f7a5ca6c81f1c034a30ffca66f02c
+          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/17205396626/zip > "$RUNNER_TEMP/verified.zip"
+          echo "1aa47c98ffff95f3c038bddaaeb3c5fcf1d5f7734ef261b9c00bfe303cc0eee3  $RUNNER_TEMP/verified.zip" | sha256sum -c -
+          python - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(root / "verified.zip") as z:
+              assert sorted(z.namelist()) == sorted(["generated.patch", "tree.txt", "head.txt", "SHA256SUMS"])
+              assert z.testzip() is None
+              z.extractall(root / "verified")
+          PY
+          (cd "$RUNNER_TEMP/verified"; sha256sum -c SHA256SUMS)
+          test "$(cat "$RUNNER_TEMP/verified/head.txt")" = "$SEED"
+          git apply --check --index "$RUNNER_TEMP/verified/generated.patch"
+          git apply --index "$RUNNER_TEMP/verified/generated.patch"
+          printf '%s\n' release/FILE_CHECKSUMS.sha256 release/SAHOOL_RELEASE_MANIFEST_20260626.json > "$RUNNER_TEMP/allowed"
+          git diff --cached --name-only | LC_ALL=C sort > "$RUNNER_TEMP/actual"
+          LC_ALL=C sort "$RUNNER_TEMP/allowed" | diff -u - "$RUNNER_TEMP/actual"
+          test "$(git write-tree)" = "$(cat "$RUNNER_TEMP/verified/tree.txt")"
+          git diff --cached --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(farmland): transport verified certification release artifacts"
+          test "$(git rev-parse HEAD^{tree})" = "$(cat "$RUNNER_TEMP/verified/tree.txt")"
+          test "$(git ls-remote origin "refs/heads/$TARGET" | cut -f1)" = "$SEED"
+          git push origin "HEAD:refs/heads/$TARGET"
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
