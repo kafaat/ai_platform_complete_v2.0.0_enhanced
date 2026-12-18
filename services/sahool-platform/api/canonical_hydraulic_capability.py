@@ -216,7 +216,10 @@ def build_canonical_hydraulic_capability(
     velocity_cap = min(velocity_caps)
     upper = min(upper, velocity_cap)
     if lower > upper:
-        return {"status": "blocked", "reason": "mainline_velocity_limit_outside_pump_operating_range"}
+        return {
+            "status": "blocked",
+            "reason": "mainline_velocity_limit_outside_pump_operating_range",
+        }
 
     low, high = lower, upper
     if (_finite(evaluate(low).get("margin_head")) or -math.inf) < 0:
