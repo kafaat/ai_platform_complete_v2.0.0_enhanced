@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8148,
+    "files_scanned": 8150,
     "files_by_kind": {
-      "backend": 1340,
+      "backend": 1341,
       "database": 396,
       "governance": 92,
       "mobile": 427,
       "other": 2324,
-      "tests": 2945,
+      "tests": 2946,
       "web": 624
     },
-    "unmapped_artifacts": 3879,
+    "unmapped_artifacts": 3881,
     "ambiguous_artifacts": 290,
     "files_by_reading": {
-      "python_functional": 4469,
+      "python_functional": 4471,
       "raw": 3679
     },
-    "test_dependency_files": 2279,
-    "test_dependency_edges": 7177,
+    "test_dependency_files": 2280,
+    "test_dependency_edges": 7183,
     "test_dependency_bounded_files": 1323,
     "test_dependency_unresolved_relations": 21
   },
@@ -42076,6 +42076,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/sahool-platform/api/irrigation_capability_producer.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/sahool-platform/api/irrigation_capacity_reservation.py",
       "kind": "backend"
     },
@@ -48493,6 +48497,10 @@
     },
     {
       "path": "tests_v9/test_irrigation_and_decision_architecture.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_irrigation_capability_producer_live_pg.py",
       "kind": "tests"
     },
     {
@@ -97035,6 +97043,48 @@
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "source_read",
           "line": 221
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_irrigation_capability_producer_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "shared_test_helper",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_capability_producer.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+          "kind": "import",
+          "line": 18
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 19
+        },
+        {
+          "source": "services/sahool-platform/api/routers/irrigation_engineering.py",
+          "kind": "import",
+          "line": 19
+        },
+        {
+          "source": "tests_v9/test_canonical_irrigation_capability_graph.py",
+          "kind": "import",
+          "line": 22
         }
       ],
       "unresolved": []

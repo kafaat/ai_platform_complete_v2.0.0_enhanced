@@ -6932,6 +6932,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/api/irrigation_capability_producer.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/api/irrigation_capacity_reservation.py",
     "kind": "backend"
   },
@@ -13349,6 +13353,10 @@
   },
   {
     "path": "tests_v9/test_irrigation_and_decision_architecture.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_irrigation_capability_producer_live_pg.py",
     "kind": "tests"
   },
   {
