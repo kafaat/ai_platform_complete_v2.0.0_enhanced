@@ -107,6 +107,9 @@ SELECT a.water_source_id,
        latest.ec_ds_m,
        latest.sampled_at,
        latest.quality,
+       latest.sodium_meq_l,
+       latest.calcium_meq_l,
+       latest.magnesium_meq_l,
        CASE WHEN latest.quality IS NULL THEN EXISTS (
            SELECT 1 FROM irrigation_water_quality_samples any_sample
            WHERE any_sample.tenant_id = a.tenant_id AND any_sample.water_source_id = a.water_source_id
@@ -115,7 +118,8 @@ FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
 LEFT JOIN LATERAL (
-    SELECT q.ec_ds_m, q.sampled_at, q.quality
+    SELECT q.ec_ds_m, q.sampled_at, q.quality,
+           q.sodium_meq_l, q.calcium_meq_l, q.magnesium_meq_l
     FROM irrigation_water_quality_samples q
     WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
       AND q.quality = ANY($3::text[])
@@ -188,6 +192,17 @@ def _float(value: Any) -> float | None:
     return None if value is None else float(value)
 
 
+def _sample_ion(value: Any) -> float | None:
+    """An observed concentration in meq/L, or unknown; never infer or impute."""
+    if isinstance(value, bool) or not isinstance(value, (Decimal, int, float)):
+        return None
+    try:
+        ion = float(value)
+    except (OverflowError, ValueError):
+        return None
+    return ion if math.isfinite(ion) and ion >= 0 else None
+
+
 async def resolve_active_bindings(
     conn: Any, field_id: str, *, now: datetime
 ) -> list[dict[str, Any]]:
@@ -209,6 +224,7 @@ async def resolve_active_bindings(
                 if hasattr(sampled_at, "isoformat")
                 else str(sampled_at),
                 "quality": row["quality"],
+                **{k: _sample_ion(row.get(k)) for k in BLEND_ION_FIELDS},
             }
         bindings.append(
             {
@@ -228,9 +244,9 @@ def summarize_blend_water_quality(bindings: list[dict[str, Any]]) -> dict[str, A
 
     EC is the volume-weighted mean of each source's decision-grade EC. SAR is computed only from
     blended Na/Ca/Mg (meq/L) — never as a weighted mean of per-source SARs, which is a different
-    and wrong number. ``irrigation_water_quality_samples`` records no ion concentrations today, so
-    a live blend reports SAR ``not_computable`` (``source_ions_missing``) rather than a guess; the
-    ion keys are read from ``water_quality`` the moment a producer supplies them.
+    and wrong number. Nullable v312 ion concentrations come exclusively from the same
+    selected decision-grade sample. Unknown ions stay unknown: no reconstruction
+    from per-source SAR or older samples, and no fabricated zero concentrations.
 
     Advisory only: it does NOT relax the per-source gate (``gate_effect`` says so explicitly).
     """
