@@ -42,6 +42,7 @@ jobs:
           git apply --check --index "$RUNNER_TEMP/verified/generated.patch"
           git apply --index "$RUNNER_TEMP/verified/generated.patch"
           cat > "$RUNNER_TEMP/allowed" <<'EOF'
+          SERVICE_REGISTRY.md
           database-audit/generated/database_contract_graph.json
           database-audit/generated/database_tables.csv
           dependency_graph.generated.json
@@ -60,12 +61,31 @@ jobs:
           governance/path2-generated/INTEGRATION_RUNTIME_GOVERNANCE_ARTIFACTS.sha256
           platform_catalog.generated.json
           release/FILE_CHECKSUMS.sha256
+          release/SAHOOL_RELEASE_MANIFEST_20260626.json
+          release/SBOM_MINIMAL.json
           runtime_capability_manifest.generated.json
+          service_inventory.csv
           service_inventory.generated.json
+          tests_v9/test_irrigation_capability_producer_live_pg.py
           EOF
           git diff --cached --name-only | LC_ALL=C sort > "$RUNNER_TEMP/actual"
           LC_ALL=C sort "$RUNNER_TEMP/allowed" | diff -u - "$RUNNER_TEMP/actual"
           test "$(git write-tree)" = "$(cat "$RUNNER_TEMP/verified/tree.txt")"
+          python3 - <<'PY'
+          import ast, json, subprocess
+          from pathlib import Path
+          test = 'tests_v9/test_irrigation_capability_producer_live_pg.py'
+          old = subprocess.check_output(['git','show','HEAD:'+test], text=True)
+          assert ast.dump(ast.parse(old), include_attributes=False) == ast.dump(ast.parse(Path(test).read_text()), include_attributes=False)
+          path = 'docs/architecture/fake_connection_debt.json'
+          old = json.loads(subprocess.check_output(['git','show','HEAD:'+path],text=True))
+          new = json.loads(Path(path).read_text())
+          for key in ('admissions','proven_live','claiming_db_enforced'):
+              assert old[key] == new[key], key
+          assert set(old['fake_connection_tests']) - set(new['fake_connection_tests']) == {test}
+          assert not set(new['fake_connection_tests']) - set(old['fake_connection_tests'])
+          print('AST unchanged; debt shrank by exactly one; admissions and claims unchanged')
+          PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "chore(farmland): transport verified official 1913 artifacts"
