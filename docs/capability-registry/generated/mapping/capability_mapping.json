@@ -72977,7 +72977,7 @@
       ],
       "edges": [
         {
-          "source": "shared/governance/platform_route_budget.py",
+          "source": "scripts/ci/platform_route_classification.py",
           "kind": "import",
           "line": 15
         }
