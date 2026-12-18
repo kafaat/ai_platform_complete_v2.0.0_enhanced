@@ -11,11 +11,11 @@ import asyncpg
 import httpx
 import pytest
 from api import platform_runtime
-from api.irrigation_capability_producer import (
+from api.irrigation_runtime_orchestrator import _latest_capability_graph
+from api.persisted_canonical_repositories import (
     CapabilityInputsUnavailable,
     publish_irrigation_capability_graph,
 )
-from api.irrigation_runtime_orchestrator import _latest_capability_graph
 from api.routers import irrigation_engineering
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
@@ -56,7 +56,7 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
         """)
         root = Path(__file__).resolve().parents[1] / "migrations"
         for version in (168, 170, 171, 172, 173, 174, 175, 176, 214):
-            await db.execute(next(root.glob(f"v{version}_*.sql")).read_text())
+            await db.execute(next(root.glob(f"v{version}_*.sql")).read_text(encoding="utf-8"))
         await db.execute(f"GRANT USAGE ON SCHEMA {schema} TO {role}")
         await db.execute(f"GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA {schema} TO {role}")
 
