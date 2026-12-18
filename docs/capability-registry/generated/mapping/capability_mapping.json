@@ -23151,6 +23151,10 @@
           "score": 8
         },
         {
+          "value": "public.write_imagery_tracking_snapshot @ tests_v9/test_readiness_software_repairs.py:651",
+          "score": 8
+        },
+        {
           "value": "sahool.api @ services/sahool-platform/api/platform_runtime.py:61",
           "score": 8
         },
@@ -24660,7 +24664,7 @@
         "backend": 62,
         "routes": 42,
         "database": 5,
-        "events": 81,
+        "events": 82,
         "web": 39,
         "mobile": 5,
         "tests": 94,
