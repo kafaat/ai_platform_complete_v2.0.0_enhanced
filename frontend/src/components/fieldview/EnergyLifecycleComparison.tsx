@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { clearOfflineQuoteDraft, readOfflineQuote, rememberOfflineQuote } from '../../lib/offlineQuoteDraft';
 import { kongApi } from '../../services/api/client';
 import { getAuthScope, getTenantId } from '../../lib/authStorage';
 import { readAquiferPlanEvidence, type AquiferPlanEvidence } from '../../lib/aquiferPlanEvidence';
@@ -44,7 +45,9 @@ export default function EnergyLifecycleComparison(props: ComparisonProps) {
 
 function ScopedComparison({authScope,areaHa,fieldId,activeSeasonId,networkPlan}: ComparisonProps) {
   const tenant = getTenantId();
-  const [input,setInput]=useState('');
+  const draftKey=fieldId && tenant && authScope && authScope===getAuthScope() && networkPlan===undefined
+    ? JSON.stringify([authScope,tenant,fieldId,activeSeasonId,areaHa]) : '';
+  const [input,setInput]=useState(()=>readOfflineQuote(draftKey));
   const [comparison,setComparison]=useState<Comparison|null>(null);
   const [aquiferRecord,setAquiferRecord]=useState<{
     evidence: AquiferPlanEvidence; status: 'verified' | 'degraded' | 'blocked';
@@ -123,12 +126,25 @@ function ScopedComparison({authScope,areaHa,fieldId,activeSeasonId,networkPlan}:
   },[authScope,fieldId,areaHa,input,networkPlan]);
 
   useEffect(()=>{
+    // Reconnection can remount the field card during data refresh.
+    const save=()=>{
+      if(draftKey && !aquiferRecord && authScope===getAuthScope() && tenant===getTenantId()){
+        rememberOfflineQuote(draftKey,input);
+      }else clearOfflineQuoteDraft();
+    };
+    if(readOfflineQuote(draftKey)!==input || !input || aquiferRecord) clearOfflineQuoteDraft();
+    if(!navigator.onLine) save();
+    window.addEventListener('offline',save);
+    return ()=>window.removeEventListener('offline',save);
+  },[draftKey,input,authScope,tenant,aquiferRecord]);
+
+  useEffect(()=>{
     // Revalidate quotes only, never replay the schedule writer.
     let pending = false;
     const contextChanged = () => {
       if(getAuthScope()===authScope && getTenantId()===tenant) return false;
       revision.current++;
-      setComparison(null);setInput('');setError('');setAquiferRecord(null);
+      clearOfflineQuoteDraft();setComparison(null);setInput('');setError('');setAquiferRecord(null);
       return true;
     };
     const invalidate = () => {
@@ -143,7 +159,7 @@ function ScopedComparison({authScope,areaHa,fieldId,activeSeasonId,networkPlan}:
       void compare(comparison.evaluationDigest);
     };
     // Proposed UI refresh interval. Each successful quote schedules its own next check.
-    const deadline = comparison?.evaluationDigest ? window.setTimeout(refresh, 300_000) : undefined;
+    const deadline = comparison ? window.setTimeout(refresh, 300_000) : undefined;
     window.addEventListener('focus',refresh);
     window.addEventListener('storage',contextChanged);
     window.addEventListener('offline',invalidate);
@@ -190,6 +206,7 @@ function ScopedComparison({authScope,areaHa,fieldId,activeSeasonId,networkPlan}:
     {error && <p role="alert">{error}</p>}
     {comparison && <><p className="text-xs">هذه تقديرات من عروض الأسعار أو المحاكاة وليست قياسات أو تكاليف مسجلة.</p><table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %','مقارنة نطاق الطاقة'].map(x=><th key={x}>{x}</th>)}</tr></thead>
       <tbody>{comparison.options.map(r=><tr key={r.source}><th>{labels[r.source]}</th>{[r.capex,r.annual_opex,r.discounted_cost,r.incremental_roi_pct].map((n,i)=><td key={i}>{n==null?'—':n.toLocaleString('ar')}</td>)}<td>{scopeLabels[r.energyScopeComparison]}</td></tr>)}</tbody></table>
+      {!comparison.evaluationDigest && <p role="status">نتيجة غير مثبتة ببصمة تقييم. أعد المقارنة قبل الاعتماد عليها.</p>}
       {comparison.evaluationDigest && <section>
         <p>بصمة تقييم دورة الحياة <code dir="ltr" className="break-all">{comparison.evaluationDigest}</code></p>
         <button type="button" onClick={()=>void compare(comparison.evaluationDigest)}>تحقق من ثبات التقييم</button>

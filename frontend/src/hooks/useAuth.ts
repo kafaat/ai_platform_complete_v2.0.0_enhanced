@@ -1,3 +1,4 @@
+import { clearOfflineQuoteDraft } from '../lib/offlineQuoteDraft';
 // ═══════════════════════════════════════════════════════════════
 // SAHOOL v8.0 — useAuth.ts (Zustand + persist)
 // ═══════════════════════════════════════════════════════════════
@@ -122,6 +123,7 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: () => {
+        clearOfflineQuoteDraft();
         // S7 — كان الخروج محلّيّاً فقط ⇒ التوكن وكوكي البلاطات صالحان حتى انتهائهما (60 د).
         // نلتقط التوكن ثمّ نمسح الحالة فوراً (لا ينتظر المستخدم الشبكة)، ثمّ نُبلغ الخادم
         // (/auth/logout: إبطال jti + مسح الكوكي). فشلُه أو مهلتُه لا يُبقيان جلسة محلّيّة.
@@ -141,6 +143,7 @@ export const useAuthStore = create<AuthState>()(
       },
 
       setTenant: (id: string) => {
+        clearOfflineQuoteDraft();
         sessionStorage.setItem('sahool_tenant_id', id);
         // زامِن user.tenant_id مع المصدر القانونيّ (tenantId) كي لا تقرأ أيّ hook
         // (user?.tenant_id) مستأجِراً قديماً بعد التبديل — مصدر واحد متّسق (F5-02/F5-05).

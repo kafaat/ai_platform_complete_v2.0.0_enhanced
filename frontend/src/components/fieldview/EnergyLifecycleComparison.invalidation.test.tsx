@@ -125,3 +125,70 @@ describe('lifecycle evaluation invalidation',()=>{
     } finally {vi.useRealTimers();}
   });
 });
+
+it('labels and expires an unpinned legacy response without replaying it',async()=>{
+  mocks.post.mockReset(); mocks.scope.mockReturnValue(props.authScope); mocks.tenant.mockReturnValue('tenant-a');
+  vi.useFakeTimers();
+  try {
+    setup();
+    mocks.post.mockResolvedValueOnce({data:fixture().data});
+    await act(async()=>{fireEvent.click(screen.getByText('قارن تكاليف الطاقة'));});
+    expect(screen.getByText(/نتيجة غير مثبتة/)).toBeTruthy();
+    await act(async()=>{vi.advanceTimersByTime(300000);});
+    expect(screen.queryByText(/نتيجة غير مثبتة/)).toBeNull();
+    expect(screen.queryAllByRole('table')).toHaveLength(0);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+describe('offline manual draft',()=>{
+  beforeEach(()=>{
+    mocks.post.mockReset(); mocks.scope.mockReturnValue(props.authScope); mocks.tenant.mockReturnValue('tenant-a');
+  });
+
+  it('restores input without a quote or automatic submission after remount',async()=>{
+    const {view}=await displayed();
+    const draft=(screen.getByRole('textbox') as HTMLTextAreaElement).value;
+    fireEvent(window,new Event('offline'));
+    view.unmount();
+    fireEvent(window,new Event('online'));
+    render(<EnergyLifecycleComparison {...props}/>);
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(draft);
+    expect(screen.queryByText(digest)).toBeNull();
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByRole('textbox'),{target:{value:''}});
+  });
+
+  it.each([{fieldId:'pivot-b'},{activeSeasonId:'winter'},{areaHa:12},{authScope:'other'}])('discards on context change %j',change=>{
+    const {view}=setup();
+    fireEvent(window,new Event('offline'));
+    view.unmount();
+    const next=render(<EnergyLifecycleComparison {...props} {...change}/>);
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+    next.rerender(<EnergyLifecycleComparison {...props}/>);
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+  });
+});
+
+it('drops offline draft when tenant storage changes independently',()=>{
+  mocks.scope.mockReturnValue(props.authScope); mocks.tenant.mockReturnValue('tenant-a');
+  const {view}=setup();
+  fireEvent(window,new Event('offline'));
+  view.unmount();
+  mocks.tenant.mockReturnValue('tenant-b');
+  render(<EnergyLifecycleComparison {...props}/>);
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+});
+
+it('expires offline draft after two minutes',()=>{
+  vi.useFakeTimers();
+  try{
+    mocks.scope.mockReturnValue(props.authScope); mocks.tenant.mockReturnValue('tenant-a');
+    const {view}=setup();
+    fireEvent(window,new Event('offline'));
+    view.unmount();
+    vi.advanceTimersByTime(120_000);
+    render(<EnergyLifecycleComparison {...props}/>);
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+  }finally{vi.useRealTimers();}
+});
