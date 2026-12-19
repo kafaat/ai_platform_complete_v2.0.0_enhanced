@@ -247,9 +247,15 @@ async def handle_delivered_message(raw: bytes, *, post_fn: PostFn) -> dict[str, 
         return {"outcome": "skipped", "reason": str(exc)}
 
     tenant_id = envelope.get("tenant_id")
-    # Never invoke the service-authenticated owner POST with a missing or coerced tenant.
-    # A redelivery cannot repair the immutable envelope; use the existing permanent/DLQ path.
-    if not isinstance(tenant_id, str) or not tenant_id or tenant_id != tenant_id.strip():
+    # The service-authenticated POST sends this identity verbatim in an HTTP header.
+    # An immutable invalid identity belongs on the permanent/DLQ path.
+    if (
+        not isinstance(tenant_id, str)
+        or not tenant_id
+        or not tenant_id.isascii()
+        or not tenant_id.isprintable()
+        or tenant_id != tenant_id.strip()
+    ):
         logger.warning("dispatch relay: invalid tenant identity in envelope")
         return {"outcome": "skipped", "reason": "invalid_tenant_id"}
     status, resp = await post_fn(tenant_id, body)
@@ -262,9 +268,7 @@ async def handle_delivered_message(raw: bytes, *, post_fn: PostFn) -> dict[str, 
         # HTTP success alone does not establish durable delivery. Bind the receipt to
         # this tenant and event before acknowledging JetStream; otherwise retry.
         if (
-            isinstance(tenant_id, str)
-            and bool(tenant_id.strip())
-            and isinstance(resp, dict)
+            isinstance(resp, dict)
             and all(resp.get(flag) is True for flag in ("accepted", "authoritative", "persisted"))
             and resp.get("tenant_id") == tenant_id
             and resp.get("dispatch_state") == expected_state

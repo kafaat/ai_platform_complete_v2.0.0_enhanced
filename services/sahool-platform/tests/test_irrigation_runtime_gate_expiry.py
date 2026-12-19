@@ -5,6 +5,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from api import irrigation_runtime_orchestrator as runtime
+from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
+from api.canonical_irrigation_capability_graph import PRODUCT_VERSION as GRAPH_VERSION
 
 
 @pytest.mark.parametrize(
@@ -82,9 +84,14 @@ def test_reopened_transaction_rechecks_effective_commissioning_gate(
 
     async def capability(*args, **kwargs):
         return {
+            "product_version": GRAPH_VERSION,
             "capability_digest": "cap",
             "status": final_graph[0],
             "operational_eligible": final_graph[1],
+            "evidence": {
+                "hydraulic_capability_digest": "a" * 64,
+                "hydraulic_product_version": HYDRAULIC_VERSION,
+            },
         }
 
     monkeypatch.setattr(runtime, "datetime", Clock)

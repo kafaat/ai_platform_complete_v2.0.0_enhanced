@@ -14,7 +14,9 @@ import asyncio
 import json
 import sys
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -432,11 +434,25 @@ async def test_unverified_owner_receipt_is_not_acked(bad):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("tenant_id", [None, "المستأجر", "tenant-\x7f"])
 @pytest.mark.parametrize("dlq_available", [True, False])
-async def test_invalid_tenant_dead_letters_before_termination(tmp_path, monkeypatch, dlq_available):
-    hb, _read, _evaluate = _heartbeat_in(tmp_path, monkeypatch)
-    rec = _Recorder()
-    msg = _JsMsg(_envelope(tenant_id=None))
+async def test_invalid_tenant_dead_letters_before_termination(
+    tmp_path, monkeypatch, dlq_available, tenant_id
+):
+    hb, read, _evaluate = _heartbeat_in(tmp_path, monkeypatch)
+    real_client = httpx.AsyncClient
+    transport = Mock(return_value=httpx.Response(503))
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(transport), **kwargs),
+    )
+    monkeypatch.setattr(worker, "decision_service_url", lambda: "http://relay.test")
+    monkeypatch.setattr(
+        worker, "decision_service_headers", lambda *, tenant_id: {"X-Tenant-Id": tenant_id}
+    )
+    post = AsyncMock(wraps=worker._default_post)
+    msg = _JsMsg(_envelope(tenant_id=tenant_id))
     published = []
 
     class _JS:
@@ -446,13 +462,15 @@ async def test_invalid_tenant_dead_letters_before_termination(tmp_path, monkeypa
             if not dlq_available:
                 raise RuntimeError("fixture DLQ unavailable")
 
-    await worker.make_message_handler(rec.post, hb, js=_JS())(msg)
-    assert rec.calls == []
+    await worker.make_message_handler(post, hb, js=_JS())(msg)
+    post.assert_not_awaited()
+    transport.assert_not_called()
     assert len(published) == 1
     assert published[0][0] == worker.DLQ_SUBJECT
     assert published[0][1]["envelope"] == msg.data.decode()
     assert "invalid_tenant_id" in published[0][1]["reason"]
     assert [s[0] for s in msg.settled] == ["term" if dlq_available else "nak"]
+    assert read(worker.WORKER_NAME)["current_state"] == "running"
 
 
 @pytest.mark.asyncio

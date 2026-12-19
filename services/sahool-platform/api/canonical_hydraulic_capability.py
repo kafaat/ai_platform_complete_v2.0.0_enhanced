@@ -15,6 +15,8 @@ from typing import Any
 
 SCHEMA_VERSION = "canonical_hydraulic_capability.v1"
 PRODUCT_VERSION = "hydraulic-capability/1.1.0"
+HYDRAULIC_REQUALIFICATION_REQUIRED = "canonical_hydraulic_capability_requalification_required"
+HYDRAULIC_VERSION_MISMATCH = "hydraulic_capability_product_version_mismatch"
 RHO_WATER = 998.2
 G = 9.80665
 KINEMATIC_VISCOSITY = 1.004e-6
@@ -323,8 +325,8 @@ def hydraulic_capability_to_mpc_constraints(
     if data.get("product_version") != PRODUCT_VERSION:
         return {
             "status": "blocked",
-            "reason": "canonical_hydraulic_capability_requalification_required",
-            "blocking_reasons": ["hydraulic_capability_product_version_mismatch"],
+            "reason": HYDRAULIC_REQUALIFICATION_REQUIRED,
+            "blocking_reasons": [HYDRAULIC_VERSION_MISMATCH],
         }
     return {
         "status": "available",

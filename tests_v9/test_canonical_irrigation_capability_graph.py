@@ -1,10 +1,12 @@
 from datetime import UTC, datetime
 
 import pytest
+from api.canonical_hydraulic_capability import PRODUCT_VERSION, build_canonical_hydraulic_capability
 from api.canonical_irrigation_capability_graph import (
     build_canonical_irrigation_capability_graph,
     irrigation_capability_graph_to_mpc_constraints,
 )
+from test_canonical_hydraulic_velocity_envelope import _pipe
 
 
 def _well(**overrides):
@@ -30,6 +32,7 @@ def _hydraulic(**overrides):
     data = {
         "tenant_id": "tenant-1",
         "project_id": "project-1",
+        "product_version": PRODUCT_VERSION,
         "status": "verified",
         "operational_eligible": True,
         "well_id": "well-1",
@@ -164,6 +167,66 @@ def test_builds_verified_weakest_link_graph():
         ["main-pump", "pivot-1"],
         ["pivot-1"],
     ]
+
+
+@pytest.mark.parametrize("version", ["hydraulic-capability/1.0.0", None, "unsupported"])
+def test_graph_requires_requalified_hydraulics(version):
+    hydraulic = _hydraulic(maximum_deliverable_flow_lps=60.0)
+    if version is None:
+        del hydraulic["product_version"]
+    else:
+        hydraulic["product_version"] = version
+    graph = _build(hydraulic_capability=hydraulic)
+    constraints = irrigation_capability_graph_to_mpc_constraints(graph)
+    assert graph.status == "blocked"
+    assert not graph.operational_eligible
+    assert graph.weakest_link == "hydraulic"
+    assert constraints["status"] == "blocked"
+    assert (
+        "HYDRAULIC::hydraulic_capability_product_version_mismatch"
+        in (constraints["blocking_reasons"])
+    )
+    assert "maximum_flow_lps" not in constraints
+
+
+def test_current_pipe_velocity_limit_reaches_graph_mpc():
+    well = _well(maximum_flow_lps=60.0)
+    hydraulic = build_canonical_hydraulic_capability(
+        tenant_id="tenant-1",
+        project_id="project-1",
+        well_capability=well,
+        pump={
+            "pump_id": "pump-1",
+            "certification_status": "certified",
+            "motor_efficiency": 0.92,
+            "curve_points": [
+                {"flow_lps": 10.0, "head_m": 90.0, "efficiency": 0.68},
+                {"flow_lps": 65.0, "head_m": 70.0, "efficiency": 0.72},
+            ],
+        },
+        segments=[_pipe(200.0, 1.0)],
+        target={
+            "target_asset_id": "machine-1",
+            "required_inlet_pressure_bar": 2.0,
+            "elevation_gain_m": 0.0,
+            "requested_flow_lps": 20.0,
+        },
+    )
+    graph = _build(well_capability=well, hydraulic_capability=hydraulic)
+    constraints = irrigation_capability_graph_to_mpc_constraints(graph)
+    assert constraints["status"] == "available"
+    assert constraints["maximum_flow_lps"] == pytest.approx(31.415927, abs=1e-6)
+    assert graph.evidence["hydraulic_capability_digest"] == hydraulic.capability_digest
+    assert graph.evidence["hydraulic_product_version"] == PRODUCT_VERSION
+
+
+def test_saved_graph_cannot_supply_constraints_without_qualified_hydraulics():
+    saved = _build().to_dict()
+    del saved["evidence"]["hydraulic_product_version"]
+    constraints = irrigation_capability_graph_to_mpc_constraints(saved)
+    assert constraints["status"] == "blocked"
+    assert constraints["reason"] == "canonical_hydraulic_capability_requalification_required"
+    assert "maximum_flow_lps" not in constraints
 
 
 def test_controller_telemetry_failure_blocks_entire_graph():
