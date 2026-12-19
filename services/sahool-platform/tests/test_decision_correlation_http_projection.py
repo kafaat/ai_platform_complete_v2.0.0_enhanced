@@ -224,7 +224,8 @@ def test_outcome_verification_requires_tenant_bound_owner_receipt(monkeypatch, t
         for dependency in route.dependant.dependencies:
             if dependency.name == "user":
                 app.dependency_overrides[dependency.call] = lambda: USER
-    response = TestClient(app).post("/api/v1/execution-requests/exec_1/verify-outcome", json=payload)
+    url = "/api/v1/execution-requests/exec_1/verify-outcome"
+    response = TestClient(app).post(url, json=payload)
     if tenant_id == str(USER.tenant_id):
         assert response.status_code == 200, response.text
         assert response.json()["outcome_id"] == "out_1"
