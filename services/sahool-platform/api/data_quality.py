@@ -40,16 +40,21 @@ def assess_data_quality(assumptions: list[str]) -> dict:
     """يُحوّل قائمة افتراضات إلى حقول جودة منظَّمة — نقيّ حتميّ.
 
     يتجاهل الرموز المجهولة، ويزيل التكرار محافظاً على الترتيب. الجزاءات تُخصم من 1.0
-    وتُقصّ عند أرضيّة. الجودة: high ≥0.8 / medium ≥0.5 / وإلّا low.
+    وتُقصّ عند أرضيّة ثم تُقرّب إلى منزلتين. الجودة: high ≥0.8 (إلّا عند وجود
+    uncalibrated_model) / medium ≥0.5 / وإلّا low.
     """
     seen = [a for a in dict.fromkeys(assumptions) if a in _PENALTY]
     conf = 1.0
     for a in seen:
         conf -= _PENALTY[a]
-    conf = max(_CONFIDENCE_FLOOR, min(1.0, conf))
-    quality = "high" if conf >= 0.8 else "medium" if conf >= 0.5 else "low"
+    # صنّف نفس القيمة المعروضة؛ لا تدع ضوضاء الفاصلة العائمة تغيّر الحدّ.
+    conf = round(max(_CONFIDENCE_FLOOR, min(1.0, conf)), 2)
+    if conf >= 0.8 and "uncalibrated_model" not in seen:
+        quality = "high"
+    else:
+        quality = "medium" if conf >= 0.5 else "low"
     return {
-        "confidence": round(conf, 2),
+        "confidence": conf,
         "data_quality": quality,
         "assumptions": seen,
         "assumptions_ar": [ASSUMPTION_LABELS_AR[a] for a in seen],
