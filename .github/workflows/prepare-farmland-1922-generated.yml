@@ -1,104 +1,62 @@
-name: Farmland 1922 reconciled native regression and official regeneration
+name: Farmland 1922 export verified generated tree
 on:
   push:
     branches: [ci/prepare-farmland-1922-reconcile-697189d8]
     paths: [.github/workflows/prepare-farmland-1922-generated.yml]
 permissions:
-  contents: read
-env:
-  PYTHONDONTWRITEBYTECODE: '1'
-  SEED: bc04b0d9650483c0d0c9477321b4242140cc3a66
-  BASE: 697189d8f627df48e9cd1d8eea1d70227b985b18
+  contents: write
+  actions: read
 jobs:
-  verify:
+  export:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 10
+    env:
+      SEED: bc04b0d9650483c0d0c9477321b4242140cc3a66
+      BASE: 697189d8f627df48e9cd1d8eea1d70227b985b18
+      TARGET: refs/heads/ci/evidence-farmland-1922-verified-bc04b0d9
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: bc04b0d9650483c0d0c9477321b4242140cc3a66
           fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - name: Install official generator and focused test dependencies
-        run: |
-          python -m pip install -c constraints-ci-tools.txt ruff
-          python -m pip install pytest==9.1.1 pytest-asyncio PyYAML==6.0.2 jsonschema==4.26.0 'httpx>=0.27.0'
-      - name: Verify exact source scope
+          persist-credentials: true
+      - name: Fetch exact successful artifact and verify patch
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SEED"
-          git merge-base --is-ancestor "$BASE" "$SEED"
-          printf '%s\n' services/sahool-platform/api/irrigation_dispatch_relay_worker.py tests/irrigation/test_gate_b_dispatch_relay_worker.py | LC_ALL=C sort > "$RUNNER_TEMP/expected"
-          git diff --name-only "$BASE" "$SEED" | LC_ALL=C sort > "$RUNNER_TEMP/actual"
-          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
-          test -z "$(git status --porcelain)"
-      - name: Apply official formatter to exact changed test only
-        run: |
-          ruff check services/sahool-platform/api/irrigation_dispatch_relay_worker.py tests/irrigation/test_gate_b_dispatch_relay_worker.py
-          ruff format tests/irrigation/test_gate_b_dispatch_relay_worker.py
-          ruff format --check services/sahool-platform/api/irrigation_dispatch_relay_worker.py tests/irrigation/test_gate_b_dispatch_relay_worker.py
-      - name: Native RED and GREEN relay regression (in-process owner recorder, no live claim)
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/verified"
-          src=services/sahool-platform/api/irrigation_dispatch_relay_worker.py
-          tests=tests/irrigation/test_gate_b_dispatch_relay_worker.py
-          test "$(git rev-parse "HEAD:$tests")" = 23d836a861282f27bb6acbaa948f19750d802724
-          formatted_test=$(git hash-object "$tests")
-          test -z "$(git diff --name-only -- ':(exclude)tests/irrigation/test_gate_b_dispatch_relay_worker.py')"
-          test "$(git hash-object "$src")" = ed338c8ee24ef30b2a9667daf3f429b5eaaee6ea
-          trap 'git restore -- "$src"' EXIT
-          git show "$BASE:$src" > "$src"
-          test "$(git hash-object "$src")" = 1179d5dfdd29f696ccc1934da1eec39e08585951
-          set +e
-          PYTHONPATH="$PWD" python -m pytest -q --noconftest -o addopts= -o asyncio_mode=auto -p no:cacheprovider "$tests" -k 'invalid_event_type_dead_letters_before_termination' --junitxml="$RUNNER_TEMP/verified/red.xml" > "$RUNNER_TEMP/verified/red.txt" 2>&1
-          rc=$?
-          set -e
-          cat "$RUNNER_TEMP/verified/red.txt"
-          test "$rc" = 1
-          python - "$RUNNER_TEMP/verified/red.xml" <<'PY'
-          import sys, xml.etree.ElementTree as ET
-          suites = ET.parse(sys.argv[1]).getroot()
-          cases = list(suites.iter("testcase"))
-          assert len(cases) == 18, len(cases)
-          assert all(c.find("failure") is not None and c.find("error") is None for c in cases)
-          assert all("test_invalid_event_type_dead_letters_before_termination" in c.attrib["name"] for c in cases)
-          assert all("assert len(published) == 1" in (c.find("failure").text or "") for c in cases)
-          PY
-          git restore -- "$src"
-          test "$(git hash-object "$src")" = ed338c8ee24ef30b2a9667daf3f429b5eaaee6ea
-          PYTHONPATH="$PWD" python -m pytest -q --noconftest -o addopts= -o asyncio_mode=auto -p no:cacheprovider "$tests" tests/irrigation/test_gate_b_dispatch_relay_and_contract.py tests/irrigation/test_gate_b_dispatch_relay_identity_shape.py --junitxml="$RUNNER_TEMP/verified/green.xml" | tee "$RUNNER_TEMP/verified/green.txt"
-          python - "$RUNNER_TEMP/verified/green.xml" <<'PY'
-          import sys, xml.etree.ElementTree as ET
-          cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
-          assert len(cases) >= 18
-          assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
-          assert len([c for c in cases if "test_invalid_event_type_dead_letters_before_termination" in c.attrib["name"]]) == 18
-          PY
-          test "$(git hash-object "$tests")" = "$formatted_test"
-          test -z "$(git diff --name-only -- ':(exclude)tests/irrigation/test_gate_b_dispatch_relay_worker.py')"
-      - name: Official regeneration and read-only validation
-        run: |
-          set -euo pipefail
-          bash scripts/ci/regenerate_all_generated.sh
-          python scripts/ci/integration_runtime_governance_closure.py --check
-          git add -A
-          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e docs/architecture/platform_extraction_map.json ':(exclude)frontend/src/lib/platformCatalog.generated.ts' ':(exclude)tests/irrigation/test_gate_b_dispatch_relay_worker.py'
-          ruff format --check tests/irrigation/test_gate_b_dispatch_relay_worker.py
+          test "$(git ls-remote origin refs/heads/codex/farmland-1922-reconcile-697189d8 | cut -f1)" = "$SEED"
+          test "$(git ls-remote origin refs/heads/codex/farmland-w3-open-pr-carrier-20261219 | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = '0dd69947114faf37888db04efedf259cea650555'
+          test -z "$(git ls-remote origin "$TARGET")"
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50497054726" --jq '.conclusion' | grep -Fx success
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17313708126" --jq '.workflow_run.id' | grep -Fx 50497054726
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17313708126/zip" > verified.zip
+          echo 'b66f8ab306550056648ba2ac86c3dab33e5997b528f55ff40efea4bdf9c736e5  verified.zip' | sha256sum -c -
+          mkdir verified-export
+          cd verified-export
+          unzip -q ../verified.zip
+          sha256sum -c SHA256SUMS
+          grep -Fx "seed=$SEED" identity
+          grep -Fx "base_observed=$BASE" identity
+          grep -Fx "seed_tree=$(git -C "$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}')" identity
+          grep -F '18 failed' red.txt
+          grep -F '93 passed' green.txt
+          cd "$GITHUB_WORKSPACE"
+          git apply --index "$RUNNER_TEMP/verified-export/generated.patch"
           git diff --cached --check
-          git diff --cached --stat
-          git diff --cached --binary --full-index > "$RUNNER_TEMP/verified/generated.patch"
-          git diff --cached --name-status > "$RUNNER_TEMP/verified/paths.txt"
-          git diff --cached --name-only -z | tar --null -T - -czf "$RUNNER_TEMP/verified/changed-files.tar.gz"
-          printf 'seed=%s\nbase_observed=%s\nseed_tree=%s\ngenerated_tree=%s\n' "$SEED" "$BASE" "$(git rev-parse 'HEAD^{tree}')" "$(git write-tree)" > "$RUNNER_TEMP/verified/identity"
-          (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt changed-files.tar.gz identity red.txt green.txt red.xml green.xml > SHA256SUMS)
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: verified-farmland-1922-reconciled
-          path: ${{ runner.temp }}/verified/
-          if-no-files-found: warn
-          retention-days: 7
+          test "$(git diff --cached --name-only | wc -l)" = 14
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e docs/architecture/platform_extraction_map.json ':(exclude)frontend/src/lib/platformCatalog.generated.ts' ':(exclude)tests/irrigation/test_gate_b_dispatch_relay_worker.py'
+          git diff --cached --name-status | diff -u "$RUNNER_TEMP/verified-export/paths.txt" -
+          tree=$(git write-tree)
+          grep -Fx "generated_tree=$tree" "$RUNNER_TEMP/verified-export/identity"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: export verified Farmland 1922 generated tree and test formatting'
+          test "$(git rev-parse HEAD^)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
+          test "$(git ls-remote origin refs/heads/codex/farmland-w3-open-pr-carrier-20261219 | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = '0dd69947114faf37888db04efedf259cea650555'
+          git push origin "HEAD:$TARGET"
+          echo "VERIFIED_EXPORT_COMMIT=$(git rev-parse HEAD)"
+          echo "VERIFIED_EXPORT_TREE=$tree"
