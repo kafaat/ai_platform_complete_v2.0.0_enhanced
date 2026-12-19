@@ -1418,6 +1418,7 @@
         "services/sahool-platform/tests/test_spatial_geometry_integrity.py",
         "services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py",
         "services/soil-service/test_soil_p1_spatial_ingest.py",
+        "services/soil-service/test_soil_spatial_validation.py",
         "services/vegetation-analysis-service/test_analysis_spatial_sampling.py",
         "tests_v9/test_geospatial.py",
         "tests_v9/test_spatial_e2e_smoke.py",
@@ -1456,7 +1457,7 @@
           "path": "services/raster-service/trial_zonal_outcomes.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=10, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=11, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

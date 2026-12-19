@@ -10652,6 +10652,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/spatial_validation.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/standards_registry.py",
     "kind": "backend"
   },
@@ -10817,6 +10821,10 @@
   },
   {
     "path": "services/soil-service/test_soil_snapshot_identity.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_spatial_validation.py",
     "kind": "tests"
   },
   {
