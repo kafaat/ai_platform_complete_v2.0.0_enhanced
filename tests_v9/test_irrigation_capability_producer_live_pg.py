@@ -11,6 +11,7 @@ import asyncpg
 import httpx
 import pytest
 from api import platform_runtime
+from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
 from api.irrigation_runtime_orchestrator import _latest_capability_graph
 from api.persisted_canonical_repositories import (
     CapabilityInputsUnavailable,
@@ -313,6 +314,20 @@ async def test_owner_bound_publication_and_rls(monkeypatch):
                     capability_digest=digest,
                 )
 
+            assert await current(graph["capability_digest"])
+
+            async def set_hydraulic_version(version):
+                await db.execute(
+                    "UPDATE canonical_hydraulic_capabilities "
+                    "SET payload=jsonb_set(payload, '{product_version}', to_jsonb($1::text)) "
+                    "WHERE capability_id = 'hydraulic'",
+                    version,
+                )
+
+            assert persisted["evidence"]["hydraulic_product_version"] == HYDRAULIC_VERSION
+            await set_hydraulic_version("hydraulic-capability/1.0.0")
+            assert not await current(graph["capability_digest"])
+            await set_hydraulic_version(HYDRAULIC_VERSION)
             assert await current(graph["capability_digest"])
             # A second valid publication supersedes the first even with identical sources.
             newer = await publish_irrigation_capability_graph(

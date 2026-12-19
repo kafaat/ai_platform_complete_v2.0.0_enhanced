@@ -2938,7 +2938,7 @@
     },
     {
       "expression": "route.router",
-      "line": 189,
+      "line": 196,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -2947,7 +2947,7 @@
     },
     {
       "expression": "route.router",
-      "line": 628,
+      "line": 679,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3333,7 +3333,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "81d95deb8c56107a13c8f2ed2eca76c6104cc3cdd4de959a09b90b669570a73f",
+  "inventory_sha256": "233495596b9b4400788da2be6b512043eccf73264cfa9493cb96e6c08698c9fa",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -6043,7 +6043,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 189,
+      "line": 196,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"
@@ -6051,7 +6051,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 628,
+      "line": 679,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"

@@ -16,8 +16,16 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from api.canonical_hydraulic_capability import (
+    HYDRAULIC_REQUALIFICATION_REQUIRED,
+    HYDRAULIC_VERSION_MISMATCH,
+)
+from api.canonical_hydraulic_capability import (
+    PRODUCT_VERSION as HYDRAULIC_PRODUCT_VERSION,
+)
+
 SCHEMA_VERSION = "canonical_irrigation_capability_graph.v1"
-PRODUCT_VERSION = "irrigation-capability-graph/1.0.0"
+PRODUCT_VERSION = "irrigation-capability-graph/1.1.0"
 REQUIRED_LINKS = ("well", "hydraulic", "machine", "sprinkler", "energy", "controller")
 
 
@@ -201,7 +209,7 @@ def build_canonical_irrigation_capability_graph(
     full SHA-256 digest. Any missing or blocked link blocks the whole graph.
     """
     now = now or datetime.now(UTC)
-    scope_errors: dict[str, list[str]] = {}
+    source_errors: dict[str, list[str]] = {}
 
     def scoped(name: str, product: Any) -> dict[str, Any]:
         capability = _as_dict(product)
@@ -217,12 +225,15 @@ def build_canonical_irrigation_capability_graph(
         if reasons:
             # Do not let an unbound product influence diagnostics, evidence,
             # identifiers, quantities, energy windows or the graph digest.
-            scope_errors[name] = sorted(reasons)
+            source_errors[name] = sorted(reasons)
             return {}
         return capability
 
     well = scoped("well", well_capability)
     hydraulic = scoped("hydraulic", hydraulic_capability)
+    if hydraulic and hydraulic.get("product_version") != HYDRAULIC_PRODUCT_VERSION:
+        source_errors["hydraulic"] = [HYDRAULIC_VERSION_MISMATCH]
+        hydraulic = {}
     machine = scoped("machine", machine_capability)
     sprinkler = scoped("sprinkler", sprinkler_capability)
     energy = scoped("energy", energy_capability)
@@ -230,7 +241,7 @@ def build_canonical_irrigation_capability_graph(
     machine_id = str(machine.get("machine_id") or "")
     controller_input = scoped("controller", controller)
     if controller_input and (not machine_id or controller_input.get("machine_id") != machine_id):
-        scope_errors["controller"] = ["CONTROLLER_MACHINE_BINDING_MISMATCH_OR_MISSING"]
+        source_errors["controller"] = ["CONTROLLER_MACHINE_BINDING_MISMATCH_OR_MISSING"]
         controller_input = {}
     controller_state = _controller_state(controller_input, machine_id)
     links = {
@@ -242,9 +253,8 @@ def build_canonical_irrigation_capability_graph(
         "controller": _link_state("controller", controller_state),
     }
 
-    # Only generic scope errors survive rejection. _link_state has already
-    # marked the empty input blocked and has no foreign digest or reasons.
-    for name, reasons in scope_errors.items():
+    # Rejected sources contribute only the rejection reason.
+    for name, reasons in source_errors.items():
         links[name]["blocking_reasons"] = reasons
 
     blockers: list[str] = []
@@ -323,6 +333,7 @@ def build_canonical_irrigation_capability_graph(
     evidence = {
         "well_capability_digest": well.get("capability_digest"),
         "hydraulic_capability_digest": hydraulic.get("capability_digest"),
+        "hydraulic_product_version": hydraulic.get("product_version"),
         "machine_capability_digest": machine.get("capability_digest"),
         "sprinkler_capability_digest": sprinkler.get("capability_digest"),
         "energy_capability_digest": energy.get("capability_digest"),
@@ -384,17 +395,39 @@ def build_canonical_irrigation_capability_graph(
     return CanonicalIrrigationCapabilityGraph(**base, capability_digest=_digest(base))
 
 
+def irrigation_capability_graph_blocker(graph: dict[str, Any]) -> str | None:
+    """Reject saved graphs without versioned proof of the hydraulic source."""
+    if graph.get("status") != "verified" or graph.get("operational_eligible") is not True:
+        return "canonical_irrigation_capability_graph_not_operational"
+    evidence = graph.get("evidence")
+    if graph.get("product_version") != PRODUCT_VERSION or not isinstance(evidence, dict):
+        return HYDRAULIC_REQUALIFICATION_REQUIRED
+    digest = evidence.get("hydraulic_capability_digest")
+    if (
+        evidence.get("hydraulic_product_version") != HYDRAULIC_PRODUCT_VERSION
+        or not isinstance(digest, str)
+        or len(digest) != 64
+    ):
+        return HYDRAULIC_REQUALIFICATION_REQUIRED
+    return None
+
+
 def irrigation_capability_graph_to_mpc_constraints(
     graph: CanonicalIrrigationCapabilityGraph | dict[str, Any],
 ) -> dict[str, Any]:
     """Expose the single governed engineering boundary to irrigation MPC."""
     data = graph.to_dict() if isinstance(graph, CanonicalIrrigationCapabilityGraph) else graph
-    if data.get("status") != "verified" or not data.get("operational_eligible"):
+    reason = irrigation_capability_graph_blocker(data)
+    if reason:
         return {
             "status": "blocked",
-            "reason": "canonical_irrigation_capability_graph_not_operational",
+            "reason": reason,
             "weakest_link": data.get("weakest_link"),
-            "blocking_reasons": list(data.get("blocking_reasons") or ["unknown"]),
+            "blocking_reasons": (
+                [HYDRAULIC_VERSION_MISMATCH]
+                if reason == HYDRAULIC_REQUALIFICATION_REQUIRED
+                else list(data.get("blocking_reasons") or ["unknown"])
+            ),
             "irrigation_capability_digest": data.get("capability_digest"),
         }
     return {

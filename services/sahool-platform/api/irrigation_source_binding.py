@@ -10,9 +10,11 @@ REAL query, not a copy.
 Resolution rule: for a field at instant ``now``, the active bindings are the rows with
 ``status='active'`` whose validity window covers ``now``, ordered by ``priority`` (lower = primary).
 Every active source is returned so a sensitive gate can fail closed on the worst of a blend. For
-each source, the latest DECISION-GRADE water-quality sample is selected (estimated/measured are
-excluded — see canonical_well_capability.DECISION_GRADE_SAMPLE_QUALITIES); when only lower-grade
-samples exist that fact is surfaced so the verdict can distinguish "no sample" from "unvalidated".
+each source, the latest DECISION-GRADE water-quality sample observed at or before ``now`` is
+selected (estimated/measured are excluded — see canonical_well_capability.DECISION_GRADE_SAMPLE_QUALITIES); when only lower-grade
+samples observed at or before ``now`` exist that fact is surfaced so the verdict can distinguish
+"no sample" from "unvalidated". This is observation-time selection, not a reconstruction of
+when evidence was ingested or certified.
 
 The blend actually applied to the field is summarised by ``summarize_blend_water_quality``: EC of
 the blend from the declared mixing ratios, and SAR only from blended ion concentrations. It is
@@ -97,8 +99,9 @@ DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 
 # Resolve active bindings and their evidence in one tenant-scoped statement. The lateral lookup
 # can use the (tenant_id, water_source_id, sampled_at) index and retains the latest eligible sample
-# even if its EC is missing. For equal sample times, prefer missing EC, then highest EC,
-# so conflicting evidence cannot select a less restrictive result; use id for a stable tie.
+# observed no later than the evaluation instant, even if its EC is missing. For equal sample times,
+# prefer missing EC, then highest EC, so conflicting evidence cannot select a less restrictive
+# result; use id for a stable tie.
 ACTIVE_BINDINGS_SQL = """
 SELECT a.water_source_id,
        a.priority,
@@ -107,17 +110,23 @@ SELECT a.water_source_id,
        latest.ec_ds_m,
        latest.sampled_at,
        latest.quality,
+       latest.sodium_meq_l,
+       latest.calcium_meq_l,
+       latest.magnesium_meq_l,
        CASE WHEN latest.quality IS NULL THEN EXISTS (
            SELECT 1 FROM irrigation_water_quality_samples any_sample
            WHERE any_sample.tenant_id = a.tenant_id AND any_sample.water_source_id = a.water_source_id
+             AND any_sample.sampled_at <= $2
        ) ELSE false END AS non_decision_grade_sample_present
 FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
 LEFT JOIN LATERAL (
-    SELECT q.ec_ds_m, q.sampled_at, q.quality
+    SELECT q.ec_ds_m, q.sampled_at, q.quality,
+           q.sodium_meq_l, q.calcium_meq_l, q.magnesium_meq_l
     FROM irrigation_water_quality_samples q
     WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
+      AND q.sampled_at <= $2
       AND q.quality = ANY($3::text[])
     ORDER BY q.sampled_at DESC, q.ec_ds_m DESC NULLS FIRST, q.id ASC
     LIMIT 1
@@ -188,10 +197,24 @@ def _float(value: Any) -> float | None:
     return None if value is None else float(value)
 
 
+def _sample_ion(value: Any) -> float | None:
+    """An observed concentration in meq/L, or unknown; never infer or impute."""
+    if isinstance(value, bool) or not isinstance(value, (Decimal, int, float)):
+        return None
+    try:
+        ion = float(value)
+    except (OverflowError, ValueError):
+        return None
+    # A nonzero NUMERIC below binary64 range must not appear as an observed zero.
+    if not math.isfinite(ion) or ion < 0 or (ion == 0 and value != 0):
+        return None
+    return ion
+
+
 async def resolve_active_bindings(
     conn: Any, field_id: str, *, now: datetime
 ) -> list[dict[str, Any]]:
-    """Resolve the field's active water-source bindings with decision-grade salinity evidence.
+    """Resolve active water-source bindings and decision-grade samples as of ``now``.
 
     ``conn`` is any object exposing asyncpg's ``fetch`` already scoped
     to the caller's tenant (RLS via ``app.current_tenant``). Returns one dict per active source,
@@ -209,6 +232,7 @@ async def resolve_active_bindings(
                 if hasattr(sampled_at, "isoformat")
                 else str(sampled_at),
                 "quality": row["quality"],
+                **{k: _sample_ion(row.get(k)) for k in BLEND_ION_FIELDS},
             }
         bindings.append(
             {
@@ -228,9 +252,9 @@ def summarize_blend_water_quality(bindings: list[dict[str, Any]]) -> dict[str, A
 
     EC is the volume-weighted mean of each source's decision-grade EC. SAR is computed only from
     blended Na/Ca/Mg (meq/L) — never as a weighted mean of per-source SARs, which is a different
-    and wrong number. ``irrigation_water_quality_samples`` records no ion concentrations today, so
-    a live blend reports SAR ``not_computable`` (``source_ions_missing``) rather than a guess; the
-    ion keys are read from ``water_quality`` the moment a producer supplies them.
+    and wrong number. Nullable v312 ion concentrations come exclusively from the same
+    selected decision-grade sample. Unknown ions stay unknown: no reconstruction
+    from per-source SAR or older samples, and no fabricated zero concentrations.
 
     Advisory only: it does NOT relax the per-source gate (``gate_effect`` says so explicitly).
     """
