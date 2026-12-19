@@ -22,7 +22,11 @@ from shared.oauth_middleware import (
 )
 from shared.streamable_http import StreamableHTTPTransport
 
-from shared.field_change_summary import InsufficientObservations, summarize_field_change
+from shared.field_change_summary import (
+    InsufficientObservations,
+    mapped_ndvi_evidence,
+    summarize_field_change,
+)
 from shared.helpers import retry_request
 
 app = FastAPI(title="SAHOOL Sentinel Hub MCP Server", version="2026.1")
@@ -302,6 +306,11 @@ async def list_tools() -> dict[str, Any]:
                             "description": "Optional; must equal the caller token's tenant.",
                         },
                         "index": {"type": "string", "default": "ndvi"},
+                        "include_map": {
+                            "type": "boolean",
+                            "default": False,
+                            "description": "خريطة تغيّر NDVI للخلايا المشتركة ومواضع المعاينة.",
+                        },
                         "since": {
                             "type": "string",
                             "format": "date",
@@ -497,6 +506,30 @@ async def _execute_tool(tool_input: ToolInput, user: dict[str, Any]) -> dict[str
             )
         except InsufficientObservations as exc:
             raise HTTPException(424, detail=str(exc)) from exc
+        if args.get("include_map") is True:
+            if index != "ndvi":
+                raise HTTPException(422, detail="mapped comparison supports NDVI only")
+            token = os.getenv("SAHOOL_AGENT_TOKEN", "").strip()
+            if not token:
+                raise HTTPException(503, detail="mapped comparison not configured")
+            async with httpx.AsyncClient(timeout=60.0, trust_env=False) as client:
+                try:
+                    resp = await client.post(
+                        f"{RASTER_SERVICE_URL}/v1/fields/{field_id}/change",
+                        headers={"X-Tenant-Id": tenant_id, "X-Agent-Token": token},
+                        json={
+                            "index": index,
+                            "date_a": summary["from"]["date"],
+                            "date_b": summary["to"]["date"],
+                            "grid": 16,
+                        },
+                    )
+                    _relay_raster_status(resp)
+                    summary["spatial_evidence"] = mapped_ndvi_evidence(summary, resp.json())
+                except InsufficientObservations as exc:
+                    raise HTTPException(424, detail=str(exc)) from exc
+                except (httpx.HTTPError, ValueError) as exc:
+                    raise HTTPException(502, detail="invalid raster map response") from exc
         return {"content": [{"type": "text", "text": json.dumps(summary, ensure_ascii=False)}]}
     else:
         raise HTTPException(status_code=400, detail=f"Unknown tool: {name}")
