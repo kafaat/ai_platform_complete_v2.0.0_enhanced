@@ -1,5 +1,5 @@
 {
-  "edge_count": 1309,
+  "edge_count": 1312,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3322,6 +3322,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farm_ledger_entries",
+      "to": "db://farm_ledger_entries",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/simple_farm_book.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3883,6 +3893,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/canonical_water_state.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6509,6 +6529,16 @@
       "relation": "READS",
       "resource": "db://soil_observations",
       "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://task_expense_links",
+      "to": "db://task_expense_links",
       "to_kind": "resource"
     },
     {
@@ -13110,7 +13140,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 720,
+    "READS": 723,
     "ROUTES_TO": 87,
     "WRITES": 430
   },
@@ -13127,8 +13157,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1151,
-      "resolved": 1150,
+      "observed": 1154,
+      "resolved": 1153,
       "unresolved_component_paths": 0
     }
   }

@@ -2993,6 +2993,28 @@
     ]
   },
   {
+    "path": "mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart",
+    "kind": "mobile",
+    "candidates": [
+      {
+        "capability_id": "FM-004",
+        "score": 14,
+        "signals": [
+          "path:season",
+          "content:season"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 13,
+        "signals": [
+          "path:farm",
+          "content:farm"
+        ]
+      }
+    ]
+  },
+  {
     "path": "mobile/sahool_app/lib/features/maps/data/maps_api.dart",
     "kind": "mobile",
     "candidates": [
@@ -3055,6 +3077,28 @@
         "signals": [
           "path:field workspace",
           "content:field workspace"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-004",
+        "score": 14,
+        "signals": [
+          "path:season",
+          "content:season"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 14,
+        "signals": [
+          "path:farm",
+          "content:farm"
         ]
       }
     ]

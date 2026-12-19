@@ -452,6 +452,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.invalidation.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.reload.test.tsx",
     "kind": "web"
   },
@@ -10321,6 +10325,38 @@
   },
   {
     "path": "services/sahool-platform/tests/test_vegetative_days.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_book_policy.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_boq.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_cash_http.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_economic_review.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_finance.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_project_cashflows.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_revalidation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_specification.py",
     "kind": "tests"
   },
   {

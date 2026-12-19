@@ -89,7 +89,7 @@ farm_indirect_cost_pools,v101_farm_budget_costing.sql,106,True,True,True,True,Tr
 farm_input_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,1,1
 farm_labor_records,v100_farm_operations_ledger.sql,105,True,True,True,True,True,,1,1,1,True,False,2,1
 farm_ledger_economic_snapshots,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,0,0
-farm_ledger_entries,v211_simple_farm_book.sql,215,True,True,True,True,True,,3,3,3,True,False,2,1
+farm_ledger_entries,v211_simple_farm_book.sql,215,True,True,True,True,True,,3,3,3,True,False,3,1
 farm_ledger_erp_projection_outbox,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,1,0
 farm_ledger_inventory_projections,v102_farm_closed_loop.sql,107,True,True,True,True,True,,1,1,1,True,False,0,0
 farm_ledger_parties,v211_simple_farm_book.sql,215,True,True,True,True,True,,1,1,1,True,False,1,1
@@ -123,7 +123,7 @@ field_state_snapshots,v60_event_snapshots.sql,65,True,True,False,False,True,,0,0
 field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,16,5
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,1,0
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,90,13
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,91,13
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -338,7 +338,7 @@ soil_verification_records,v164_soil_p4_closed_loop.sql,169,True,True,False,False
 soil_visual_observations,v163_soil_p3_assessment_products.sql,168,True,True,False,False,True,,0,0,0,False,True,0,0
 stac_item_registry,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,2,2
 task_cost_history,v276_task_cost_trace.sql,262,True,True,False,False,True,,1,1,1,True,True,1,0
-task_expense_links,v276_task_cost_trace.sql,262,True,True,False,False,True,,1,1,1,True,True,2,1
+task_expense_links,v276_task_cost_trace.sql,262,True,True,False,False,True,,1,1,1,True,True,3,1
 tenant_ai_policies,v124_tenant_ai_policies.sql,130,True,True,True,True,True,,0,0,0,False,False,1,0
 training_datasets,v119_phase10_continuous_learning.sql,125,True,True,True,True,True,,1,1,1,False,False,0,1
 trueup_calibrations,v12_trueup_sharing.sql,15,True,True,True,False,True,,1,1,1,False,True,2,1
