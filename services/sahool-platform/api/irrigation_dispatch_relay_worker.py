@@ -247,6 +247,11 @@ async def handle_delivered_message(raw: bytes, *, post_fn: PostFn) -> dict[str, 
         return {"outcome": "skipped", "reason": str(exc)}
 
     tenant_id = envelope.get("tenant_id")
+    # Never invoke the service-authenticated owner POST with a missing or coerced tenant.
+    # A redelivery cannot repair the immutable envelope; use the existing permanent/DLQ path.
+    if not isinstance(tenant_id, str) or not tenant_id or tenant_id != tenant_id.strip():
+        logger.warning("dispatch relay: invalid tenant identity in envelope")
+        return {"outcome": "skipped", "reason": "invalid_tenant_id"}
     status, resp = await post_fn(tenant_id, body)
     if status in _SETTLED_STATUSES:
         expected_state = (
