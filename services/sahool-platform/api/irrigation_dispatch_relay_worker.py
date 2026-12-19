@@ -231,6 +231,8 @@ async def handle_delivered_message(raw: bytes, *, post_fn: PostFn) -> dict[str, 
         return {"outcome": "skipped", "reason": "malformed_json"}
 
     event_type = envelope.get("event_type")
+    if not isinstance(event_type, str) or not event_type or event_type != event_type.strip():
+        return {"outcome": "skipped", "reason": "invalid_event_type"}
     if event_type not in SUPPORTED_DISPATCH_EVENTS:
         # Not a reservation dispatch event — a wildcard subscription would see other traffic.
         return {"outcome": "skipped", "reason": "unsupported_event"}
