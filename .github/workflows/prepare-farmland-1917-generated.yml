@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SEED: ee852e199dc17674e5dcbe2f9bf6319367a3822f
+  SEED: 1d8b4a2ddc5ae446733caef5c50482881a81a03d
   BASE: 578643732577b468f34c316a1148aae0f3fe2ae1
 jobs:
   verify:
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ee852e199dc17674e5dcbe2f9bf6319367a3822f
+          ref: 1d8b4a2ddc5ae446733caef5c50482881a81a03d
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
