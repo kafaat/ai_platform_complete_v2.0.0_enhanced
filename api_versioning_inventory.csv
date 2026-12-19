@@ -1080,9 +1080,9 @@ soil-service,services/soil-service/routers/p4_workflow.py,133,POST,/v1/fields/{f
 soil-service,services/soil-service/routers/p4_workflow.py,180,GET,/v1/fields/{field_id}/soil/closed-loop,closed_loop,versioned
 soil-service,services/soil-service/routers/p5_certification.py,37,POST,/v1/fields/{field_id}/soil/validations,create_validation,versioned
 soil-service,services/soil-service/routers/p5_certification.py,52,POST,/v1/soil/calibrations/build,create_calibration,versioned
-soil-service,services/soil-service/routers/p5_certification.py,124,POST,/v1/soil/calibrations/{calibration_id}/evaluate,evaluate_calibration,versioned
-soil-service,services/soil-service/routers/p5_certification.py,153,POST,/v1/soil/production-certifications,create_certification,versioned
-soil-service,services/soil-service/routers/p5_certification.py,178,POST,/v1/soil/learning-datasets,create_learning_dataset,versioned
+soil-service,services/soil-service/routers/p5_certification.py,123,POST,/v1/soil/calibrations/{calibration_id}/evaluate,evaluate_calibration,versioned
+soil-service,services/soil-service/routers/p5_certification.py,171,POST,/v1/soil/production-certifications,create_certification,versioned
+soil-service,services/soil-service/routers/p5_certification.py,196,POST,/v1/soil/learning-datasets,create_learning_dataset,versioned
 soil-service,services/soil-service/routers/p6_certification.py,21,POST,/v1/soil/runtime-certifications/evaluate,evaluate_certification,versioned
 soil-service,services/soil-service/routers/p6_certification.py,49,POST,/v1/soil/runtime-certifications/{run_id}/verify,verify_certification,versioned
 soil-service,services/soil-service/routers/p6_certification.py,60,GET,/v1/soil/runtime-certifications/{run_id},get_certification,versioned
