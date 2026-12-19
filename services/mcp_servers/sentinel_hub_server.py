@@ -14,7 +14,6 @@ from typing import Any
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
-from shared.helpers import retry_request
 from shared.oauth_middleware import (
     idempotency_cache_get,
     idempotency_cache_put,
@@ -28,6 +27,7 @@ from shared.field_change_summary import (
     mapped_ndvi_evidence,
     summarize_field_change,
 )
+from shared.helpers import retry_request
 
 app = FastAPI(title="SAHOOL Sentinel Hub MCP Server", version="2026.1")
 # ✅ OTEL
