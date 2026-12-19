@@ -72,6 +72,18 @@ jobs:
         run: |
           bash scripts/ci/apply_migration_manifest.sh \
             --port 5433 --user sahool_test --db sahool_test
+      - name: Provision canonical split Platform roles in the disposable database
+        run: |
+          set -euo pipefail
+          docker exec -i -e PGPASSWORD=test_password \
+            -e PLATFORM_DB_PASSWORD=fixture_platform_only \
+            -e PLATFORM_JOBS_DB_PASSWORD=fixture_jobs_only \
+            sahool-pg psql -X -U sahool_test -d sahool_test \
+            -v ON_ERROR_STOP=1 -v dbname=sahool_test \
+            -v app_role=sahool_app -v jobs_role=sahool_jobs \
+            -v platform_enabled=true -v platform_jobs_enabled=true \
+            -v revoke_direct_imagery_writes=false -v allow_imagery_write_rollback=false \
+            < migrations/helpers/provision_platform_roles.psql
       - name: Install pinned nats-server for the W3-01 outbox proof
         run: |
           set -euo pipefail
@@ -100,6 +112,8 @@ jobs:
           NATS_OUTBOX_LIVE_REQUIRED: "1"
           REDIS_URL: redis://localhost:6380/0
           EXPECTED: ${{ matrix.expected }}
+          TEST_PLATFORM_DSN: postgresql://sahool_platform:fixture_platform_only@localhost:5433/sahool_test
+          TEST_JOBS_DSN: postgresql://sahool_platform_jobs:fixture_jobs_only@localhost:5433/sahool_test
         run: |
           set -euo pipefail
           set +e
@@ -128,6 +142,9 @@ jobs:
               admin = await asyncpg.connect(h["ADMIN_DSN"])
               prefix = "relay-witness-" + uuid.uuid4().hex
               tenant = str(uuid.uuid4())
+              other_tenant = str(uuid.uuid4())
+              app = await asyncpg.connect(os.environ["TEST_PLATFORM_DSN"])
+              jobs_dsn = os.environ["TEST_JOBS_DSN"]
               rc = redis.Redis.from_url(os.environ["REDIS_URL"])
               assert rc.ping()
               with tempfile.TemporaryDirectory() as tmp:
@@ -139,10 +156,46 @@ jobs:
                       js = nc.jetstream()
                       assert (await contract.ensure_stream(js, apply=True))["action"] == "created"
                       consumer = await js.subscribe("sahool.events.>", durable="notif_domain_events", manual_ack=True)
-                      event_id = await h["_emit"](admin, tenant)
-                      assert event_id is not None
-                      assert (await h["_row"](admin, event_id))["status"] == "pending"
-                      async with asyncpg.create_pool(h["ADMIN_DSN"], min_size=4, max_size=4) as pool:
+                      role = await app.fetchrow(
+                          "SELECT current_user AS name, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole "
+                          "FROM pg_roles WHERE rolname=current_user"
+                      )
+                      assert tuple(role) == ("sahool_platform", False, False, False, False), dict(role)
+                      event_id = await h["_emit"](app, tenant)
+                      other_id = await h["_emit"](app, other_tenant)
+                      assert event_id is not None and other_id is not None and event_id != other_id
+                      expected_events = {str(event_id): tenant, str(other_id): other_tenant}
+                      for eid in (event_id, other_id):
+                          assert (await h["_row"](admin, eid))["status"] == "pending"
+
+                      async def assert_visibility(*, delivered):
+                          for scope, own, foreign in ((tenant, event_id, other_id), (other_tenant, other_id, event_id)):
+                              await app.execute("SELECT set_config('app.current_tenant', $1, false)", scope)
+                              rows = await app.fetch(
+                                  "SELECT event_id, status FROM event_outbox WHERE event_id=ANY($1::uuid[])",
+                                  [own, foreign],
+                              )
+                              assert [(r["event_id"], r["status"]) for r in rows] == [(own, "sent" if delivered else "pending")], rows
+                              if delivered:
+                                  attempts = await app.fetch(
+                                      "SELECT a.tenant_id, a.outcome FROM outbox_delivery_attempts a "
+                                      "JOIN event_outbox o ON a.outbox_id=o.outbox_id WHERE o.event_id=ANY($1::uuid[])",
+                                      [own, foreign],
+                                  )
+                                  assert [(str(r["tenant_id"]), r["outcome"]) for r in attempts] == [(scope, "published")], attempts
+                          await app.execute("SELECT set_config('app.current_tenant', '', false)")
+                          assert await app.fetchval("SELECT count(*) FROM event_outbox WHERE event_id=ANY($1::uuid[])", [event_id, other_id]) == 0
+
+                      await assert_visibility(delivered=False)
+                      async with asyncpg.create_pool(jobs_dsn, min_size=4, max_size=4) as pool:
+                          async with pool.acquire() as conn:
+                              role = await conn.fetchrow(
+                                  "SELECT current_user AS name, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole "
+                                  "FROM pg_roles WHERE rolname=current_user"
+                              )
+                              assert tuple(role) == ("sahool_platform_jobs", False, True, False, False), dict(role)
+                              assert await conn.fetchval("SELECT count(*) FROM event_outbox WHERE event_id=ANY($1::uuid[])", [event_id, other_id]) == 2
+                          print("CANONICAL_SPLIT_ROLES_AND_PRE_RELAY_RLS_PASS", flush=True)
                           worker = OutboxWorker(pool, make_jetstream_publisher(nc), poll_interval_sec=0.1)
                           first = asyncio.Event()
                           all_entered = asyncio.Event()
@@ -164,17 +217,24 @@ jobs:
                           tasks = [asyncio.create_task(wrapped()) for wrapped in wrappers]
                           relay = None
           
+                          seen = set()
+
                           async def observe():
-                              while (await h["_row"](admin, event_id))["status"] != "sent":
+                              while any(
+                                  row["status"] != "sent"
+                                  for row in [await h["_row"](admin, eid) for eid in (event_id, other_id)]
+                              ):
                                   await asyncio.sleep(0.05)
-                              while True:
+                              while seen != set(expected_events):
                                   msg = await consumer.next_msg(timeout=3)
                                   data = json.loads(msg.data)
-                                  await msg.ack()
-                                  if data["event_id"] == str(event_id):
-                                      assert data["tenant_id"] == tenant
+                                  eid = data["event_id"]
+                                  if eid in expected_events:
+                                      assert eid not in seen
+                                      assert data["tenant_id"] == expected_events[eid]
                                       assert data["event_type"] == "season.closed"
-                                      return
+                                      seen.add(eid)
+                                  await msg.ack()
           
                           try:
                               await asyncio.wait_for(first.wait(), timeout=10)
@@ -191,7 +251,9 @@ jobs:
                                   delivered = True
                               except TimeoutError:
                                   delivered = False
-                              state = (await h["_row"](admin, event_id))["status"]
+                              states = [(await h["_row"](admin, eid))["status"] for eid in (event_id, other_id)]
+                              assert states[0] == states[1], states
+                              state = states[0]
                               print(json.dumps({"held": held, "idle_at_hold": idle, "delivered_while_held": delivered, "state_at_hold": state, "event_id": str(event_id), "tenant_id": tenant}), flush=True)
                               if not delivered:
                                   assert held == 4 and idle == 0 and state == "pending"
@@ -208,7 +270,8 @@ jobs:
                                   print("LEGACY_SWEEP_ACQUIRE_TIMEOUT_CONFIRMED", flush=True)
                                   # Same worker, event and broker must recover after locks unwind.
                                   await asyncio.wait_for(observe(), timeout=20)
-                                  assert (await h["_row"](admin, event_id))["status"] == "sent"
+                                  await assert_visibility(delivered=True)
+                                  print("POST_RECOVERY_TWO_TENANT_RLS_PASS", flush=True)
                                   print("COLD_START_RELAY_STARVATION_REPRODUCED", flush=True)
                                   raise AssertionError("COLD_START_RELAY_STARVATION")
                               release.set()
@@ -220,6 +283,8 @@ jobs:
                                   event_id,
                               )
                               assert [a["outcome"] for a in attempts] == ["published"], attempts
+                              await assert_visibility(delivered=True)
+                              print("POST_DELIVERY_TWO_TENANT_RLS_PASS", flush=True)
                               print("COLD_START_RELAY_DELIVERY_WHILE_HELD_PASS", flush=True)
                           finally:
                               release.set()
@@ -233,6 +298,7 @@ jobs:
                       if nc is not None:
                           await nc.close()
                       broker.stop()
+                      await app.close()
                       await admin.close()
                       rc.close()
           
@@ -242,11 +308,15 @@ jobs:
           set -e
           if [ "$EXPECTED" = RED ]; then
             test "$result" -ne 0
+            grep -Fx CANONICAL_SPLIT_ROLES_AND_PRE_RELAY_RLS_PASS "$RUNNER_TEMP/relay-witness.log"
+            grep -Fx POST_RECOVERY_TWO_TENANT_RLS_PASS "$RUNNER_TEMP/relay-witness.log"
             grep -Fx LEGACY_SWEEP_ACQUIRE_TIMEOUT_CONFIRMED "$RUNNER_TEMP/relay-witness.log"
             grep -Fx COLD_START_RELAY_STARVATION_REPRODUCED "$RUNNER_TEMP/relay-witness.log"
             grep -Fx 'AssertionError: COLD_START_RELAY_STARVATION' "$RUNNER_TEMP/relay-witness.log"
           else
             test "$result" -eq 0
+            grep -Fx CANONICAL_SPLIT_ROLES_AND_PRE_RELAY_RLS_PASS "$RUNNER_TEMP/relay-witness.log"
+            grep -Fx POST_DELIVERY_TWO_TENANT_RLS_PASS "$RUNNER_TEMP/relay-witness.log"
             grep -Fx COLD_START_RELAY_DELIVERY_WHILE_HELD_PASS "$RUNNER_TEMP/relay-witness.log"
           fi
           test -z "$(git status --porcelain --untracked-files=no)"
