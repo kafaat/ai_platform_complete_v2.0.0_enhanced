@@ -9115,7 +9115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6f1ee0ada9d3ba16c35a26dc39ff394be397be9c5383a1bff30cc436a65fcad9"
+          "content": "89760215c1f4b87fe45feb9e7d9e995d06265dbc142df9b2abcc4b1383d7def8"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9215,7 +9215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2dd0fccc7a4d4714a05b1dda72a82b590324f8aa1ff3282ea16da018f12a5b6a"
+          "content": "5fae6670c0253fa7063b68f5105d6a85a58da883bd4b44d3d651f402bb6a413d"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11739,6 +11739,16 @@
         }
       ],
       "name": "migrations/v311_imagery_tracking_snapshot.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b85f1b44f7167380d00ae9d1cb1d292e3127429170c67ba5bdd93b62b1081292"
+        }
+      ],
+      "name": "migrations/v312_water_quality_sample_ions.sql",
       "type": "file"
     },
     {
@@ -27475,7 +27485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "99e4b0c67c32254bc13ede00961d6139709938100c23fda65d7f5249331d7cde"
+          "content": "6e38d4ce1b94caa436d7e7b529845e9ee6105e76b9e7f24b9653f4178b8b8e60"
         }
       ],
       "name": "services/sahool-platform/api/canonical_hydraulic_capability.py",
@@ -27485,7 +27495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ef9952e00c08080757346f34508cfcc827c7732268e8769e5e45bca9e0bd89a5"
+          "content": "a84f1ea0bc725005f59b05defae40d239033bd41b9e761eb15d06783364d578f"
         }
       ],
       "name": "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
@@ -27905,7 +27915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "483e1d250ebf3824d1316e9129f4a5a34d64f8eb8ed3e96aeb060f8dc5748307"
+          "content": "ea60440be23c9beecd24c2b21bbfcd079d0259da2a8762fe53139d93362cb21f"
         }
       ],
       "name": "services/sahool-platform/api/data_quality.py",
@@ -28695,7 +28705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b72ea57ee58d9b53693ec3e6d1411db1b9819c44f1859e93e2ade7cd1a5b08d1"
+          "content": "86a1cd188dfbb93c32b314f88c30947cd0887c587cc9175a1a71cb146272d89c"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_authoritative_resolver.py",
@@ -28775,7 +28785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8604982f0489f26adcaff7b97eff90703f1fcace9959928a0c2be2c5420e7a94"
+          "content": "0cef6fae45bde068416e7f11d69e495fc50f507f7a5634759979f9d08a838106"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
@@ -28955,7 +28965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "efebcfd25c543b304705d64a4e8aeae6697159896c26972fe6749ff53d5964e9"
+          "content": "69177c1b79f42398c0671131956559d2b6dbfd4d240544de5f87d64a0bb7b980"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
@@ -28965,7 +28975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6b1b5e489923e2fc2303d743b8d68b68d442d17f299d4b817d9493d335fa854a"
+          "content": "a14fc6f3be7cd82c611de095f7a7095f5c16b43de3a05ce22f2e00d38953b70b"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_source_binding.py",
@@ -31125,7 +31135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d3180ca05cbd67fec1a353153fd5d7ddb05286a3a3637c566133666121224899"
+          "content": "6b679aba58af8a1148822fb77fe8eb2a4e213b779beca2ac62536bb82e313547"
         }
       ],
       "name": "services/sahool-platform/api/scheduler.py",
@@ -38195,6 +38205,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "d3dd5abb07016f03b5fed014f55aba0185ecd50a921be9e327a222a43f169f90"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_irrigation_binding_ions.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "fe259f2274de6d2b1e0408a9e3eec7e3ca130b39c3a27e6c9972a98ea256bbe9"
         }
       ],
@@ -38259,6 +38279,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_depletion_wiring_guard.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ecf1ec308d6ba4aba383d5497b2526c4ff0ba6b37b41dac24345e17198a1ef53"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py",
       "type": "file"
     },
     {
@@ -38335,7 +38365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "14a82029e31b5f5927c93bb5c14bb1744f93c2a34fc3d612eb3a6c328347284f"
+          "content": "04f87f2e8d50b48bc6c122e505516100364c2833dc43b9d87ae7878765d827a7"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py",
@@ -38355,7 +38385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1d5733503b758a680c1be86f433280b12b9388b1dc942f22e5471da4aac6b1e2"
+          "content": "e2ad04732e2dffdeff4867e6cee85e0dc7362756974122f5e9c342fbb52a3b39"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
@@ -39915,7 +39945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d887446975640c34b498756fea5dc675f1501425fdf14580056da2064d98d8e7"
+          "content": "9012e3e0add99c089520074a85e7f7a27fc036bd62f85c1287a2af760df9820c"
         }
       ],
       "name": "services/sahool-platform/tests/test_scheduler_cluster_singleton.py",

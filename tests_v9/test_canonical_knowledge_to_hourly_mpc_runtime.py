@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
 from api.canonical_irrigation_capability_graph import build_canonical_irrigation_capability_graph
 from api.canonical_root_zone_profile import build_canonical_root_zone_profile
 from api.canonical_sprinkler_runoff_capability import build_canonical_sprinkler_runoff_capability
@@ -113,6 +114,7 @@ def _graph(sprinkler):
         hydraulic_capability={
             "tenant_id": "tenant-1",
             "project_id": "project-1",
+            "product_version": HYDRAULIC_VERSION,
             "status": "verified",
             "operational_eligible": True,
             "well_id": "well-1",

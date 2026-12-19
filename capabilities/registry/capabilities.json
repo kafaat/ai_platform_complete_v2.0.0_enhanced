@@ -151,7 +151,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 82
+        "tests": 83
       }
     },
     {
@@ -3195,7 +3195,12 @@
         "receipts": [],
         "audit_events": []
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "type": "repository",
+          "path": "migrations/v312_water_quality_sample_ions.sql"
+        }
+      ],
       "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=1, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
@@ -5358,6 +5363,7 @@
         "services/sahool-platform/tests/test_dispatch_executor.py",
         "services/sahool-platform/tests/test_dispatch_lifecycle.py",
         "services/sahool-platform/tests/test_dispatch_notification.py",
+        "services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py",
         "services/sahool-platform/tests/test_s5_exec_01_dispatch_cutover.py",
         "tests/irrigation/test_gate_b_dispatch_relay_and_contract.py",
         "tests/irrigation/test_gate_b_dispatch_relay_identity_shape.py",
@@ -5401,7 +5407,7 @@
           "path": "services/sahool-platform/api/irrigation_dispatch_relay.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=18, tests=20, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=18, tests=21, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

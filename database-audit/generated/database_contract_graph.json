@@ -298,6 +298,7 @@
       "v307_r27_owner_write_functions.sql",
       "v310_staging_ownership_sync.sql",
       "v311_imagery_tracking_snapshot.sql",
+      "v312_water_quality_sample_ions.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
@@ -9681,6 +9682,7 @@
       "v307_r27_owner_write_functions.sql",
       "v310_staging_ownership_sync.sql",
       "v311_imagery_tracking_snapshot.sql",
+      "v312_water_quality_sample_ions.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
@@ -9838,7 +9840,7 @@
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 299,
+    "manifest_entries": 300,
     "manifest_missing_count": 0,
     "policies": 249,
     "policy_declarations": 249,
@@ -9846,7 +9848,7 @@
     "rls_enabled": 237,
     "rls_forced": 220,
     "runtime_verified": false,
-    "sql_files": 339,
+    "sql_files": 340,
     "surviving_policies": 242,
     "tables": 369,
     "tenant_column_unknown": 0,
