@@ -1,0 +1,240 @@
+name: Farmland 1919 isolated cold-start outbox witness
+on:
+  push:
+    branches: [ci/farmland-1919-relay-witness-36e60ca6]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - source: 578643732577b468f34c316a1148aae0f3fe2ae1
+            expected: RED
+          - source: 36e60ca6cb4aff9cd2ae7be5f3fb3fca926c27fe
+            expected: GREEN
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ matrix.source }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Pin exact witness source and disposable runner
+        env:
+          SOURCE_SHA: ${{ matrix.source }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "kafaat/ai_platform_complete_v2.0.0_enhanced"
+          test "$GITHUB_REF" = "refs/heads/ci/farmland-1919-relay-witness-36e60ca6"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git rev-parse 'HEAD^{tree}'
+      - name: Start Postgres+PostGIS and Redis, then provision the client from the image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          postgres_base_image=public.ecr.aws/docker/library/postgres@sha256:d4a8e1f88f475ee3e0137fa89d21ebc59f6c6ab16bf369ee92907607cc3455ae
+          postgis_image=sahool-postgis-15:ci
+          redis_image=public.ecr.aws/docker/library/redis@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+          scripts/ci/build_postgis_test_image.sh "$postgres_base_image" 15 "$postgis_image"
+          bash scripts/ci/pull_verified_ci_image.sh "$redis_image" "$RUNNER_TEMP/redis-id"
+          redis_image="$(cat "$RUNNER_TEMP/redis-id")"
+          docker run -d --name sahool-pg \
+            -e POSTGRES_DB=sahool_test -e POSTGRES_USER=sahool_test \
+            -e POSTGRES_PASSWORD=test_password -p 5433:5432 --pull=never "$postgis_image"
+          docker run -d --name sahool-redis -p 6380:6379 --pull=never "$redis_image"
+          # apt بلا مهلة افتراضيّة: مرآة متجمّدة علّقت runner ساعتين (مقيس 2026-08-17
+          # على وظيفة Integration Tests — السجلّ صمت بعد إنشاء الحاويتين مباشرةً،
+          # وحلقة الانتظار المسقوفة لم تبدأ). timeout يفشل سريعاً فيُعاد على runner سليم.
+          bash scripts/ci/provision_pg_client.sh sahool-pg
+          export PATH="${RUNNER_TEMP:-/tmp}/pg-client-shims:$PATH"
+          command -v pg_isready >/dev/null
+          for i in $(seq 1 30); do
+            pg_isready -h localhost -p 5433 -U sahool_test && break
+            echo "بانتظار Postgres ($i)"; sleep 2
+          done
+          pg_isready -h localhost -p 5433 -U sahool_test
+          for i in $(seq 1 30); do
+            docker exec sahool-redis redis-cli ping | grep -qx PONG && break
+            echo "بانتظار Redis ($i)"; sleep 2
+          done
+          docker exec sahool-redis redis-cli ping | grep -qx PONG
+      - run: pip install -r tests_v9/requirements-test.txt -r requirements-irr-f01-test.txt
+      - name: Apply migrations to test DB
+        env:
+          PGPASSWORD: test_password
+        run: |
+          bash scripts/ci/apply_migration_manifest.sh \
+            --port 5433 --user sahool_test --db sahool_test
+      - name: Install pinned nats-server for the W3-01 outbox proof
+        run: |
+          set -euo pipefail
+          dir=/tmp/sahool-nats-server-v2.15.0
+          tgz="$dir/nats-server.tar.gz"
+          sum=5d2c51caca950333aba84911df7d377f826f3a59ec36061c6539105084f65c92
+          mkdir -p "$dir"
+          # A shared host must not hand us a directory someone else controls.
+          if [ -L "$dir" ] || [ ! -O "$dir" ]; then
+            echo "refusing $dir: symlink or not owned by $(id -un)" >&2
+            exit 1
+          fi
+          chmod 700 "$dir"
+          if ! echo "$sum  $tgz" | sha256sum --check --status 2>/dev/null; then
+            curl --fail --location --retry 3 --max-time 90 \
+              https://github.com/nats-io/nats-server/releases/download/v2.15.0/nats-server-v2.15.0-linux-amd64.tar.gz \
+              -o "$tgz"
+          fi
+          echo "$sum  $tgz" | sha256sum --check
+          tar -xzf "$tgz" -C "$dir"
+          "$dir/nats-server-v2.15.0-linux-amd64/nats-server" --version
+      - name: Actual shared-pool scheduler and OutboxWorker run against disposable Redis PostgreSQL JetStream
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          NATS_SERVER_BIN: /tmp/sahool-nats-server-v2.15.0/nats-server-v2.15.0-linux-amd64/nats-server
+          NATS_OUTBOX_LIVE_REQUIRED: "1"
+          REDIS_URL: redis://localhost:6380/0
+          EXPECTED: ${{ matrix.expected }}
+        run: |
+          set -euo pipefail
+          set +e
+          python - <<'PY' 2>&1 | tee "$RUNNER_TEMP/relay-witness.log"
+          import asyncio
+          import json
+          import os
+          import runpy
+          import tempfile
+          import uuid
+          from pathlib import Path
+          
+          h = runpy.run_path("tests_v9/test_nats_outbox_staging_enablement_live.py")
+          assert not h["_WHY"], h["_WHY"]
+          h["_platform_path"]()
+          
+          import asyncpg
+          import nats
+          import redis
+          from api.scheduler import cluster_singleton
+          from api.event_bus import OutboxWorker
+          from shared import nats_stream_contract as contract
+          from shared.broker_url import make_jetstream_publisher
+          
+          async def main():
+              admin = await asyncpg.connect(h["ADMIN_DSN"])
+              prefix = "relay-witness-" + uuid.uuid4().hex
+              tenant = str(uuid.uuid4())
+              rc = redis.Redis.from_url(os.environ["REDIS_URL"])
+              assert rc.ping()
+              with tempfile.TemporaryDirectory() as tmp:
+                  broker = h["_Broker"](Path(tmp))
+                  nc = None
+                  try:
+                      await broker.ready()
+                      nc = await nats.connect(broker.url, max_reconnect_attempts=0, connect_timeout=3)
+                      js = nc.jetstream()
+                      assert (await contract.ensure_stream(js, apply=True))["action"] == "created"
+                      consumer = await js.subscribe("sahool.events.>", durable="notif_domain_events", manual_ack=True)
+                      event_id = await h["_emit"](admin, tenant)
+                      assert event_id is not None
+                      assert (await h["_row"](admin, event_id))["status"] == "pending"
+                      async with asyncpg.create_pool(h["ADMIN_DSN"], min_size=4, max_size=4) as pool:
+                          worker = OutboxWorker(pool, make_jetstream_publisher(nc), poll_interval_sec=0.1)
+                          first = asyncio.Event()
+                          all_entered = asyncio.Event()
+                          release = asyncio.Event()
+                          count = 0
+                          async def sweep():
+                              nonlocal count
+                              count += 1
+                              first.set()
+                              if count == 4:
+                                  all_entered.set()
+                              await release.wait()
+                              async with pool.acquire(timeout=5) as conn:
+                                  assert await conn.fetchval("SELECT 1") == 1
+          
+                          wrappers = [cluster_singleton(sweep, task_name=f"{prefix}-{i}", pool_getter=lambda: pool) for i in range(4)]
+                          for wrapped in wrappers:
+                              wrapped.bind_period(60)
+                          tasks = [asyncio.create_task(wrapped()) for wrapped in wrappers]
+                          relay = None
+          
+                          async def observe():
+                              while (await h["_row"](admin, event_id))["status"] != "sent":
+                                  await asyncio.sleep(0.05)
+                              while True:
+                                  msg = await consumer.next_msg(timeout=3)
+                                  data = json.loads(msg.data)
+                                  await msg.ack()
+                                  if data["event_id"] == str(event_id):
+                                      assert data["tenant_id"] == tenant
+                                      assert data["event_type"] == "season.closed"
+                                      return
+          
+                          try:
+                              await asyncio.wait_for(first.wait(), timeout=10)
+                              try:
+                                  await asyncio.wait_for(all_entered.wait(), timeout=3)
+                              except TimeoutError:
+                                  pass
+                              held = count
+                              idle = pool.get_idle_size()
+                              assert rc.exists(*[f"sahool:scheduler:period:{prefix}-{i}" for i in range(4)]) == held
+                              relay = asyncio.create_task(worker.run())
+                              try:
+                                  await asyncio.wait_for(observe(), timeout=8)
+                                  delivered = True
+                              except TimeoutError:
+                                  delivered = False
+                              state = (await h["_row"](admin, event_id))["status"]
+                              print(json.dumps({"held": held, "idle_at_hold": idle, "delivered_while_held": delivered, "state_at_hold": state, "event_id": str(event_id), "tenant_id": tenant}), flush=True)
+                              release.set()
+                              await asyncio.wait_for(asyncio.gather(*tasks), timeout=20)
+                              assert count == 4
+                              if not delivered:
+                                  # Non-vacuous negative control: the same broker, worker and event
+                                  # complete once scheduler admission no longer holds the pool.
+                                  await asyncio.wait_for(observe(), timeout=20)
+                                  assert held == 4 and idle == 0 and state == "pending"
+                                  print("COLD_START_RELAY_STARVATION_REPRODUCED", flush=True)
+                                  raise AssertionError("COLD_START_RELAY_STARVATION")
+                              assert held == 1 and state == "sent"
+                              attempts = await admin.fetch(
+                                  "SELECT a.outcome FROM outbox_delivery_attempts a JOIN event_outbox o ON a.outbox_id=o.outbox_id WHERE o.event_id=$1 ORDER BY a.attempt_no",
+                                  event_id,
+                              )
+                              assert [a["outcome"] for a in attempts] == ["published"], attempts
+                              print("COLD_START_RELAY_DELIVERY_WHILE_HELD_PASS", flush=True)
+                          finally:
+                              release.set()
+                              worker.stop()
+                              if relay is not None:
+                                  relay.cancel()
+                              for task in tasks:
+                                  task.cancel()
+                              await asyncio.gather(*tasks, *([relay] if relay is not None else []), return_exceptions=True)
+                  finally:
+                      if nc is not None:
+                          await nc.close()
+                      broker.stop()
+                      await admin.close()
+                      rc.close()
+          
+          asyncio.run(main())
+          PY
+          result=${PIPESTATUS[0]}
+          set -e
+          if [ "$EXPECTED" = RED ]; then
+            test "$result" -ne 0
+            grep -Fx COLD_START_RELAY_STARVATION_REPRODUCED "$RUNNER_TEMP/relay-witness.log"
+            grep -Fx 'AssertionError: COLD_START_RELAY_STARVATION' "$RUNNER_TEMP/relay-witness.log"
+          else
+            test "$result" -eq 0
+            grep -Fx COLD_START_RELAY_DELIVERY_WHILE_HELD_PASS "$RUNNER_TEMP/relay-witness.log"
+          fi
+          test -z "$(git status --porcelain --untracked-files=no)"
