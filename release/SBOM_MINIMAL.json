@@ -28785,7 +28785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8604982f0489f26adcaff7b97eff90703f1fcace9959928a0c2be2c5420e7a94"
+          "content": "0c8d737a039fd15167ee4843d0a13969e32aaa528fec91a78a51244287f40a40"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
@@ -38279,6 +38279,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_depletion_wiring_guard.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ecf1ec308d6ba4aba383d5497b2526c4ff0ba6b37b41dac24345e17198a1ef53"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py",
       "type": "file"
     },
     {

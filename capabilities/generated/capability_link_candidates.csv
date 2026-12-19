@@ -204,6 +204,7 @@ DEC-005,test,services/sahool-platform/tests/test_decision_dispatch_endpoint.py,3
 DEC-005,test,services/sahool-platform/tests/test_dispatch_executor.py,3,applied
 DEC-005,test,services/sahool-platform/tests/test_dispatch_lifecycle.py,3,applied
 DEC-005,test,services/sahool-platform/tests/test_dispatch_notification.py,3,applied
+DEC-005,test,services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py,3,applied
 DEC-005,test,services/sahool-platform/tests/test_s5_exec_01_dispatch_cutover.py,3,applied
 DEC-005,test,tests/irrigation/test_gate_b_dispatch_relay_and_contract.py,3,applied
 DEC-005,test,tests/irrigation/test_gate_b_dispatch_relay_identity_shape.py,3,applied
@@ -388,6 +389,7 @@ FM-001,test,services/raster-service/test_tenant_propagation.py,3,applied
 FM-001,test,services/raster-service/test_tile_tenant_query.py,3,applied
 FM-001,test,services/sahool-platform/tests/test_farm_fields_tenant_ownership.py,3,applied
 FM-001,test,services/sahool-platform/tests/test_fields_tenant_arg_completeness_guard.py,3,applied
+FM-001,test,services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py,3,applied
 FM-001,test,services/sahool-platform/tests/test_route_auth_matrix_guard.py,3,applied
 FM-001,test,services/sahool-platform/tests/test_sweep_tenant_enumeration.py,3,applied
 FM-001,test,services/sahool-platform/tests/test_t4_raster_compat_proxy_auth.py,3,applied

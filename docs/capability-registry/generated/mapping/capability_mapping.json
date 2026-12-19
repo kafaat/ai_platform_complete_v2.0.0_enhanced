@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8157,
+    "files_scanned": 8160,
     "files_by_kind": {
       "backend": 1340,
-      "database": 399,
+      "database": 400,
       "governance": 92,
       "mobile": 427,
       "other": 2326,
-      "tests": 2949,
+      "tests": 2951,
       "web": 624
     },
-    "unmapped_artifacts": 3884,
+    "unmapped_artifacts": 3885,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4475,
-      "raw": 3682
+      "python_functional": 4477,
+      "raw": 3683
     },
-    "test_dependency_files": 2284,
-    "test_dependency_edges": 7198,
-    "test_dependency_bounded_files": 1325,
+    "test_dependency_files": 2286,
+    "test_dependency_edges": 7202,
+    "test_dependency_bounded_files": 1326,
     "test_dependency_unresolved_relations": 21
   },
   "capabilities": [
@@ -2514,6 +2514,10 @@
       ],
       "events": [
         {
+          "value": "api.irrigation_dispatch_relay_worker @ services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py:35",
+          "score": 14
+        },
+        {
           "value": "canonical_soil_state.py @ tests_v9/test_w1_01_soil_raster_tenant_contract.py:65",
           "score": 14
         },
@@ -2522,7 +2526,15 @@
           "score": 14
         },
         {
+          "value": "irrigation.reservation.dispatch_failed @ services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py:15",
+          "score": 14
+        },
+        {
           "value": "irrigation.reservation.dispatch_requested @ services/decision-service/tests/test_tenant_binding_force_rls.py:215",
+          "score": 14
+        },
+        {
+          "value": "irrigation.reservation.dispatch_requested @ services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py:15",
           "score": 14
         },
         {
@@ -2668,6 +2680,14 @@
         },
         {
           "path": "services/sahool-platform/tests/test_fields_tenant_arg_completeness_guard.py",
+          "score": 14,
+          "signals": [
+            "path:tenant",
+            "content:tenant"
+          ]
+        },
+        {
+          "path": "services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py",
           "score": 14,
           "signals": [
             "path:tenant",
@@ -3178,10 +3198,10 @@
         "backend": 17,
         "routes": 2,
         "database": 50,
-        "events": 9,
+        "events": 12,
         "web": 1,
         "mobile": 0,
-        "tests": 49,
+        "tests": 50,
         "governance": 0,
         "other_evidence": 27
       },
@@ -14157,6 +14177,35 @@
       ],
       "database": [
         {
+          "value": "irrigation_water_quality_samples @ migrations/v312_water_quality_sample_ions.sql:11",
+          "score": 20
+        },
+        {
+          "value": "irrigation_water_quality_samples @ migrations/v312_water_quality_sample_ions.sql:14",
+          "score": 20
+        },
+        {
+          "value": "irrigation_water_quality_samples @ migrations/v312_water_quality_sample_ions.sql:19",
+          "score": 20
+        },
+        {
+          "value": "irrigation_water_quality_samples @ migrations/v312_water_quality_sample_ions.sql:7",
+          "score": 20
+        },
+        {
+          "value": "irrigation_water_quality_samples @ migrations/v312_water_quality_sample_ions.sql:9",
+          "score": 20
+        },
+        {
+          "path": "migrations/v312_water_quality_sample_ions.sql",
+          "score": 20,
+          "signals": [
+            "path:water quality",
+            "content:water quality",
+            "content:Water quality samples"
+          ]
+        },
+        {
           "value": "canonical_well_capabilities @ migrations/v170_water_source_well_digital_twin.sql:91",
           "score": 11
         },
@@ -14258,7 +14307,7 @@
       "evidence_counts": {
         "backend": 1,
         "routes": 6,
-        "database": 8,
+        "database": 14,
         "events": 2,
         "web": 0,
         "mobile": 0,
@@ -44861,6 +44910,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/sahool-platform/tests/test_irrigation_binding_ions.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py",
       "kind": "tests"
     },
@@ -71067,6 +71120,19 @@
       "unresolved": []
     },
     {
+      "test": "services/sahool-platform/tests/test_irrigation_binding_ions.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/irrigation_source_binding.py",
+          "kind": "import",
+          "line": 6
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/sahool-platform/tests/test_irrigation_blend_water_quality.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -71208,6 +71274,21 @@
           "source": "services/sahool-platform/api/routers/irrigation_recommendation.py",
           "kind": "source_read",
           "line": 13
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference"
+      ],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
+          "kind": "import",
+          "line": 35
         }
       ],
       "unresolved": []
@@ -74912,9 +74993,14 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
           "source": "services/sahool-platform/api/scheduler.py",
           "kind": "import",
-          "line": 13
+          "line": 14
         }
       ],
       "unresolved": []
@@ -95732,37 +95818,37 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 396
+          "line": 602
         },
         {
           "source": "services/sahool-platform/api/canonical_well_capability.py",
           "kind": "import",
-          "line": 49
+          "line": 50
         },
         {
           "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
           "kind": "import",
-          "line": 396
+          "line": 602
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
           "kind": "import",
-          "line": 53
+          "line": 55
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 397
+          "line": 603
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 398
+          "line": 604
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "kind": "import",
-          "line": 398
+          "line": 604
         }
       ],
       "unresolved": []
@@ -111250,6 +111336,11 @@
       "bounded": true,
       "unbounded_reasons": [],
       "edges": [
+        {
+          "source": "services/sahool-platform/api/data_quality.py",
+          "kind": "import",
+          "line": 153
+        },
         {
           "source": "services/sahool-platform/api/unified_decision.py",
           "kind": "import",
