@@ -585,3 +585,56 @@ def test_a_dollar_quoted_spelling_keeps_its_tag_case():
     gate = _gate_module()
     assert gate._string("$A$t$A$") == "t"
     assert gate._string("$A$t$a$") is None  # $a$ does not close $A$
+
+
+# --- Second review of #1923: PostgreSQL's whitespace is ASCII ---
+# A no-break space (or U+2003, U+3000) is part of an identifier to PostgreSQL, so it can carry
+# a fake FOR clause in a policy or table name, or a fake WITH CHECK in a function name.
+
+_NBSP_FORMS = ["\u00a0", "\u2003", "\u3000"]
+
+
+@pytest.mark.parametrize("sp", _NBSP_FORMS)
+def test_a_name_holding_unicode_space_does_not_hide_the_command(tmp_path: Path, sp: str):
+    for sql in (
+        f"CREATE POLICY p{sp}on{sp}t{sp}for{sp}select ON t FOR UPDATE USING (true);",
+        f"CREATE POLICY p ON t{sp}for{sp}select FOR UPDATE USING (true);",
+        f"CREATE POLICY p ON t FOR UPDATE USING (true OR with{sp}check(x));",
+    ):
+        case = tmp_path / str(len(list(tmp_path.iterdir())))
+        case.mkdir()
+        root = _tree(
+            case,
+            {V307.name: V307.read_text(encoding="utf-8"), "v999_space.sql": sql + "\n"},
+        )
+        result = _run_gate(root)
+        assert result.returncode == 1, sql
+        assert "migrations/v999_space.sql: unconditional" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "TRUE NOTNULL",
+        "TRUE IS NOT NULL",
+        "FALSE IS NOT NULL",
+        "(True) NOTNULL",
+        "NULL::TEXT IS NULL",
+    ],
+)
+def test_uppercase_constants_are_still_trivially_true(check: str):
+    assert _gate_module().trivially_true(check) is True, check
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "\u00a0true",  # one identifier to PostgreSQL
+        "x or\u00a0true",
+        "true\u00a0or x",
+        "not\u2003false",
+        "'t\u00a0'::bool",  # PostgreSQL's boolean input trims only ASCII space
+    ],
+)
+def test_unicode_space_is_not_postgresql_whitespace(check: str):
+    assert _gate_module().trivially_true(check) is False, check

@@ -146,8 +146,11 @@ receipt main-57864373-post-v1, R01-R06: before this, a quote, comment marker, `;
 or `(` inside such a value hid a policy from the gate). Tags keep their case, as in PostgreSQL
 (`$A$` does not close `$a$`): expressions are masked as written and keywords matched without
 case, and only ASCII letters are lowered, so offsets never shift (`İ` lowers to two characters
-with Python's `str.lower`). Whitespace is PostgreSQL's (space, tab, newline, carriage return,
-form feed, vertical tab), so a no-break space is part of an identifier (fresh review of #1923).
+with Python's `str.lower`). Whitespace is PostgreSQL's (ASCII space, tab, newline, carriage
+return, form feed), and SQL structure (`CREATE POLICY`, the policy head, `USING`, `WITH CHECK`,
+`IS [NOT] NULL`, casts) is matched with ASCII-only `\s`, `\w` and `\b`, so a no-break space or
+any other character past ASCII is part of an identifier: it cannot carry a fake `FOR` clause in a
+policy or table name, or a fake `WITH CHECK` in a function name (two fresh reviews of #1923).
 
 Known false positives, all of which block a migration rather than let one
 through: a string that mentions a policy is read as SQL (`COMMENT ON POLICY ...

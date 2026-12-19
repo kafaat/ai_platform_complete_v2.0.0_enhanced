@@ -30,21 +30,26 @@ UNSAFE = {
 # boolean casts, PostgreSQL's quoted boolean spellings, X = X for trivially-true, -false or equal
 # integer operands. Anything it does not recognise is treated as a real condition; the live
 # PostgreSQL test stays the authority. Dollar-quoted bodies are read as SQL (DO blocks).
-_WITH_CHECK = re.compile(r"\bwith\s+check\s*\(")
-_USING = re.compile(r"\busing\s*\(")
-_CREATE_POLICY = re.compile(r"\bcreate\s+policy\b")
+# Structure is matched with re.ASCII: PostgreSQL's whitespace is ASCII, and any character
+# past ASCII (a no-break space included) belongs to an identifier, not to a separator.
+_WITH_CHECK = re.compile(r"(?<![\w$\u0080-\U0010ffff])with\s+check\s*\(", re.A)
+_USING = re.compile(r"(?<![\w$\u0080-\U0010ffff])using\s*\(", re.A)
+_CREATE_POLICY = re.compile(
+    r"(?<![\w$\u0080-\U0010ffff])create\s+policy(?![\w$\u0080-\U0010ffff])", re.A
+)
 _IDENT = r'(?:"_*"|[^\s".(;]+)'
 _POLICY_HEAD = re.compile(
     rf"create\s+policy\s+{_IDENT}\s+on\s+(?:{_IDENT}\s*\.\s*)?{_IDENT}"
-    r"(?:\s+as\s+\w+)?(?:\s+for\s+(all|select|insert|update|delete)\b)?"
+    r"(?:\s+as\s+\w+)?(?:\s+for\s+(all|select|insert|update|delete)\b)?",
+    re.A,
 )
 # PostgreSQL's identifier characters (scan.l ident_cont) and its whitespace (scan.l space).
 _IDENT_CHAR = r"[A-Za-z0-9_$\u0080-\U0010ffff]"
-_PG_SPACE = " \t\n\r\f\v"
+_PG_SPACE = " \t\n\r\f"
 _OR = re.compile(rf"(?<!{_IDENT_CHAR})or(?!{_IDENT_CHAR})", re.I)
 _EQ = re.compile(r"(?<![<>!=:])=(?![=>])")
 _NOT = re.compile(rf"not(?!{_IDENT_CHAR})", re.I)
-_BOOL_CAST = re.compile(r"(.*?)\s*::\s*bool(?:ean)?", re.S | re.I)
+_BOOL_CAST = re.compile(r"(.*?)\s*::\s*bool(?:ean)?", re.S | re.I | re.A)
 # PostgreSQL's boolean input: these words, any unique prefix, case and surrounding space ignored.
 _TRUE_SPELLINGS = {"t", "tr", "tru", "true", "y", "ye", "yes", "on", "1"}
 _FALSE_SPELLINGS = {"f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "0"}
@@ -213,9 +218,11 @@ def _truth(expr: str) -> bool | None:
 
 
 _NULL_IS_NULL = re.compile(
-    r"\(*\s*null\s*(?:\)*\s*::\s*[\w\"]+(?:\s*\[\s*\])?)?\s*\)*\s*(?:\bis\s+null|isnull)", re.S
+    r"\(*\s*null\s*(?:\)*\s*::\s*[\w\"\u0080-\U0010ffff]+(?:\s*\[\s*\])?)?\s*\)*\s*"
+    r"(?:\bis\s+null|isnull)",
+    re.S | re.A,
 )
-_NOT_NULL = re.compile(r"(.*?)\s*(?:\bis\s+not\s+null|\bnotnull)", re.S)
+_NOT_NULL = re.compile(r"(.*?)\s*(?:\bis\s+not\s+null|\bnotnull)", re.S | re.A)
 _STRING = re.compile(r"'((?:[^']|'')*)'", re.S)
 _E_STRING = re.compile(r"e'((?:[^'\\]|''|\\.)*)'", re.S | re.I)
 _E_ESCAPE = re.compile(
