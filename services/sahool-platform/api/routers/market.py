@@ -104,10 +104,10 @@ async def crop_classification_readiness_endpoint(
     متى يصبح التصنيف ممكناً. قبل الكفاية: التصنيف «غير متاح» بصدق (لا اختراع).
     """
     import asyncpg as _asyncpg
+    from core.engines.crop_classification_readiness import measure_coverage
     from core.season_phenology import resolve_crop_id
 
     from api.boundary_confidence import CONFIDENCE_REVIEW_THRESHOLD
-    from api.crop_sample_coverage import SAMPLE_SQL, measure_coverage
     from api.raster_service_client import get_field_timeseries_or_none
 
     schema_ready = True
@@ -115,8 +115,38 @@ async def crop_classification_readiness_endpoint(
         async with tenant_connection(user) as conn:
             try:
                 async with conn.transaction():
+                    # v32, v43, v49, v58. Compare the scored boundary with the current draw geometry.
+                    # Match the history revision used by imagery_automation (not fields.geometry_version).
                     rows = await conn.fetch(
-                        SAMPLE_SQL, zone_key, user.tenant_id, CONFIDENCE_REVIEW_THRESHOLD
+                        """
+                        WITH latest AS (
+                            SELECT DISTINCT ON (f.field_id) f.field_id, s.sowing_date, s.season_end,
+                                   s.crops, s.status,
+                                   (SELECT max(h.revision) FROM field_geometry_history h
+                                    WHERE h.field_id=f.field_id AND h.tenant_id=f.tenant_id) AS revision
+                            FROM fields f
+                            JOIN seasons s ON s.field_id=f.field_id AND s.tenant_id=f.tenant_id
+                            JOIN field_boundaries b ON b.field_id=f.field_id AND b.tenant_id=f.tenant_id
+                            WHERE f.zone_key=$1 AND f.tenant_id=$2::uuid AND s.status IN ('active','closed')
+                              AND s.sowing_date <= (now() AT TIME ZONE 'UTC')::date
+                              AND b.active AND b.review_status IN ('approved','unreviewed')
+                              AND b.confidence_score BETWEEN $3::double precision AND 1
+                              AND ST_IsValid(b.geom) AND NOT ST_IsEmpty(b.geom)
+                              AND ST_IsValid(f.geom) AND ST_Equals(f.geom, b.geom)
+                              AND ST_XMin(b.geom)>=-180 AND ST_XMax(b.geom)<=180
+                              AND ST_YMin(b.geom)>=-90 AND ST_YMax(b.geom)<=90
+                            ORDER BY f.field_id, s.sowing_date DESC, s.season_id DESC
+                        )
+                        SELECT field_id, sowing_date, season_end, crops->>0 AS crop, revision
+                        FROM latest WHERE revision IS NOT NULL AND (status='active' OR season_end IS NOT NULL)
+                        AND CASE WHEN jsonb_typeof(crops)='array'
+                                 THEN jsonb_array_length(crops)=1 AND jsonb_typeof(crops->0)='string'
+                                 ELSE false END
+                        ORDER BY field_id
+                        """,
+                        zone_key,
+                        user.tenant_id,
+                        CONFIDENCE_REVIEW_THRESHOLD,
                     )
             except (_asyncpg.UndefinedColumnError, _asyncpg.UndefinedTableError):
                 schema_ready = False

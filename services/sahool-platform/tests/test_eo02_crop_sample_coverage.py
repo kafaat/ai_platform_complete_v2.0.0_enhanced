@@ -4,7 +4,7 @@ import asyncio
 from datetime import date
 
 import pytest
-from api.crop_sample_coverage import measure_coverage, qualified_days
+from core.engines.crop_classification_readiness import measure_coverage, qualified_days
 
 
 def _point(day=1):
