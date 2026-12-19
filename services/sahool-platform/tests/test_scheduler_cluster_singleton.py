@@ -129,10 +129,10 @@ def test_cold_start_preserves_shared_pool_capacity(monkeypatch):
             async with slots:
                 finished += 1
 
-        tasks = [
-            cluster_singleton(sweep, task_name=f"cold-{i}", pool_getter=lambda: pool)()
-            for i in range(4)
-        ]
+        tasks = []
+        for i in range(4):
+            wrapped = cluster_singleton(sweep, task_name=f"cold-{i}", pool_getter=lambda: pool)
+            tasks.append(wrapped())
         await asyncio.wait_for(asyncio.gather(*tasks), timeout=1)
         assert (finished, peak, holders) == (4, 1, 0)
 
@@ -159,9 +159,11 @@ def test_cancellation_releases_local_scheduler_admission(monkeypatch):
         async def second():
             later.set()
 
-        a = asyncio.create_task(cluster_singleton(first, task_name="a", pool_getter=lambda: pool)())
+        first_wrapped = cluster_singleton(first, task_name="a", pool_getter=lambda: pool)
+        a = asyncio.create_task(first_wrapped())
         await entered.wait()
-        b = asyncio.create_task(cluster_singleton(second, task_name="b", pool_getter=lambda: pool)())
+        second_wrapped = cluster_singleton(second, task_name="b", pool_getter=lambda: pool)
+        b = asyncio.create_task(second_wrapped())
         try:
             await asyncio.sleep(0)
             assert not later.is_set()
