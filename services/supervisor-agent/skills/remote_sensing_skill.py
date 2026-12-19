@@ -5,11 +5,14 @@ Handles: NDVI · SAR · Satellite imagery · Change detection
 """
 
 import json
-import math
 import os
 from typing import Any
 
 from mcp_client import MCPClient
+
+
+def _in_range(value: Any, low: int, high: int) -> bool:
+    return type(value) in (float, int) and low <= value <= high
 
 
 class RemoteSensingSkill:
@@ -49,19 +52,45 @@ class RemoteSensingSkill:
                 },
             )
 
-            content = result.get("content", [{}])[0].get("text", "{}")
-            ndvi_data = json.loads(content)
-
-            # Describe NDVI as an observation only. A field-mean NDVI cannot tell
-            # water stress from crop stage, sparse planting or soil background, so
-            # no irrigation/harvest instruction is derived from it here.
+            unavailable = {
+                "type": "error",
+                "response": "لا توجد مشاهدة NDVI موثقة قابلة للاستخدام.",
+            }
+            try:
+                if not isinstance(result, dict) or result.get("isError"):
+                    return unavailable
+                ndvi_data = json.loads(result["content"][0]["text"])
+            except (KeyError, IndexError, TypeError, ValueError):
+                return unavailable
+            if not isinstance(ndvi_data, dict):
+                return unavailable
             mean_ndvi = ndvi_data.get("mean")
-            if isinstance(mean_ndvi, bool) or not isinstance(mean_ndvi, (int, float)):
-                return {"type": "error", "response": "لا توجد مشاهدة NDVI موثقة قابلة للاستخدام."}
-            if not math.isfinite(float(mean_ndvi)):
-                return {"type": "error", "response": "لا توجد مشاهدة NDVI موثقة قابلة للاستخدام."}
+            gate = ndvi_data.get("quality_gate_passed")
+            quality = ndvi_data.get("quality")
+            quality_status = quality.get("gate") if isinstance(quality, dict) else quality
+            if (
+                not _in_range(mean_ndvi, -1, 1)
+                or ndvi_data.get("index", "ndvi") != "ndvi"
+                or ndvi_data.get("real_data", True) is not True
+                or ndvi_data.get("field_id", field_id) != field_id
+                or ndvi_data.get("tenant_id", tenant_id) != tenant_id
+                or ndvi_data.get("source", "raster-service") != "raster-service"
+                or (gate is not None and gate is not True)
+                or quality_status is False
+                or str(quality_status).strip().lower() in ("fail", "failed", "rejected", "blocked")
+            ):
+                return unavailable
+
+            # Legacy observations may lack a gate. Keep the measurement visible
+            # while withholding the cover classification and all causal advice.
             mean_ndvi = float(mean_ndvi)
-            if mean_ndvi < 0.2:
+            if (
+                gate is not True
+                or ndvi_data.get("real_data") is not True
+                or ndvi_data.get("source") != "raster-service"
+            ):
+                health = "قراءة فقط، لم تتأكد جودة المشهد أو مصدر القياس."
+            elif mean_ndvi < 0.2:
                 health = "غطاء نباتي منخفض جداً أو تربة مكشوفة في المشهد"
             elif mean_ndvi < 0.4:
                 health = "غطاء نباتي منخفض إلى متوسط — قد يعكس مرحلة نموّ مبكرة أو إجهاداً؛ لا يُحدَّد السبب من NDVI وحده"
@@ -79,12 +108,12 @@ class RemoteSensingSkill:
 
             cloud_raw = ndvi_data.get("cloud_coverage")
             cloud_pct = ndvi_data.get("cloud_coverage_pct")
-            if isinstance(cloud_pct, (int, float)) and not isinstance(cloud_pct, bool):
-                cloud_coverage_pct = round(float(cloud_pct), 1)
-            elif isinstance(cloud_raw, (int, float)) and not isinstance(cloud_raw, bool):
+            cloud_coverage_pct = None
+            if cloud_pct is not None:
+                if _in_range(cloud_pct, 0, 100):
+                    cloud_coverage_pct = round(float(cloud_pct), 1)
+            elif _in_range(cloud_raw, 0, 1):
                 cloud_coverage_pct = round(float(cloud_raw) * 100, 1)
-            else:
-                cloud_coverage_pct = None  # unknown — never a fabricated clear sky
 
             return {
                 "type": "ndvi_report",
@@ -102,7 +131,8 @@ class RemoteSensingSkill:
                 "quality": ndvi_data.get("quality"),
                 "observation_source": ndvi_data.get("source"),
                 "real_data": ndvi_data.get("real_data"),
-                "sources": ["raster-service", "Sentinel-2 L2A"],
+                "quality_gate_passed": gate,
+                "sources": ["raster-service"] if ndvi_data.get("source") else [],
             }
 
         elif intent == "full_analysis":

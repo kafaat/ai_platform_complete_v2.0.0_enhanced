@@ -452,19 +452,32 @@ async def _execute_tool(tool_input: ToolInput, user: dict[str, Any]) -> dict[str
             )
             _relay_raster_status(resp)  # 424 من راستر ⇒ 424 لا 500 (fail-closed صادق)
             data = resp.json()
-        if not data.get("real_data") or data.get("source") == "simulation":
+        if (
+            not isinstance(data, dict)
+            or data.get("real_data") is not True
+            or data.get("source") == "simulation"
+            or data.get("field_id", field_id) != field_id
+            or data.get("tenant_id", tenant_id) != tenant_id
+            or data.get("index", index) != index
+        ):
             raise HTTPException(424, detail="authoritative raster observation unavailable")
         stats = data.get("stats") if isinstance(data.get("stats"), dict) else {}
+        product = data.get("indicator_product")
         payload = {
             "field_id": field_id,
             "tenant_id": tenant_id,
             "index": index,
+            "quality_gate_passed": (
+                product.get("quality_gate_passed") if isinstance(product, dict) else None
+            ),
             "mean": stats.get("mean"),
             "date": data.get("date"),
             "scene_id": data.get("scene_id") or data.get("asset_id"),
             "source": "raster-service",
             "real_data": True,
-            "quality": data.get("quality") or data.get("quality_gate"),
+            "quality": data.get("quality")
+            if data.get("quality") is not None
+            else data.get("quality_gate"),
             "deprecated_alias_used": name == "compute_ndvi",
         }
         return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]}
