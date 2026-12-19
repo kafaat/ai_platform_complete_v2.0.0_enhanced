@@ -837,3 +837,26 @@ async def test_nutrient_comparison_uses_calendar_order_after_a_prior_season_is_r
         assert newer["as_of"].startswith("2025-08-15")
         assert older["remaining_change_kg_ha"]["N"] is None
         assert newer["remaining_change_kg_ha"]["N"] == 80
+
+
+@_needs_owner
+async def test_current_field_area_must_match_stored_irrigation_volume(farm_scope_on):
+    """The same digest stops pricing a stored schedule after its field changes size."""
+    async with _Platform() as live:
+        visible, _ = await live.seed_farm_scope()
+        digest = await live.store(live.tenant, visible)
+        payload = _scenario_referencing(digest)
+        for area, expected in ((50, 200), (51, 422), (50, 200)):
+            assert (
+                await live.admin.execute(
+                    "UPDATE fields SET area_ha=$1 WHERE tenant_id=$2::uuid AND field_id=$3",
+                    area,
+                    live.tenant,
+                    visible,
+                )
+                == "UPDATE 1"
+            )
+            response = await live.feasibility(live.tenant, payload, role="owner")
+            assert response.status_code == expected, response.text
+            if expected == 422:
+                assert "no stored schedule" in response.text

@@ -748,8 +748,8 @@
       "services": [],
       "apis": [
         "GET /api/v1/decision/economics @ services/sahool-platform/api/routers/decision_impact.py:181",
-        "GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:278",
-        "GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:146",
+        "GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:322",
+        "GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:190",
         "GET /api/v1/farm-ledger/budgets/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:530",
         "GET /api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:606",
         "GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:30",
@@ -757,7 +757,7 @@
         "GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147",
         "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:428",
         "POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:618",
-        "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:152",
+        "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:196",
         "POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:464",
         "POST /api/v1/scenario/economics @ services/sahool-platform/api/routers/scenario.py:141",
         "POST /internal/seasons/{season_id}/costs @ services/scout-ingest-service/season_api.py:624",
@@ -4957,7 +4957,7 @@
         "POST /v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1852",
         "POST /v1/evidence/field-counts @ services/decision-service/main.py:1339",
         "POST /v1/evidence/vegetation-snapshots @ services/decision-service/main.py:665",
-        "POST /v1/fields/{field_id}/soil/evidence @ services/soil-service/routers/canonical.py:150",
+        "POST /v1/fields/{field_id}/soil/evidence @ services/soil-service/routers/canonical.py:155",
         "POST /v1/learning/reconcile-evidence @ services/decision-service/main.py:3238"
       ],
       "ui_consumers": [

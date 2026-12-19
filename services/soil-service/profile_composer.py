@@ -79,8 +79,8 @@ _UNITS = {
 }
 
 
-def _provenance_uncertainty(row: dict[str, Any]) -> dict[str, Any]:
-    """Extract the uncertainty map from an observation's provenance.
+def _observation_provenance(row: dict[str, Any]) -> dict[str, Any]:
+    """Read selected provenance without forwarding arbitrary metadata.
 
     Provenance is a dict in-process but a JSONB string from PostgreSQL (no codec registered),
     so normalise before access to avoid ``'str' object has no attribute 'get'``.
@@ -88,7 +88,7 @@ def _provenance_uncertainty(row: dict[str, Any]) -> dict[str, Any]:
     prov = row.get("provenance") or {}
     if isinstance(prov, str):
         prov = json.loads(prov) if prov else {}
-    return dict(prov.get("uncertainty") or {}) if isinstance(prov, dict) else {}
+    return prov if isinstance(prov, dict) else {}
 
 
 _MIN_TS = datetime.min.replace(tzinfo=UTC)
@@ -230,6 +230,13 @@ def compose_snapshot(
             source_type = str(selected["source_type"])
             sources.add(source_type)
             evidence_ids.append(str(selected["observation_id"]))
+            provenance = _observation_provenance(selected)
+            # Include the exclusion in the canonical hash without changing the action gate.
+            if (
+                provenance.get("synthetic") is True
+                and "synthetic_selected_evidence" not in gate_reasons
+            ):
+                gate_reasons.append("synthetic_selected_evidence")
             projected[property_name] = SoilPropertyValue(
                 value=selected.get("value_json"),
                 unit=selected.get("unit") or _UNITS.get(property_name),
@@ -239,7 +246,7 @@ def compose_snapshot(
                 observed_at=selected.get("observed_at"),
                 confidence=float(selected.get("confidence") or 0),
                 verification_required=source_type not in {"laboratory", "sensor", "field"},
-                uncertainty=_provenance_uncertainty(selected),
+                uncertainty=dict(provenance.get("uncertainty") or {}),
                 alternatives=alternatives,
             )
         layers.append(

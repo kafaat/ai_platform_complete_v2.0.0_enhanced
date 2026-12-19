@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4990be77b266859636990542c0d74b23daef3d00f55518347974690ef2fdc98a"
+          "content": "b475a9004db54ab41494bececa6d54618372f2afec826f9e3dae64932090d429"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -29955,7 +29955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d97c6f905177b4458f68cedd709ad7bf8018ac1e0a868eb6c12e65c9a50bf43d"
+          "content": "8815625df2841da7ffb1237115dae5a68eea099b164952290a10045073b17055"
         }
       ],
       "name": "services/sahool-platform/api/routers/economics.py",
@@ -30315,7 +30315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6fa199ff3d74f1ded2cccc370ff4d245f41ddc5dd1ed543a9dae9d90084275d5"
+          "content": "307e3d7508e229b49cf474a2689ff1d6460c2eae4821503662f78598407ddc30"
         }
       ],
       "name": "services/sahool-platform/api/routers/internal_service.py",
@@ -41885,7 +41885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4d978bc1636d55baca941075f7c6f4d416045e5ae19a007f405eab9789a55d44"
+          "content": "442be7471d6090068a1f3b0421a93eed724e5bc0432c2c93d7b0593c0a13ad61"
         }
       ],
       "name": "services/soil-service/p4_governance.py",
@@ -41945,7 +41945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7105e7d2f79ae462fd5003e643f52a77898f438f0d552338fb662b407bd1194c"
+          "content": "ac24b4afa48caac4fefb3753779de263e720a4e6677d43d5f38146f5e31fbead"
         }
       ],
       "name": "services/soil-service/profile_composer.py",
@@ -42005,7 +42005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b56b61b734b2573b26eec73bc514a994135b9c5591b1e866af6f160433bd3728"
+          "content": "bb53ed7c2f8641f13d08193bee6e3e25e2655a1b2eb6d844232ccf651fa78ffb"
         }
       ],
       "name": "services/soil-service/routers/canonical.py",
@@ -42699,6 +42699,16 @@
         }
       ],
       "name": "services/soil-service/test_soil_validation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ffbf2f0ce9d5e3ddd411bdf64ceca8c2ff2026e12763b150c182efab33522799"
+        }
+      ],
+      "name": "services/soil-service/test_synthetic_learning.py",
       "type": "file"
     },
     {

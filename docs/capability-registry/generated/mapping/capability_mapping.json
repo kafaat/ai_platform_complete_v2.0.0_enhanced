@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8171,
+    "files_scanned": 8173,
     "files_by_kind": {
       "backend": 1340,
       "database": 399,
       "governance": 92,
       "mobile": 429,
       "other": 2327,
-      "tests": 2959,
-      "web": 625
+      "tests": 2960,
+      "web": 626
     },
-    "unmapped_artifacts": 3892,
+    "unmapped_artifacts": 3893,
     "ambiguous_artifacts": 293,
     "files_by_reading": {
-      "python_functional": 4485,
-      "raw": 3686
+      "python_functional": 4486,
+      "raw": 3687
     },
-    "test_dependency_files": 2293,
-    "test_dependency_edges": 7215,
-    "test_dependency_bounded_files": 1335,
+    "test_dependency_files": 2294,
+    "test_dependency_edges": 7218,
+    "test_dependency_bounded_files": 1336,
     "test_dependency_unresolved_relations": 21
   },
   "capabilities": [
@@ -3705,15 +3705,15 @@
           "score": 10
         },
         {
-          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:277",
+          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:321",
           "score": 9
         },
         {
-          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:145",
+          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:189",
           "score": 9
         },
         {
-          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:151",
+          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:195",
           "score": 9
         },
         {
@@ -13893,7 +13893,7 @@
           "score": 20
         },
         {
-          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:367",
+          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:401",
           "score": 20
         },
         {
@@ -31710,6 +31710,14 @@
           ]
         },
         {
+          "path": "services/soil-service/routers/canonical.py",
+          "score": 8,
+          "signals": [
+            "content:Soil profile",
+            "dedup:Soil profile=soil profile"
+          ]
+        },
+        {
           "path": "services/soil-service/routers/p4_workflow.py",
           "score": 8,
           "signals": [
@@ -31744,6 +31752,10 @@
           "score": 8
         },
         {
+          "value": "/v1/fields/{field_id}/soil/evidence @ services/soil-service/routers/canonical.py:154",
+          "score": 8
+        },
+        {
           "value": "/v1/fields/{field_id}/soil/executions @ services/soil-service/routers/p4_workflow.py:72",
           "score": 8
         },
@@ -31752,7 +31764,23 @@
           "score": 8
         },
         {
+          "value": "/v1/fields/{field_id}/soil/observations @ services/soil-service/routers/canonical.py:61",
+          "score": 8
+        },
+        {
           "value": "/v1/fields/{field_id}/soil/outcomes @ services/soil-service/routers/p4_workflow.py:114",
+          "score": 8
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/profile @ services/soil-service/routers/canonical.py:96",
+          "score": 8
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/profile/history @ services/soil-service/routers/canonical.py:111",
+          "score": 8
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/profile/rebuild @ services/soil-service/routers/canonical.py:78",
           "score": 8
         },
         {
@@ -31761,6 +31789,14 @@
         },
         {
           "value": "/v1/soil/action-policies @ services/soil-service/routers/p4_workflow.py:35",
+          "score": 8
+        },
+        {
+          "value": "/v1/soil/cutover/readiness @ services/soil-service/routers/canonical.py:225",
+          "score": 8
+        },
+        {
+          "value": "/v1/soil/observations @ services/soil-service/routers/canonical.py:21",
           "score": 8
         }
       ],
@@ -32026,8 +32062,8 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 8,
-        "routes": 9,
+        "backend": 9,
+        "routes": 16,
         "database": 14,
         "events": 20,
         "web": 0,
@@ -33077,7 +33113,7 @@
           "score": 12
         },
         {
-          "value": "soil-profile.v1 @ services/soil-service/profile_composer.py:299",
+          "value": "soil-profile.v1 @ services/soil-service/profile_composer.py:306",
           "score": 12
         },
         {
@@ -37051,6 +37087,10 @@
     {
       "path": "frontend/src/lib/measureDrawWiring.test.ts",
       "kind": "tests"
+    },
+    {
+      "path": "frontend/src/lib/offlineQuoteDraft.ts",
+      "kind": "web"
     },
     {
       "path": "frontend/src/lib/openMeteoAttribution.ts",
@@ -45945,10 +45985,6 @@
       "kind": "backend"
     },
     {
-      "path": "services/soil-service/routers/canonical.py",
-      "kind": "backend"
-    },
-    {
       "path": "services/soil-service/routers/health.py",
       "kind": "backend"
     },
@@ -46162,6 +46198,10 @@
     },
     {
       "path": "services/soil-service/test_soil_validation.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_synthetic_learning.py",
       "kind": "tests"
     },
     {
@@ -79236,6 +79276,29 @@
           "source": "services/soil-service/main.py",
           "kind": "import",
           "line": 19
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_synthetic_learning.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p4_governance.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/soil-service/profile_composer.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "shared/contracts/soil/p4.py",
+          "kind": "import",
+          "line": 10
         }
       ],
       "unresolved": []

@@ -576,9 +576,9 @@ sahool-platform,services/sahool-platform/api/routers/drawing_features.py,417,POS
 sahool-platform,services/sahool-platform/api/routers/drawing_features.py,439,POST,/api/v1/drawing-features,create_drawing_feature,versioned
 sahool-platform,services/sahool-platform/api/routers/drawing_features.py,542,PATCH,/api/v1/drawing-features/{feature_id},update_drawing_feature,versioned
 sahool-platform,services/sahool-platform/api/routers/drawing_features.py,641,DELETE,/api/v1/drawing-features/{feature_id},delete_drawing_feature,versioned
-sahool-platform,services/sahool-platform/api/routers/economics.py,146,GET,/api/v1/economics/cost-categories,economics_categories_endpoint,versioned
-sahool-platform,services/sahool-platform/api/routers/economics.py,152,POST,/api/v1/economics/feasibility,economics_feasibility_endpoint,versioned
-sahool-platform,services/sahool-platform/api/routers/economics.py,278,GET,/api/v1/economics/break-even,economics_break_even_endpoint,versioned
+sahool-platform,services/sahool-platform/api/routers/economics.py,190,GET,/api/v1/economics/cost-categories,economics_categories_endpoint,versioned
+sahool-platform,services/sahool-platform/api/routers/economics.py,196,POST,/api/v1/economics/feasibility,economics_feasibility_endpoint,versioned
+sahool-platform,services/sahool-platform/api/routers/economics.py,322,GET,/api/v1/economics/break-even,economics_break_even_endpoint,versioned
 sahool-platform,services/sahool-platform/api/routers/edge.py,62,POST,/api/v1/edge/sync,edge_sync_receive,versioned
 sahool-platform,services/sahool-platform/api/routers/edge.py,62,POST,/v1/edge/sync,edge_sync_receive,versioned
 sahool-platform,services/sahool-platform/api/routers/equipment.py,61,POST,/api/v1/equipment,create_equipment,versioned
@@ -1034,10 +1034,10 @@ soil-service,services/soil-service/main.py,220,GET,/runtime-identity,runtime_evi
 soil-service,services/soil-service/routers/canonical.py,22,POST,/v1/soil/observations,create_observation,versioned
 soil-service,services/soil-service/routers/canonical.py,62,GET,/v1/fields/{field_id}/soil/observations,observations,versioned
 soil-service,services/soil-service/routers/canonical.py,79,POST,/v1/fields/{field_id}/soil/profile/rebuild,rebuild_profile,versioned
-soil-service,services/soil-service/routers/canonical.py,92,GET,/v1/fields/{field_id}/soil/profile,current_profile,versioned
-soil-service,services/soil-service/routers/canonical.py,107,GET,/v1/fields/{field_id}/soil/profile/history,profile_history,versioned
-soil-service,services/soil-service/routers/canonical.py,150,POST,/v1/fields/{field_id}/soil/evidence,ingest_typed_evidence,versioned
-soil-service,services/soil-service/routers/canonical.py,221,GET,/v1/soil/cutover/readiness,soil_cutover_readiness,versioned
+soil-service,services/soil-service/routers/canonical.py,97,GET,/v1/fields/{field_id}/soil/profile,current_profile,versioned
+soil-service,services/soil-service/routers/canonical.py,112,GET,/v1/fields/{field_id}/soil/profile/history,profile_history,versioned
+soil-service,services/soil-service/routers/canonical.py,155,POST,/v1/fields/{field_id}/soil/evidence,ingest_typed_evidence,versioned
+soil-service,services/soil-service/routers/canonical.py,226,GET,/v1/soil/cutover/readiness,soil_cutover_readiness,versioned
 soil-service,services/soil-service/routers/health.py,24,GET,/healthz,health,infra
 soil-service,services/soil-service/routers/health.py,24,GET,/health,health,infra
 soil-service,services/soil-service/routers/health.py,29,GET,/readyz,readyz,infra
