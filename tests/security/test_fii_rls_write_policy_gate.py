@@ -758,3 +758,64 @@ def test_lab_receipt_1923_v2_literal_forms_fail(tmp_path: Path, sql: str):
 )
 def test_lab_receipt_1923_v2_unknown_comparisons_stay_unknown(check: str):
     assert _gate_module().trivially_true(check) is False, check
+
+
+# --- Lab receipt 1923-v3: CR continuation, chained COLLATE, text casts ---
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "CREATE POLICY p ON t FOR UPDATE USING ('ab' = 'a'\r'b');",  # R01
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('ab' = 'a'\r\n'b');",  # R25, M51
+        "CREATE POLICY p ON t FOR UPDATE USING ('a' = 'a' COLLATE \"C\" COLLATE \"POSIX\");",
+        "CREATE POLICY p ON t FOR UPDATE USING ('a'::text = 'a');",  # R13
+        "CREATE POLICY p ON t FOR UPDATE USING (('a')::varchar = ('a'::pg_catalog.text));",
+        "CREATE POLICY p ON t FOR UPDATE USING ('a '::bpchar = 'a');",
+        "CREATE POLICY p ON t FOR UPDATE USING (NOT ('a'::text = 'b'));",
+    ],
+)
+def test_lab_receipt_1923_v3_literal_forms_fail(tmp_path: Path, sql: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_lab1923v3.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1, repr(sql)
+    assert "migrations/v999_lab1923v3.sql: unconditional" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "N'a\t' = 'a'",  # M52: bpchar ignores trailing spaces only
+        "'a'::varchar(1) = 'a'",  # a bounded type may change the value: not read
+        "'a'::name = 'a'",
+        "NOT ('a '::bpchar = 'b')",  # unknown, not false
+    ],
+)
+def test_lab_receipt_1923_v3_other_forms_stay_unknown(check: str):
+    assert _gate_module().trivially_true(check) is False, check
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "'ab' = 'a'\r'b'",  # R01: CR alone is a newline to PostgreSQL's scanner
+        "'ab' = 'a'\r\n'b'",  # M51: CRLF
+        "'ab' = 'a' \r 'b'",
+        "('t'\r'rue')",
+    ],
+)
+def test_carriage_return_continues_a_literal(check: str):
+    # File text is read with universal newlines; SQL unpacked from a string keeps its CR.
+    assert _gate_module().trivially_true(check) is True, repr(check)
+
+
+def test_a_cr_inside_an_execute_string_still_continues_the_literal(tmp_path: Path):
+    sql = "DO $$ BEGIN EXECUTE E'CREATE POLICY p ON t FOR UPDATE USING (''ab'' = ''a''\\r''b'')'; END $$;"
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_cr.sql": sql + "\n"},
+    )
+    assert _run_gate(root).returncode == 1

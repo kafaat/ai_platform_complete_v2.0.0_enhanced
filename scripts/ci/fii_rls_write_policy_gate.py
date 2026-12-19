@@ -234,12 +234,17 @@ _NOT_NULL = re.compile(r"(.*?)\s*(?:\bis\s+not\s+null|\bnotnull)", re.S | re.A)
 # quotecontinue); N'' is the same literal typed bpchar, whose comparison ignores trailing spaces.
 _PLAIN_PIECE = r"'(?:[^']|'')*'"
 _E_PIECE = r"'(?:[^'\\]|''|\\.)*'"
-_CONTINUE = r"[ \t\r\f]*\n[ \t\n\r\f]*"
+_CONTINUE = r"[ \t\f]*[\n\r][ \t\n\r\f]*"
 _STRING = re.compile(rf"(n?)({_PLAIN_PIECE}(?:{_CONTINUE}{_PLAIN_PIECE})*)", re.S | re.I)
 _E_STRING = re.compile(rf"e({_E_PIECE}(?:{_CONTINUE}{_E_PIECE})*)", re.S | re.I)
 _COLLATE = re.compile(
     r'(.*?)\s*\bcollate\s+(?:"(?:[^"]|"")*"|[A-Za-z_][\w$]*)'
     r'(?:\s*\.\s*(?:"(?:[^"]|"")*"|[A-Za-z_][\w$]*))?',
+    re.S | re.I | re.A,
+)
+# A cast to an unbounded text type keeps a literal's value; bpchar also ignores trailing spaces.
+_TEXT_CAST = re.compile(
+    r"(.*?)\s*::\s*(?:(?:pg_catalog\s*\.\s*)?(text|varchar|bpchar)|character\s+varying)",
     re.S | re.I | re.A,
 )
 _E_ESCAPE = re.compile(
@@ -302,17 +307,22 @@ def _compare_literals(left: str, right: str) -> object:
     sides = []
     collated = False
     for side in (left, right):
-        found = _literal(side)
-        if found is None:
-            text = side.strip()
+        found, side_collated, side_bpchar = _literal(side), False, False
+        text = side
+        while found is None:
+            text = text.strip()
             while text.startswith("(") and text.endswith(")"):
                 text = text[1:-1].strip()
-            m = _COLLATE.fullmatch(text)
-            found = None if m is None else _literal(m.group(1))
-            collated = collated or found is not None
-        if found is None:
-            return _NOT_LITERALS
-        sides.append(found)
+            if m := _COLLATE.fullmatch(text):
+                side_collated = True
+            elif m := _TEXT_CAST.fullmatch(text):
+                side_bpchar = side_bpchar or (m.group(2) or "").lower() == "bpchar"
+            else:
+                return _NOT_LITERALS
+            text = m.group(1)
+            found = _literal(text)
+        collated = collated or side_collated
+        sides.append((found[0], found[1] or side_bpchar))
     (a, a_bpchar), (b, b_bpchar) = sides
     if a_bpchar or b_bpchar:
         a, b = a.rstrip(" "), b.rstrip(" ")
