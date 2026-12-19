@@ -1222,7 +1222,7 @@
           "score": 12
         },
         {
-          "value": "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/sahool-platform/api/routers/decision_review.py:391",
+          "value": "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/sahool-platform/api/routers/decision_review.py:383",
           "score": 12
         },
         {
@@ -1230,43 +1230,43 @@
           "score": 12
         },
         {
-          "value": "/api/v1/execution-requests/{execution_request_id}/verify-outcome @ services/sahool-platform/api/routers/decision_review.py:454",
+          "value": "/api/v1/execution-requests/{execution_request_id}/verify-outcome @ services/sahool-platform/api/routers/decision_review.py:446",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/activation-commands/{activation_command_id}/claim @ services/sahool-platform/api/routers/decision_review.py:825",
+          "value": "/api/v1/learning/activation-commands/{activation_command_id}/claim @ services/sahool-platform/api/routers/decision_review.py:817",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/activation-commands/{activation_command_id}/receipt @ services/sahool-platform/api/routers/decision_review.py:862",
+          "value": "/api/v1/learning/activation-commands/{activation_command_id}/receipt @ services/sahool-platform/api/routers/decision_review.py:854",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:897",
+          "value": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:889",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/activation-requests @ services/sahool-platform/api/routers/decision_review.py:723",
+          "value": "/api/v1/learning/activation-requests @ services/sahool-platform/api/routers/decision_review.py:715",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/activation-requests/{activation_request_id}/review @ services/sahool-platform/api/routers/decision_review.py:771",
+          "value": "/api/v1/learning/activation-requests/{activation_request_id}/review @ services/sahool-platform/api/routers/decision_review.py:763",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/calibration-dataset @ services/sahool-platform/api/routers/decision_review.py:573",
+          "value": "/api/v1/learning/calibration-dataset @ services/sahool-platform/api/routers/decision_review.py:565",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:627",
+          "value": "/api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:619",
           "score": 12
         },
         {
-          "value": "/api/v1/learning/promotion-decisions @ services/sahool-platform/api/routers/decision_review.py:678",
+          "value": "/api/v1/learning/promotion-decisions @ services/sahool-platform/api/routers/decision_review.py:670",
           "score": 12
         },
         {
-          "value": "/api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:517",
+          "value": "/api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:509",
           "score": 12
         },
         {

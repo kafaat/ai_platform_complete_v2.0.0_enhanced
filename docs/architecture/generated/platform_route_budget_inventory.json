@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 624
   },
-  "inventory_sha256": "71546c00e2bc910f8761d09a9c17e21c8f08e111f1677158310c1848aff2bf72",
+  "inventory_sha256": "4aaf43c6b781e99e2af202d7165131c6447b414c3f3b0ada4bcbb377faddbe5f",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "cb5919c09f7103ca29616dbd56218146c523343910d159f80df0329f3c78e64b"
+    "policy_sha256": "d37d87f76388902f311a8535ac7a2b258a6d6be6d0c176369ea2448183640f1f"
   },
   "routes": [
     {
@@ -1682,7 +1682,7 @@
     {
       "classification": "domain",
       "function": "read_calibration_dataset_boundary",
-      "line": 573,
+      "line": 565,
       "method": "GET",
       "path": "/api/v1/learning/calibration-dataset",
       "source": "api/routers/decision_review.py"
@@ -3266,7 +3266,7 @@
     {
       "classification": "domain",
       "function": "create_authorized_execution_request",
-      "line": 391,
+      "line": 383,
       "method": "POST",
       "path": "/api/v1/dispatch-authorizations/{dispatch_authorization_id}/execute",
       "source": "api/routers/decision_review.py"
@@ -3362,7 +3362,7 @@
     {
       "classification": "domain",
       "function": "verify_execution_outcome_boundary",
-      "line": 454,
+      "line": 446,
       "method": "POST",
       "path": "/api/v1/execution-requests/{execution_request_id}/verify-outcome",
       "source": "api/routers/decision_review.py"
@@ -3986,7 +3986,7 @@
     {
       "classification": "domain",
       "function": "claim_registry_activation_command_bff",
-      "line": 825,
+      "line": 817,
       "method": "POST",
       "path": "/api/v1/learning/activation-commands/{activation_command_id}/claim",
       "source": "api/routers/decision_review.py"
@@ -3994,7 +3994,7 @@
     {
       "classification": "domain",
       "function": "record_registry_activation_receipt_bff",
-      "line": 862,
+      "line": 854,
       "method": "POST",
       "path": "/api/v1/learning/activation-commands/{activation_command_id}/receipt",
       "source": "api/routers/decision_review.py"
@@ -4002,7 +4002,7 @@
     {
       "classification": "domain",
       "function": "create_registry_rollback_command_bff",
-      "line": 897,
+      "line": 889,
       "method": "POST",
       "path": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command",
       "source": "api/routers/decision_review.py"
@@ -4010,7 +4010,7 @@
     {
       "classification": "domain",
       "function": "register_model_activation_request_boundary",
-      "line": 723,
+      "line": 715,
       "method": "POST",
       "path": "/api/v1/learning/activation-requests",
       "source": "api/routers/decision_review.py"
@@ -4018,7 +4018,7 @@
     {
       "classification": "domain",
       "function": "review_model_activation_request_boundary",
-      "line": 771,
+      "line": 763,
       "method": "POST",
       "path": "/api/v1/learning/activation-requests/{activation_request_id}/review",
       "source": "api/routers/decision_review.py"
@@ -4026,7 +4026,7 @@
     {
       "classification": "domain",
       "function": "register_model_evaluation_boundary",
-      "line": 627,
+      "line": 619,
       "method": "POST",
       "path": "/api/v1/learning/evaluation-runs",
       "source": "api/routers/decision_review.py"
@@ -4050,7 +4050,7 @@
     {
       "classification": "domain",
       "function": "register_model_promotion_decision_boundary",
-      "line": 678,
+      "line": 670,
       "method": "POST",
       "path": "/api/v1/learning/promotion-decisions",
       "source": "api/routers/decision_review.py"
@@ -4146,7 +4146,7 @@
     {
       "classification": "domain",
       "function": "create_learning_attribution_boundary",
-      "line": 517,
+      "line": 509,
       "method": "POST",
       "path": "/api/v1/outcomes/{outcome_id}/learning-attribution",
       "source": "api/routers/decision_review.py"
