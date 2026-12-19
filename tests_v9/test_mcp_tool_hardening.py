@@ -519,3 +519,35 @@ def test_sentinel_preserves_observation_scope_and_quality(sentinel, monkeypatch,
         payload = json.loads(response.json()["content"][0]["text"])
         assert payload["quality_gate_passed"] is False
         assert payload["quality"] is False
+
+
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        {"field_id": "other"},
+        {"index": "lst"},
+        {"tenant_id": "other"},
+        {"source": "simulation"},
+        {"real_data": False},
+        {"estimated": True},
+    ],
+)
+def test_sentinel_checks_embedded_product_scope(sentinel, conflict):
+    from fastapi import HTTPException
+
+    module, _ = sentinel
+    data = {"real_data": True, "indicator_product": {"quality_gate_passed": True, **conflict}}
+    with pytest.raises(HTTPException) as exc:
+        module._observation_summary(data, "field_01", "tenant-a", "ndvi")
+    assert exc.value.status_code == 424
+
+
+def test_sentinel_top_level_quality_rejection_wins(sentinel):
+    module, _ = sentinel
+    data = {
+        "real_data": True,
+        "indicator_product": {"quality_gate_passed": True},
+        "quality_gate_passed": False,
+        "stats": {"mean": 0.3},
+    }
+    assert module._observation_summary(data, "field_01", "tenant-a", "ndvi") == (None, False, 0.3)

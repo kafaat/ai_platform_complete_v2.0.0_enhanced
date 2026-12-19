@@ -10137,6 +10137,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/supervisor-agent/test_ndvi_scientific_replay.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/vegetation-analysis-service/test_analysis_satellite_label.py",
           "signal": "pytest.mark.unit"
         },
@@ -10415,6 +10420,7 @@
         "services/sahool-platform/tests/test_soil_remote.py",
         "services/sahool-platform/tests/test_yield_heuristics.py",
         "services/sahool-platform/tests/test_yield_server_features.py",
+        "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/vegetation-analysis-service/test_analysis_satellite_label.py",
         "services/vegetation-analysis-service/test_anomaly_engine.py",
         "services/vegetation-analysis-service/test_canopy_greenness_not_health_verdict.py",

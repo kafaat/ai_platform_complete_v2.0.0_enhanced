@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 939,
+      "evidence_count": 940,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -848,6 +848,7 @@
         "services/supervisor-agent/skills/market_skill.py",
         "services/supervisor-agent/skills/remote_sensing_skill.py",
         "services/supervisor-agent/test_ai_orchestration_forensic.py",
+        "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/supervisor-agent/test_remote_sensing_skill_observation.py",
         "services/supervisor-agent/tool_contracts.py",
         "services/vegetation-analysis-service/anomaly_engine.py",
@@ -988,7 +989,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 636,
+      "evidence_count": 637,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1588,6 +1589,7 @@
         "services/supervisor-agent/skills/crop_model_skill.py",
         "services/supervisor-agent/skills/remote_sensing_skill.py",
         "services/supervisor-agent/test_ai_orchestration_forensic.py",
+        "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/supervisor-agent/test_remote_sensing_skill_observation.py",
         "services/vegetation-analysis-service/anomaly_engine.py",
         "services/vegetation-analysis-service/baseline_engine.py",
@@ -3110,7 +3112,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 473,
+      "evidence_count": 474,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3570,6 +3572,7 @@
         "services/supervisor-agent/mcp_client.py",
         "services/supervisor-agent/routers/agent.py",
         "services/supervisor-agent/test_ai_orchestration_forensic.py",
+        "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/supervisor-agent/tool_contracts.py",
         "services/vegetation-analysis-service/decision_bridge.py",
         "services/vegetation-analysis-service/post_execution_bridge.py",
@@ -3720,8 +3723,8 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 939,
-      "target_evidence_count": 636,
+      "source_evidence_count": 940,
+      "target_evidence_count": 637,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3832,7 +3835,7 @@
         "services/sahool-platform/core/outcome_reconciler.py",
         "services/sahool-platform/core/work_order_from_recommendation.py"
       ],
-      "source_evidence_count": 636,
+      "source_evidence_count": 637,
       "target_evidence_count": 228,
       "static_supported": true,
       "runtime_verified": false
@@ -4206,7 +4209,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 73,
-      "target_evidence_count": 473,
+      "target_evidence_count": 474,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4216,5 +4219,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "fd70142e8f286b1a2300af5be7e344f6cb3fd4b7bab8c73b52d6abf374d2c70b"
+  "content_sha256": "6ff84622f3c5ea78a2166ab5c642bc1f3b88e2df110a70850341796390321d6b"
 }

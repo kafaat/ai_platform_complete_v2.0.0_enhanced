@@ -23265,7 +23265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "03925ee063cde37ce56950c9523d208af8a348e8cc1f70491d3b225b8f44d095"
+          "content": "9d0d3cd1af5a7453579766d16f572b54e3d1de03d71b2fc9fdeb551992bad7f5"
         }
       ],
       "name": "services/mcp_servers/sentinel_hub_server.py",
@@ -42765,7 +42765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ecd7a5f8a000becb09b972f53f2484fedd15a6985c6c9b2f6c0d1b016fb04a27"
+          "content": "903998daa753f8de05f301947a1abb9ab76f9b93daa7b61c82cf6d00deb07bbb"
         }
       ],
       "name": "services/supervisor-agent/skills/remote_sensing_skill.py",
@@ -42819,6 +42819,16 @@
         }
       ],
       "name": "services/supervisor-agent/test_graceful_degradation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1982cdef45dcf0ca10b1a33c7d892bc48f6c7f13d52bcfcc2c5c4aab4a8cb8c1"
+        }
+      ],
+      "name": "services/supervisor-agent/test_ndvi_scientific_replay.py",
       "type": "file"
     },
     {

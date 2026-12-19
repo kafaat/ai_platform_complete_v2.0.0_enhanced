@@ -2266,6 +2266,7 @@ SAT-003,test,services/raster-service/test_ndvi_revision_resolution.py,3,applied
 SAT-003,test,services/raster-service/test_ndvi_same_day_withdrawal.py,3,applied
 SAT-003,test,services/raster-service/test_ndvi_withdrawn_layer_tiles.py,3,applied
 SAT-003,test,services/sahool-platform/tests/test_ndvi_analysis.py,3,applied
+SAT-003,test,services/supervisor-agent/test_ndvi_scientific_replay.py,3,applied
 SAT-003,test,services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py,3,applied
 SAT-003,test,services/vegetation-analysis-service/test_last_recorded_ndvi.py,3,applied
 SAT-003,test,tests_v9/test_etc_dual_fresh_ndvi.py,3,applied
