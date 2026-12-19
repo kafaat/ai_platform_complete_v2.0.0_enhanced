@@ -341,29 +341,21 @@ async def authorize_execution_plan_dispatch(
                 status_code=503, detail="decision-service dispatch authorization unavailable"
             ) from exc
         raise
-    proven = (
-        isinstance(result, dict)
-        and bool(user.tenant_id)
-        and result.get("tenant_id") == str(user.tenant_id)
-        and result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("execution_plan_id") == execution_plan_id
-        and result.get("decision_id") == req.decision_id
-        and result.get("review_id") == req.review_id
-        and result.get("candidate_lineage_id") == req.candidate_lineage_id
-        and result.get("authorization_state") == "authorized"
-        and result.get("policy_version") == req.policy_version
-        and result.get("weather_snapshot_id") == req.weather_snapshot_id
-        and result.get("resource_snapshot_id") == req.resource_snapshot_id
-        and bool(result.get("dispatch_authorization_id"))
-        and bool(result.get("authorized_by"))
-        and bool(result.get("authorized_at"))
+    require_authoritative_response(
+        # A caller without a tenant has nothing a receipt can be bound to: fail closed.
+        result if user.tenant_id else None,
+        tenant_id=str(user.tenant_id),
+        execution_plan_id=execution_plan_id,
+        decision_id=req.decision_id,
+        review_id=req.review_id,
+        candidate_lineage_id=req.candidate_lineage_id,
+        authorization_state="authorized",
+        policy_version=req.policy_version,
+        weather_snapshot_id=req.weather_snapshot_id,
+        resource_snapshot_id=req.resource_snapshot_id,
+        required=("dispatch_authorization_id", "authorized_by", "authorized_at"),
+        proof_name="dispatch authorization",
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative dispatch authorization",
-        )
     return {
         "correlation_id": result.get("correlation_id"),
         "dispatch_authorization_id": result["dispatch_authorization_id"],
