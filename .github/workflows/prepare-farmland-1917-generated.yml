@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SEED: 1d8b4a2ddc5ae446733caef5c50482881a81a03d
+  SEED: a6b5f72e3b0c2d0a1eb732b0533939e515697893
   BASE: 578643732577b468f34c316a1148aae0f3fe2ae1
 jobs:
   verify:
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 1d8b4a2ddc5ae446733caef5c50482881a81a03d
+          ref: a6b5f72e3b0c2d0a1eb732b0533939e515697893
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -52,7 +52,7 @@ jobs:
           cp "$src" "$RUNNER_TEMP/scheduler1919/green.py"
           (
             cd "$RUNNER_TEMP/scheduler1919"
-            test "$(git hash-object test_scheduler_cluster_singleton.py)" = f0639899be49f2238a86c83a3f4bc31534a42b2e
+            test "$(git hash-object test_scheduler_cluster_singleton.py)" = 1e389f69dc4fb2956593e4facfbcc0857c730c86
             set +e
             python -m pytest -q --noconftest -o markers=unit test_scheduler_cluster_singleton.py > "$RUNNER_TEMP/verified/red.txt" 2>&1
             rc=$?
