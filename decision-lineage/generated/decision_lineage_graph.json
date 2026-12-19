@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 939,
+      "evidence_count": 942,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -276,6 +276,7 @@
         "services/raster-service/cdse_client.py",
         "services/raster-service/cdse_diagnostics.py",
         "services/raster-service/cdse_native_product.py",
+        "services/raster-service/change_detection.py",
         "services/raster-service/db_persist.py",
         "services/raster-service/dem_quality.py",
         "services/raster-service/follow_up_runtime.py",
@@ -314,6 +315,7 @@
         "services/raster-service/test_cdse_durable_diagnostics.py",
         "services/raster-service/test_cdse_empty_raster_not_cached.py",
         "services/raster-service/test_cdse_native_product.py",
+        "services/raster-service/test_change_comparison_evidence.py",
         "services/raster-service/test_cloud_mask_strategies.py",
         "services/raster-service/test_clp_encoding_contract.py",
         "services/raster-service/test_field_change_alignment.py",
@@ -506,6 +508,7 @@
         "services/sahool-platform/core/agri_tools/tools/index_explorer.py",
         "services/sahool-platform/core/agronomic_state_engine.py",
         "services/sahool-platform/core/ai_artifacts.py",
+        "services/sahool-platform/core/alert_engine.py",
         "services/sahool-platform/core/authorization.py",
         "services/sahool-platform/core/canonical_field_state.py",
         "services/sahool-platform/core/canonical_field_state_lock.py",
@@ -3110,7 +3113,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 473,
+      "evidence_count": 474,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3271,6 +3274,7 @@
         "services/model-registry-adapter/tests/test_runtime.py",
         "services/model-registry-adapter/tests/test_runtime_contract.py",
         "services/model-registry-adapter/worker.py",
+        "services/raster-service/change_detection.py",
         "services/raster-service/observation_outbox.py",
         "services/raster-service/raster_pixel_processing.py",
         "services/raster-service/routers/analysis.py",
@@ -3720,7 +3724,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 939,
+      "source_evidence_count": 942,
       "target_evidence_count": 636,
       "static_supported": true,
       "runtime_verified": false
@@ -4206,7 +4210,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 73,
-      "target_evidence_count": 473,
+      "target_evidence_count": 474,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4216,5 +4220,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "fd70142e8f286b1a2300af5be7e344f6cb3fd4b7bab8c73b52d6abf374d2c70b"
+  "content_sha256": "d52fc8f08e08808a9bf94647ef117df1d2b8db0e39e7d296d22ef3c4c42a5dbe"
 }

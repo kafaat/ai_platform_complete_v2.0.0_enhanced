@@ -2538,7 +2538,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 89,
+  "include_edge_count": 90,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2646,6 +2646,15 @@
       "prefix": null,
       "resolved": false,
       "source": "services.raster-service.router_registry:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "analysis.router",
+      "line": 92,
+      "module": "services/raster-service/test_change_comparison_evidence.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_change_comparison_evidence:<dynamic-source>",
       "target": null
     },
     {
@@ -3342,7 +3351,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "43f9da42b41137d10b3b993ab47e96bcb4133fc40b4f34091120036c26e54f9b",
+  "inventory_sha256": "4a475a8bd95f05d2247f531d43d5fe75006a6253d14d896a3e46343be841c6ea",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5743,7 +5752,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 80,
+  "unresolved_include_count": 81,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5792,6 +5801,14 @@
       "module": "services.raster-service.router_registry",
       "source": null,
       "target_expression": "_tmp"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_change_comparison_evidence.py",
+      "line": 92,
+      "module": "services.raster-service.test_change_comparison_evidence",
+      "source": null,
+      "target_expression": "analysis.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

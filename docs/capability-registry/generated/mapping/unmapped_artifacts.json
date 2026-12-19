@@ -6136,6 +6136,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_change_comparison_evidence.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_change_direction_policy.py",
     "kind": "tests"
   },

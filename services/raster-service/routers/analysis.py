@@ -51,10 +51,7 @@ async def zones_classify(req: ManagementZonesRequest, x_agent_token: str = Heade
 async def change_detect(req: ChangeDetectRequest, x_agent_token: str = Header(None)):
     """كشف التغيير المكاني (per-pixel 2D) بين تاريخين — أين تدهور/تحسّن الحقل.
 
-    يسدّ فجوة كانت placeholder: التحليل الزمني 1D (متوسّط) يُخفي التدهور الموضعي
-    (زحف ملوحة من زاوية، عطل ريّ في قطاع). يستقبل شبكتي مؤشّر مُحسبتَين فعليّاً من
-    COG لتاريخين (نفس النهج الصادق: لا يخترع NDVI من البحث) ويُرجِع خريطة فرق
-    مُصنّفة + نسب المساحة المتدهورة + تفسير عربي. NaN/null لا تُحسب (صدق السحاب).
+    يُحسب التغيّر ضمن البكسلات المشتركة الصالحة، وقد تختلف نسبته عن حصّته من الشبكة.
     """
     require_service_token(x_agent_token, AGENT_TOKEN)
     # حدّ الحجم قبل أيّ تحويل numpy (حماية من DoS) ⇒ 413 عند التجاوز.
