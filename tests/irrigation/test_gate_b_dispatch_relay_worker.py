@@ -460,3 +460,38 @@ async def test_invalid_tenant_dead_letters_before_termination(tmp_path, monkeypa
 async def test_receipt_non_success_status_preserved(status, expected):
     out = await worker.handle_delivered_message(_envelope(), post_fn=_Recorder(status=status).post)
     assert worker.settlement_for(out) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dlq_available", [True, False])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        _envelope(event_type=value)
+        for value in (None, False, 0, [], {}, "", "  ", f" {REQUESTED}")
+    ]
+    + [b"{}"],
+)
+async def test_invalid_event_type_dead_letters_before_termination(
+    tmp_path, monkeypatch, raw, dlq_available
+):
+    """Malformed identity is not foreign traffic and cannot be fixed by retrying."""
+    hb, _read, _evaluate = _heartbeat_in(tmp_path, monkeypatch)
+    rec = _Recorder()
+    msg = _JsMsg(raw)
+    published = []
+
+    class _JS:
+        async def publish(self, subject, body, **kwargs):
+            published.append((subject, json.loads(body)))
+            assert msg.settled == []
+            if not dlq_available:
+                raise RuntimeError("fixture DLQ unavailable")
+
+    await worker.make_message_handler(rec.post, hb, js=_JS())(msg)
+    assert rec.calls == []
+    assert len(published) == 1
+    assert published[0][0] == worker.DLQ_SUBJECT
+    assert published[0][1]["envelope"] == raw.decode()
+    assert "invalid_event_type" in published[0][1]["reason"]
+    assert [s[0] for s in msg.settled] == ["term" if dlq_available else "nak"]
