@@ -82,6 +82,9 @@ async def change_detect(req: ChangeDetectRequest, x_agent_token: str = Header(No
         req.grid_before,
         req.grid_after,
         index=req.index,
+        comparison_evidence=(
+            req.comparison_evidence.model_dump() if req.comparison_evidence else None
+        ),
         slight_threshold=req.slight_threshold,
         severe_threshold=req.severe_threshold,
     )

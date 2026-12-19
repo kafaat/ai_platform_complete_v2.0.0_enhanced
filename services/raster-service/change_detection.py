@@ -187,6 +187,52 @@ def _interpret_ar(
     return msg
 
 
+def _comparison_screen(evidence: dict | None, coverage: float, withheld: bool) -> dict:
+    """Screen reported pair quality, independently from the observed index delta.
+
+    At half a pixel of residual displacement we can no longer rule out edge
+    artefacts. This screening threshold is provisional, not a local calibration.
+    Mixed products require upstream harmonisation and a new pair assessment.
+    """
+    reasons = []
+    if coverage < _COVERAGE_WARN_BELOW:
+        reasons.append("insufficient_common_coverage")
+    if withheld:
+        reasons.append(_DIRECTION_WITHHELD_REASON)
+    if not evidence:
+        reasons.append("comparison_evidence_missing")
+    else:
+
+        def known(value):
+            return isinstance(value, str) and value.strip().lower() not in {
+                "",
+                "unknown",
+                "none",
+                "n/a",
+                "unavailable",
+                "null",
+            }
+
+        if not known(evidence.get("evidence_id")):
+            reasons.append("comparison_reference_missing")
+        rmse = evidence.get("registration_rmse_px")
+        if type(rmse) not in (int, float) or not 0 <= rmse < 0.5:
+            reasons.append("registration_unconfirmed")
+        for key in ("sensor", "baseline", "processing_level"):
+            before, after = evidence.get(f"{key}_before"), evidence.get(f"{key}_after")
+            if not known(before) or before != after:
+                reasons.append(f"{key}_not_comparable")
+        if evidence.get("phenology_comparable") is not True:
+            reasons.append("phenology_not_comparable")
+    return {
+        "status": "observation_only" if reasons else "reported_comparable",
+        "reason_codes": reasons,
+        "reported_evidence": evidence,
+        "common_valid_fraction": coverage,
+        "cause_established": False,
+    }
+
+
 def detect_change(
     before,
     after,
@@ -194,6 +240,7 @@ def detect_change(
     index: str = "ndvi",
     slight_threshold: float = 0.1,
     severe_threshold: float = 0.2,
+    comparison_evidence: dict | None = None,
 ) -> dict:
     """يكشف التغيير المكاني بين شبكتي مؤشّر لتاريخين (نفس الأبعاد).
 
@@ -275,7 +322,8 @@ def detect_change(
         return round(100.0 * n / valid, 2) if valid else 0.0
 
     severe_pct = _pct(counts[CODE_SEVERE_DEGRADATION])
-    degraded_pct = _pct(counts[CODE_SEVERE_DEGRADATION] + counts[CODE_DEGRADATION])
+    degraded_count = counts[CODE_SEVERE_DEGRADATION] + counts[CODE_DEGRADATION]
+    degraded_pct = _pct(degraded_count)
     improved_pct = _pct(counts[CODE_IMPROVEMENT])
     stable_pct = _pct(counts[CODE_STABLE])
     cloud_warning = coverage < _COVERAGE_WARN_BELOW
@@ -286,12 +334,21 @@ def detect_change(
         index, coverage, mean_delta, severe_pct, degraded_pct, improved_pct, cloud_warning
     )
 
+    comparison = _comparison_screen(comparison_evidence, coverage, verdict_withheld)
+    if assessable and not verdict_withheld and comparison["status"] == "observation_only":
+        interpretation = (
+            f"تغيّر المؤشر بمتوسط {mean_delta:+.3f} على البكسلات المشتركة. "
+            f"التغطية {round(coverage * 100, 1)}% من الشبكة. "
+            "المقارنة غير مؤكدة، فلا تُستنتج حالة المحصول أو سبب التغيّر من الفرق وحده."
+        )
+
     if verdict_withheld:
         # اتّجاه يتبع السياق: فرق البكسل وإحصاؤه حقيقيّان ويُعادان؛ وسم التحسّن/التدهور
         # (change_grid/zones/النسب) يُحجَب بدل تخمينه. changed_pct = |Δ| ≥ العتبة الطفيفة.
         changed_pct = round(100.0 - stable_pct, 2) if assessable else None
         return {
             "index": index,
+            "comparison": comparison,
             "direction": "context_dependent",
             "status": "assessed" if assessable else "not_assessable",
             "reason_codes": [] if assessable else ["no_common_valid_pixels"],
@@ -322,6 +379,7 @@ def detect_change(
     return {
         "index": index,
         "direction": "higher_is_worse" if higher_is_worse else "lower_is_worse",
+        "comparison": comparison,
         "verdict_withheld": False,
         "status": "assessed" if assessable else "not_assessable",
         "reason_codes": [] if assessable else ["no_common_valid_pixels"],
@@ -338,7 +396,7 @@ def detect_change(
         "coverage_pct": round(coverage * 100, 2),
         "valid_pixels": valid,
         "percentage_denominator": "common_valid_pixels",
-        "degraded_grid_pct": round(degraded_pct * coverage, 2) if assessable else None,
+        "degraded_grid_pct": round(100.0 * degraded_count / total, 2) if assessable else None,
         "total_pixels": total,
         "areas": {
             "severe_degraded_pct": severe_pct,
