@@ -193,16 +193,27 @@ jobs:
                                   delivered = False
                               state = (await h["_row"](admin, event_id))["status"]
                               print(json.dumps({"held": held, "idle_at_hold": idle, "delivered_while_held": delivered, "state_at_hold": state, "event_id": str(event_id), "tenant_id": tenant}), flush=True)
+                              if not delivered:
+                                  assert held == 4 and idle == 0 and state == "pending"
+                                  # All four legacy holders also need a fifth connection to finish.
+                                  # Preserve the measured starvation, and explicitly account for
+                                  # their bounded acquisition timeouts before checking recovery.
+                                  release.set()
+                                  outcomes = await asyncio.wait_for(
+                                      asyncio.gather(*tasks, return_exceptions=True), timeout=20
+                                  )
+                                  assert count == 4
+                                  assert any(isinstance(x, TimeoutError) for x in outcomes), outcomes
+                                  assert all(x is None or isinstance(x, TimeoutError) for x in outcomes), outcomes
+                                  print("LEGACY_SWEEP_ACQUIRE_TIMEOUT_CONFIRMED", flush=True)
+                                  # Same worker, event and broker must recover after locks unwind.
+                                  await asyncio.wait_for(observe(), timeout=20)
+                                  assert (await h["_row"](admin, event_id))["status"] == "sent"
+                                  print("COLD_START_RELAY_STARVATION_REPRODUCED", flush=True)
+                                  raise AssertionError("COLD_START_RELAY_STARVATION")
                               release.set()
                               await asyncio.wait_for(asyncio.gather(*tasks), timeout=20)
                               assert count == 4
-                              if not delivered:
-                                  # Non-vacuous negative control: the same broker, worker and event
-                                  # complete once scheduler admission no longer holds the pool.
-                                  await asyncio.wait_for(observe(), timeout=20)
-                                  assert held == 4 and idle == 0 and state == "pending"
-                                  print("COLD_START_RELAY_STARVATION_REPRODUCED", flush=True)
-                                  raise AssertionError("COLD_START_RELAY_STARVATION")
                               assert held == 1 and state == "sent"
                               attempts = await admin.fetch(
                                   "SELECT a.outcome FROM outbox_delivery_attempts a JOIN event_outbox o ON a.outbox_id=o.outbox_id WHERE o.event_id=$1 ORDER BY a.attempt_no",
@@ -231,6 +242,7 @@ jobs:
           set -e
           if [ "$EXPECTED" = RED ]; then
             test "$result" -ne 0
+            grep -Fx LEGACY_SWEEP_ACQUIRE_TIMEOUT_CONFIRMED "$RUNNER_TEMP/relay-witness.log"
             grep -Fx COLD_START_RELAY_STARVATION_REPRODUCED "$RUNNER_TEMP/relay-witness.log"
             grep -Fx 'AssertionError: COLD_START_RELAY_STARVATION' "$RUNNER_TEMP/relay-witness.log"
           else
