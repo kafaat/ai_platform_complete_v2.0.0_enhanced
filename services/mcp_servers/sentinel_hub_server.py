@@ -22,11 +22,7 @@ from shared.oauth_middleware import (
 )
 from shared.streamable_http import StreamableHTTPTransport
 
-from shared.field_change_summary import (
-    InsufficientObservations,
-    mapped_ndvi_evidence,
-    summarize_field_change,
-)
+from shared.field_change_summary import InsufficientObservations, summarize_field_change
 from shared.helpers import retry_request
 
 app = FastAPI(title="SAHOOL Sentinel Hub MCP Server", version="2026.1")
@@ -293,9 +289,8 @@ async def list_tools() -> dict[str, Any]:
             {
                 "name": "analyze_field_change",
                 "description": (
-                    "تلخيص تغيّر المؤشّر للحقل بين أوّل وآخر مشاهدة حقيقيّة (منذ تاريخ اختياريّ). "
-                    "يقرأ السلسلة الزمنيّة القانونيّة من raster-service ويقارنها فقط — لا حساب "
-                    "طيفيّ ولا تفسير زراعيّ (التفسير في decision-service). قراءة فقط."
+                    "تلخيص تغيّر المؤشّر بين أوّل وآخر مشاهدة حقيقيّة من raster-service. "
+                    "قراءة فقط بلا تفسير زراعيّ. خريطة NDVI اختياريّة."
                 ),
                 "inputSchema": {
                     "type": "object",
@@ -306,11 +301,7 @@ async def list_tools() -> dict[str, Any]:
                             "description": "Optional; must equal the caller token's tenant.",
                         },
                         "index": {"type": "string", "default": "ndvi"},
-                        "include_map": {
-                            "type": "boolean",
-                            "default": False,
-                            "description": "خريطة تغيّر NDVI للخلايا المشتركة ومواضع المعاينة.",
-                        },
+                        "include_map": {"type": "boolean", "default": False},
                         "since": {
                             "type": "string",
                             "format": "date",
@@ -478,9 +469,7 @@ async def _execute_tool(tool_input: ToolInput, user: dict[str, Any]) -> dict[str
         }
         return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]}
     elif name == "analyze_field_change":
-        # المسار 1 (MCP فوق CDSE): أداة مركَّبة قراءة-فقط. تقرأ السلسلة الزمنيّة
-        # القانونيّة من raster-service وتُلخّص التغيّر عبر منطق نقيّ مشترك — لا حساب
-        # طيفيّ في MCP، ولا كتابة (satellite:read)، ولا تفسير زراعيّ.
+        # قراءة فقط من raster-service، بلا تفسير زراعيّ أو حساب طيفيّ محليّ.
         field_id, tenant_id = _raster_scope(args, user)
         index = str(args.get("index") or "ndvi").strip().lower()
         since = args.get("since")
@@ -507,29 +496,7 @@ async def _execute_tool(tool_input: ToolInput, user: dict[str, Any]) -> dict[str
         except InsufficientObservations as exc:
             raise HTTPException(424, detail=str(exc)) from exc
         if args.get("include_map") is True:
-            if index != "ndvi":
-                raise HTTPException(422, detail="mapped comparison supports NDVI only")
-            token = os.getenv("SAHOOL_AGENT_TOKEN", "").strip()
-            if not token:
-                raise HTTPException(503, detail="mapped comparison not configured")
-            async with httpx.AsyncClient(timeout=60.0, trust_env=False) as client:
-                try:
-                    resp = await client.post(
-                        f"{RASTER_SERVICE_URL}/v1/fields/{field_id}/change",
-                        headers={"X-Tenant-Id": tenant_id, "X-Agent-Token": token},
-                        json={
-                            "index": index,
-                            "date_a": summary["from"]["date"],
-                            "date_b": summary["to"]["date"],
-                            "grid": 16,
-                        },
-                    )
-                    _relay_raster_status(resp)
-                    summary["spatial_evidence"] = mapped_ndvi_evidence(summary, resp.json())
-                except InsufficientObservations as exc:
-                    raise HTTPException(424, detail=str(exc)) from exc
-                except (httpx.HTTPError, ValueError) as exc:
-                    raise HTTPException(502, detail="invalid raster map response") from exc
+            summary["spatial_evidence"] = await _mapped_comparison(summary)
         return {"content": [{"type": "text", "text": json.dumps(summary, ensure_ascii=False)}]}
     else:
         raise HTTPException(status_code=400, detail=f"Unknown tool: {name}")
@@ -547,6 +514,36 @@ async def healthz():
 @app.get("/readyz")
 async def readyz():
     return {"status": "ready"}
+
+
+async def _mapped_comparison(summary: dict[str, Any]) -> dict[str, Any]:
+    """Fetch only the common support of the two qualified tenant-scoped dates."""
+    from shared.field_change_summary import mapped_ndvi_evidence
+
+    field_id, tenant_id, index = summary["field_id"], summary["tenant_id"], summary["index"]
+    if index != "ndvi":
+        raise HTTPException(422, detail="mapped comparison supports NDVI only")
+    token = os.getenv("SAHOOL_AGENT_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(503, detail="mapped comparison not configured")
+    async with httpx.AsyncClient(timeout=60.0, trust_env=False) as client:
+        try:
+            resp = await client.post(
+                f"{RASTER_SERVICE_URL}/v1/fields/{field_id}/change",
+                headers={"X-Tenant-Id": tenant_id, "X-Agent-Token": token},
+                json={
+                    "index": index,
+                    "date_a": summary["from"]["date"],
+                    "date_b": summary["to"]["date"],
+                    "grid": 16,
+                },
+            )
+            _relay_raster_status(resp)
+            return mapped_ndvi_evidence(summary, resp.json())
+        except InsufficientObservations as exc:
+            raise HTTPException(424, detail=str(exc)) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(502, detail="invalid raster map response") from exc
 
 
 import signal as _signal  # noqa: E402
