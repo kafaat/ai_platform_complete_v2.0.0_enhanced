@@ -10644,6 +10644,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/soil_spatial_diagnostics.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/soilgrids_cache.py",
     "kind": "backend"
   },
@@ -10817,6 +10821,10 @@
   },
   {
     "path": "services/soil-service/test_soil_snapshot_identity.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_spatial_diagnostics.py",
     "kind": "tests"
   },
   {

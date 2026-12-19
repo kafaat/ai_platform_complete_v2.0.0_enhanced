@@ -42015,6 +42015,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "20dd21dde134f71c2badfce4764e292261c7865d0bbccf3121667014391b5342"
+        }
+      ],
+      "name": "services/soil-service/soil_spatial_diagnostics.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "6525ec7ae7e7d93dd3376e5de50ef04a1bc21e48d3d6f7a1db8eba6890849f8a"
         }
       ],
@@ -42539,6 +42549,16 @@
         }
       ],
       "name": "services/soil-service/test_soil_snapshot_identity.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0c89103dda8a86ac34b70fc14582f623c8e4927f70bf3c561a1a1b7abe6475f0"
+        }
+      ],
+      "name": "services/soil-service/test_soil_spatial_diagnostics.py",
       "type": "file"
     },
     {
