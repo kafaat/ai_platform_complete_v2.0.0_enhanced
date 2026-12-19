@@ -74,13 +74,6 @@ async def imagery_timeseries(
     }
 
 
-def _prepare(req: SeasonAnalysisRequest):
-    try:
-        return req.prepare()
-    except ValueError as exc:
-        raise HTTPException(422, "Invalid field season observations") from exc
-
-
 @router.post("/v1/imagery/timeseries/analyze")
 async def imagery_timeseries_analyze(req: SeasonAnalysisRequest, x_agent_token: str = Header(None)):
     """يحلّل قيم مؤشّر محسوبة عبر الزمن: تركيب شهري + اتّجاه + شذوذ.
@@ -92,6 +85,7 @@ async def imagery_timeseries_analyze(req: SeasonAnalysisRequest, x_agent_token: 
     import time_series as ts
 
     values, metadata = _prepare(req)
+
     return {**ts.build_time_series(values, value_key="mean"), **metadata}
 
 
@@ -119,3 +113,10 @@ async def imagery_timeseries_parallel(
         values, _passthrough, max_concurrency=max_concurrency
     )
     return {**result, **metadata}
+
+
+def _prepare(req: SeasonAnalysisRequest):
+    try:
+        return req.prepare()
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid field season observations") from exc
