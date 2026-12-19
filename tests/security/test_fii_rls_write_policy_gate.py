@@ -884,6 +884,9 @@ def test_invalid_utf8_in_an_e_string_does_not_crash_the_gate():
     gate = _gate_module()
     assert gate.trivially_true("E'\\xff' = E'\\xfe'") in (True, False)
     assert gate.trivially_true("E'\\xC3' = 'x'") is False
+    # A bad byte becomes U+FFFD rather than vanishing, so it never makes two
+    # different strings equal.
+    assert gate.trivially_true("E'a\\xffb' = 'ab'") is False
 
 
 @pytest.mark.parametrize(

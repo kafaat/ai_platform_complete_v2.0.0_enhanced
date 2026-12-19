@@ -164,13 +164,15 @@ quoted pieces separated by whitespace holding a newline are one literal (`'a'<ne
 casts (`::name`, a bounded `varchar(n)`, which truncates: `'ab'::varchar(1) = 'a'` is true, `CAST(... AS text)`) and functions of literals
 are not read and stay unknown.
 Octal and hex escapes in `E''` are bytes of the UTF-8 text (`E'\xC3\xA9' = 'é'` is true).
-Accepted loss (hospital review of #1923): before this change the gate misread two
+Accepted loss (hospital review of #1923): before this change the gate misread three
 things and, by luck, flagged some always-true policies through them. It read two
 different literals as equal when boolin gives them the same boolean (`'t' = 'true'`,
-`'f' = 'no'`, `'t' = 't '`, `E't' = 'yes'`, `$$t$$ = 'on'`), and it let a `--` comment
+`'f' = 'no'`, `'t' = 't '`, `E't' = 'yes'`, `$$t$$ = 'on'`); it lowercased the
+expression, so literals differing only in case compared equal (`'A' = 'a'`,
+`'É' = 'é'`); and it let a `--` comment
 ending at a bare CR run on to the next LF. Read correctly (the literals differ as text;
 the comment ends at the CR), a policy whose truth comes from a term the gate does not
-read is no longer caught. Examples: `1 < 2 OR 't' = 'true'`,
+read is no longer caught. Examples: `1 < 2 OR 't' = 'true'`, `'A' = 'a' OR 1 < 2`,
 `('t' = 'yes') = ('f' = 'no' OR 2 < 1)`, and `(true --c<CR> AND 1 < 2<LF>)`. The unread
 terms include, among others, `<` and `>`, `IN`, `current_user = current_user`, numeric
 forms such as `1.0 = 1.0` and `- 1 = -1`, typed casts such as `'t'::pg_catalog.bool` or
