@@ -1389,7 +1389,6 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
 async def test_scheduler_cold_start_preserves_live_pg_capacity(database_urls):
     """Real advisory sessions and a spare query; not a full outbox or Farm180 replay."""
     import asyncpg
-
     from api.scheduler import cluster_singleton
 
     _, app_url = database_urls
