@@ -29,6 +29,7 @@ from api.feasibility_models import (
     WaterCostScenario,
     canonical_digest,
     price_quantity_items,
+    resolve_budget,
 )
 from api.nutrient_4r import evaluate_fertilizer_scenario
 
@@ -72,20 +73,24 @@ def feasibility(
 ) -> dict:
     """يحسب جدوى المحصول: الإيراد المتوقّع وصافي الربح والهامش.
 
-    مرّر إمّا قاموس التكاليف المفصّل (costs) أو إجماليّاً (total_cost).
+    مرّر تكاليف مفصّلة أو إجماليّاً. إذا مرّرت الاثنين، يجب أن يتطابق المجموع.
     """
-    if area_ha <= 0 or yield_t_per_ha < 0 or price_per_t < 0:
+    try:
+        total = resolve_budget(costs, total_cost)
+    except ValueError:
+        return {"supported": False, "message_ar": "تحقّق من بنود التكلفة وتطابق الإجمالي."}
+    if not (
+        area_ha > 0
+        and yield_t_per_ha >= 0
+        and price_per_t >= 0
+        and math.isfinite(area_ha * yield_t_per_ha * price_per_t)
+    ):
         return {"supported": False, "message_ar": "أدخل مساحة وغلّة وسعراً صحيحة."}
 
     revenue = area_ha * yield_t_per_ha * price_per_t
 
-    breakdown = None
-    if costs:
-        breakdown = {k: float(v) for k, v in costs.items() if v is not None}
-        total = sum(breakdown.values())
-    elif total_cost is not None:
-        total = float(total_cost)
-    else:
+    breakdown = {key: float(value) for key, value in costs.items()} if costs else None
+    if total is None:
         # بلا تكاليف → إيراد فقط (غير مكتمل، نوضّح ذلك)
         return {
             "supported": True,
@@ -101,6 +106,9 @@ def feasibility(
 
     net = revenue - total
     margin = (net / revenue * 100) if revenue > 0 else 0.0
+
+    if not math.isfinite(margin):
+        return {"supported": False, "message_ar": "هامش الربح خارج نطاق الحساب."}
 
     if net > 0 and margin >= 30:
         verdict_ar = "✓ مجدٍ بهامش جيّد — لكن تحقّق من واقعيّة الأسعار والغلّة."
@@ -144,8 +152,14 @@ def feasibility(
 def break_even_price(area_ha: float, yield_t_per_ha: float, total_cost: float) -> dict:
     """سعر التعادل: أدنى سعر/طن يغطّي التكاليف (لا ربح لا خسارة)."""
     total_yield = area_ha * yield_t_per_ha
-    if total_yield <= 0:
-        return {"supported": False, "message_ar": "أدخل مساحة وغلّة صحيحة."}
+    if not (
+        area_ha > 0
+        and yield_t_per_ha > 0
+        and 0 < total_yield < math.inf
+        and total_cost >= 0
+        and math.isfinite(total_cost / total_yield)
+    ):
+        return {"supported": False, "message_ar": "تحقق من المساحة والغلّة والتكلفة."}
     bep = total_cost / total_yield
     return {
         "supported": True,

@@ -21,6 +21,9 @@ from core import authorization
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 
 from api import platform_runtime
 from api.farm_economics import (
@@ -31,10 +34,36 @@ from api.farm_economics import (
     estimate_pumping_cost,
     feasibility,
 )
-from api.feasibility_models import FeasibilityRequest
+from api.farm_ledger_amounts import booked_expenses
+from api.feasibility_models import FeasibilityRequest, canonical_digest
+from api.persisted_canonical_repositories import stored_nutrient_seasons
 from api.platform_runtime import get_current_user
 
-router = APIRouter()
+
+class _EconomicsValidationRoute(APIRoute):
+    def get_route_handler(self):
+        original = super().get_route_handler()
+
+        async def handler(request: Request):
+            try:
+                return await original(request)
+            except RequestValidationError as exc:
+                try:
+                    return await request_validation_exception_handler(request, exc)
+                except ValueError:
+                    # Pydantic can retain a nonfinite JSON number in input or ctx.
+                    details = [
+                        {key: error[key] for key in ("type", "loc", "msg")}
+                        for error in exc.errors()
+                    ]
+                    return await request_validation_exception_handler(
+                        request, RequestValidationError(details)
+                    )
+
+        return handler
+
+
+router = APIRouter(route_class=_EconomicsValidationRoute)
 
 # Stored recommendation-only MPC schedules (v179) referenced by ``derived_from`` periods.
 # SELECT only; the tenant is bound by RLS (tenant_connection) AND by this predicate.
@@ -129,6 +158,42 @@ async def economics_feasibility_endpoint(
     schedule (``derived_from``); a schedule referenced by digest only is read from this
     tenant's stored schedules before costing.
     """
+    nutrient_report = None
+    if req.nutrient_scope is not None:
+        platform_runtime.require_permission(authorization.Permission.FIELD_VIEW)(
+            user=user, request=request
+        )
+        try:
+            async with platform_runtime.tenant_connection(user) as conn:
+                nutrient_report = await stored_nutrient_seasons(
+                    conn,
+                    str(user.tenant_id),
+                    field_id=req.nutrient_scope.field_id,
+                    season_ids=req.nutrient_scope.season_ids,
+                )
+        except HTTPException:
+            raise
+        except ValueError as exc:
+            raise HTTPException(422, detail="unavailable_nutrient_comparison") from exc
+        except Exception as exc:
+            raise platform_runtime._db_unavailable("قراءة ميزانيات المغذيات", exc) from exc
+    expenses = None
+    if req.expense_scope is not None:
+        platform_runtime.require_permission(authorization.Permission.ACTIVITY_VIEW)(
+            user=user, request=request
+        )
+        try:
+            async with platform_runtime.tenant_connection(user) as conn:
+                expenses = await booked_expenses(
+                    conn,
+                    str(user.tenant_id),
+                    field_id=req.expense_scope.field_id,
+                    season_id=req.expense_scope.season_id,
+                )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise platform_runtime._db_unavailable("قراءة مصروفات الموسم", exc) from exc
     if req.fertilizer_cost_scenario is not None:
         # Preserve the permission and strict revocation policy of manual 4R planning.
         platform_runtime.require_permission(authorization.Permission.ACTIVITY_PLAN)(
@@ -163,11 +228,49 @@ async def economics_feasibility_endpoint(
     if req.water_cost_scenario is not None:
         result["water_cost_scenario"] = estimate_pumping_cost(req.water_cost_scenario, req.area_ha)
     if req.lifecycle_scenario is not None:
-        result["lifecycle_scenario"] = req.lifecycle_scenario.evaluate()
+        evaluation = req.lifecycle_scenario.evaluate()
+        if (
+            req.expected_lifecycle_digest is not None
+            and req.expected_lifecycle_digest != evaluation["evaluation_digest"]
+        ):
+            raise HTTPException(409, detail="lifecycle_evaluation_changed")
+        result["lifecycle_scenario"] = evaluation
+    if nutrient_report is not None:
+        result["nutrient_comparison"] = nutrient_report
+    if expenses is not None:
+        result["season_expenses"] = expenses
     if fertilizer_quote is not None:
         result["fertilizer_cost_scenario"] = fertilizer_quote
     if earthworks_quote is not None:
         result["earthworks_cost_scenario"] = earthworks_quote
+    if not req.include_feasibility_digest and req.expected_feasibility_digest is None:
+        return result
+    # Bind the actual snapshot, including the resolved ledger evidence. Pins are
+    # preconditions, not inputs. Never return the old result on failed validation.
+    try:
+        fingerprint = canonical_digest(
+            {
+                "schema": "feasibility.v1",
+                "tenant": str(user.tenant_id),
+                "inputs": req.model_dump(
+                    mode="json",
+                    exclude={
+                        "expected_lifecycle_digest",
+                        "expected_feasibility_digest",
+                        "include_feasibility_digest",
+                    },
+                ),
+                "result": result,
+            }
+        )
+    except ValueError as exc:
+        raise HTTPException(422, detail="invalid_feasibility_inputs") from exc
+    if (
+        req.expected_feasibility_digest is not None
+        and req.expected_feasibility_digest != fingerprint
+    ):
+        raise HTTPException(409, detail="feasibility_evaluation_changed")
+    result["feasibility_digest"] = fingerprint
     return result
 
 

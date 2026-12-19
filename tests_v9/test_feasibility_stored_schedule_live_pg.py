@@ -34,12 +34,15 @@ DSN or a privileged role is a failure, not a skip.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import socket
 import sys
 import uuid
-from datetime import UTC, datetime, timedelta
+from contextlib import asynccontextmanager
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -352,7 +355,13 @@ class _Platform:
         return visible, hidden
 
     async def feasibility(
-        self, tenant: str, scenario: dict, *, role: str = "manager", user_id: str | None = None
+        self,
+        tenant: str,
+        scenario: dict | None = None,
+        *,
+        role: str = "manager",
+        user_id: str | None = None,
+        **inputs,
     ):
         from core.canonical_schemas import UserRole, UserSchema
 
@@ -362,10 +371,10 @@ class _Platform:
             role=UserRole(role),
             name_ar="مدير",
         )
-        payload = {"area_ha": 50, "yield_t_per_ha": 1, "price_per_t": 10}
-        return await self.http.post(
-            "/api/v1/economics/feasibility", json=payload | {"lifecycle_scenario": scenario}
-        )
+        payload = {"area_ha": 50, "yield_t_per_ha": 1, "price_per_t": 10, **inputs}
+        if scenario is not None:
+            payload["lifecycle_scenario"] = scenario
+        return await self.http.post("/api/v1/economics/feasibility", json=payload)
 
 
 _SCOPED_READER = "feasibility-farm-scoped-reader"
@@ -640,3 +649,191 @@ async def test_route_explicit_field_binding_checks_single_visible_stored_schedul
             response = await live.feasibility(live.tenant, scenario, role="owner")
             assert response.status_code == 422, response.text
             assert "MPC periods do not belong to expected_mpc_field_id" in response.text
+
+
+@asynccontextmanager
+async def _economics_evidence(live: _Platform):
+    try:
+        yield
+    finally:
+        # Only these two tests seed immutable rows. Use the owner session for tenant-scoped
+        # teardown, with normal triggers restored automatically at the end of the transaction.
+        async with live.admin.transaction():
+            await live.admin.execute("SET LOCAL session_replication_role = replica")
+            for table in (
+                "task_expense_links",
+                "farm_ledger_entries",
+                "task_cost_history",
+                "field_tasks",
+                "canonical_nutrient_ledgers",
+                "seasons",
+            ):
+                await live.admin.execute(
+                    f"DELETE FROM {table} WHERE tenant_id=$1::uuid", live.tenant
+                )
+
+
+async def _seed_expense(live, field, season, suffix, amount, *, historical=False):
+    entry = f"{live.scope_key}-{suffix}"
+    await live.admin.execute(
+        """INSERT INTO farm_ledger_entries
+           (entry_id, tenant_id, client_operation_id, request_digest, entry_type,
+            direction, payment_method, category, amount, currency, occurred_on,
+            farm_id, field_id, season_id, sync_status)
+           VALUES ($1, $2::uuid, $1, repeat('a', 64), 'expense', 'outflow', 'cash',
+                   'labor', $3, 'YER', DATE '2025-08-01', $4, $5, $6, 'synced')""",
+        entry,
+        live.tenant,
+        Decimal(amount),
+        field,
+        None if historical else field,
+        season,
+    )
+    if historical:
+        task = await live.admin.fetchval(
+            """INSERT INTO field_tasks (tenant_id, field_id, task_type, status)
+               VALUES ($1::uuid, $2, 'weeding', 'pending') RETURNING task_id""",
+            live.tenant,
+            field,
+        )
+        await live.admin.execute(
+            """INSERT INTO task_expense_links (tenant_id, entry_id, task_id, field_id, linked_by)
+               VALUES ($1::uuid, $2, $3, $4, $5)""",
+            live.tenant,
+            entry,
+            task,
+            field,
+            _SCOPED_READER,
+        )
+
+
+@_needs_owner
+async def test_actuals_match_farm_book_and_revalidate_when_a_historical_link_is_added(
+    farm_scope_on,
+):
+    async with _Platform() as live, _economics_evidence(live):
+        visible, hidden = await live.seed_farm_scope()
+        season = f"season-{live.scope_key}"
+        hidden_season = f"hidden-{live.scope_key}"
+        for field_id, season_id in ((visible, season), (hidden, hidden_season)):
+            await live.admin.execute(
+                "INSERT INTO seasons (season_id, tenant_id, field_id) VALUES ($1, $2::uuid, $3)",
+                season_id,
+                live.tenant,
+                field_id,
+            )
+        await _seed_expense(live, visible, season, "direct", "20.00")
+        await _seed_expense(live, visible, season, "linked", "80.00", historical=True)
+        await _seed_expense(live, hidden, hidden_season, "hidden", "90.00", historical=True)
+        policy = json.dumps(
+            {
+                live.tenant: {
+                    "reference": "synthetic",
+                    "revision": "R1",
+                    "valid_from": "2025-01-01",
+                    "valid_through": "2025-12-31",
+                    "categories": {"labor": "OPEX"},
+                }
+            }
+        )
+        farm_scope_on.setenv("SAHOOL_BOOK_POLICY_JSON", policy)
+        farm_scope_on.setenv(
+            "SAHOOL_BOOK_POLICY_SHA256", hashlib.sha256(policy.encode()).hexdigest()
+        )
+
+        scope = {"field_id": visible, "season_id": season}
+        requested = {
+            "user_id": _SCOPED_READER,
+            "expense_scope": scope,
+            "total_cost": 50,
+        }
+        response = await live.feasibility(live.tenant, include_feasibility_digest=True, **requested)
+        assert response.status_code == 200, response.text
+        initial = response.json()
+        assert initial["net_profit"] == 450
+        actual = initial["season_expenses"]
+        book = await live.http.get("/api/v1/farm-book/entries", params=scope)
+        assert book.status_code == 200, book.text
+        book_total = sum(Decimal(str(row["amount"])) for row in book.json()["items"])
+        assert book_total == Decimal("100.00")
+        assert actual["totals"] == [{"currency": "YER", "entries": 2, "amount": "100.00"}]
+        assert actual["classification"]["status"] == "classified"
+        assert actual["classification"]["rows"][0]["opex"] == "100.00"
+
+        pin = {"expected_feasibility_digest": initial["feasibility_digest"]}
+        same = await live.feasibility(live.tenant, **requested, **pin)
+        assert same.status_code == 200, same.text
+        await _seed_expense(live, visible, season, "late-link", "5.00", historical=True)
+        stale = await live.feasibility(live.tenant, **requested, **pin)
+        assert stale.status_code == 409, stale.text
+        assert stale.json()["detail"] == "feasibility_evaluation_changed"
+        refreshed = await live.feasibility(live.tenant, **requested)
+        assert refreshed.status_code == 200, refreshed.text
+        assert refreshed.json()["season_expenses"]["totals"] == [
+            {"currency": "YER", "entries": 3, "amount": "105.00"}
+        ]
+        hidden_quote = await live.feasibility(
+            live.tenant,
+            user_id=_SCOPED_READER,
+            expense_scope={"field_id": hidden, "season_id": hidden_season},
+        )
+        assert hidden_quote.status_code == 200, hidden_quote.text
+        assert hidden_quote.json()["season_expenses"]["totals"] == []
+
+
+@_needs_owner
+async def test_nutrient_comparison_uses_calendar_order_after_a_prior_season_is_reprojected(
+    farm_scope_on,
+):
+    from api.canonical_nutrient_ledger import (
+        CropNutrientDemand,
+        SoilNutrientEvidence,
+        build_canonical_nutrient_ledger,
+    )
+    from api.persisted_canonical_repositories import persist_nutrient_ledger
+
+    async with _Platform() as live, _economics_evidence(live):
+        field, _ = await live.seed_farm_scope()
+        winter, summer = (f"{phase}-{live.scope_key}" for phase in ("winter", "summer"))
+        for season, month in ((winter, 1), (summer, 7)):
+            await live.admin.execute(
+                """INSERT INTO seasons (season_id, tenant_id, field_id, sowing_date, season_end, status)
+                   VALUES ($1, $2::uuid, $3, $4, $5, 'closed')""",
+                season,
+                live.tenant,
+                field,
+                date(2025, month, 1),
+                date(2025, month + 2, 1),
+            )
+        for season, sowing_month, snapshot_month, soil_n in (
+            (winter, 1, 12, 120),
+            (summer, 7, 7, 30),
+            (summer, 7, 8, 20),
+        ):
+            snapshot = datetime(2025, snapshot_month, 15, tzinfo=UTC)
+            ledger = build_canonical_nutrient_ledger(
+                tenant_id=live.tenant,
+                field_id=field,
+                season_id=season,
+                crop_id="wheat",
+                cultivar_id=None,
+                phenology_stage="mid",
+                as_of=snapshot,
+                season_start=datetime(2025, sowing_month, 1, tzinfo=UTC),
+                soil=SoilNutrientEvidence(snapshot, "a" * 64, soil_n, 1, 1),
+                demand=CropNutrientDemand("b" * 64, 100, 10, 10),
+                applications=(),
+            )
+            assert await persist_nutrient_ledger(live.admin, ledger)
+        response = await live.feasibility(
+            live.tenant,
+            user_id=_SCOPED_READER,
+            nutrient_scope={"field_id": field, "season_ids": [summer, winter]},
+        )
+        assert response.status_code == 200, response.text
+        older, newer = response.json()["nutrient_comparison"]["seasons"]
+        assert [older["season_id"], newer["season_id"]] == [winter, summer]
+        assert older["as_of"] > newer["as_of"]
+        assert newer["as_of"].startswith("2025-08-15")
+        assert older["remaining_change_kg_ha"]["N"] is None
+        assert newer["remaining_change_kg_ha"]["N"] == 80

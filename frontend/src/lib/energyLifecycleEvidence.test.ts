@@ -414,3 +414,49 @@ describe('direct common-duty calculator attachment', () => {
     expect(attachNetworkPlan(fixture().input, plan, 'pivot-b')).toBeNull();
   });
 });
+
+describe('W3 incremental savings', () => {
+  function sample() {
+    const { input, data } = fixture();
+    const details = { basis: 'baseline_minus_option_costs_end_of_year', scope: 'manual_scope_unverified',
+      npv: 100, irr_fraction: 0.12, irr_status: 'unique', sustained_simple_payback_year: 2 };
+    const report = { ...data.lifecycle_scenario, evaluation_digest: 'c'.repeat(64),
+      options: data.lifecycle_scenario.options.map(row => ({ ...row, energy_scope_comparison: details.scope,
+        incremental_finance: row.source === 'solar' ? details : null })) };
+    return { input, report, details, read: () => readLifecycleEvidence({ ...data, lifecycle_scenario: report }, 50, input) };
+  }
+  it('retains the evaluation ID and engine values', () => {
+    const { read } = sample();
+    expect(read()?.evaluationDigest).toBe('c'.repeat(64));
+    expect(read()?.options[2].finance).toEqual({npv:100,irrFraction:0.12,paybackYear:2});
+  });
+  it.each([{npv:NaN}, {irr_fraction:Infinity}, {irr_status:'nonconventional_cash_flows'},
+    {sustained_simple_payback_year:11}, {scope:'different_or_mixed_scope'}, {basis:'gross_income'}])(
+    'rejects malformed or inapplicable evidence %j', change => {
+      const { details, read } = sample();
+      Object.assign(details, change);
+      expect(read()).toBeNull();
+    });
+  it('withholds metrics for unequal water or a missing evaluation ID', () => {
+    const { report, read } = sample();
+    report.options[2].comparable_water_service = false;
+    expect(read()).toBeNull();
+    report.options[2].comparable_water_service = true;
+    report.evaluation_digest = '';
+    expect(read()).toBeNull();
+  });
+});
+
+it('accepts omitted or null specifications without accepting a changed revision', () => {
+  const {input, data} = fixture();
+  const option = data.lifecycle_scenario.options[0];
+  Object.assign(option.assumptions.boq[0], { specification: null });
+  expect(readLifecycleEvidence(data,50,input)).not.toBeNull();
+  const spec = { reference: 'pump', revision: 'A', document_digest: 'd'.repeat(64) };
+  for (const line of [option.assumptions.boq[0],input.options[0].boq[0],option.boq_lines[0]]) {
+    Object.assign(line,{specification:{...spec}});
+  }
+  expect(readLifecycleEvidence(data,50,input)).not.toBeNull();
+  Object.assign(option.boq_lines[0],{specification:{...spec, revision:'B'}});
+  expect(readLifecycleEvidence(data,50,input)).toBeNull();
+});
