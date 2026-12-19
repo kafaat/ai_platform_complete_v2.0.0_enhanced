@@ -2538,7 +2538,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 88,
+  "include_edge_count": 89,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2811,6 +2811,15 @@
       "target": null
     },
     {
+      "expression": "routes.router",
+      "line": 175,
+      "module": "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_decision_correlation_http_projection:<dynamic-source>",
+      "target": null
+    },
+    {
       "expression": "drawing.router",
       "line": 102,
       "module": "services/sahool-platform/tests/test_drawing_features_v38_static.py",
@@ -2938,7 +2947,7 @@
     },
     {
       "expression": "route.router",
-      "line": 189,
+      "line": 196,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -2947,7 +2956,7 @@
     },
     {
       "expression": "route.router",
-      "line": 628,
+      "line": 679,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3333,7 +3342,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "81d95deb8c56107a13c8f2ed2eca76c6104cc3cdd4de959a09b90b669570a73f",
+  "inventory_sha256": "43f9da42b41137d10b3b993ab47e96bcb4133fc40b4f34091120036c26e54f9b",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5734,7 +5743,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 79,
+  "unresolved_include_count": 80,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5930,6 +5939,14 @@
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
+      "line": 175,
+      "module": "services.sahool-platform.tests.test_decision_correlation_http_projection",
+      "source": null,
+      "target_expression": "routes.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_drawing_features_v38_static.py",
       "line": 102,
       "module": "services.sahool-platform.tests.test_drawing_features_v38_static",
@@ -6043,7 +6060,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 189,
+      "line": 196,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"
@@ -6051,7 +6068,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 628,
+      "line": 679,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"

@@ -86,12 +86,9 @@ def _resolve_worker_script(raw: str) -> tuple[Path, str | None] | None:
 # failing on inherited debt — and so the debt is visible rather than implied.
 # SHRINK-ONLY: an entry leaves when its module gains an executable root; nothing is
 # added without the owner deciding to admit unreachable code, which the rule forbids.
-# Verified individually: canonical_hydraulic_capability and canonical_vri_prescription
-# have ZERO importers of any kind; canonical_field_state_lock is imported only by
-# core/field_state_replay_bridge.py, which is itself unreachable — a terminal chain.
+# The live-consumer witness flags exemptions whose modules gain a reachable root.
 FROZEN_UNREACHABLE = frozenset(
     {
-        "api/canonical_hydraulic_capability.py",
         "api/canonical_sprinkler_runoff_capability.py",
         "api/canonical_vri_prescription.py",
         "core/canonical_field_state_lock.py",

@@ -9616,6 +9616,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_irrigation_binding_ions.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py",
     "kind": "tests"
   },
@@ -12217,6 +12221,10 @@
   },
   {
     "path": "tests_v9/test_canonical_hydraulic_capability.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_canonical_hydraulic_velocity_envelope.py",
     "kind": "tests"
   },
   {

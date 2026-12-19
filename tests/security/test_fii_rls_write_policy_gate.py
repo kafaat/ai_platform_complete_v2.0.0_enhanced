@@ -878,6 +878,16 @@ def test_e_string_octal_past_a_byte_is_truncated_like_postgres():
     assert gate.trivially_true("E'\\501' = 'B'") is False
 
 
+def test_e_string_escapes_are_case_sensitive():
+    # PostgreSQL reads E'\X74' as 'X74' and E'\N' as 'N': only lowercase x, n, t, ...
+    # are escapes. Lowercasing first would turn them into 't' and a newline.
+    gate = _gate_module()
+    assert gate.trivially_true("E'\\X74' = 'X74'") is True
+    assert gate.trivially_true("E'\\X74' = 't'") is False
+    assert gate.trivially_true("E'\\N' = 'N'") is True
+    assert gate.trivially_true("E'\\N' = E'\\n'") is False
+
+
 def test_invalid_utf8_in_an_e_string_does_not_crash_the_gate():
     # PostgreSQL rejects these strings, so no such policy can be created; the gate
     # must still return a verdict rather than raise.

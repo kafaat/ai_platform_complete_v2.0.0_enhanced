@@ -168,11 +168,13 @@ Accepted loss (hospital review of #1923): before this change the gate misread th
 things and, by luck, flagged some always-true policies through them. It read two
 different literals as equal when boolin gives them the same boolean (`'t' = 'true'`,
 `'f' = 'no'`, `'t' = 't '`, `E't' = 'yes'`, `$$t$$ = 'on'`); it lowercased the
-expression, so literals differing only in case compared equal (`'A' = 'a'`,
-`'É' = 'é'`); and it let a `--` comment
+expression before reading it, so literals differing only in case compared equal
+(`'A' = 'a'`, `'É' = 'é'`) and `E''` escapes changed meaning (`E'\X74'`, which
+PostgreSQL reads as `X74`, became the hex escape for `t`, and `E'\N'`, `E'\T'`,
+`E'\R'` became control characters); and it let a `--` comment
 ending at a bare CR run on to the next LF. Read correctly (the literals differ as text;
 the comment ends at the CR), a policy whose truth comes from a term the gate does not
-read is no longer caught. Examples: `1 < 2 OR 't' = 'true'`, `'A' = 'a' OR 1 < 2`,
+read is no longer caught. Examples: `1 < 2 OR 't' = 'true'`, `'A' = 'a' OR 1 < 2`, `E'\X74' = 't' OR 1 < 2`,
 `('t' = 'yes') = ('f' = 'no' OR 2 < 1)`, and `(true --c<CR> AND 1 < 2<LF>)`. The unread
 terms include, among others, `<` and `>`, `IN`, `current_user = current_user`, numeric
 forms such as `1.0 = 1.0` and `- 1 = -1`, typed casts such as `'t'::pg_catalog.bool` or

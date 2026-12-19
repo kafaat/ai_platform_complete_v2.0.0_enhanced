@@ -48,6 +48,8 @@ CERTIFICATION_REQUIRED = os.getenv("AQUIFER_BUDGET_CERTIFICATION_REQUIRED") == "
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "sahool-platform"))
 
+from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION  # noqa: E402
+
 try:
     import asyncpg
 except ImportError:  # pragma: no cover - driver presence is environment-dependent
@@ -1330,7 +1332,9 @@ GOVERNED_AQUIFER = "cert-fixture:aquifer-governed"
 GOVERNED_AUTHORITY = "cert-fixture:no-real-authority"
 
 
-async def _seed_governed_path(ctx, *targets: tuple[str, str], origin="n1", terminal="nv"):
+async def _seed_governed_path(
+    ctx, *targets: tuple[str, str], origin="n1", terminal="nv", hydraulic_version=HYDRAULIC_VERSION
+):
     """Segment origin → terminal, a verified capability and one binding per (type, id)."""
     admin, tenant, project = ctx["admin"], ctx["tenant"], ctx["project"]
     await admin.execute(
@@ -1361,13 +1365,15 @@ async def _seed_governed_path(ctx, *targets: tuple[str, str], origin="n1", termi
             "INSERT INTO canonical_hydraulic_capabilities (capability_id, tenant_id, project_id, "
             "well_id, pump_id, target_asset_id, status, operational_eligible, "
             "maximum_deliverable_flow_lps, capability_digest, payload) "
-            "VALUES ($1,$2,$3,$4,$5,'cert-target','verified',true,1000,$6,'{}'::jsonb)",
+            "VALUES ($1,$2,$3,$4,$5,'cert-target','verified',true,1000,$6,"
+            "jsonb_strip_nulls(jsonb_build_object('product_version',$7::text)))",
             f"cert-cap-{uuid4()}",
             tenant,
             project,
             well,
             pump,
             "a" * 64,
+            hydraulic_version,
         )
     for target_type, target_id in targets:
         await admin.execute(
@@ -1439,6 +1445,26 @@ async def _written(ctx) -> tuple[int, int]:
     )
 
 
+@pytest.mark.parametrize("version", ["hydraulic-capability/1.0.0", None])
+async def test_governed_reservation_requires_requalified_hydraulics(live, version):
+    await _seed_governed_path(live, ("field", live["f1"]), hydraulic_version=version)
+    await _approved_budget(live)
+    start = PERIOD_START + HOUR
+    digest = (await _view(live, start=start)).budget_digest
+    with pytest.raises(
+        ValueError, match="^canonical_hydraulic_capability_requalification_required$"
+    ):
+        await _reserve_governed(
+            live,
+            target_id=live["f1"],
+            start=start,
+            flow="10",
+            ref="stale-hydraulics",
+            digest=digest,
+        )
+    assert await _written(live) == (0, 0)
+
+
 async def test_governed_reservation_uses_owner_activation_gate_by_default(live, monkeypatch):
     """Omitting the optional injection must not omit production gate enforcement."""
     from api import irrigation_activation_gate as gate
@@ -1486,14 +1512,16 @@ async def test_governed_reservation_charges_the_approved_share_of_a_well_field(l
     )
     assert len(outcome.reservation_ids) == 2  # origin source + terminal valve
     app = live["app"]
-    evidence = await app.fetchval(
-        "SELECT derating_factors -> 'period_volume_budgets' FROM hydraulic_capacity_evaluations "
+    evaluation = await app.fetchrow(
+        "SELECT maximum_safe_flow_m3h, derating_factors -> 'period_volume_budgets' AS period_budgets "
+        "FROM hydraulic_capacity_evaluations "
         "WHERE evaluation_id = $1::uuid",
         outcome.evaluation_id,
     )
     import json
 
-    budgets = json.loads(evidence)
+    assert evaluation["maximum_safe_flow_m3h"] == Decimal("3600")
+    budgets = json.loads(evaluation["period_budgets"])
     # Exactly the origin source node carries the aquifer charge, from the approved row.
     assert list(budgets) == [str(live["n1"])]
     assert budgets[str(live["n1"])]["shared_resource_id"] == GOVERNED_AQUIFER

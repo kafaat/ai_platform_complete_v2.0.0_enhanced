@@ -1384,3 +1384,52 @@ async def test_imagery_persist_writers_use_restricted_owner_functions(database_u
             )
             await admin.execute(f'DROP ROLE IF EXISTS "{role_name}"')
         await admin.close()
+
+
+async def test_scheduler_cold_start_preserves_live_pg_capacity(database_urls):
+    """Real advisory sessions and a spare query; not a full outbox or Farm180 replay."""
+    import asyncpg
+    from api.scheduler import cluster_singleton
+
+    _, app_url = database_urls
+    async with asyncpg.create_pool(app_url, min_size=4, max_size=4) as pool:
+        started = asyncio.Event()
+        all_started = asyncio.Event()
+        release = asyncio.Event()
+        count = 0
+        prefix = uuid4().hex
+
+        async def sweep():
+            nonlocal count
+            count += 1
+            started.set()
+            if count == 4:
+                all_started.set()
+            await release.wait()
+            async with pool.acquire() as conn:
+                assert await conn.fetchval("SELECT 1") == 1
+
+        tasks = [
+            asyncio.create_task(
+                cluster_singleton(sweep, task_name=f"{prefix}-{i}", pool_getter=lambda: pool)()
+            )
+            for i in range(4)
+        ]
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+            try:
+                await asyncio.wait_for(all_started.wait(), timeout=1)
+            except TimeoutError:
+                pass
+            async with pool.acquire(timeout=2) as conn:
+                assert await conn.fetchval("SELECT 1") == 1
+            assert count == 1
+        finally:
+            release.set()
+            try:
+                await asyncio.wait_for(asyncio.gather(*tasks), timeout=10)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+        assert count == 4
