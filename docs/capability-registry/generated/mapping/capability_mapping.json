@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8160,
+    "files_scanned": 8162,
     "files_by_kind": {
-      "backend": 1340,
+      "backend": 1341,
       "database": 400,
       "governance": 92,
       "mobile": 427,
       "other": 2326,
-      "tests": 2951,
+      "tests": 2952,
       "web": 624
     },
     "unmapped_artifacts": 3885,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4477,
+      "python_functional": 4479,
       "raw": 3683
     },
-    "test_dependency_files": 2286,
-    "test_dependency_edges": 7212,
-    "test_dependency_bounded_files": 1326,
+    "test_dependency_files": 2287,
+    "test_dependency_edges": 7214,
+    "test_dependency_bounded_files": 1327,
     "test_dependency_unresolved_relations": 21
   },
   "capabilities": [
@@ -10507,6 +10507,15 @@
           ]
         },
         {
+          "path": "services/soil-service/terrain_d8.py",
+          "score": 19,
+          "signals": [
+            "content:slope",
+            "path:terrain",
+            "content:terrain"
+          ]
+        },
+        {
           "path": "services/raster-service/routers/analysis.py",
           "score": 18,
           "signals": [
@@ -11652,6 +11661,15 @@
           ]
         },
         {
+          "path": "services/soil-service/test_terrain_d8.py",
+          "score": 20,
+          "signals": [
+            "content:dem",
+            "path:terrain",
+            "content:terrain"
+          ]
+        },
+        {
           "path": "tests_v9/test_terrain_source_resolver.py",
           "score": 20,
           "signals": [
@@ -12321,13 +12339,13 @@
         "routes": 16
       },
       "evidence_counts": {
-        "backend": 34,
+        "backend": 35,
         "routes": 100,
         "database": 11,
         "events": 54,
         "web": 13,
         "mobile": 4,
-        "tests": 44,
+        "tests": 45,
         "governance": 0,
         "other_evidence": 39
       },
@@ -79045,6 +79063,24 @@
       "unresolved": []
     },
     {
+      "test": "services/soil-service/test_terrain_d8.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p2_products.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "shared/contracts/soil/__init__.py",
+          "kind": "import",
+          "line": 10
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/supervisor-agent/test_ai_orchestration_forensic.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -86557,7 +86593,6 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -86598,7 +86633,6 @@
       "test": "tests_v9/test_brain_append_only_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference",
         "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
@@ -86696,8 +86730,6 @@
       "test": "tests_v9/test_brain_narrative_registry_consistency.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference",
-        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -95070,7 +95102,6 @@
       "test": "tests_v9/test_gap_registry_claim_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -100677,8 +100708,7 @@
       "test": "tests_v9/test_no_merge_conflict_markers_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "dynamic_loader",
-        "reads_repository_data_file"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -105423,7 +105453,6 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
         "shared_test_helper",
         "tree_wide_scan"
       ],
@@ -105467,7 +105496,6 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
         "shared_test_helper",
         "tree_wide_scan"
       ],
@@ -105586,7 +105614,6 @@
       "test": "tests_v9/test_reconciliation_cursor_resumption.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file",
         "tree_wide_scan"
       ],
       "edges": [
@@ -105815,7 +105842,6 @@
       "test": "tests_v9/test_repair_brain_journal_history.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference",
         "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
@@ -105901,7 +105927,6 @@
       "test": "tests_v9/test_resolve_merge_conflicts.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference",
         "reads_repository_data_file",
         "subprocess"
       ],
@@ -108636,7 +108661,6 @@
       "test": "tests_v9/test_sensor_telemetry_consumer_reachability.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file",
         "tree_wide_scan"
       ],
       "edges": [

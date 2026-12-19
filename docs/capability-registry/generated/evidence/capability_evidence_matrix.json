@@ -4412,6 +4412,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/soil-service/test_terrain_d8.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_actuator_idempotency.py",
           "signal": "pytest.mark.unit"
         },
@@ -4513,6 +4518,7 @@
         "services/sahool-platform/tests/test_task_update_idempotency.py",
         "services/soil-service/test_soil_p2_products.py",
         "services/soil-service/test_soil_terrain_finite.py",
+        "services/soil-service/test_terrain_d8.py",
         "tests_v9/test_actuator_idempotency.py",
         "tests_v9/test_chatgpt_gap_batch_20261015.py",
         "tests_v9/test_dem_quality_and_registry_v63_6.py",

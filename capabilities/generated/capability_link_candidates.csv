@@ -1612,6 +1612,7 @@ GIS-003,test,services/raster-service/test_terrain_render.py,3,applied
 GIS-003,test,services/sahool-platform/tests/test_dem_auto_fill_refusal.py,3,applied
 GIS-003,test,services/sahool-platform/tests/test_dem_enrichment.py,3,applied
 GIS-003,test,services/soil-service/test_soil_terrain_finite.py,3,applied
+GIS-003,test,services/soil-service/test_terrain_d8.py,3,applied
 GIS-003,test,tests_v9/test_dem_quality_and_registry_v63_6.py,3,applied
 GIS-003,test,tests_v9/test_field_terrain_foundation_v31_2.py,3,applied
 GIS-003,test,tests_v9/test_terrain_layers_v31_6.py,3,applied

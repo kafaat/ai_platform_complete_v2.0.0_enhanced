@@ -41725,7 +41725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c051afcf4070060d7e882dc33371a672b79a0cf6115c763e56d2924c8b37cbd"
+          "content": "72046fcdfe65df1432c72f01015a963afb9d9e108bbdcd0d1ea7dc42f68621c5"
         }
       ],
       "name": "services/soil-service/p2_products.py",
@@ -42059,6 +42059,16 @@
         }
       ],
       "name": "services/soil-service/standards_registry.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ee80099a003c35338782bceac9b43a947ac4f671ea277ceed3f393c221c92a93"
+        }
+      ],
+      "name": "services/soil-service/terrain_d8.py",
       "type": "file"
     },
     {
@@ -42579,6 +42589,16 @@
         }
       ],
       "name": "services/soil-service/test_soil_validation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b0ebd251f2ceede1321fc2095e50ce9b9e9cde6870fa62093d2c1e1d718e54cb"
+        }
+      ],
+      "name": "services/soil-service/test_terrain_d8.py",
       "type": "file"
     },
     {
@@ -45195,7 +45215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4072210e9e3398b361b5992176092d17618d0de29a18dc3f6d3ed1b85ed914aa"
+          "content": "67f2ff9ea1b71a57a0559e302c535bccc88f57847863598af1cad8210dc7c58f"
         }
       ],
       "name": "shared/contracts/soil/p2.py",
