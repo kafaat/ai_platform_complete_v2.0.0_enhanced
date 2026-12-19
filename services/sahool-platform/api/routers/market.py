@@ -104,49 +104,32 @@ async def crop_classification_readiness_endpoint(
     متى يصبح التصنيف ممكناً. قبل الكفاية: التصنيف «غير متاح» بصدق (لا اختراع).
     """
     import asyncpg as _asyncpg
-    from core.engines.crop_classification_readiness import (
-        CropSampleInventory,
-        assess_classification_readiness,
-    )
+    from core.season_phenology import resolve_crop_id
 
-    fields_by_crop: dict[str, int] = {}
-    schema_ready = True  # False فقط عند غياب العمود/الجدول
+    from api.boundary_confidence import CONFIDENCE_REVIEW_THRESHOLD
+    from api.crop_sample_coverage import SAMPLE_SQL, measure_coverage
+    from api.raster_service_client import get_field_timeseries_or_none
+
+    schema_ready = True
     try:
         async with tenant_connection(user) as conn:
             try:
-                async with conn.transaction():  # savepoint — يعزل غياب العمود/الجدول
+                async with conn.transaction():
                     rows = await conn.fetch(
-                        """SELECT f.crop AS crop_id, COUNT(*) AS cnt
-                           FROM fields f
-                           JOIN field_boundaries fb ON fb.field_id = f.field_id
-                           WHERE f.zone_key = $1 AND f.crop IS NOT NULL
-                                 AND fb.geom IS NOT NULL
-                           GROUP BY f.crop""",
-                        zone_key,
+                        SAMPLE_SQL, zone_key, user.tenant_id, CONFIDENCE_REVIEW_THRESHOLD
                     )
-                fields_by_crop = {r["crop_id"]: r["cnt"] for r in rows}
             except (_asyncpg.UndefinedColumnError, _asyncpg.UndefinedTableError):
                 schema_ready = False
-                fields_by_crop = {}
+                rows = []
     except HTTPException:
         raise
-    except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
+    except Exception as e:
         raise _db_unavailable("جاهزيّة تصنيف المحاصيل", e) from e
 
-    inv = CropSampleInventory(
-        zone_key=zone_key,
-        fields_with_crop_and_gps=fields_by_crop,
-        avg_temporal_scenes=0.0,  # يُحسب من /imagery/timeseries لاحقاً (مؤجَّل)
-        gps_quality_ok=bool(fields_by_crop),
+    # Release the tenant DB connection before making bounded raster requests.
+    result = await measure_coverage(
+        zone_key, str(user.tenant_id), rows, get_field_timeseries_or_none, resolve_crop_id
     )
-    result = assess_classification_readiness(inv)
-    # live_data_wired = جاهزيّة الربط/المخطّط (لا وجود الصفوف)؛ has_sample_data منفصل.
     result["schema_ready"] = schema_ready
-    result["live_data_wired"] = schema_ready
-    result["has_sample_data"] = bool(fields_by_crop)
-    result["data_source_note_ar"] = (
-        "⚠ العيّنات من حقول المنصّة (محصول معروف + حدود GPS). المشاهد الزمنيّة "
-        "(avg_temporal_scenes) تُحسب من /imagery/timeseries لاحقاً — مؤجَّل بعد "
-        "التشغيل؛ حتى ذلك تُقدَّر صفراً (التصنيف يُعلَن غير جاهز بصدق)."
-    )
+    result["live_data_wired"] = schema_ready and result["scan_complete"]
     return result

@@ -50,19 +50,26 @@ class CropSampleInventory:
     avg_temporal_scenes: float  # متوسّط المشاهد الزمنيّة/حقل
     gps_quality_ok: bool  # هل الإحداثيّات دقيقة كفاية؟
 
+    # Legacy aggregate-only inventories remain accepted for offline planning.
+    qualified_fields_by_crop: dict[str, int] | None = None
+    scan_complete: bool = True
+
 
 def assess_classification_readiness(inv: CropSampleInventory) -> dict:
     """يقرّر جاهزيّة تصنيف المحاصيل بالأقمار لمنطقة (حتمي، صادق).
 
     قبل الكفاية: يُعلن أنّ التصنيف غير متاح + كم ينقص (لا تصنيف وهمي).
     """
-    crops_ready = {
-        crop: n for crop, n in inv.fields_with_crop_and_gps.items() if n >= MIN_FIELDS_PER_CROP
+    qualified = inv.qualified_fields_by_crop
+    counts = {
+        crop: n if qualified is None else min(n, qualified.get(crop, 0))
+        for crop, n in inv.fields_with_crop_and_gps.items()
     }
+    crops_ready = {crop: n for crop, n in counts.items() if n >= MIN_FIELDS_PER_CROP}
     crops_accumulating = {
         crop: n
         for crop, n in inv.fields_with_crop_and_gps.items()
-        if ACCUMULATING_FLOOR <= n < MIN_FIELDS_PER_CROP
+        if ACCUMULATING_FLOOR <= n and crop not in crops_ready
     }
     total_crops = len(inv.fields_with_crop_and_gps)
 
@@ -70,9 +77,11 @@ def assess_classification_readiness(inv: CropSampleInventory) -> dict:
     if len(crops_ready) < MIN_CROPS_FOR_USEFUL_MAP:
         blockers.append(
             f"محاصيل جاهزة {len(crops_ready)} < {MIN_CROPS_FOR_USEFUL_MAP} "
-            f"(كلّ محصول يحتاج ≥{MIN_FIELDS_PER_CROP} حقل بـGPS)"
+            f"(كلّ محصول يحتاج ≥{MIN_FIELDS_PER_CROP} حقل بـGPS و≥{MIN_TEMPORAL_SCENES} مشاهد لكل حقل)"
         )
-    if inv.avg_temporal_scenes < MIN_TEMPORAL_SCENES:
+    if not inv.scan_complete:
+        blockers.append("لم تكتمل قراءة السلاسل الزمنية من خدمة الراستر")
+    if qualified is None and not inv.avg_temporal_scenes >= MIN_TEMPORAL_SCENES:
         blockers.append(
             f"مشاهد زمنيّة {inv.avg_temporal_scenes:.1f} < {MIN_TEMPORAL_SCENES} "
             "(التصنيف يحتاج سلسلة زمنيّة لالتقاط التطوّر الفينولوجي)"
@@ -98,7 +107,7 @@ def assess_classification_readiness(inv: CropSampleInventory) -> dict:
         ),
         ClassificationReadiness.READY: (
             "جاهز — عيّنات كافية لتدريب مصنّف (RF/U-Net) على هذه المنطقة. "
-            "يمكن تصنيف المحاصيل بالأقمار ثمّ تغذية فجوة السوق الإقليميّة."
+            "يلزم تقييم المصنّف ميدانيّاً قبل استخدامه."
         ),
     }[state]
 

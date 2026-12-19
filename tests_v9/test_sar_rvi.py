@@ -63,3 +63,22 @@ def test_shape_guard_and_endpoint_wired():
     # ``rvi_from_sar_cog`` يطابق الاستدعاء الحاليّ (والمُغلِّف القديم لو عاد) دون إضعاف العقد.
     assert "rvi_from_sar_cog" in main, "مسار RVI من COG الرادار مفقود في /indices"
     assert "status_code=413" in main
+
+
+@pytest.mark.unit
+def test_invalid_linear_channels_do_not_inflate_coverage():
+    sr = _load()
+    result = sr.compute_rvi([[2, -1, 1, float("inf")]], [[-1, 2, 0, 1]])
+    assert result["rvi_grid"] == [[None, None, 0.0, None]]
+    assert result["valid_pixels"] == 1
+    assert result["coverage_pct"] == 25.0
+    assert result["rvi_mean"] == 0.0
+    assert sr.compute_rvi([[2, -1]], [[-1, 2]])["rvi_mean"] is None
+
+
+@pytest.mark.unit
+def test_negative_db_allowed_but_infinite_db_masked():
+    result = _load().compute_rvi([[-10, -10]], [[-16, float("-inf")]], in_db=True)
+    assert result["valid_pixels"] == 1
+    assert result["rvi_grid"][0][0] > 0
+    assert result["rvi_grid"][0][1] is None

@@ -43,13 +43,15 @@ def rvi_from_vv_vh(vv, vh, *, in_db: bool = False):
     a_vh = _to_arr(vh)
     if a_vv.shape != a_vh.shape:
         raise ValueError(f"شكل VV/VH مختلف: vv={a_vv.shape} vh={a_vh.shape}")
-    if in_db:
-        a_vv = np.power(10.0, a_vv / 10.0)
-        a_vh = np.power(10.0, a_vh / 10.0)
-    denom = a_vv + a_vh
-    with np.errstate(invalid="ignore", divide="ignore"):
-        rvi = 4.0 * a_vh / denom
-    rvi = np.where(np.isfinite(rvi) & (denom > 0), rvi, np.nan)
+    # Mask before conversion: -inf dB would otherwise become zero power.
+    valid = np.isfinite(a_vv) & np.isfinite(a_vh)
+    with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+        if in_db:
+            a_vv = np.power(10.0, a_vv / 10.0)
+            a_vh = np.power(10.0, a_vh / 10.0)
+        denom = a_vv + a_vh
+        valid &= (a_vv >= 0) & (a_vh >= 0) & np.isfinite(denom) & (denom > 0)
+        rvi = np.where(valid, 4.0 * (a_vh / denom), np.nan)
     return np.clip(rvi, 0.0, 1.0)
 
 
@@ -79,7 +81,7 @@ def compute_rvi(vv_grid, vh_grid, *, in_db: bool = False) -> dict:
         "total_pixels": total,
         "coverage_pct": round(100.0 * valid / total, 2) if total else 0.0,
         "in_db": in_db,
-        "note": None if valid else "لا بكسلات صالحة (VV/VH مفقودان أو VV+VH ≤ 0)",
+        "note": None if valid else "لا بكسلات صالحة (قدرة VV/VH غير صالحة أو VV+VH ≤ 0)",
     }
 
 
