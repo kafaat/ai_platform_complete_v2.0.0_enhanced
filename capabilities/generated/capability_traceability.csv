@@ -54,7 +54,7 @@ SAT-003,NDVI,satellite,raster-service+vegetation-analysis-service,2,3,21,1,0,7,8
 SAT-004,NDMI,satellite,raster-service+vegetation-analysis-service,2,0,0,0,0,0,33,"api,test,ui,mobile"
 SAT-005,Cloud screening,satellite,raster-service,1,31,9,0,0,5,67,"ui,mobile"
 SAT-006,Historical imagery timeline,satellite,raster-service,1,16,25,1,0,5,83,mobile
-SAT-007,Change detection,satellite,raster-service,1,6,7,0,0,2,67,"ui,mobile"
+SAT-007,Change detection,satellite,raster-service,1,6,8,0,0,2,67,"ui,mobile"
 SAT-008,Stress zones,satellite,vegetation-analysis-service,1,6,11,0,0,7,67,"ui,mobile"
 SAT-009,COG persistence and tiling,satellite,raster-service,1,40,25,0,7,6,83,ui
 SEC-001,Tenant RLS,security,field-management-service,1,0,25,0,0,5,50,"api,ui,mobile"
