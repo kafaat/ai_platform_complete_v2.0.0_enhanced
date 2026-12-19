@@ -151,3 +151,32 @@ def test_bff_http_retains_service_correlation(monkeypatch, kind, correlation, re
     assert response.json()["replay"] is replay
     assert observed["tenant_id"] == str(USER.tenant_id)
     assert observed[actor_key] == USER.user_id
+
+
+@pytest.mark.parametrize("replay", [False, True])
+@pytest.mark.parametrize(
+    "tenant_id",
+    ["00000000-0000-0000-0000-000000000003", None, "", 123, _MISSING],
+)
+def test_dispatch_authorization_rejects_unbound_owner_receipt(monkeypatch, tenant_id, replay):
+    url, module, method, _, payload, result = _case("authorize")
+    result["replay"] = replay
+    if tenant_id is _MISSING:
+        result.pop("tenant_id")
+    else:
+        result["tenant_id"] = tenant_id
+
+    async def remote(identity, body, **kwargs):
+        assert kwargs["tenant_id"] == str(USER.tenant_id)
+        return result
+
+    monkeypatch.setattr(module, method, remote)
+    app = FastAPI()
+    app.include_router(routes.router)
+    for route in routes.router.routes:
+        for dependency in route.dependant.dependencies:
+            if dependency.name == "user":
+                app.dependency_overrides[dependency.call] = lambda: USER
+    response = TestClient(app).post(url, json=payload)
+    assert response.status_code == 503, response.text
+    assert "auth_1" not in response.text

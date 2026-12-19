@@ -342,7 +342,10 @@ async def authorize_execution_plan_dispatch(
             ) from exc
         raise
     proven = (
-        result.get("authoritative") is True
+        isinstance(result, dict)
+        and bool(user.tenant_id)
+        and result.get("tenant_id") == str(user.tenant_id)
+        and result.get("authoritative") is True
         and result.get("persisted") is True
         and result.get("execution_plan_id") == execution_plan_id
         and result.get("decision_id") == req.decision_id
