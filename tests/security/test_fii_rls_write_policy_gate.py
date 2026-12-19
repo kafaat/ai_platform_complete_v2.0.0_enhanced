@@ -722,3 +722,39 @@ def test_lab_receipt_1923_v1_vertical_tab_and_form_feed_fail(tmp_path: Path, sql
 def test_vertical_tab_is_not_sql_whitespace():
     # Outside a quoted boolean spelling, VT is a syntax error in PostgreSQL, not a space.
     assert _gate_module().trivially_true("\vtrue") is False
+
+
+# --- Lab receipt 1923-v2: literals compared after continuation, COLLATE and N'' ---
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "CREATE POLICY p ON t FOR UPDATE USING ('ab' = 'a'\n'b');",  # T14
+        "CREATE POLICY p ON t FOR UPDATE USING ('ab' = E'a'\n  'b');",
+        "CREATE POLICY p ON t FOR UPDATE USING ('a' = 'a' COLLATE \"C\");",  # T15
+        "CREATE POLICY p ON t FOR UPDATE USING ('a' COLLATE pg_catalog.\"default\" = 'a');",
+        "CREATE POLICY p ON t FOR UPDATE USING (N'a ' = 'a');",  # T17
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('t'\n'rue');",
+    ],
+)
+def test_lab_receipt_1923_v2_literal_forms_fail(tmp_path: Path, sql: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_lab1923v2.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1, repr(sql)
+    assert "migrations/v999_lab1923v2.sql: unconditional" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "NOT ('A' = 'a' COLLATE \"und-ci\")",  # a nondeterministic collation may say equal
+        "NOT (N'a' = 'b ')",  # unknown, not false
+        "'ab' = 'a' 'b'",  # no newline: a syntax error, not one literal
+    ],
+)
+def test_lab_receipt_1923_v2_unknown_comparisons_stay_unknown(check: str):
+    assert _gate_module().trivially_true(check) is False, check

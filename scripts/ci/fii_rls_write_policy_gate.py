@@ -196,9 +196,8 @@ def _truth(expr: str) -> bool | None:
     sides = _split_top(masked, _EQ)
     if len(sides) == 2:
         left, right = (clean[a:b] for a, b in sides)
-        texts = (_string(left), _string(right))
-        if None not in texts:
-            return texts[0] == texts[1]
+        if (verdict := _compare_literals(left, right)) is not _NOT_LITERALS:
+            return verdict
         if (value := _truth(left)) is not None and value == _truth(right):
             return True
         if _integer(left) is not None and _integer(left) == _integer(right):
@@ -231,8 +230,18 @@ _NULL_IS_NULL = re.compile(
     re.S | re.A,
 )
 _NOT_NULL = re.compile(r"(.*?)\s*(?:\bis\s+not\s+null|\bnotnull)", re.S | re.A)
-_STRING = re.compile(r"'((?:[^']|'')*)'", re.S)
-_E_STRING = re.compile(r"e'((?:[^'\\]|''|\\.)*)'", re.S | re.I)
+# Quoted pieces separated by whitespace that holds a newline are one literal (scan.l
+# quotecontinue); N'' is the same literal typed bpchar, whose comparison ignores trailing spaces.
+_PLAIN_PIECE = r"'(?:[^']|'')*'"
+_E_PIECE = r"'(?:[^'\\]|''|\\.)*'"
+_CONTINUE = r"[ \t\r\f]*\n[ \t\n\r\f]*"
+_STRING = re.compile(rf"(n?)({_PLAIN_PIECE}(?:{_CONTINUE}{_PLAIN_PIECE})*)", re.S | re.I)
+_E_STRING = re.compile(rf"e({_E_PIECE}(?:{_CONTINUE}{_E_PIECE})*)", re.S | re.I)
+_COLLATE = re.compile(
+    r'(.*?)\s*\bcollate\s+(?:"(?:[^"]|"")*"|[A-Za-z_][\w$]*)'
+    r'(?:\s*\.\s*(?:"(?:[^"]|"")*"|[A-Za-z_][\w$]*))?',
+    re.S | re.I | re.A,
+)
 _E_ESCAPE = re.compile(
     r"''|\\(?:x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|.)", re.S
 )
@@ -258,19 +267,58 @@ def _unescape_e_string(content: str) -> str:
     return _E_ESCAPE.sub(_sub, content)
 
 
-def _string(expr: str) -> str | None:
-    """The value of a quoted, E'' or dollar-quoted string literal, else None."""
+def _literal(expr: str) -> tuple[str, bool] | None:
+    """The value of a quoted, N'', E'' or dollar-quoted literal and whether it is bpchar."""
     text = expr.strip()
     while text.startswith("(") and text.endswith(")"):
         text = text[1:-1].strip()
     if m := _STRING.fullmatch(text):
-        return m.group(1).replace("''", "'")
+        pieces = re.findall(_PLAIN_PIECE, m.group(2), re.S)
+        return "".join(p[1:-1].replace("''", "'") for p in pieces), bool(m.group(1))
     if m := _E_STRING.fullmatch(text):
-        return _unescape_e_string(m.group(1))
+        pieces = re.findall(_E_PIECE, m.group(1), re.S)
+        return "".join(_unescape_e_string(p[1:-1]) for p in pieces), False
     if m := _DOLLAR_STRING.fullmatch(text):
         tag, content = m.group(1), m.group(2)
-        return None if tag in content else content
+        return None if tag in content else (content, False)
     return None
+
+
+def _string(expr: str) -> str | None:
+    """The value of a quoted, N'', E'' or dollar-quoted string literal, else None."""
+    found = _literal(expr)
+    return None if found is None else found[0]
+
+
+_NOT_LITERALS = object()
+
+
+def _compare_literals(left: str, right: str) -> object:
+    """``left = right`` for two literals: True, False, None when unknown, else _NOT_LITERALS.
+
+    An explicit COLLATE may be nondeterministic and bpchar ignores trailing spaces, so a
+    difference between such values is unknown rather than false; equal values are true.
+    """
+    sides = []
+    collated = False
+    for side in (left, right):
+        found = _literal(side)
+        if found is None:
+            text = side.strip()
+            while text.startswith("(") and text.endswith(")"):
+                text = text[1:-1].strip()
+            m = _COLLATE.fullmatch(text)
+            found = None if m is None else _literal(m.group(1))
+            collated = collated or found is not None
+        if found is None:
+            return _NOT_LITERALS
+        sides.append(found)
+    (a, a_bpchar), (b, b_bpchar) = sides
+    if a_bpchar or b_bpchar:
+        a, b = a.rstrip(" "), b.rstrip(" ")
+    if a == b:
+        return True
+    return None if collated or a_bpchar or b_bpchar else False
 
 
 def _constant(expr: str) -> bool:

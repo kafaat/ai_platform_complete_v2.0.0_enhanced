@@ -155,6 +155,12 @@ policy or table name, or a fake `WITH CHECK` in a function name (two fresh revie
 `DO` and `AS` open a body only as words of their own: not at the end of an identifier that
 runs through a character past ASCII (`x€as $$...$$`) or of a qualified name (`public.as`), which
 PostgreSQL reads as a typed literal.
+Two literals compared with `=` are read as PostgreSQL reads them (lab receipt 1923-v2):
+quoted pieces separated by whitespace holding a newline are one literal (`'a'<newline>'b'`),
+`N''` is bpchar and its comparison ignores trailing spaces, and a value under an explicit
+`COLLATE` is still a literal. Equal values make the comparison true; a difference under
+`COLLATE` or bpchar is treated as unknown, not false, since a collation may be
+nondeterministic.
 
 Known false positives, all of which block a migration rather than let one
 through: a string that mentions a policy is read as SQL (`COMMENT ON POLICY ...
