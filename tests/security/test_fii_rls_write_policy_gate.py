@@ -527,3 +527,61 @@ def test_lab_receipt_main_57864373_post_v1_probes(
         {V307.name: V307.read_text(encoding="utf-8"), "v999_probe.sql": sql + "\n"},
     )
     assert _run_gate(root).returncode == (1 if flagged else 0), (case, sql)
+
+
+# --- Fresh review of #1923: tag case, U+0130 and the tag alphabet ---
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Tags differ only in case: PostgreSQL reads 'x$a$ = $a$y' = 'x$a$ = $a$y'.
+        "CREATE POLICY p ON t FOR UPDATE USING ($A$x$a$ = $a$y$A$ = $A$x$a$ = $a$y$A$);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ($A$x$a$ = $a$y$A$ = $A$x$a$ = $a$y$A$);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ($É$x$é$ = $é$y$É$ = $É$x$é$ = $é$y$É$);",
+        # U+0130 lowers to two characters with str.lower(), which shifted every offset after it.
+        "CREATE POLICY İ ON t FOR UPDATE USING (true);",
+        "CREATE POLICY İİİİİİİİİİ ON t FOR INSERT WITH CHECK (true);",
+        "CREATE POLICY p ON t FOR UPDATE USING (İ = İ OR true);",
+        # Tags with a digit after the first character, and outside the Basic Multilingual Plane.
+        "SELECT $a1_2$--$a1_2$; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        "SELECT $😀$--$😀$; CREATE POLICY p ON t FOR UPDATE USING (true);",
+        "SELECT $𝔘_9$/*$𝔘_9$; CREATE POLICY p ON t FOR UPDATE USING (true); SELECT $𝔘_9$*/$𝔘_9$;",
+    ],
+)
+def test_fresh_review_of_1923_bypasses_fail(tmp_path: Path, sql: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_review.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1, sql
+    assert "migrations/v999_review.sql: unconditional" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "$A$x$A$ = $a$X$a$ OR tenant_id = x",  # x and X differ, as PostgreSQL compares them
+        "$A$x$a$ = $a$y$A$",  # one string, 'x$a$ = $a$y': a value, not a comparison
+        "not\u00a0false",  # one identifier to PostgreSQL, not NOT false
+        "x\u00a0or\u00a0true",  # likewise one identifier
+        "$a$t$A$t$a$::bool",  # the value is 't$A$t', not a spelling of true
+    ],
+)
+def test_fresh_review_of_1923_real_conditions_stay_real(check: str):
+    assert _gate_module().trivially_true(check) is False, check
+
+
+def test_dollar_tags_follow_postgresql_identifier_lexing():
+    tag = _gate_module()._DOLLAR_TAG
+    for good in ("$$", "$a$", "$_$", "$a1_2$", "$é9$", "$😀$", "$𝔘_9$", "$Ab$"):
+        assert tag.fullmatch(good), good
+    for bad in ("$1$", "$1a$", "$a b$", "$a-b$", "$a.b$"):
+        assert not tag.fullmatch(bad), bad
+
+
+def test_a_dollar_quoted_spelling_keeps_its_tag_case():
+    gate = _gate_module()
+    assert gate._string("$A$t$A$") == "t"
+    assert gate._string("$A$t$a$") is None  # $a$ does not close $A$

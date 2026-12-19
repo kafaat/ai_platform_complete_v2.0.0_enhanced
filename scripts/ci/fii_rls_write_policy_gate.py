@@ -38,10 +38,13 @@ _POLICY_HEAD = re.compile(
     rf"create\s+policy\s+{_IDENT}\s+on\s+(?:{_IDENT}\s*\.\s*)?{_IDENT}"
     r"(?:\s+as\s+\w+)?(?:\s+for\s+(all|select|insert|update|delete)\b)?"
 )
-_OR = re.compile(r"(?<![\w$])or(?![\w$])")
+# PostgreSQL's identifier characters (scan.l ident_cont) and its whitespace (scan.l space).
+_IDENT_CHAR = r"[A-Za-z0-9_$\u0080-\U0010ffff]"
+_PG_SPACE = " \t\n\r\f\v"
+_OR = re.compile(rf"(?<!{_IDENT_CHAR})or(?!{_IDENT_CHAR})", re.I)
 _EQ = re.compile(r"(?<![<>!=:])=(?![=>])")
-_NOT = re.compile(r"not\b")
-_BOOL_CAST = re.compile(r"(.*?)\s*::\s*bool(?:ean)?", re.S)
+_NOT = re.compile(rf"not(?!{_IDENT_CHAR})", re.I)
+_BOOL_CAST = re.compile(r"(.*?)\s*::\s*bool(?:ean)?", re.S | re.I)
 # PostgreSQL's boolean input: these words, any unique prefix, case and surrounding space ignored.
 _TRUE_SPELLINGS = {"t", "tr", "tru", "true", "y", "ye", "yes", "on", "1"}
 _FALSE_SPELLINGS = {"f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "0"}
@@ -55,6 +58,14 @@ _DOLLAR_TAG = re.compile(r"\$" + _TAG_BODY + r"\$")
 _BODY_KEYWORD = re.compile(r"(?<![\w$])(?:do(?:\s+language\s+[\w\"']+)?|as)\s*\Z", re.I)
 # Policy text nested deeper than this inside strings is reported instead of read.
 _MAX_DEPTH = 8
+
+
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _ascii_lower(text: str) -> str:
+    """Lower ASCII letters only; same length as ``text``, unlike ``str.lower``."""
+    return text.translate(_ASCII_LOWER)
 
 
 def _ident_char(text: str, at: int) -> bool:
@@ -152,12 +163,13 @@ def _split_top(masked: str, sep: re.Pattern[str]) -> list[tuple[int, int]]:
 
 def _truth(expr: str) -> bool | None:
     """True or False when ``expr`` is trivially so, None for a real condition."""
-    clean, masked, _ = _mask(expr.lower())
+    clean, masked, _ = _mask(expr)
+    masked = _ascii_lower(masked)
     lo, hi = 0, len(clean)
     while True:
-        while lo < hi and masked[lo].isspace():
+        while lo < hi and masked[lo] in _PG_SPACE:
             lo += 1
-        while hi > lo and masked[hi - 1].isspace():
+        while hi > lo and masked[hi - 1] in _PG_SPACE:
             hi -= 1
         if masked[lo:hi].startswith("(") and _close(masked, lo) == hi - 1:
             lo, hi = lo + 1, hi - 1
@@ -181,7 +193,7 @@ def _truth(expr: str) -> bool | None:
         if (word := _string(left)) is not None and word == _string(right):
             return True
         return None
-    if _NULL_IS_NULL.fullmatch(clean):
+    if _NULL_IS_NULL.fullmatch(_ascii_lower(clean)):
         return True
     if (m := _NOT_NULL.fullmatch(masked)) and _constant(clean[: m.end(1)]):
         return True
@@ -189,10 +201,10 @@ def _truth(expr: str) -> bool | None:
         inner = clean[: m.end(1)]
         number = _integer(inner)
         return bool(number) if number is not None else _truth(inner)
-    if clean in ("true", "false"):
-        return clean == "true"
+    if masked in ("true", "false"):
+        return masked == "true"
     if (word := _string(clean)) is not None:
-        word = word.strip()
+        word = _ascii_lower(word).strip(_PG_SPACE)
         if word in _TRUE_SPELLINGS:
             return True
         if word in _FALSE_SPELLINGS:
@@ -251,7 +263,7 @@ def _constant(expr: str) -> bool:
     text = expr.strip()
     while text.startswith("(") and text.endswith(")"):
         text = text[1:-1].strip()
-    return _string(text) is not None or text.isdigit() or text in ("true", "false")
+    return _string(text) is not None or text.isdigit() or _ascii_lower(text) in ("true", "false")
 
 
 def _integer(expr: str) -> int | None:
@@ -274,7 +286,7 @@ def _clause(clean: str, masked: str, m: re.Match[str]) -> str | None:
 def unconditional_writes(text: str, depth: int = 0) -> list[str]:
     """Labels for every unconditional write the policy text grants."""
     clean, masked, literals = _mask(text)
-    masked = masked.lower()
+    masked = _ascii_lower(masked)
     labels = []
     if any(
         (expr := _clause(clean, masked, m)) is not None and trivially_true(expr)

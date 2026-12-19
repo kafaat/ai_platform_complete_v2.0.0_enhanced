@@ -143,7 +143,11 @@ a letter, `_` or any character past ASCII, then those or digits, so `$é$`, `$т
 and `$x·y$` open a dollar-quoted string as `$x$` does; and an identifier continues
 through any character past ASCII and through `$`, so `x·$a$` opens none (lab
 receipt main-57864373-post-v1, R01-R06: before this, a quote, comment marker, `;`
-or `(` inside such a value hid a policy from the gate).
+or `(` inside such a value hid a policy from the gate). Tags keep their case, as in PostgreSQL
+(`$A$` does not close `$a$`): expressions are masked as written and keywords matched without
+case, and only ASCII letters are lowered, so offsets never shift (`İ` lowers to two characters
+with Python's `str.lower`). Whitespace is PostgreSQL's (space, tab, newline, carriage return,
+form feed, vertical tab), so a no-break space is part of an identifier (fresh review of #1923).
 
 Known false positives, all of which block a migration rather than let one
 through: a string that mentions a policy is read as SQL (`COMMENT ON POLICY ...
