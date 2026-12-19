@@ -1,14 +1,14 @@
-name: Prepare Farmland 1917 exact-head generated evidence
+name: Prepare Farmland 1919 exact-head generated evidence
 on:
   push:
-    branches: [ci/prepare-farmland-1917-generated-20261218]
+    branches: [ci/prepare-farmland-1919-generated-20261219]
     paths: [.github/workflows/prepare-farmland-1917-generated.yml]
 permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SEED: 71a4a908f381f7d3e7751af37ebb450ef3a2f98e
-  BASE: cc459dcaf651b2e4399a5dd960f2059d22a449a0
+  SEED: ee852e199dc17674e5dcbe2f9bf6319367a3822f
+  BASE: 578643732577b468f34c316a1148aae0f3fe2ae1
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 71a4a908f381f7d3e7751af37ebb450ef3a2f98e
+          ref: ee852e199dc17674e5dcbe2f9bf6319367a3822f
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -31,37 +31,39 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SEED"
           git merge-base --is-ancestor "$BASE" "$SEED"
-          printf '%s\n' services/sahool-platform/api/canonical_hydraulic_capability.py tests_v9/test_canonical_hydraulic_velocity_envelope.py | LC_ALL=C sort > "$RUNNER_TEMP/expected"
+          printf '%s\n' services/sahool-platform/api/scheduler.py services/sahool-platform/tests/test_scheduler_cluster_singleton.py tests_v9/test_freshness_page_live_pg.py | LC_ALL=C sort > "$RUNNER_TEMP/expected"
           git diff --name-only "$BASE" "$SEED" | LC_ALL=C sort > "$RUNNER_TEMP/actual"
           diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
           test -z "$(git status --porcelain)"
       - name: Lint exact changed files
         run: |
-          ruff check services/sahool-platform/api/canonical_hydraulic_capability.py tests_v9/test_canonical_hydraulic_velocity_envelope.py
-          ruff format --diff services/sahool-platform/api/canonical_hydraulic_capability.py tests_v9/test_canonical_hydraulic_velocity_envelope.py
-      - name: Native RED and GREEN kernel replay
+          ruff check services/sahool-platform/api/scheduler.py services/sahool-platform/tests/test_scheduler_cluster_singleton.py tests_v9/test_freshness_page_live_pg.py
+          ruff format --check services/sahool-platform/api/scheduler.py services/sahool-platform/tests/test_scheduler_cluster_singleton.py tests_v9/test_freshness_page_live_pg.py
+      - name: Native RED and GREEN scheduler replay (no live PG claim)
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/wat04/api" "$RUNNER_TEMP/verified"
-          touch "$RUNNER_TEMP/wat04/api/__init__.py"
-          src=services/sahool-platform/api/canonical_hydraulic_capability.py
-          git show "$BASE:$src" > "$RUNNER_TEMP/wat04/api/canonical_hydraulic_capability.py"
-          test "$(git hash-object "$RUNNER_TEMP/wat04/api/canonical_hydraulic_capability.py")" = 001347ee402b83c148336fc0c1b56fe67e371ee1
-          cp tests_v9/test_canonical_hydraulic{_velocity_envelope,_capability}.py "$RUNNER_TEMP/wat04/"
-          cp "$src" "$RUNNER_TEMP/wat04/green.py"
+          mkdir -p "$RUNNER_TEMP/scheduler1919/api" "$RUNNER_TEMP/verified"
+          touch "$RUNNER_TEMP/scheduler1919/api/__init__.py"
+          src=services/sahool-platform/api/scheduler.py
+          test_src=services/sahool-platform/tests/test_scheduler_cluster_singleton.py
+          git show "$BASE:$src" > "$RUNNER_TEMP/scheduler1919/api/scheduler.py"
+          test "$(git hash-object "$RUNNER_TEMP/scheduler1919/api/scheduler.py")" = 8efd31ffc78f06e0c6730745b410af4be2516cfe
+          cp "$test_src" "$RUNNER_TEMP/scheduler1919/"
+          cp "$src" "$RUNNER_TEMP/scheduler1919/green.py"
           (
-            cd "$RUNNER_TEMP/wat04"
+            cd "$RUNNER_TEMP/scheduler1919"
+            test "$(git hash-object test_scheduler_cluster_singleton.py)" = f0639899be49f2238a86c83a3f4bc31534a42b2e
             set +e
-            python -m pytest -q --noconftest -o markers=unit test_canonical_hydraulic_velocity_envelope.py > "$RUNNER_TEMP/verified/red.txt" 2>&1
+            python -m pytest -q --noconftest -o markers=unit test_scheduler_cluster_singleton.py > "$RUNNER_TEMP/verified/red.txt" 2>&1
             rc=$?
             set -e
             cat "$RUNNER_TEMP/verified/red.txt"
             test "$rc" = 1
-            grep -q '5 failed' "$RUNNER_TEMP/verified/red.txt"
-            cp green.py api/canonical_hydraulic_capability.py
-            test "$(git hash-object api/canonical_hydraulic_capability.py)" = 828e15c456ba3893d5a221c5a7fd611606e8acdb
-            test "$(git hash-object test_canonical_hydraulic_velocity_envelope.py)" = 3c0ed69f636cf8b3727bff967a6b1cfc3967abf2
-            python -m pytest -q --noconftest -o markers=unit test_canonical_hydraulic_velocity_envelope.py test_canonical_hydraulic_capability.py | tee "$RUNNER_TEMP/verified/green.txt"
+            grep -q '2 failed, 4 passed' "$RUNNER_TEMP/verified/red.txt"
+            cp green.py api/scheduler.py
+            test "$(git hash-object api/scheduler.py)" = ff46a52282912c96bc81f5da0c38d03edb71065a
+            python -m pytest -q --noconftest -o markers=unit test_scheduler_cluster_singleton.py | tee "$RUNNER_TEMP/verified/green.txt"
+            grep -q '6 passed' "$RUNNER_TEMP/verified/green.txt"
           )
       - name: Official regeneration and read-only validation
         run: |
@@ -79,7 +81,7 @@ jobs:
           (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt changed-files.tar.gz identity red.txt green.txt > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: verified-farmland-1917-durable
+          name: verified-farmland-1919-durable
           path: ${{ runner.temp }}/verified/
           if-no-files-found: error
           retention-days: 7
