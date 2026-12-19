@@ -2538,7 +2538,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 88,
+  "include_edge_count": 89,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2804,6 +2804,15 @@
     {
       "expression": "routes.router",
       "line": 141,
+      "module": "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_decision_correlation_http_projection:<dynamic-source>",
+      "target": null
+    },
+    {
+      "expression": "routes.router",
+      "line": 175,
       "module": "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
       "prefix": null,
       "resolved": false,
@@ -3333,7 +3342,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "233495596b9b4400788da2be6b512043eccf73264cfa9493cb96e6c08698c9fa",
+  "inventory_sha256": "43f9da42b41137d10b3b993ab47e96bcb4133fc40b4f34091120036c26e54f9b",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5734,7 +5743,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 79,
+  "unresolved_include_count": 80,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5924,6 +5933,14 @@
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
       "line": 141,
+      "module": "services.sahool-platform.tests.test_decision_correlation_http_projection",
+      "source": null,
+      "target_expression": "routes.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
+      "line": 175,
       "module": "services.sahool-platform.tests.test_decision_correlation_http_projection",
       "source": null,
       "target_expression": "routes.router"

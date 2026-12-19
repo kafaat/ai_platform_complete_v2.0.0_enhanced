@@ -988,7 +988,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 637,
+      "evidence_count": 636,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1193,7 +1193,6 @@
         "services/sahool-platform/api/api_models.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_energy_microgrid_capability.py",
-        "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
         "services/sahool-platform/api/canonical_nutrient_ledger.py",
         "services/sahool-platform/api/canonical_root_zone_profile.py",
         "services/sahool-platform/api/canonical_salinity_state.py",
@@ -3701,7 +3700,6 @@
         "services/sahool-platform/api/api_models.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_energy_microgrid_capability.py",
-        "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
         "services/sahool-platform/api/canonical_nutrient_ledger.py",
         "services/sahool-platform/api/canonical_root_zone_profile.py",
         "services/sahool-platform/api/canonical_salinity_state.py",
@@ -3719,10 +3717,11 @@
         "services/sahool-platform/api/field_season_projection.py",
         "services/sahool-platform/api/food_grain_varieties_verified_v1.json",
         "services/sahool-platform/api/freshness_store.py",
-        "services/sahool-platform/api/irrigation_closed_loop_learning.py"
+        "services/sahool-platform/api/irrigation_closed_loop_learning.py",
+        "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
       "source_evidence_count": 939,
-      "target_evidence_count": 637,
+      "target_evidence_count": 636,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3833,7 +3832,7 @@
         "services/sahool-platform/core/outcome_reconciler.py",
         "services/sahool-platform/core/work_order_from_recommendation.py"
       ],
-      "source_evidence_count": 637,
+      "source_evidence_count": 636,
       "target_evidence_count": 228,
       "static_supported": true,
       "runtime_verified": false
@@ -4217,5 +4216,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "441459bc89198760682e688a3d69a2fd183bf9a09b0817325038a696a20264c4"
+  "content_sha256": "fd70142e8f286b1a2300af5be7e344f6cb3fd4b7bab8c73b52d6abf374d2c70b"
 }
