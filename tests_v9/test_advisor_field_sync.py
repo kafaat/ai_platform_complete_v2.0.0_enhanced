@@ -34,6 +34,25 @@ POINT = {"lat": 15.0, "lon": 44.0}
 NOW = datetime.now(UTC)
 TODAY = NOW.date()
 SCOPE = {"tenant_id": TENANT, "field_id": FIELD}
+
+
+class _FrozenDatetime(datetime):
+    """datetime whose now() is NOW: the fixtures above are built from NOW at import, so the
+    scripts must read the same instant. A run that starts before 00:00 UTC and reaches these
+    tests after it otherwise sees a different TODAY (lab receipt main-57864373-post-v1)."""
+
+    @classmethod
+    def now(cls, tz=None):
+        # Like the real now(): naive local time without tz (UTC here, as on CI), aware with it.
+        return NOW.replace(tzinfo=None) if tz is None else NOW.astimezone(tz)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_clock(monkeypatch):
+    for module in (sync, proj):
+        monkeypatch.setattr(module, "datetime", _FrozenDatetime)
+
+
 SEASON = {
     **SCOPE,
     "sowing_date": TODAY.isoformat(),
@@ -51,7 +70,7 @@ def fixture_pack():
         "field_profile": {**SCOPE, **POINT, "region": "test-region"},
         "readiness": {"complete": True, "warnings": []},
         "active_season": dict(ACTIVE),
-        "generated_at": datetime.now(UTC).isoformat(),
+        "generated_at": NOW.isoformat(),
         "weather_history": {"available": True},
         "crop_knowledge": {
             "crop_id": "maize",
