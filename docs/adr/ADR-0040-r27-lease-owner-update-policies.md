@@ -138,7 +138,12 @@ with `||` or passed as a `format` `%s` argument, a column or function compared
 with itself (`current_user = current_user`), and `ALTER POLICY ... USING
 (true)` (the command is not in the statement). Block comments nest as in
 PostgreSQL. A quoted boolean spelling may use `'`, `E'` or dollar quotes
-(`E't'`, `$$t$$`).
+(`E't'`, `$$t$$`). A dollar-quote tag is read as PostgreSQL lexes an identifier:
+a letter, `_` or any character past ASCII, then those or digits, so `$é$`, `$тег$`
+and `$x·y$` open a dollar-quoted string as `$x$` does; and an identifier continues
+through any character past ASCII and through `$`, so `x·$a$` opens none (lab
+receipt main-57864373-post-v1, R01-R06: before this, a quote, comment marker, `;`
+or `(` inside such a value hid a policy from the gate).
 
 Known false positives, all of which block a migration rather than let one
 through: a string that mentions a policy is read as SQL (`COMMENT ON POLICY ...

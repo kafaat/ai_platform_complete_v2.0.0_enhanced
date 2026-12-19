@@ -424,3 +424,106 @@ def test_policy_text_nested_past_the_limit_is_reported_not_skipped(tmp_path: Pat
     result = _run_gate(root)
     assert result.returncode == 1
     assert "migrations/v999_deep.sql: " in result.stdout
+
+
+# --- Lab receipt main-57864373-post-v1 (R01-R06): dollar-quote tags past ASCII ---
+# PostgreSQL lexes a tag like an identifier, and any character past ASCII is an identifier
+# character there, so $é$, $ж$, $标$ or $x·y$ open a dollar-quoted string as $x$ does.
+
+_UNICODE_TAGS = ["é", "ж", "тег", "标签", "_é1", "x·y", "ß9"]
+
+
+@pytest.mark.parametrize("tag", _UNICODE_TAGS)
+def test_a_policy_behind_a_non_ascii_dollar_tag_fails(tmp_path: Path, tag: str):
+    # Read with an ASCII-only tag, the quote inside the value opens a string that swallows
+    # the policy up to the closing quote on the last line.
+    sql = f"SELECT ${tag}$ ' ${tag}$;\nCREATE POLICY p ON t FOR UPDATE USING (true);\nSELECT ''';"
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_tag.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1, sql
+    assert "migrations/v999_tag.sql: unconditional" in result.stdout
+
+
+@pytest.mark.parametrize("tag", _UNICODE_TAGS)
+def test_a_policy_hidden_inside_a_non_ascii_tagged_body_fails(tmp_path: Path, tag: str):
+    sql = f"DO ${tag}$ BEGIN EXECUTE 'CREATE POLICY q ON t FOR UPDATE USING (true)'; END ${tag}$;"
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_tag.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1, sql
+
+
+@pytest.mark.parametrize("tag", _UNICODE_TAGS)
+def test_a_non_ascii_tagged_value_with_quote_marks_hides_nothing_and_flags_nothing(
+    tmp_path: Path, tag: str
+):
+    # Quote and comment marks inside the value stay inside it: the conditional policy after
+    # it passes, and an unconditional one after it fails.
+    value = f"SELECT ${tag}$ it's -- /* ${tag}$;\n"
+    fine = value + "CREATE POLICY p ON t FOR INSERT WITH CHECK (tenant_id = x);"
+    bad = value + "CREATE POLICY p ON t FOR INSERT WITH CHECK (true);"
+    for name, sql, code in (("v999_fine.sql", fine, 0), ("v999_bad.sql", bad, 1)):
+        (tmp_path / name).mkdir()
+        root = _tree(
+            tmp_path / name,
+            {V307.name: V307.read_text(encoding="utf-8"), name: sql + "\n"},
+        )
+        assert _run_gate(root).returncode == code, sql
+
+
+@pytest.mark.parametrize("tag", ["é", "标签", "x·y"])
+def test_a_non_ascii_tagged_true_spelling_is_still_true(tag: str):
+    assert _gate_module().trivially_true(f"${tag}$t${tag}$::bool") is True
+
+
+@pytest.mark.parametrize("ident", ["naïve", "x·", "ж", "标"])
+def test_a_tag_right_after_an_identifier_past_ascii_is_not_a_quote(ident: str):
+    # PostgreSQL's identifiers continue through any character past ASCII and through $, so
+    # x·$a$ is one identifier and no dollar quote opens at its $a$.
+    gate = _gate_module()
+    assert gate._ident_char(ident, len(ident) - 1) is True
+    _, _, literals = gate._mask(f"SELECT {ident}$a$, {ident}$a$ FROM t;")
+    assert literals == []
+
+
+# The lab's exact probes from receipt main-57864373-post-v1 (rls/probe3_main.json).
+_LAB_POST_V1 = [
+    ("R01", 'SELECT $é$"$é$; CREATE POLICY p ON t FOR UPDATE USING (true); SELECT $é$"$é$;', True),
+    (
+        "R02",
+        "SELECT $é$/*$é$; CREATE POLICY p ON t FOR UPDATE USING (true); SELECT $é$*/$é$;",
+        True,
+    ),
+    ("R03", "SELECT $é$--$é$; CREATE POLICY p ON t FOR UPDATE USING (true);", True),
+    ("R04", "CREATE POLICY p ON t FOR UPDATE USING (true OR $é$;$é$ IS NULL);", True),
+    ("R05", "CREATE POLICY p ON t FOR UPDATE USING (true OR $é$($é$ IS NULL);", True),
+    (
+        "R06",
+        'SELECT $тег$"$тег$; CREATE POLICY p ON t FOR UPDATE USING (true); SELECT $тег$"$тег$;',
+        True,
+    ),
+    ("R07", "SELECT $é$'$é$; CREATE POLICY p ON t FOR UPDATE USING (true); SELECT $é$'$é$;", True),
+    ("R08", "DO $é$ BEGIN EXECUTE 'CREATE POLICY p ON t FOR UPDATE USING (true)'; END $é$;", True),
+    ("R09", 'SELECT $a$"$a$; CREATE POLICY p ON t FOR UPDATE USING (true); SELECT $a$"$a$;', True),
+    (
+        "R10",
+        "CREATE POLICY p ON t FOR UPDATE USING (tenant_id = 1 OR $é$x$é$ = 'y') WITH CHECK (tenant_id = 1);",
+        False,
+    ),
+]
+
+
+@pytest.mark.parametrize(("case", "sql", "flagged"), _LAB_POST_V1, ids=[c[0] for c in _LAB_POST_V1])
+def test_lab_receipt_main_57864373_post_v1_probes(
+    tmp_path: Path, case: str, sql: str, flagged: bool
+):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_probe.sql": sql + "\n"},
+    )
+    assert _run_gate(root).returncode == (1 if flagged else 0), (case, sql)

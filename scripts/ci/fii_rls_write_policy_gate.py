@@ -47,7 +47,10 @@ _TRUE_SPELLINGS = {"t", "tr", "tru", "true", "y", "ye", "yes", "on", "1"}
 _FALSE_SPELLINGS = {"f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "0"}
 
 
-_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$")
+# A dollar-quote tag follows PostgreSQL's identifier lexing: a letter, underscore or any
+# character past ASCII first, then those or digits (scan.l ident_start / ident_cont).
+_TAG_BODY = r"(?:[A-Za-z_\u0080-\U0010ffff][A-Za-z_0-9\u0080-\U0010ffff]*)?"
+_DOLLAR_TAG = re.compile(r"\$" + _TAG_BODY + r"\$")
 # A dollar-quoted string right after DO or AS (CREATE FUNCTION ... AS $$) is a SQL body.
 _BODY_KEYWORD = re.compile(r"(?<![\w$])(?:do(?:\s+language\s+[\w\"']+)?|as)\s*\Z", re.I)
 # Policy text nested deeper than this inside strings is reported instead of read.
@@ -55,7 +58,7 @@ _MAX_DEPTH = 8
 
 
 def _ident_char(text: str, at: int) -> bool:
-    return at >= 0 and (text[at].isalnum() or text[at] in "_$")
+    return at >= 0 and (text[at].isalnum() or text[at] in "_$" or ord(text[at]) >= 0x80)
 
 
 def _mask(text: str) -> tuple[str, str, list[tuple[int, int, str]]]:
@@ -207,7 +210,7 @@ _E_ESCAPE = re.compile(
     r"''|\\(?:x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|.)", re.S
 )
 _E_SIMPLE = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
-_DOLLAR_STRING = re.compile(r"(\$(?:[a-z_][a-z_0-9]*)?\$)(.*)\1", re.S | re.I)
+_DOLLAR_STRING = re.compile(r"(\$" + _TAG_BODY + r"\$)(.*)\1", re.S)
 
 
 def _unescape_e_string(content: str) -> str:
