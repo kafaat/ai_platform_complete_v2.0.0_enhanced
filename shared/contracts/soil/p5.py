@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, FiniteFloat, field_validator, model_validator
 
 
 class ValidationMeasurement(BaseModel):
@@ -20,6 +20,13 @@ class ValidationMeasurement(BaseModel):
     evidence_id: str
 
 
+class ValidationPoint(BaseModel):
+    """WGS84 field sample from the owner validation, never from a calibration request."""
+
+    latitude: FiniteFloat = Field(ge=-90, le=90)
+    longitude: FiniteFloat = Field(ge=-180, le=180)
+
+
 class FieldValidationRecord(BaseModel):
     validation_id: str = Field(default_factory=lambda: f"sfv_{uuid4().hex}")
     tenant_id: str
@@ -30,6 +37,7 @@ class FieldValidationRecord(BaseModel):
     season_id: str | None = None
     measurements: list[ValidationMeasurement]
     gps_accuracy_m: float | None = Field(default=None, ge=0)
+    sample_point: ValidationPoint | None = Field(default=None, exclude_if=lambda x: x is None)
     reviewer_id: str | None = None
     accepted: bool = False
     rejection_reasons: list[str] = Field(default_factory=list)
@@ -73,6 +81,7 @@ class RegionalCalibrationArtifact(BaseModel):
     status: str = "candidate"
     model_version: str
     training_data_hash: str
+    spatial_evidence: dict[str, Any] | None = Field(default=None, exclude_if=lambda x: x is None)
     leakage_checks_passed: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 

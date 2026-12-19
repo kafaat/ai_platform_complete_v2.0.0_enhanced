@@ -3,8 +3,14 @@ from __future__ import annotations
 import main
 import p4_store
 from fastapi import APIRouter, Header, HTTPException
-from p5_certification import build_calibration, build_learning_manifest, certify, evaluate_promotion
+from p5_certification import (
+    build_calibration,
+    build_learning_manifest,
+    certify,
+    evaluate_promotion,
+)
 from pydantic import ValidationError
+from spatial_validation import MAX_SAMPLES, MODEL
 
 from shared.contracts.soil.p4 import SoilLearningAttribution
 from shared.contracts.soil.p5 import (
@@ -65,6 +71,8 @@ async def create_calibration(payload: dict, x_agent_token: str = Header(None)):
 
     # The request selects owner records; it cannot supply new field measurements
     # or change the acceptance of an existing validation at calibration time.
+    if payload.get("model_version") == MODEL and len(submitted) > MAX_SAMPLES:
+        raise HTTPException(422, "too many spatial samples")
     rows = []
     for reference in submitted:
         try:
@@ -87,22 +95,25 @@ async def create_calibration(payload: dict, x_agent_token: str = Header(None)):
             raise HTTPException(409, "validation changed; read the owner record again")
         rows.append(record)
 
-    item = build_calibration(
-        tenant_id=t,
-        governorate=payload["governorate"],
-        crop=payload.get("crop"),
-        product_type=payload["product_type"],
-        dataset_version=payload["dataset_version"],
-        model_version=payload["model_version"],
-        records=rows,
-        minimum_samples=int(payload.get("minimum_samples", 20)),
-        # optional: fields used to train the model — overlap with validation fails leakage
-        training_field_ids=(
-            payload["training_field_ids"]
-            if isinstance(payload.get("training_field_ids"), list)
-            else None
-        ),
-    )
+    try:
+        item = build_calibration(
+            tenant_id=t,
+            governorate=payload["governorate"],
+            crop=payload.get("crop"),
+            product_type=payload["product_type"],
+            dataset_version=payload["dataset_version"],
+            model_version=payload["model_version"],
+            records=rows,
+            minimum_samples=int(payload.get("minimum_samples", 20)),
+            # optional: fields used to train the model — overlap with validation fails leakage
+            training_field_ids=(
+                payload["training_field_ids"]
+                if isinstance(payload.get("training_field_ids"), list)
+                else None
+            ),
+        )
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise HTTPException(422, "invalid calibration inputs or spatial evidence") from exc
     return await p4_store.save(
         main._pool,
         table="soil_regional_calibrations",
@@ -122,7 +133,9 @@ async def create_calibration(payload: dict, x_agent_token: str = Header(None)):
 
 @router.post("/v1/soil/calibrations/{calibration_id}/evaluate")
 async def evaluate_calibration(
-    calibration_id: str, payload: RegionalCalibrationArtifact, x_agent_token: str = Header(None)
+    calibration_id: str,
+    payload: RegionalCalibrationArtifact,
+    x_agent_token: str = Header(None),
 ):
     main._require_service_token(x_agent_token)
     t = _tenant()
@@ -146,7 +159,26 @@ async def evaluate_calibration(
         raise HTTPException(404, "calibration not found")
     if artifact != payload:
         raise HTTPException(409, "calibration changed; read the owner record again")
-    return evaluate_promotion(artifact).model_dump(mode="json")
+    if artifact.model_version != MODEL:
+        return evaluate_promotion(artifact).model_dump(mode="json")
+
+    if len(artifact.source_validation_ids) > MAX_SAMPLES:
+        raise HTTPException(503, "stored spatial evidence invalid")
+    rows = []
+    for validation_id in artifact.source_validation_ids:
+        try:
+            raw = await p4_store.get_field_validation(
+                main._pool, validation_id=validation_id, tenant_id=t
+            )
+            row = FieldValidationRecord.model_validate(raw)
+        except (ValidationError, p4_store.ValidationSourceMismatch) as exc:
+            raise HTTPException(503, "stored spatial evidence unavailable") from exc
+        if row.tenant_id != t or row.validation_id != validation_id:
+            raise HTTPException(503, "stored spatial evidence mismatch")
+        if await main._require_field_tenant(row.field_id) != t:
+            raise HTTPException(403, "field ownership unverified")
+        rows.append(row)
+    return evaluate_promotion(artifact, source_records=rows).model_dump(mode="json")
 
 
 @router.post("/v1/soil/production-certifications", status_code=201)
