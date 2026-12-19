@@ -12768,6 +12768,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_eo_benchmark.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_eo_operational_quality_contract.py",
     "kind": "tests"
   },

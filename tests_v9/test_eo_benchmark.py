@@ -9,6 +9,8 @@ import pytest
 
 from random_forest import eo_benchmark as eo
 
+pytestmark = pytest.mark.unit
+
 
 def sample(task="crop"):
     rows = []
@@ -42,7 +44,6 @@ def sample(task="crop"):
 
 
 def test_cli(tmp_path):
-    pytest.importorskip("sklearn")
     path = tmp_path / "input.json"
     path.write_text(json.dumps(sample()), encoding="utf-8")
     result = json.loads(
@@ -57,7 +58,6 @@ def test_cli(tmp_path):
 
 @pytest.mark.parametrize("task", ["agb_t_ha", "yield_t_ha"])
 def test_holdout_only(task):
-    pytest.importorskip("sklearn")
     data = sample(task)
     first = eo.evaluate(data, fixture=True)
     for row in data["rows"][4:]:
