@@ -1,0 +1,58 @@
+name: Reproduce scoped GeoAI audit objects
+on:
+  push:
+    branches: [codex/geoai-audit-replay-1937-1941-r2]
+    paths: ['.github/workflows/geoai-audit-replay.yml']
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced' && github.ref == 'refs/heads/codex/geoai-audit-replay-1937-1941-r2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Reproduce static reports and check object identities
+        run: |
+          set -eu
+          audit=execution-audit/generated/execution_dependency_audit.json
+          mkdir geoai-audits
+          git fetch --no-tags --depth=1 origin 10868bc59ee19cf711477358020a8c932c2708f9
+          git restore --source=10868bc59ee19cf711477358020a8c932c2708f9 --staged --worktree -- services shared
+          cp geoai-inputs/services/soil-service/routers/p5_certification.py services/soil-service/routers/p5_certification.py
+          python scripts/ci/execution_dependency_audit.py --generate
+          test "$(git hash-object "$audit")" = b42efc638d6b7a6bb4cab85e3b8e106d5454a4cc
+          cp "$audit" geoai-audits/1937.json
+          git fetch --no-tags --depth=1 origin def6530184dd5890967cac4a99e50d87e6c98f00
+          git restore --source=def6530184dd5890967cac4a99e50d87e6c98f00 --staged --worktree -- services shared
+          cp geoai-inputs/services/raster-service/routers/analysis.py services/raster-service/routers/analysis.py
+          python scripts/ci/execution_dependency_audit.py --generate
+          test "$(git hash-object "$audit")" = 68394b259614ae2f9ada5d3ebb9fae9915412fe0
+          cp "$audit" geoai-audits/1938.json
+          git fetch --no-tags --depth=1 origin c8a54907fd03a1905f3d7dec26a14315e1616acc
+          git restore --source=c8a54907fd03a1905f3d7dec26a14315e1616acc --staged --worktree -- services shared
+
+          python scripts/ci/execution_dependency_audit.py --generate
+          test "$(git hash-object "$audit")" = 0d54e9b6d91af27290f1622557f5bad415b3b4f6
+          cp "$audit" geoai-audits/1939.json
+          git fetch --no-tags --depth=1 origin 6fe166c3e46044d2e65c3f6585876516e94e3a3a
+          git restore --source=6fe166c3e46044d2e65c3f6585876516e94e3a3a --staged --worktree -- services shared
+
+          python scripts/ci/execution_dependency_audit.py --generate
+          test "$(git hash-object "$audit")" = f9a5466a6d2143f01f5f43a029aa8f52d68c5c5e
+          cp "$audit" geoai-audits/1940.json
+          git fetch --no-tags --depth=1 origin c18458c9ca6f739b66467211d62b48f866d654f6
+          git restore --source=c18458c9ca6f739b66467211d62b48f866d654f6 --staged --worktree -- services shared
+          cp geoai-inputs/services/mcp_servers/sentinel_hub_server.py services/mcp_servers/sentinel_hub_server.py
+          python scripts/ci/execution_dependency_audit.py --generate
+          test "$(git hash-object "$audit")" = d55d243a9a16c8b184a82ce04e46e931fff6fb32
+          cp "$audit" geoai-audits/1941.json
+          git restore --source=HEAD --staged --worktree -- services shared execution-audit
+          git add -f geoai-audits/*.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: retain verified GeoAI audit objects for PR branch reconciliation'
+          git push origin HEAD:refs/heads/codex/geoai-audit-replay-1937-1941-r2
