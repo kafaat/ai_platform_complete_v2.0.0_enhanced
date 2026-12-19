@@ -164,22 +164,35 @@ quoted pieces separated by whitespace holding a newline are one literal (`'a'<ne
 casts (`::name`, a bounded `varchar(n)`, which truncates: `'ab'::varchar(1) = 'a'` is true, `CAST(... AS text)`) and functions of literals
 are not read and stay unknown.
 Octal and hex escapes in `E''` are bytes of the UTF-8 text (`E'\xC3\xA9' = 'é'` is true).
-Accepted loss (hospital review of #1923): before this change the gate misread three
-things and, by luck, flagged some always-true policies through them. It read two
-different literals as equal when boolin gives them the same boolean (`'t' = 'true'`,
-`'f' = 'no'`, `'t' = 't '`, `E't' = 'yes'`, `$$t$$ = 'on'`); it lowercased the
-expression before reading it, so literals differing only in case compared equal
-(`'A' = 'a'`, `'É' = 'é'`) and `E''` escapes changed meaning (`E'\X74'`, which
-PostgreSQL reads as `X74`, became the hex escape for `t`, and `E'\N'`, `E'\T'`,
-`E'\R'` became control characters); and it let a `--` comment
-ending at a bare CR run on to the next LF. Read correctly (the literals differ as text;
-the comment ends at the CR), a policy whose truth comes from a term the gate does not
-read is no longer caught. Examples: `1 < 2 OR 't' = 'true'`, `'A' = 'a' OR 1 < 2`, `E'\X74' = 't' OR 1 < 2`,
-`('t' = 'yes') = ('f' = 'no' OR 2 < 1)`, and `(true --c<CR> AND 1 < 2<LF>)`. The unread
-terms include, among others, `<` and `>`, `IN`, `current_user = current_user`, numeric
-forms such as `1.0 = 1.0` and `- 1 = -1`, typed casts such as `'t'::pg_catalog.bool` or
-`varchar(1)`, `b IS NULL OR b IS NOT NULL` and `U&''`. The gate does not evaluate
-these, and the list is not complete. CRLF files are unaffected.
+Accepted loss (hospital review of #1923): the gate before this change misread SQL
+text in several ways, and through those misreadings it flagged some always-true
+policies by luck. This change reads the text as PostgreSQL does, so a policy that
+was caught only through a misreading, and whose truth comes from a term the gate
+does not read, is no longer caught. The rule is general; the misreadings found by
+review so far are examples, not a complete list:
+
+- two different literals were equal when boolin gives them the same boolean
+  (`'t' = 'true'`, `'f' = 'no'`, `'t' = 't '`, `E't' = 'yes'`, `$$t$$ = 'on'`);
+- the text was lowercased with `str.lower()` before reading, so literals differing
+  only in case compared equal (`'A' = 'a'`, `'É' = 'é'`), `E''` escapes changed
+  meaning (`E'\X74'`, which PostgreSQL reads as `X74`, became the hex escape for
+  `t`; `E'\N'`, `E'\T'`, `E'\R'` became control characters), and a character whose
+  lowercase is longer (`İ`) shifted the clause sliced out of the statement;
+- `E''` hex and octal escapes were decoded one code point per byte (Latin-1), not
+  as UTF-8 bytes (`E'\xdf\xbf'` compared equal to `'ß¿'`);
+- a `--` comment ending at a bare CR ran on to the next LF (CRLF files are
+  unaffected).
+
+Examples now missed, all true on PostgreSQL 16: `1 < 2 OR 't' = 'true'`,
+`'A' = 'a' OR 1 < 2`, `E'\X74' = 't' OR 1 < 2`, `E'\xdf\xbf' = 'ß¿' OR 1 < 2`,
+`('t' = 'yes') = ('f' = 'no' OR 2 < 1)`, `(true --c<CR> AND 1 < 2<LF>)`, and
+`CREATE POLICY p ON İ FOR INSERT WITH CHECK ((true OR 1<2) AND 1<2)`. The unread
+terms include, among others, `<` and `>`, `IN`, `current_user = current_user`,
+numeric forms such as `1.0 = 1.0` and `- 1 = -1`, typed casts such as
+`'t'::pg_catalog.bool` or `varchar(1)`, `b IS NULL OR b IS NOT NULL` and `U&''`; the
+gate does not evaluate these, and that list is not complete either. What is not
+accepted is a policy the gate misses for any other reason: a case where the gate
+now misreads text it read correctly before.
 
 Equal values make the comparison true; a difference under
 `COLLATE` or bpchar is treated as unknown, not false, since a collation may be

@@ -888,6 +888,20 @@ def test_e_string_escapes_are_case_sensitive():
     assert gate.trivially_true("E'\\N' = E'\\n'") is False
 
 
+def test_e_string_bytes_are_not_latin1():
+    # E'\xdf\xbf' is the UTF-8 bytes of one character, not 'ß¿' (false on PostgreSQL 16).
+    assert _gate_module().trivially_true("E'\\xdf\\xbf' = '\u00df\u00bf'") is False
+
+
+def test_a_longer_lowercase_letter_does_not_shift_the_check_clause():
+    # str.lower() turns U+0130 into two characters; reading must stay aligned.
+    gate = _gate_module()
+    sql = "CREATE POLICY p ON \u0130 FOR INSERT WITH CHECK ((true OR 1<2) AND 1<2);"
+    assert gate.unconditional_writes(sql) == gate.unconditional_writes(sql.replace("\u0130", "t"))
+    flagged = "CREATE POLICY p ON \u0130 FOR INSERT WITH CHECK (true);"
+    assert gate.unconditional_writes(flagged)
+
+
 def test_invalid_utf8_in_an_e_string_does_not_crash_the_gate():
     # PostgreSQL rejects these strings, so no such policy can be created; the gate
     # must still return a verdict rather than raise.
