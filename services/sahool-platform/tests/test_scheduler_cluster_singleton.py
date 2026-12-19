@@ -8,8 +8,10 @@
 """
 
 import asyncio
+from contextlib import asynccontextmanager
 
 import pytest
+from api import scheduler as sched
 from api.scheduler import cluster_singleton
 
 pytestmark = pytest.mark.unit
@@ -98,3 +100,75 @@ def test_unlock_runs_even_if_task_raises():
     with pytest.raises(RuntimeError):
         _run(wrapped())
     assert any("pg_advisory_unlock" in s for s in conn.executed)  # يُحرَّر في finally
+
+
+def test_cold_start_preserves_shared_pool_capacity(monkeypatch):
+    """Model session occupancy using asyncio only; this does not certify PostgreSQL."""
+
+    async def run():
+        slots = asyncio.Semaphore(4)
+        pool = object()
+        holders = peak = finished = 0
+
+        @asynccontextmanager
+        async def hold(_pool, _key):
+            nonlocal holders, peak
+            async with slots:
+                holders += 1
+                peak = max(peak, holders)
+                try:
+                    yield True
+                finally:
+                    holders -= 1
+
+        monkeypatch.setattr(sched, "_advisory_session_lock", hold)
+
+        async def sweep():
+            nonlocal finished
+            await asyncio.sleep(0)
+            async with slots:
+                finished += 1
+
+        tasks = [
+            cluster_singleton(sweep, task_name=f"cold-{i}", pool_getter=lambda: pool)()
+            for i in range(4)
+        ]
+        await asyncio.wait_for(asyncio.gather(*tasks), timeout=1)
+        assert (finished, peak, holders) == (4, 1, 0)
+
+    asyncio.run(run())
+
+
+def test_cancellation_releases_local_scheduler_admission(monkeypatch):
+    async def run():
+        pool = object()
+        entered = asyncio.Event()
+        never = asyncio.Event()
+        later = asyncio.Event()
+
+        @asynccontextmanager
+        async def hold(_pool, _key):
+            yield True
+
+        monkeypatch.setattr(sched, "_advisory_session_lock", hold)
+
+        async def first():
+            entered.set()
+            await never.wait()
+
+        async def second():
+            later.set()
+
+        a = asyncio.create_task(cluster_singleton(first, task_name="a", pool_getter=lambda: pool)())
+        await entered.wait()
+        b = asyncio.create_task(cluster_singleton(second, task_name="b", pool_getter=lambda: pool)())
+        try:
+            await asyncio.sleep(0)
+            assert not later.is_set()
+        finally:
+            a.cancel()
+            await asyncio.gather(a, return_exceptions=True)
+            await asyncio.wait_for(b, timeout=1)
+        assert later.is_set()
+
+    asyncio.run(run())
