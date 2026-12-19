@@ -23745,36 +23745,6 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e3a60f1e6ec4ae60215c11d54b171392745ec25e9dded433d5bd921363af316"
-        }
-      ],
-      "name": "services/raster-service/.ruff_cache/.gitignore",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "5e2863e47e04736581aa190b30be6562b4cec8e7f78a8978ddc6910a8fa4f50c"
-        }
-      ],
-      "name": "services/raster-service/.ruff_cache/0.17.8/9691825130478553256",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "5953156d7e0c564a427251316eaf26f8870e6483ae2197f916b630e4f93e31ae"
-        }
-      ],
-      "name": "services/raster-service/.ruff_cache/CACHEDIR.TAG",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
           "content": "bdcbc7211c2ee0784b89146f6d4266e03f4dc8d697e9f5b5a3545ca902805a61"
         }
       ],

@@ -86599,6 +86599,7 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -86639,6 +86640,7 @@
       "test": "tests_v9/test_brain_append_only_guard.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
@@ -86736,6 +86738,8 @@
       "test": "tests_v9/test_brain_narrative_registry_consistency.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
+        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -95108,6 +95112,7 @@
       "test": "tests_v9/test_gap_registry_claim_guard.py",
       "bounded": false,
       "unbounded_reasons": [
+        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -100714,7 +100719,8 @@
       "test": "tests_v9/test_no_merge_conflict_markers_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "dynamic_loader"
+        "dynamic_loader",
+        "reads_repository_data_file"
       ],
       "edges": [
         {
@@ -105459,6 +105465,7 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "reads_repository_data_file",
         "shared_test_helper",
         "tree_wide_scan"
       ],
@@ -105502,6 +105509,7 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "reads_repository_data_file",
         "shared_test_helper",
         "tree_wide_scan"
       ],
@@ -105620,6 +105628,7 @@
       "test": "tests_v9/test_reconciliation_cursor_resumption.py",
       "bounded": false,
       "unbounded_reasons": [
+        "reads_repository_data_file",
         "tree_wide_scan"
       ],
       "edges": [
@@ -105848,6 +105857,7 @@
       "test": "tests_v9/test_repair_brain_journal_history.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
@@ -105933,6 +105943,7 @@
       "test": "tests_v9/test_resolve_merge_conflicts.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess"
       ],
@@ -108667,6 +108678,7 @@
       "test": "tests_v9/test_sensor_telemetry_consumer_reachability.py",
       "bounded": false,
       "unbounded_reasons": [
+        "reads_repository_data_file",
         "tree_wide_scan"
       ],
       "edges": [
