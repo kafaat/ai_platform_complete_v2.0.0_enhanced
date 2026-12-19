@@ -819,3 +819,42 @@ def test_a_cr_inside_an_execute_string_still_continues_the_literal(tmp_path: Pat
         {V307.name: V307.read_text(encoding="utf-8"), "v999_cr.sql": sql + "\n"},
     )
     assert _run_gate(root).returncode == 1
+
+
+# --- Lab receipt 1923-v4: a -- comment ends at CR; COLLATE on either side ---
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # v901, v902: SQL unpacked from an E'' string keeps its CR.
+        "DO $$ BEGIN EXECUTE E'-- x\\rCREATE POLICY p ON t FOR UPDATE USING (true)'; END $$;",
+        "DO $$ BEGIN EXECUTE E'CREATE POLICY p ON t FOR UPDATE USING "
+        "(tenant_id = 1 -- x\\r OR true)'; END $$;",
+        "DO $$ BEGIN EXECUTE E'CREATE POLICY p ON t FOR INSERT WITH CHECK "
+        "(x = 1 -- y\\r\\n OR true)'; END $$;",
+    ],
+)
+def test_lab_receipt_1923_v4_cr_ends_a_line_comment(tmp_path: Path, sql: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_lab1923v4.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1, sql
+    assert "migrations/v999_lab1923v4.sql: unconditional" in result.stdout
+
+
+def test_a_cr_ends_a_line_comment_in_an_expression():
+    assert _gate_module().trivially_true("tenant_id = 1 -- x\r OR true") is True
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "NOT ('A' COLLATE \"und-ci\" = 'a')",  # M67: COLLATE on the left side only
+        "NOT ('A' = 'a' COLLATE \"und-ci\")",
+    ],
+)
+def test_collate_on_either_side_makes_a_difference_unknown(check: str):
+    assert _gate_module().trivially_true(check) is False, check

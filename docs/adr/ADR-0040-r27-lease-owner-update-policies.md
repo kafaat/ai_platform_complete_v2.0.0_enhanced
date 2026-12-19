@@ -159,7 +159,8 @@ Two literals compared with `=` are read as PostgreSQL reads them (lab receipt 19
 quoted pieces separated by whitespace holding a newline are one literal (`'a'<newline>'b'`),
 `N''` is bpchar and its comparison ignores trailing spaces, and a value under an explicit
 `COLLATE` (one or more) is still a literal, as is one cast to `text`, `varchar` or `bpchar`
-(lab receipt 1923-v3). A newline is `\n` or `\r`, as in PostgreSQL's scanner. Other
+(lab receipt 1923-v3). A newline is `\n` or `\r`, as in PostgreSQL's scanner: it continues a literal and ends a
+`--` comment, including in SQL unpacked from an `E''` string (lab receipt 1923-v4). Other
 casts (`::name`, a bounded `varchar(n)`, which truncates: `'ab'::varchar(1) = 'a'` is true, `CAST(... AS text)`) and functions of literals
 are not read and stay unknown. Equal values make the comparison true; a difference under
 `COLLATE` or bpchar is treated as unknown, not false, since a collation may be

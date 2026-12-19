@@ -93,8 +93,8 @@ def _mask(text: str) -> tuple[str, str, list[tuple[int, int, str]]]:
     while i < n:
         if text.startswith("--", i) or text.startswith("/*", i):
             if text[i] == "-":
-                end = text.find("\n", i)
-                end = n if end < 0 else end
+                ends = [k for k in (text.find("\n", i), text.find("\r", i)) if k >= 0]
+                end = min(ends, default=n)
             else:
                 end, level = i + 2, 1
                 while end < n and level:
@@ -105,7 +105,7 @@ def _mask(text: str) -> tuple[str, str, list[tuple[int, int, str]]]:
                     else:
                         end += 1
             for k in range(i, end):
-                if text[k] != "\n":
+                if text[k] not in "\n\r":
                     clean[k] = masked[k] = " "
             i = end
         elif (tag := _DOLLAR_TAG.match(text, i)) and not _ident_char(text, i - 1):
