@@ -255,21 +255,30 @@ _DOLLAR_STRING = re.compile(r"(\$" + _TAG_BODY + r"\$)(.*)\1", re.S)
 
 
 def _unescape_e_string(content: str) -> str:
-    def _sub(m: re.Match[str]) -> str:
+    """E'' content as PostgreSQL reads it: octal and hex escapes are bytes of the UTF-8 text."""
+    out = bytearray()
+    pos = 0
+    for m in _E_ESCAPE.finditer(content):
+        out += content[pos : m.start()].encode("utf-8", "surrogatepass")
+        pos = m.end()
         tok = m.group(0)
-        if tok == "''":
-            return "'"
         esc = tok[1:]
-        if esc in _E_SIMPLE:
-            return _E_SIMPLE[esc]
-        if esc[0] in ("x", "u", "U") and len(esc) > 1:
+        if tok == "''":
+            out += b"'"
+        elif esc in _E_SIMPLE:
+            out += _E_SIMPLE[esc].encode()
+        elif esc[0] == "x" and len(esc) > 1:
+            out.append(int(esc[1:], 16) & 0xFF)
+        elif esc[0] in ("u", "U") and len(esc) > 1:
             code = int(esc[1:], 16)
-            return chr(code) if 0 <= code <= 0x10FFFF else esc
-        if esc[0] in "01234567":
-            return chr(int(esc, 8) & 0xFF)
-        return esc
-
-    return _E_ESCAPE.sub(_sub, content)
+            ch = chr(code) if 0 <= code <= 0x10FFFF else esc
+            out += ch.encode("utf-8", "surrogatepass")
+        elif esc[0] in "01234567":
+            out.append(int(esc, 8) & 0xFF)
+        else:
+            out += esc.encode("utf-8", "surrogatepass")
+    out += content[pos:].encode("utf-8", "surrogatepass")
+    return out.decode("utf-8", "replace")
 
 
 def _literal(expr: str) -> tuple[str, bool] | None:
@@ -336,7 +345,11 @@ def _constant(expr: str) -> bool:
     text = expr.strip()
     while text.startswith("(") and text.endswith(")"):
         text = text[1:-1].strip()
-    return _string(text) is not None or text.isdigit() or _ascii_lower(text) in ("true", "false")
+    return (
+        _string(text) is not None
+        or _is_ascii_integer(text)
+        or _ascii_lower(text) in ("true", "false")
+    )
 
 
 def _integer(expr: str) -> int | None:
@@ -344,7 +357,12 @@ def _integer(expr: str) -> int | None:
     text = clean.strip()
     while text.startswith("(") and text.endswith(")"):
         text = text[1:-1].strip()
-    return int(text) if text.isdigit() else None
+    return int(text) if _is_ascii_integer(text) else None
+
+
+def _is_ascii_integer(text: str) -> bool:
+    """Digits as PostgreSQL lexes an integer: ASCII only ('²' is not a digit to it)."""
+    return text.isascii() and text.isdigit()
 
 
 def trivially_true(expr: str) -> bool:

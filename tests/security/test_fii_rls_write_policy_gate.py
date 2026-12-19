@@ -858,3 +858,32 @@ def test_a_cr_ends_a_line_comment_in_an_expression():
 )
 def test_collate_on_either_side_makes_a_difference_unknown(check: str):
     assert _gate_module().trivially_true(check) is False, check
+
+
+# --- Hospital review of #1923 at 779144c9 ---
+
+
+def test_e_string_byte_escapes_are_utf8_text():
+    # E'\xC3\xA9' is the two UTF-8 bytes of é, so it equals 'é' (true on PostgreSQL 16).
+    gate = _gate_module()
+    assert gate.trivially_true("E'\\xC3\\xA9' = '\u00e9'") is True
+    assert gate.trivially_true("E'\\303\\251' = '\u00e9'") is True
+    assert gate.trivially_true("NOT (E'\\xC3\\xA9' = '\u00e9')") is False
+
+
+@pytest.mark.parametrize(
+    "check", ["\u00b2 = \u00b2", "'t' = 'true' OR \u00b2 = 1", "\u00b2 NOTNULL"]
+)
+def test_a_digit_past_ascii_does_not_crash_the_gate(check: str):
+    assert _gate_module().trivially_true(check) is False, check
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "x = 1 -- c\r OR true\n",  # M74: the comment ends at the CR, not at the later LF
+        "x = 1 -- c\r OR true -- d\n",
+    ],
+)
+def test_a_line_comment_ends_at_the_first_newline_of_either_kind(check: str):
+    assert _gate_module().trivially_true(check) is True, repr(check)

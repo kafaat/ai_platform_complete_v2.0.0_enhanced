@@ -132,7 +132,7 @@ comparisons other than `=` (including `IN`, such as `1 IN (1)`), functions or su
 schema-qualified, quoted or chained casts (`'t'::pg_catalog.bool`,
 `'t'::"bool"`, `'2'::int::boolean`), typed literals (`bool 't'`), signed
 integers (`- 1 = -1`, `+1 = 1`), decimals (`1.0 = 1.0`), Unicode-escaped
-string literals (`U&'t'`), casted or negated nullability predicates
+string literals (`U&'t'`; their escapes are not decoded, also inside `EXECUTE` text), casted or negated nullability predicates
 (`1::int IS NOT NULL`, `NOT (NULL IS NOT NULL)`), dynamic SQL assembled
 with `||` or passed as a `format` `%s` argument, a column or function compared
 with itself (`current_user = current_user`), and `ALTER POLICY ... USING
@@ -162,7 +162,13 @@ quoted pieces separated by whitespace holding a newline are one literal (`'a'<ne
 (lab receipt 1923-v3). A newline is `\n` or `\r`, as in PostgreSQL's scanner: it continues a literal and ends a
 `--` comment, including in SQL unpacked from an `E''` string (lab receipt 1923-v4). Other
 casts (`::name`, a bounded `varchar(n)`, which truncates: `'ab'::varchar(1) = 'a'` is true, `CAST(... AS text)`) and functions of literals
-are not read and stay unknown. Equal values make the comparison true; a difference under
+are not read and stay unknown.
+Octal and hex escapes in `E''` are bytes of the UTF-8 text (`E'\xC3\xA9' = 'é'` is true).
+Accepted loss (hospital review of #1923): before this change `'t' = 'true'` was read as
+true, so an `OR` holding it was flagged even when another of its terms is what makes it
+always true (`1 < 2 OR 't' = 'true'`). Read correctly as false, it no longer hides that
+term, and such a policy is caught only if the gate reads the other term; the terms that
+do this here (`<`, `current_user = current_user`, `U&''`) are limits listed above. Equal values make the comparison true; a difference under
 `COLLATE` or bpchar is treated as unknown, not false, since a collation may be
 nondeterministic.
 
