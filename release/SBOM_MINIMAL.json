@@ -27475,7 +27475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "99e4b0c67c32254bc13ede00961d6139709938100c23fda65d7f5249331d7cde"
+          "content": "5b79a1068097df1db7045fe68570416f4b30ca3806193fa8a37f981e61c9b4e7"
         }
       ],
       "name": "services/sahool-platform/api/canonical_hydraulic_capability.py",
