@@ -466,10 +466,7 @@ async def test_receipt_non_success_status_preserved(status, expected):
 @pytest.mark.parametrize("dlq_available", [True, False])
 @pytest.mark.parametrize(
     "raw",
-    [
-        _envelope(event_type=value)
-        for value in (None, False, 0, [], {}, "", "  ", f" {REQUESTED}")
-    ]
+    [_envelope(event_type=value) for value in (None, False, 0, [], {}, "", "  ", f" {REQUESTED}")]
     + [b"{}"],
 )
 async def test_invalid_event_type_dead_letters_before_termination(
