@@ -871,6 +871,21 @@ def test_e_string_byte_escapes_are_utf8_text():
     assert gate.trivially_true("NOT (E'\\xC3\\xA9' = '\u00e9')") is False
 
 
+def test_e_string_octal_past_a_byte_is_truncated_like_postgres():
+    # PostgreSQL keeps the low byte of an octal escape: E'\501' is 0o501 & 0xFF, 'A'.
+    gate = _gate_module()
+    assert gate.trivially_true("E'\\501' = 'A'") is True
+    assert gate.trivially_true("E'\\501' = 'B'") is False
+
+
+def test_invalid_utf8_in_an_e_string_does_not_crash_the_gate():
+    # PostgreSQL rejects these strings, so no such policy can be created; the gate
+    # must still return a verdict rather than raise.
+    gate = _gate_module()
+    assert gate.trivially_true("E'\\xff' = E'\\xfe'") in (True, False)
+    assert gate.trivially_true("E'\\xC3' = 'x'") is False
+
+
 @pytest.mark.parametrize(
     "check", ["\u00b2 = \u00b2", "'t' = 'true' OR \u00b2 = 1", "\u00b2 NOTNULL"]
 )
