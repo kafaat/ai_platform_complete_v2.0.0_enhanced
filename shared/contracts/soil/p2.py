@@ -48,6 +48,16 @@ class BareSoilComposite(BaseModel):
     provenance: dict
 
 
+class HydrologyRequest(BaseModel):
+    """Caller attests to a void-free conditioned surface, with square metric cells."""
+
+    surface: Literal["conditioned_dtm"]
+    grid: Literal["projected_square_m"]
+    conditioning_reference: str = Field(min_length=1, max_length=256, pattern=r"\S")
+    nodata_m: FiniteFloat | None
+    drainage_area_m2: FiniteFloat = Field(gt=0)
+
+
 class TerrainRequest(BaseModel):
     tenant_id: str
     field_id: str
@@ -55,6 +65,7 @@ class TerrainRequest(BaseModel):
     dem_version: str
     cell_size_m: float = Field(gt=0, allow_inf_nan=False)
     elevation_m: list[list[FiniteFloat]]
+    hydrology: HydrologyRequest | None = None
 
     @model_validator(mode="after")
     def rectangular(self):
@@ -63,6 +74,15 @@ class TerrainRequest(BaseModel):
         w = len(self.elevation_m[0])
         if any(len(r) != w for r in self.elevation_m):
             raise ValueError("DEM rows must have equal width")
+        if self.hydrology is not None:
+            if len(self.elevation_m) * w > 65536:
+                raise ValueError("D8 screening supports at most 65536 cells")
+            if not 0.001 <= self.cell_size_m <= 100000:
+                raise ValueError("D8 cell size outside supported metric range")
+            for row in self.elevation_m:
+                for value in row:
+                    if value == self.hydrology.nodata_m or not -12000 <= value <= 10000:
+                        raise ValueError("D8 requires complete terrestrial elevations in metres")
         return self
 
 
