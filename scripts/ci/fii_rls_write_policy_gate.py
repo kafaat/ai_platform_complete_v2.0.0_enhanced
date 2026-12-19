@@ -60,7 +60,10 @@ _FALSE_SPELLINGS = {"f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "
 _TAG_BODY = r"(?:[A-Za-z_\u0080-\U0010ffff][A-Za-z_0-9\u0080-\U0010ffff]*)?"
 _DOLLAR_TAG = re.compile(r"\$" + _TAG_BODY + r"\$")
 # A dollar-quoted string right after DO or AS (CREATE FUNCTION ... AS $$) is a SQL body.
-_BODY_KEYWORD = re.compile(r"(?<![\w$])(?:do(?:\s+language\s+[\w\"']+)?|as)\s*\Z", re.I)
+_BODY_KEYWORD = re.compile(
+    r"(?<![\w$.\u0080-\U0010ffff])(?:do(?:\s+language\s+[\w\"'\u0080-\U0010ffff]+)?|as)\s*\Z",
+    re.I | re.A,
+)
 # Policy text nested deeper than this inside strings is reported instead of read.
 _MAX_DEPTH = 8
 
@@ -191,6 +194,9 @@ def _truth(expr: str) -> bool | None:
     sides = _split_top(masked, _EQ)
     if len(sides) == 2:
         left, right = (clean[a:b] for a, b in sides)
+        texts = (_string(left), _string(right))
+        if None not in texts:
+            return texts[0] == texts[1]
         if (value := _truth(left)) is not None and value == _truth(right):
             return True
         if _integer(left) is not None and _integer(left) == _integer(right):

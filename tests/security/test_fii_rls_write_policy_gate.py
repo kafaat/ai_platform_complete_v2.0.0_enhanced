@@ -638,3 +638,55 @@ def test_uppercase_constants_are_still_trivially_true(check: str):
 )
 def test_unicode_space_is_not_postgresql_whitespace(check: str):
     assert _gate_module().trivially_true(check) is False, check
+
+
+# --- Third review of #1923: DO/AS boundaries and text comparison ---
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # x€as $$...$$ is a typed literal of domain x€as, not a function body.
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR x€as $$ with check ( $$ IS NULL);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (x€as $$)$$ IS NULL OR true);",
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR public.as $$;$$ IS NULL);",
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR public.do $$;$$ IS NULL);",
+        "CREATE POLICY p ON t FOR UPDATE USING (true OR x\u00a0as $$;$$ IS NULL);",
+        # Two string literals compare as text: 't' = 'true' is false, so NOT makes it true.
+        "CREATE POLICY p ON t FOR UPDATE USING (NOT 't' = 'true');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NOT ('f' = 'no'));",
+        "CREATE POLICY p ON t FOR UPDATE USING (x = 1 OR NOT 'on' = 'yes');",
+        # A cast to a type named past ASCII is still a cast.
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (NULL::é IS NULL);",
+    ],
+)
+def test_third_review_of_1923_bypasses_fail(tmp_path: Path, sql: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_review3.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1, sql
+    assert "migrations/v999_review3.sql: unconditional" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "'Yes' = 'yes'",  # text, not booleans: no longer the documented false positive
+        "'t' = 'true'",
+        "x€or(true)",  # one function name to PostgreSQL, not x OR (true)
+        "x€not(false)",
+    ],
+)
+def test_third_review_of_1923_real_conditions_stay_real(check: str):
+    assert _gate_module().trivially_true(check) is False, check
+
+
+def test_a_real_body_after_do_or_as_is_still_read_as_sql(tmp_path: Path):
+    sql = "DO $$ BEGIN EXECUTE 'CREATE POLICY p ON t FOR UPDATE USING (true)'; END $$;"
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_body.sql": sql + "\n"},
+    )
+    assert _run_gate(root).returncode == 1

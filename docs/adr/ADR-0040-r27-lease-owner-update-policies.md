@@ -151,12 +151,16 @@ return, form feed), and SQL structure (`CREATE POLICY`, the policy head, `USING`
 `IS [NOT] NULL`, casts) is matched with ASCII-only `\s`, `\w` and `\b`, so a no-break space or
 any other character past ASCII is part of an identifier: it cannot carry a fake `FOR` clause in a
 policy or table name, or a fake `WITH CHECK` in a function name (two fresh reviews of #1923).
+`DO` and `AS` open a body only as words of their own: not at the end of an identifier that
+runs through a character past ASCII (`x€as $$...$$`) or of a qualified name (`public.as`), which
+PostgreSQL reads as a typed literal.
 
 Known false positives, all of which block a migration rather than let one
 through: a string that mentions a policy is read as SQL (`COMMENT ON POLICY ...
-IS '... WITH CHECK (true)'`, `RAISE NOTICE`); quoted strings are compared
-without case (`'Yes' = 'yes'` counts as true); and a `RESTRICTIVE` policy is
-judged like a permissive one. A comment marker inside a dollar-quoted or `E'...'` string ends
+IS '... WITH CHECK (true)'`, `RAISE NOTICE`); and a `RESTRICTIVE` policy is
+judged like a permissive one. Two string literals compare as text, as PostgreSQL
+compares them (`'t' = 'true'` is false, so `NOT 't' = 'true'` is true); they were
+once read as booleans, which made that `NOT` look false (third review of #1923). A comment marker inside a dollar-quoted or `E'...'` string ends
 with the string (second review of #1887). A comment that merely mentions `WITH CHECK (true)` no
 longer fails the gate. The exemption itself is
 unchanged: the same five statements, only in v307, each exactly once. Two tests
