@@ -320,3 +320,246 @@ jobs:
             grep -Fx COLD_START_RELAY_DELIVERY_WHILE_HELD_PASS "$RUNNER_TEMP/relay-witness.log"
           fi
           test -z "$(git status --porcelain --untracked-files=no)"
+
+      - name: Actual reservation dispatch relay to Decision owner (delivery only, two tenants)
+        if: matrix.expected == 'GREEN'
+        timeout-minutes: 8
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          NATS_SERVER_BIN: /tmp/sahool-nats-server-v2.15.0/nats-server-v2.15.0-linux-amd64/nats-server
+          NATS_OUTBOX_LIVE_REQUIRED: "1"
+          REDIS_URL: redis://localhost:6380/0
+          TEST_PLATFORM_DSN: postgresql://sahool_platform:fixture_platform_only@localhost:5433/sahool_test
+          TEST_JOBS_DSN: postgresql://sahool_platform_jobs:fixture_jobs_only@localhost:5433/sahool_test
+        run: |
+          set -euo pipefail
+          # Only the disposable container from this job. No deployment, no external database.
+          test "$(git rev-parse HEAD)" = "36e60ca6cb4aff9cd2ae7be5f3fb3fca926c27fe"
+          docker exec -i sahool-pg psql -X -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE irr_f01_decision LOGIN PASSWORD 'irr_f01_decision' NOSUPERUSER NOBYPASSRLS NOINHERIT;
+          CREATE DATABASE farm180_decision_witness TEMPLATE template0;
+          SQL
+          pip install -r services/decision-service/requirements.txt
+          DATABASE_URL=postgresql://sahool_test:test_password@localhost:5433/farm180_decision_witness DECISION_SERVICE_ALLOW_SCHEMA_CHANGE=true python services/decision-service/migration_runner.py --apply
+          docker exec -i sahool-pg psql -X -U sahool_test -d farm180_decision_witness -v ON_ERROR_STOP=1 <<'SQL'
+          GRANT CONNECT ON DATABASE farm180_decision_witness TO irr_f01_decision;
+          GRANT USAGE ON SCHEMA public TO irr_f01_decision;
+          GRANT SELECT ON decision_service_schema_migrations TO irr_f01_decision;
+          GRANT SELECT, INSERT ON decision_reservation_dispatch_inbox TO irr_f01_decision;
+          GRANT SELECT, INSERT, UPDATE ON decision_consumer_heartbeats TO irr_f01_decision;
+          SQL
+          python - <<'PY'
+          import asyncio
+          import json
+          import os
+          import runpy
+          import secrets
+          import sys
+          import tempfile
+          import uuid
+          from pathlib import Path
+
+          import asyncpg
+          import httpx
+          import nats
+
+          h = runpy.run_path("tests_v9/test_nats_outbox_staging_enablement_live.py")
+          assert not h["_WHY"], h["_WHY"]
+          h["_platform_path"]()
+          sys.path.insert(0, str(h["PLATFORM"] / "api"))
+          from api.event_bus import OutboxWorker
+          from api.irrigation_execution_request_port import EmitEventExecutionRequestPort
+          from api.scheduler import cluster_singleton
+          from irrigation_dispatch_relay_worker import run_relay, durable_for_subject, DEFAULT_SUBJECTS
+          from worker_heartbeat import HeartbeatState
+          from shared import nats_stream_contract as contract
+          from shared.broker_url import make_jetstream_publisher
+
+          decision_dsn = "postgresql://irr_f01_decision:irr_f01_decision@localhost:5433/farm180_decision_witness"
+          owner_dsn = "postgresql://sahool_test:test_password@localhost:5433/farm180_decision_witness"
+          subject = "sahool.events.irrigation.reservation.dispatch_requested"
+
+          async def eventually(probe, *, seconds=20):
+              async with asyncio.timeout(seconds):
+                  while True:
+                      result = await probe()
+                      if result:
+                          return result
+                      await asyncio.sleep(0.1)
+
+          async def main():
+              token = secrets.token_hex(32)
+              url = f"http://127.0.0.1:{h['_free_port']()}"
+              os.environ.update(DECISION_SERVICE_URL=url, DECISION_SERVICE_TOKEN=token,
+                                DECISION_REQUIRE_AUTH_TOKEN="true")
+              child_env = dict(os.environ, DATABASE_URL=decision_dsn,
+                               DECISION_SERVICE_AUTH_TOKEN=token,
+                               DECISION_SERVICE_SOR_ENABLED="true",
+                               PYTHONPATH=str(Path.cwd()), SAHOOL_ENV="development")
+              child_env.pop("DECISION_SERVICE_ALLOW_SCHEMA_CHANGE", None)
+              proc = await asyncio.create_subprocess_exec(
+                  sys.executable, "-m", "uvicorn", "main:app", "--app-dir", "services/decision-service",
+                  "--host", "127.0.0.1", "--port", url.rsplit(":", 1)[1], env=child_env)
+              try:
+                  async with httpx.AsyncClient(base_url=url, timeout=3, trust_env=False) as http:
+                      async def ready():
+                          if proc.returncode is not None:
+                              raise AssertionError(f"Decision process exited {proc.returncode}")
+                          try:
+                              response = await http.get("/readyz")
+                          except httpx.TransportError:
+                              return False
+                          return response.status_code == 200 and response.json().get("sor_enabled") is True
+                      await eventually(ready, seconds=30)
+                      # Auth boundary: refusal before an unauthenticated write can reach the inbox.
+                      assert (await http.post("/v1/reservation-dispatch-intents", json={})).status_code == 401
+                  async with asyncpg.create_pool(decision_dsn, min_size=1, max_size=1) as reader_pool:
+                      async with reader_pool.acquire() as reader:
+                          role = await reader.fetchrow(
+                              "SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")
+                          assert tuple(role) == ("irr_f01_decision", False, False), dict(role)
+                          owner = await asyncpg.connect(owner_dsn)
+                          app = await asyncpg.connect(os.environ["TEST_PLATFORM_DSN"])
+                          try:
+                              with tempfile.TemporaryDirectory() as tmp:
+                                  broker = h["_Broker"](Path(tmp))
+                                  nc = None
+                                  try:
+                                      await broker.ready()
+                                      nc = await nats.connect(broker.url, max_reconnect_attempts=0)
+                                      js = nc.jetstream()
+                                      assert (await contract.ensure_stream(js, apply=True))["action"] == "created"
+                                      os.environ.update(NATS_URL=broker.url,
+                                                        FEATURE_RESERVATION_DISPATCH_RELAY="true",
+                                                        WORKER_HEARTBEAT_DIR=tmp)
+                                      beat = HeartbeatState("reservation-dispatch-relay")
+                                      # Deliberately use the real port only as a synthetic delivery fixture.
+                                      # No claim of valid reservation admission, activation, or fulfillment.
+                                      expected = {}
+                                      port = EmitEventExecutionRequestPort()
+                                      for _ in range(2):
+                                          tenant = str(uuid.uuid4())
+                                          args = dict(tenant_id=tenant, evaluation_id="eval_" + uuid.uuid4().hex,
+                                                      reservation_ids=["res_" + uuid.uuid4().hex],
+                                                      execution_ref_type="manual_execution",
+                                                      execution_ref_id="fixture_" + uuid.uuid4().hex,
+                                                      correlation_id=str(uuid.uuid4()))
+                                          async with app.transaction():
+                                              await app.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+                                              eid = await port.request_dispatch(app, **args)
+                                              assert await port.request_dispatch(app, **args) == eid
+                                          expected[eid] = args
+                                      assert len(expected) == 2
+
+                                      async def readback():
+                                          rows = await owner.fetch(
+                                              "SELECT * FROM decision_reservation_dispatch_inbox WHERE source_event_id=ANY($1::text[])",
+                                              list(expected))
+                                          return {r["source_event_id"]: r for r in rows}
+
+                                      async with asyncpg.create_pool(os.environ["TEST_JOBS_DSN"], min_size=4, max_size=4) as pool:
+                                          worker = OutboxWorker(pool, make_jetstream_publisher(nc), poll_interval_sec=0.1)
+                                          entered = asyncio.Event()
+                                          release = asyncio.Event()
+                                          count = 0
+
+                                          async def sweep():
+                                              nonlocal count
+                                              count += 1
+                                              entered.set()
+                                              await release.wait()
+                                              async with pool.acquire(timeout=5) as conn:
+                                                  assert await conn.fetchval("SELECT 1") == 1
+
+                                          wrappers = [cluster_singleton(sweep, task_name="decision-witness-" + uuid.uuid4().hex,
+                                                                        pool_getter=lambda: pool) for _ in range(4)]
+                                          for wrapped in wrappers:
+                                              wrapped.bind_period(60)
+                                          sweeps = [asyncio.create_task(wrapped()) for wrapped in wrappers]
+                                          relay = asyncio.create_task(run_relay(heartbeat=beat))
+                                          outbox = None
+                                          try:
+                                              await asyncio.wait_for(entered.wait(), 10)
+
+                                              async def bound():
+                                                  if relay.done():
+                                                      relay.result()
+                                                      raise AssertionError("relay exited early")
+                                                  return beat.current_state == "running"
+                                              await eventually(bound)
+                                              assert count == 1 and pool.get_idle_size() == 3
+                                              assert not await readback()
+                                              outbox = asyncio.create_task(worker.run())
+
+                                              async def delivered():
+                                                  rows = await readback()
+                                                  return rows if set(rows) == set(expected) and beat.processed_total >= 2 else False
+                                              rows = await eventually(delivered, seconds=30)
+                                              assert count == 1 and not release.is_set()
+                                              assert beat.failed_total == 0, beat.to_dict()
+                                              receipts = {}
+                                              for eid, args in expected.items():
+                                                  row = rows[eid]
+                                                  assert str(row["tenant_id"]) == args["tenant_id"]
+                                                  assert row["evaluation_id"] == args["evaluation_id"]
+                                                  assert row["execution_ref_type"] == args["execution_ref_type"]
+                                                  assert row["execution_ref_id"] == args["execution_ref_id"]
+                                                  assert json.loads(row["reservation_ids"]) == args["reservation_ids"]
+                                                  assert row["dispatch_state"] == "received"
+                                                  assert row["receipt_id"].startswith("rcpt_")
+                                                  receipts[eid] = row["receipt_id"]
+                                                  async with reader.transaction():
+                                                      await reader.execute("SELECT set_config('app.current_tenant',$1,true)", args["tenant_id"])
+                                                      visible = await reader.fetch(
+                                                          "SELECT source_event_id FROM decision_reservation_dispatch_inbox WHERE source_event_id=ANY($1::text[])",
+                                                          list(expected))
+                                                      assert [r["source_event_id"] for r in visible] == [eid]
+                                              assert await reader.fetchval("SELECT count(*) FROM decision_reservation_dispatch_inbox") == 0
+
+                                              # Replay exact stored broker bytes without a broker dedup header:
+                                              # only the actual Decision inbox may settle the second delivery.
+                                              raw = await js.get_last_msg(contract.STREAM_NAME, subject)
+                                              replay_id = json.loads(raw.data)["event_id"]
+                                              assert replay_id in expected
+                                              await js.publish(subject, raw.data)
+
+                                              async def acked():
+                                                  info = await js.consumer_info(contract.STREAM_NAME, durable_for_subject(subject))
+                                                  return beat.processed_total >= 3 and info.num_ack_pending == 0 and info.num_pending == 0
+                                              await eventually(acked)
+                                              assert beat.failed_total == 0, beat.to_dict()
+                                              assert {eid: row["receipt_id"] for eid, row in (await readback()).items()} == receipts
+                                              assert await owner.fetchval("SELECT count(*) FROM decision_execution_requests") == 0
+                                              release.set()
+                                              await asyncio.wait_for(asyncio.gather(*sweeps), 20)
+                                              assert count == 4
+                                              print("DECISION_OWNER_TWO_TENANT_COLD_START_DELIVERY_REPLAY_PASS")
+                                              print(json.dumps({"events": list(expected), "receipts": receipts,
+                                                                "delivery_only": True, "execution_requests": 0,
+                                                                "broker_scope": "disposable_authenticated_single_identity_no_tls"}))
+                                          finally:
+                                              release.set()
+                                              worker.stop()
+                                              tasks = sweeps + [relay] + ([outbox] if outbox else [])
+                                              for task in tasks:
+                                                  task.cancel()
+                                              await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 20)
+                                  finally:
+                                      if nc is not None:
+                                          await nc.close()
+                                      broker.stop()
+                          finally:
+                              await app.close()
+                              await owner.close()
+              finally:
+                  if proc.returncode is None:
+                      proc.terminate()
+                      try:
+                          await asyncio.wait_for(proc.wait(), 10)
+                      except TimeoutError:
+                          proc.kill()
+                          await proc.wait()
+
+          asyncio.run(main())
+          PY
+          test -z "$(git status --porcelain --untracked-files=no)"
