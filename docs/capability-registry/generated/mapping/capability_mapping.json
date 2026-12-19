@@ -15,7 +15,7 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8171,
+    "files_scanned": 8172,
     "files_by_kind": {
       "backend": 1340,
       "database": 399,
@@ -23,13 +23,13 @@
       "mobile": 429,
       "other": 2327,
       "tests": 2959,
-      "web": 625
+      "web": 626
     },
-    "unmapped_artifacts": 3892,
+    "unmapped_artifacts": 3893,
     "ambiguous_artifacts": 293,
     "files_by_reading": {
       "python_functional": 4485,
-      "raw": 3686
+      "raw": 3687
     },
     "test_dependency_files": 2293,
     "test_dependency_edges": 7215,
@@ -37051,6 +37051,10 @@
     {
       "path": "frontend/src/lib/measureDrawWiring.test.ts",
       "kind": "tests"
+    },
+    {
+      "path": "frontend/src/lib/offlineQuoteDraft.ts",
+      "kind": "web"
     },
     {
       "path": "frontend/src/lib/openMeteoAttribution.ts",

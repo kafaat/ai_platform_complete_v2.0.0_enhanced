@@ -1752,6 +1752,10 @@
     "kind": "tests"
   },
   {
+    "path": "frontend/src/lib/offlineQuoteDraft.ts",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/lib/openMeteoAttribution.ts",
     "kind": "web"
   },
