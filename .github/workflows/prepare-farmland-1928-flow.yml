@@ -1,0 +1,90 @@
+name: Farmland 1928 mandatory owner capacity RED GREEN and official regeneration
+on:
+  push:
+    branches: [ci/prepare-farmland-1928-required-flow]
+    paths: [.github/workflows/prepare-farmland-1928-flow.yml]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  SEED: a91d9b46556c8fa2e1179b7fb8c40fad454d150f
+  BASE: 697189d8f627df48e9cd1d8eea1d70227b985b18
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a91d9b46556c8fa2e1179b7fb8c40fad454d150f
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install official generator and test dependencies
+        run: |
+          python -m pip install -c constraints-ci-tools.txt ruff
+          python -m pip install pytest==9.1.1 pytest-asyncio PyYAML==6.0.2 jsonschema==4.26.0 'httpx>=0.27.0' PyJWT
+      - name: Native RED GREEN on exact source and tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          git merge-base --is-ancestor "$BASE" "$SEED"
+          src=services/sahool-platform/api/canonical_irrigation_capability_graph.py
+          tests=tests_v9/test_canonical_irrigation_capability_graph.py
+          printf '%s\n' "$src" "$tests" | LC_ALL=C sort > "$RUNNER_TEMP/expected"
+          git diff --name-only "$BASE" "$SEED" | LC_ALL=C sort > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          mkdir -p "$RUNNER_TEMP/verified"
+          export PYTHONPATH="$PWD/services/sahool-platform:$PWD:$PWD/tests_v9"
+          test "$(git hash-object "$tests")" = "$(git rev-parse "$SEED:$tests")"
+          trap 'git restore -- "$src"' EXIT
+          git show "$BASE:$src" > "$src"
+          set +e
+          python -m pytest -q --noconftest -o addopts= -p no:cacheprovider "$tests" -k 'test_unproven_owner_flow_cannot_be_ignored or test_saved_graph_before_required_flow_limits_needs_requalification' --junitxml="$RUNNER_TEMP/verified/red.xml" > "$RUNNER_TEMP/verified/red.txt" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/verified/red.txt"
+          test "$rc" = 1
+          python - "$RUNNER_TEMP/verified/red.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
+          assert len(cases) == 16, len(cases)
+          assert all(c.find("failure") is not None and c.find("error") is None for c in cases)
+          assert all("blocked" in (c.find("failure").text or "") for c in cases)
+          PY
+          git restore -- "$src"
+          trap - EXIT
+          test "$(git hash-object "$src")" = "$(git rev-parse "$SEED:$src")"
+          ruff check "$src" "$tests"
+          ruff format "$src" "$tests"
+          ruff format --check "$src" "$tests"
+          python -m pytest -q --noconftest -o addopts= -p no:cacheprovider "$tests" tests_v9/test_canonical_hydraulic_velocity_envelope.py --junitxml="$RUNNER_TEMP/verified/green.xml" | tee "$RUNNER_TEMP/verified/green.txt"
+          python - "$RUNNER_TEMP/verified/green.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
+          assert len(cases) >= 16
+          assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
+          assert len([c for c in cases if "test_unproven_owner_flow_cannot_be_ignored" in c.attrib["name"]]) == 15
+          PY
+      - name: Official regeneration and read-only validation
+        run: |
+          set -euo pipefail
+          bash scripts/ci/regenerate_all_generated.sh
+          python scripts/ci/integration_runtime_governance_closure.py --check
+          git add -A
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e docs/architecture/platform_extraction_map.json ':(exclude)frontend/src/lib/platformCatalog.generated.ts' ':(exclude)services/sahool-platform/api/canonical_irrigation_capability_graph.py' ':(exclude)tests_v9/test_canonical_irrigation_capability_graph.py'
+          git diff --cached --check
+          git diff --cached --stat
+          git diff --cached --binary --full-index > "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/verified/paths.txt"
+          printf 'seed=%s\nbase_observed=%s\nseed_tree=%s\ngenerated_tree=%s\n' "$SEED" "$BASE" "$(git rev-parse 'HEAD^{tree}')" "$(git write-tree)" > "$RUNNER_TEMP/verified/identity"
+          (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt identity red.txt green.txt red.xml green.xml > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: verified-farmland-1928-flow
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: warn
+          retention-days: 7
