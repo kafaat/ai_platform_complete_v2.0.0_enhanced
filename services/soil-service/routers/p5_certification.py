@@ -96,12 +96,11 @@ async def create_calibration(payload: dict, x_agent_token: str = Header(None)):
         model_version=payload["model_version"],
         records=rows,
         minimum_samples=int(payload.get("minimum_samples", 20)),
-        # optional: fields used to train the model — overlap with validation fails leakage
-        training_field_ids=(
-            payload["training_field_ids"]
-            if isinstance(payload.get("training_field_ids"), list)
-            else None
-        ),
+        # Caller declarations can identify conflicts but cannot establish independence.
+        training_field_ids=payload.get("training_field_ids")
+        if isinstance(payload.get("training_field_ids"), list)
+        else None,
+        training_ids_trusted=False,
     )
     return await p4_store.save(
         main._pool,
@@ -146,7 +145,26 @@ async def evaluate_calibration(
         raise HTTPException(404, "calibration not found")
     if artifact != payload:
         raise HTTPException(409, "calibration changed; read the owner record again")
-    return evaluate_promotion(artifact).model_dump(mode="json")
+    records = []
+    if artifact.spatial_run_sha256:
+        for vid in artifact.source_validation_ids:
+            try:
+                raw = await p4_store.get_field_validation(
+                    main._pool, validation_id=vid, tenant_id=t
+                )
+                if raw is None:
+                    raise HTTPException(404, "validation not found")
+                record = FieldValidationRecord.model_validate(raw)
+            except (p4_store.ValidationSourceMismatch, ValidationError) as exc:
+                raise HTTPException(503, "stored validation invalid") from exc
+            if (
+                record.tenant_id != t
+                or record.validation_id != vid
+                or await main._require_field_tenant(record.field_id) != t
+            ):
+                raise HTTPException(403, "validation scope mismatch")
+            records.append(record)
+    return evaluate_promotion(artifact, owner_records=records).model_dump(mode="json")
 
 
 @router.post("/v1/soil/production-certifications", status_code=201)

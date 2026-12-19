@@ -115,3 +115,27 @@ def test_engine_wired_into_endpoint():
     main = "\n".join(open(p, encoding="utf-8").read() for p in sources if os.path.isfile(p))
     assert "from core.alert_engine import evaluate_alerts" in main
     assert '"alerts": alerts' in main and '"alerts_summary"' in main
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "coverage", [None, False, "99", -1, 101, float("inf"), float("nan"), 49.99]
+)
+def test_bad_coverage_cannot_trigger_spatial_alerts(coverage):
+    result = {"areas": {"degraded_pct": 100, "desertification_pct": 100}}
+    ae = _ae()
+    assert not ae.evaluate_alerts(_state({}), result, result)
+    result["coverage_pct"] = coverage
+    assert not ae.evaluate_alerts(_state({}), result, result)
+
+
+@pytest.mark.unit
+def test_partial_observation_preserves_denominator():
+    result = {"coverage_pct": 50, "areas": {"degraded_pct": 100, "severe_degraded_pct": 100}}
+    ae = _ae()
+    (alert,) = ae.evaluate_alerts(_state({}), result)
+    assert alert["percentage_denominator"] == "common_valid_pixels"
+    assert alert["coverage_pct"] == 50 and "من الحقل" not in alert["message_ar"]
+    assert "50%" in alert["message_ar"]
+    for flag in ({"verdict_withheld": True}, {"status": "not_assessable"}, {"areas": None}):
+        assert not ae.evaluate_alerts(_state({}), result | flag)

@@ -816,6 +816,13 @@ export default function SatellitePage() {
                   </div>
                 ) : change && change.available ? (
                   <div className="space-y-2">
+                    <p className="text-xs text-sahool-muted">
+                      النسب من البكسلات المرصودة في التاريخين فقط.{' '}
+                      {typeof change.coverage_pct === 'number' && change.coverage_pct >= 0 && change.coverage_pct <= 100
+                        ? `تغطية المقارنة ${change.coverage_pct}% من الشبكة.`
+                        : 'تغطية المقارنة غير متاحة.'}
+                      {change.cloud_warning && <span className="text-ops-warning"> نتيجة جزئيّة بسبب الغيوم أو الفجوات.</span>}
+                    </p>
                     <div className="grid grid-cols-2 gap-2">
                       <div className="rounded-lg px-2 py-1.5 text-center" style={{ background:'#13301f', border:'1px solid #2d6a3e' }}>
                         <div className="text-base font-bold text-emerald-400">{change.improved_pct == null ? 'غير متاح' : `${change.improved_pct.toFixed(1)}%`}</div>
@@ -830,11 +837,6 @@ export default function SatellitePage() {
                       <span>مستقرّ: {change.stable_pct == null ? 'غير متاح' : `${change.stable_pct.toFixed(1)}%`}</span>
                       <span>Δ متوسّط: {change.mean_delta == null ? 'غير متاح' : change.mean_delta.toFixed(3)}</span>
                     </div>
-                    {change.cloud_warning && (
-                      <p className="text-[10px] text-ops-warning/80">
-                        ⚠️ {change.coverage_pct == null ? 'تغطية المقارنة غير متاحة' : `تغطية المقارنة ${change.coverage_pct.toFixed(0)}%`} (غيوم/فجوات) — نتيجة جزئيّة.
-                      </p>
-                    )}
                     {change.interpretation_ar && (
                       <p className="text-[11px] text-sahool-text leading-relaxed border-t border-sahool-border pt-1.5">
                         {change.interpretation_ar}

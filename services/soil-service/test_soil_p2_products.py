@@ -212,3 +212,49 @@ def test_texture_uses_triangle_and_only_supported_evidence():
     assert base.provenance["inputs"] == ["soilgrids"]
     assert many.spatial_cv["status"] == "not_evaluated"
     assert base.zones[0].uncertainty == many.zones[0].uncertainty
+
+
+def test_clay_spatial_fit_holds_out_whole_blocks_and_buffers_neighbors():
+    from shared.contracts.soil.p2 import TextureCalibrationSample
+
+    def request(distance):
+        samples = []
+        for i in range(15):
+            feature = TextureFeatureVector(
+                zone_id=str(i), bare_bands={}, soilgrids={"clay_pct": 20, "sand_pct": 40}
+            )
+            shift = i // 3
+            samples.append(
+                TextureCalibrationSample(
+                    feature=feature,
+                    clay_pct=20 + shift,
+                    sand_pct=40,
+                    silt_pct=40 - shift,
+                    easting_m=500000 + shift * distance + i % 3,
+                    northing_m=1500000,
+                )
+            )
+        return TextureProbabilityRequest(
+            tenant_id="t",
+            field_id="f",
+            geometry_hash="g",
+            validation_utm_epsg=32638,
+            validation_block_m=1000,
+            features=[samples[0].feature],
+            calibration_samples=samples,
+        )
+
+    result = build_texture_probability(request(3000))
+    assert result.zones[0].estimated_clay_pct == 20
+    cv = result.spatial_cv
+    assert cv["status"] == "evaluated"
+    assert cv["metrics"]["baseline_mae"] == 2
+    assert cv["metrics"]["mae"] == 1.5
+    assert [f["clay_bias_correction"] for f in cv["fold_metrics"]] == [2.5, 2.25, 2, 1.75, 1.5]
+    assert sum(f["test_n"] for f in cv["fold_metrics"]) == 15
+    assert build_texture_probability(request(1000)).spatial_cv["fold_metrics"][2]["train_n"] == 6
+    assert build_texture_probability(request(100)).spatial_cv["metrics"] == {}
+    assert build_texture_probability(request(0)).spatial_cv["metrics"] == {}
+    angular = request(3000)
+    angular.validation_utm_epsg = 4326
+    assert build_texture_probability(angular).spatial_cv["metrics"] == {}

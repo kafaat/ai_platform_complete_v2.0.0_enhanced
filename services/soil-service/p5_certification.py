@@ -8,6 +8,8 @@ import math
 from collections import defaultdict
 from collections.abc import Iterable
 
+from spatial_validation import approved_run, input_digest, verify_folds
+
 from shared.contracts.soil.p5 import (
     AcceptanceThreshold,
     CalibrationMetric,
@@ -87,6 +89,7 @@ def build_calibration(
     records: Iterable[FieldValidationRecord],
     minimum_samples: int = 20,
     training_field_ids: Iterable[str] | None = None,
+    training_ids_trusted: bool = True,
 ) -> RegionalCalibrationArtifact:
     """يبني مُعايرة إقليميّة من سجلّات تحقّق ميدانيّ مقبولة.
 
@@ -106,7 +109,12 @@ def build_calibration(
     accepted = []
     seen_ids: set[str] = set()
     for r in all_records:
-        if not (r.accepted and r.governorate == governorate and (crop is None or r.crop == crop)):
+        if not (
+            r.tenant_id == tenant_id
+            and r.accepted
+            and r.governorate == governorate
+            and (crop is None or r.crop == crop)
+        ):
             continue
         if r.validation_id in seen_ids:
             continue  # first occurrence only; the duplication itself fails leakage below
@@ -145,10 +153,30 @@ def build_calibration(
     ids = sorted({r.validation_id for r in accepted})
     h = hashlib.sha256(json.dumps(ids, sort_keys=True).encode()).hexdigest()
     enough = bool(metrics) and all(m.n >= minimum_samples for m in metrics)
-    training_overlap = False
-    if training_field_ids is not None:
-        training_fields = {str(f) for f in training_field_ids}
-        training_overlap = any(r.field_id in training_fields for r in accepted)
+    fields = {r.field_id for r in accepted}
+    training = list(training_field_ids or ())
+    valid_training = bool(training) and all(isinstance(f, str) and f.strip() for f in training)
+    overlap = any(isinstance(f, str) and f.strip() in fields for f in training)
+    digest = input_digest(
+        accepted,
+        tenant_id=tenant_id,
+        governorate=governorate,
+        crop=crop,
+        product_type=product_type,
+        dataset_version=dataset_version,
+        model_version=model_version,
+    )
+    evidence = approved_run(digest)
+    status = "not_evaluated"
+    run_hash = None
+    if duplicated_ids or overlap or any(not f.strip() or f != f.strip() for f in fields):
+        status = "failed"
+    elif evidence:
+        run, run_hash = evidence
+        status = "passed" if verify_folds(run, fields) else "failed"
+    elif training_ids_trusted and valid_training and fields:
+        # Internal callers may compare known training IDs. This cannot prove spatial CV.
+        status = "passed"
     return RegionalCalibrationArtifact(
         tenant_id=tenant_id,
         governorate=governorate,
@@ -161,12 +189,18 @@ def build_calibration(
         status="candidate" if enough else "insufficient_data",
         model_version=model_version,
         training_data_hash=h,
-        leakage_checks_passed=not duplicated_ids and not training_overlap,
+        leakage_status=status,
+        leakage_checks_passed=status == "passed",
+        spatial_input_sha256=digest,
+        spatial_run_sha256=run_hash,
     )
 
 
 def evaluate_promotion(
-    artifact: RegionalCalibrationArtifact, thresholds: list[AcceptanceThreshold] | None = None
+    artifact: RegionalCalibrationArtifact,
+    thresholds: list[AcceptanceThreshold] | None = None,
+    *,
+    owner_records: list[FieldValidationRecord] | None = None,
 ) -> CalibrationPromotionDecision:
     reasons = []
     checked = []
@@ -178,7 +212,26 @@ def evaluate_promotion(
     by = {m.property_name: m for m in artifact.metrics}
     if artifact.status != "candidate":
         reasons.append("calibration_not_candidate")
-    if not artifact.leakage_checks_passed:
+    # Rebuild from owner rows on every spatial decision, including after a run is revoked.
+    verified = False
+    if owner_records and artifact.spatial_run_sha256 and artifact.leakage_checks_passed:
+        replay = build_calibration(
+            tenant_id=artifact.tenant_id,
+            governorate=artifact.governorate,
+            crop=artifact.crop,
+            product_type=artifact.product_type,
+            dataset_version=artifact.dataset_version,
+            model_version=artifact.model_version,
+            minimum_samples=artifact.minimum_samples,
+            records=owner_records,
+        )
+        ignored = {"created_at", "calibration_id"}
+        verified = replay.leakage_checks_passed and replay.model_dump(
+            exclude=ignored
+        ) == artifact.model_dump(exclude=ignored)
+    if artifact.leakage_status == "not_evaluated":
+        reasons.append("leakage_not_evaluated")
+    elif not artifact.leakage_checks_passed:
         reasons.append("leakage_checks_failed")
     for t in thresholds:
         m = by.get(t.property_name)
@@ -190,7 +243,9 @@ def evaluate_promotion(
         failures = []
         if m.n < t.min_samples:
             failures.append("sample_count")
-        if t.require_spatial_cv and not m.spatial_cv:
+        if t.require_spatial_cv and not (
+            verified and m.field_diversity_passed and m.n == len(artifact.source_validation_ids)
+        ):
             failures.append("spatial_cv")
         if t.max_mae is not None and (m.mae is None or m.mae > t.max_mae):
             failures.append("mae")
@@ -200,6 +255,7 @@ def evaluate_promotion(
             failures.append("bias")
         if t.min_r2 is not None and (m.r2 is None or m.r2 < t.min_r2):
             failures.append("r2")
+        item["spatial_run_verified"] = verified
         item.update(
             {"passed": not failures, "failures": failures, "metric": m.model_dump(mode="json")}
         )

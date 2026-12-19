@@ -37,6 +37,23 @@ _DESERT_PCT = 40.0
 _MIN_COVERAGE = 50.0  # تغطية صالحة دونها تُكبَح تنبيهات التدهور/التصحّر
 
 
+def _pct(value: Any) -> float | None:
+    if type(value) in (int, float) and 0 <= value <= 100:
+        return float(value)
+    return None
+
+
+def _observed(result):
+    if (
+        not result
+        or result.get("verdict_withheld")
+        or result.get("status", "assessed") != "assessed"
+    ):
+        return None, {}
+    areas = result.get("areas")
+    return _pct(result.get("coverage_pct")), areas if isinstance(areas, dict) else {}
+
+
 def evaluate_alerts(
     state: Any,
     change_result: dict | None = None,
@@ -93,32 +110,40 @@ def evaluate_alerts(
         add(INFO, "ndvi_decline", "اتّجاه NDVI هابط — إنذار مبكر، تابع عن قرب حتّى لو القيمة طبيعيّة.")
 
     # ── تدهور مكاني (ربط change_detection) — مكبوح على تغطية منخفضة ──
-    if change_result:
-        cov = float(change_result.get("coverage_pct", 100.0))
-        areas = change_result.get("areas", {}) or {}
-        degraded = float(areas.get("degraded_pct", 0.0))
-        severe = float(areas.get("severe_degraded_pct", 0.0))
-        if cov >= _MIN_COVERAGE and degraded >= _DEGRADED_PCT:
-            sev = CRITICAL if severe >= _SEVERE_PCT else WARNING
-            add(
-                sev,
-                "spatial_degradation",
-                f"تدهور مكاني: {degraded}% من الحقل ({severe}% بشدّة) — راجع خريطة الفرق.",
-                degraded_pct=degraded,
-                severe_pct=severe,
-            )
+    cov, areas = _observed(change_result)
+    degraded = _pct(areas.get("degraded_pct"))
+    severe = _pct(areas.get("severe_degraded_pct", 0))
+    if (
+        cov is not None
+        and cov >= _MIN_COVERAGE
+        and degraded is not None
+        and degraded >= _DEGRADED_PCT
+        and severe is not None
+        and severe <= degraded
+    ):
+        add(
+            CRITICAL if severe >= _SEVERE_PCT else WARNING,
+            "spatial_degradation",
+            f"تدهور في {degraded:g}% من البكسلات المرصودة المشتركة "
+            f"(منها الشديد بنسبة {severe:g}% من المرصود). تغطية المقارنة {cov:g}% من الشبكة.",
+            degraded_pct=degraded,
+            severe_pct=severe,
+            coverage_pct=cov,
+            percentage_denominator="common_valid_pixels",
+        )
 
-    # ── تصحّر / تغطية منخفضة (ربط FVC) — مكبوح على تغطية منخفضة ──
-    if fvc_result:
-        cov = float(fvc_result.get("coverage_pct", 100.0))
-        desert = float((fvc_result.get("areas", {}) or {}).get("desertification_pct", 0.0))
-        if cov >= _MIN_COVERAGE and desert >= _DESERT_PCT:
-            add(
-                WARNING,
-                "desertification",
-                f"تغطية نباتيّة منخفضة على {desert}% من الحقل — تصحّر محتمل.",
-                desertification_pct=desert,
-            )
+    cov, areas = _observed(fvc_result)
+    desert = _pct(areas.get("desertification_pct"))
+    if cov is not None and cov >= _MIN_COVERAGE and desert is not None and desert >= _DESERT_PCT:
+        add(
+            WARNING,
+            "desertification",
+            f"انخفاض الغطاء النباتي في {desert:g}% من البكسلات المرصودة. "
+            f"تغطية الرصد {cov:g}% من الشبكة. تصحّر محتمل.",
+            desertification_pct=desert,
+            coverage_pct=cov,
+            percentage_denominator="valid_pixels",
+        )
 
     # ── تناقضات الحالة (شفافيّة، لا قرار) ──
     for c in contradictions:
