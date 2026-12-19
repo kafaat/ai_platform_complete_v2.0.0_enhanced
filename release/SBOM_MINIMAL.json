@@ -41785,7 +41785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "38bfa120739227bf899b8d90c2fe4000001fb6e51dbed30a81eadf8300cb6c43"
+          "content": "9658a0cad11d06ce6ab4efd5236df94c1d977117e218c5bd7443b166c2128674"
         }
       ],
       "name": "services/soil-service/p5_certification.py",
@@ -41955,7 +41955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "75e99a3f202de37ed25f602ce4832c9b8dcc6b533a89e523dc37abd66d619dda"
+          "content": "9df46c4cbc113aaf80f35c88234569793736b4ec6aa51cf3af003424e5dbd69f"
         }
       ],
       "name": "services/soil-service/routers/p5_certification.py",
@@ -42039,6 +42039,16 @@
         }
       ],
       "name": "services/soil-service/soilgrids_client.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "791e8ee8a418a2d95eb9b11aab9f3cd11bd2b418c539bc170372e25f504ab8b4"
+        }
+      ],
+      "name": "services/soil-service/spatial_validation.py",
       "type": "file"
     },
     {
@@ -42539,6 +42549,16 @@
         }
       ],
       "name": "services/soil-service/test_soil_snapshot_identity.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "244281b2bb559571558f41aab9f4b2806f8b5571ebf4c2a913d3a3dfb5c40852"
+        }
+      ],
+      "name": "services/soil-service/test_soil_spatial_validation.py",
       "type": "file"
     },
     {
@@ -45225,7 +45245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b92804cf674e503a8a5793f33e959c69f9be79551324953e5d24591ffa49b554"
+          "content": "39ca7776b3105e0aa3c163af6d2737e932d7f710daf77ca8c0c4f1c892e6a443"
         }
       ],
       "name": "shared/contracts/soil/p5.py",

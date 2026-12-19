@@ -1625,6 +1625,7 @@ GIS-004,test,services/sahool-platform/tests/test_season_spatial_provenance.py,3,
 GIS-004,test,services/sahool-platform/tests/test_spatial_geometry_integrity.py,3,applied
 GIS-004,test,services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py,3,applied
 GIS-004,test,services/soil-service/test_soil_p1_spatial_ingest.py,3,applied
+GIS-004,test,services/soil-service/test_soil_spatial_validation.py,3,applied
 GIS-004,test,services/vegetation-analysis-service/test_analysis_spatial_sampling.py,3,applied
 GIS-004,test,tests_v9/test_geospatial.py,3,applied
 GIS-004,test,tests_v9/test_spatial_e2e_smoke.py,3,applied
