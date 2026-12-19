@@ -15,21 +15,21 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8160,
+    "files_scanned": 8162,
     "files_by_kind": {
-      "backend": 1340,
+      "backend": 1341,
       "database": 400,
       "governance": 92,
       "mobile": 427,
-      "other": 2326,
+      "other": 2327,
       "tests": 2951,
       "web": 624
     },
-    "unmapped_artifacts": 3885,
+    "unmapped_artifacts": 3886,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4477,
-      "raw": 3683
+      "python_functional": 4478,
+      "raw": 3684
     },
     "test_dependency_files": 2286,
     "test_dependency_edges": 7212,
@@ -45943,6 +45943,10 @@
     },
     {
       "path": "services/soil-service/soilgrids_client.py",
+      "kind": "backend"
+    },
+    {
+      "path": "services/soil-service/spatial_validation.py",
       "kind": "backend"
     },
     {

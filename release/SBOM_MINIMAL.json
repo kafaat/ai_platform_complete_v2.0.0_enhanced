@@ -7975,7 +7975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "410a0b5a47146a9735a96a4c90191fc0e767148035797b8e9573cd1b7a669d6f"
+          "content": "41d1923e15bdec0274e51eee80262a3cfd7b571e4518359dce950a15a89d7b3f"
         }
       ],
       "name": "frontend/src/sections/SatellitePage.tsx",
@@ -31865,7 +31865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a41e49f4b682e5756eaf80c6ce03ff23bb7abf374272be815cf0a29cdbe9e05b"
+          "content": "846b10e026d7950f08d8a8b6e74e8a490eed3bf582b6793aae801b9ba3b41d8b"
         }
       ],
       "name": "services/sahool-platform/core/alert_engine.py",
@@ -41725,7 +41725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c051afcf4070060d7e882dc33371a672b79a0cf6115c763e56d2924c8b37cbd"
+          "content": "da61ba4c9475bb2f1e3f1a29221e562b02596bd6041478af8d2cc6d5c309273f"
         }
       ],
       "name": "services/soil-service/p2_products.py",
@@ -41785,7 +41785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "38bfa120739227bf899b8d90c2fe4000001fb6e51dbed30a81eadf8300cb6c43"
+          "content": "75765330d854b1adba6623451d521873f040ce15cef2100da59ef6c025d65b09"
         }
       ],
       "name": "services/soil-service/p5_certification.py",
@@ -41955,7 +41955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "75e99a3f202de37ed25f602ce4832c9b8dcc6b533a89e523dc37abd66d619dda"
+          "content": "ac45fddda3d07caf318cde79444a69a6f8a8645e2b4592913ea57f78b4ac8150"
         }
       ],
       "name": "services/soil-service/routers/p5_certification.py",
@@ -42039,6 +42039,16 @@
         }
       ],
       "name": "services/soil-service/soilgrids_client.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "274739638bfb12fc08249466a1d1dce3b71b41f7ef5e0736b69ce254715718e3"
+        }
+      ],
+      "name": "services/soil-service/spatial_validation.py",
       "type": "file"
     },
     {
@@ -42305,7 +42315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a8e24761a7d34afe690ace4057cc0923b42f3ac4f7cbf1eee1409c4bbed6903a"
+          "content": "7e58860332fadba7dc42c5f87bb3c917a87135b5ea6f4ce4c0f1dfbd61573318"
         }
       ],
       "name": "services/soil-service/test_soil_p2_products.py",
@@ -42385,7 +42395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7f85e2236370675fa6fb6170c469168450892e17f5864e4ea94f98d69bf3d950"
+          "content": "7523d414646cee0da573f9dd74c931aa177251756ac3e38042aa5703ba58ce38"
         }
       ],
       "name": "services/soil-service/test_soil_p5_calibration_evaluation_owner.py",
@@ -42405,7 +42415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5795cc06164b0f555fab179f37c7531f9d17e0f0431d081ccd09a01b8a20cf59"
+          "content": "cfc48ea17c95935749363f17fccfc70b5f075dabf2d6a5502c7ef75a7dbd2ac8"
         }
       ],
       "name": "services/soil-service/test_soil_p5_certification.py",
@@ -42425,7 +42435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5941575ccf234bf5cbedadc44347687323d3cf53a52755ab8a94f5c99cb016f2"
+          "content": "a29280b0d7abc10c76740897f8ab22e3071928190e91ee634fe2ac6f2cc119c3"
         }
       ],
       "name": "services/soil-service/test_soil_p5_leakage_and_dedup.py",
@@ -45195,7 +45205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4072210e9e3398b361b5992176092d17618d0de29a18dc3f6d3ed1b85ed914aa"
+          "content": "f25a9554a7fed4e6d89fb3685fc744cc319182aeaa2bcd05fdb725417c5fc89f"
         }
       ],
       "name": "shared/contracts/soil/p2.py",
@@ -45225,7 +45235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b92804cf674e503a8a5793f33e959c69f9be79551324953e5d24591ffa49b554"
+          "content": "5d0736a53954ad437602e23ac42933f633e0a0a3b7743e75b9c9f81577105a9d"
         }
       ],
       "name": "shared/contracts/soil/p5.py",

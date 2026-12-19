@@ -10652,6 +10652,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/spatial_validation.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/standards_registry.py",
     "kind": "backend"
   },
