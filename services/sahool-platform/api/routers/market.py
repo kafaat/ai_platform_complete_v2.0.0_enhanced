@@ -13,10 +13,11 @@
 
 from __future__ import annotations
 
-from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
+
+from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
 
@@ -36,8 +37,9 @@ async def market_crop_gap(
     بلا تخمين.
     """
     import asyncpg as _asyncpg
-    from api.agro_climate_zones import suited_for_zone
     from core.engines.crop_market_gap import CropConcentration, regional_crop_map
+
+    from api.agro_climate_zones import suited_for_zone
 
     concentrations: list = []
     suitability: dict = {}
@@ -102,10 +104,11 @@ async def crop_classification_readiness_endpoint(
     متى يصبح التصنيف ممكناً. قبل الكفاية: التصنيف «غير متاح» بصدق (لا اختراع).
     """
     import asyncpg as _asyncpg
+    from core.season_phenology import resolve_crop_id
+
     from api.boundary_confidence import CONFIDENCE_REVIEW_THRESHOLD
     from api.crop_sample_coverage import SAMPLE_SQL, measure_coverage
     from api.raster_service_client import get_field_timeseries_or_none
-    from core.season_phenology import resolve_crop_id
 
     schema_ready = True
     try:
