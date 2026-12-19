@@ -45,7 +45,7 @@ def input_digest(
 
 
 def approved_run(digest):
-    root = os.getenv("SAHOOL_SOIL_CV_DIR")
+    root = os.getenv("SAHOOL_SOIL_CV_DIR", "")
     if not root or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
         return None
     try:
