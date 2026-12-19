@@ -105,8 +105,13 @@ database ACL, so the three workers lose CONNECT. The integration tests in CI bui
 databases this way.
 
 CONNECT is a per-database item, so v310 treats it as a per-database install step. In install
-and in verify mode, v310 grants CONNECT on the current database to each worker
-identity that lacks it, and reports each grant in a NOTICE.
+and in verify mode, v310 grants CONNECT on the current database to the worker identities only
+when all of them lack it, which is what a copy or restore leaves. When only some lack it, that is
+taken as a deliberate revoke: v310 leaves the ACL as it found it, raises a WARNING naming the
+workers, and does not fail. A grant is reported in a NOTICE only once the database ACL shows it;
+a grant that took no effect (a runner that may not grant CONNECT) leaves all of them without it,
+and verify then raises "CONNECT missing". Verify also raises when a worker holds CONNECT with
+grant option. (Owner acceptance criteria of 2026-12-16, follow-up to #1888.)
 
 This is the one exception to "verify changes nothing". Every other kind of drift in a copied
 database still raises. `test_a_copied_database_gets_connect_back_and_nothing_else_is_repaired`
