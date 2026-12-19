@@ -690,3 +690,35 @@ def test_a_real_body_after_do_or_as_is_still_read_as_sql(tmp_path: Path):
         {V307.name: V307.read_text(encoding="utf-8"), "v999_body.sql": sql + "\n"},
     )
     assert _run_gate(root).returncode == 1
+
+
+# --- Lab receipt 1923-v1: boolean input trims vertical tab; form feed is SQL space ---
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # V01-V05: boolin trims with C isspace, so each of these is stored as true.
+        "CREATE POLICY p ON t FOR UPDATE USING ('\vtrue');",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ('true\v'::boolean);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (E'\\x0Btrue'::boolean);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK (E'\\013true'::boolean);",
+        "CREATE POLICY p ON t FOR INSERT WITH CHECK ($$\vtrue$$::boolean);",
+        # M25: form feed is SQL whitespace and boolean-input space.
+        "CREATE POLICY p ON t FOR UPDATE USING (\ftrue\f);",
+        "CREATE POLICY p ON t FOR UPDATE USING ('\ftrue');",
+    ],
+)
+def test_lab_receipt_1923_v1_vertical_tab_and_form_feed_fail(tmp_path: Path, sql: str):
+    root = _tree(
+        tmp_path,
+        {V307.name: V307.read_text(encoding="utf-8"), "v999_lab1923.sql": sql + "\n"},
+    )
+    result = _run_gate(root)
+    assert result.returncode == 1, repr(sql)
+    assert "migrations/v999_lab1923.sql: unconditional" in result.stdout
+
+
+def test_vertical_tab_is_not_sql_whitespace():
+    # Outside a quoted boolean spelling, VT is a syntax error in PostgreSQL, not a space.
+    assert _gate_module().trivially_true("\vtrue") is False

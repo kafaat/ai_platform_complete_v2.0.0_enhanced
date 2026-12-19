@@ -994,3 +994,103 @@ def test_the_deploy_runners_take_the_v310_routines_back_after_their_broad_grants
             block = text[grant:].split("\nSQL\n", 1)[0]
             line = f"SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, :'{role}')"
             assert block.count(line) >= 2 and revoke in block, (script, role)
+
+
+def test_connect_missing_for_only_some_workers_is_a_deliberate_revoke(template):
+    async def case():
+        async with Db(template) as db:
+            c = db.conn
+            await db.up(allow_install=True)
+            await c.execute(f'REVOKE CONNECT ON DATABASE "{db.name}" FROM sahool_r33_plugin_worker')
+            acl = "SELECT datacl::text, xmin::text FROM pg_database WHERE datname = current_database()"
+            before = await c.fetchrow(acl)
+            db.notices.clear()
+            await db.up()  # no raise for that alone
+            assert await c.fetchrow(acl) == before  # and no grant
+            warned = [n for n in db.notices if "taken as a deliberate revoke" in n]
+            assert warned and "sahool_r33_plugin_worker" in warned[0], db.notices
+            assert not [n for n in db.notices if "granted CONNECT" in n], db.notices
+            await c.execute(f'GRANT CONNECT ON DATABASE "{db.name}" TO sahool_r33_plugin_worker')
+            db.notices.clear()
+            await db.up()
+            assert not [n for n in db.notices if "deliberate revoke" in n], db.notices
+
+    run(case())
+
+
+def test_a_connect_grant_that_takes_no_effect_raises(template):
+    """Run by a role that may not grant CONNECT on a copied database: no "granted" line, and
+    verify's "CONNECT missing" raises."""
+
+    async def case():
+        async with Db(template) as db:
+            await db.up(allow_install=True)
+            await db.conn.close()
+            copy = f"v310_copy_{uuid.uuid4().hex[:10]}"
+            runner = f"v310_runner_{uuid.uuid4().hex[:8]}"
+            await _admin(f'CREATE DATABASE "{copy}" TEMPLATE "{db.name}"')
+            await _admin(f'CREATE ROLE "{runner}" NOLOGIN')
+            try:
+                conn = await asyncpg.connect(_dsn(copy))
+                notices: list[str] = []
+                conn.add_log_listener(lambda _c, msg, sink=notices: sink.append(msg.message))
+                try:
+                    await conn.execute(f'SET ROLE "{runner}"')
+                    with pytest.raises(
+                        asyncpg.RaiseError,
+                        match=r"CONNECT missing on this database: sahool_r33_actuator_worker",
+                    ):
+                        await conn.execute(_sql(V310))
+                    assert any(f"database {copy}=verify" in n for n in notices), notices
+                    assert not [n for n in notices if "granted CONNECT" in n], notices
+                finally:
+                    await conn.close()
+            finally:
+                await _admin(f'DROP DATABASE IF EXISTS "{copy}" WITH (FORCE)')
+                await _admin(f'DROP ROLE IF EXISTS "{runner}"')
+            db.conn = await asyncpg.connect(_dsn(db.name))  # for the context exit
+
+    run(case())
+
+
+def test_v307_checks_the_owner_of_an_r45_routine_on_its_own(template):
+    """An owner swap with the original ACL written back into pg_proc.proacl by a superuser: only
+    v307's proowner check can see it."""
+    ingest = "public.r39_ingest(uuid,text,text,numeric,text,timestamptz,boolean)"
+
+    async def case():
+        async with Db(template) as db:
+            c = db.conn
+            await db.up(allow_install=True)
+            acl = await c.fetchval(
+                f"SELECT proacl::text FROM pg_proc WHERE oid = '{ingest}'::regprocedure"
+            )
+            await c.execute(f"ALTER FUNCTION {ingest} OWNER TO sahool_r27_owner_platform")
+            await c.execute(
+                f"UPDATE pg_proc SET proacl = $1::text::aclitem[] WHERE oid = '{ingest}'::regprocedure",
+                acl,
+            )
+            assert (
+                await c.fetchval(
+                    f"SELECT proacl::text FROM pg_proc WHERE oid = '{ingest}'::regprocedure"
+                )
+                == acl
+            )
+            await db.must_raise(V307, r"routines: differs public\.r39_ingest\(")
+
+    run(case())
+
+
+def test_a_grantable_connect_for_a_worker_raises(template):
+    async def case():
+        async with Db(template) as db:
+            c = db.conn
+            await db.up(allow_install=True)
+            await c.execute(
+                f'GRANT CONNECT ON DATABASE "{db.name}" TO sahool_r34_model_worker WITH GRANT OPTION'
+            )
+            await db.must_raise(
+                V310, r"CONNECT on this database is grantable for: sahool_r34_model_worker"
+            )
+
+    run(case())

@@ -46,6 +46,8 @@ _POLICY_HEAD = re.compile(
 # PostgreSQL's identifier characters (scan.l ident_cont) and its whitespace (scan.l space).
 _IDENT_CHAR = r"[A-Za-z0-9_$\u0080-\U0010ffff]"
 _PG_SPACE = " \t\n\r\f"
+# boolin trims with C isspace, which also takes vertical tab (bool.c parse_bool_with_len).
+_BOOLIN_SPACE = " \t\n\v\f\r"
 _OR = re.compile(rf"(?<!{_IDENT_CHAR})or(?!{_IDENT_CHAR})", re.I)
 _EQ = re.compile(r"(?<![<>!=:])=(?![=>])")
 _NOT = re.compile(rf"not(?!{_IDENT_CHAR})", re.I)
@@ -215,7 +217,7 @@ def _truth(expr: str) -> bool | None:
     if masked in ("true", "false"):
         return masked == "true"
     if (word := _string(clean)) is not None:
-        word = _ascii_lower(word).strip(_PG_SPACE)
+        word = _ascii_lower(word).strip(_BOOLIN_SPACE)
         if word in _TRUE_SPELLINGS:
             return True
         if word in _FALSE_SPELLINGS:

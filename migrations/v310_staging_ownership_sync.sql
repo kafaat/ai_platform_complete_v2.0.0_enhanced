@@ -41,7 +41,8 @@
 --   * anything partial or different (including R35-altered set_tenant_context without R34/R45
 --     objects, or v310 objects without R27): raise, naming what differs. Drift is never repaired;
 --     the one exception is CONNECT on this database for the worker identities, which a copied or
---     restored database lacks and which is granted in verify/install modes (see the CONNECT block).
+--     restored database lacks and which is granted in verify/install modes when all of them lack
+--     it; when only some lack it the database keeps it as found, with a WARNING (CONNECT block).
 -- set_tenant_context is handled only when mode is verify or install (never on skip): in its
 -- v9_foundation form (SECURITY DEFINER, search_path=public, pg_catalog, which every manifest run
 -- restores) it is altered as R35 did; in the R35 form it is left alone; any other form raises.
@@ -443,20 +444,35 @@ $v310_install$;
 
 -- CONNECT is per database and the database ACL is not copied: CREATE DATABASE ... TEMPLATE, or a
 -- restore under another name, leaves the workers without it. As a per-database install step
--- it is granted here, in install and in verify mode, wherever a worker identity lacks it on
--- this database. Nothing else is repaired.
+-- it is granted here, in install and in verify mode, when ALL existing worker identities lack
+-- it on this database; when only some do, that is a deliberate revoke: a WARNING, no grant,
+-- no raise. A grant is reported only once the database ACL shows it. Nothing else is repaired.
 DO $v310_connect$
 DECLARE
+    present text[];
+    missing text[];
     worker text;
 BEGIN
     IF current_setting('sahool_v310.mode', true) IS NOT DISTINCT FROM 'skip' THEN RETURN; END IF;
-    FOREACH worker IN ARRAY ARRAY['sahool_r33_plugin_worker', 'sahool_r33_actuator_worker', 'sahool_r34_model_worker'] LOOP
-        CONTINUE WHEN NOT EXISTS (SELECT FROM pg_roles WHERE rolname = worker);
-        CONTINUE WHEN EXISTS (SELECT FROM pg_database db, aclexplode(db.datacl) a
-                       WHERE db.datname = current_database() AND a.grantee = worker::regrole
-                         AND a.privilege_type = 'CONNECT');
+    SELECT array_agg(w ORDER BY w) INTO present
+      FROM unnest(ARRAY['sahool_r33_plugin_worker', 'sahool_r33_actuator_worker', 'sahool_r34_model_worker']) w
+     WHERE EXISTS (SELECT FROM pg_roles WHERE rolname = w);
+    SELECT array_agg(w ORDER BY w) INTO missing FROM unnest(present) w
+     WHERE NOT EXISTS (SELECT FROM pg_database db, aclexplode(db.datacl) a JOIN pg_roles g ON g.oid = a.grantee
+                        WHERE db.datname = current_database() AND g.rolname = w AND a.privilege_type = 'CONNECT');
+    IF missing IS NULL THEN RETURN; END IF;
+    IF cardinality(missing) < cardinality(present) THEN
+        -- Only some lack it: someone revoked it on purpose. Not granted, and not drift by itself.
+        RAISE WARNING 'v310: CONNECT on database % is missing for % while the other worker identities have it; taken as a deliberate revoke and not granted',
+            current_database(), array_to_string(missing, ', ');
+        RETURN;
+    END IF;
+    FOREACH worker IN ARRAY missing LOOP
         EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), worker);
-        RAISE NOTICE 'v310: granted CONNECT on database % to %', current_database(), worker;
+        IF EXISTS (SELECT FROM pg_database db, aclexplode(db.datacl) a JOIN pg_roles g ON g.oid = a.grantee
+                    WHERE db.datname = current_database() AND g.rolname = worker AND a.privilege_type = 'CONNECT') THEN
+            RAISE NOTICE 'v310: granted CONNECT on database % to %', current_database(), worker;
+        END IF;  -- otherwise the grant had no effect (no privilege to grant it); verify raises below
     END LOOP;
 END
 $v310_connect$;
@@ -541,12 +557,21 @@ BEGIN
         (SELECT 'unexpected ' || k FROM actual EXCEPT SELECT 'unexpected ' || k FROM expected)) d(x);
     IF detail IS NOT NULL THEN problems := problems || ('role memberships: ' || detail); END IF;
 
-    -- CONNECT on this database for each worker identity (R34, R35).
+    -- CONNECT on this database for the worker identities (R34, R35). Missing for all of them
+    -- after the CONNECT block means its grant had no effect: drift. Missing for only some is the
+    -- deliberate revoke that block warned about, and not drift by itself.
     SELECT string_agg(w, ', ' ORDER BY w) INTO detail FROM unnest(workers) w
-     WHERE NOT EXISTS (SELECT FROM pg_database db, aclexplode(db.datacl) a
-                        WHERE db.oid = this_db AND a.grantee = w::regrole AND a.privilege_type = 'CONNECT'
-                          AND NOT a.is_grantable);
-    IF detail IS NOT NULL THEN problems := problems || ('CONNECT missing on this database: ' || detail); END IF;
+     WHERE EXISTS (SELECT FROM pg_roles WHERE rolname = w)
+       AND NOT EXISTS (SELECT FROM pg_database db, aclexplode(db.datacl) a JOIN pg_roles g ON g.oid = a.grantee
+                        WHERE db.oid = this_db AND g.rolname = w AND a.privilege_type = 'CONNECT');
+    IF detail IS NOT NULL AND (SELECT count(*) FROM unnest(workers) w WHERE EXISTS (SELECT FROM pg_roles WHERE rolname = w))
+                              = cardinality(string_to_array(detail, ', ')) THEN
+        problems := problems || ('CONNECT missing on this database: ' || detail);
+    END IF;
+    SELECT string_agg(DISTINCT g.rolname, ', ' ORDER BY g.rolname) INTO detail
+      FROM pg_database db, aclexplode(db.datacl) a JOIN pg_roles g ON g.oid = a.grantee
+     WHERE db.oid = this_db AND g.rolname = ANY (workers) AND a.privilege_type = 'CONNECT' AND a.is_grantable;
+    IF detail IS NOT NULL THEN problems := problems || ('CONNECT on this database is grantable for: ' || detail); END IF;
 
     -- The tables these grants and policies rely on keep forced row-level security.
     SELECT string_agg(t, ', ' ORDER BY t) INTO detail

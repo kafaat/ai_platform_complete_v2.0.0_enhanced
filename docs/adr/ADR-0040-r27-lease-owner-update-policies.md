@@ -147,7 +147,8 @@ or `(` inside such a value hid a policy from the gate). Tags keep their case, as
 (`$A$` does not close `$a$`): expressions are masked as written and keywords matched without
 case, and only ASCII letters are lowered, so offsets never shift (`İ` lowers to two characters
 with Python's `str.lower`). Whitespace is PostgreSQL's (ASCII space, tab, newline, carriage
-return, form feed), and SQL structure (`CREATE POLICY`, the policy head, `USING`, `WITH CHECK`,
+return, form feed); a quoted boolean spelling is trimmed as PostgreSQL's boolean input trims
+it, which also takes vertical tab (lab receipt 1923-v1, V01-V05). SQL structure (`CREATE POLICY`, the policy head, `USING`, `WITH CHECK`,
 `IS [NOT] NULL`, casts) is matched with ASCII-only `\s`, `\w` and `\b`, so a no-break space or
 any other character past ASCII is part of an identifier: it cannot carry a fake `FOR` clause in a
 policy or table name, or a fake `WITH CHECK` in a function name (two fresh reviews of #1923).
