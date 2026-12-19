@@ -101,7 +101,9 @@ DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 # can use the (tenant_id, water_source_id, sampled_at) index and retains the latest eligible sample
 # observed no later than the evaluation instant, even if its EC is missing. For equal sample times,
 # prefer missing EC, then highest EC, so conflicting evidence cannot select a less restrictive
-# result; use id for a stable tie.
+# result; use id for a stable tie. During the v312 rollout, nullable ion keys are decoded
+# from the selected sample: a missing column is SQL NULL, and observed zeros stay numeric.
+# Keep the tenant, sample selection and salinity evidence in the same statement.
 ACTIVE_BINDINGS_SQL = """
 SELECT a.water_source_id,
        a.priority,
@@ -110,9 +112,9 @@ SELECT a.water_source_id,
        latest.ec_ds_m,
        latest.sampled_at,
        latest.quality,
-       latest.sodium_meq_l,
-       latest.calcium_meq_l,
-       latest.magnesium_meq_l,
+       ions.sodium_meq_l,
+       ions.calcium_meq_l,
+       ions.magnesium_meq_l,
        CASE WHEN latest.quality IS NULL THEN EXISTS (
            SELECT 1 FROM irrigation_water_quality_samples any_sample
            WHERE any_sample.tenant_id = a.tenant_id AND any_sample.water_source_id = a.water_source_id
@@ -122,8 +124,7 @@ FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
 LEFT JOIN LATERAL (
-    SELECT q.ec_ds_m, q.sampled_at, q.quality,
-           q.sodium_meq_l, q.calcium_meq_l, q.magnesium_meq_l
+    SELECT q.ec_ds_m, q.sampled_at, q.quality, to_jsonb(q) AS sample
     FROM irrigation_water_quality_samples q
     WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
       AND q.sampled_at <= $2
@@ -131,6 +132,9 @@ LEFT JOIN LATERAL (
     ORDER BY q.sampled_at DESC, q.ec_ds_m DESC NULLS FIRST, q.id ASC
     LIMIT 1
 ) latest ON true
+LEFT JOIN LATERAL jsonb_to_record(latest.sample) AS ions(
+    sodium_meq_l numeric, calcium_meq_l numeric, magnesium_meq_l numeric
+) ON true
 WHERE a.field_id = $1
   AND a.status = 'active'
   AND a.valid_from <= $2

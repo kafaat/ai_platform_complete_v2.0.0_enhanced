@@ -28975,7 +28975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a14fc6f3be7cd82c611de095f7a7095f5c16b43de3a05ce22f2e00d38953b70b"
+          "content": "532ee7474ccb182842f40ac2f50aa47264dfd5e7ea3b88a236b26f3943c1a54a"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_source_binding.py",
