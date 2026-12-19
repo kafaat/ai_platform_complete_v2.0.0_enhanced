@@ -534,3 +534,31 @@ def test_graph_does_not_record_source_identity_from_foreign_owner(link):
     key = "well_water_source_id" if link == "well" else "sprinkler_package_id"
     assert graph.evidence.get(key) is None
     assert "private-" not in str(graph.to_dict())
+
+
+@pytest.mark.parametrize(
+    ("link", "factory", "key"),
+    [
+        ("well", _well, "maximum_flow_lps"),
+        ("hydraulic", _hydraulic, "maximum_deliverable_flow_lps"),
+        ("machine", _machine, "design_flow_lps"),
+    ],
+)
+@pytest.mark.parametrize("value", [None, 0.0, -1.0, float("nan"), True])
+def test_unproven_owner_flow_cannot_be_ignored(link, factory, key, value):
+    capability = factory(**{key: value})
+    graph = _build(**{f"{link}_capability": capability})
+    assert graph.status == "blocked"
+    assert graph.maximum_flow_lps == 0.0
+    assert "GRAPH_CAPACITY::NO_DELIVERABLE_FLOW" in graph.blocking_reasons
+    constraints = irrigation_capability_graph_to_mpc_constraints(graph)
+    assert constraints["status"] == "blocked"
+    assert "maximum_flow_lps" not in constraints
+
+
+def test_saved_graph_before_required_flow_limits_needs_requalification():
+    saved = _build().to_dict()
+    saved["product_version"] = "irrigation-capability-graph/1.1.0"
+    constraints = irrigation_capability_graph_to_mpc_constraints(saved)
+    assert constraints["status"] == "blocked"
+    assert "maximum_flow_lps" not in constraints
