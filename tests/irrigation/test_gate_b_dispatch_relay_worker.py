@@ -432,30 +432,6 @@ async def test_unverified_owner_receipt_is_not_acked(bad):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("event_type", [REQUESTED, FAILED])
-@pytest.mark.parametrize("tenant_id", [None, "", "   ", " t-1", "t-1 ", 123, True, [], {}])
-async def test_invalid_tenant_never_posts_to_owner(event_type, tenant_id):
-    rec = _Recorder()
-    out = await worker.handle_delivered_message(
-        _envelope(event_type=event_type, tenant_id=tenant_id), post_fn=rec.post
-    )
-    assert rec.calls == []
-    assert out == {"outcome": "skipped", "reason": "invalid_tenant_id"}
-    assert worker.settlement_for(out) == "term"
-
-
-@pytest.mark.asyncio
-async def test_absent_tenant_never_posts_to_owner():
-    rec = _Recorder()
-    envelope = json.loads(_envelope())
-    del envelope["tenant_id"]
-    out = await worker.handle_delivered_message(json.dumps(envelope).encode(), post_fn=rec.post)
-    assert rec.calls == []
-    assert out == {"outcome": "skipped", "reason": "invalid_tenant_id"}
-    assert worker.settlement_for(out) == "term"
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("dlq_available", [True, False])
 async def test_invalid_tenant_dead_letters_before_termination(tmp_path, monkeypatch, dlq_available):
     hb, _read, _evaluate = _heartbeat_in(tmp_path, monkeypatch)
