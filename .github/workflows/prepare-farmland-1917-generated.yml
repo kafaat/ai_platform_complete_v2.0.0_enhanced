@@ -13,6 +13,8 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -85,3 +87,30 @@ jobs:
           path: ${{ runner.temp }}/verified/
           if-no-files-found: error
           retention-days: 7
+      - name: Export verified generated Git objects to isolated evidence ref (no draft or main update)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = kafaat/ai_platform_complete_v2.0.0_enhanced
+          test "$GITHUB_REF" = refs/heads/ci/prepare-farmland-1919-generated-20261219
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = f864df1719b6726090ec47f70e31c11bdd4392a9
+          test "$(git write-tree)" = 0d53cf2ca73a8cf6983150c8b52f5a0675fb66fc
+          test -z "$(git diff --name-only)"
+          test -z "$(git ls-files --others --exclude-standard)"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          remote_main="$(git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote origin refs/heads/main | cut -f1)"
+          remote_draft="$(git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote origin refs/heads/codex/farmland-scheduler-pool-admission-20261219 | cut -f1)"
+          test "$remote_main" = "$BASE"
+          test "$remote_draft" = "$SEED"
+          target=refs/heads/ci/verified-farmland-1919-a6b5f72e
+          test -z "$(git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote origin "$target")"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore(farmland): official generated outputs for scheduler candidate a6b5f72e'
+          test "$(git rev-parse HEAD^)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = 0d53cf2ca73a8cf6983150c8b52f5a0675fb66fc
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" push origin "HEAD:$target"
+          test "$(git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "Evidence commit: $(git rev-parse HEAD)"
+          echo "No draft/main ref updated; normal connector fast-forward and CI required."
