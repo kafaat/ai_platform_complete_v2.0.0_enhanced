@@ -221,6 +221,10 @@ def build_canonical_hydraulic_capability(
             "reason": "mainline_velocity_limit_outside_pump_operating_range",
         }
 
+    requested = _finite(target.get("requested_flow_lps"))
+    if requested is not None and requested < lower:
+        return {"status": "blocked", "reason": "requested_flow_below_pump_operating_range"}
+
     low, high = lower, upper
     if (_finite(evaluate(low).get("margin_head")) or -math.inf) < 0:
         max_flow = 0.0
@@ -234,7 +238,8 @@ def build_canonical_hydraulic_capability(
                 high = mid
         max_flow = low
 
-    requested = _finite(target.get("requested_flow_lps")) or max_flow
+    if requested is None:
+        requested = max_flow
     evaluated_flow = min(requested, max_flow) if max_flow > 0 else lower
     result = evaluate(evaluated_flow)
     blockers: list[str] = []
@@ -314,6 +319,12 @@ def hydraulic_capability_to_mpc_constraints(
             "blocking_reasons": list(
                 data.get("blocking_reasons") or [data.get("reason") or "unknown"]
             ),
+        }
+    if data.get("product_version") != PRODUCT_VERSION:
+        return {
+            "status": "blocked",
+            "reason": "canonical_hydraulic_capability_requalification_required",
+            "blocking_reasons": ["hydraulic_capability_product_version_mismatch"],
         }
     return {
         "status": "available",
