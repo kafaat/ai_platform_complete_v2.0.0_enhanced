@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8156,
+    "files_scanned": 8157,
     "files_by_kind": {
       "backend": 1340,
       "database": 399,
       "governance": 92,
       "mobile": 427,
       "other": 2326,
-      "tests": 2948,
+      "tests": 2949,
       "web": 624
     },
-    "unmapped_artifacts": 3883,
+    "unmapped_artifacts": 3884,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4474,
+      "python_functional": 4475,
       "raw": 3682
     },
-    "test_dependency_files": 2283,
-    "test_dependency_edges": 7196,
+    "test_dependency_files": 2284,
+    "test_dependency_edges": 7198,
     "test_dependency_bounded_files": 1325,
     "test_dependency_unresolved_relations": 21
   },
@@ -47465,6 +47465,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_canonical_hydraulic_velocity_envelope.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_canonical_irrigation_capability_graph.py",
       "kind": "tests"
     },
@@ -87144,6 +87148,26 @@
           "source": "services/sahool-platform/api/canonical_hydraulic_capability.py",
           "kind": "import",
           "line": 2
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_canonical_hydraulic_velocity_envelope.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 4
+        },
+        {
+          "source": "services/sahool-platform/api/canonical_hydraulic_capability.py",
+          "kind": "import",
+          "line": 4
         }
       ],
       "unresolved": []

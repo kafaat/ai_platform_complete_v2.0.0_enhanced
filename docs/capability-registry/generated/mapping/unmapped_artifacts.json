@@ -12220,6 +12220,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_canonical_hydraulic_velocity_envelope.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_canonical_irrigation_capability_graph.py",
     "kind": "tests"
   },
