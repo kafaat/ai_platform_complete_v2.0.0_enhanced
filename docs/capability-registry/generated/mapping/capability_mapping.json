@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8160,
+    "files_scanned": 8162,
     "files_by_kind": {
       "backend": 1340,
       "database": 400,
       "governance": 92,
       "mobile": 427,
-      "other": 2326,
-      "tests": 2951,
+      "other": 2327,
+      "tests": 2952,
       "web": 624
     },
-    "unmapped_artifacts": 3885,
+    "unmapped_artifacts": 3886,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4477,
+      "python_functional": 4479,
       "raw": 3683
     },
-    "test_dependency_files": 2286,
-    "test_dependency_edges": 7212,
-    "test_dependency_bounded_files": 1326,
+    "test_dependency_files": 2287,
+    "test_dependency_edges": 7214,
+    "test_dependency_bounded_files": 1327,
     "test_dependency_unresolved_relations": 21
   },
   "capabilities": [
@@ -48062,6 +48062,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_eo08_weather.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_eo_operational_quality_contract.py",
       "kind": "tests"
     },
@@ -86557,7 +86561,6 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -86598,7 +86601,6 @@
       "test": "tests_v9/test_brain_append_only_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference",
         "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
@@ -86696,8 +86698,6 @@
       "test": "tests_v9/test_brain_narrative_registry_consistency.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference",
-        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -91596,6 +91596,24 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_eo08_weather.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/eo08_weather.py",
+          "kind": "loader",
+          "line": 11
+        },
+        {
+          "source": "scripts/eo08_weather.py",
+          "kind": "source_read",
+          "line": 12
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_eo_operational_quality_contract.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -95070,7 +95088,6 @@
       "test": "tests_v9/test_gap_registry_claim_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -100677,8 +100694,7 @@
       "test": "tests_v9/test_no_merge_conflict_markers_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "dynamic_loader",
-        "reads_repository_data_file"
+        "dynamic_loader"
       ],
       "edges": [
         {
@@ -105423,7 +105439,6 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
         "shared_test_helper",
         "tree_wide_scan"
       ],
@@ -105467,7 +105482,6 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
         "shared_test_helper",
         "tree_wide_scan"
       ],
@@ -105586,7 +105600,6 @@
       "test": "tests_v9/test_reconciliation_cursor_resumption.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file",
         "tree_wide_scan"
       ],
       "edges": [
@@ -105815,7 +105828,6 @@
       "test": "tests_v9/test_repair_brain_journal_history.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference",
         "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
@@ -105901,7 +105913,6 @@
       "test": "tests_v9/test_resolve_merge_conflicts.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference",
         "reads_repository_data_file",
         "subprocess"
       ],
@@ -108636,7 +108647,6 @@
       "test": "tests_v9/test_sensor_telemetry_consumer_reachability.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file",
         "tree_wide_scan"
       ],
       "edges": [

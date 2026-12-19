@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 spec = importlib.util.spec_from_file_location(
     "eo08_weather", Path(__file__).resolve().parents[1] / "scripts" / "eo08_weather.py"
 )
