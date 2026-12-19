@@ -2538,7 +2538,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 90,
+  "include_edge_count": 91,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2674,6 +2674,15 @@
       "resolved": false,
       "source": "services.raster-service.test_clp_encoding_contract:<dynamic-source>",
       "target": "services.raster-service.routers.processing:router"
+    },
+    {
+      "expression": "timeseries_routes.router",
+      "line": 61,
+      "module": "services/raster-service/test_eo_season.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.raster-service.test_eo_season:<dynamic-source>",
+      "target": "services.raster-service.routers.timeseries_routes:router"
     },
     {
       "expression": "analysis.router",
@@ -3351,7 +3360,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "4a475a8bd95f05d2247f531d43d5fe75006a6253d14d896a3e46343be841c6ea",
+  "inventory_sha256": "f5da9ec12ceae2ec7055c1168bd7223f9b434411c5dd6d8058d183124f4f7395",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5752,7 +5761,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 81,
+  "unresolved_include_count": 82,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5825,6 +5834,14 @@
       "module": "services.raster-service.test_clp_encoding_contract",
       "source": null,
       "target_expression": "processing.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/raster-service/test_eo_season.py",
+      "line": 61,
+      "module": "services.raster-service.test_eo_season",
+      "source": null,
+      "target_expression": "timeseries_routes.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",

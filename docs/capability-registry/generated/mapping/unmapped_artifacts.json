@@ -9324,6 +9324,14 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_eo01_fusion.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_eo_crop_consumer.py",
     "kind": "tests"
   },
@@ -10648,6 +10656,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/soil_spatial_diagnostics.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/soilgrids_cache.py",
     "kind": "backend"
   },
@@ -10825,6 +10837,10 @@
   },
   {
     "path": "services/soil-service/test_soil_snapshot_identity.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_spatial_diagnostics.py",
     "kind": "tests"
   },
   {
@@ -12781,6 +12797,10 @@
   },
   {
     "path": "tests_v9/test_eo08_weather.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_eo_benchmark.py",
     "kind": "tests"
   },
   {

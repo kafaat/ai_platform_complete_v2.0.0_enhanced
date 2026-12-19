@@ -5685,7 +5685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4dd04d4b329c105af0036fb4482fb02d0c725c93e010a17eb48bde8aef8defd6"
+          "content": "a85693c42707b65200f85e617dac64a9bfaa63e8f3f63faf75ccbb6f9c0853c6"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -23265,7 +23265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9d0d3cd1af5a7453579766d16f572b54e3d1de03d71b2fc9fdeb551992bad7f5"
+          "content": "68473e5506f482867f0276b999179f327b4d05c57114b1825dc19c340e10e29e"
         }
       ],
       "name": "services/mcp_servers/sentinel_hub_server.py",
@@ -23745,36 +23745,6 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9e3a60f1e6ec4ae60215c11d54b171392745ec25e9dded433d5bd921363af316"
-        }
-      ],
-      "name": "services/raster-service/.ruff_cache/.gitignore",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "5e2863e47e04736581aa190b30be6562b4cec8e7f78a8978ddc6910a8fa4f50c"
-        }
-      ],
-      "name": "services/raster-service/.ruff_cache/0.17.8/9691825130478553256",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "5953156d7e0c564a427251316eaf26f8870e6483ae2197f916b630e4f93e31ae"
-        }
-      ],
-      "name": "services/raster-service/.ruff_cache/CACHEDIR.TAG",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
           "content": "bdcbc7211c2ee0784b89146f6d4266e03f4dc8d697e9f5b5a3545ca902805a61"
         }
       ],
@@ -23989,6 +23959,16 @@
         }
       ],
       "name": "services/raster-service/dem_quality.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5013e7d5e2d53e6edf4cb0d500d3dba985b1f914b09cc2045426df09268e7909"
+        }
+      ],
+      "name": "services/raster-service/eo_season.py",
       "type": "file"
     },
     {
@@ -24835,7 +24815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7d273b732943a730a137e3226941b36c39fcad7f67bf7f9e9128fc19a46b30a1"
+          "content": "db3adab02863121534f17ceef811a1769df340e8a4dce4f9460f427c7210cd80"
         }
       ],
       "name": "services/raster-service/routers/timeseries_routes.py",
@@ -24855,7 +24835,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c7a405098c02471a784498dcb4aaa1c1caf7fc53a9a4e741cc41b44117394902"
+          "content": "68ecb7eb2531c7a1230b2b6a7758e23ec7377bac629408b6349aa2c7856d5287"
         }
       ],
       "name": "services/raster-service/sar_rvi.py",
@@ -25559,6 +25539,16 @@
         }
       ],
       "name": "services/raster-service/test_enterprise_imagery_best_practices.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "69f19ad1d8067650c7d3fb8f8cfbf60a918f9e60a97af7c57d4589bb45c279be"
+        }
+      ],
+      "name": "services/raster-service/test_eo_season.py",
       "type": "file"
     },
     {
@@ -30475,7 +30465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c9e93e406aab76fd7e9f6e90b988a2acd323e78f86803cec5dbff9e0cf8ab93f"
+          "content": "286b8f883d543674d45d384bc6dbd5ae7fdef259b022b8f9ada433542f5c632c"
         }
       ],
       "name": "services/sahool-platform/api/routers/market.py",
@@ -33325,7 +33315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d0ceafabd071fc447100858c1c8bedb7b3f343ef6d8a159a9f27af861bd43918"
+          "content": "a95983145822d8734adde8270c785bcf6e345c43ee21991aff2bce36feb28898"
         }
       ],
       "name": "services/sahool-platform/core/engines/crop_classification_readiness.py",
@@ -33415,7 +33405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4c53acefb816fa946eaa243f7c9e1c08b377c4877faea0194df51dd947122aa1"
+          "content": "fa76216e93d37d149d301136d80cf55273aea61af3c971c8370aa71100ae9070"
         }
       ],
       "name": "services/sahool-platform/core/engines/fusion.py",
@@ -37029,6 +37019,26 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_engines.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "42c08375cb67218116dcee9a5c42d9d6e5db3203a87f549c029307295391abd4"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_eo01_fusion.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6ec397fa37083960fdcfd17da17b4039bbeeb59aa4a6ce973c5cd39090f89eed"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
       "type": "file"
     },
     {
@@ -42055,6 +42065,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "20dd21dde134f71c2badfce4764e292261c7865d0bbccf3121667014391b5342"
+        }
+      ],
+      "name": "services/soil-service/soil_spatial_diagnostics.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "6525ec7ae7e7d93dd3376e5de50ef04a1bc21e48d3d6f7a1db8eba6890849f8a"
         }
       ],
@@ -42599,6 +42619,16 @@
         }
       ],
       "name": "services/soil-service/test_soil_snapshot_identity.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0c89103dda8a86ac34b70fc14582f623c8e4927f70bf3c561a1a1b7abe6475f0"
+        }
+      ],
+      "name": "services/soil-service/test_soil_spatial_diagnostics.py",
       "type": "file"
     },
     {
@@ -45555,7 +45585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "118d910ab6bf9200610ba4c5f2e0fb9dc9e635974e15055d2a0f6b01491cc0f3"
+          "content": "6b3c6a7075d811f14425af11a5d2cddce467953be9e782f3b158f804776c8d16"
         }
       ],
       "name": "shared/field_change_summary.py",

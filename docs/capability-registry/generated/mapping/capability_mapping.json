@@ -15,26 +15,26 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8162,
+    "files_scanned": 8178,
     "files_by_kind": {
-      "backend": 1341,
+      "backend": 1344,
       "database": 400,
       "governance": 92,
       "mobile": 427,
-      "other": 2326,
-      "tests": 2952,
+      "other": 2329,
+      "tests": 2962,
       "web": 624
     },
-    "unmapped_artifacts": 3887,
+    "unmapped_artifacts": 3894,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4479,
-      "raw": 3683
+      "python_functional": 4494,
+      "raw": 3684
     },
-    "test_dependency_files": 2287,
-    "test_dependency_edges": 7215,
-    "test_dependency_bounded_files": 1327,
-    "test_dependency_unresolved_relations": 21
+    "test_dependency_files": 2297,
+    "test_dependency_edges": 7239,
+    "test_dependency_bounded_files": 1334,
+    "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
     {
@@ -5674,6 +5674,14 @@
           ]
         },
         {
+          "path": "random_forest/eo_benchmark.py",
+          "score": 10,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "certification/scenarios/agri_ai/SAHOOL_Scenario_Pack_2026-11-30/sources.json",
           "score": 9,
           "signals": [
@@ -5721,7 +5729,7 @@
         "mobile": 35,
         "tests": 78,
         "governance": 0,
-        "other_evidence": 31
+        "other_evidence": 32
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -6747,6 +6755,14 @@
         },
         {
           "path": "services/auth/routers/season_edge_sign.py",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
+          "path": "services/raster-service/eo_season.py",
           "score": 14,
           "signals": [
             "path:season",
@@ -8327,6 +8343,14 @@
           ]
         },
         {
+          "path": "services/raster-service/test_eo_season.py",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
           "path": "services/sahool-platform/tests/test_farm_full_season_forensic.py",
           "score": 14,
           "signals": [
@@ -8915,13 +8939,13 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 34,
+        "backend": 35,
         "routes": 82,
         "database": 74,
         "events": 48,
         "web": 19,
         "mobile": 15,
-        "tests": 70,
+        "tests": 71,
         "governance": 0,
         "other_evidence": 15
       },
@@ -10507,6 +10531,15 @@
           ]
         },
         {
+          "path": "services/soil-service/terrain_d8.py",
+          "score": 19,
+          "signals": [
+            "content:slope",
+            "path:terrain",
+            "content:terrain"
+          ]
+        },
+        {
           "path": "services/raster-service/routers/analysis.py",
           "score": 18,
           "signals": [
@@ -11652,6 +11685,15 @@
           ]
         },
         {
+          "path": "services/soil-service/test_terrain_d8.py",
+          "score": 20,
+          "signals": [
+            "content:dem",
+            "path:terrain",
+            "content:terrain"
+          ]
+        },
+        {
           "path": "tests_v9/test_terrain_source_resolver.py",
           "score": 20,
           "signals": [
@@ -12321,13 +12363,13 @@
         "routes": 16
       },
       "evidence_counts": {
-        "backend": 34,
+        "backend": 35,
         "routes": 100,
         "database": 11,
         "events": 54,
         "web": 13,
         "mobile": 4,
-        "tests": 44,
+        "tests": 45,
         "governance": 0,
         "other_evidence": 39
       },
@@ -23703,6 +23745,15 @@
           ]
         },
         {
+          "path": "tests_v9/test_eo07_mapped_ndvi.py",
+          "score": 16,
+          "signals": [
+            "path:NDVI",
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "tests_v9/test_etc_dual_fresh_ndvi.py",
           "score": 16,
           "signals": [
@@ -23803,6 +23854,15 @@
         },
         {
           "path": "services/raster-service/test_cdse_ndvi_signed_reflectance.py",
+          "score": 15,
+          "signals": [
+            "path:NDVI",
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
+          "path": "services/supervisor-agent/test_ndvi_scientific_replay.py",
           "score": 15,
           "signals": [
             "path:NDVI",
@@ -24673,6 +24733,14 @@
           ]
         },
         {
+          "path": "shared/field_change_summary.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "skills/sahool-gis/NL_GIS_QUERY.md",
           "score": 8,
           "signals": [
@@ -24724,9 +24792,9 @@
         "events": 82,
         "web": 39,
         "mobile": 5,
-        "tests": 94,
+        "tests": 96,
         "governance": 0,
-        "other_evidence": 35
+        "other_evidence": 36
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -41430,6 +41498,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/raster-service/test_change_comparison_evidence.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/raster-service/test_change_direction_policy.py",
       "kind": "tests"
     },
@@ -44614,6 +44686,14 @@
       "kind": "tests"
     },
     {
+      "path": "services/sahool-platform/tests/test_eo01_fusion.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/sahool-platform/tests/test_eo_crop_consumer.py",
       "kind": "tests"
     },
@@ -45938,6 +46018,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/soil-service/soil_spatial_diagnostics.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/soil-service/soilgrids_cache.py",
       "kind": "backend"
     },
@@ -46115,6 +46199,10 @@
     },
     {
       "path": "services/soil-service/test_soil_snapshot_identity.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_spatial_diagnostics.py",
       "kind": "tests"
     },
     {
@@ -48067,6 +48155,14 @@
     },
     {
       "path": "tests_v9/test_env_compose_drift_guard.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_eo08_weather.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_eo_benchmark.py",
       "kind": "tests"
     },
     {
@@ -62074,6 +62170,34 @@
       "unresolved": []
     },
     {
+      "test": "services/raster-service/test_change_comparison_evidence.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/change_detection.py",
+          "kind": "import",
+          "line": 4
+        },
+        {
+          "source": "services/raster-service/raster_api_models.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/raster-service/routers/__init__.py",
+          "kind": "import",
+          "line": 88
+        },
+        {
+          "source": "services/raster-service/routers/analysis.py",
+          "kind": "import",
+          "line": 88
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/raster-service/test_change_detection_grid.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -62614,6 +62738,29 @@
           "source": "services/raster-service/tile_cache_maint.py",
           "kind": "import",
           "line": 6
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/raster-service/test_eo_season.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/raster_settings.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "services/raster-service/routers/__init__.py",
+          "kind": "import",
+          "line": 15
+        },
+        {
+          "source": "services/raster-service/routers/timeseries_routes.py",
+          "kind": "import",
+          "line": 15
         }
       ],
       "unresolved": []
@@ -68603,6 +68750,32 @@
           "source": "services/sahool-platform/core/provenance.py",
           "kind": "import",
           "line": 192
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_eo01_fusion.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/core/engines/fusion.py",
+          "kind": "import",
+          "line": 4
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/core/engines/crop_classification_readiness.py",
+          "kind": "import",
+          "line": 7
         }
       ],
       "unresolved": []
@@ -78986,6 +79159,26 @@
       "unresolved": []
     },
     {
+      "test": "services/soil-service/test_soil_spatial_diagnostics.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "services/soil-service/soil_spatial_diagnostics.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "services/soil-service/soil_spatial_diagnostics.py",
+          "kind": "source_read",
+          "line": 102
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/soil-service/test_soil_spatial_validation.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -79071,6 +79264,24 @@
           "source": "services/soil-service/main.py",
           "kind": "import",
           "line": 19
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_terrain_d8.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p2_products.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "shared/contracts/soil/__init__.py",
+          "kind": "import",
+          "line": 10
         }
       ],
       "unresolved": []
@@ -79179,6 +79390,31 @@
         }
       ],
       "unresolved": []
+    },
+    {
+      "test": "services/supervisor-agent/test_ndvi_scientific_replay.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [
+        {
+          "source": "services/supervisor-agent/skills/remote_sensing_skill.py",
+          "kind": "import",
+          "line": 19
+        },
+        {
+          "source": "services/supervisor-agent/skills/remote_sensing_skill.py",
+          "kind": "source_read",
+          "line": 163
+        }
+      ],
+      "unresolved": [
+        {
+          "line": 157,
+          "call": "spec_from_file_location"
+        }
+      ]
     },
     {
       "test": "services/supervisor-agent/test_remote_sensing_skill_observation.py",
@@ -84825,6 +85061,16 @@
       ],
       "edges": [
         {
+          "source": "services/raster-service/change_detection.py",
+          "kind": "loader",
+          "line": 134
+        },
+        {
+          "source": "services/raster-service/change_detection.py",
+          "kind": "source_read",
+          "line": 135
+        },
+        {
           "source": "services/sahool-platform/core/alert_engine.py",
           "kind": "loader",
           "line": 23
@@ -86588,6 +86834,7 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -86628,6 +86875,7 @@
       "test": "tests_v9/test_brain_append_only_guard.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
@@ -86725,6 +86973,8 @@
       "test": "tests_v9/test_brain_narrative_registry_consistency.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
+        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -91623,6 +91873,67 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_eo07_mapped_ndvi.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/change_detection.py",
+          "kind": "loader",
+          "line": 20
+        },
+        {
+          "source": "services/raster-service/change_detection.py",
+          "kind": "source_read",
+          "line": 19
+        },
+        {
+          "source": "shared/field_change_summary.py",
+          "kind": "import",
+          "line": 8
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_eo08_weather.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/eo08_weather.py",
+          "kind": "loader",
+          "line": 11
+        },
+        {
+          "source": "scripts/eo08_weather.py",
+          "kind": "source_read",
+          "line": 12
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_eo_benchmark.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "random_forest/__init__.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "random_forest/eo_benchmark.py",
+          "kind": "import",
+          "line": 10
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_eo_operational_quality_contract.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -95097,6 +95408,7 @@
       "test": "tests_v9/test_gap_registry_claim_guard.py",
       "bounded": false,
       "unbounded_reasons": [
+        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -100703,7 +101015,8 @@
       "test": "tests_v9/test_no_merge_conflict_markers_guard.py",
       "bounded": false,
       "unbounded_reasons": [
-        "dynamic_loader"
+        "dynamic_loader",
+        "reads_repository_data_file"
       ],
       "edges": [
         {
@@ -105448,6 +105761,7 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "reads_repository_data_file",
         "shared_test_helper",
         "tree_wide_scan"
       ],
@@ -105491,6 +105805,7 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "reads_repository_data_file",
         "shared_test_helper",
         "tree_wide_scan"
       ],
@@ -105609,6 +105924,7 @@
       "test": "tests_v9/test_reconciliation_cursor_resumption.py",
       "bounded": false,
       "unbounded_reasons": [
+        "reads_repository_data_file",
         "tree_wide_scan"
       ],
       "edges": [
@@ -105837,6 +106153,7 @@
       "test": "tests_v9/test_repair_brain_journal_history.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
@@ -105922,6 +106239,7 @@
       "test": "tests_v9/test_resolve_merge_conflicts.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess"
       ],
@@ -108656,6 +108974,7 @@
       "test": "tests_v9/test_sensor_telemetry_consumer_reachability.py",
       "bounded": false,
       "unbounded_reasons": [
+        "reads_repository_data_file",
         "tree_wide_scan"
       ],
       "edges": [
