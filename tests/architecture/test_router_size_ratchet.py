@@ -96,7 +96,7 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 920 → 917: shared authoritative-response validation lives with the decision client.
     # 917 → 912 (carrier of #1929): the dispatch-authorization proof, now bound to the caller's
     # tenant, uses that shared validation instead of an inline copy.
-    "services/sahool-platform/api/routers/decision_review.py": 912,
+    "services/sahool-platform/api/routers/decision_review.py": 907,
 }
 
 

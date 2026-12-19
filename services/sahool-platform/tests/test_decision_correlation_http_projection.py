@@ -180,3 +180,55 @@ def test_dispatch_authorization_rejects_unbound_owner_receipt(monkeypatch, tenan
     response = TestClient(app).post(url, json=payload)
     assert response.status_code == 503, response.text
     assert "auth_1" not in response.text
+
+
+@pytest.mark.parametrize("replay", [False, True])
+@pytest.mark.parametrize(
+    "tenant_id",
+    [str(USER.tenant_id), "00000000-0000-0000-0000-000000000003", None, "", 123, _MISSING],
+)
+def test_outcome_verification_requires_tenant_bound_owner_receipt(monkeypatch, tenant_id, replay):
+    payload = {
+        "execution_plan_id": "plan_1",
+        "dispatch_authorization_id": "auth_1",
+        "decision_id": "dec_1",
+        "receipt_id": "rec_1",
+        "verification_state": "verified_success",
+        "evidence_snapshot_id": "ev_1",
+        "idempotency_key": "idem_1",
+    }
+    result = {
+        **payload,
+        "authoritative": True,
+        "persisted": True,
+        "execution_request_id": "exec_1",
+        "outcome_id": "out_1",
+        "success": True,
+        "verified_by": "original-operator",
+        "verified_at": "2026-12-19T00:00:00Z",
+        "replay": replay,
+    }
+    if tenant_id is not _MISSING:
+        result["tenant_id"] = tenant_id
+
+    async def remote(identity, body, **kwargs):
+        assert identity == "exec_1"
+        assert kwargs["tenant_id"] == str(USER.tenant_id)
+        assert kwargs["verified_by"] == USER.user_id
+        return result
+
+    monkeypatch.setattr(facade, "verify_execution_outcome", remote)
+    app = FastAPI()
+    app.include_router(routes.router)
+    for route in routes.router.routes:
+        for dependency in route.dependant.dependencies:
+            if dependency.name == "user":
+                app.dependency_overrides[dependency.call] = lambda: USER
+    response = TestClient(app).post("/api/v1/execution-requests/exec_1/verify-outcome", json=payload)
+    if tenant_id == str(USER.tenant_id):
+        assert response.status_code == 200, response.text
+        assert response.json()["outcome_id"] == "out_1"
+        assert response.json()["replay"] is replay
+    else:
+        assert response.status_code == 503, response.text
+        assert "out_1" not in response.text
