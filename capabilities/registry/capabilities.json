@@ -1682,6 +1682,7 @@
         "services/raster-service/test_ndvi_same_day_withdrawal.py",
         "services/raster-service/test_ndvi_withdrawn_layer_tiles.py",
         "services/sahool-platform/tests/test_ndvi_analysis.py",
+        "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py",
         "services/vegetation-analysis-service/test_last_recorded_ndvi.py",
         "tests_v9/test_etc_dual_fresh_ndvi.py",
@@ -1732,7 +1733,7 @@
           "path": "services/raster-service/ndvi_revision_inventory.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=2, apis=3, tests=21, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=2, apis=3, tests=22, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": "3",
         "CropX": "3",

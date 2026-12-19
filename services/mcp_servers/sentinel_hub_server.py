@@ -452,19 +452,19 @@ async def _execute_tool(tool_input: ToolInput, user: dict[str, Any]) -> dict[str
             )
             _relay_raster_status(resp)  # 424 من راستر ⇒ 424 لا 500 (fail-closed صادق)
             data = resp.json()
-        if not data.get("real_data") or data.get("source") == "simulation":
-            raise HTTPException(424, detail="authoritative raster observation unavailable")
-        stats = data.get("stats") if isinstance(data.get("stats"), dict) else {}
+        quality, passed, mean = _observation_summary(data, field_id, tenant_id, index)
         payload = {
             "field_id": field_id,
             "tenant_id": tenant_id,
             "index": index,
-            "mean": stats.get("mean"),
+            "quality_gate_passed": passed,
+            "mean": mean,
             "date": data.get("date"),
             "scene_id": data.get("scene_id") or data.get("asset_id"),
             "source": "raster-service",
             "real_data": True,
-            "quality": data.get("quality") or data.get("quality_gate"),
+            "quality": quality,
+            "cloud_coverage_pct": data.get("cloud_pct"),
             "deprecated_alias_used": name == "compute_ndvi",
         }
         return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]}
@@ -514,6 +514,34 @@ async def healthz():
 @app.get("/readyz")
 async def readyz():
     return {"status": "ready"}
+
+
+def _observation_summary(data, field_id, tenant_id, index):
+    """Preserve explicit rejection and refuse observations for another scope."""
+    expected = {"field_id": field_id, "tenant_id": tenant_id, "index": index}
+    if not isinstance(data, dict) or data.get("real_data") is not True:
+        raise HTTPException(424, detail="authoritative raster observation unavailable")
+    product = data.get("indicator_product")
+    if product is None:
+        product = {}
+    if not isinstance(product, dict):
+        raise HTTPException(424, detail="invalid raster product")
+    for record in (data, product):
+        if (
+            record.get("source") == "simulation"
+            or record.get("real_data", True) is not True
+            or record.get("estimated", False) is not False
+            or any(record.get(k, v) != v for k, v in expected.items())
+        ):
+            raise HTTPException(424, detail="authoritative raster observation unavailable")
+    quality = data.get("quality")
+    if quality is None:
+        quality = data.get("quality_gate")
+    passed = product.get("quality_gate_passed")
+    if data.get("quality_gate_passed") is False or data.get("quality_gate") is False:
+        passed = False
+    stats = data.get("stats") if isinstance(data.get("stats"), dict) else {}
+    return quality, passed, stats.get("mean")
 
 
 import signal as _signal  # noqa: E402
