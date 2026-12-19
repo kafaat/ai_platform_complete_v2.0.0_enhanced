@@ -283,9 +283,7 @@ def build_canonical_irrigation_capability_graph(
     # constraint would let the other owners authorize flow that is not proven.
     flow_limits = (source_flow, hydraulic_flow, machine_flow)
     maximum_flow = (
-        min(flow_limits)
-        if all(value is not None and value > 0 for value in flow_limits)
-        else 0.0
+        min(flow_limits) if all(value is not None and value > 0 for value in flow_limits) else 0.0
     )
     if maximum_flow <= 0:
         blockers.append("GRAPH_CAPACITY::NO_DELIVERABLE_FLOW")
