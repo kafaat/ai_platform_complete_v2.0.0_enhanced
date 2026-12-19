@@ -440,13 +440,17 @@ async def test_selected_observed_ions_reach_blend_under_rls():
             with pytest.raises(asyncpg.CheckViolationError):
                 await sample(tenant, sources[1], now, 3, 8, 2, bad)
 
-        # Finite NUMERIC beyond float range is retained as a DB observation but not used in SAR.
-        await sample(tenant, sources[1], now - timedelta(days=1), 3, 8, 2, Decimal("1e1000"))
-        # Select that sample at its own evaluation instant, before the NULL sample.
-        rows = await resolve_active_bindings(app, field, now=now - timedelta(days=1))
-        by_source = {row["water_source_id"]: row for row in rows}
-        assert by_source[sources[1]]["water_quality"]["magnesium_meq_l"] is None
-        assert summarize_blend_water_quality(rows)["sar"]["value"] is None
+        # Finite NUMERIC values outside binary64 range stay in the database, without
+        # supplying invented concentrations to SAR. Read each sample at its evaluation time.
+        for days_ago, value in [(1, Decimal("1e1000")), (2, Decimal("1e-1000"))]:
+            sampled_at = now - timedelta(days=days_ago)
+            await sample(tenant, sources[1], sampled_at, 3, 8, 2, value)
+            rows = await resolve_active_bindings(app, field, now=sampled_at)
+            by_source = {row["water_source_id"]: row for row in rows}
+            quality = by_source[sources[1]]["water_quality"]
+            assert quality["sampled_at"] == sampled_at.isoformat()
+            assert quality["magnesium_meq_l"] is None
+            assert summarize_blend_water_quality(rows)["sar"]["value"] is None
     finally:
         await app.close()
         await admin.close()

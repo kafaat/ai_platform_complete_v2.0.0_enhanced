@@ -9115,7 +9115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6f1ee0ada9d3ba16c35a26dc39ff394be397be9c5383a1bff30cc436a65fcad9"
+          "content": "89760215c1f4b87fe45feb9e7d9e995d06265dbc142df9b2abcc4b1383d7def8"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9215,7 +9215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2dd0fccc7a4d4714a05b1dda72a82b590324f8aa1ff3282ea16da018f12a5b6a"
+          "content": "5fae6670c0253fa7063b68f5105d6a85a58da883bd4b44d3d651f402bb6a413d"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11739,6 +11739,16 @@
         }
       ],
       "name": "migrations/v311_imagery_tracking_snapshot.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b85f1b44f7167380d00ae9d1cb1d292e3127429170c67ba5bdd93b62b1081292"
+        }
+      ],
+      "name": "migrations/v312_water_quality_sample_ions.sql",
       "type": "file"
     },
     {
@@ -21085,7 +21095,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b7b5dcfbaf5600207bede5c5e6fc6bafbc1cedaffc8a0e90c10d4836366dd6d9"
+          "content": "9d2db3c06719fce1db1e80a863a3f9c21ea46c967d9ac4bc3498c9d561b6f1e6"
         }
       ],
       "name": "services/decision-service/persistence.py",
@@ -21465,7 +21475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a28c556898f01d75d16c227a0581d4ff61f92da101293ead44e99ff70ae312a1"
+          "content": "5bfaeff416b214988d614d50ae90c33a7c348bdcc498874e9933bb8a199a7d75"
         }
       ],
       "name": "services/decision-service/tests/test_gate_b_inbox_concurrent_readback.py",
@@ -21475,7 +21485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7e40ba01aa5504bb83f3b1f1cb8e09aa5fd52f591c08d34d39c159513e26e9e2"
+          "content": "98f08a9788d31d9e02cfcb81302749436522be21dcdafebf44fe3206e5433bf8"
         }
       ],
       "name": "services/decision-service/tests/test_gate_b_reservation_dispatch_inbox.py",
@@ -27905,7 +27915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "483e1d250ebf3824d1316e9129f4a5a34d64f8eb8ed3e96aeb060f8dc5748307"
+          "content": "ea60440be23c9beecd24c2b21bbfcd079d0259da2a8762fe53139d93362cb21f"
         }
       ],
       "name": "services/sahool-platform/api/data_quality.py",
@@ -28965,7 +28975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6b1b5e489923e2fc2303d743b8d68b68d442d17f299d4b817d9493d335fa854a"
+          "content": "a14fc6f3be7cd82c611de095f7a7095f5c16b43de3a05ce22f2e00d38953b70b"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_source_binding.py",
@@ -38189,6 +38199,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_ac1_binding.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d3dd5abb07016f03b5fed014f55aba0185ecd50a921be9e327a222a43f169f90"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_irrigation_binding_ions.py",
       "type": "file"
     },
     {

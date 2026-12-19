@@ -3,13 +3,21 @@
 from decimal import Decimal
 
 import pytest
-
 from api.irrigation_source_binding import _sample_ion
 
 
 @pytest.mark.parametrize(
     "bad",
-    [None, Decimal("NaN"), Decimal("Infinity"), Decimal("-1"), Decimal("1e1000"), True],
+    [
+        None,
+        Decimal("NaN"),
+        Decimal("Infinity"),
+        Decimal("-1"),
+        Decimal("1e1000"),
+        Decimal("1e-1000"),
+        Decimal("-1e-1000"),
+        True,
+    ],
 )
 def test_unusable_ion_remains_unknown(bad):
     assert _sample_ion(bad) is None

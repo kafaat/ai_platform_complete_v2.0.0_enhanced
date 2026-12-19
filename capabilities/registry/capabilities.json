@@ -3195,7 +3195,12 @@
         "receipts": [],
         "audit_events": []
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "type": "repository",
+          "path": "migrations/v312_water_quality_sample_ions.sql"
+        }
+      ],
       "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=1, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,

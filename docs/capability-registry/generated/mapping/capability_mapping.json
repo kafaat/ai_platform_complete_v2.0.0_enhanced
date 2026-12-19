@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8156,
+    "files_scanned": 8158,
     "files_by_kind": {
       "backend": 1340,
-      "database": 399,
+      "database": 400,
       "governance": 92,
       "mobile": 427,
       "other": 2326,
-      "tests": 2948,
+      "tests": 2949,
       "web": 624
     },
-    "unmapped_artifacts": 3883,
+    "unmapped_artifacts": 3884,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4474,
-      "raw": 3682
+      "python_functional": 4475,
+      "raw": 3683
     },
-    "test_dependency_files": 2283,
-    "test_dependency_edges": 7196,
-    "test_dependency_bounded_files": 1325,
+    "test_dependency_files": 2284,
+    "test_dependency_edges": 7198,
+    "test_dependency_bounded_files": 1326,
     "test_dependency_unresolved_relations": 21
   },
   "capabilities": [
@@ -14157,6 +14157,35 @@
       ],
       "database": [
         {
+          "value": "irrigation_water_quality_samples @ migrations/v312_water_quality_sample_ions.sql:11",
+          "score": 20
+        },
+        {
+          "value": "irrigation_water_quality_samples @ migrations/v312_water_quality_sample_ions.sql:14",
+          "score": 20
+        },
+        {
+          "value": "irrigation_water_quality_samples @ migrations/v312_water_quality_sample_ions.sql:19",
+          "score": 20
+        },
+        {
+          "value": "irrigation_water_quality_samples @ migrations/v312_water_quality_sample_ions.sql:7",
+          "score": 20
+        },
+        {
+          "value": "irrigation_water_quality_samples @ migrations/v312_water_quality_sample_ions.sql:9",
+          "score": 20
+        },
+        {
+          "path": "migrations/v312_water_quality_sample_ions.sql",
+          "score": 20,
+          "signals": [
+            "path:water quality",
+            "content:water quality",
+            "content:Water quality samples"
+          ]
+        },
+        {
           "value": "canonical_well_capabilities @ migrations/v170_water_source_well_digital_twin.sql:91",
           "score": 11
         },
@@ -14258,7 +14287,7 @@
       "evidence_counts": {
         "backend": 1,
         "routes": 6,
-        "database": 8,
+        "database": 14,
         "events": 2,
         "web": 0,
         "mobile": 0,
@@ -44861,6 +44890,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/sahool-platform/tests/test_irrigation_binding_ions.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py",
       "kind": "tests"
     },
@@ -71063,6 +71096,19 @@
       "unresolved": []
     },
     {
+      "test": "services/sahool-platform/tests/test_irrigation_binding_ions.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/irrigation_source_binding.py",
+          "kind": "import",
+          "line": 6
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/sahool-platform/tests/test_irrigation_blend_water_quality.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -95708,37 +95754,37 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 396
+          "line": 602
         },
         {
           "source": "services/sahool-platform/api/canonical_well_capability.py",
           "kind": "import",
-          "line": 49
+          "line": 50
         },
         {
           "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
           "kind": "import",
-          "line": 396
+          "line": 602
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
           "kind": "import",
-          "line": 53
+          "line": 55
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 397
+          "line": 603
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 398
+          "line": 604
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "kind": "import",
-          "line": 398
+          "line": 604
         }
       ],
       "unresolved": []
@@ -111226,6 +111272,11 @@
       "bounded": true,
       "unbounded_reasons": [],
       "edges": [
+        {
+          "source": "services/sahool-platform/api/data_quality.py",
+          "kind": "import",
+          "line": 153
+        },
         {
           "source": "services/sahool-platform/api/unified_decision.py",
           "kind": "import",

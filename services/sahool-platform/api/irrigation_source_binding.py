@@ -205,7 +205,10 @@ def _sample_ion(value: Any) -> float | None:
         ion = float(value)
     except (OverflowError, ValueError):
         return None
-    return ion if math.isfinite(ion) and ion >= 0 else None
+    # A nonzero NUMERIC below binary64 range must not appear as an observed zero.
+    if not math.isfinite(ion) or ion < 0 or (ion == 0 and value != 0):
+        return None
+    return ion
 
 
 async def resolve_active_bindings(

@@ -3,9 +3,12 @@
 -- Does not add or grant any writer and does not change grade or source-selection rules.
 BEGIN;
 
+-- Keep each ADD discoverable by the read-only migration schema probe.
 ALTER TABLE irrigation_water_quality_samples
-    ADD COLUMN IF NOT EXISTS sodium_meq_l NUMERIC,
-    ADD COLUMN IF NOT EXISTS calcium_meq_l NUMERIC,
+    ADD COLUMN IF NOT EXISTS sodium_meq_l NUMERIC;
+ALTER TABLE irrigation_water_quality_samples
+    ADD COLUMN IF NOT EXISTS calcium_meq_l NUMERIC;
+ALTER TABLE irrigation_water_quality_samples
     ADD COLUMN IF NOT EXISTS magnesium_meq_l NUMERIC;
 
 ALTER TABLE irrigation_water_quality_samples

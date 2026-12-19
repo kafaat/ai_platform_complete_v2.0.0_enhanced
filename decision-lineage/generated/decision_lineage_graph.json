@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 938,
+      "evidence_count": 939,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -117,6 +117,7 @@
         "migrations/v301_calibration_evidence_review_boundary.sql",
         "migrations/v304_water_ledger_rain_provenance.down.sql",
         "migrations/v309_weather_registration_per_tenant.sql",
+        "migrations/v312_water_quality_sample_ions.sql",
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
@@ -3110,7 +3111,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 472,
+      "evidence_count": 473,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3225,6 +3226,7 @@
         "services/decision-service/tests/test_execution_outcome_receipt_gate.py",
         "services/decision-service/tests/test_execution_plan_boundary_normalisation.py",
         "services/decision-service/tests/test_execution_request_feed.py",
+        "services/decision-service/tests/test_gate_b_inbox_concurrent_readback.py",
         "services/decision-service/tests/test_gate_b_reservation_dispatch_inbox.py",
         "services/decision-service/tests/test_learning_update_review_contract.py",
         "services/decision-service/tests/test_migration_033_pg16.py",
@@ -3719,7 +3721,7 @@
         "services/sahool-platform/api/freshness_store.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py"
       ],
-      "source_evidence_count": 938,
+      "source_evidence_count": 939,
       "target_evidence_count": 637,
       "static_supported": true,
       "runtime_verified": false
@@ -4205,7 +4207,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 73,
-      "target_evidence_count": 472,
+      "target_evidence_count": 473,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4215,5 +4217,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "014625831d7136405ff4a605484261378564164cf47a4be567ffd13e0630a164"
+  "content_sha256": "441459bc89198760682e688a3d69a2fd183bf9a09b0817325038a696a20264c4"
 }
