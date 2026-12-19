@@ -32,7 +32,7 @@
       "raw": 3682
     },
     "test_dependency_files": 2283,
-    "test_dependency_edges": 7196,
+    "test_dependency_edges": 7197,
     "test_dependency_bounded_files": 1325,
     "test_dependency_unresolved_relations": 21
   },
@@ -74908,9 +74908,14 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
           "source": "services/sahool-platform/api/scheduler.py",
           "kind": "import",
-          "line": 13
+          "line": 14
         }
       ],
       "unresolved": []

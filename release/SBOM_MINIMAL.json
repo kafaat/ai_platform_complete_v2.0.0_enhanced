@@ -31125,7 +31125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d3180ca05cbd67fec1a353153fd5d7ddb05286a3a3637c566133666121224899"
+          "content": "6b679aba58af8a1148822fb77fe8eb2a4e213b779beca2ac62536bb82e313547"
         }
       ],
       "name": "services/sahool-platform/api/scheduler.py",
@@ -39915,7 +39915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d887446975640c34b498756fea5dc675f1501425fdf14580056da2064d98d8e7"
+          "content": "9012e3e0add99c089520074a85e7f7a27fc036bd62f85c1287a2af760df9820c"
         }
       ],
       "name": "services/sahool-platform/tests/test_scheduler_cluster_singleton.py",
