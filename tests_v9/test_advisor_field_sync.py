@@ -43,8 +43,8 @@ class _FrozenDatetime(datetime):
 
     @classmethod
     def now(cls, tz=None):
-        frozen = NOW
-        return frozen if tz is None else frozen.astimezone(tz)
+        # Like the real now(): naive local time without tz (UTC here, as on CI), aware with it.
+        return NOW.replace(tzinfo=None) if tz is None else NOW.astimezone(tz)
 
 
 @pytest.fixture(autouse=True)
