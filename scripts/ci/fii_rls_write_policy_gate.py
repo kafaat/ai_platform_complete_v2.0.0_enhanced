@@ -30,32 +30,56 @@ UNSAFE = {
 # boolean casts, PostgreSQL's quoted boolean spellings, X = X for trivially-true, -false or equal
 # integer operands. Anything it does not recognise is treated as a real condition; the live
 # PostgreSQL test stays the authority. Dollar-quoted bodies are read as SQL (DO blocks).
-_WITH_CHECK = re.compile(r"\bwith\s+check\s*\(")
-_USING = re.compile(r"\busing\s*\(")
-_CREATE_POLICY = re.compile(r"\bcreate\s+policy\b")
+# Structure is matched with re.ASCII: PostgreSQL's whitespace is ASCII, and any character
+# past ASCII (a no-break space included) belongs to an identifier, not to a separator.
+_WITH_CHECK = re.compile(r"(?<![\w$\u0080-\U0010ffff])with\s+check\s*\(", re.A)
+_USING = re.compile(r"(?<![\w$\u0080-\U0010ffff])using\s*\(", re.A)
+_CREATE_POLICY = re.compile(
+    r"(?<![\w$\u0080-\U0010ffff])create\s+policy(?![\w$\u0080-\U0010ffff])", re.A
+)
 _IDENT = r'(?:"_*"|[^\s".(;]+)'
 _POLICY_HEAD = re.compile(
     rf"create\s+policy\s+{_IDENT}\s+on\s+(?:{_IDENT}\s*\.\s*)?{_IDENT}"
-    r"(?:\s+as\s+\w+)?(?:\s+for\s+(all|select|insert|update|delete)\b)?"
+    r"(?:\s+as\s+\w+)?(?:\s+for\s+(all|select|insert|update|delete)\b)?",
+    re.A,
 )
-_OR = re.compile(r"(?<![\w$])or(?![\w$])")
+# PostgreSQL's identifier characters (scan.l ident_cont) and its whitespace (scan.l space).
+_IDENT_CHAR = r"[A-Za-z0-9_$\u0080-\U0010ffff]"
+_PG_SPACE = " \t\n\r\f"
+# boolin trims with C isspace, which also takes vertical tab (bool.c parse_bool_with_len).
+_BOOLIN_SPACE = " \t\n\v\f\r"
+_OR = re.compile(rf"(?<!{_IDENT_CHAR})or(?!{_IDENT_CHAR})", re.I)
 _EQ = re.compile(r"(?<![<>!=:])=(?![=>])")
-_NOT = re.compile(r"not\b")
-_BOOL_CAST = re.compile(r"(.*?)\s*::\s*bool(?:ean)?", re.S)
+_NOT = re.compile(rf"not(?!{_IDENT_CHAR})", re.I)
+_BOOL_CAST = re.compile(r"(.*?)\s*::\s*bool(?:ean)?", re.S | re.I | re.A)
 # PostgreSQL's boolean input: these words, any unique prefix, case and surrounding space ignored.
 _TRUE_SPELLINGS = {"t", "tr", "tru", "true", "y", "ye", "yes", "on", "1"}
 _FALSE_SPELLINGS = {"f", "fa", "fal", "fals", "false", "n", "no", "of", "off", "0"}
 
 
-_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$")
+# A dollar-quote tag follows PostgreSQL's identifier lexing: a letter, underscore or any
+# character past ASCII first, then those or digits (scan.l ident_start / ident_cont).
+_TAG_BODY = r"(?:[A-Za-z_\u0080-\U0010ffff][A-Za-z_0-9\u0080-\U0010ffff]*)?"
+_DOLLAR_TAG = re.compile(r"\$" + _TAG_BODY + r"\$")
 # A dollar-quoted string right after DO or AS (CREATE FUNCTION ... AS $$) is a SQL body.
-_BODY_KEYWORD = re.compile(r"(?<![\w$])(?:do(?:\s+language\s+[\w\"']+)?|as)\s*\Z", re.I)
+_BODY_KEYWORD = re.compile(
+    r"(?<![\w$.\u0080-\U0010ffff])(?:do(?:\s+language\s+[\w\"'\u0080-\U0010ffff]+)?|as)\s*\Z",
+    re.I | re.A,
+)
 # Policy text nested deeper than this inside strings is reported instead of read.
 _MAX_DEPTH = 8
 
 
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _ascii_lower(text: str) -> str:
+    """Lower ASCII letters only; same length as ``text``, unlike ``str.lower``."""
+    return text.translate(_ASCII_LOWER)
+
+
 def _ident_char(text: str, at: int) -> bool:
-    return at >= 0 and (text[at].isalnum() or text[at] in "_$")
+    return at >= 0 and (text[at].isalnum() or text[at] in "_$" or ord(text[at]) >= 0x80)
 
 
 def _mask(text: str) -> tuple[str, str, list[tuple[int, int, str]]]:
@@ -149,12 +173,13 @@ def _split_top(masked: str, sep: re.Pattern[str]) -> list[tuple[int, int]]:
 
 def _truth(expr: str) -> bool | None:
     """True or False when ``expr`` is trivially so, None for a real condition."""
-    clean, masked, _ = _mask(expr.lower())
+    clean, masked, _ = _mask(expr)
+    masked = _ascii_lower(masked)
     lo, hi = 0, len(clean)
     while True:
-        while lo < hi and masked[lo].isspace():
+        while lo < hi and masked[lo] in _PG_SPACE:
             lo += 1
-        while hi > lo and masked[hi - 1].isspace():
+        while hi > lo and masked[hi - 1] in _PG_SPACE:
             hi -= 1
         if masked[lo:hi].startswith("(") and _close(masked, lo) == hi - 1:
             lo, hi = lo + 1, hi - 1
@@ -171,6 +196,8 @@ def _truth(expr: str) -> bool | None:
     sides = _split_top(masked, _EQ)
     if len(sides) == 2:
         left, right = (clean[a:b] for a, b in sides)
+        if (verdict := _compare_literals(left, right)) is not _NOT_LITERALS:
+            return verdict
         if (value := _truth(left)) is not None and value == _truth(right):
             return True
         if _integer(left) is not None and _integer(left) == _integer(right):
@@ -178,7 +205,7 @@ def _truth(expr: str) -> bool | None:
         if (word := _string(left)) is not None and word == _string(right):
             return True
         return None
-    if _NULL_IS_NULL.fullmatch(clean):
+    if _NULL_IS_NULL.fullmatch(_ascii_lower(clean)):
         return True
     if (m := _NOT_NULL.fullmatch(masked)) and _constant(clean[: m.end(1)]):
         return True
@@ -186,10 +213,10 @@ def _truth(expr: str) -> bool | None:
         inner = clean[: m.end(1)]
         number = _integer(inner)
         return bool(number) if number is not None else _truth(inner)
-    if clean in ("true", "false"):
-        return clean == "true"
+    if masked in ("true", "false"):
+        return masked == "true"
     if (word := _string(clean)) is not None:
-        word = word.strip()
+        word = _ascii_lower(word).strip(_BOOLIN_SPACE)
         if word in _TRUE_SPELLINGS:
             return True
         if word in _FALSE_SPELLINGS:
@@ -198,16 +225,33 @@ def _truth(expr: str) -> bool | None:
 
 
 _NULL_IS_NULL = re.compile(
-    r"\(*\s*null\s*(?:\)*\s*::\s*[\w\"]+(?:\s*\[\s*\])?)?\s*\)*\s*(?:\bis\s+null|isnull)", re.S
+    r"\(*\s*null\s*(?:\)*\s*::\s*[\w\"\u0080-\U0010ffff]+(?:\s*\[\s*\])?)?\s*\)*\s*"
+    r"(?:\bis\s+null|isnull)",
+    re.S | re.A,
 )
-_NOT_NULL = re.compile(r"(.*?)\s*(?:\bis\s+not\s+null|\bnotnull)", re.S)
-_STRING = re.compile(r"'((?:[^']|'')*)'", re.S)
-_E_STRING = re.compile(r"e'((?:[^'\\]|''|\\.)*)'", re.S | re.I)
+_NOT_NULL = re.compile(r"(.*?)\s*(?:\bis\s+not\s+null|\bnotnull)", re.S | re.A)
+# Quoted pieces separated by whitespace that holds a newline are one literal (scan.l
+# quotecontinue); N'' is the same literal typed bpchar, whose comparison ignores trailing spaces.
+_PLAIN_PIECE = r"'(?:[^']|'')*'"
+_E_PIECE = r"'(?:[^'\\]|''|\\.)*'"
+_CONTINUE = r"[ \t\f]*[\n\r][ \t\n\r\f]*"
+_STRING = re.compile(rf"(n?)({_PLAIN_PIECE}(?:{_CONTINUE}{_PLAIN_PIECE})*)", re.S | re.I)
+_E_STRING = re.compile(rf"e({_E_PIECE}(?:{_CONTINUE}{_E_PIECE})*)", re.S | re.I)
+_COLLATE = re.compile(
+    r'(.*?)\s*\bcollate\s+(?:"(?:[^"]|"")*"|[A-Za-z_][\w$]*)'
+    r'(?:\s*\.\s*(?:"(?:[^"]|"")*"|[A-Za-z_][\w$]*))?',
+    re.S | re.I | re.A,
+)
+# A cast to an unbounded text type keeps a literal's value; bpchar also ignores trailing spaces.
+_TEXT_CAST = re.compile(
+    r"(.*?)\s*::\s*(?:(?:pg_catalog\s*\.\s*)?(text|varchar|bpchar)|character\s+varying)",
+    re.S | re.I | re.A,
+)
 _E_ESCAPE = re.compile(
     r"''|\\(?:x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|.)", re.S
 )
 _E_SIMPLE = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
-_DOLLAR_STRING = re.compile(r"(\$(?:[a-z_][a-z_0-9]*)?\$)(.*)\1", re.S | re.I)
+_DOLLAR_STRING = re.compile(r"(\$" + _TAG_BODY + r"\$)(.*)\1", re.S)
 
 
 def _unescape_e_string(content: str) -> str:
@@ -228,19 +272,63 @@ def _unescape_e_string(content: str) -> str:
     return _E_ESCAPE.sub(_sub, content)
 
 
-def _string(expr: str) -> str | None:
-    """The value of a quoted, E'' or dollar-quoted string literal, else None."""
+def _literal(expr: str) -> tuple[str, bool] | None:
+    """The value of a quoted, N'', E'' or dollar-quoted literal and whether it is bpchar."""
     text = expr.strip()
     while text.startswith("(") and text.endswith(")"):
         text = text[1:-1].strip()
     if m := _STRING.fullmatch(text):
-        return m.group(1).replace("''", "'")
+        pieces = re.findall(_PLAIN_PIECE, m.group(2), re.S)
+        return "".join(p[1:-1].replace("''", "'") for p in pieces), bool(m.group(1))
     if m := _E_STRING.fullmatch(text):
-        return _unescape_e_string(m.group(1))
+        pieces = re.findall(_E_PIECE, m.group(1), re.S)
+        return "".join(_unescape_e_string(p[1:-1]) for p in pieces), False
     if m := _DOLLAR_STRING.fullmatch(text):
         tag, content = m.group(1), m.group(2)
-        return None if tag in content else content
+        return None if tag in content else (content, False)
     return None
+
+
+def _string(expr: str) -> str | None:
+    """The value of a quoted, N'', E'' or dollar-quoted string literal, else None."""
+    found = _literal(expr)
+    return None if found is None else found[0]
+
+
+_NOT_LITERALS = object()
+
+
+def _compare_literals(left: str, right: str) -> object:
+    """``left = right`` for two literals: True, False, None when unknown, else _NOT_LITERALS.
+
+    An explicit COLLATE may be nondeterministic and bpchar ignores trailing spaces, so a
+    difference between such values is unknown rather than false; equal values are true.
+    """
+    sides = []
+    collated = False
+    for side in (left, right):
+        found, side_collated, side_bpchar = _literal(side), False, False
+        text = side
+        while found is None:
+            text = text.strip()
+            while text.startswith("(") and text.endswith(")"):
+                text = text[1:-1].strip()
+            if m := _COLLATE.fullmatch(text):
+                side_collated = True
+            elif m := _TEXT_CAST.fullmatch(text):
+                side_bpchar = side_bpchar or (m.group(2) or "").lower() == "bpchar"
+            else:
+                return _NOT_LITERALS
+            text = m.group(1)
+            found = _literal(text)
+        collated = collated or side_collated
+        sides.append((found[0], found[1] or side_bpchar))
+    (a, a_bpchar), (b, b_bpchar) = sides
+    if a_bpchar or b_bpchar:
+        a, b = a.rstrip(" "), b.rstrip(" ")
+    if a == b:
+        return True
+    return None if collated or a_bpchar or b_bpchar else False
 
 
 def _constant(expr: str) -> bool:
@@ -248,7 +336,7 @@ def _constant(expr: str) -> bool:
     text = expr.strip()
     while text.startswith("(") and text.endswith(")"):
         text = text[1:-1].strip()
-    return _string(text) is not None or text.isdigit() or text in ("true", "false")
+    return _string(text) is not None or text.isdigit() or _ascii_lower(text) in ("true", "false")
 
 
 def _integer(expr: str) -> int | None:
@@ -271,7 +359,7 @@ def _clause(clean: str, masked: str, m: re.Match[str]) -> str | None:
 def unconditional_writes(text: str, depth: int = 0) -> list[str]:
     """Labels for every unconditional write the policy text grants."""
     clean, masked, literals = _mask(text)
-    masked = masked.lower()
+    masked = _ascii_lower(masked)
     labels = []
     if any(
         (expr := _clause(clean, masked, m)) is not None and trivially_true(expr)

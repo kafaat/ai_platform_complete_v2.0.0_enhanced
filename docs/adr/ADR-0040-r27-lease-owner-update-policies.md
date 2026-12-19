@@ -138,13 +138,39 @@ with `||` or passed as a `format` `%s` argument, a column or function compared
 with itself (`current_user = current_user`), and `ALTER POLICY ... USING
 (true)` (the command is not in the statement). Block comments nest as in
 PostgreSQL. A quoted boolean spelling may use `'`, `E'` or dollar quotes
-(`E't'`, `$$t$$`).
+(`E't'`, `$$t$$`). A dollar-quote tag is read as PostgreSQL lexes an identifier:
+a letter, `_` or any character past ASCII, then those or digits, so `$é$`, `$тег$`
+and `$x·y$` open a dollar-quoted string as `$x$` does; and an identifier continues
+through any character past ASCII and through `$`, so `x·$a$` opens none (lab
+receipt main-57864373-post-v1, R01-R06: before this, a quote, comment marker, `;`
+or `(` inside such a value hid a policy from the gate). Tags keep their case, as in PostgreSQL
+(`$A$` does not close `$a$`): expressions are masked as written and keywords matched without
+case, and only ASCII letters are lowered, so offsets never shift (`İ` lowers to two characters
+with Python's `str.lower`). Whitespace is PostgreSQL's (ASCII space, tab, newline, carriage
+return, form feed); a quoted boolean spelling is trimmed as PostgreSQL's boolean input trims
+it, which also takes vertical tab (lab receipt 1923-v1, V01-V05). SQL structure (`CREATE POLICY`, the policy head, `USING`, `WITH CHECK`,
+`IS [NOT] NULL`, casts) is matched with ASCII-only `\s`, `\w` and `\b`, so a no-break space or
+any other character past ASCII is part of an identifier: it cannot carry a fake `FOR` clause in a
+policy or table name, or a fake `WITH CHECK` in a function name (two fresh reviews of #1923).
+`DO` and `AS` open a body only as words of their own: not at the end of an identifier that
+runs through a character past ASCII (`x€as $$...$$`) or of a qualified name (`public.as`), which
+PostgreSQL reads as a typed literal.
+Two literals compared with `=` are read as PostgreSQL reads them (lab receipt 1923-v2):
+quoted pieces separated by whitespace holding a newline are one literal (`'a'<newline>'b'`),
+`N''` is bpchar and its comparison ignores trailing spaces, and a value under an explicit
+`COLLATE` (one or more) is still a literal, as is one cast to `text`, `varchar` or `bpchar`
+(lab receipt 1923-v3). A newline is `\n` or `\r`, as in PostgreSQL's scanner. Other
+casts (`::name`, a bounded `varchar(n)`, which truncates: `'ab'::varchar(1) = 'a'` is true, `CAST(... AS text)`) and functions of literals
+are not read and stay unknown. Equal values make the comparison true; a difference under
+`COLLATE` or bpchar is treated as unknown, not false, since a collation may be
+nondeterministic.
 
 Known false positives, all of which block a migration rather than let one
 through: a string that mentions a policy is read as SQL (`COMMENT ON POLICY ...
-IS '... WITH CHECK (true)'`, `RAISE NOTICE`); quoted strings are compared
-without case (`'Yes' = 'yes'` counts as true); and a `RESTRICTIVE` policy is
-judged like a permissive one. A comment marker inside a dollar-quoted or `E'...'` string ends
+IS '... WITH CHECK (true)'`, `RAISE NOTICE`); and a `RESTRICTIVE` policy is
+judged like a permissive one. Two string literals compare as text, as PostgreSQL
+compares them (`'t' = 'true'` is false, so `NOT 't' = 'true'` is true); they were
+once read as booleans, which made that `NOT` look false (third review of #1923). A comment marker inside a dollar-quoted or `E'...'` string ends
 with the string (second review of #1887). A comment that merely mentions `WITH CHECK (true)` no
 longer fails the gate. The exemption itself is
 unchanged: the same five statements, only in v307, each exactly once. Two tests
