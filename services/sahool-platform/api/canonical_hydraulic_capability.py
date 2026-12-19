@@ -14,7 +14,9 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 SCHEMA_VERSION = "canonical_hydraulic_capability.v1"
-PRODUCT_VERSION = "hydraulic-capability/1.0.0"
+PRODUCT_VERSION = "hydraulic-capability/1.1.0"
+HYDRAULIC_REQUALIFICATION_REQUIRED = "canonical_hydraulic_capability_requalification_required"
+HYDRAULIC_VERSION_MISMATCH = "hydraulic_capability_product_version_mismatch"
 RHO_WATER = 998.2
 G = 9.80665
 KINEMATIC_VISCOSITY = 1.004e-6
@@ -203,6 +205,28 @@ def build_canonical_hydraulic_capability(
     if lower > upper:
         return {"status": "blocked", "reason": "pump_curve_outside_well_operating_range"}
 
+    # The published capacity is consumed independently of the evaluated flow.
+    # Bound it by each commissioned pipe's own velocity envelope, not by a
+    # comparison of the largest velocity with the smallest unrelated limit.
+    velocity_caps = []
+    for segment in segments:
+        diameter_mm = _finite(segment.get("internal_diameter_mm"))
+        velocity_limit = _finite(segment.get("maximum_velocity_m_s"))
+        if diameter_mm is None or diameter_mm <= 0 or velocity_limit is None or velocity_limit <= 0:
+            return {"status": "blocked", "reason": "certified_mainline_velocity_limit_required"}
+        velocity_caps.append(math.pi * (diameter_mm / 1000.0) ** 2 / 4.0 * velocity_limit * 1000.0)
+    velocity_cap = min(velocity_caps)
+    upper = min(upper, velocity_cap)
+    if lower > upper:
+        return {
+            "status": "blocked",
+            "reason": "mainline_velocity_limit_outside_pump_operating_range",
+        }
+
+    requested = _finite(target.get("requested_flow_lps"))
+    if requested is not None and requested < lower:
+        return {"status": "blocked", "reason": "requested_flow_below_pump_operating_range"}
+
     low, high = lower, upper
     if (_finite(evaluate(low).get("margin_head")) or -math.inf) < 0:
         max_flow = 0.0
@@ -216,7 +240,8 @@ def build_canonical_hydraulic_capability(
                 high = mid
         max_flow = low
 
-    requested = _finite(target.get("requested_flow_lps")) or max_flow
+    if requested is None:
+        requested = max_flow
     evaluated_flow = min(requested, max_flow) if max_flow > 0 else lower
     result = evaluate(evaluated_flow)
     blockers: list[str] = []
@@ -225,10 +250,7 @@ def build_canonical_hydraulic_capability(
         blockers.append("INSUFFICIENT_PUMP_HEAD")
     if requested > max_flow + 1e-6:
         blockers.append("REQUESTED_FLOW_EXCEEDS_HYDRAULIC_CAPABILITY")
-    maximum_velocity_limit = min(
-        (_finite(s.get("maximum_velocity_m_s")) or math.inf) for s in segments
-    )
-    if result["max_velocity"] is not None and result["max_velocity"] > maximum_velocity_limit:
+    if requested > velocity_cap + 1e-6:
         blockers.append("MAINLINE_VELOCITY_TOO_HIGH")
     for segment in segments:
         rating_bar = _finite(segment.get("pressure_rating_bar"))
@@ -299,6 +321,12 @@ def hydraulic_capability_to_mpc_constraints(
             "blocking_reasons": list(
                 data.get("blocking_reasons") or [data.get("reason") or "unknown"]
             ),
+        }
+    if data.get("product_version") != PRODUCT_VERSION:
+        return {
+            "status": "blocked",
+            "reason": HYDRAULIC_REQUALIFICATION_REQUIRED,
+            "blocking_reasons": [HYDRAULIC_VERSION_MISMATCH],
         }
     return {
         "status": "available",

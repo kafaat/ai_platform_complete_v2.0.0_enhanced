@@ -12,6 +12,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from api.canonical_irrigation_capability_graph import irrigation_capability_graph_blocker
 from api.canonical_water_state import _rowdict, resolve_canonical_water_state
 from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
 from api.connection_lease import TenantConnectionLease, released
@@ -138,15 +139,9 @@ async def _latest_capability_graph(conn, *, field_id: str, season_id: str) -> di
         ):
             raise _MalformedCanonicalRow("canonical_irrigation_capability_graphs.payload")
         payload[key] = owner_value
+    if "evidence" in payload and not isinstance(payload["evidence"], dict):
+        raise _MalformedCanonicalRow("canonical_irrigation_capability_graphs.payload.evidence")
     return payload
-
-
-def _capability_graph_operational(capability: dict[str, Any] | None) -> bool:
-    return (
-        capability is not None
-        and capability.get("status") == "verified"
-        and capability.get("operational_eligible") is True
-    )
 
 
 async def _latest_executability_gate(
@@ -513,7 +508,11 @@ async def _domain_changed_since_snapshot(
                 or ""
             )
         )
-        if current_capability != capability_digest or not _capability_graph_operational(capability):
+        if (
+            capability is None
+            or current_capability != capability_digest
+            or irrigation_capability_graph_blocker(capability) is not None
+        ):
             changed.append("irrigation_capability")
         gate = await _latest_executability_gate(
             conn, field_id=field_id, season_id=season_id, capability_digest=capability_digest
@@ -574,10 +573,8 @@ async def orchestrate_irrigation_recommendation(
             return _blocked(
                 field_id=field_id, reason="canonical_irrigation_capability_graph_missing"
             )
-        if not _capability_graph_operational(capability):
-            return _blocked(
-                field_id=field_id, reason="canonical_irrigation_capability_graph_not_operational"
-            )
+        if graph_blocker := irrigation_capability_graph_blocker(capability):
+            return _blocked(field_id=field_id, reason=graph_blocker)
         capability_digest = str(
             capability.get("irrigation_capability_digest")
             or capability.get("capability_digest")
@@ -596,13 +593,7 @@ async def orchestrate_irrigation_recommendation(
         return _blocked(field_id=field_id, reason="commissioning_executability_gate_missing")
 
     # A persisted well graph can outlive the binding, the evidence or the allocation.
-    evidence = capability.get("evidence", {})
-    if not isinstance(evidence, dict):
-        return _blocked(
-            field_id=field_id,
-            reason="canonical_runtime_row_malformed",
-            missing=["canonical_irrigation_capability_graphs.payload.evidence"],
-        )
+    evidence = capability["evidence"]
     well_graph = bool(capability.get("well_id") or evidence.get("well_capability_digest"))
     if well_graph and horizon_budget is None:
         return _blocked(field_id=field_id, reason=AQUIFER_ALLOCATION_UNVERIFIED)
@@ -640,7 +631,7 @@ async def orchestrate_irrigation_recommendation(
             current = await _latest_capability_graph(conn, field_id=field_id, season_id=season_id)
         except _MalformedCanonicalRow as exc:
             return exc.column
-        if current is None or not _capability_graph_operational(current):
+        if current is None or irrigation_capability_graph_blocker(current) is not None:
             return "irrigation_capability_graph"
         current_digest = current.get("irrigation_capability_digest") or current.get(
             "capability_digest"

@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from api import irrigation_runtime_orchestrator as mod
+from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
+from api.canonical_irrigation_capability_graph import PRODUCT_VERSION as GRAPH_VERSION
 from httpx import ASGITransport, AsyncClient
 
 D = hashlib.sha256(b"x").hexdigest()
@@ -28,8 +30,13 @@ class FakeConn:
             return {
                 "payload": self.jsonb(
                     {
+                        "product_version": GRAPH_VERSION,
                         "status": "verified",
                         "operational_eligible": True,
+                        "evidence": {
+                            "hydraulic_capability_digest": D,
+                            "hydraulic_product_version": HYDRAULIC_VERSION,
+                        },
                         "maximum_flow_lps": 40.0,
                         "maximum_daily_depth_mm": 20.0,
                         "maximum_safe_depth_mm_event": 10.0,
@@ -404,6 +411,42 @@ async def test_orchestrator_fails_closed_without_capability(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("jsonb_text", [False, True])
+@pytest.mark.parametrize("legacy_graph", [True, False])
+async def test_saved_graph_without_hydraulic_qualification_stops_before_mpc(
+    monkeypatch, jsonb_text, legacy_graph
+):
+    solve = AsyncMock()
+    persist = AsyncMock()
+    water = AsyncMock(return_value={"status": "blocked", "reason": "fixture_water_unavailable"})
+    monkeypatch.setattr(mod, "solve_hourly_energy_aware_mpc", solve)
+    monkeypatch.setattr(mod, "_persist_schedule", persist)
+    monkeypatch.setattr(mod, "resolve_canonical_water_state", water)
+
+    class LegacyGraph(FakeConn):
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            if "canonical_irrigation_capability_graphs" in sql:
+                payload = json.loads(row["payload"]) if self.jsonb_text else row["payload"]
+                if legacy_graph:
+                    payload["product_version"] = "irrigation-capability-graph/1.0.0"
+                    del payload["evidence"]
+                else:
+                    payload["evidence"]["hydraulic_product_version"] = "hydraulic-capability/1.0.0"
+                row["payload"] = self.jsonb(payload)
+            return row
+
+    result = await mod.orchestrate_irrigation_recommendation(
+        LegacyGraph(jsonb_text=jsonb_text), tenant_id="t1", field_id="f1"
+    )
+    assert result["status"] == "blocked"
+    assert result["reason"] == "canonical_hydraulic_capability_requalification_required"
+    water.assert_not_awaited()
+    solve.assert_not_called()
+    persist.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_well_fk_on_old_graph_blocks_even_when_payload_omits_the_well(monkeypatch):
     class WellGraph(FakeConn):
         async def fetchrow(self, sql, *args):
@@ -537,7 +580,15 @@ class _AquiferSnapshotConnection:
                 return None
             return {
                 "well_id": "22222222-2222-4222-8222-222222222222",
-                "payload": {"status": "verified", "operational_eligible": True},
+                "payload": {
+                    "product_version": GRAPH_VERSION,
+                    "status": "verified",
+                    "operational_eligible": True,
+                    "evidence": {
+                        "hydraulic_capability_digest": "a" * 64,
+                        "hydraulic_product_version": HYDRAULIC_VERSION,
+                    },
+                },
                 "capability_digest": "a" * 64,
                 "status": "verified",
                 "operational_eligible": True,

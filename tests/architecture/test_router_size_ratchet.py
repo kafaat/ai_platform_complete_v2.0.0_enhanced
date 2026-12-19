@@ -94,7 +94,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 950 → 942 (DATA-03): ownership and scope-consistency checks moved to api.farm_ledger_amounts.
     "services/sahool-platform/api/routers/farm_operations_ledger.py": 942,
     # 920 → 917: shared authoritative-response validation lives with the decision client.
-    "services/sahool-platform/api/routers/decision_review.py": 917,
+    # 917 → 912 (carrier of #1929): the dispatch-authorization proof, now bound to the caller's
+    # tenant, uses that shared validation instead of an inline copy.
+    "services/sahool-platform/api/routers/decision_review.py": 912,
 }
 
 
