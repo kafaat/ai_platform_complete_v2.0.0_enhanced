@@ -48,7 +48,11 @@ one pytest line of its body, the line that takes ``"$@"``. Those options are rea
 of every call; a text with no such function, more than one, or more than one such line is
 not read at all. Whether the body passes pytest's failure on is not read from its text: one
 test runs each body under ``bash -e`` with a stand-in for python and requires the step to
-stop on a failure, on a skip and on an empty run.
+stop on a failure, on a skip and on an empty run. bash runs a function before a program of
+the same name, so a text that defines ``run_group`` a second time in any form
+(``run_group() { true; }`` on one line, ``function run_group``), or a function named
+``pytest``, ``py.test``, ``python`` or ``python3``, is not read either (lab receipt 1976-v2,
+A05).
 
 PYTEST_ADDOPTS from the workflow, job or step ``env`` (the nearest wins) is read as options
 in front of every pytest command under it, scripts included (lab mutant W17); a value that
@@ -59,8 +63,15 @@ it do not count.
 
 ``addopts`` in the root pytest.ini is read the same way, in front of the environment's
 options, unless the command or the environment empties it with ``-o addopts=`` (lab receipt
-c11-1973-v1, probe P16). Only the root pytest.ini is read: a configuration file nearer to a
-listed service, or a ``conftest.py`` that drops files from collection, is not looked for.
+c11-1973-v1, probe P16). Only the root pytest.ini is read. pytest takes the first
+configuration file it finds from the directory its arguments share upwards, so a file is
+out when one sits in any directory between it and the root (``pytest.toml``,
+``.pytest.toml``, ``pytest.ini``, ``.pytest.ini`` as they are; ``pyproject.toml``,
+``tox.ini`` and ``setup.cfg`` when they carry pytest's section), and every file is out when
+a ``pytest.toml`` or ``.pytest.toml`` stands beside the root pytest.ini, which pytest reads
+first (lab receipt 1976-v2, B01: a ``pytest.ini`` in ``services/auth/tests`` with
+``--collect-only``). What such a file says is not read. A ``conftest.py`` that drops files
+from collection is not looked for.
 
 Only workflows that run on every ``pull_request`` to main count. A file named only in a
 workflow that runs by hand or on a schedule does not gate a change (lab receipt 1963-v1,
@@ -87,8 +98,10 @@ not counted: a branch under a literal ``if false`` / ``if ! true`` (alone or ``&
 anything) or the ``else`` of ``if true`` (lab mutant W11); the body of a loop, a ``case``, a
 function, a ``{ }`` group, a ``( )`` subshell or substitution left open at the end of a
 line, and a here-document; an ``if`` whose ``fi`` is followed by anything (``fi || true``);
-whatever follows an ``exit`` outside every ``if``; whatever follows ``set +e`` /
-``set +o errexit``, and the whole text when one sits in a body that is not followed; and a
+whatever follows an ``exit`` outside every ``if``; whatever follows a ``set`` that unsets
+errexit, wherever it stands on its line and whatever other options it carries (``set +e``,
+``set -u +e``, ``set +o errexit``, ``shopt -u -o errexit``; lab receipt 1976-v2, S01), and
+the whole text when one sits in a body that is not followed; and a
 text with a ``trap`` anywhere in it, which can rewrite the exit status. One test runs real
 bash on each of these forms and on the forms that still count, so the reading here cannot
 drift from what the shell does.
@@ -98,10 +111,11 @@ Paths are read from the repository root, where a step starts: a step with a
 ``cd`` or ``pushd`` anywhere in it.
 
 Still not seen: other shell conditions (``if [ -n "$X" ]``) are not evaluated and count as
-reachable; ``eval``, ``source``, a function or alias named ``pytest``, an ``exit`` that is
-not the first word of a line outside every ``if``, a ``cd`` or ``trap`` that is not the
-first word of its line, and a compound opened in the middle of a line are not read; and an
-action (``uses:``) that sets the environment is not seen. No job runs here: this reads what the
+reachable; ``eval``, ``source``, an alias, a function named like any other command the
+text uses (``exit``, ``set``, ``bash``), an ``exit`` that is not the first word of a line
+outside every ``if``, a ``cd`` or ``trap`` that is not the first word of its line, and a
+compound opened in the middle of a line are not read; and an action (``uses:``) that sets
+the environment is not seen. No job runs here: this reads what the
 workflows say, and the proof that a file ran is its job's own log.
 
 This covers the services whose service-local files are all named today. soil-service has its
@@ -184,7 +198,23 @@ HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w+)\1")
 # ``cd`` moves the directory pytest resolves its paths against; ``trap`` can rewrite the status.
 UNREAD = re.compile(r"^\s*(?:cd|pushd|trap)(?:\s|$)")
 ERREXIT_ON = re.compile(r"^\s*set\s+(?:-[A-Za-z]*e[A-Za-z]*(?:\s|$)|(?:-\w+\s+)*-o\s+errexit\b)")
-ERREXIT_OFF = re.compile(r"^\s*set\s+(?:\+[A-Za-z]*e|\+o\s+errexit\b)")
+# ``set`` or ``shopt`` with its words, wherever on the line it stands.
+BUILTIN = re.compile(r"(?<![\w.-])(set|shopt)((?:[ \t]+[^\s;&|()]+)*)")
+# Commands the guard reads by name: a function of the same name runs in their place.
+READ_BY_NAME = frozenset({"run_group", "pytest", "py.test", "python", "python3"})
+DEFINED = re.compile(r"(?<![\w.-])(?:function[ \t]+([\w.-]+)|([\w.-]+)[ \t]*\([ \t]*\))")
+# Files pytest takes its configuration from, in the order it looks for them, and the
+# section each needs before pytest takes it (none: the file is taken as it is).
+CONFIGURATION = {
+    "pytest.toml": None,
+    ".pytest.toml": None,
+    "pytest.ini": None,
+    ".pytest.ini": None,
+    "pyproject.toml": re.compile(r"^\s*\[tool\.pytest[.\]]", re.MULTILINE),
+    "tox.ini": re.compile(r"^\s*\[pytest\]", re.MULTILINE),
+    "setup.cfg": re.compile(r"^\s*\[tool:pytest\]", re.MULTILINE),
+}
+OUTRANKS_THE_ROOT_INI = ("pytest.toml", ".pytest.toml")
 
 
 def _never(condition: str) -> bool:
@@ -262,7 +292,56 @@ def _reachable_lines(text: str) -> list[tuple[str, int]]:
 
 
 def _switches_off(line: str) -> bool:
-    return bool(ERREXIT_OFF.match(line.split("#", 1)[0]))
+    """The line unsets errexit: ``set +e`` among other options, ``set +o errexit``, ``shopt -u``."""
+    for name, rest in BUILTIN.findall(line.split("#", 1)[0]):
+        words = rest.split()
+        if name == "shopt":
+            unsets = any(re.fullmatch(r"-[A-Za-z]*u[A-Za-z]*", word) for word in words)
+            if unsets and "errexit" in words:
+                return True
+            continue
+        for word, following in zip(words, [*words[1:], ""], strict=False):
+            if word == "+o" and following == "errexit":
+                return True
+            if re.fullmatch(r"\+[A-Za-z]*e[A-Za-z]*", word):
+                return True
+    return False
+
+
+def _replaces_a_command(text: str) -> bool:
+    """A function stands where the guard reads a command by its name.
+
+    The one ``run_group`` the guard reads is allowed; a second definition of it in any form,
+    or a function named like pytest or the interpreter, is run by bash in their place.
+    """
+    names = [
+        keyword or plain
+        for line in text.splitlines()
+        for keyword, plain in DEFINED.findall(line.split("#", 1)[0])
+    ]
+    replaced = [name for name in names if name in READ_BY_NAME]
+    return replaced != ["run_group"] * len(WRAPPER.findall(text))
+
+
+def _shadowed(path: str, root: Path = ROOT) -> bool:
+    """pytest would read another configuration file than the root pytest.ini for this file.
+
+    It takes the first one it finds from the directory its arguments share upwards, so one
+    in any directory between the file and the root may be the one, and one beside the root
+    pytest.ini that comes before it in pytest's order is. What such a file says is not read.
+    """
+    if any((root / name).is_file() for name in OUTRANKS_THE_ROOT_INI):
+        return True
+    folder = (root / path).parent
+    while folder != root and root in folder.parents:
+        for name, section in CONFIGURATION.items():
+            file = folder / name
+            if file.is_file() and (
+                section is None or section.search(file.read_text(encoding="utf-8"))
+            ):
+                return True
+        folder = folder.parent
+    return False
 
 
 def _live_lines(text: str, strict: bool = True) -> list[str]:
@@ -415,6 +494,8 @@ def _commands(
     """
     # The runner substitutes ${{ }} before the shell reads the text; its value is not known.
     text = EXPRESSION.sub("$EXPR", text)
+    if _replaces_a_command(text):
+        return []
     wrapper = _wrapper(text)
     environment = shlex.split(EXPRESSION.sub("$EXPR", addopts))
     commands: list[Command] = []
@@ -598,7 +679,7 @@ def test_every_service_local_test_file_is_named_by_a_workflow(service: str) -> N
     files = {p.relative_to(ROOT).as_posix() for p in base.rglob("test_*.py")}
     assert files, f"{service} has no test files; drop it from SERVICES"
     commands = _workflow_commands()
-    unnamed = sorted(f for f in files if not _covered(f, commands))
+    unnamed = sorted(f for f in files if not _covered(f, commands) or _shadowed(f, ROOT))
     assert unnamed == [], (
         "no pull_request command that this guard can read in full names these files; "
         "a command with an option, expansion or operator outside the module's short list "
@@ -1429,6 +1510,134 @@ def test_pytest_itself_obeys_the_ini_options_until_they_are_emptied(
     assert ("PASSED services/x/tests/test_a.py::test_target" in done.stdout) == ran
 
 
+_REPLACED = {
+    "group-function-defined-again-on-one-line": _GROUP.replace(
+        "  run_group services", "run_group() { true; }\n  run_group services"
+    ),
+    "group-function-defined-again-by-keyword": _GROUP.replace(
+        "  run_group services", "function run_group { true; }\n  run_group services"
+    ),
+    "group-function-defined-again-hiding-the-result": _GROUP.replace(
+        "  run_group services",
+        'run_group() { python -m pytest "$@" || true; }\n  run_group services',
+    ),
+    "python-is-a-function": "python() { true; }\n" + _GROUP,
+    "python-is-a-function-by-keyword": "function python { true; }\n" + _GROUP,
+    "pytest-is-a-function": "pytest() { true; }\npytest -q services/x/tests\n",
+    "pytest-is-a-function-over-lines": "pytest() {\n  true\n}\npytest -q services/x/tests\n",
+    "python3-is-a-function": ("python3() { true; }\npython3 -m pytest -q services/x/tests\n"),
+}
+
+
+@pytest.mark.parametrize("text", _REPLACED.values(), ids=_REPLACED.keys())
+def test_a_function_in_place_of_a_command_the_guard_reads_does_not_count(text, tmp_path) -> None:
+    """Lab receipt 1976-v2, A05: bash runs the function, and the step passes with no test run."""
+    done = subprocess.run(  # noqa: S603
+        ["bash", "-e", "-c", text],  # noqa: S607
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not _covered(_FILE, _commands(text))
+    assert not _covered("services/y/test_b.py", _commands(text))
+
+
+def test_another_function_beside_the_group_function_leaves_the_calls_in() -> None:
+    text = "note() { echo ready; }\nfunction mark {\n  echo ready\n}\n" + _GROUP
+    assert _covered(_FILE, _commands(text))
+
+
+# A configuration file pytest reads in place of the root pytest.ini, each with the options
+# that make pytest collect and run nothing.
+_RIVALS = {
+    "pytest.ini": "[pytest]\naddopts = --collect-only\n",
+    ".pytest.ini": "[pytest]\naddopts = --collect-only\n",
+    "pytest.toml": '[pytest]\naddopts = ["--collect-only"]\n',
+    ".pytest.toml": '[pytest]\naddopts = ["--collect-only"]\n',
+    "pyproject.toml": '[tool.pytest.ini_options]\naddopts = "--collect-only"\n',
+    "tox.ini": "[pytest]\naddopts = --collect-only\n",
+    "setup.cfg": "[tool:pytest]\naddopts = --collect-only\n",
+}
+# The same names without a pytest section: pytest goes on to the root pytest.ini.
+_BYSTANDERS = {
+    "pyproject.toml": '[project]\nname = "x"\n',
+    "tox.ini": "[tox]\nenvlist = py312\n",
+    "setup.cfg": "[metadata]\nname = x\n",
+}
+
+
+def _failing_tree(tmp_path: Path) -> Path:
+    tests = tmp_path / "services" / "x" / "tests"
+    tests.mkdir(parents=True)
+    (tests / "test_a.py").write_text("def test_target():\n    assert False\n", encoding="utf-8")
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    return tests
+
+
+def _pytest_in(tmp_path: Path) -> int:
+    environment = dict(os.environ) | {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
+    environment.pop("PYTEST_ADDOPTS", None)
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", "services/x/tests"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    return done.returncode
+
+
+@pytest.mark.parametrize("where", ["services/x/tests", "services/x", "services"])
+@pytest.mark.parametrize("name", _RIVALS)
+def test_a_configuration_file_nearer_than_the_root_ini_takes_the_file_out(
+    name, where, tmp_path
+) -> None:
+    """Lab receipt 1976-v2, B01. pytest itself confirms the failing test is not run."""
+    _failing_tree(tmp_path)
+    assert _pytest_in(tmp_path) == 1
+    assert not _shadowed(_FILE, tmp_path)
+    (tmp_path / where / name).write_text(_RIVALS[name], encoding="utf-8")
+    assert _pytest_in(tmp_path) == 0
+    assert _shadowed(_FILE, tmp_path)
+
+
+@pytest.mark.parametrize("name", ["pytest.toml", ".pytest.toml"])
+def test_a_configuration_file_that_outranks_the_root_ini_takes_every_file_out(
+    name, tmp_path
+) -> None:
+    _failing_tree(tmp_path)
+    (tmp_path / name).write_text(_RIVALS[name], encoding="utf-8")
+    assert _pytest_in(tmp_path) == 0
+    assert _shadowed(_FILE, tmp_path)
+
+
+@pytest.mark.parametrize("name", _BYSTANDERS)
+def test_a_file_without_a_pytest_section_leaves_the_file_in(name, tmp_path) -> None:
+    tests = _failing_tree(tmp_path)
+    (tests / name).write_text(_BYSTANDERS[name], encoding="utf-8")
+    assert _pytest_in(tmp_path) == 1
+    assert not _shadowed(_FILE, tmp_path)
+
+
+def test_a_configuration_file_beside_another_service_leaves_the_file_in(tmp_path) -> None:
+    _failing_tree(tmp_path)
+    other = tmp_path / "services" / "y"
+    other.mkdir()
+    (other / "pytest.ini").write_text(_RIVALS["pytest.ini"], encoding="utf-8")
+    below = tmp_path / "services" / "x" / "tests" / "data"
+    below.mkdir()
+    (below / "pytest.ini").write_text(_RIVALS["pytest.ini"], encoding="utf-8")
+    assert _pytest_in(tmp_path) == 1
+    assert not _shadowed(_FILE, tmp_path)
+
+
 _COMMAND = "pytest -q services/x/tests"
 # Shell texts in which a failing command does not fail the script under ``bash -e``.
 _SWALLOWED = {
@@ -1451,6 +1660,13 @@ _SWALLOWED = {
     "after-exit-below-a-one-line-if": "if true; then echo ready; fi\nexit 0\nCMD\n",
     "errexit-switched-off": "set +e\nCMD\necho end\n",
     "errexit-switched-off-by-name": "set +o errexit\nCMD\necho end\n",
+    "errexit-switched-off-after-another-option": "set -u +e\nCMD\necho end\n",
+    "errexit-switched-off-with-another-option": "set +ue\nCMD\necho end\n",
+    "errexit-switched-off-after-a-named-option": "set -o pipefail +o errexit\nCMD\necho end\n",
+    "errexit-switched-off-by-shopt": "shopt -u -o errexit\nCMD\necho end\n",
+    "errexit-switched-off-by-shopt-in-one-word": "shopt -uo errexit\nCMD\necho end\n",
+    "errexit-switched-off-after-a-command": "echo ready; set +e\nCMD\necho end\n",
+    "errexit-switched-off-after-and": "true && set +e\nCMD\necho end\n",
     "errexit-switched-off-in-a-function": "relax() {\n  set +e\n}\nrelax\nCMD\necho end\n",
     "exit-trap": "trap 'exit 0' EXIT\nCMD\n",
     "error-trap": "trap 'exit 0' ERR\nCMD\necho end\n",
@@ -1489,6 +1705,12 @@ _FATAL = {
     ),
     "after-a-here-document-with-an-open-brace": "cat <<EOF\nopen {\nEOF\nCMD\n",
     "after-a-here-string": "cat <<<ready\nCMD\n",
+    "after-another-option-is-set": "set -u\nCMD\necho end\n",
+    "after-another-option-is-unset": "set +u +x\nCMD\necho end\n",
+    "after-a-named-option-is-unset": "set +o pipefail\nCMD\necho end\n",
+    "after-shopt-sets-another-option": "shopt -s nullglob\nCMD\necho end\n",
+    "after-shopt-unsets-another-option": "shopt -u nullglob\nCMD\necho end\n",
+    "after-errexit-is-set-again": "set -u -e\nCMD\necho end\n",
 }
 
 
@@ -1549,6 +1771,8 @@ def test_a_script_whose_result_the_step_hides_does_not_count(call, tmp_path) -> 
         _COMMAND + "\n",
         "set -u\n" + _COMMAND + "\n",
         "set -euo pipefail\nset +e\n" + _COMMAND + "\n",
+        "set -euo pipefail\nset -u +e\n" + _COMMAND + "\n",
+        "set -e\nshopt -uo errexit\n" + _COMMAND + "\n",
         "if true; then\n  set -e\nfi\n" + _COMMAND + "\n",
         _COMMAND + "\nset -e\n",
     ],
