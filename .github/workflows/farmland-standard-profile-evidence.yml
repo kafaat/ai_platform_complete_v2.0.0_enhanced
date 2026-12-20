@@ -27,10 +27,10 @@ jobs:
           test "$(git rev-parse HEAD:services/soil-service/standards_registry.py)" = "bafe7f21fa00b79253e6516d064abde75fccc7ab"
           test "$(git rev-parse HEAD:services/soil-service/test_soil_standards_compliance.py)" = "3f3d394c01be858053e8875637fcbf6b0f44d282"
           mkdir -p "$RUNNER_TEMP/standards-evidence"
-          python -m pip install 'pytest>=8.2,<9'
-          export PYTHONPATH="$PWD/services/soil-service"
+          python -m pip install 'pytest>=8.2,<9' 'pydantic==2.13.4'
+          export PYTHONPATH="$PWD:$PWD/services/soil-service"
           set +e
-          python -m pytest -q --noconftest -c /dev/null services/soil-service/test_soil_standards_compliance.py -k profile_ref --junitxml="$RUNNER_TEMP/standards-evidence/red.xml" 2>&1 | tee "$RUNNER_TEMP/standards-evidence/red.log"
+          python -m pytest -q --noconftest -c /dev/null -p no:cacheprovider services/soil-service/test_soil_standards_compliance.py -k profile_ref --junitxml="$RUNNER_TEMP/standards-evidence/red.xml" 2>&1 | tee "$RUNNER_TEMP/standards-evidence/red.log"
           rc=${PIPESTATUS[0]}
           set -e
           test "$rc" = 1
@@ -48,7 +48,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          export PYTHONPATH="$PWD/services/soil-service"
+          export PYTHONPATH="$PWD:$PWD/services/soil-service"
           python - <<'PY'
           from pathlib import Path
           p = Path("services/soil-service/standards_registry.py")
@@ -77,8 +77,9 @@ jobs:
           assert s.count(a) == s.count(c) == s.count(anchor) == 1
           p.write_text(s.replace(a, b).replace(c, d).replace(anchor, helper + anchor))
           PY
+          test "$(git hash-object services/soil-service/standards_registry.py)" = "54b5897c9a33cc3c8536e937271865575a5201cf"
           python -m py_compile services/soil-service/standards_registry.py
-          python -m pytest -q --noconftest -c /dev/null services/soil-service/test_soil_standards_compliance.py services/soil-service/test_soil_catalog_coverage.py services/soil-service/test_soil_supersession_current_pointer.py --junitxml="$RUNNER_TEMP/standards-evidence/green.xml" 2>&1 | tee "$RUNNER_TEMP/standards-evidence/green.log"
+          python -m pytest -q --noconftest -c /dev/null -p no:cacheprovider services/soil-service/test_soil_standards_compliance.py services/soil-service/test_soil_catalog_coverage.py services/soil-service/test_soil_supersession_current_pointer.py --junitxml="$RUNNER_TEMP/standards-evidence/green.xml" 2>&1 | tee "$RUNNER_TEMP/standards-evidence/green.log"
           git diff --check
           git diff --binary --full-index -- services/soil-service/standards_registry.py > "$RUNNER_TEMP/standards-evidence/functional.patch"
           printf 'test_sha=%s\nsource_before=%s\nsource_after=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD:services/soil-service/standards_registry.py)" "$(git hash-object services/soil-service/standards_registry.py)" > "$RUNNER_TEMP/standards-evidence/identity"
