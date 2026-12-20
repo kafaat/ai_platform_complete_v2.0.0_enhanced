@@ -1,0 +1,45 @@
+name: Farmland R12 read-only regeneration
+on:
+  push:
+    branches: [codex/farmland-r12-readonly-check-20261220]
+permissions:
+  contents: read
+jobs:
+  regenerate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [546932fc73c56d264ecb00b55f779c6ef2ffd398, a79f97ce4aa56b060a866add8b97a3aaa55ccece, adb7e4fef3ae7d726c610c70fa2603b70eb55960]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - run: pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
+      - name: Run existing generators
+        run: python -u scripts/ci/verify_all_generated.py --fix
+      - name: Report tracked generated metadata changes only
+        if: always()
+        run: |
+          python - <<'PY'
+          import json,subprocess,pathlib,hashlib,difflib
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          for path in git('diff','--name-only','HEAD').decode().splitlines():
+              print('Changed',path)
+              if not path.endswith(('.md','.json','.csv','.ts','.yml','.yaml')) or path.startswith(('release/','.github/')):
+                  continue
+              new=pathlib.Path(path).read_bytes()
+              old=git('show','HEAD:'+path)
+              a,b=[s.decode().splitlines(keepends=True) for s in (old,new)]
+              changes=[[i,j,b[k:l]] for op,i,j,k,l in difflib.SequenceMatcher(None,a,b).get_opcodes() if op!='equal']
+              payload=json.dumps([path,hashlib.sha256(new).hexdigest(),changes],ensure_ascii=True)
+              if len(payload)<500000:
+                  for i in range(0,len(payload),2500):
+                      print('R12DELTA',i,json.dumps(payload[i:i+2500]))
+          PY
