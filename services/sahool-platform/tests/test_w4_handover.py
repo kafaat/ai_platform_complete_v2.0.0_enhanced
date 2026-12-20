@@ -193,12 +193,11 @@ def test_machine_identity_for_delivery(field):
     ],
 )
 def test_degraded_service_is_not_an_alternative(network, plan, reason):
-    field = "f"
     inputs = design(50)
     payload = dict(
         content_digest="a" * 64,
         status=network,
-        selected_machines=[dict(field_id=field)] if field else [],
+        selected_machines=[dict(field_id="f")],
         reservoir_balance=dict(
             hourly_scenario=dict(
                 basis="hourly_fixed_duty_planning",
@@ -223,12 +222,13 @@ def test_degraded_service_is_not_an_alternative(network, plan, reason):
             ],
         )
     s = model(inputs)
-    _, d, c = sample()
-    c = c.model_copy(update={"evaluation": s.evaluate()["evaluation_digest"]})
+    args = fixture()
+    d = args["delivery"].model_dump()
+    c = args["current"].model_copy(update={"evaluation": s.evaluate()["evaluation_digest"]})
     d["scope"] = c
     for e in d["events"]:
         e["scope"] = c
-    args = fixture()
+    args["observation"] = args["observation"].model_copy(update={"scope": c})
     args.update(scenario=s, current=c, delivery=Delivery(**d))
     review = compare(**args)
     assert review["status"] == "refer"
