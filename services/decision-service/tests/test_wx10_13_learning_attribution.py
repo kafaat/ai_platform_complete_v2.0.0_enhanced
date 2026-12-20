@@ -40,11 +40,11 @@ def test_bff_proves_authoritative_attribution():
     # The BFF now delegates the proof to the shared client guard. Inspect the
     # attribution handler itself rather than matching checks in unrelated routes.
     router = ast.parse(ROUTER)
+    handler_name = "create_learning_attribution_boundary"
     handler = next(
         node
         for node in router.body
-        if isinstance(node, ast.AsyncFunctionDef)
-        and node.name == "create_learning_attribution_boundary"
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == handler_name
     )
     source = ast.get_source_segment(ROUTER, handler)
     assert source is not None
@@ -59,14 +59,14 @@ def test_bff_proves_authoritative_attribution():
     ]
     assert len(calls) == 1
     proof = calls[0]
-    assert proof.lineno < next(node.lineno for node in handler.body if isinstance(node, ast.Return))
+    return_line = next(node.lineno for node in handler.body if isinstance(node, ast.Return))
+    assert proof.lineno < return_line
     args = {kw.arg: ast.unparse(kw.value) for kw in proof.keywords}
     assert args["tenant_id"] == "str(user.tenant_id)"
     assert args["outcome_id"] == "outcome_id"
     assert ast.literal_eval(args["learning_state"]) == "attributed"
-    assert {"learning_attribution_id", "attributed_by", "attributed_at"} <= set(
-        ast.literal_eval(args["required"])
-    )
+    required = set(ast.literal_eval(args["required"]))
+    assert {"learning_attribution_id", "attributed_by", "attributed_at"} <= required
     for key in ("model_id", "feature_set_id", "attribution_method", "label", "evidence_snapshot_id"):
         assert args[key] == f"req.{key}"
     # A delegated proof must still check both flags and the tenant on the owner reply.
