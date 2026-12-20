@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8220,
+    "files_scanned": 8217,
     "files_by_kind": {
       "backend": 1344,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2340,
-      "tests": 2989,
+      "other": 2338,
+      "tests": 2988,
       "web": 626
     },
-    "unmapped_artifacts": 3912,
-    "ambiguous_artifacts": 293,
+    "unmapped_artifacts": 3911,
+    "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4530,
-      "raw": 3690
+      "python_functional": 4528,
+      "raw": 3689
     },
-    "test_dependency_files": 2323,
-    "test_dependency_edges": 7308,
+    "test_dependency_files": 2322,
+    "test_dependency_edges": 7306,
     "test_dependency_bounded_files": 1356,
     "test_dependency_unresolved_relations": 22
   },
@@ -3569,31 +3569,31 @@
           "score": 28
         },
         {
-          "value": "/api/v1/farm-book/balances @ services/sahool-platform/api/routers/simple_farm_book.py:707",
+          "value": "/api/v1/farm-book/balances @ services/sahool-platform/api/routers/simple_farm_book.py:704",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:433",
+          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:430",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:632",
+          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:629",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/export @ services/sahool-platform/api/routers/simple_farm_book.py:733",
+          "value": "/api/v1/farm-book/export @ services/sahool-platform/api/routers/simple_farm_book.py:730",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/monthly @ services/sahool-platform/api/routers/simple_farm_book.py:667",
+          "value": "/api/v1/farm-book/monthly @ services/sahool-platform/api/routers/simple_farm_book.py:664",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:219",
+          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:222",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:251",
+          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:254",
           "score": 19
         },
         {
@@ -22535,6 +22535,14 @@
           ]
         },
         {
+          "path": "services/raster-service/change_detection.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "services/raster-service/fvc.py",
           "score": 8,
           "signals": [
@@ -24964,7 +24972,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 62,
+        "backend": 63,
         "routes": 42,
         "database": 5,
         "events": 82,
@@ -50500,10 +50508,6 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_soil_clay_preflight.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_soil_ingest_atomic.py",
       "kind": "tests"
     },
@@ -55212,6 +55216,29 @@
           "signals": [
             "content:cdse",
             "content:sentinel"
+          ]
+        },
+        {
+          "capability_id": "SAT-003",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "services/raster-service/change_detection.py",
+      "kind": "backend",
+      "candidates": [
+        {
+          "capability_id": "SAT-007",
+          "score": 11,
+          "signals": [
+            "path:Change detection",
+            "content:Change detection",
+            "dedup:Change detection=change detection"
           ]
         },
         {
@@ -90631,12 +90658,12 @@
         {
           "source": "services/sahool-platform/api/boundary_confidence.py",
           "kind": "source_read",
-          "line": 57
+          "line": 56
         },
         {
           "source": "services/sahool-platform/api/routers/market.py",
           "kind": "source_read",
-          "line": 56
+          "line": 55
         }
       ],
       "unresolved": []
@@ -109993,20 +110020,14 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
       ],
       "edges": [
         {
-          "source": "conftest.py",
-          "kind": "source_read",
-          "line": 608
-        },
-        {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 2785
+          "line": 631
         }
       ],
       "unresolved": []
@@ -110319,21 +110340,6 @@
           "source": "scripts/ci/snapshot_eligibility_separation_guard.py",
           "kind": "source_read",
           "line": 17
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "tests_v9/test_soil_clay_preflight.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "directory_reference"
-      ],
-      "edges": [
-        {
-          "source": "scripts/soil/clay_preflight.py",
-          "kind": "import",
-          "line": 10
         }
       ],
       "unresolved": []

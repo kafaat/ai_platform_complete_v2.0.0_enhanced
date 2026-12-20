@@ -339,10 +339,14 @@ jobs:
                   raise SystemExit("Invalid isolated test input")
               rows[key] = value
           pin = os.environ.get("IMAGE_PIN", "")
-          if pin:
-              if not re.fullmatch(r"[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}", pin):
-                  raise SystemExit("Invalid ZLMEDIAKIT_IMAGE")
-              rows["ZLMEDIAKIT_IMAGE"] = pin
+          missing = sorted(allowed - rows.keys())
+          if not pin:
+              missing.append("ZLMEDIAKIT_IMAGE")
+          if missing:
+              raise SystemExit("Missing isolated Compose inputs: " + ", ".join(missing))
+          if not re.fullmatch(r"[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}", pin) or pin.endswith("0" * 64):
+              raise SystemExit("Invalid ZLMEDIAKIT_IMAGE")
+          rows["ZLMEDIAKIT_IMAGE"] = pin
           password = quote(rows["APP_DB_PASSWORD"], safe="")
           rows["DATABASE_URL"] = (
               f"postgresql://sahool_app:{password}@sahool-postgres:5432/sahool"

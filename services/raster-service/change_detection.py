@@ -279,7 +279,13 @@ def detect_change(
     severe = max(abs(float(severe_threshold)), slight)
 
     valid_mask = np.isfinite(b) & np.isfinite(a)
-    delta = np.where(valid_mask, a - b, np.nan)
+    if index == "ndvi":
+        # NDVI is a normalized difference in [-1, 1] on each date.
+        # Out-of-domain operands are not observed common support, even
+        # when their difference happens to be in range.
+        valid_mask &= (b >= -1) & (b <= 1) & (a >= -1) & (a <= 1)
+    delta = np.full(b.shape, np.nan, dtype="float64")
+    np.subtract(a, b, out=delta, where=valid_mask)
 
     delta_grid: list[list] = []
     code_grid: list[list] = []

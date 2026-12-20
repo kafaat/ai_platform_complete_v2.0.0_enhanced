@@ -64,3 +64,11 @@ async def assert_scope_consistent(conn, tenant_id: str, req) -> None:
         production_unit_id=req.production_unit_id,
     ):
         raise HTTPException(status_code=409, detail=detail)
+
+
+# Entries written with v245 carry task_id. Historical expense links (v276, read-only here) are
+# append-only and apply to the original plus its existing and future children.
+BOOK_ENTRY_LINK_JOIN = """LEFT JOIN task_expense_links link ON link.tenant_id=e.tenant_id
+    AND link.entry_id=COALESCE(e.reverses_entry_id,e.settles_entry_id,e.entry_id)"""
+BOOK_ENTRY_TASK = "COALESCE(e.task_id, link.task_id)"
+BOOK_ENTRY_FIELD = "COALESCE(e.field_id, link.field_id)"

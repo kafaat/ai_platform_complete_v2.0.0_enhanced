@@ -158,8 +158,13 @@ function ScopedComparison({authScope,areaHa,fieldId,activeSeasonId,networkPlan}:
       pending=true;
       void compare(comparison.evaluationDigest);
     };
-    // Proposed UI refresh interval. Each successful quote schedules its own next check.
-    const deadline = comparison ? window.setTimeout(refresh, 300_000) : undefined;
+    // Unpinned quotes expire at the deadline even in a background tab.
+    // Pinned quotes only revalidate when visible; never send a background request.
+    const deadline = comparison ? window.setTimeout(()=>{
+      if(!comparison.evaluationDigest){
+        if(!contextChanged()) invalidate();
+      }else refresh();
+    }, 300_000) : undefined;
     window.addEventListener('focus',refresh);
     window.addEventListener('storage',contextChanged);
     window.addEventListener('offline',invalidate);
