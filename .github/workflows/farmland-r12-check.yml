@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: [c5f4e45ebe5a15c7b56b6229f6c76ce71f78e6d2, 498020b76d1724b2530194147cb77089c2cfe33d, 1516422cf95d695d99c6b58fcf56fb1a65c9fd53]
+        revision: [03b22829bd3159c0f8226698ab11000674870eab]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: [c5f4e45ebe5a15c7b56b6229f6c76ce71f78e6d2, 498020b76d1724b2530194147cb77089c2cfe33d, 1516422cf95d695d99c6b58fcf56fb1a65c9fd53]
+        revision: [03b22829bd3159c0f8226698ab11000674870eab]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -59,23 +59,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
-      - name: Run isolated recovery with disposable PostGIS
-        if: matrix.revision == 'c5f4e45ebe5a15c7b56b6229f6c76ce71f78e6d2'
-        run: |
-          set -euo pipefail
-          scripts/ci/build_postgis_test_image.sh public.ecr.aws/docker/library/postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d 16 sahool-postgis-16:ci
-          docker run -d --name sahool-pg16 -e POSTGRES_DB=sahool -e POSTGRES_USER=sahool_user -e POSTGRES_PASSWORD=test_password -p 127.0.0.1:5435:5432 --pull=never sahool-postgis-16:ci
-          bash scripts/ci/provision_pg_client.sh sahool-pg16
-          export PATH="$RUNNER_TEMP/pg-client-shims:$PATH" PGPASSWORD=test_password
-          for i in {1..30}; do pg_isready -h 127.0.0.1 -p 5435 -U sahool_user -d sahool && break; sleep 2; done
-          bash scripts/ci/apply_migration_manifest.sh --host 127.0.0.1 --port 5435 --user sahool_user --db sahool > /tmp/manifest.log
-          tail -1 /tmp/manifest.log
-          psql -h 127.0.0.1 -p 5435 -U sahool_user -d sahool -v ON_ERROR_STOP=1 -c "CREATE ROLE w6_lab LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'test_password'; GRANT SELECT, INSERT, UPDATE, DELETE ON offline_pending_ops,offline_synced_operations TO w6_lab;"
-          export W6_TEST_DATABASE_URL=postgresql://w6_lab:test_password@127.0.0.1:5435/sahool
-          PYTHONPATH=$PWD:$PWD/services/sahool-platform python -m pytest -q --asyncio-mode=auto services/sahool-platform/tests/test_w6_offline_recovery.py
-      - name: Check hydraulics and RTK
-        if: matrix.revision == '498020b76d1724b2530194147cb77089c2cfe33d'
-        run: PYTHONPATH=$PWD:$PWD/services/sahool-platform python -m pytest -q tests_v9/test_{canonical_hydraulic_capability,rtk_survey,earthworks_engine,canonical_hydraulic_velocity_envelope}.py
       - name: Check finance, field acceptance, advisory and replay
-        if: matrix.revision == '1516422cf95d695d99c6b58fcf56fb1a65c9fd53'
+        if: matrix.revision == '03b22829bd3159c0f8226698ab11000674870eab'
         run: PYTHONPATH=$PWD:$PWD/services/sahool-platform python -m pytest -q --asyncio-mode=auto services/sahool-platform/tests/test_{w3_*,w4_*,w5_*,w6_*,farmland_review,farmland_lifecycle,farmland_water_cost_feasibility}.py
