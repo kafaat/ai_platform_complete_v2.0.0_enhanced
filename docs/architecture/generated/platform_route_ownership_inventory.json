@@ -5,9 +5,9 @@
     "mapped_routes": 628,
     "surface_routes": 628
   },
-  "inventory_sha256": "fde2c437375cc38d774193878431d5515b4d1617b3a4ade5d66991ab0026e42c",
+  "inventory_sha256": "c2f6f26bb0c16b48697832c8cfb83ca17420c2a865cfee937404b77f818cf4a1",
   "map_file": "docs/architecture/platform_extraction_map.json",
-  "map_sha256": "64e70a442b88d4162b21e0c80b16851127b674f3d12437f0434c40b3305adfb7",
+  "map_sha256": "2b5afb2f732b27c3694c6376f2241efbc51574a64e58b72c164e53f41f86f3de",
   "routes": [
     {
       "classification": null,
@@ -2227,7 +2227,7 @@
       "domain_budget_counted": null,
       "file": "api/routers/seasons.py",
       "function": "field_season_state_endpoint",
-      "line": 586,
+      "line": 592,
       "method": "GET",
       "owner": "field-management-service",
       "owner_type": "system-of-record-target",

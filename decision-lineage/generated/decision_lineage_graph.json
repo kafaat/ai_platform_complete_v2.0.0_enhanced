@@ -1949,7 +1949,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 495,
+      "evidence_count": 496,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2241,6 +2241,7 @@
         "services/sahool-platform/api/temporal_arbitration.py",
         "services/sahool-platform/api/trial_engine.py",
         "services/sahool-platform/api/water_decision_bridge.py",
+        "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/api/yield_heuristics.py",
         "services/sahool-platform/api/yield_map_ingestion.py",
         "services/sahool-platform/core/agronomic_state_engine.py",
@@ -3978,6 +3979,7 @@
         "services/sahool-platform/api/routers/irrigation_recommendation.py",
         "services/sahool-platform/api/routers/tasks.py",
         "services/sahool-platform/api/water_decision_bridge.py",
+        "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/core/event_schema.py",
         "services/sahool-platform/core/learning_source_lineage.py",
         "services/sahool-platform/schemas/irrigation-contracts/v1.1-errata2/decision-evidence-envelope.schema.json",
@@ -4008,11 +4010,10 @@
         "services/soil-service/test_soil_p4_learning_owner.py",
         "services/soil-service/test_soil_p5_learning_replay_source.py",
         "services/vegetation-analysis-service/decision_bridge.py",
-        "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
-        "shared/ai/recommendation_runtime/human_review_repository.py"
+        "services/vegetation-analysis-service/test_decision_bridge_candidate.py"
       ],
       "source_evidence_count": 231,
-      "target_evidence_count": 495,
+      "target_evidence_count": 496,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4062,7 +4063,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 495,
+      "source_evidence_count": 496,
       "target_evidence_count": 56,
       "static_supported": true,
       "runtime_verified": false
@@ -4286,5 +4287,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "8d56ce143c922f420f0316ee7ef84ebd05d69486f9dff93c1ccaed769a797081"
+  "content_sha256": "af7f151206dca5422997db1ac740c9240f4b9ed537f26a8965a83917a2a49230"
 }
