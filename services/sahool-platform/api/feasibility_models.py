@@ -789,7 +789,9 @@ class QuantityDerivation(BaseModel):
 
 
 class DesignSpecification(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    """Declared specification version. Does not confer engineering approval."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     reference: Description
     revision: Description
     document_digest: Digest
@@ -851,9 +853,11 @@ def price_quantity_items(
                 "unit_price": rate.unit_price,
                 "service_life_years": rate.service_life_years,
                 "amount": item.quantity * rate.unit_price,
+                **(
+                    {"specification": item.specification.model_dump()} if item.specification else {}
+                ),
                 "quantity_source_digest": item.source_digest,
                 "quantity_source_ref": item.source_ref,
-                **({"specification": item.specification.model_dump()} if item.specification else {}),
                 "rate_source_ref": rate.source_ref,
             }
         )
@@ -870,6 +874,7 @@ class QuotedItem(BaseModel):
     quantity: float = Field(gt=0, le=1e12)
     unit_price: Money
     service_life_years: int = Field(ge=1, le=200)
+    specification: DesignSpecification | None = None
 
 
 _ANNUAL_QUANTITIES = ("annual_delivered_m3", "annual_energy_kwh")
@@ -906,7 +911,7 @@ class SupplyOption(BaseModel):
         quoted = [
             {
                 "basis": "quoted",
-                **i.model_dump(),
+                **i.model_dump(exclude_none=True),
                 "amount": i.quantity * i.unit_price,
             }
             for i in self.boq
@@ -986,10 +991,15 @@ class SupplyOption(BaseModel):
 
     def assumptions(self) -> dict[str, Any]:
         """Costed inputs with the resolved annual quantities (simulation payloads excluded)."""
-        data = self.model_dump(exclude={"derived_from", "quantity_items", "unit_rates"})
+        data = self.model_dump(
+            exclude={"derived_from", "quantity_items", "unit_rates"}, exclude_none=True
+        )
         data.update(self.resolved_quantities)
         if self.quantity_items:
-            data["quantity_items"] = [i.model_dump() for i in self.quantity_items]
+            data["quantity_items"] = [
+                i.model_dump(exclude={"specification"} if i.specification is None else set())
+                for i in self.quantity_items
+            ]
             data["unit_rates"] = [r.model_dump() for r in self.unit_rates]
         return data
 
@@ -1006,6 +1016,8 @@ class LifecycleScenario(BaseModel):
     horizon_years: int = Field(ge=1, le=100)
     discount_rate: float = Field(ge=0, le=1)
     baseline: EnergySource
+    seasonal_allocation: SeasonalAllocation | None = None
+    project_cashflows: ProjectCashflows | None = None
     options: list[SupplyOption] = Field(min_length=3, max_length=3)
     # Optional binding for field-workspace consumers; generic/manual clients omit it.
     expected_mpc_field_id: str | None = Field(default=None, min_length=1, pattern=r"\S")
@@ -1013,16 +1025,14 @@ class LifecycleScenario(BaseModel):
     # in every option.
     shared_quantity_items: list[QuantityItem] = Field(default_factory=list, max_length=500)
     shared_unit_rates: list[UnitRate] = Field(default_factory=list, max_length=500)
-    seasonal_allocation: SeasonalAllocation | None = None
-    project_cashflows: ProjectCashflows | None = None
     _shared_lines: list[dict[str, Any]] = PrivateAttr(default_factory=list)
 
     @model_validator(mode="after")
     def sources_unique(self):
-        if len({o.source for o in self.options}) != 3:
-            raise ValueError("all three distinct power sources are required")
         if self.project_cashflows is not None:
             self.project_cashflows.check_scope(self.currency, self.horizon_years)
+        if len({o.source for o in self.options}) != 3:
+            raise ValueError("all three distinct power sources are required")
         self._shared_lines = price_quantity_items(
             self.shared_quantity_items, self.shared_unit_rates, scope="scenario"
         )
@@ -1118,6 +1128,12 @@ class LifecycleScenario(BaseModel):
                 annual_costs.append(opex + renewal)
                 replacements += renewal
                 discounted += (opex + renewal) / (1 + self.discount_rate) ** year
+            # Discount numerator and delivered water at identical year ends.
+            present_volume = math.fsum(
+                o.delivered_m3 / (1 + self.discount_rate) ** year
+                for year in range(1, self.horizon_years + 1)
+            )
+            levelized = discounted / present_volume if present_volume > 0 else None
             assumptions = o.assumptions()
             provenance = deepcopy(o.quantity_provenance)
             results.append(
@@ -1130,6 +1146,9 @@ class LifecycleScenario(BaseModel):
                     "replacement_total": replacements,
                     "undiscounted_cost": capex + replacements + opex * self.horizon_years,
                     "discounted_cost": discounted,
+                    "levelized_supply_cost_per_delivered_m3": (
+                        levelized if levelized is not None and math.isfinite(levelized) else None
+                    ),
                     "quantity_provenance": provenance,
                     "boq_lines": lines,
                     "traceability_digest": canonical_digest(
@@ -1186,9 +1205,12 @@ class LifecycleScenario(BaseModel):
             "options": results,
             "shared_boq_lines": deepcopy(self._shared_lines),
         }
+        # The option digest identifies its sources. Bind the comparison context separately.
         add_incremental_finance(report)
         if self.seasonal_allocation is not None:
-            report["seasonal_allocation"] = self.seasonal_allocation.evaluate(self.options, self.currency)
+            report["seasonal_energy"] = self.seasonal_allocation.evaluate(
+                self.options, self.currency
+            )
         if self.project_cashflows is not None:
             report["project_cashflows"] = self.project_cashflows.evaluate(report)
         report["evaluation_digest"] = canonical_digest({"schema": "lcc.v1", "report": report})
@@ -1273,7 +1295,7 @@ class FeasibilityRequest(BaseModel):
     lifecycle_scenario: LifecycleScenario | None = None
     fertilizer_cost_scenario: FertilizerCostScenario | None = None
     earthworks_cost_scenario: EarthworksCostScenario | None = None
-    include_feasibility_digest: bool = False
+    include_feasibility_digest: bool = Field(default=False, strict=True)
     expected_lifecycle_digest: Digest | None = None
     expected_feasibility_digest: Digest | None = None
     expense_scope: ExpenseScope | None = None
@@ -1281,7 +1303,9 @@ class FeasibilityRequest(BaseModel):
 
     @model_validator(mode="after")
     def require_comparable_inputs(self):
-        validate_budget(self.area_ha, self.yield_t_per_ha, self.price_per_t, self.costs, self.total_cost)
+        validate_budget(
+            self.area_ha, self.yield_t_per_ha, self.price_per_t, self.costs, self.total_cost
+        )
         if self.expected_lifecycle_digest is not None and self.lifecycle_scenario is None:
             raise ValueError("lifecycle digest requires a lifecycle scenario")
         if self.nutrient_scope and self.expense_scope:

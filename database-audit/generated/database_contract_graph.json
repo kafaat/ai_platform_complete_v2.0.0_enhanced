@@ -13171,7 +13171,8 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/persisted_canonical_repositories.py"
+        "services/sahool-platform/api/persisted_canonical_repositories.py",
+        "services/sahool-platform/api/stored_nutrient_seasons.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/persisted_canonical_repositories.py"
@@ -14891,7 +14892,8 @@
     {
       "code_readers": [
         "services/field-management-service/fm_task_costs.py",
-        "services/sahool-platform/api/routers/simple_farm_book.py"
+        "services/sahool-platform/api/routers/simple_farm_book.py",
+        "services/sahool-platform/api/season_expenses.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/simple_farm_book.py"
@@ -16026,6 +16028,8 @@
         "services/sahool-platform/api/routers/yield_map_ingestion.py",
         "services/sahool-platform/api/scheduler.py",
         "services/sahool-platform/api/scouting_pins.py",
+        "services/sahool-platform/api/season_expenses.py",
+        "services/sahool-platform/api/stored_nutrient_seasons.py",
         "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/api/weather_service_client.py",
         "services/sahool-platform/api/yield_heuristics.py",
@@ -21520,11 +21524,13 @@
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
+        "services/sahool-platform/api/routers/economics.py",
         "services/sahool-platform/api/routers/field_completeness.py",
         "services/sahool-platform/api/routers/field_twin.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/harvest_traceability.py",
         "services/sahool-platform/api/routers/indicators.py",
+        "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/learning.py",
         "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/phenology.py",
@@ -21535,6 +21541,8 @@
         "services/sahool-platform/api/routers/water_twin.py",
         "services/sahool-platform/api/routers/yield_analysis.py",
         "services/sahool-platform/api/routers/yield_map_ingestion.py",
+        "services/sahool-platform/api/season_expenses.py",
+        "services/sahool-platform/api/stored_nutrient_seasons.py",
         "services/sahool-platform/api/yield_heuristics.py",
         "services/sahool-platform/core/farm_operations_ledger.py",
         "services/sahool-platform/tests/test_field_aggregate_ports.py",

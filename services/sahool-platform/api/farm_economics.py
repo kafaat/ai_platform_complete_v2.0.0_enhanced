@@ -147,8 +147,14 @@ def feasibility(
 def break_even_price(area_ha: float, yield_t_per_ha: float, total_cost: float) -> dict:
     """سعر التعادل: أدنى سعر/طن يغطّي التكاليف (لا ربح لا خسارة)."""
     total_yield = area_ha * yield_t_per_ha
-    if total_yield <= 0:
-        return {"supported": False, "message_ar": "أدخل مساحة وغلّة صحيحة."}
+    if not (
+        area_ha > 0
+        and yield_t_per_ha > 0
+        and 0 < total_yield < math.inf
+        and total_cost >= 0
+        and math.isfinite(total_cost / total_yield)
+    ):
+        return {"supported": False, "message_ar": "تحقق من المساحة والغلّة والتكلفة."}
     bep = total_cost / total_yield
     return {
         "supported": True,

@@ -51,8 +51,7 @@ def test_meter_trace(flow, uncertainty):
     for hours in (30, 70):
         total += Decimal(flow) * hours
     reading = Observation.model_validate(
-        obs.model_dump()
-        | dict(capacity_m3_per_year=total, uncertainty_m3_per_year=uncertainty)
+        obs.model_dump() | dict(capacity_m3_per_year=total, uncertainty_m3_per_year=uncertainty)
     )
     for moment, value, expected in [
         (AT - timedelta(seconds=1), reading, "refer"),

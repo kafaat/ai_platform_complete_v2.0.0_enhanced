@@ -14,7 +14,7 @@ FM-002,Farm registry,farm_management,field-management-service,1,37,25,0,20,5,83,
 FM-003,Field registry and boundaries,farm_management,field-management-service,1,40,25,7,20,5,100,
 FM-004,Season lifecycle,farm_management,field-management-service,1,28,25,2,12,5,100,
 FM-005,Crop and cultivar catalog,farm_management,UNASSIGNED,0,25,25,0,11,8,50,"service,ui,owner"
-FM-006,Farm economics,farm_management,UNASSIGNED,0,15,21,1,0,9,50,"service,mobile,owner"
+FM-006,Farm economics,farm_management,UNASSIGNED,0,15,22,1,0,9,50,"service,mobile,owner"
 FM-007,Inventory and procurement,farm_management,UNASSIGNED,0,7,19,1,8,6,67,"service,owner"
 FM-008,ERP integration,farm_management,erp-bridge,1,14,13,0,0,5,67,"ui,mobile"
 GIS-001,Field geometry validation,gis,field-management-service,1,36,25,1,6,7,100,
@@ -68,7 +68,7 @@ SEC-008,Secrets and production fail-closed,security,auth,1,0,17,0,0,4,50,"api,ui
 SOIL-001,Soil profile,soil,soil-service,1,2,2,0,0,1,67,"ui,mobile"
 SOIL-002,Soil sampling,soil,soil-service,1,17,4,0,0,7,67,"ui,mobile"
 SOIL-003,Laboratory results,soil,soil-service,1,2,0,0,1,0,67,"test,ui"
-SOIL-004,pH EC SOM nutrients,soil,soil-service,1,1,6,0,0,4,67,"ui,mobile"
+SOIL-004,pH EC SOM nutrients,soil,soil-service,1,1,7,0,0,6,67,"ui,mobile"
 SOIL-005,Soil water properties,soil,soil-service,1,0,3,0,0,1,50,"api,ui,mobile"
 WX-001,Current weather,weather,weather-service,1,2,0,0,0,0,50,"test,ui,mobile"
 WX-002,Weather forecast,weather,weather-service,1,2,0,1,0,0,67,"test,mobile"

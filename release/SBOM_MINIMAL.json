@@ -5685,7 +5685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4dd04d4b329c105af0036fb4482fb02d0c725c93e010a17eb48bde8aef8defd6"
+          "content": "b0d122baea76c9f586f70d00147b394ac4ff51b10bd6ee5b743f397506683582"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -28185,7 +28185,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e29eaee110d498e34a58280e04f7de26383cf358dc2eeeb6e70c25347ef0e72b"
+          "content": "893e42c6b3b40b6e63cf0ff0b50cd9a4307d2e5e8190b414da0b4420873b6a6b"
         }
       ],
       "name": "services/sahool-platform/api/farm_economics.py",
@@ -28215,7 +28215,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b2a8c684d00bef5adfe7782795020e65951f0fde4c34083c43c96e3718b401a1"
+          "content": "1f1a25d6cd77c73315d55ce7e417f58aee5ccdb4501b4adfb5313b326c24e30f"
+        }
+      ],
+      "name": "services/sahool-platform/api/farmland_review.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "53471e76fa17bf65e6d302fd67d32e1b68a638fa7b454ca80e062b793bd8aada"
         }
       ],
       "name": "services/sahool-platform/api/feasibility_models.py",
@@ -29045,6 +29055,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "f235e9d479590181e6218dfc91e7801db5283574e0d6e4c6321b372929592da1"
+        }
+      ],
+      "name": "services/sahool-platform/api/lifecycle_finance.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "c04652c0da93f8a30e841fa07fcc7ef2fdf4414b41773e416d8a9787792e706a"
         }
       ],
@@ -29125,6 +29145,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "05aa991f1de2aadbda3999689c1f64108970ca55f6014f65a5270d7e9e637c77"
+        }
+      ],
+      "name": "services/sahool-platform/api/nutrient_seasons.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "cc6887bef0c4280cf5091ac73b0f7aeb88257533707927ef08f89911463c0898"
         }
       ],
@@ -29195,7 +29225,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9dddbdc0805f4dd629b6bbfc1dd8ef5ec7c7b45b91e64e43feb559750a66fa54"
+          "content": "7339b2022474ba869a4ac690f1993cfd9202f6e3bd64687680b0054198ff2b4c"
         }
       ],
       "name": "services/sahool-platform/api/persisted_canonical_repositories.py",
@@ -29339,6 +29369,16 @@
         }
       ],
       "name": "services/sahool-platform/api/prescriptions.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6a4630221d80ad0bf256862aea3797719e1ee7f19847391c8b776a93cffb73ff"
+        }
+      ],
+      "name": "services/sahool-platform/api/project_cashflows.py",
       "type": "file"
     },
     {
@@ -29915,7 +29955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "44530a930229f90a834de8dc1bec5dd966dad4cd1b9a4ec0a33a7a10147ece87"
+          "content": "314faa62e0be701fdb816c2fbb8b0b1f7d4bd4e75b110fa186c24c9496bb21a5"
         }
       ],
       "name": "services/sahool-platform/api/routers/economics.py",
@@ -30275,7 +30315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6fa199ff3d74f1ded2cccc370ff4d245f41ddc5dd1ed543a9dae9d90084275d5"
+          "content": "307e3d7508e229b49cf474a2689ff1d6460c2eae4821503662f78598407ddc30"
         }
       ],
       "name": "services/sahool-platform/api/routers/internal_service.py",
@@ -31165,6 +31205,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "d3de7f968ec502db78e037929a927c75d91746ca036c224fb62c87357ffe6bcf"
+        }
+      ],
+      "name": "services/sahool-platform/api/season_expenses.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "9d513d2c17255b6c6a5abc1e19b4ce8eb9acbc65e69fc9480b49de2e173457f5"
         }
       ],
@@ -31199,6 +31249,16 @@
         }
       ],
       "name": "services/sahool-platform/api/season_simulation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6cff044a7583316a1cf4ba550c75dbbac8db36844c811c5a81d48f1063ae2d73"
+        }
+      ],
+      "name": "services/sahool-platform/api/seasonal_energy.py",
       "type": "file"
     },
     {
@@ -31339,6 +31399,16 @@
         }
       ],
       "name": "services/sahool-platform/api/spatial_sync.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "455a57a76d2d1187ba8a79bc282400570a83f79245025e2a90adb9d815d6db0d"
+        }
+      ],
+      "name": "services/sahool-platform/api/stored_nutrient_seasons.py",
       "type": "file"
     },
     {
@@ -37395,6 +37465,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "867b9f60453f57e0668d1601e78eda9deeb5c983a3e048cdcacb4f442b94a254"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_farmland_review.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "29387df5387d2bbe98327f160dc67e657a719ca5b16cdc2832baf2c53a31aee6"
         }
       ],
@@ -40775,10 +40855,170 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "c92037d2effa246ad1013f2fd23d2999c2e4bbd9d77346e3df6be0f74135b71a"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_book_policy.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d862f584275c6dc1c191def44226cb72cb011c095c9979ab1354857e5b328794"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_boq.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c12ebbf2d5d62284b4fdb02e8a2fa98bdf03ee547f0f609b0d1a43035c92cef4"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_budget_inputs.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a1f5bbb9512110f4840b68cdb103df0b897f017b4958214d11bb5a4a50f4f88d"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_cash_http.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9ed191f85c2e02fce25ee3c3ac176378e4317c18dbc687d84a3ec981344904e5"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_economic_review.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "11bc3ba071e07838a3405ab3839dad646717637a2303436c4f4646fb4ad207f2"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_energy.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4a9f75c081f3d828eb4d3f0cf63d19d376ab1806b3371bfc53217f31ef991700"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_finance.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "eca69504abfb5163e02c86eaa3440613975a2b5cdfbe6e2cc2d31a19a7c17beb"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_nutrient_seasons.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b017228ec182ea8709e387abf96111bbe63e7b2b8bfb1bed089e5af91669b719"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_owner_season.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5dd9c5edd7931fcb3216e3cab097fdba28c8eb1b15df477d1f635c879b029388"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_project_cashflows.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "776fc1bc48e4ae9350e1999591a758de60391abf970fa30f238d36bc94df76d9"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_revalidation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e1a1ce5f7f413d37e1385f67a31b8f0715d9f09499282814b26e9c8c5fd3987a"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_specification.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "dec35ffb78135ea9e28482069dea22457d66068e3cd1b14765769b735559310c"
         }
       ],
       "name": "services/sahool-platform/tests/test_w4_09_retired_dead_routes.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "90457627f8050a4d471dd797fedb82712b5e4105806b3a6c70bae08d66d991e4"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w4_handover.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b7f2252f8a60b687e11983e57a449fd337f2b74e666193f65f643404ac4499f4"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w5_decision_review.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0df632819e3a98a90a16215c737bfa951e0890760b4bb2b3c3037a9af306064b"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w6_farmland_recovery.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4623fd02450c27d737cb44a0ac374110425bb67ff5ae78d671ed9a198ed085ed"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w6_farmland_reference.py",
       "type": "file"
     },
     {

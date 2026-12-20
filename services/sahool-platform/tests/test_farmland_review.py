@@ -118,8 +118,18 @@ def test_replay():
 @pytest.mark.parametrize(
     "bad",
     [
-        "scope", "order", "actor", "unit", "cost", "missing", "digest", "repeat", "currency",
-        "tolerance", "future", "ncr",
+        "scope",
+        "order",
+        "actor",
+        "unit",
+        "cost",
+        "missing",
+        "digest",
+        "repeat",
+        "currency",
+        "tolerance",
+        "future",
+        "ncr",
     ],
 )
 def test_stop(bad):

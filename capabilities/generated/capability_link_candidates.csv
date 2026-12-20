@@ -140,8 +140,11 @@ DEC-003,test,services/decision-service/tests/test_wx11_5_model_activation_approv
 DEC-003,test,services/sahool-platform/tests/test_decision_approve_permission.py,3,applied
 DEC-003,test,services/sahool-platform/tests/test_decision_review_endpoint.py,3,applied
 DEC-003,test,services/sahool-platform/tests/test_decision_review_queue_endpoint.py,3,applied
+DEC-003,test,services/sahool-platform/tests/test_farmland_review.py,3,applied
 DEC-003,test,services/sahool-platform/tests/test_mcp_streaming_review_artifacts.py,3,applied
 DEC-003,test,services/sahool-platform/tests/test_review_fixes.py,3,applied
+DEC-003,test,services/sahool-platform/tests/test_w3_economic_review.py,3,applied
+DEC-003,test,services/sahool-platform/tests/test_w5_decision_review.py,3,applied
 DEC-003,test,services/vegetation-analysis-service/test_rs_review_hardening.py,3,applied
 DEC-003,test,tests_v9/test_ai_agronomist_approval_identity_t11.py,3,applied
 DEC-003,test,tests_v9/test_ai_approval_audit_v55.py,3,applied
@@ -1205,6 +1208,7 @@ FM-004,test,services/sahool-platform/tests/test_season_state_sources.py,3,applie
 FM-004,test,services/sahool-platform/tests/test_season_state_weather_inputs.py,3,applied
 FM-004,test,services/sahool-platform/tests/test_season_weather_contract.py,3,applied
 FM-004,test,services/sahool-platform/tests/test_v26_water_twin_season_context.py,3,applied
+FM-004,test,services/sahool-platform/tests/test_w3_owner_season.py,3,applied
 FM-004,test,services/scout-ingest-service/tests/test_season_live.py,3,applied
 FM-004,test,tests_v9/test_digital_twin_season_live_pg.py,3,applied
 FM-004,test,tests_v9/test_export_season_runs_for_golden.py,3,applied
@@ -1324,8 +1328,8 @@ FM-005,test,tests_v9/test_supervisor_crop_model_agriai_routing.py,3,applied
 FM-005,test,tests_v9/test_variety_catalog_reference_only_barrier.py,3,applied
 FM-005,test,tests_v9/test_variety_policy_resolution.py,3,applied
 FM-006,api,GET /api/v1/decision/economics @ services/sahool-platform/api/routers/decision_impact.py:181,2,applied
-FM-006,api,GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:175,2,applied
-FM-006,api,GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:117,4,applied
+FM-006,api,GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:287,2,applied
+FM-006,api,GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:163,4,applied
 FM-006,api,GET /api/v1/farm-ledger/budgets/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:530,2,applied
 FM-006,api,GET /api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:606,2,applied
 FM-006,api,GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:30,2,applied
@@ -1333,7 +1337,7 @@ FM-006,api,GET /api/v1/registry/cost-profiles @ services/sahool-platform/api/rou
 FM-006,api,GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147,2,applied
 FM-006,api,GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:428,2,applied
 FM-006,api,POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:618,2,applied
-FM-006,api,POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:123,2,applied
+FM-006,api,POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:169,2,applied
 FM-006,api,POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:464,2,applied
 FM-006,api,POST /api/v1/scenario/economics @ services/sahool-platform/api/routers/scenario.py:141,2,applied
 FM-006,api,POST /internal/seasons/{season_id}/costs @ services/scout-ingest-service/season_api.py:624,2,applied
@@ -1342,6 +1346,7 @@ FM-006,test,services/sahool-platform/tests/test_cost_governance.py,3,applied
 FM-006,test,services/sahool-platform/tests/test_farmland_water_cost_feasibility.py,3,applied
 FM-006,test,services/sahool-platform/tests/test_p2_6_platform_route_budget_reduction.py,3,applied
 FM-006,test,services/sahool-platform/tests/test_profit_aware_decision_endpoint.py,3,applied
+FM-006,test,services/sahool-platform/tests/test_w3_budget_inputs.py,3,applied
 FM-006,test,services/sahool-platform/tests/test_water_cost_numeric_contract.py,3,applied
 FM-006,test,services/soil-service/test_reclamation_economics_drainage_identity_witness.py,3,applied
 FM-006,test,services/soil-service/test_reclamation_economics_owner_link.py,3,applied
@@ -2917,6 +2922,7 @@ SOIL-004,api,POST /api/v1/nutrients/4r-plan @ services/sahool-platform/api/route
 SOIL-004,service,services/soil-service/main.py,10,applied
 SOIL-004,test,services/sahool-platform/tests/test_nutrient_4r.py,3,applied
 SOIL-004,test,services/sahool-platform/tests/test_nutrient_calibration.py,3,applied
+SOIL-004,test,services/sahool-platform/tests/test_w3_nutrient_seasons.py,3,applied
 SOIL-004,test,tests_v9/test_canonical_nutrient_ledger.py,3,applied
 SOIL-004,test,tests_v9/test_canonical_nutrient_ledger_contract.py,3,applied
 SOIL-004,test,tests_v9/test_nutrient_ledger_worker_revalidation.py,3,applied

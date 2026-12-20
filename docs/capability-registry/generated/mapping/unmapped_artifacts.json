@@ -7016,6 +7016,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/sahool-platform/api/lifecycle_finance.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/sahool-platform/api/manual_converter.py",
     "kind": "backend"
   },
@@ -7085,6 +7089,10 @@
   },
   {
     "path": "services/sahool-platform/api/prescription_shapefile.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/sahool-platform/api/project_cashflows.py",
     "kind": "backend"
   },
   {
@@ -10328,7 +10336,51 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_w3_book_policy.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_boq.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_budget_inputs.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_cash_http.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_economic_review.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_finance.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_project_cashflows.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_revalidation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_specification.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_w4_09_retired_dead_routes.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w4_handover.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w5_decision_review.py",
     "kind": "tests"
   },
   {
