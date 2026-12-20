@@ -287,16 +287,24 @@ def test_past_farm_projection_and_withdrawal_revisit_the_balance(monkeypatch, wi
         local_today=today, records=2, measured=1 if withdraw else 2, volume_m3=500, area_ha=1
     )
     conn.fetchval.return_value = 1
-    refresh = AsyncMock(return_value={
-        "balance_recomputed_by_worker": False,
-        "ledger_recomputed_dates": [] if withdraw else [day.isoformat()],
-        "ledger_chain_stale_from": day.isoformat() if withdraw else None,
-    })
+    refresh = AsyncMock(
+        return_value={
+            "balance_recomputed_by_worker": False,
+            "ledger_recomputed_dates": [] if withdraw else [day.isoformat()],
+            "ledger_chain_stale_from": day.isoformat() if withdraw else None,
+        }
+    )
     monkeypatch.setattr(ledger, "_refresh_farm_chain", refresh)
-    result = asyncio.run(project_farm_water_to_ledger(
-        conn, tenant_id="t", field_id="f", record_date=day, reporter="r",
-        auto_created_by="water-balance-auto",
-    ))
+    result = asyncio.run(
+        project_farm_water_to_ledger(
+            conn,
+            tenant_id="t",
+            field_id="f",
+            record_date=day,
+            reporter="r",
+            auto_created_by="water-balance-auto",
+        )
+    )
     refresh.assert_awaited_once_with(conn, field_id="f", booked_date=day, today=today)
     assert result["balance_recomputed"] is (not withdraw)
     if withdraw:
@@ -310,8 +318,13 @@ def test_past_farm_projection_and_withdrawal_revisit_the_balance(monkeypatch, wi
 
 @pytest.mark.parametrize(
     "net,gross,reason",
-    [(2, 0, None), (0, 0, None), (1, 0, "mixed_water_basis"),
-     (1, 1, "mixed_water_basis"), (0, 2, "missing_efficiency_snapshot")],
+    [
+        (2, 0, None),
+        (0, 0, None),
+        (1, 0, "mixed_water_basis"),
+        (1, 1, "mixed_water_basis"),
+        (0, 2, "missing_efficiency_snapshot"),
+    ],
 )
 def test_projection_distinguishes_meter_basis(net, gross, reason):
     import asyncio
@@ -321,14 +334,25 @@ def test_projection_distinguishes_meter_basis(net, gross, reason):
     day = date(2026, 12, 1)
     conn = AsyncMock()
     conn.fetchrow.return_value = dict(
-        local_today=day, records=2, measured=2, volume_m3=500, area_ha=1,
-        net_records=net, gross_records=gross,
+        local_today=day,
+        records=2,
+        measured=2,
+        volume_m3=500,
+        area_ha=1,
+        net_records=net,
+        gross_records=gross,
     )
     conn.fetchval.return_value = 1
-    result = asyncio.run(project_farm_water_to_ledger(
-        conn, tenant_id="t", field_id="f", record_date=day, reporter="r",
-        auto_created_by="water-balance-auto",
-    ))
+    result = asyncio.run(
+        project_farm_water_to_ledger(
+            conn,
+            tenant_id="t",
+            field_id="f",
+            record_date=day,
+            reporter="r",
+            auto_created_by="water-balance-auto",
+        )
+    )
     if reason:
         assert result["reason"] == reason
         assert result["withdrawn_projection"]
@@ -349,18 +373,31 @@ def test_unusable_projection_retracts_only_own_figure(monkeypatch, changed, with
     conn = AsyncMock()
     day = date(2026, 12, 1)
     conn.fetchrow.return_value = {
-        "local_today": date(2026, 12, 2), "records": 1, "measured": 1,
-        "volume_m3": 20, "area_ha": 1, **changed,
+        "local_today": date(2026, 12, 2),
+        "records": 1,
+        "measured": 1,
+        "volume_m3": 20,
+        "area_ha": 1,
+        **changed,
     }
     conn.fetchval.return_value = 1 if withdrawn else None
-    refresh = AsyncMock(return_value={
-        "ledger_recomputed_dates": [], "ledger_chain_stale_from": day.isoformat(),
-    })
+    refresh = AsyncMock(
+        return_value={
+            "ledger_recomputed_dates": [],
+            "ledger_chain_stale_from": day.isoformat(),
+        }
+    )
     monkeypatch.setattr(ledger, "_refresh_farm_chain", refresh)
-    result = asyncio.run(project_farm_water_to_ledger(
-        conn, tenant_id="t", field_id="f", record_date=day, reporter="r",
-        auto_created_by="water-balance-auto",
-    ))
+    result = asyncio.run(
+        project_farm_water_to_ledger(
+            conn,
+            tenant_id="t",
+            field_id="f",
+            record_date=day,
+            reporter="r",
+            auto_created_by="water-balance-auto",
+        )
+    )
     assert conn.fetchval.await_args.args[0] == FARM_LEDGER_PROJECTION_WITHDRAW_SQL
     assert result.get("withdrawn_projection", False) is withdrawn
     assert refresh.await_count == int(withdrawn)

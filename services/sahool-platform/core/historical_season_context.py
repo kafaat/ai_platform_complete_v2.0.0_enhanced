@@ -110,7 +110,8 @@ def compose_historical_season_context(
     # Completeness concerns the recorded irrigation events in this window only.
     # A missing depth or a low-confidence report is not evidence of zero water.
     irrigation_events = [
-        e for e in event_rows
+        e
+        for e in event_rows
         if e.get("event_type") == "irrigation" and _in_window(e.get("event_date"))
     ]
     trusted_irrigation = [
