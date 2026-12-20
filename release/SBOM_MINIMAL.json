@@ -42355,7 +42355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ba6661530ec72e5f4d9bced59b0cf85a6a0edd27ee2991d62edd67f1cf272970"
+          "content": "49f9438a1592e2800e3b289707139285b6a3acd302d46840159f54487d19a863"
         }
       ],
       "name": "services/soil-service/standards_registry.py",
@@ -42875,7 +42875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "75f1b1b56299bc8c2dc47a8cf0cfe3aab490c851edd59798cb3fc515c0bb22c9"
+          "content": "658eef6be0836a3253ac52418fbfc699071039beba8546f7a47727b98ad65ff2"
         }
       ],
       "name": "services/soil-service/test_soil_standards_compliance.py",

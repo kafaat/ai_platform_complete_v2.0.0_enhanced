@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 969,
+      "evidence_count": 970,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -821,6 +821,7 @@
         "services/soil-service/soil_store.py",
         "services/soil-service/soilgrids_client.py",
         "services/soil-service/spatial_validation.py",
+        "services/soil-service/standards_registry.py",
         "services/soil-service/terrain_d8.py",
         "services/soil-service/test_analog_cohort_identity.py",
         "services/soil-service/test_canonical_soil_profile.py",
@@ -3787,7 +3788,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 969,
+      "source_evidence_count": 970,
       "target_evidence_count": 640,
       "static_supported": true,
       "runtime_verified": false
@@ -4286,5 +4287,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "8d56ce143c922f420f0316ee7ef84ebd05d69486f9dff93c1ccaed769a797081"
+  "content_sha256": "2b66bbf5425aa3ce128318e1faca0df9c3ef7015f327358991254710676155b3"
 }

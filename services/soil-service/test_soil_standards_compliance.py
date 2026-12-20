@@ -905,9 +905,7 @@ def test_observation_cannot_postdate_evaluation_without_an_age_limit(
         assert report.results[0].evidence["observed"]["age_days"] < 0
 
 
-@pytest.mark.parametrize(
-    "refs", [("TEST-STD@v1", "TEST-STD@v1"), ("TEST-STD", "TEST-STD@v1")]
-)
+@pytest.mark.parametrize("refs", [("TEST-STD@v1", "TEST-STD@v1"), ("TEST-STD", "TEST-STD@v1")])
 def test_profile_ref_aliases_cannot_duplicate_clause_evidence(refs):
     registry = StandardsRegistry()
     registry.register(_std("v1", date(2000, 1, 1)))
@@ -939,9 +937,7 @@ def test_profile_ref_identity_preserves_distinct_explicit_editions():
     registry.register_profile(
         ComplianceProfile("farm-180-distinct", "YE", ("TEST-STD@v1", "TEST-STD@v2"))
     )
-    report = evaluate_profile(
-        registry, "farm-180-distinct", [_obs("ece_ds_m", 1.0, "dS/m")], on=ON
-    )
+    report = evaluate_profile(registry, "farm-180-distinct", [_obs("ece_ds_m", 1.0, "dS/m")], on=ON)
     assert [row.standard_ref for row in report.results] == ["TEST-STD@v1", "TEST-STD@v2"]
     assert report.counts["pass"] == 2
     assert report.legally_binding is False
