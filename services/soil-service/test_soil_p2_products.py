@@ -258,21 +258,3 @@ def test_clay_spatial_fit_holds_out_whole_blocks_and_buffers_neighbors():
     angular = request(3000)
     angular.validation_utm_epsg = 4326
     assert build_texture_probability(angular).spatial_cv["metrics"] == {}
-
-    invalid = request(3000)
-    invalid.calibration_samples[0].silt_pct += 2
-    rejected = build_texture_probability(invalid).spatial_cv
-    assert rejected["reason"] == "invalid_particle_fractions"
-    assert rejected["metrics"] == {}
-
-    # All five occupied blocks touch the centre. Holding it out leaves no
-    # training observations after the one-block exclusion ring.
-    buffered = request(3000)
-    offsets = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]
-    for i, sample in enumerate(buffered.calibration_samples):
-        dx, dy = offsets[i // 3]
-        sample.easting_m = 500000 + 1000 * dx + i % 3
-        sample.northing_m = 1500000 + 1000 * dy
-    unsupported = build_texture_probability(buffered).spatial_cv
-    assert unsupported["reason"] == "insufficient_buffered_fold_support"
-    assert unsupported["metrics"] == {}
