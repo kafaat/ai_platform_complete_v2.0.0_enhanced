@@ -143,3 +143,18 @@ def test_confidence_and_warnings_propagate():
     assert d["calibrated"] is False
     assert "تحذير تربة" in d["warnings_ar"]
     assert "ملاحظة خطّة" in d["warnings_ar"]
+
+
+@pytest.mark.parametrize(
+    ("assumptions", "expected_quality"),
+    [(["uncalibrated_model"], "medium"), (["default_soil", "uniform_forecast"], "high")],
+)
+def test_quality_threshold_and_assumptions_survive_decision(assumptions, expected_quality):
+    from api.data_quality import assess_data_quality
+
+    q = assess_data_quality(assumptions)
+    d = unified_decision(_twin(), _plan(), q)
+    assert d["confidence"] == pytest.approx(0.80)
+    assert d["data_quality"] == expected_quality
+    assert d["assumptions"] == assumptions
+    assert d["calibrated"] is False

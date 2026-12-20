@@ -398,7 +398,27 @@ class ChangeGridIdentity(BaseModel):
     cols: int = Field(ge=1, le=256)
 
 
+class ChangeComparisonEvidence(BaseModel):
+    """Pair-specific measurements declared by the authenticated raster caller.
+
+    This is metadata for screening, never proof of a cause or a field intervention.
+    Registration is measured on the input grid, in pixels.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+    evidence_id: str = Field(min_length=1, max_length=128)
+    registration_rmse_px: FiniteFloat = Field(ge=0)
+    sensor_before: str = Field(min_length=1, max_length=80)
+    sensor_after: str = Field(min_length=1, max_length=80)
+    baseline_before: str = Field(min_length=1, max_length=80)
+    baseline_after: str = Field(min_length=1, max_length=80)
+    processing_level_before: str = Field(min_length=1, max_length=80)
+    processing_level_after: str = Field(min_length=1, max_length=80)
+    phenology_comparable: bool
+
+
 class ChangeDetectRequest(BaseModel):
+    comparison_evidence: ChangeComparisonEvidence | None = None
     field_id: str
     index: str = "ndvi"
     date_before: str
@@ -416,6 +436,14 @@ class ChangeDetectRequest(BaseModel):
 
     @model_validator(mode="after")
     def aligned_spatial_support(self):
+        if self.comparison_evidence is not None:
+            start = datetime.strptime(self.date_before, "%Y-%m-%d").date()
+            end = datetime.strptime(self.date_after, "%Y-%m-%d").date()
+            if start >= end or (start.isoformat(), end.isoformat()) != (
+                self.date_before,
+                self.date_after,
+            ):
+                raise ValueError("change_comparison_requires_ordered_iso_dates")
         before, after = self.grid_before_identity, self.grid_after_identity
         if before is None and after is None:
             return self

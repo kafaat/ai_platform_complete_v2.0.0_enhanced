@@ -14,7 +14,9 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 SCHEMA_VERSION = "canonical_hydraulic_capability.v1"
-PRODUCT_VERSION = "hydraulic-capability/1.0.0"
+PRODUCT_VERSION = "hydraulic-capability/1.2.0"
+HYDRAULIC_REQUALIFICATION_REQUIRED = "canonical_hydraulic_capability_requalification_required"
+HYDRAULIC_VERSION_MISMATCH = "hydraulic_capability_product_version_mismatch"
 RHO_WATER = 998.2
 G = 9.80665
 KINEMATIC_VISCOSITY = 1.004e-6
@@ -29,7 +31,10 @@ def _digest(payload: Any) -> str:
 def _finite(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError:
+        return None
     return value if math.isfinite(value) else None
 
 
@@ -43,7 +48,7 @@ def _interp(points: list[dict[str, Any]], flow_lps: float, key: str) -> float | 
     valid.sort()
     if len(valid) < 2 or flow_lps < valid[0][0] or flow_lps > valid[-1][0]:
         return None
-    for (q0, y0), (q1, y1) in zip(valid, valid[1:], strict=True):
+    for (q0, y0), (q1, y1) in zip(valid, valid[1:], strict=False):
         if q0 <= flow_lps <= q1:
             if abs(q1 - q0) < 1e-12:
                 return y0
@@ -123,10 +128,20 @@ def build_canonical_hydraulic_capability(
     segments: list[dict[str, Any]],
     target: dict[str, Any],
 ) -> CanonicalHydraulicCapability | dict[str, Any]:
-    if well_capability.get("status") != "verified" or not well_capability.get(
-        "operational_eligible"
+    if (
+        well_capability.get("status") != "verified"
+        or well_capability.get("operational_eligible") is not True
     ):
         return {"status": "blocked", "reason": "verified_well_capability_required"}
+    # Legacy owner exports can omit the scope. An explicit scope must always
+    # agree with the caller; never relabel a foreign asset as local.
+    if not all(isinstance(v, str) and v.strip() for v in (tenant_id, project_id)) or any(
+        not isinstance(asset, dict)
+        or asset.get("tenant_id", tenant_id) != tenant_id
+        or asset.get("project_id", project_id) != project_id
+        for asset in (well_capability, pump, target, *(segments or []))
+    ):
+        return {"status": "blocked", "reason": "hydraulic_owner_scope_mismatch"}
     pump_id = str(pump.get("pump_id") or pump.get("id") or "")
     target_id = str(target.get("target_asset_id") or target.get("id") or "")
     well_id = str(well_capability.get("well_id") or "")
@@ -139,12 +154,39 @@ def build_canonical_hydraulic_capability(
     ):
         return {"status": "blocked", "reason": "certified_mainline_segments_required"}
 
-    curve = list(pump.get("curve_points") or [])
+    curve = pump.get("curve_points") or []
+    if not isinstance(curve, (list, tuple)) or not all(isinstance(p, dict) for p in curve):
+        return {"status": "blocked", "reason": "invalid_pump_curve"}
+    # Bisection assumes a single feasible interval. Never bridge a missing
+    # ordinate, silently choose one of two heads, or use a scalar to fill a
+    # hole in a partially specified efficiency curve.
+    has_efficiency = any("efficiency" in p for p in curve)
+    knots = []
+    for point in curve:
+        q = _finite(point.get("flow_lps"))
+        head = _finite(point.get("head_m"))
+        if q is None or q < 0 or head is None or head < 0:
+            return {"status": "blocked", "reason": "invalid_pump_curve"}
+        if has_efficiency:
+            efficiency = _finite(point.get("efficiency"))
+            if efficiency is None or not 0 <= efficiency <= 1 or (q > 0 and efficiency == 0):
+                return {"status": "blocked", "reason": "invalid_pump_efficiency_curve"}
+        knots.append((q, head))
+    knots.sort()
+    if any(
+        q1 - q0 < 1e-12 or h1 > h0 for (q0, h0), (q1, h1) in zip(knots, knots[1:], strict=False)
+    ):
+        return {"status": "blocked", "reason": "ambiguous_or_nonmonotonic_pump_curve"}
     max_well_flow = _finite(well_capability.get("maximum_flow_lps"))
     required_pressure_bar = _finite(target.get("required_inlet_pressure_bar"))
     elevation_gain_m = _finite(target.get("elevation_gain_m"))
     motor_efficiency = _finite(pump.get("motor_efficiency"))
-    if max_well_flow is None or max_well_flow <= 0 or required_pressure_bar is None:
+    if (
+        max_well_flow is None
+        or max_well_flow <= 0
+        or required_pressure_bar is None
+        or required_pressure_bar < 0
+    ):
         return {"status": "blocked", "reason": "well_flow_or_terminal_pressure_missing"}
     if elevation_gain_m is None:
         return {"status": "blocked", "reason": "elevation_profile_required"}
@@ -193,9 +235,7 @@ def build_canonical_hydraulic_capability(
             "specific": specific,
         }
 
-    curve_flows = sorted(
-        q for p in curve if (q := _finite(p.get("flow_lps"))) is not None and q >= 0
-    )
+    curve_flows = [q for q, _ in knots]
     if len(curve_flows) < 2:
         return {"status": "blocked", "reason": "pump_curve_requires_two_or_more_points"}
     upper = min(max_well_flow, curve_flows[-1])
@@ -203,8 +243,45 @@ def build_canonical_hydraulic_capability(
     if lower > upper:
         return {"status": "blocked", "reason": "pump_curve_outside_well_operating_range"}
 
+    # The published capacity is consumed independently of the evaluated flow.
+    # Bound it by each commissioned pipe's own velocity envelope, not by a
+    # comparison of the largest velocity with the smallest unrelated limit.
+    velocity_caps = []
+    for segment in segments:
+        diameter_mm = _finite(segment.get("internal_diameter_mm"))
+        velocity_limit = _finite(segment.get("maximum_velocity_m_s"))
+        if diameter_mm is None or diameter_mm <= 0 or velocity_limit is None or velocity_limit <= 0:
+            return {"status": "blocked", "reason": "certified_mainline_velocity_limit_required"}
+        minor_k = _finite(segment.get("minor_loss_k", 0.0))
+        length = _finite(segment.get("length_m"))
+        roughness = _finite(segment.get("absolute_roughness_mm"))
+        if (
+            minor_k is None
+            or minor_k < 0
+            or length is None
+            or length <= 0
+            or roughness is None
+            or roughness < 0
+        ):
+            return {"status": "blocked", "reason": "invalid_mainline_loss_inputs"}
+        velocity_caps.append(math.pi * (diameter_mm / 1000.0) ** 2 / 4.0 * velocity_limit * 1000.0)
+    velocity_cap = min(velocity_caps)
+    upper = min(upper, velocity_cap)
+    if lower > upper:
+        return {
+            "status": "blocked",
+            "reason": "mainline_velocity_limit_outside_pump_operating_range",
+        }
+
+    requested = _finite(target.get("requested_flow_lps"))
+    if target.get("requested_flow_lps") is not None and requested is None:
+        return {"status": "blocked", "reason": "invalid_requested_flow"}
+    if requested is not None and requested < lower:
+        return {"status": "blocked", "reason": "requested_flow_below_pump_operating_range"}
+
     low, high = lower, upper
-    if (_finite(evaluate(low).get("margin_head")) or -math.inf) < 0:
+    starting_margin = _finite(evaluate(low).get("margin_head"))
+    if starting_margin is None or starting_margin < 0:
         max_flow = 0.0
     else:
         for _ in range(60):
@@ -216,7 +293,8 @@ def build_canonical_hydraulic_capability(
                 high = mid
         max_flow = low
 
-    requested = _finite(target.get("requested_flow_lps")) or max_flow
+    if requested is None:
+        requested = max_flow
     evaluated_flow = min(requested, max_flow) if max_flow > 0 else lower
     result = evaluate(evaluated_flow)
     blockers: list[str] = []
@@ -225,10 +303,7 @@ def build_canonical_hydraulic_capability(
         blockers.append("INSUFFICIENT_PUMP_HEAD")
     if requested > max_flow + 1e-6:
         blockers.append("REQUESTED_FLOW_EXCEEDS_HYDRAULIC_CAPABILITY")
-    maximum_velocity_limit = min(
-        (_finite(s.get("maximum_velocity_m_s")) or math.inf) for s in segments
-    )
-    if result["max_velocity"] is not None and result["max_velocity"] > maximum_velocity_limit:
+    if requested > velocity_cap + 1e-6:
         blockers.append("MAINLINE_VELOCITY_TOO_HIGH")
     for segment in segments:
         rating_bar = _finite(segment.get("pressure_rating_bar"))
@@ -240,7 +315,11 @@ def build_canonical_hydraulic_capability(
             pump_discharge_bar = result["pump_head"] * RHO_WATER * G / 100000.0
             if pump_discharge_bar > rating_bar:
                 blockers.append("MAINLINE_PRESSURE_RATING_EXCEEDED")
-    if result["pump_eff"] is None:
+    if (
+        result["pump_eff"] is None
+        or not 0 < result["pump_eff"] <= 1
+        or _finite(result["specific"]) is None
+    ):
         blockers.append("PUMP_EFFICIENCY_UNAVAILABLE")
 
     base = {
@@ -292,13 +371,19 @@ def hydraulic_capability_to_mpc_constraints(
     data = (
         capability.to_dict() if isinstance(capability, CanonicalHydraulicCapability) else capability
     )
-    if data.get("status") != "verified" or not data.get("operational_eligible"):
+    if data.get("status") != "verified" or data.get("operational_eligible") is not True:
         return {
             "status": "blocked",
             "reason": "canonical_hydraulic_capability_not_operational",
             "blocking_reasons": list(
                 data.get("blocking_reasons") or [data.get("reason") or "unknown"]
             ),
+        }
+    if data.get("product_version") != PRODUCT_VERSION:
+        return {
+            "status": "blocked",
+            "reason": HYDRAULIC_REQUALIFICATION_REQUIRED,
+            "blocking_reasons": [HYDRAULIC_VERSION_MISMATCH],
         }
     return {
         "status": "available",

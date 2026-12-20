@@ -63,8 +63,8 @@ class SeasonEstimate {
       }),
     );
     final digest = json['feasibility_digest'];
-    if ((digest != null &&
-            (digest is! String || !digestPattern.hasMatch(digest))) ||
+    if (digest is! String ||
+        !digestPattern.hasMatch(digest) ||
         (expectedDigest != null && digest != expectedDigest)) {
       throw const FormatException('forecast changed or invalid digest');
     }
@@ -104,7 +104,7 @@ class SeasonEstimate {
       revenue,
       net as num?,
       scoped ? Map.unmodifiable(totals) : null,
-      digest: digest as String?,
+      digest: digest,
     );
   }
 }

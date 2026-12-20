@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 from test_farmland_lifecycle import comparison, model
 
-from shared.precision_agriculture.irrigation_economics import SeasonalAllocation
+from shared.farmland.seasonal_energy import SeasonalAllocation
 
 
 def split():

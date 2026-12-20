@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from api import irrigation_runtime_orchestrator as mod
+from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
+from api.canonical_irrigation_capability_graph import PRODUCT_VERSION as GRAPH_VERSION
 from httpx import ASGITransport, AsyncClient
 
 D = hashlib.sha256(b"x").hexdigest()
@@ -28,8 +30,13 @@ class FakeConn:
             return {
                 "payload": self.jsonb(
                     {
+                        "product_version": GRAPH_VERSION,
                         "status": "verified",
                         "operational_eligible": True,
+                        "evidence": {
+                            "hydraulic_capability_digest": D,
+                            "hydraulic_product_version": HYDRAULIC_VERSION,
+                        },
                         "maximum_flow_lps": 40.0,
                         "maximum_daily_depth_mm": 20.0,
                         "maximum_safe_depth_mm_event": 10.0,
@@ -66,6 +73,11 @@ class FakeConn:
         if "INSERT INTO hourly_irrigation_mpc_schedules" in sql:
             return {"schedule_id": "00000000-0000-0000-0000-000000000001"}
         return None
+
+    async def fetch(self, sql, *args):
+        if "field_irrigation_source_assignments" in sql:
+            return []
+        raise AssertionError(sql)
 
     async def fetchval(self, sql, *args):
         if "field_irrigation_source_assignments" in sql:
@@ -404,6 +416,42 @@ async def test_orchestrator_fails_closed_without_capability(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("jsonb_text", [False, True])
+@pytest.mark.parametrize("legacy_graph", [True, False])
+async def test_saved_graph_without_hydraulic_qualification_stops_before_mpc(
+    monkeypatch, jsonb_text, legacy_graph
+):
+    solve = AsyncMock()
+    persist = AsyncMock()
+    water = AsyncMock(return_value={"status": "blocked", "reason": "fixture_water_unavailable"})
+    monkeypatch.setattr(mod, "solve_hourly_energy_aware_mpc", solve)
+    monkeypatch.setattr(mod, "_persist_schedule", persist)
+    monkeypatch.setattr(mod, "resolve_canonical_water_state", water)
+
+    class LegacyGraph(FakeConn):
+        async def fetchrow(self, sql, *args):
+            row = await super().fetchrow(sql, *args)
+            if "canonical_irrigation_capability_graphs" in sql:
+                payload = json.loads(row["payload"]) if self.jsonb_text else row["payload"]
+                if legacy_graph:
+                    payload["product_version"] = "irrigation-capability-graph/1.0.0"
+                    del payload["evidence"]
+                else:
+                    payload["evidence"]["hydraulic_product_version"] = "hydraulic-capability/1.0.0"
+                row["payload"] = self.jsonb(payload)
+            return row
+
+    result = await mod.orchestrate_irrigation_recommendation(
+        LegacyGraph(jsonb_text=jsonb_text), tenant_id="t1", field_id="f1"
+    )
+    assert result["status"] == "blocked"
+    assert result["reason"] == "canonical_hydraulic_capability_requalification_required"
+    water.assert_not_awaited()
+    solve.assert_not_called()
+    persist.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_well_fk_on_old_graph_blocks_even_when_payload_omits_the_well(monkeypatch):
     class WellGraph(FakeConn):
         async def fetchrow(self, sql, *args):
@@ -537,7 +585,15 @@ class _AquiferSnapshotConnection:
                 return None
             return {
                 "well_id": "22222222-2222-4222-8222-222222222222",
-                "payload": {"status": "verified", "operational_eligible": True},
+                "payload": {
+                    "product_version": GRAPH_VERSION,
+                    "status": "verified",
+                    "operational_eligible": True,
+                    "evidence": {
+                        "hydraulic_capability_digest": "a" * 64,
+                        "hydraulic_product_version": HYDRAULIC_VERSION,
+                    },
+                },
                 "capability_digest": "a" * 64,
                 "status": "verified",
                 "operational_eligible": True,
@@ -915,7 +971,13 @@ def _hourly_aquifer_plan(remaining: str):
 
 
 async def _hourly_with_well(
-    monkeypatch, plan, *, well=True, well_graph=False, source_checks=(True, True)
+    monkeypatch,
+    plan,
+    *,
+    well=True,
+    well_graph=False,
+    source_checks=(True, True),
+    binding_reads=None,
 ):
     """Real solver; source authority is a controlled unit-test seam, not a DB proof."""
 
@@ -956,7 +1018,17 @@ async def _hourly_with_well(
             ],
         }
 
+    binding_results = iter(binding_reads) if binding_reads is not None else None
+
     class WellConn(FakeConn):
+        async def fetch(self, sql, *args):
+            if "field_irrigation_source_assignments" in sql and binding_results is not None:
+                rows = next(binding_results)
+                if isinstance(rows, Exception):
+                    raise rows
+                return rows
+            return await super().fetch(sql, *args)
+
         async def fetchval(self, sql, *args):
             if "field_irrigation_source_assignments" in sql:
                 return well
@@ -1245,3 +1317,75 @@ async def test_weather_energy_join_requires_contiguous_horizon(monkeypatch, offs
         assert joined[1]["etc_mm"] == 0.25
         assert joined[1]["maximum_available_power_kw"] == 0.0
         assert product == weather
+
+
+def _salinity_row(*, ec=0.8, quality="certified", sample_id="sample-a", days_old=1):
+    return {
+        "water_source_id": "source-a",
+        "priority": 1,
+        "mixing_ratio": 1.0,
+        "maximum_allowed_ec_ds_m": 1.5,
+        "ec_ds_m": ec,
+        "quality": quality,
+        "sample_id": sample_id if quality is not None else None,
+        "sampled_at": datetime.now(UTC) - timedelta(days=days_old),
+        "non_decision_grade_sample_present": False,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["excess", "missing", "unvalidated", "stale", "mixed"])
+async def test_hourly_uses_owner_salinity_gate_before_scheduling(monkeypatch, kind):
+    row = _salinity_row()
+    if kind == "excess":
+        row["ec_ds_m"] = 3.0
+    elif kind in {"missing", "unvalidated"}:
+        row.update(quality=None, ec_ds_m=None, sample_id=None)
+        row["non_decision_grade_sample_present"] = kind == "unvalidated"
+    elif kind == "stale":
+        row["sampled_at"] -= timedelta(days=3650)
+    rows = [row]
+    if kind == "mixed":
+        rows = [row, dict(row, water_source_id="source-b", sample_id="sample-b", ec_ds_m=3.0)]
+    out, _, conn = await _hourly_with_well(
+        monkeypatch, None, well=False, binding_reads=(rows, rows)
+    )
+    assert out["status"] == "blocked"
+    assert out["reason"] == "water_salinity_gate_blocked"
+    assert out["execution_allowed"] is False
+    assert conn.executed == []
+
+
+@pytest.mark.asyncio
+async def test_hourly_salinity_read_failure_is_not_an_unbound_field(monkeypatch):
+    out, _, conn = await _hourly_with_well(
+        monkeypatch, None, well=False, binding_reads=(OSError("database unavailable"),)
+    )
+    assert out["status"] == "blocked"
+    assert out["reason"] == "water_source_binding_unresolved"
+    assert conn.executed == []
+
+
+@pytest.mark.asyncio
+async def test_hourly_salinity_sample_replacement_invalidates_schedule(monkeypatch):
+    row = _salinity_row()
+    out, _, conn = await _hourly_with_well(
+        monkeypatch,
+        None,
+        well=False,
+        binding_reads=([row], [dict(row, sample_id="sample-b")]),
+    )
+    assert out["status"] == "blocked"
+    assert out["reason"] == "water_salinity_evidence_changed"
+    assert conn.executed == []
+
+
+@pytest.mark.asyncio
+async def test_hourly_schedule_digest_carries_selected_salinity_evidence(monkeypatch):
+    row = _salinity_row()
+    out, _, _ = await _hourly_with_well(monkeypatch, None, well=False, binding_reads=([row], [row]))
+    assert out["status"] in {"verified", "degraded"}, out
+    assert out["water_salinity"]["source_verdicts"][0]["water_quality_sample_id"] == "sample-a"
+    assert out["source_digests"]["water_salinity_digest"] == mod._digest(out["water_salinity"])
+    assert out["execution_allowed"] is False
+    assert out["persistence_status"] == "persisted"

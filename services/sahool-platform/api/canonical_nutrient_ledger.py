@@ -13,6 +13,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
+from math import isfinite
 
 _ALLOWED_NUTRIENTS = ("N", "P", "K")
 # Per-nutrient validity of a soil laboratory value.  Mineral N (nitrate/ammonium) is
@@ -437,6 +438,7 @@ def nutrient_requirement_changes(
     return changes
 
 
+# Read-only comparison of field budgets from owner-resolved seasonal evidence.
 @dataclass(frozen=True)
 class SeasonEvidence:
     tenant_id: str
@@ -504,7 +506,7 @@ def compare_nutrient_seasons(seasons: list[SeasonEvidence]) -> dict:
         )
         if ledger_inconsistencies(ledger):
             raise ValueError("inconsistent season ledger")
-        if ledger.total_verified_cost is not None and not math.isfinite(ledger.total_verified_cost):
+        if ledger.total_verified_cost is not None and not isfinite(ledger.total_verified_cost):
             raise ValueError("season cost overflow")
         # A partial sum of known prices is never a full season expense.
         credited = set(ledger.verified_operation_ids)

@@ -18,7 +18,7 @@ Requires (env), mirroring the IRR-F01 certification pattern:
   TEST_DATABASE_ADMIN_URL  — owner/superuser DSN, used ONLY to seed dependency rows across tenants.
   H51_CERTIFICATION_REQUIRED=1 — turn every skip (no DB, no driver, no admin DSN, wrong role,
                                  missing migration) into a HARD failure; no green-but-skipped cert.
-The database must already have migrations through v214 applied.
+The database must already have migrations through v312 applied.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ import asyncio
 import os
 import sys
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -48,9 +49,13 @@ except ImportError:  # pragma: no cover - driver presence is environment-depende
 
 from api.canonical_well_capability import (  # noqa: E402
     WATER_QUALITY_NOT_DECISION_GRADE,
+    WATER_QUALITY_REQUIRED,
     evaluate_water_salinity_gate,
 )
-from api.irrigation_source_binding import resolve_active_bindings  # noqa: E402
+from api.irrigation_source_binding import (  # noqa: E402
+    resolve_active_bindings,
+    summarize_blend_water_quality,
+)
 
 APP_URL = os.getenv("TEST_DATABASE_URL", "").strip()
 ADMIN_URL = os.getenv("TEST_DATABASE_ADMIN_URL", "").strip() or APP_URL
@@ -117,16 +122,18 @@ async def _seed_source(admin, tenant: str, *, ec_limit: float | None) -> str:
 
 async def _add_sample(
     admin, tenant, source_id, *, ec, quality, days_ago=10, sampled_at=None
-) -> None:
-    await admin.execute(
+) -> str:
+    sample_id = await admin.fetchval(
         "INSERT INTO irrigation_water_quality_samples "
-        "(tenant_id, water_source_id, sampled_at, ec_ds_m, quality) VALUES ($1,$2,$3,$4,$5)",
+        "(tenant_id, water_source_id, sampled_at, ec_ds_m, quality) VALUES ($1,$2,$3,$4,$5) "
+        "RETURNING id",
         tenant,
         source_id,
         sampled_at if sampled_at is not None else datetime.now(UTC) - timedelta(days=days_ago),
         ec,
         quality,
     )
+    return str(sample_id)
 
 
 async def _bind(
@@ -192,11 +199,15 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
         assert all(row["non_decision_grade_sample_present"] is False for row in absent)
 
         # A newer measured sample cannot displace a certified one, but a newer decision-grade
-        # sample with a missing EC (or a future timestamp) must reach the gate as stored.
-        for source in sources[:3]:
-            await _add_sample(admin, tenant, source, ec=1, quality="certified", days_ago=4)
+        # sample with missing EC must reach the gate as stored. Future observations are
+        # outside the evaluation time and cannot displace an eligible past sample.
+        past = now - timedelta(days=4)
+        past_ids = [
+            await _add_sample(admin, tenant, source, ec=1, quality="certified", sampled_at=past)
+            for source in sources[:3]
+        ]
         await _add_sample(admin, tenant, sources[0], ec=5, quality="measured", days_ago=1)
-        await _add_sample(
+        missing_id = await _add_sample(
             admin, tenant, sources[1], ec=None, quality="field_validated", sampled_at=now
         )
         # A same-time low EC cannot override missing decision-grade evidence.
@@ -204,27 +215,43 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
         future = now + timedelta(days=1)
         await _add_sample(admin, tenant, sources[2], ec=4, quality="certified", sampled_at=future)
         await _add_sample(admin, tenant, sources[3], ec=1, quality="estimated")
-        for ec in (1, 6):
+        tie_ids = [
             await _add_sample(admin, tenant, sources[4], ec=ec, quality="certified", sampled_at=now)
+            for ec in (1, 6)
+        ]
 
         # Another tenant uses the same field label and has its own source and evidence.
         foreign = await _seed_source(admin, other, ec_limit=2)
         await _bind(admin, other, field, foreign)
-        await _add_sample(admin, other, foreign, ec=7, quality="certified")
+        foreign_id = await _add_sample(admin, other, foreign, ec=7, quality="certified")
 
         mixed = {row["water_source_id"]: row for row in await read(tenant)}
         assert set(mixed) == set(sources)
+        assert [mixed[source]["water_quality_sample_id"] for source in sources] == [
+            past_ids[0],
+            missing_id,
+            past_ids[2],
+            None,
+            tie_ids[1],
+            None,
+        ]
         qualities = [mixed[source]["water_quality"] for source in sources]
         assert qualities[0]["quality"] == "certified" and qualities[0]["ec_ds_m"] == 1
         assert qualities[1] == {
             "ec_ds_m": None,
             "sampled_at": now.isoformat(),
             "quality": "field_validated",
+            "sodium_meq_l": None,
+            "calcium_meq_l": None,
+            "magnesium_meq_l": None,
         }
         assert qualities[2] == {
-            "ec_ds_m": 4,
-            "sampled_at": future.isoformat(),
+            "ec_ds_m": 1,
+            "sampled_at": past.isoformat(),
             "quality": "certified",
+            "sodium_meq_l": None,
+            "calcium_meq_l": None,
+            "magnesium_meq_l": None,
         }
         assert qualities[3] is None
         # Equal-time conflicting evidence must not permit the lower EC to clear the gate.
@@ -245,6 +272,200 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
         foreign_rows = await read(other)
         assert [row["water_source_id"] for row in foreign_rows] == [foreign]
         assert foreign_rows[0]["water_quality"]["ec_ds_m"] == 7
+        assert foreign_rows[0]["water_quality_sample_id"] == foreign_id
+    finally:
+        await app.close()
+        await admin.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "expected_sar", "expected_flag", "expected_reason"),
+    [
+        ("past_and_future", 2.0, False, None),
+        ("future_certified_only", None, False, WATER_QUALITY_REQUIRED),
+        ("future_measured_only", None, False, WATER_QUALITY_REQUIRED),
+        ("at_cutoff", 3.0, False, None),
+        ("past_measured_future_certified", None, True, WATER_QUALITY_NOT_DECISION_GRADE),
+        ("no_observations", None, False, WATER_QUALITY_REQUIRED),
+    ],
+)
+async def test_binding_samples_are_as_of_evaluation_time(
+    case, expected_sar, expected_flag, expected_reason
+):
+    """The evaluation instant governs both observation and lower-grade presence."""
+    app = await _connect(APP_URL)
+    admin = await _connect(ADMIN_URL)
+    try:
+        await _assert_app_role_restricted(app)
+        now = datetime(2026, 1, 10, tzinfo=UTC)
+        tenant = str(uuid4())
+        field = f"h51-time-{uuid4()}"
+        src = await _seed_source(admin, tenant, ec_limit=3.0)
+        await admin.execute(
+            """INSERT INTO field_irrigation_source_assignments
+               (tenant_id,field_id,water_source_id,valid_from,mixing_ratio)
+               VALUES($1,$2,$3,$4,1)""",
+            tenant,
+            field,
+            src,
+            now - timedelta(days=30),
+        )
+
+        async def sample(at, grade, sodium):
+            await admin.execute(
+                """INSERT INTO irrigation_water_quality_samples
+                   (tenant_id, water_source_id, sampled_at, ec_ds_m, quality,
+                    sodium_meq_l, calcium_meq_l, magnesium_meq_l)
+                   VALUES($1,$2,$3,1,$4,$5,1,1)""",
+                tenant,
+                src,
+                at,
+                grade,
+                sodium,
+            )
+
+        past = now - timedelta(days=8)
+        future = now + timedelta(days=10)
+        if case in {"past_and_future", "at_cutoff"}:
+            await sample(past, "certified", 2)
+        if case in {
+            "past_and_future",
+            "future_certified_only",
+            "past_measured_future_certified",
+            "at_cutoff",
+        }:
+            await sample(future, "certified", 8)
+        if case == "future_measured_only":
+            await sample(future, "measured", 8)
+        if case == "past_measured_future_certified":
+            await sample(past, "measured", 2)
+        if case == "at_cutoff":
+            await sample(now, "certified", 3)
+        await app.execute("SELECT set_config('app.current_tenant',$1,false)", tenant)
+        bindings = await resolve_active_bindings(app, field, now=now)
+        assert len(bindings) == 1
+        b = bindings[0]
+        blend = summarize_blend_water_quality(bindings)
+        assert blend["sar"]["value"] == expected_sar
+        assert b["non_decision_grade_sample_present"] is expected_flag
+        if expected_sar is None:
+            assert b["water_quality"] is None
+            assert blend["ec_ds_m"]["value"] is None
+        else:
+            assert (
+                b["water_quality"]["sampled_at"]
+                == (now if case == "at_cutoff" else past).isoformat()
+            )
+        gate = evaluate_water_salinity_gate(
+            maximum_allowed_ec_ds_m=b["maximum_allowed_ec_ds_m"],
+            water_quality=b["water_quality"],
+            now=now,
+            require_decision_grade=True,
+            non_decision_grade_sample_present=b["non_decision_grade_sample_present"],
+        )
+        if expected_reason is None:
+            assert gate["status"] == "clear", gate
+        else:
+            assert gate["status"] == "blocked" and expected_reason in gate["blocking_reasons"], gate
+        assert blend["gate_effect"] == "advisory_worst_source_gate_unchanged"
+    finally:
+        await app.close()
+        await admin.close()
+
+
+@pytest.mark.asyncio
+async def test_selected_observed_ions_reach_blend_under_rls():
+    """Exercise sample SQL, tenant scope, and the advisory blend without a fake connection."""
+    app = await _connect(APP_URL)
+    admin = await _connect(ADMIN_URL)
+    try:
+        await _assert_app_role_restricted(app)
+        now = datetime(2026, 1, 10, tzinfo=UTC)
+        tenant, other = str(uuid4()), str(uuid4())
+        field = f"h51-ions-{uuid4()}"
+        sources = [await _seed_source(admin, tenant, ec_limit=3) for _ in range(2)]
+        foreign = await _seed_source(admin, other, ec_limit=3)
+
+        async def bind(scope, src, ratio):
+            await admin.execute(
+                """INSERT INTO field_irrigation_source_assignments
+                   (tenant_id,field_id,water_source_id,valid_from,mixing_ratio)
+                   VALUES($1,$2,$3,$4,$5)""",
+                scope,
+                field,
+                src,
+                now - timedelta(days=30),
+                ratio,
+            )
+
+        async def sample(scope, src, at, ec, sodium, calcium, magnesium, grade="certified"):
+            await admin.execute(
+                """INSERT INTO irrigation_water_quality_samples
+                   (tenant_id,water_source_id,sampled_at,ec_ds_m,quality,
+                    sodium_meq_l,calcium_meq_l,magnesium_meq_l)
+                   VALUES($1,$2,$3,$4,$5,$6,$7,$8)""",
+                scope,
+                src,
+                at,
+                ec,
+                grade,
+                sodium,
+                calcium,
+                magnesium,
+            )
+
+        for src in sources:
+            await bind(tenant, src, 0.5)
+        await bind(other, foreign, 1)
+        past = now - timedelta(days=3)
+        await sample(tenant, sources[0], past, 1, 2, 1, 1)
+        await sample(tenant, sources[1], past, 3, 8, 2, 1)
+        await sample(other, foreign, past, 2, 0, 1, 1)
+
+        async def read(scope):
+            await app.execute("SELECT set_config('app.current_tenant',$1,false)", scope)
+            return await resolve_active_bindings(app, field, now=now)
+
+        rows = await read(tenant)
+        by_source = {row["water_source_id"]: row for row in rows}
+        assert set(by_source) == set(sources)
+        assert by_source[sources[0]]["water_quality"]["sodium_meq_l"] == 2
+        blend = summarize_blend_water_quality(rows)
+        assert blend["ec_ds_m"]["value"] == pytest.approx(2)
+        assert blend["sar"]["value"] == pytest.approx(5 / (1.25**0.5), abs=0.01)
+        assert blend["gate_effect"] == "advisory_worst_source_gate_unchanged"
+
+        foreign_rows = await read(other)
+        assert [row["water_source_id"] for row in foreign_rows] == [foreign]
+        assert summarize_blend_water_quality(foreign_rows)["sar"]["value"] == 0
+        assert await read(str(uuid4())) == []
+
+        # A newer certified sample with a missing ion must not borrow the older observation.
+        await sample(tenant, sources[1], now, 3, 8, 2, None)
+        rows = await read(tenant)
+        by_source = {row["water_source_id"]: row for row in rows}
+        assert by_source[sources[1]]["water_quality"]["magnesium_meq_l"] is None
+        blend = summarize_blend_water_quality(rows)
+        assert blend["sar"]["value"] is None
+        assert blend["ec_ds_m"]["value"] == pytest.approx(2)
+
+        # Invalid non-finite or negative observations are refused by the actual DB constraint.
+        for bad in (Decimal("NaN"), Decimal("Infinity"), Decimal("-1")):
+            with pytest.raises(asyncpg.CheckViolationError):
+                await sample(tenant, sources[1], now, 3, 8, 2, bad)
+
+        # Finite NUMERIC values outside binary64 range stay in the database, without
+        # supplying invented concentrations to SAR. Read each sample at its evaluation time.
+        for days_ago, value in [(1, Decimal("1e1000")), (2, Decimal("1e-1000"))]:
+            sampled_at = now - timedelta(days=days_ago)
+            await sample(tenant, sources[1], sampled_at, 3, 8, 2, value)
+            rows = await resolve_active_bindings(app, field, now=sampled_at)
+            by_source = {row["water_source_id"]: row for row in rows}
+            quality = by_source[sources[1]]["water_quality"]
+            assert quality["sampled_at"] == sampled_at.isoformat()
+            assert quality["magnesium_meq_l"] is None
+            assert summarize_blend_water_quality(rows)["sar"]["value"] is None
     finally:
         await app.close()
         await admin.close()

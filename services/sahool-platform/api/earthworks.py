@@ -67,7 +67,11 @@ from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from fractions import Fraction
 
-from shared.precision_agriculture.rtk_survey import SurveyIntakeResult, grid_idw
+from shared.precision_agriculture.rtk_survey import (
+    SurveyIntakeResult,
+    grid_idw,
+    shared_check_points,
+)
 
 ENGINE_VERSION = "earthworks-v1"
 # Every exported earthworks quantity (cut, fill, topsoil strip/respread) is a volume in m3.
@@ -1118,6 +1122,52 @@ def grid_from_survey_points(
     }
 
 
+def _vertical_check(
+    survey: SurveyIntakeResult,
+    checks: SurveyIntakeResult,
+    surface: ElevationGrid,
+    boundary: FieldBoundary,
+    grid_digest: str,
+    design_digest: str,
+) -> dict:
+    """Assess the actual cell surface, without using checks to interpolate it."""
+    if (
+        not isinstance(checks, SurveyIntakeResult)
+        or not checks.ok
+        or checks.rejected
+        or not checks.accepted
+        or checks.crs != survey.crs
+        or checks.vertical_datum != survey.vertical_datum
+    ):
+        raise EarthworksInputError("check survey must be complete and in the survey frame")
+    if shared_check_points(survey, checks):
+        raise EarthworksInputError("check points must be separate from interpolation samples")
+    errors = []
+    for point in checks.accepted:
+        if not inside_field(boundary, (point.x, point.y)):
+            raise EarthworksInputError("check point outside field")
+        cell = surface.cell_at(point.x, point.y)
+        if cell is None or not inside_field(boundary, surface.cell_centre(*cell)):
+            continue
+        z = surface.z[cell[0]][cell[1]]
+        if z is not None:
+            errors.append(z - point.z)
+    n = len(errors)
+    missing = len(checks.accepted) - n
+    evidence = {
+        "method": "held_out_containing_cell_vertical_v1",
+        "grid_digest": grid_digest,
+        "design_digest": design_digest,
+        "check_points_digest": checks.digest,
+        "flagged_checks_included": len(checks.outliers),
+        "evaluated": n,
+        "nodata": missing,
+        "rmse_m": None if missing else math.hypot(*errors) / math.sqrt(n),
+        "bias_grid_minus_check_m": None if missing else math.fsum(errors) / n,
+    }
+    return {**evidence, "digest": _source_digest(evidence)}
+
+
 def compute_earthworks_from_rtk(
     survey: SurveyIntakeResult,
     boundary: FieldBoundary,
@@ -1129,6 +1179,7 @@ def compute_earthworks_from_rtk(
     exclude_flagged_outliers: bool = False,
     min_points_per_cell: int = 1,
     on_grade_tolerance_m: float | None = None,
+    check_survey: SurveyIntakeResult | None = None,
 ) -> dict:
     """Consume the validated RTK intake directly in the earthworks engine.
 
@@ -1177,6 +1228,12 @@ def compute_earthworks_from_rtk(
         vertical_unit="m",
     )
     result = compute_earthworks(surface, boundary, plane, on_grade_tolerance_m=on_grade_tolerance_m)
+    if check_survey is not None:
+        # Distinct point IDs and locations do not prove independent field acquisition.
+        # Report sample errors separately; never change volumes or assert accuracy.
+        result["vertical_check"] = _vertical_check(
+            survey, check_survey, surface, boundary, grid["digest"], result["source_digest"]
+        )
     result["rtk_grid_provenance"] = {
         "basis": "interpolated_survey_design_estimate",
         "grid_digest": grid["digest"],

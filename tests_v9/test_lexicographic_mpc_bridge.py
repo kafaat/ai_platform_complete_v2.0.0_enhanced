@@ -822,3 +822,71 @@ def test_degraded_input_becomes_the_state_when_no_higher_priority_state_applies(
     assert degraded["confidence"] <= 0.4
     normal = solve_lexicographic_irrigation(**kw, depletion_confidence=0.9).to_dict()
     assert normal["operating_state"] == "NORMAL_OPTIMIZATION"
+
+
+def test_salinity_proof_changes_candidate_identity_not_logical_slot():
+    proof = {"mode": "server_bound_sources", "source_verdicts": [{"water_quality_sample_id": "a"}]}
+    first = _decision(water_salinity=proof)
+    proof["source_verdicts"][0]["water_quality_sample_id"] = "b"
+    second = _decision(water_salinity=proof)
+    first_id, _, first_payload = build_mpc_candidate(first)
+    second_id, _, second_payload = build_mpc_candidate(second)
+    assert first_id != second_id
+    assert first.content_digest != second.content_digest
+    assert first.idempotency_key == second.idempotency_key
+    assert first.horizon_total_irrigation_mm == second.horizon_total_irrigation_mm
+    first_proof = first_payload["decision_value"]["constraint_trace"]["water_salinity"]
+    assert first_proof["source_verdicts"][0]["water_quality_sample_id"] == "a"
+    assert second_payload["decision_value"]["constraint_trace"]["water_salinity"] == proof
+    assert first_payload["decision_value"]["execution_allowed"] is False
+    assert "water_salinity" not in _decision().to_dict()["constraint_trace"]
+
+
+@_requires_fastapi
+def test_route_carries_selected_salinity_sample_into_emitted_candidate(monkeypatch):
+    import api.routers.irrigation_mpc as route
+
+    bindings = _blend_bindings(limit_ec_ds_m=3.5)
+    bindings[0]["water_quality_sample_id"] = "sample-a"
+    bindings[1]["water_quality_sample_id"] = "sample-b"
+    emitted = []
+
+    async def owned(user, field):
+        return True
+
+    async def bound(user, field):
+        return bindings
+
+    async def canonical(user, field, horizon):
+        return _canonical_state(horizon_days=horizon)
+
+    async def cultivar(user, season):
+        return None
+
+    async def emit(decision, **kwargs):
+        emitted.append(build_mpc_candidate(decision)[2])
+        return {"status": "candidate_created", "execution_allowed": False}
+
+    monkeypatch.setattr(route, "_field_belongs_to_tenant", owned)
+    monkeypatch.setattr(route, "_active_field_source_bindings", bound)
+    monkeypatch.setattr(route, "_source_canonical_water", canonical)
+    monkeypatch.setattr(route, "_season_cultivar", cultivar)
+    monkeypatch.setattr(route, "bridge_enabled", lambda: True)
+    monkeypatch.setattr(route, "emit_mpc_candidate", emit)
+    req = route.RecommendationRequest(horizon_days=7, submit=True)
+    first = asyncio.run(route.irrigation_mpc_recommendation("fld_a", req, user=_User()))
+    proof = first["facts_provenance"]["water_salinity"]
+    assert proof["source_verdicts"][0]["water_quality_sample_id"] == "sample-a"
+    assert proof["source_verdicts"][0]["sampled_at"] == bindings[0]["water_quality"]["sampled_at"]
+    assert emitted[0]["decision_value"]["constraint_trace"]["water_salinity"] == proof
+    bindings[0]["water_quality_sample_id"] = "sample-c"
+    second = asyncio.run(route.irrigation_mpc_recommendation("fld_a", req, user=_User()))
+    assert first["decision"]["content_digest"] != second["decision"]["content_digest"]
+    assert first["decision"]["idempotency_key"] == second["decision"]["idempotency_key"]
+    assert emitted[0]["decision_id"] != emitted[1]["decision_id"]
+
+    bindings[0]["water_quality"]["ec_ds_m"] = 4.0
+    blocked = asyncio.run(route.irrigation_mpc_recommendation("fld_a", req, user=_User()))
+    assert blocked["status"] == "blocked"
+    assert blocked["source_verdicts"][0]["water_quality_sample_id"] == "sample-c"
+    assert len(emitted) == 2

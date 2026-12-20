@@ -23,6 +23,8 @@ import pytest
 from api import canonical_root_zone_profile as root_zone
 from api import canonical_water_state as water
 from api import irrigation_runtime_orchestrator as orchestrator
+from api.canonical_hydraulic_capability import PRODUCT_VERSION as HYDRAULIC_VERSION
+from api.canonical_irrigation_capability_graph import PRODUCT_VERSION as GRAPH_VERSION
 from api.connection_lease import TenantConnectionLease, released
 from freezegun import freeze_time
 
@@ -75,6 +77,8 @@ class Conn:
         raise AssertionError(sql)
 
     async def fetch(self, sql, *args):
+        if "field_irrigation_source_assignments" in sql:
+            return []
         if "FROM water_ledger" in sql:
             return []  # the ledger chain window: no unconfirmed forecast rain
         raise AssertionError(sql)
@@ -108,8 +112,13 @@ class Conn:
             now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
             return {
                 "payload": {
+                    "product_version": GRAPH_VERSION,
                     "status": "verified",
                     "operational_eligible": True,
+                    "evidence": {
+                        "hydraulic_capability_digest": D,
+                        "hydraulic_product_version": HYDRAULIC_VERSION,
+                    },
                     "maximum_flow_lps": 40.0,
                     "maximum_daily_depth_mm": 20.0,
                     "maximum_safe_depth_mm_event": 10.0,

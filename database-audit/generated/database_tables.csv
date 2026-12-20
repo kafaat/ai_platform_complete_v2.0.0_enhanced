@@ -112,7 +112,7 @@ field_feature_store_candidate,v118_phase9_autonomous_farm_os.sql,124,True,True,T
 field_form_assignments,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_form_definitions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_form_versions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
-field_geometry_history,v96_spatial_geometry_integrity.sql,101,True,True,True,True,True,,1,1,1,True,False,5,2
+field_geometry_history,v96_spatial_geometry_integrity.sql,101,True,True,True,True,True,,1,1,1,True,False,6,2
 field_geometry_versions,v105_enterprise_imagery_best_practices.sql,110,True,True,True,True,True,,1,1,1,True,False,0,1
 field_indicators,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0
 field_irrigation_source_assignments,v214_field_irrigation_source_assignments.sql,218,True,True,True,True,True,,1,1,1,True,False,2,0
@@ -242,8 +242,8 @@ nutrient_evidence_observations,v226_canonical_nutrient_ledger.sql,223,True,True,
 odoo_sync_log,v9_odoo_bridge.sql,8,False,False,False,False,False,,0,0,0,False,False,2,1
 odoo_sync_state,v9_odoo_bridge.sql,8,False,False,False,False,False,,0,0,0,False,False,1,1
 offline_dataset_versions_runtime,v108_phase10_feature_store_model_registry_runtime.sql,114,True,True,True,True,True,,1,1,1,True,False,0,1
-offline_pending_ops,v92_offline_pending_ops.sql,97,True,True,True,True,True,,1,1,1,True,False,1,1
-offline_synced_operations,v15_offline_synced_operations.sql,19,True,True,False,False,True,,0,0,0,False,True,1,1
+offline_pending_ops,v92_offline_pending_ops.sql,97,True,True,True,True,True,,1,1,1,True,False,2,2
+offline_synced_operations,v15_offline_synced_operations.sql,19,True,True,False,False,True,,0,0,0,False,True,2,2
 ogc_conformance_runs,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
 onboarding_responses,v9_onboarding.sql,4,True,True,True,True,True,,1,1,1,False,False,1,1
 online_feature_values,v106_phase9_10_runtime_strengthening.sql,112,True,True,True,True,True,,1,1,1,True,False,0,1
@@ -299,7 +299,7 @@ season_harvest,v201_season_records.sql,206,True,True,False,False,True,,0,0,0,Fal
 season_record_links,v207_historical_season_simulation_bridge.sql,211,True,True,False,False,True,,0,0,0,False,True,3,2
 season_records,v201_season_records.sql,206,True,True,False,False,True,,0,0,0,False,True,8,3
 season_simulation_runs,v207_historical_season_simulation_bridge.sql,211,True,True,False,False,True,,0,0,0,False,True,1,2
-seasons,v32_seasons.sql,36,True,True,False,False,True,,2,2,2,True,True,33,5
+seasons,v32_seasons.sql,36,True,True,False,False,True,,2,2,2,True,True,37,5
 settings,v28_settings.sql,32,True,True,False,False,True,,0,0,0,False,True,5,1
 sharing_keys,v12_trueup_sharing.sql,15,True,True,True,False,True,,1,1,1,False,True,1,1
 signal_anomalies,v191_rs_signal_anomalies_store.sql,196,True,True,True,True,True,,1,1,1,True,False,2,3

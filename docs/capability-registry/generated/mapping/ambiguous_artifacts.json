@@ -4660,7 +4660,7 @@
     "candidates": [
       {
         "capability_id": "FM-002",
-        "score": 12,
+        "score": 13,
         "signals": [
           "path:farm",
           "content:farm"

@@ -67,3 +67,55 @@ def test_empty_assumptions_full_confidence():
     assert q["confidence"] == 1.0
     assert q["data_quality"] == "high"
     assert q["assumptions"] == []
+
+
+@pytest.mark.parametrize(
+    "assumptions",
+    [
+        ["uncalibrated_model"],
+        ["unknown", "uncalibrated_model", "uncalibrated_model"],
+    ],
+)
+def test_uncalibrated_single_penalty_caps_quality_without_changing_score(assumptions):
+    q = assess_data_quality(assumptions)
+    assert q["confidence"] == pytest.approx(0.80)
+    assert q["data_quality"] == "medium"
+    assert q["calibrated"] is False
+    assert q["assumptions"] == ["uncalibrated_model"]
+    assert q["assumptions_ar"] == [ASSUMPTION_LABELS_AR["uncalibrated_model"]]
+
+
+@pytest.mark.parametrize(
+    "assumptions",
+    [
+        ["default_soil", "uniform_forecast"],
+        ["uniform_forecast", "default_soil"],
+        ["estimated_root_depth", "policy_fallback", "uniform_forecast"],
+    ],
+)
+def test_exact_high_boundary_without_uncalibrated_assumption(assumptions):
+    q = assess_data_quality(assumptions)
+    assert q["confidence"] == pytest.approx(0.80)
+    assert q["data_quality"] == "high"
+    # Completeness is not authority to mark a model calibrated.
+    assert q["calibrated"] is False
+
+
+@pytest.mark.parametrize(
+    "assumptions",
+    [
+        ["uncalibrated_model", "default_soil", "no_moisture_sensor", "uniform_forecast"],
+        ["uniform_forecast", "no_moisture_sensor", "default_soil", "uncalibrated_model"],
+    ],
+)
+def test_exact_medium_boundary_is_not_rounded_into_low(assumptions):
+    q = assess_data_quality(assumptions)
+    assert q["confidence"] == pytest.approx(0.50)
+    assert q["data_quality"] == "medium"
+
+
+def test_empty_assumptions_do_not_prove_calibration():
+    q = assess_data_quality([])
+    assert q["confidence"] == 1.0
+    assert q["data_quality"] == "high"
+    assert q["calibrated"] is False

@@ -10,8 +10,10 @@ from __future__ import annotations
 import json
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from api.canonical_irrigation_capability_graph import build_canonical_irrigation_capability_graph
 from api.canonical_nutrient_ledger import (
@@ -167,81 +169,6 @@ def nutrient_ledger_from_row(row: Any) -> CanonicalNutrientLedger:
         evidence_digests=tuple(_json(row["evidence_digests"], [])),
         ledger_digest=row["ledger_digest"],
     )
-
-
-async def stored_nutrient_seasons(
-    conn: Any, tenant_id: str, *, field_id: str, season_ids: list[str]
-) -> dict:
-    # v226 is tenant-scoped. Resolve visible field and season via the same RLS
-    # context as v287. Do not select a winner for conflicting snapshot times.
-    records = await conn.fetch(
-        """
-        WITH ranked AS (
-            SELECT l.*, s.sowing_date AS season_sowing_date, s.season_end AS season_calendar_end,
-                   rank() OVER (PARTITION BY l.season_id ORDER BY l.as_of DESC) AS r
-              FROM canonical_nutrient_ledgers l
-              JOIN fields f ON f.field_id=l.field_id AND f.tenant_id=l.tenant_id
-              JOIN seasons s ON s.field_id=l.field_id AND s.season_id=l.season_id
-                             AND s.tenant_id=l.tenant_id
-             WHERE l.tenant_id=$1::uuid AND l.field_id=$2 AND l.season_id=ANY($3::text[])
-               AND l.as_of <= transaction_timestamp()
-        )
-        SELECT * FROM ranked WHERE r=1 ORDER BY season_sowing_date NULLS LAST, season_id LIMIT 25
-        """,
-        tenant_id,
-        field_id,
-        season_ids,
-    )
-    if len(records) != len(season_ids) or {r["season_id"] for r in records} != set(season_ids):
-        raise ValueError("missing or ambiguous owner projections")
-    rows = []
-    previous = {}
-    seen = set()
-    previous_start = None
-    for record in records:
-        ledger = nutrient_ledger_from_row(record)
-        season_start = record["season_sowing_date"]
-        season_end = record["season_calendar_end"]
-        if (
-            season_start is None
-            or season_start == previous_start
-            or (season_end is not None and season_end < season_start)
-            or ledger.as_of.date() < season_start
-        ):
-            raise ValueError("missing or inconsistent owner season calendar")
-        previous_start = season_start
-        if (
-            ledger.tenant_id != tenant_id
-            or ledger.field_id != field_id
-            or ledger_inconsistencies(ledger)
-        ):
-            raise ValueError("invalid owner projection")
-        for operation_id in ledger.verified_operation_ids:
-            if operation_id in seen:
-                raise ValueError("duplicate verified operation")
-            seen.add(operation_id)
-        rows.append(
-            {
-                "season_id": ledger.season_id,
-                "crop_id": ledger.crop_id,
-                "sowing_date": season_start.isoformat(),
-                "season_end": season_end.isoformat() if season_end is not None else None,
-                "as_of": ledger.as_of.isoformat(),
-                "ledger_digest": ledger.ledger_digest,
-                "status": ledger.status,
-                "limitations": list(ledger.limitations),
-                "balances": [asdict(b) for b in ledger.balances],
-                "remaining_change_kg_ha": nutrient_requirement_changes(ledger.balances, previous),
-            }
-        )
-        previous = {b.nutrient: b for b in ledger.balances}
-    report = {
-        "field_id": field_id,
-        "basis": "owner_ledger_snapshots_ordered_by_season_start_without_surplus_carryover",
-        "advisory_only": True,
-        "seasons": rows,
-    }
-    return {**report, "comparison_digest": _hash({"tenant_id": tenant_id, **report})}
 
 
 async def load_agronomic_context(conn: Any, *, field_id: str) -> dict[str, Any]:
@@ -929,3 +856,114 @@ async def revalidate_persisted_irrigation_graph(
     stored = {key: value for key, value in payload.items() if key not in ignored}
     rebuilt = {key: value for key, value in current.to_dict().items() if key not in ignored}
     return json.dumps(stored, sort_keys=True) == json.dumps(rebuilt, sort_keys=True)
+
+
+# Read-only, same-statement comparison of owner projections for visible seasons.
+Identifier = Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class NutrientScope(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    field_id: Identifier
+    season_ids: list[Identifier] = Field(min_length=2, max_length=24)
+
+    @model_validator(mode="after")
+    def unique_seasons(self):
+        if len(set(self.season_ids)) != len(self.season_ids):
+            raise ValueError("distinct season identifiers required")
+        return self
+
+
+async def stored_nutrient_seasons(conn, tenant_id: str, scope: NutrientScope) -> dict:
+    # v226 is tenant-scoped. Resolve visible field and season via the same RLS
+    # context as v287. Do not select a winner for conflicting snapshot times.
+    records = await conn.fetch(
+        """
+        WITH ranked AS (
+            SELECT l.*, s.status AS season_status, s.sowing_date AS season_sowing_date,
+                   s.season_end AS season_calendar_end,
+                   rank() OVER (PARTITION BY l.season_id ORDER BY l.as_of DESC) AS r
+              FROM canonical_nutrient_ledgers l
+              JOIN fields f ON f.field_id=l.field_id AND f.tenant_id=l.tenant_id
+              JOIN seasons s ON s.field_id=l.field_id AND s.season_id=l.season_id
+                             AND s.tenant_id=l.tenant_id
+                             AND s.status IN ('active', 'closed')
+             WHERE l.tenant_id=$1::uuid AND l.field_id=$2 AND l.season_id=ANY($3::text[])
+               AND l.as_of <= transaction_timestamp()
+        )
+        SELECT * FROM ranked WHERE r=1 ORDER BY season_sowing_date NULLS LAST, season_id LIMIT 25
+        """,
+        tenant_id,
+        scope.field_id,
+        scope.season_ids,
+    )
+    if len(records) != len(scope.season_ids) or {r["season_id"] for r in records} != set(
+        scope.season_ids
+    ):
+        raise ValueError("missing or ambiguous owner projections")
+    rows = []
+    previous = {}
+    seen = set()
+    previous_start = None
+    for record in records:
+        ledger = nutrient_ledger_from_row(record)
+        season_start = record["season_sowing_date"]
+        season_end = record["season_calendar_end"]
+        if (
+            season_start is None
+            or season_start == previous_start
+            or (season_end is not None and season_end < season_start)
+            or ledger.as_of.date() < season_start
+        ):
+            raise ValueError("missing or inconsistent owner season calendar")
+        previous_start = season_start
+        if (
+            ledger.tenant_id != tenant_id
+            or ledger.field_id != scope.field_id
+            or ledger_inconsistencies(ledger)
+        ):
+            raise ValueError("invalid owner projection")
+        for operation_id in ledger.verified_operation_ids:
+            if operation_id in seen:
+                raise ValueError("duplicate verified operation")
+            seen.add(operation_id)
+        rows.append(
+            {
+                "season_id": ledger.season_id,
+                "season_status": record["season_status"],
+                "sowing_date": season_start.isoformat(),
+                "season_end": season_end.isoformat() if season_end is not None else None,
+                "crop_id": ledger.crop_id,
+                "as_of": ledger.as_of.isoformat(),
+                "ledger_digest": ledger.ledger_digest,
+                "status": ledger.status,
+                "limitations": list(ledger.limitations),
+                "balances": [asdict(b) for b in ledger.balances],
+                "remaining_change_kg_ha": nutrient_requirement_changes(ledger.balances, previous),
+            }
+        )
+        previous = {b.nutrient: b for b in ledger.balances}
+    report = {
+        "field_id": scope.field_id,
+        "basis": "owner_ledger_snapshots_ordered_by_season_start_without_surplus_carryover",
+        "advisory_only": True,
+        "seasons": rows,
+    }
+    return {**report, "comparison_digest": _hash({"tenant_id": tenant_id, **report})}
+
+
+# Currency-separated actuals. Caller-supplied expense classes are never accepted.
+class ExpenseScope(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    field_id: str = Field(min_length=1, max_length=128)
+    season_id: str = Field(min_length=1, max_length=128)
+
+
+async def booked_expenses(conn, tenant_id: str, scope: ExpenseScope) -> dict:
+    from api.farm_ledger_amounts import booked_expenses as read_booked_expenses
+
+    return await read_booked_expenses(
+        conn, tenant_id, field_id=scope.field_id, season_id=scope.season_id
+    )

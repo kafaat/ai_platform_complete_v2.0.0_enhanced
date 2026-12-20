@@ -231,6 +231,8 @@ async def handle_delivered_message(raw: bytes, *, post_fn: PostFn) -> dict[str, 
         return {"outcome": "skipped", "reason": "malformed_json"}
 
     event_type = envelope.get("event_type")
+    if not isinstance(event_type, str) or not event_type or event_type != event_type.strip():
+        return {"outcome": "skipped", "reason": "invalid_event_type"}
     if event_type not in SUPPORTED_DISPATCH_EVENTS:
         # Not a reservation dispatch event — a wildcard subscription would see other traffic.
         return {"outcome": "skipped", "reason": "unsupported_event"}
@@ -247,6 +249,17 @@ async def handle_delivered_message(raw: bytes, *, post_fn: PostFn) -> dict[str, 
         return {"outcome": "skipped", "reason": str(exc)}
 
     tenant_id = envelope.get("tenant_id")
+    # The service-authenticated POST sends this identity verbatim in an HTTP header.
+    # An immutable invalid identity belongs on the permanent/DLQ path.
+    if (
+        not isinstance(tenant_id, str)
+        or not tenant_id
+        or not tenant_id.isascii()
+        or not tenant_id.isprintable()
+        or tenant_id != tenant_id.strip()
+    ):
+        logger.warning("dispatch relay: invalid tenant identity in envelope")
+        return {"outcome": "skipped", "reason": "invalid_tenant_id"}
     status, resp = await post_fn(tenant_id, body)
     if status in _SETTLED_STATUSES:
         expected_state = (
@@ -257,9 +270,7 @@ async def handle_delivered_message(raw: bytes, *, post_fn: PostFn) -> dict[str, 
         # HTTP success alone does not establish durable delivery. Bind the receipt to
         # this tenant and event before acknowledging JetStream; otherwise retry.
         if (
-            isinstance(tenant_id, str)
-            and bool(tenant_id.strip())
-            and isinstance(resp, dict)
+            isinstance(resp, dict)
             and all(resp.get(flag) is True for flag in ("accepted", "authoritative", "persisted"))
             and resp.get("tenant_id") == tenant_id
             and resp.get("dispatch_state") == expected_state

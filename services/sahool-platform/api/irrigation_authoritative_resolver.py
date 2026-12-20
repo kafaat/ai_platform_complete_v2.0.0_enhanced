@@ -13,6 +13,12 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from api.canonical_hydraulic_capability import (
+    HYDRAULIC_REQUALIFICATION_REQUIRED,
+)
+from api.canonical_hydraulic_capability import (
+    PRODUCT_VERSION as HYDRAULIC_PRODUCT_VERSION,
+)
 from api.irrigation_capacity_reservation import ResourcePolicy
 from api.irrigation_path_query import PERSISTED_UPSTREAM_PATH_CTE, PathStatus
 from api.irrigation_reservation_adapter import ResourceRequest
@@ -29,8 +35,8 @@ SELECT id,node_type,asset_ref FROM irrigation_hydraulic_nodes
 WHERE tenant_id=$1 AND project_id=$2 AND id=ANY($3::uuid[])
 """
 CAPABILITY_SQL = """
-SELECT capability_id,status,operational_eligible,maximum_deliverable_flow_lps,
-       capability_digest,payload
+SELECT capability_id,maximum_deliverable_flow_lps,capability_digest,
+       payload->>'product_version' AS product_version
 FROM canonical_hydraulic_capabilities
 WHERE tenant_id=$1 AND project_id=$2 AND status IN ('verified','degraded')
   AND operational_eligible=true
@@ -134,6 +140,8 @@ async def resolve_authoritative_intent(
     cap = await conn.fetchrow(CAPABILITY_SQL, tenant_id, project_id)
     if cap is None or cap["maximum_deliverable_flow_lps"] is None:
         raise ValueError("VERIFIED_CAPABILITY_NOT_FOUND")
+    if cap["product_version"] != HYDRAULIC_PRODUCT_VERSION:
+        raise ValueError(HYDRAULIC_REQUALIFICATION_REQUIRED)
     capacity = Decimal(str(cap["maximum_deliverable_flow_lps"])) * Decimal("3.6")
     resources = tuple(
         ResourceRequest(

@@ -147,6 +147,8 @@ async def booked_expenses(conn, tenant_id: str, *, field_id: str, season_id: str
                                  AND r.sync_status='synced')
         )
         SELECT currency, count(*) AS entries, sum(amount) AS amount,
+               (SELECT s.status FROM seasons s WHERE s.tenant_id=$1::uuid
+                   AND s.field_id=$2 AND s.season_id=$3) AS season_status,
                encode(sha256(convert_to(jsonb_agg(
                     jsonb_build_array(entry_id, request_digest)
                     ORDER BY entry_id COLLATE "C")::text, 'UTF8')), 'hex') AS entries_digest,
@@ -177,6 +179,7 @@ async def booked_expenses(conn, tenant_id: str, *, field_id: str, season_id: str
     return {
         "field_id": field_id,
         "season_id": season_id,
+        "season_status": rows[0]["season_status"] if rows else None,
         "basis": "visible_synced_unreversed_book_expenses",
         "included_in_feasibility": False,
         "totals": [

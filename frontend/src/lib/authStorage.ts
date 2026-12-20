@@ -1,3 +1,4 @@
+import { clearOfflineQuoteDraft } from './offlineQuoteDraft';
 // authStorage.ts — مصدر واحد للحقيقة لقراءة بيانات الجلسة من التخزين.
 //
 // خلفيّة (bug سابق): useAuth.ts يكتب التوكن/المستأجِر في sessionStorage، وapi.ts
@@ -38,6 +39,7 @@ export function getTenantId(): string {
 
 /** يمسح توكن الوصول من الجلسة (عند 401 أو اكتشاف انتهاء الصلاحيّة). */
 export function clearAccessToken(): void {
+  clearOfflineQuoteDraft();
   try {
     if (typeof sessionStorage === 'undefined') return;
     sessionStorage.removeItem(STORAGE_KEYS.accessToken);

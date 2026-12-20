@@ -34,9 +34,8 @@ from api.farm_economics import (
     estimate_pumping_cost,
     feasibility,
 )
-from api.farm_ledger_amounts import booked_expenses
 from api.feasibility_models import FeasibilityRequest, canonical_digest
-from api.persisted_canonical_repositories import stored_nutrient_seasons
+from api.persisted_canonical_repositories import booked_expenses, stored_nutrient_seasons
 from api.platform_runtime import get_current_user
 
 
@@ -81,9 +80,53 @@ _VISIBLE_MPC_SCHEDULES_SQL = (
    AND s.payload->>'field_id' = s.field_id
    AND jsonb_typeof(s.payload->'season_id') = 'string'
    AND s.payload->>'season_id' = s.season_id
+   AND s.payload#>'{source_digests,water_state_digest}' = to_jsonb(s.water_state_digest::text)
+   AND s.payload#>'{source_digests,irrigation_capability_digest}'
+       = to_jsonb(s.irrigation_capability_digest::text)
+   AND s.payload#>'{source_digests,commissioning_executability_digest}'
+       = to_jsonb(s.commissioning_executability_digest::text)
+   AND s.payload->'scheduled_irrigation_mm' = to_jsonb(s.scheduled_irrigation_mm)
+   AND s.payload->'scheduled_volume_m3' = to_jsonb(s.scheduled_volume_m3)
+   AND s.payload->'status' = to_jsonb(s.status)
    AND EXISTS (
        SELECT 1 FROM fields f
+       CROSS JOIN LATERAL (
+           SELECT s.scheduled_irrigation_mm > 0 AND s.scheduled_volume_m3 > 0
+                  AND f.area_ha > 0
+                  -- Each hourly action rounds depth and volume to six places.
+                  AND abs(s.scheduled_volume_m3::numeric
+                        - s.scheduled_irrigation_mm::numeric * 10 * f.area_ha)
+                      <= (s.horizon_hours + 1) * 0.0000005 * (1 + 10 * f.area_ha)
+                  AS area_matches
+       ) current_field
         WHERE f.tenant_id = s.tenant_id AND f.field_id = s.field_id
+          AND (
+              -- Historical periods keep their recorded area. Holds cannot
+              -- establish a depth/volume ratio for an active season.
+              EXISTS (
+                  SELECT 1 FROM seasons x
+                   WHERE x.tenant_id=s.tenant_id AND x.field_id=s.field_id
+                     AND x.season_id=s.season_id
+                     AND (x.status='closed' OR (x.status='active' AND current_field.area_matches))
+              )
+              OR (
+                  -- Legacy solver-only imports may predate the field catalogue.
+                  -- Reject any operational trace even if one marker is missing.
+                  NOT (s.payload ?| ARRAY[
+                      'orchestration_digest','mode','facts_source','knowledge_context',
+                      'hourly_weather_product_digest','hourly_weather_source',
+                      'hourly_weather_quality','aquifer_allocation'
+                  ])
+                  AND NOT ((s.payload->'source_digests') ?| ARRAY[
+                      'hourly_weather_product_digest','aquifer_allocation_digest'
+                  ])
+                  AND (f.area_ha IS NULL OR current_field.area_matches)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM seasons x
+                       WHERE x.tenant_id=s.tenant_id AND x.field_id=s.field_id
+                  )
+              )
+          )
    )
 """
 )
@@ -166,10 +209,7 @@ async def economics_feasibility_endpoint(
         try:
             async with platform_runtime.tenant_connection(user) as conn:
                 nutrient_report = await stored_nutrient_seasons(
-                    conn,
-                    str(user.tenant_id),
-                    field_id=req.nutrient_scope.field_id,
-                    season_ids=req.nutrient_scope.season_ids,
+                    conn, str(user.tenant_id), req.nutrient_scope
                 )
         except HTTPException:
             raise
@@ -184,12 +224,7 @@ async def economics_feasibility_endpoint(
         )
         try:
             async with platform_runtime.tenant_connection(user) as conn:
-                expenses = await booked_expenses(
-                    conn,
-                    str(user.tenant_id),
-                    field_id=req.expense_scope.field_id,
-                    season_id=req.expense_scope.season_id,
-                )
+                expenses = await booked_expenses(conn, str(user.tenant_id), req.expense_scope)
         except HTTPException:
             raise
         except Exception as exc:

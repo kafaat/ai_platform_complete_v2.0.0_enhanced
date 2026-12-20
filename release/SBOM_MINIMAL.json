@@ -1605,7 +1605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "80b73d4216bd4e88d3f7af5afd5ceabc9dbedf68a1be1132713923b4cf6cd699"
+          "content": "6a278f4bb637620c9445cb58b116ca2a579a414b2526e6b6b277884e5496a2a6"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.invalidation.test.tsx",
@@ -1625,7 +1625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "07aa22ba34f46c8be209add19853476ef3ebb9a2309c2c1f11f00b6096bfd0ea"
+          "content": "20d8bfd424abbfb0cb95ab729473f687362a538f000576b9aeaf8a79961595e1"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
@@ -3615,7 +3615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "deaf30b16c3689073ce1a360819d15003ec3e938daff2aaad8909ae2986ba5cc"
+          "content": "fda7d49b5837c493b0346e5a015f23b4c49869b1fead27f44d67f12f185f6125"
         }
       ],
       "name": "frontend/src/hooks/useAuth.ts",
@@ -4245,7 +4245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "aacc520299da87166238708f50ed81ab2cf8b5d16fedf858dac96a9aa2740904"
+          "content": "94c69ee217e55614f02f745ce3e30c64362308341d66153c98cd08b7ba03fa0b"
         }
       ],
       "name": "frontend/src/lib/authStorage.ts",
@@ -5595,6 +5595,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "25f6f094066fa1512f159a23141260c2702ed59b7017e5abc08a8b2cbb2b03ae"
+        }
+      ],
+      "name": "frontend/src/lib/offlineQuoteDraft.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "bdc41ceb0f654e693ddf648ba99bedbd6220f81f2f4fe60dbb63c3fbb7a9dadd"
         }
       ],
@@ -5695,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4990be77b266859636990542c0d74b23daef3d00f55518347974690ef2fdc98a"
+          "content": "c2d1194b3d8aad2356a5dfbaab43d8fad7d4cd6e7c064d576525e24c31e7112b"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -7985,7 +7995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "410a0b5a47146a9735a96a4c90191fc0e767148035797b8e9573cd1b7a669d6f"
+          "content": "65eec498d1664b61c78a5f4e3e3d01fe040d464f81ad69f04b4211915e0b46f7"
         }
       ],
       "name": "frontend/src/sections/SatellitePage.tsx",
@@ -9125,7 +9135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6f1ee0ada9d3ba16c35a26dc39ff394be397be9c5383a1bff30cc436a65fcad9"
+          "content": "89760215c1f4b87fe45feb9e7d9e995d06265dbc142df9b2abcc4b1383d7def8"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9225,7 +9235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2dd0fccc7a4d4714a05b1dda72a82b590324f8aa1ff3282ea16da018f12a5b6a"
+          "content": "5fae6670c0253fa7063b68f5105d6a85a58da883bd4b44d3d651f402bb6a413d"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11749,6 +11759,16 @@
         }
       ],
       "name": "migrations/v311_imagery_tracking_snapshot.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b85f1b44f7167380d00ae9d1cb1d292e3127429170c67ba5bdd93b62b1081292"
+        }
+      ],
+      "name": "migrations/v312_water_quality_sample_ions.sql",
       "type": "file"
     },
     {
@@ -14725,7 +14745,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d6a87b7fe951748d613e82195e8f39823d45bce68bb2d3107594bc847a35de6f"
+          "content": "3c6686c1eddc5823c24cc15f22a9ed94bd5d02030ee462beb5a3ede28431339d"
         }
       ],
       "name": "mobile/sahool_app/lib/features/farm_book/data/season_estimate.dart",
@@ -18185,7 +18205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9d934f2a18f0a351f04660c47c87abdb8bcafc554fede4666e40b88c00af93cf"
+          "content": "f92ab6b071d3e167fdf4284ea61c1da4079a51df70c0e02057f065cb1c406ea0"
         }
       ],
       "name": "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
@@ -21925,7 +21945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "04bbac1475c3cb730b16c70973cc5dc37c7e688d68bc37280f0e30f6b7395720"
+          "content": "e27906e014d67ec2243e969389e61ef37a1a09038bec51e2febcc4426d4a43e4"
         }
       ],
       "name": "services/decision-service/tests/test_wx10_13_learning_attribution.py",
@@ -23295,7 +23315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "03925ee063cde37ce56950c9523d208af8a348e8cc1f70491d3b225b8f44d095"
+          "content": "68473e5506f482867f0276b999179f327b4d05c57114b1825dc19c340e10e29e"
         }
       ],
       "name": "services/mcp_servers/sentinel_hub_server.py",
@@ -23945,7 +23965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c027b8bd2b1399eca0f695eb176bd3b615f0e261577d510771373c24a9a91474"
+          "content": "e375ea2428b27153f3f360f590878bd6d81095f9f878e66481bba79e941edcba"
         }
       ],
       "name": "services/raster-service/change_detection.py",
@@ -23989,6 +24009,16 @@
         }
       ],
       "name": "services/raster-service/dem_quality.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5013e7d5e2d53e6edf4cb0d500d3dba985b1f914b09cc2045426df09268e7909"
+        }
+      ],
+      "name": "services/raster-service/eo_season.py",
       "type": "file"
     },
     {
@@ -24225,7 +24255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "966817fbba9e61bcd9942b2e123241b70a79e3421584048003259076ef7f637d"
+          "content": "20f5e0037e9aed40e10966d01a53131f82c6a46ab0151b67ddb15887aae76b14"
         }
       ],
       "name": "services/raster-service/raster_api_models.py",
@@ -24675,7 +24705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "79c539db173156de257534083eec666999092553f5b1cf690d37ca91f92d69c2"
+          "content": "0d1d26f9f19a2263de04c79966a6039019c4b7606690c85f006e5409dafbeaf8"
         }
       ],
       "name": "services/raster-service/routers/analysis.py",
@@ -24835,7 +24865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7d273b732943a730a137e3226941b36c39fcad7f67bf7f9e9128fc19a46b30a1"
+          "content": "db3adab02863121534f17ceef811a1769df340e8a4dce4f9460f427c7210cd80"
         }
       ],
       "name": "services/raster-service/routers/timeseries_routes.py",
@@ -24855,7 +24885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c7a405098c02471a784498dcb4aaa1c1caf7fc53a9a4e741cc41b44117394902"
+          "content": "68ecb7eb2531c7a1230b2b6a7758e23ec7377bac629408b6349aa2c7856d5287"
         }
       ],
       "name": "services/raster-service/sar_rvi.py",
@@ -25335,6 +25365,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "427dafc8f7dd52e463bd81f143ac5028f587b09e9e5e9697494fb810d28b66ea"
+        }
+      ],
+      "name": "services/raster-service/test_change_comparison_evidence.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "30ea359a0d4d7199114fbc42292c19329182dabf9ffb134750026b61fec03368"
         }
       ],
@@ -25549,6 +25589,16 @@
         }
       ],
       "name": "services/raster-service/test_enterprise_imagery_best_practices.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9bec75c9d65347be353d20b52e3ea2398301ca1f56b9a7bcdd798b9d7dfbc227"
+        }
+      ],
+      "name": "services/raster-service/test_eo_season.py",
       "type": "file"
     },
     {
@@ -27515,7 +27565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "99e4b0c67c32254bc13ede00961d6139709938100c23fda65d7f5249331d7cde"
+          "content": "c679fa95dd45f9b0ffc73debe3e6f92bbec6f592d01eb60d33c32786d5f4f0d0"
         }
       ],
       "name": "services/sahool-platform/api/canonical_hydraulic_capability.py",
@@ -27525,7 +27575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ef9952e00c08080757346f34508cfcc827c7732268e8769e5e45bca9e0bd89a5"
+          "content": "e3024bc76306d8934c3de4f0902806deef755668a1fa82f4fbd36ac88875422e"
         }
       ],
       "name": "services/sahool-platform/api/canonical_irrigation_capability_graph.py",
@@ -27535,7 +27585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e696a4f60e4e53a6b24b969660d7aa14b33093c429455459b8cb0f317b6a0ae8"
+          "content": "5f17a1518702dae2a7a0ecfa9abd8bab207539de7fafd297f260fe42f50badb4"
         }
       ],
       "name": "services/sahool-platform/api/canonical_nutrient_ledger.py",
@@ -27945,7 +27995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "483e1d250ebf3824d1316e9129f4a5a34d64f8eb8ed3e96aeb060f8dc5748307"
+          "content": "ea60440be23c9beecd24c2b21bbfcd079d0259da2a8762fe53139d93362cb21f"
         }
       ],
       "name": "services/sahool-platform/api/data_quality.py",
@@ -28075,7 +28125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "df172895d86bdb10d7d7cb33e220684587a1a228a64800de27b9e00765005948"
+          "content": "73a8b0f9edcf06fbf54461c90f4898bf4a020d4fcc685bac2855c6a9e39123db"
         }
       ],
       "name": "services/sahool-platform/api/earthworks.py",
@@ -28215,7 +28265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1ba055e6c04b360af4da4b45d5e226605ef87f5d9361837b23a21e4c3be837d7"
+          "content": "5a70c35ef78765729b75cf18c00f24cd56e372196b233c607cbba1ea3b89a9eb"
         }
       ],
       "name": "services/sahool-platform/api/farm_economics.py",
@@ -28225,7 +28275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2b808fd49ceb5fee447c4aa8985d06a2c4a6a519693025582c8b3a4c46e9c8d3"
+          "content": "ae97ccf86d0ba8559c0d3c7bb9d109b30c4a90308aecc443a2ada0e74b267073"
         }
       ],
       "name": "services/sahool-platform/api/farm_ledger_amounts.py",
@@ -28245,7 +28295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ac64e989ccb4a416f794c98476d8bea2a4bd373cef148f430e4f07e63c92377b"
+          "content": "95b3a3a1a377ef73197ee0f56ee185bb32686f15baa5738f2784363c68788be2"
         }
       ],
       "name": "services/sahool-platform/api/feasibility_models.py",
@@ -28645,7 +28695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e2ebe87942a7b01535163da53a0020fa696ae09e3f4c0c568cdabfe5150e0508"
+          "content": "52c015ea6bd8b7357cbe278537c3052abdbc252ce228e1ac3403f3fed0834d16"
         }
       ],
       "name": "services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py",
@@ -28735,7 +28785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b72ea57ee58d9b53693ec3e6d1411db1b9819c44f1859e93e2ade7cd1a5b08d1"
+          "content": "86a1cd188dfbb93c32b314f88c30947cd0887c587cc9175a1a71cb146272d89c"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_authoritative_resolver.py",
@@ -28815,7 +28865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8604982f0489f26adcaff7b97eff90703f1fcace9959928a0c2be2c5420e7a94"
+          "content": "f8e1b9c2248bb883bb0c9821051644026dc2c96eee3ad799001c3c863661374b"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
@@ -28995,7 +29045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "efebcfd25c543b304705d64a4e8aeae6697159896c26972fe6749ff53d5964e9"
+          "content": "2aba133b25830fee2fabb1d35a88267666c1b77140f8ef69d1e633fde5cc6a89"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
@@ -29005,7 +29055,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6b1b5e489923e2fc2303d743b8d68b68d442d17f299d4b817d9493d335fa854a"
+          "content": "e63bc12439c389ffddaf72ef910fb0e3445cf994dd9fe9f4c1a73f515580cebc"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_source_binding.py",
@@ -29055,7 +29105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f741e09001f3d353839acb999ee37e04fdece66e8e64201896aa3e2e9a973063"
+          "content": "f85eb23b29310b088d3954e140336f87316af385f58ff21fbf210d86a86e9000"
         }
       ],
       "name": "services/sahool-platform/api/lexicographic_irrigation_mpc.py",
@@ -29225,7 +29275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4dd0558b1f148435e6756510987f25cc82b7c983175ba727ba6a4640f3783756"
+          "content": "e9301ad5fcf689620a690f3643b6c45307813595c2b1c6639a90e1dc3ae7861d"
         }
       ],
       "name": "services/sahool-platform/api/persisted_canonical_repositories.py",
@@ -29875,7 +29925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "388630b94cd1b5f6bd3dad460126dbf72a75f257563b911b258dc75b5e56dbe2"
+          "content": "8094cf176691d69de7de71acbba19bcfd1afa7b84dac4f6c8de0e6c6fc9d8dd8"
         }
       ],
       "name": "services/sahool-platform/api/routers/decision_review.py",
@@ -29945,7 +29995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d97c6f905177b4458f68cedd709ad7bf8018ac1e0a868eb6c12e65c9a50bf43d"
+          "content": "05475a7693c2afed242df11e100adb68d16db926340a5c6d07d702035eea5c2d"
         }
       ],
       "name": "services/sahool-platform/api/routers/economics.py",
@@ -30305,7 +30355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6fa199ff3d74f1ded2cccc370ff4d245f41ddc5dd1ed543a9dae9d90084275d5"
+          "content": "2b906f604b54f06e83ba4242e4566bdbceece5d4afe46ae0ce5a721675c2661f"
         }
       ],
       "name": "services/sahool-platform/api/routers/internal_service.py",
@@ -30375,7 +30425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cda14fdedd4176333419d00ff2176d778ca704ad61718ad1642de88095da484a"
+          "content": "1f97ccd0e517823e6b6de841b18802b57c675e330ad1cd69e2cc73e682ffafe8"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_mpc.py",
@@ -30465,7 +30515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c9e93e406aab76fd7e9f6e90b988a2acd323e78f86803cec5dbff9e0cf8ab93f"
+          "content": "286b8f883d543674d45d384bc6dbd5ae7fdef259b022b8f9ada433542f5c632c"
         }
       ],
       "name": "services/sahool-platform/api/routers/market.py",
@@ -31165,7 +31215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d3180ca05cbd67fec1a353153fd5d7ddb05286a3a3637c566133666121224899"
+          "content": "6b679aba58af8a1148822fb77fe8eb2a4e213b779beca2ac62536bb82e313547"
         }
       ],
       "name": "services/sahool-platform/api/scheduler.py",
@@ -31895,7 +31945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a41e49f4b682e5756eaf80c6ce03ff23bb7abf374272be815cf0a29cdbe9e05b"
+          "content": "a7b2a3ebc7a91f169409e909199a3fe8dd9711c68f13294dfadf0a592635353a"
         }
       ],
       "name": "services/sahool-platform/core/alert_engine.py",
@@ -33315,7 +33365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d0ceafabd071fc447100858c1c8bedb7b3f343ef6d8a159a9f27af861bd43918"
+          "content": "a95983145822d8734adde8270c785bcf6e345c43ee21991aff2bce36feb28898"
         }
       ],
       "name": "services/sahool-platform/core/engines/crop_classification_readiness.py",
@@ -33405,7 +33455,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4c53acefb816fa946eaa243f7c9e1c08b377c4877faea0194df51dd947122aa1"
+          "content": "fa76216e93d37d149d301136d80cf55273aea61af3c971c8370aa71100ae9070"
         }
       ],
       "name": "services/sahool-platform/core/engines/fusion.py",
@@ -36655,7 +36705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cf3e8f33446937c55edd41038bdc494724e06de22641f8e68e809520dff1d2a1"
+          "content": "99b0a86148e1c2ce0459a30b1ee5fad1cec348962cf1a1a5f54fccc4c184d740"
         }
       ],
       "name": "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
@@ -37019,6 +37069,26 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_engines.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "42c08375cb67218116dcee9a5c42d9d6e5db3203a87f549c029307295391abd4"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_eo01_fusion.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b391b8c9934aaf8b11dea86097958d072c1e100d254b4e957fe14e457d1017a0"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
       "type": "file"
     },
     {
@@ -37419,6 +37489,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_farmland_lifecycle.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c0280372df32ade6165866c8f09497c5eceb7c0b0fb82f824631e0d3110bc0a0"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_farmland_review.py",
       "type": "file"
     },
     {
@@ -38235,6 +38315,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "d3dd5abb07016f03b5fed014f55aba0185ecd50a921be9e327a222a43f169f90"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_irrigation_binding_ions.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "fe259f2274de6d2b1e0408a9e3eec7e3ca130b39c3a27e6c9972a98ea256bbe9"
         }
       ],
@@ -38299,6 +38389,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_depletion_wiring_guard.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ecf1ec308d6ba4aba383d5497b2526c4ff0ba6b37b41dac24345e17198a1ef53"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py",
       "type": "file"
     },
     {
@@ -38375,7 +38475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "14a82029e31b5f5927c93bb5c14bb1744f93c2a34fc3d612eb3a6c328347284f"
+          "content": "04f87f2e8d50b48bc6c122e505516100364c2833dc43b9d87ae7878765d827a7"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_gate_expiry.py",
@@ -38395,7 +38495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1d5733503b758a680c1be86f433280b12b9388b1dc942f22e5471da4aac6b1e2"
+          "content": "60e512c889ab74d4edacdd247be10a43da42411374dadfa95c67c075a9570242"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
@@ -39955,7 +40055,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d887446975640c34b498756fea5dc675f1501425fdf14580056da2064d98d8e7"
+          "content": "9012e3e0add99c089520074a85e7f7a27fc036bd62f85c1287a2af760df9820c"
         }
       ],
       "name": "services/sahool-platform/tests/test_scheduler_cluster_singleton.py",
@@ -40805,6 +40905,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "c12ebbf2d5d62284b4fdb02e8a2fa98bdf03ee547f0f609b0d1a43035c92cef4"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_budget_inputs.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "a1f5bbb9512110f4840b68cdb103df0b897f017b4958214d11bb5a4a50f4f88d"
         }
       ],
@@ -40825,7 +40935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a63b0084c27c9fe04d331d72646bd36034c8974fb1e327cd32a91dc8ff93af2e"
+          "content": "1ba8eca1b53e940bfa2c74ee2e5693f532e8f75fda1f2da626d62f62e416b6ba"
         }
       ],
       "name": "services/sahool-platform/tests/test_w3_energy.py",
@@ -40835,7 +40945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0483e15b69967cd612cd6b15e5613c98fb394178196349a237c49a87d7e63124"
+          "content": "30d64fc176a057a88301fdfaa3aedd9383a5d7e6b44c50291d62a750834b3c0d"
         }
       ],
       "name": "services/sahool-platform/tests/test_w3_finance.py",
@@ -40855,7 +40965,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "839dd6541c6d3fa3f6ea07a3c54c344a7500016fb01930039eab8ce17e0896c7"
+          "content": "d351ab7081d4e67dba42ef1364c67acab74da0d623ec01b42d4a5e4d8fdec184"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w3_owner_season.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5dd9c5edd7931fcb3216e3cab097fdba28c8eb1b15df477d1f635c879b029388"
         }
       ],
       "name": "services/sahool-platform/tests/test_w3_project_cashflows.py",
@@ -40889,6 +41009,56 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_w4_09_retired_dead_routes.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e8dbe86830f259c8da30099fd0af4a31c819885f5a891c23b01c7e55cca4da22"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w4_handover.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "514037365c7775e35a1b2fcb38012800201e3dcb06b25a5c81eb2da2c33a77a4"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w5_decision_review.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e1298aa889c756c9576b4ef53da7056fcd04dd65f672cb4c4130342239304619"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w6_farmland_recovery.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "043bb2035c4e254ceb9fa159fb3e6e6b924946e65f2520ab1db9c2dc7b489a09"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w6_farmland_reference.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "23f4973e09c375cb1a2959abcdcb8bd3f02cce38c75d789f36077d2202e3cf4c"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w6_offline_recovery.py",
       "type": "file"
     },
     {
@@ -41835,7 +42005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3c051afcf4070060d7e882dc33371a672b79a0cf6115c763e56d2924c8b37cbd"
+          "content": "14c206b2f656cf2b751ef09160083afcec1f34c7c5ecf3f6a94997a9d54fc0e8"
         }
       ],
       "name": "services/soil-service/p2_products.py",
@@ -41875,7 +42045,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4d978bc1636d55baca941075f7c6f4d416045e5ae19a007f405eab9789a55d44"
+          "content": "04b7de6516c1b125ee843747b0962cf9bc4e3dfd04570143ad29d27f17adece6"
         }
       ],
       "name": "services/soil-service/p4_governance.py",
@@ -41895,7 +42065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "38bfa120739227bf899b8d90c2fe4000001fb6e51dbed30a81eadf8300cb6c43"
+          "content": "9658a0cad11d06ce6ab4efd5236df94c1d977117e218c5bd7443b166c2128674"
         }
       ],
       "name": "services/soil-service/p5_certification.py",
@@ -41935,7 +42105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7105e7d2f79ae462fd5003e643f52a77898f438f0d552338fb662b407bd1194c"
+          "content": "75436718cc6d85ad3cdfaa2e36b133c2297f938ea2ab7ae9adbb95921e6ff7f3"
         }
       ],
       "name": "services/soil-service/profile_composer.py",
@@ -41995,7 +42165,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b56b61b734b2573b26eec73bc514a994135b9c5591b1e866af6f160433bd3728"
+          "content": "bb53ed7c2f8641f13d08193bee6e3e25e2655a1b2eb6d844232ccf651fa78ffb"
         }
       ],
       "name": "services/soil-service/routers/canonical.py",
@@ -42065,7 +42235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "75e99a3f202de37ed25f602ce4832c9b8dcc6b533a89e523dc37abd66d619dda"
+          "content": "9df46c4cbc113aaf80f35c88234569793736b4ec6aa51cf3af003424e5dbd69f"
         }
       ],
       "name": "services/soil-service/routers/p5_certification.py",
@@ -42125,6 +42295,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "20dd21dde134f71c2badfce4764e292261c7865d0bbccf3121667014391b5342"
+        }
+      ],
+      "name": "services/soil-service/soil_spatial_diagnostics.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "6525ec7ae7e7d93dd3376e5de50ef04a1bc21e48d3d6f7a1db8eba6890849f8a"
         }
       ],
@@ -42155,6 +42335,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "791e8ee8a418a2d95eb9b11aab9f3cd11bd2b418c539bc170372e25f504ab8b4"
+        }
+      ],
+      "name": "services/soil-service/spatial_validation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "13c9a46454d6c1204f0e3a8ffac6f8a0b1aae95eb8ccf59451a0a1553427d6eb"
         }
       ],
@@ -42169,6 +42359,16 @@
         }
       ],
       "name": "services/soil-service/standards_registry.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ee80099a003c35338782bceac9b43a947ac4f671ea277ceed3f393c221c92a93"
+        }
+      ],
+      "name": "services/soil-service/terrain_d8.py",
       "type": "file"
     },
     {
@@ -42415,7 +42615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a8e24761a7d34afe690ace4057cc0923b42f3ac4f7cbf1eee1409c4bbed6903a"
+          "content": "90fd08170d16e0ed05b17eccf7bd8a4b21d7e150b2483b2fc6af7b8e6952e276"
         }
       ],
       "name": "services/soil-service/test_soil_p2_products.py",
@@ -42655,6 +42855,26 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "6d4ac50afe4c83c5258f15ad1f4d206462e483bbdf00a2089e4556c61a5368cf"
+        }
+      ],
+      "name": "services/soil-service/test_soil_spatial_diagnostics.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1ec398541f5b399bc0098295ef763b00f02f58797d4957f1c7ab5c53ed117bd9"
+        }
+      ],
+      "name": "services/soil-service/test_soil_spatial_validation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "75f1b1b56299bc8c2dc47a8cf0cfe3aab490c851edd59798cb3fc515c0bb22c9"
         }
       ],
@@ -42689,6 +42909,36 @@
         }
       ],
       "name": "services/soil-service/test_soil_validation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "68e6a40469d283e29e689223fca77792fcb135602aa344d463dde9c920f7976c"
+        }
+      ],
+      "name": "services/soil-service/test_synthetic_learning.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ffbf2f0ce9d5e3ddd411bdf64ceca8c2ff2026e12763b150c182efab33522799"
+        }
+      ],
+      "name": "services/soil-service/test_synthetic_provenance.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b0ebd251f2ceede1321fc2095e50ce9b9e9cde6870fa62093d2c1e1d718e54cb"
+        }
+      ],
+      "name": "services/soil-service/test_terrain_d8.py",
       "type": "file"
     },
     {
@@ -42875,7 +43125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ecd7a5f8a000becb09b972f53f2484fedd15a6985c6c9b2f6c0d1b016fb04a27"
+          "content": "903998daa753f8de05f301947a1abb9ab76f9b93daa7b61c82cf6d00deb07bbb"
         }
       ],
       "name": "services/supervisor-agent/skills/remote_sensing_skill.py",
@@ -42929,6 +43179,16 @@
         }
       ],
       "name": "services/supervisor-agent/test_graceful_degradation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1982cdef45dcf0ca10b1a33c7d892bc48f6c7f13d52bcfcc2c5c4aab4a8cb8c1"
+        }
+      ],
+      "name": "services/supervisor-agent/test_ndvi_scientific_replay.py",
       "type": "file"
     },
     {
@@ -45305,7 +45565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4072210e9e3398b361b5992176092d17618d0de29a18dc3f6d3ed1b85ed914aa"
+          "content": "e264d783cfaa7abef319c6058237c0349e9cd12808f57a12a84fba5eb510841e"
         }
       ],
       "name": "shared/contracts/soil/p2.py",
@@ -45335,7 +45595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b92804cf674e503a8a5793f33e959c69f9be79551324953e5d24591ffa49b554"
+          "content": "39ca7776b3105e0aa3c163af6d2737e932d7f710daf77ca8c0c4f1c892e6a443"
         }
       ],
       "name": "shared/contracts/soil/p5.py",
@@ -45485,6 +45745,96 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "8756142e1c9962bab78adfc776d9bff1560da9f0e3e9411249811d37656e212a"
+        }
+      ],
+      "name": "shared/farmland/__init__.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6131319104fd82143e7d48e4a2f216523612199a5accc3c6f7820bc49ded7368"
+        }
+      ],
+      "name": "shared/farmland/lifecycle_finance.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1db0bcf1e6689da8827db519314568ca98b08933ddbdb65a0aac54adce5fdc84"
+        }
+      ],
+      "name": "shared/farmland/project_cashflows.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4befc82c2411da1c360323deaa46256f6e720466a4530ccff42bee7ee9858acb"
+        }
+      ],
+      "name": "shared/farmland/seasonal_energy.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a1324cf79a4732a7f5456f5299a22f90a7c70ae2f6d1f7777757646a76170f1e"
+        }
+      ],
+      "name": "shared/farmland_gis/__init__.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b92096abce9960f95e9bc508dcedadc9c62868fd13332a3a0379bc511315d259"
+        }
+      ],
+      "name": "shared/farmland_operations/__init__.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1a9b2f602f95fd962dff4419dda37abb6a983b859c1ccb1b1e30027bd7a32956"
+        }
+      ],
+      "name": "shared/farmland_operations/plan.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3e1a16269d2cf19943d7859717f52e0eba7d161cbaff5b3a898e4d2958adba2a"
+        }
+      ],
+      "name": "shared/farmland_water/__init__.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e7ffb554f87ff7046e97ed472b70cf247ad124f6f25735e9814ca902943563ac"
+        }
+      ],
+      "name": "shared/farmland_water/review.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "4ba0cb1044e20a15901a3054d6ca204573c06a78868b34607800a3fdba4a6134"
         }
       ],
@@ -45575,7 +45925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "118d910ab6bf9200610ba4c5f2e0fb9dc9e635974e15055d2a0f6b01491cc0f3"
+          "content": "6b3c6a7075d811f14425af11a5d2cddce467953be9e782f3b158f804776c8d16"
         }
       ],
       "name": "shared/field_change_summary.py",
@@ -46055,16 +46405,6 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "429326abcca57929fd6e20b7de808be026577e91d432775c1ea5cb8af4e2a052"
-        }
-      ],
-      "name": "shared/precision_agriculture/irrigation_economics.py",
-      "type": "file"
-    },
-    {
-      "hashes": [
-        {
-          "alg": "SHA-256",
           "content": "994ea68a760e230208e529ed61c09b2ed6ef92ae7515ae638426bb1211f83fd4"
         }
       ],
@@ -46095,7 +46435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d9799fb4015f3dfd112edb163580bfafaaa95fd2cb571f28c5f8f311405f04d8"
+          "content": "e55a167ec53b2557a307f5ce2b5e4b8a38d0df53d17e74564d8b6b5663a969ea"
         }
       ],
       "name": "shared/precision_agriculture/rtk_survey.py",

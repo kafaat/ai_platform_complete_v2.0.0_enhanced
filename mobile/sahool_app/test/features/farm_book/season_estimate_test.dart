@@ -25,6 +25,7 @@ const query = SeasonEstimate(
 );
 
 Map<String, dynamic> response({String season = 's', bool included = false}) => {
+  'feasibility_digest': 'a' * 64,
   'supported': true,
   'complete': true,
   'expected_revenue': 3000,
@@ -42,6 +43,13 @@ Map<String, dynamic> response({String season = 's', bool included = false}) => {
 };
 
 void main() {
+  test('requested digest is mandatory on first evaluation', () async {
+    await expectLater(
+      query.fetch((_, _) async => response()..remove('feasibility_digest')),
+      throwsFormatException,
+    );
+  });
+
   test(
     'pin requires the same digest and rejects legacy responses on repeat',
     () async {
@@ -54,7 +62,7 @@ void main() {
         return valid;
       }, expectedDigest: digest);
       for (final data in [
-        response(),
+        response()..remove('feasibility_digest'),
         {...valid, 'feasibility_digest': 'b' * 64},
       ]) {
         await expectLater(

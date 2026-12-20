@@ -94,8 +94,33 @@ def test_project_refuses_ambiguous_evidence(change):
     elif change == "infinity":
         years[0]["crop_input_cost"] = float("inf")
     elif change == "negative":
-        years[0]["crop_input_cost"] = -1
+        years[0]["crop_sales_revenue"] = -1
     elif change == "double":
         years[0]["energy_cost"] = 1
     with pytest.raises(ValidationError):
         evaluate(quote)
+
+
+@pytest.mark.parametrize("rate", [0.0, 0.1])
+@pytest.mark.parametrize("direction", [-1, 1])
+def test_compound_sensitivity_matches_repricing(rate, direction):
+    data = comparison()
+    data.update(project_cashflows=project(), discount_rate=rate)
+    data["options"][0]["boq"][0]["service_life_years"] = 1
+    original = model(data).evaluate()
+    for option in data["options"]:
+        option["energy_price_per_kwh"] *= 1 + direction / 10
+    for years in data["project_cashflows"]["years_by_source"].values():
+        for year in years:
+            year["crop_sales_revenue"] *= 1 - direction / 10
+            year["crop_input_cost"] *= 1 + direction / 10
+            year["water_tariff_per_delivered_m3_excluding_pumping"] *= 1 + direction / 10
+    stressed = model(data).evaluate()
+    key = "adverse" if direction == 1 else "favorable"
+    for old, new in zip(
+        original["project_cashflows"]["options"],
+        stressed["project_cashflows"]["options"],
+        strict=True,
+    ):
+        assert old["combined_sensitivity_npv"][key] == pytest.approx(new["npv"])
+    assert original["evaluation_digest"] != stressed["evaluation_digest"]

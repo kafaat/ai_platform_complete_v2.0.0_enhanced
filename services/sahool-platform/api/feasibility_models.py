@@ -150,12 +150,12 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from api.api_models import FertilizerPlanningScenario
 from api.hourly_energy_aware_irrigation_mpc import SCHEMA_VERSION as MPC_SCHEMA_VERSION
-from shared.precision_agriculture.irrigation_economics import (
-    EnergySource,
-    ProjectCashflows,
-    SeasonalAllocation,
-    add_incremental_finance,
-)
+from api.persisted_canonical_repositories import ExpenseScope, NutrientScope
+from shared.farmland.lifecycle_finance import add_incremental_finance
+from shared.farmland.project_cashflows import ProjectCashflows
+from shared.farmland.seasonal_energy import SeasonalAllocation
+
+EnergySource = Literal["grid", "diesel", "solar"]
 
 # ─── ٤١. دراسة الجدوى الاقتصاديّة (هل سأربح؟) ─────────────────────
 
@@ -1208,7 +1208,9 @@ class LifecycleScenario(BaseModel):
         # The option digest identifies its sources. Bind the comparison context separately.
         add_incremental_finance(report)
         if self.seasonal_allocation is not None:
-            report["seasonal_energy"] = self.seasonal_allocation.evaluate(results, self.currency)
+            report["seasonal_energy"] = self.seasonal_allocation.evaluate(
+                self.options, self.currency
+            )
         if self.project_cashflows is not None:
             report["project_cashflows"] = self.project_cashflows.evaluate(report)
         report["evaluation_digest"] = canonical_digest({"schema": "lcc.v1", "report": report})
@@ -1282,27 +1284,22 @@ def resolve_budget(costs: dict[str, float] | None, total_cost: float | None) -> 
     return detailed_total
 
 
-ScopeIdentifier = Annotated[str, Field(min_length=1, max_length=128)]
-
-
-class ExpenseScope(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-
-    field_id: ScopeIdentifier
-    season_id: ScopeIdentifier
-
-
-class NutrientScope(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-
-    field_id: ScopeIdentifier
-    season_ids: list[ScopeIdentifier] = Field(min_length=2, max_length=24)
-
-    @model_validator(mode="after")
-    def unique_seasons(self):
-        if len(set(self.season_ids)) != len(self.season_ids):
-            raise ValueError("distinct season identifiers required")
-        return self
+def validate_budget(area, yield_rate, price, costs, total):
+    """Use one expense basis and check intermediate values before rounding."""
+    try:
+        hectares = _finite_nonnegative(area, "area_ha")
+        if not hectares:
+            raise ValueError("positive area required")
+        harvest = hectares * _finite_nonnegative(yield_rate, "yield_t_per_ha")
+        revenue = _finite_nonnegative(harvest * _finite_nonnegative(price, "price"), "revenue")
+        if costs is not None and not isinstance(costs, dict):
+            raise ValueError("invalid cost breakdown")
+        cost = resolve_budget(costs, total)
+        if cost is not None and revenue and not math.isfinite((revenue - cost) / revenue * 100):
+            raise ValueError("nonfinite margin")
+        return cost
+    except OverflowError as exc:
+        raise ValueError("budget overflow") from exc
 
 
 class FeasibilityRequest(BaseModel):
@@ -1329,8 +1326,13 @@ class FeasibilityRequest(BaseModel):
     earthworks_cost_scenario: EarthworksCostScenario | None = None
 
     @model_validator(mode="after")
-    def check_budget(self):
+    def require_comparable_inputs(self):
+        validate_budget(
+            self.area_ha, self.yield_t_per_ha, self.price_per_t, self.costs, self.total_cost
+        )
         if self.expected_lifecycle_digest is not None and self.lifecycle_scenario is None:
-            raise ValueError("expected_lifecycle_digest requires lifecycle_scenario")
-        resolve_budget(self.costs, self.total_cost)
+            raise ValueError("lifecycle digest requires a lifecycle scenario")
+        if self.nutrient_scope and self.expense_scope:
+            if self.nutrient_scope.field_id != self.expense_scope.field_id:
+                raise ValueError("different fields in season scopes")
         return self
