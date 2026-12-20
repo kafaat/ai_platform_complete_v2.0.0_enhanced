@@ -1,14 +1,22 @@
 """P4 evidence writes must not overwrite previously accepted records."""
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
+import httpx
 import main
 import p4_store
 import pytest
+import soil_store
 from fastapi import HTTPException
 from routers.p4_workflow import create_execution, create_outcome, create_verification
 
-from shared.contracts.soil.p4 import SoilExecutionRecord, SoilOutcomeRecord, SoilVerificationRecord
+from shared.contracts.soil.p4 import (
+    SoilExecutionRecord,
+    SoilOutcomeRecord,
+    SoilVerificationRecord,
+)
+from shared.contracts.soil.profile import SoilProfileSnapshot
 
 pytestmark = pytest.mark.integration
 
@@ -20,9 +28,48 @@ async def test_p4_owner_write_is_immutable(soil_db, monkeypatch, kind):
     execution = SoilExecutionRecord(
         **scope,
         decision_id=f"{tenant}-decision",
-        action_type="gypsum_rate",
-        profile_hash="h",
+        action_type="sampling_plan",
+        profile_hash=tenant.replace("-", "") * 2,
+        decision_value_digest="b" * 64,
+        season_id="season-a",
+        review_id="review-a",
+        planned={"count": 1},
         approved_by=["synthetic-reviewer"],
+    )
+    now = datetime.now(UTC)
+    profile = SoilProfileSnapshot(
+        **scope,
+        profile_id=f"profile-{tenant}",
+        profile_hash=execution.profile_hash,
+        effective_at=now - timedelta(hours=3),
+        data_available_at=now - timedelta(hours=2),
+        status="verified",
+        evidence_level="lab_verified",
+        layers=[{"depth_from_cm": 0, "depth_to_cm": 30}],
+        completeness_score=1,
+        quality_gate={"passed": True},
+        selection_policy_version="test",
+    )
+    assert await soil_store.persist_snapshot(soil_db.pool, profile)
+    async with soil_db.scope() as conn:
+        await conn.execute(
+            "INSERT INTO soil_profile_current(tenant_id,field_id,current_profile_id) VALUES($1,$2,$3)",
+            tenant,
+            scope["field_id"],
+            profile.profile_id,
+        )
+    proof = dict(
+        **execution.model_dump(mode="json"),
+        authoritative=True,
+        reviewed_by="synthetic-reviewer",
+        reviewed_at=(now - timedelta(hours=1)).isoformat(),
+        valid_until=(now + timedelta(days=1)).isoformat(),
+    )
+    monkeypatch.setenv("DECISION_SERVICE_TOKEN", "test-only")
+    monkeypatch.setattr(
+        httpx.AsyncClient,
+        "get",
+        AsyncMock(return_value=httpx.Response(200, json=proof)),
     )
     record, route, table, key, changed = {
         "execution": (
@@ -64,7 +111,11 @@ async def test_p4_owner_write_is_immutable(soil_db, monkeypatch, kind):
         assert exc.value.status_code == 409
         assert (
             await p4_store.get(
-                soil_db.pool, table=table, id_column=key, record_id=saved[key], tenant_id=tenant
+                soil_db.pool,
+                table=table,
+                id_column=key,
+                record_id=saved[key],
+                tenant_id=tenant,
             )
             == saved
         )
