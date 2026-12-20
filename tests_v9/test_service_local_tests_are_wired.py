@@ -23,10 +23,20 @@ A command with ``--collect-only``/``--collectonly``/``--co`` runs nothing, and o
 ``-k`` may deselect anything, so neither counts; ``-k`` is recognised however pytest accepts
 it (``-k X``, ``-k=X``, ``-kX``, ``-qk X``). One test runs real pytest on each of these
 forms, so the reading here cannot drift from what pytest does (counter-review of PR 1963,
-CR-01). A ``-m`` marker filter is not evaluated: not measured.
+CR-01). A ``-m`` marker filter is treated the same way: the expression is not evaluated, so
+the command does not count (lab mutant W13). Only what follows ``pytest`` or ``run_group`` is
+read as pytest's, so the interpreter's own ``python -m`` is not a filter.
 
-Only workflows that run on ``pull_request`` count. A file named only in a workflow that runs
-by hand or on a schedule does not gate a change (lab receipt 1963-v1, mutant W5).
+PYTEST_ADDOPTS from the workflow, job or step ``env`` (the nearest wins) is read as options
+in front of every pytest command under it, scripts included (lab mutant W17). A shell line
+that sets PYTEST_ADDOPTS itself is not read, so nothing in that text counts; the same for an
+exclusion whose operand the shell or the runner expands (``$``).
+
+Only workflows that run on every ``pull_request`` to main count. A file named only in a
+workflow that runs by hand or on a schedule does not gate a change (lab receipt 1963-v1,
+mutant W5), and neither does one whose trigger has a ``paths`` or ``paths-ignore`` filter, a
+branch filter that leaves main out, or ``types`` without ``opened`` and ``synchronize`` (lab
+mutants W15 and W16).
 
 A job or a step with an ``if:`` counts only when the condition is one that holds on every
 pull_request run that reaches it (``always()``, ``success()``, ``!cancelled()``, ``true``).
@@ -62,8 +72,9 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 EXCLUDING = frozenset({"--ignore", "--ignore-glob", "--deselect"})
 NOT_RUNNING = frozenset({"--collect-only", "--collectonly", "--co"})
-# -k in every spelling pytest accepts, alone or after short flags that take no value.
-KEYWORD = re.compile(r"^-[qvxsl]*k")
+# -k and -m in every spelling pytest accepts, alone or after short flags that take no value.
+FILTER = re.compile(r"^-[qvxsl]*[km]")
+RUNNER = frozenset({"pytest", "run_group"})
 ALWAYS = frozenset({"always()", "success()", "!cancelled()", "true"})
 IF = re.compile(r"^\s*if\s+(.*?)\s*(?:;\s*then\s*)?$")
 FALSE = re.compile(r"^(?:false|!\s*true)$")
@@ -123,18 +134,28 @@ def _reachable_lines(text: str) -> list[str]:
     return lines
 
 
-def _commands(text: str) -> list[Command]:
-    """(named, excluded) operands of each supported command that can run and runs tests."""
+def _commands(text: str, addopts: str = "") -> list[Command]:
+    """(named, excluded) operands of each supported command that can run and runs tests.
+
+    ``addopts`` is the PYTEST_ADDOPTS the step's environment gives every pytest under it.
+    """
+    lines = _reachable_lines(text)
+    # Options a shell line puts in the environment are not read, so nothing here counts.
+    if any("PYTEST_ADDOPTS=" in line.split("#", 1)[0] for line in lines):
+        return []
     commands: list[Command] = []
-    for line in _reachable_lines(text):
+    for line in lines:
         if not COMMAND.match(line):
             continue
         args = shlex.split(line, comments=True)
-        if any(arg in NOT_RUNNING or KEYWORD.match(arg) for arg in args):
+        # What follows the runner is pytest's; ``python -m`` before it is the interpreter's.
+        runner = next(index for index, arg in enumerate(args) if arg in RUNNER)
+        options = [*shlex.split(addopts), *args[runner + 1 :]]
+        if any(arg in NOT_RUNNING or FILTER.match(arg) for arg in options):
             continue
         named: set[str] = set()
         excluded: set[str] = set()
-        for previous, arg in zip(args, args[1:], strict=False):
+        for previous, arg in zip(["", *options], options, strict=False):
             option, _, value = arg.partition("=")
             if option in EXCLUDING and value:
                 excluded.add(value.rstrip("/"))
@@ -144,7 +165,9 @@ def _commands(text: str) -> list[Command]:
                     excluded.add(arg.rstrip("/"))
             elif arg.startswith("services/"):
                 named.add(arg.rstrip("/"))
-        commands.append((frozenset(named), frozenset(excluded)))
+        # An exclusion the shell or the runner expands cannot be read: the command is out.
+        if not any("$" in operand for operand in excluded):
+            commands.append((frozenset(named), frozenset(excluded)))
     return commands
 
 
@@ -152,12 +175,30 @@ def _named(text: str) -> set[str]:
     return set().union(*(named for named, _ in _commands(text)))
 
 
+def _patterns(value: object) -> list[str]:
+    return [value] if isinstance(value, str) else [str(item) for item in value or ()]
+
+
 def _runs_on_pull_request(workflow: dict) -> bool:
+    """Triggered by every pull request to main: no path filter, main and its pushes not left out."""
     # PyYAML reads the bare key ``on`` as True.
     triggers = workflow.get("on", workflow.get(True))
     if isinstance(triggers, str):
         triggers = [triggers]
-    return "pull_request" in (triggers or ())
+    if "pull_request" not in (triggers or ()):
+        return False
+    config = (triggers.get("pull_request") if isinstance(triggers, dict) else None) or {}
+    if "paths" in config or "paths-ignore" in config:
+        return False
+    branches = _patterns(config.get("branches"))
+    kept = [b for b in branches if not b.startswith("!")]
+    dropped = [b[1:] for b in branches if b.startswith("!")]
+    dropped += _patterns(config.get("branches-ignore"))
+    if (kept and not any(fnmatch("main", b) for b in kept)) or any(
+        fnmatch("main", b) for b in dropped
+    ):
+        return False
+    return "types" not in config or {"opened", "synchronize"} <= set(_patterns(config["types"]))
 
 
 def _always_runs(item: dict) -> bool:
@@ -173,9 +214,9 @@ def _always_runs(item: dict) -> bool:
     return text in ALWAYS
 
 
-def _workflow_texts(workflows: Path = WORKFLOWS, root: Path = ROOT) -> list[str]:
-    """Run texts of the steps that always run on pull_request, and the scripts they call."""
-    texts: list[str] = []
+def _workflow_commands(workflows: Path = WORKFLOWS, root: Path = ROOT) -> list[Command]:
+    """Commands of the steps that always run on pull_request, and of the scripts they call."""
+    commands: list[Command] = []
     for path in sorted(workflows.glob("*.yml")):
         workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         if not _runs_on_pull_request(workflow):
@@ -186,12 +227,15 @@ def _workflow_texts(workflows: Path = WORKFLOWS, root: Path = ROOT) -> list[str]
             for step in job.get("steps", []):
                 if not _always_runs(step):
                     continue
+                # The nearest env wins, as on the runner.
+                env = {**(workflow.get("env") or {}), **(job.get("env") or {})}
+                addopts = str({**env, **(step.get("env") or {})}.get("PYTEST_ADDOPTS") or "")
                 run = step.get("run") or ""
-                texts.append(run)
+                commands += _commands(run, addopts)
                 for script in SCRIPT.findall("\n".join(_reachable_lines(run))):
                     if (root / script).is_file():
-                        texts.append((root / script).read_text(encoding="utf-8"))
-    return texts
+                        commands += _commands((root / script).read_text(encoding="utf-8"), addopts)
+    return commands
 
 
 def _under(path: str, operand: str) -> bool:
@@ -209,10 +253,6 @@ def _covered(path: str, commands: list[Command]) -> bool:
         any(_under(path, arg) for arg in named) and not any(_excluded(path, e) for e in excluded)
         for named, excluded in commands
     )
-
-
-def _workflow_commands() -> list[Command]:
-    return [command for text in _workflow_texts() for command in _commands(text)]
 
 
 @pytest.mark.parametrize("service", SERVICES)
@@ -256,6 +296,13 @@ def test_a_directory_covers_its_files_but_not_a_sibling_prefix() -> None:
         "pytest services/x/tests --ignore-glob '*/tests/test_a.py'",
         "pytest services/x --ignore-glob '*/x/tests'",
         "pytest services/x/tests --ignore-glob=services/*",
+        'pytest -m "not onnx" services/x/tests/test_a.py',
+        "pytest services/x/tests -m=slow",
+        "pytest -mslow services/x/tests",
+        "pytest -qm slow services/x/tests",
+        '"$PY" -m pytest -q services/x/tests -m slow',
+        "run_group services/x/tests -m slow",
+        'pytest services/x/tests --ignore="$LEFT_OUT"',
     ],
 )
 def test_a_command_that_drops_or_does_not_run_the_file_does_not_cover_it(line) -> None:
@@ -290,6 +337,10 @@ _PYTEST = (
         ["--ignore-glob=services/*"],
         ["--ignore=services/x/tests/test_a.py"],
         ["--deselect", "services/x/tests/test_a.py"],
+        ["-m", "slow"],
+        ["-m=slow"],
+        ["-mslow"],
+        ["-qm", "slow"],
     ],
 )
 def test_pytest_itself_does_not_run_the_file_under_each_form_the_guard_rejects(
@@ -361,12 +412,19 @@ def _tree(tmp_path: Path, workflow: dict, script: str | None = None) -> list[Com
     if script is not None:
         (tmp_path / "scripts" / "ci").mkdir(parents=True)
         (tmp_path / "scripts" / "ci" / "smoke.sh").write_text(script, encoding="utf-8")
-    return [c for text in _workflow_texts(workflows, tmp_path) for c in _commands(text)]
+    return _workflow_commands(workflows, tmp_path)
 
 
-def _workflow(job: dict | None = None, step: dict | None = None, run: str = "") -> dict:
+def _workflow(
+    job: dict | None = None,
+    step: dict | None = None,
+    run: str = "",
+    pull_request: dict | None = None,
+    env: dict | None = None,
+) -> dict:
     return {
-        "on": {"pull_request": None},
+        "on": {"pull_request": pull_request},
+        "env": env or {},
         "jobs": {
             "smoke": {
                 "runs-on": "ubuntu-latest",
@@ -447,6 +505,119 @@ def test_a_false_operand_beside_an_or_is_not_read_as_dead(tmp_path) -> None:
     script = _SCRIPT.replace('if "$PY" -m pytest', 'if false || "$PY" -m pytest')
     commands = _tree(tmp_path, _workflow(run="bash scripts/ci/smoke.sh"), script)
     assert _covered(_FILE, commands)
+
+
+def test_the_interpreters_own_dash_m_is_not_a_marker_filter() -> None:
+    assert _covered(_FILE, _commands("python -m pytest -q services/x/tests"))
+    assert _covered(_FILE, _commands('"$PY" -m pytest -q services/x/tests'))
+
+
+@pytest.mark.parametrize(
+    "pull_request",
+    [
+        {"paths": ["docs/**"]},
+        {"paths": ["services/x/**"]},
+        {"paths-ignore": ["docs/**"]},
+        {"branches": ["release"]},
+        {"branches": ["release/**", "develop"]},
+        {"branches-ignore": ["main"]},
+        {"branches-ignore": ["ma*"]},
+        {"branches": ["**", "!main"]},
+        {"types": ["labeled"]},
+        {"types": ["opened"]},
+    ],
+)
+def test_a_pull_request_trigger_that_leaves_some_pull_requests_out_does_not_count(
+    pull_request, tmp_path
+) -> None:
+    """Lab mutants W15 and W16: a path or branch filter on the trigger."""
+    assert not _covered(_FILE, _tree(tmp_path, _workflow(pull_request=pull_request)))
+
+
+@pytest.mark.parametrize(
+    "pull_request",
+    [
+        None,
+        {},
+        {"branches": ["main", "develop"]},
+        {"branches": "main"},
+        {"branches": ["**"]},
+        {"branches-ignore": ["release/**"]},
+        {"types": ["opened", "synchronize", "reopened", "edited"]},
+    ],
+)
+def test_a_pull_request_trigger_that_takes_every_pull_request_to_main_counts(
+    pull_request, tmp_path
+) -> None:
+    assert _covered(_FILE, _tree(tmp_path, _workflow(pull_request=pull_request)))
+
+
+_ADDOPTS = {"PYTEST_ADDOPTS": '-k "not onnx_batch"'}
+
+
+@pytest.mark.parametrize("level", ["workflow", "job", "step"])
+def test_a_filter_in_the_environment_reaches_every_command_under_it(level, tmp_path) -> None:
+    """Lab mutant W17: PYTEST_ADDOPTS deselects without touching the command line."""
+    workflow = _workflow(
+        env=_ADDOPTS if level == "workflow" else None,
+        job={"env": _ADDOPTS} if level == "job" else None,
+        step={"env": _ADDOPTS} if level == "step" else None,
+        run="bash scripts/ci/smoke.sh\npytest -q services/x/tests",
+    )
+    assert not _covered(_FILE, _tree(tmp_path, workflow, _SCRIPT))
+
+
+def test_environment_options_are_read_like_the_command_line(tmp_path) -> None:
+    harmless = {"env": {"PYTEST_ADDOPTS": "--cov=${{ github.workspace }}/services/x --cov-append"}}
+    assert _covered(_FILE, _tree(tmp_path / "cov", _workflow(job=harmless)))
+    ignoring = {"env": {"PYTEST_ADDOPTS": "--ignore=services/x/tests/test_a.py"}}
+    commands = _tree(tmp_path / "ignore", _workflow(step=ignoring))
+    assert not _covered(_FILE, commands)
+    assert _covered("services/x/tests/test_b.py", commands)
+
+
+def test_the_nearest_environment_wins(tmp_path) -> None:
+    workflow = _workflow(job={"env": _ADDOPTS}, step={"env": {"PYTEST_ADDOPTS": "-q"}})
+    assert _covered(_FILE, _tree(tmp_path, workflow))
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        'export PYTEST_ADDOPTS="-k not_onnx"\npytest -q services/x/tests',
+        "PYTEST_ADDOPTS=-kx\npytest -q services/x/tests",
+        "PYTEST_ADDOPTS=-kx pytest -q services/x/tests",
+    ],
+)
+def test_options_set_in_shell_text_are_not_read_so_the_text_does_not_count(run, tmp_path) -> None:
+    assert not _covered(_FILE, _tree(tmp_path / "run", _workflow(run=run)))
+    step = _workflow(run="bash scripts/ci/smoke.sh")
+    assert not _covered(_FILE, _tree(tmp_path / "script", step, run + "\n"))
+
+
+def test_pytest_itself_obeys_the_environment_filter(tmp_path) -> None:
+    """Ties the reading of PYTEST_ADDOPTS to what pytest does with it."""
+    tests = tmp_path / "services" / "x" / "tests"
+    tests.mkdir(parents=True)
+    (tests / "test_a.py").write_text("def test_target():\n    assert True\n", encoding="utf-8")
+    (tests / "test_b.py").write_text("def test_other():\n    assert True\n", encoding="utf-8")
+    environment = dict(os.environ) | {
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+        "PYTEST_ADDOPTS": '-k "not test_a"',
+    }
+    done = subprocess.run(  # noqa: S603
+        [*_PYTEST, "-rA", "--rootdir", str(tmp_path), "services"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "PASSED services/x/tests/test_b.py::test_other" in done.stdout
+    assert "PASSED services/x/tests/test_a.py::test_target" not in done.stdout
 
 
 def test_every_file_that_says_it_runs_in_live_pg_proofs_is_run_there() -> None:

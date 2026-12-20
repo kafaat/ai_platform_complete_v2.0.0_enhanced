@@ -16,7 +16,12 @@ no witness (lab receipt c10-1961-v1, mutants Y05 and Y06):
 * ``confidence_score BETWEEN $3 AND 1``: both ends are inside. A boundary scored exactly at
   the review threshold or exactly 1 is a sample; one step below the threshold, or above 1,
   is not (lab receipt 1963-v2, mutant Y10: every field used to carry 0.9, so the bound
-  could move without a failure). A step is 0.001, the column's own scale.
+  could move without a failure). A step is 0.001, the column's own scale;
+* ``review_status IN ('approved','unreviewed')``: an unreviewed boundary is a sample, a
+  rejected one and one awaiting an edit are not (lab receipt 1963-v3, mutant Y16);
+* the four coordinate bounds: a boundary one degree outside the longitude or the latitude
+  range, on either side, is not a sample (mutant Y17). Each such field matches its own
+  boundary exactly, so only its bound drops it.
 
 The test runs the router's own query text, read from the source with ``ast``, never a copy,
 with the router's own confidence threshold, read the same way from ``boundary_confidence.py``.
@@ -56,6 +61,20 @@ _SQUARE = "POLYGON((44 15,44.01 15,44.01 15.01,44 15.01,44 15))"
 _SHIFTED = "POLYGON((44.002 15,44.012 15,44.012 15.01,44.002 15.01,44.002 15))"
 # field_boundaries.confidence_score is numeric(4,3): the smallest step it can store.
 _STEP = 0.001
+
+
+def _box(west: float, south: float) -> str:
+    east, north = west + 0.01, south + 0.01
+    return f"POLYGON(({west} {south},{east} {south},{east} {north},{west} {north},{west} {south}))"
+
+
+# Small squares whose far edge sits one degree past a bound of the query.
+_OUT_OF_RANGE = {
+    "west-of-range": _box(-181, 15),
+    "east-of-range": _box(180.99, 15),
+    "south-of-range": _box(44, -91),
+    "north-of-range": _box(44, 90.99),
+}
 
 
 def _query() -> str:
@@ -116,6 +135,7 @@ async def _seed_field(
     history=True,
     boundary_active=True,
     confidence=0.9,
+    review_status="approved",
 ):
     await conn.execute(
         # fields.geom is derived from the GeoJSON column by trg_fields_sync_geom.
@@ -129,13 +149,14 @@ async def _seed_field(
     await conn.execute(
         "INSERT INTO field_boundaries (field_id, field_name, tenant_id, geom, active, "
         "review_status, confidence_score) "
-        "VALUES ($1, $1, $2::uuid, ST_GeomFromText($3, 4326), $4, 'approved', "
+        "VALUES ($1, $1, $2::uuid, ST_GeomFromText($3, 4326), $4, $6, "
         "$5::double precision)",
         field_id,
         tenant,
         boundary_geom,
         boundary_active,
         confidence,
+        review_status,
     )
     # Inserting a field creates no history row; the query requires one.
     revisions = (
@@ -262,6 +283,29 @@ async def _sample(app_role: str | None) -> list[dict]:
                     [(f"{tag}-s-{name}", date(2025, 3, 1), None, "active", "teff")],
                     confidence=confidence,
                 )
+            # Review status: unreviewed is in, the two refusals are out (Y16).
+            for status in ("unreviewed", "rejected", "needs_edit"):
+                await _seed_field(
+                    conn,
+                    _TENANT,
+                    f"{tag}-{status}",
+                    zone,
+                    _SQUARE,
+                    _SQUARE,
+                    [(f"{tag}-s-{status}", date(2025, 3, 1), None, "active", "flax")],
+                    review_status=status,
+                )
+            # One degree outside each coordinate bound, field and boundary alike (Y17).
+            for name, geom in _OUT_OF_RANGE.items():
+                await _seed_field(
+                    conn,
+                    _TENANT,
+                    f"{tag}-{name}",
+                    zone,
+                    geom,
+                    geom,
+                    [(f"{tag}-s-{name}", date(2025, 3, 1), None, "active", "chia")],
+                )
             # Matching geometry but no geometry-history revision: not a sample.
             await _seed_field(
                 conn,
@@ -357,5 +401,6 @@ def _check_sample(rows: list[dict]) -> None:
         f"{tag}-latest-active": ("oats", date(2025, 3, 1), None),
         f"{tag}-at-threshold": ("teff", date(2025, 3, 1), None),
         f"{tag}-at-one": ("teff", date(2025, 3, 1), None),
+        f"{tag}-unreviewed": ("flax", date(2025, 3, 1), None),
     }, rows
     assert all(row["revision"] is not None for row in rows)
