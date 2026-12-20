@@ -74,6 +74,11 @@ class FakeConn:
             return {"schedule_id": "00000000-0000-0000-0000-000000000001"}
         return None
 
+    async def fetch(self, sql, *args):
+        if "field_irrigation_source_assignments" in sql:
+            return []
+        raise AssertionError(sql)
+
     async def fetchval(self, sql, *args):
         if "field_irrigation_source_assignments" in sql:
             return False
@@ -966,7 +971,13 @@ def _hourly_aquifer_plan(remaining: str):
 
 
 async def _hourly_with_well(
-    monkeypatch, plan, *, well=True, well_graph=False, source_checks=(True, True)
+    monkeypatch,
+    plan,
+    *,
+    well=True,
+    well_graph=False,
+    source_checks=(True, True),
+    binding_reads=None,
 ):
     """Real solver; source authority is a controlled unit-test seam, not a DB proof."""
 
@@ -1007,7 +1018,17 @@ async def _hourly_with_well(
             ],
         }
 
+    binding_results = iter(binding_reads) if binding_reads is not None else None
+
     class WellConn(FakeConn):
+        async def fetch(self, sql, *args):
+            if "field_irrigation_source_assignments" in sql and binding_results is not None:
+                rows = next(binding_results)
+                if isinstance(rows, Exception):
+                    raise rows
+                return rows
+            return await super().fetch(sql, *args)
+
         async def fetchval(self, sql, *args):
             if "field_irrigation_source_assignments" in sql:
                 return well
@@ -1296,3 +1317,77 @@ async def test_weather_energy_join_requires_contiguous_horizon(monkeypatch, offs
         assert joined[1]["etc_mm"] == 0.25
         assert joined[1]["maximum_available_power_kw"] == 0.0
         assert product == weather
+
+
+def _salinity_row(*, ec=0.8, quality="certified", sample_id="sample-a", days_old=1):
+    return {
+        "water_source_id": "source-a",
+        "priority": 1,
+        "mixing_ratio": 1.0,
+        "maximum_allowed_ec_ds_m": 1.5,
+        "ec_ds_m": ec,
+        "quality": quality,
+        "sample_id": sample_id if quality is not None else None,
+        "sampled_at": datetime.now(UTC) - timedelta(days=days_old),
+        "non_decision_grade_sample_present": False,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["excess", "missing", "unvalidated", "stale", "mixed"])
+async def test_hourly_uses_owner_salinity_gate_before_scheduling(monkeypatch, kind):
+    row = _salinity_row()
+    if kind == "excess":
+        row["ec_ds_m"] = 3.0
+    elif kind in {"missing", "unvalidated"}:
+        row.update(quality=None, ec_ds_m=None, sample_id=None)
+        row["non_decision_grade_sample_present"] = kind == "unvalidated"
+    elif kind == "stale":
+        row["sampled_at"] -= timedelta(days=3650)
+    rows = [row]
+    if kind == "mixed":
+        rows = [row, dict(row, water_source_id="source-b", sample_id="sample-b", ec_ds_m=3.0)]
+    out, _, conn = await _hourly_with_well(
+        monkeypatch, None, well=False, binding_reads=(rows, rows)
+    )
+    assert out["status"] == "blocked"
+    assert out["reason"] == "water_salinity_gate_blocked"
+    assert out["execution_allowed"] is False
+    assert conn.executed == []
+
+
+@pytest.mark.asyncio
+async def test_hourly_salinity_read_failure_is_not_an_unbound_field(monkeypatch):
+    out, _, conn = await _hourly_with_well(
+        monkeypatch, None, well=False, binding_reads=(OSError("database unavailable"),)
+    )
+    assert out["status"] == "blocked"
+    assert out["reason"] == "water_source_binding_unresolved"
+    assert conn.executed == []
+
+
+@pytest.mark.asyncio
+async def test_hourly_salinity_sample_replacement_invalidates_schedule(monkeypatch):
+    row = _salinity_row()
+    out, _, conn = await _hourly_with_well(
+        monkeypatch,
+        None,
+        well=False,
+        binding_reads=([row], [dict(row, sample_id="sample-b")]),
+    )
+    assert out["status"] == "blocked"
+    assert out["reason"] == "water_salinity_evidence_changed"
+    assert conn.executed == []
+
+
+@pytest.mark.asyncio
+async def test_hourly_schedule_digest_carries_selected_salinity_evidence(monkeypatch):
+    row = _salinity_row()
+    out, _, _ = await _hourly_with_well(
+        monkeypatch, None, well=False, binding_reads=([row], [row])
+    )
+    assert out["status"] in {"verified", "degraded"}, out
+    assert out["water_salinity"]["source_verdicts"][0]["water_quality_sample_id"] == "sample-a"
+    assert out["source_digests"]["water_salinity_digest"] == mod._digest(out["water_salinity"])
+    assert out["execution_allowed"] is False
+    assert out["persistence_status"] == "persisted"

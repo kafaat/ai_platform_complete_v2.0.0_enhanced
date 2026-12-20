@@ -109,6 +109,7 @@ SELECT a.water_source_id,
        a.priority,
        a.mixing_ratio,
        s.maximum_allowed_ec_ds_m,
+       latest.sample_id,
        latest.ec_ds_m,
        latest.sampled_at,
        latest.quality,
@@ -124,7 +125,7 @@ FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
 LEFT JOIN LATERAL (
-    SELECT q.ec_ds_m, q.sampled_at, q.quality, to_jsonb(q) AS sample
+    SELECT q.id AS sample_id, q.ec_ds_m, q.sampled_at, q.quality, to_jsonb(q) AS sample
     FROM irrigation_water_quality_samples q
     WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
       AND q.sampled_at <= $2
@@ -238,9 +239,11 @@ async def resolve_active_bindings(
                 "quality": row["quality"],
                 **{k: _sample_ion(row.get(k)) for k in BLEND_ION_FIELDS},
             }
+        sample_id = row.get("sample_id")
         bindings.append(
             {
                 "water_source_id": str(row["water_source_id"]),
+                "water_quality_sample_id": str(sample_id) if sample_id is not None else None,
                 "priority": int(row["priority"]),
                 "mixing_ratio": _float(row["mixing_ratio"]),
                 "maximum_allowed_ec_ds_m": _float(row["maximum_allowed_ec_ds_m"]),

@@ -14,7 +14,10 @@ from typing import Any
 
 from api.canonical_irrigation_capability_graph import irrigation_capability_graph_blocker
 from api.canonical_water_state import _rowdict, resolve_canonical_water_state
-from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
+from api.canonical_well_capability import (
+    AQUIFER_ALLOCATION_UNVERIFIED,
+    evaluate_water_salinity_gate,
+)
 from api.connection_lease import TenantConnectionLease, released
 from api.field_context import _field_weather_context
 from api.hourly_energy_aware_irrigation_mpc import solve_hourly_energy_aware_mpc
@@ -22,6 +25,8 @@ from api.irrigation_source_binding import (
     AquiferPlanBudget,
     approved_aquifer_plan_budget,
     aquifer_allocation_blocker,
+    resolve_active_bindings,
+    summarize_blend_water_quality,
 )
 from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
 from api.weather_service_client import get_hourly_etc_product
@@ -90,7 +95,14 @@ def _jsonb_reasons(value: Any, *, column: str) -> list[str]:
     return list(decoded)
 
 
-def _blocked(*, field_id: str, reason: str, missing: list[str] | None = None) -> dict[str, Any]:
+def _blocked(
+    *,
+    field_id: str,
+    reason: str,
+    missing: list[str] | None = None,
+    water_salinity: dict[str, Any] | None = None,
+    requires_expert_review: bool = False,
+) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "status": "blocked",
         "mode": "operational",
@@ -101,6 +113,10 @@ def _blocked(*, field_id: str, reason: str, missing: list[str] | None = None) ->
     }
     if missing:
         payload["missing"] = missing
+    if water_salinity is not None:
+        payload["water_salinity"] = water_salinity
+    if requires_expert_review:
+        payload["requires_expert_review"] = True
     payload["orchestration_digest"] = _digest(payload)
     return payload
 
@@ -528,6 +544,67 @@ async def _domain_changed_since_snapshot(
     return changed
 
 
+async def _current_salinity_proof(conn, *, field_id: str, now: datetime) -> dict[str, Any] | None:
+    """Apply the existing H5 gate to the current tenant-scoped owner bindings.
+
+    A read failure is not an unbound field. The selected sample identity and verdict
+    are stable evidence (no elapsed-age float) for both the solver digest and recheck.
+    """
+    import asyncpg
+
+    try:
+        bindings = await resolve_active_bindings(conn, field_id, now=now)
+        if not bindings:
+            return {"mode": "unbound_no_active_source_assignment", "enforced": False}
+        verdicts = []
+        for binding in bindings:
+            quality = binding["water_quality"]
+            gate = evaluate_water_salinity_gate(
+                maximum_allowed_ec_ds_m=binding["maximum_allowed_ec_ds_m"],
+                water_quality=quality,
+                now=now,
+                require_decision_grade=True,
+                non_decision_grade_sample_present=binding["non_decision_grade_sample_present"],
+            )
+            verdicts.append(
+                {
+                    "water_source_id": binding["water_source_id"],
+                    "water_quality_sample_id": binding.get("water_quality_sample_id"),
+                    "sampled_at": (quality or {}).get("sampled_at"),
+                    "priority": binding["priority"],
+                    "mixing_ratio": binding["mixing_ratio"],
+                    "status": gate["status"],
+                    "blocking_reasons": gate["blocking_reasons"],
+                    "water_ec_ds_m": gate["water_ec_ds_m"],
+                    "maximum_allowed_ec_ds_m": gate["maximum_allowed_ec_ds_m"],
+                    "water_quality_tier": gate["water_quality_tier"],
+                }
+            )
+        return {
+            "mode": "server_bound_sources",
+            "enforced": True,
+            "source_verdicts": verdicts,
+            "blend_water_quality": summarize_blend_water_quality(bindings),
+        }
+    except (
+        asyncpg.PostgresError,
+        asyncpg.InterfaceError,
+        OSError,
+        TimeoutError,
+        ValueError,
+        OverflowError,
+    ):
+        return None
+
+
+def _salinity_blocker(proof: dict[str, Any] | None) -> str | None:
+    if proof is None:
+        return "water_source_binding_unresolved"
+    if any(item["status"] == "blocked" for item in proof.get("source_verdicts", [])):
+        return "water_salinity_gate_blocked"
+    return None
+
+
 async def orchestrate_irrigation_recommendation(
     conn,
     *,
@@ -605,6 +682,18 @@ async def orchestrate_irrigation_recommendation(
         capability_digest=capability_digest,
     ):
         return _blocked(field_id=field_id, reason="canonical_irrigation_sources_changed")
+
+    # The daily recommendation already enforces this owner policy. Hourly is also
+    # operational planning, so a configured source limit cannot be skipped here.
+    salinity = await _current_salinity_proof(conn, field_id=field_id, now=datetime.now(UTC))
+    if reason := _salinity_blocker(salinity):
+        return _blocked(
+            field_id=field_id,
+            reason=reason,
+            water_salinity=salinity,
+            requires_expert_review=True,
+        )
+    salinity_digest = _digest(salinity)
 
     # عقدُ المعرفة يُحَلّ **قبل** الجدولة: المعرفة التي تقوم عليها التوصية
     # مُعلَنةٌ في مكانٍ واحد ويُفشِل غيابُها هنا بسببٍ يسمّي المفتاح، بدل أن
@@ -709,7 +798,9 @@ async def orchestrate_irrigation_recommendation(
         maximum_horizon_hours=horizon_hours,
         water_allocation=water_allocation,
         hourly_weather_product_digest=hourly_product["content_digest"],
+        water_salinity_digest=salinity_digest,
     ).to_dict()
+    schedule["water_salinity"] = salinity
     if aquifer_budget is not None:
         # Recommendation only: the share is read and capped here, never reserved. The governed
         # reservation entry point (reserve_authoritative_intent) charges and re-verifies it for a
@@ -776,6 +867,23 @@ async def orchestrate_irrigation_recommendation(
         capability_digest=capability_digest,
     ):
         return _blocked(field_id=field_id, reason="canonical_irrigation_sources_changed")
+    # The lease may have released its transaction while resolving upstream weather.
+    # Re-read the same owner evidence before returning or persisting the schedule.
+    current_salinity = await _current_salinity_proof(conn, field_id=field_id, now=datetime.now(UTC))
+    if reason := _salinity_blocker(current_salinity):
+        return _blocked(
+            field_id=field_id,
+            reason=reason,
+            water_salinity=current_salinity,
+            requires_expert_review=True,
+        )
+    if _digest(current_salinity) != salinity_digest:
+        return _blocked(
+            field_id=field_id,
+            reason="water_salinity_evidence_changed",
+            water_salinity=current_salinity,
+            requires_expert_review=True,
+        )
     if persist and schedule["status"] in {"verified", "degraded", "blocked"}:
         # The HTTP lease reopens after upstream I/O. Apply v287's write scope in
         # the final transaction, not merely the field's earlier read visibility.
