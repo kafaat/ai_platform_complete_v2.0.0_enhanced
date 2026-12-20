@@ -264,6 +264,7 @@ async def sweep_tenant(tenant: str, *, limit: int | None = None) -> dict[str, in
             or payload.get("product_identity_key") != item["product_identity_key"]
             or not str(item["cog_uri"] or "").strip()
             or payload.get("cog_uri") != item["cog_uri"]
+            or not str(item["index_name"] or "").strip()
             or payload.get("indicator") != str(item["index_name"] or "").strip().lower()
         ):
             # A matching payload digest alone does not bind it to this asset.
