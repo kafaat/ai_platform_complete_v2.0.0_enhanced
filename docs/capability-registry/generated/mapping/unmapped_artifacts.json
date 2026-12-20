@@ -14924,6 +14924,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_soil_clay_preflight.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_soil_ingest_atomic.py",
     "kind": "tests"
   },
