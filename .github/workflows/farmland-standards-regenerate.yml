@@ -1,0 +1,46 @@
+name: Farmland standards official regeneration
+on:
+  push:
+    branches: [ci/farmland-standard-profile-evidence-20261220]
+    paths: ['.github/workflows/farmland-standards-regenerate.yml']
+permissions:
+  contents: read
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 718d24216890088644e9ea83cb9be9771168d1d5
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Verify source and install test dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 718d24216890088644e9ea83cb9be9771168d1d5
+          test "$(git hash-object services/soil-service/standards_registry.py)" = 54b5897c9a33cc3c8536e937271865575a5201cf
+          test "$(git hash-object services/soil-service/test_soil_standards_compliance.py)" = 3f3d394c01be858053e8875637fcbf6b0f44d282
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow numpy
+          python -m pip install -c constraints-ci-tools.txt ruff
+      - name: Generate and verify using repository gates
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/standards-evidence"
+          bash scripts/ci/regenerate_all_generated.sh 2>&1 | tee "$RUNNER_TEMP/standards-evidence/regenerate.log"
+          python scripts/ci/integration_runtime_governance_closure.py --check 2>&1 | tee "$RUNNER_TEMP/standards-evidence/closure.log"
+          git diff --check
+          git status --short > "$RUNNER_TEMP/standards-evidence/status.txt"
+          git diff --binary > "$RUNNER_TEMP/standards-evidence/generated.patch"
+          git rev-parse HEAD > "$RUNNER_TEMP/standards-evidence/head.txt"
+          cd "$RUNNER_TEMP/standards-evidence"
+          sha256sum * > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-standards-official-regeneration
+          path: ${{ runner.temp }}/standards-evidence
+          if-no-files-found: warn
