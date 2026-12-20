@@ -1,0 +1,88 @@
+name: Farmland 1956 selected-sample decision lineage qualification
+on:
+  push:
+    branches: [ci/prepare-farmland-1956-salinity-lineage]
+    paths: [.github/workflows/prepare-farmland-1956-salinity-lineage.yml]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  SEED: c82f7435088c7323af68cffb69dbb1cd20b6c8d5
+  RED: c471e69dc93c79c9e1fb5f5ef32291ad4590372e
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: c82f7435088c7323af68cffb69dbb1cd20b6c8d5
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install official platform CI dependencies
+        run: |
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
+          python -m pip install -c constraints-ci-tools.txt ruff
+      - name: Measure exact native RED and GREEN
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse HEAD^)" = "$RED"
+          mkdir -p "$RUNNER_TEMP/verified"
+          t=tests_v9/test_lexicographic_mpc_bridge.py
+          selection='test_salinity_proof_changes_candidate_identity_not_logical_slot or test_route_carries_selected_salinity_sample_into_emitted_candidate'
+          git checkout --detach "$RED"
+          set +e
+          python -m pytest -q -p no:cacheprovider "$t" -k "$selection" --junitxml="$RUNNER_TEMP/verified/red.xml" > "$RUNNER_TEMP/verified/red.txt" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/verified/red.txt"
+          git checkout --detach "$SEED"
+          test "$rc" = 1
+          python - "$RUNNER_TEMP/verified/red.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
+          assert len(cases) == 2, cases
+          expected = {
+              "test_salinity_proof_changes_candidate_identity_not_logical_slot": "water_salinity",
+              "test_route_carries_selected_salinity_sample_into_emitted_candidate": "water_quality_sample_id",
+          }
+          for case in cases:
+              assert case.get("name") in expected
+              failure = case.find("failure")
+              assert failure is not None and expected[case.get("name")] in (failure.text or "")
+              assert case.find("error") is None and case.find("skipped") is None
+          PY
+          python -m pytest -q -p no:cacheprovider "$t" -k "$selection" --junitxml="$RUNNER_TEMP/verified/green.xml" | tee "$RUNNER_TEMP/verified/green.txt"
+          python - "$RUNNER_TEMP/verified/green.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
+          assert len(cases) == 2
+          assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
+          PY
+          python -m pytest -q -p no:cacheprovider "$t" --junitxml="$RUNNER_TEMP/verified/bridge.xml" | tee "$RUNNER_TEMP/verified/bridge.txt"
+          git diff --name-only "$RED^" "$SEED" | xargs ruff check
+          git diff --name-only "$RED^" "$SEED" | xargs ruff format --check
+          python -m pytest -q -p no:cacheprovider tests/architecture/test_router_size_ratchet.py
+      - name: Official regeneration and read-only validation
+        run: |
+          set -euo pipefail
+          bash scripts/ci/regenerate_all_generated.sh
+          python scripts/ci/integration_runtime_governance_closure.py --check
+          git add -A
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          git diff --cached --check
+          git diff --cached --binary --full-index > "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/verified/paths.txt"
+          printf 'seed=%s\nred=%s\nseed_tree=%s\ngenerated_tree=%s\n' "$SEED" "$RED" "$(git rev-parse 'HEAD^{tree}')" "$(git write-tree)" > "$RUNNER_TEMP/verified/identity"
+          (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt identity red.txt red.xml green.txt green.xml bridge.txt bridge.xml > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: verified-farmland-1956-salinity-lineage
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: warn
+          retention-days: 7
