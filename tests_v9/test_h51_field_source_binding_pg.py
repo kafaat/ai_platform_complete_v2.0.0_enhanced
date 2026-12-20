@@ -786,3 +786,60 @@ async def test_current_season_well_graph_remains_blocked_without_active_assignme
     finally:
         await app.close()
         await admin.close()
+
+
+@pytest.mark.asyncio
+async def test_hourly_source_assignment_transition_boundaries_under_rls():
+    from api.irrigation_source_binding import source_assignment_transition_blocker
+
+    admin = await _connect(ADMIN_URL)
+    app = await _connect(APP_URL)
+    try:
+        await _assert_app_role_restricted(app)
+        tenant, other = str(uuid4()), str(uuid4())
+        field = f"h51-window-{uuid4()}"
+        now = datetime.now(UTC)
+        end = now + timedelta(hours=24)
+        reason = "water_source_assignment_changes_in_horizon"
+
+        async def bind(scope, fid, start, stop, status="active"):
+            source = await _seed_source(admin, scope, ec_limit=2.0)
+            await admin.execute(
+                """INSERT INTO field_irrigation_source_assignments
+                   (tenant_id,field_id,water_source_id,valid_from,valid_to,status)
+                   VALUES ($1,$2,$3,$4,$5,$6)""",
+                scope,
+                fid,
+                source,
+                start,
+                stop,
+                status,
+            )
+
+        async def check(fid=field, scope=tenant):
+            return await source_assignment_transition_blocker(
+                app, fid, tenant_id=scope, start=now, end=end
+            )
+
+        await app.execute("SELECT set_config('app.current_tenant',$1,false)", tenant)
+        # Exact endpoints are not interior transitions.
+        await bind(tenant, field, now, end)
+        await bind(tenant, field, end, None)
+        await bind(tenant, field, now + timedelta(hours=3), None, "suspended")
+        await bind(other, field, now + timedelta(hours=2), None)
+        assert await check() is None
+        assert await check(scope=other) == "water_source_binding_unresolved"
+        await app.execute("SELECT set_config('app.current_tenant',$1,false)", other)
+        assert await check(scope=other) == reason
+        await app.execute("SELECT set_config('app.current_tenant',$1,false)", tenant)
+
+        future = f"h51-future-{uuid4()}"
+        await bind(tenant, future, now + timedelta(minutes=30), None)
+        assert await check(future) == reason
+        expiry = f"h51-expiry-{uuid4()}"
+        await bind(tenant, expiry, now - timedelta(days=1), now + timedelta(minutes=30))
+        assert await check(expiry) == reason
+        assert await check(f"h51-unbound-{uuid4()}") is None
+    finally:
+        await app.close()
+        await admin.close()
