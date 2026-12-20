@@ -29,6 +29,7 @@ from api.feasibility_models import (
     WaterCostScenario,
     canonical_digest,
     price_quantity_items,
+    validate_budget,
 )
 from api.nutrient_4r import evaluate_fertilizer_scenario
 
@@ -74,7 +75,9 @@ def feasibility(
 
     مرّر إمّا قاموس التكاليف المفصّل (costs) أو إجماليّاً (total_cost).
     """
-    if area_ha <= 0 or yield_t_per_ha < 0 or price_per_t < 0:
+    try:
+        validate_budget(area_ha, yield_t_per_ha, price_per_t, costs, total_cost)
+    except ValueError:
         return {"supported": False, "message_ar": "أدخل مساحة وغلّة وسعراً صحيحة."}
 
     revenue = area_ha * yield_t_per_ha * price_per_t

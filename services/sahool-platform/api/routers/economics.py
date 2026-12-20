@@ -31,8 +31,10 @@ from api.farm_economics import (
     estimate_pumping_cost,
     feasibility,
 )
-from api.feasibility_models import FeasibilityRequest
+from api.feasibility_models import FeasibilityRequest, canonical_digest
 from api.platform_runtime import get_current_user
+from api.season_expenses import booked_expenses
+from api.stored_nutrient_seasons import stored_nutrient_seasons
 
 router = APIRouter()
 
@@ -52,9 +54,53 @@ _VISIBLE_MPC_SCHEDULES_SQL = (
    AND s.payload->>'field_id' = s.field_id
    AND jsonb_typeof(s.payload->'season_id') = 'string'
    AND s.payload->>'season_id' = s.season_id
+   AND s.payload#>'{source_digests,water_state_digest}' = to_jsonb(s.water_state_digest::text)
+   AND s.payload#>'{source_digests,irrigation_capability_digest}'
+       = to_jsonb(s.irrigation_capability_digest::text)
+   AND s.payload#>'{source_digests,commissioning_executability_digest}'
+       = to_jsonb(s.commissioning_executability_digest::text)
+   AND s.payload->'scheduled_irrigation_mm' = to_jsonb(s.scheduled_irrigation_mm)
+   AND s.payload->'scheduled_volume_m3' = to_jsonb(s.scheduled_volume_m3)
+   AND s.payload->'status' = to_jsonb(s.status)
    AND EXISTS (
        SELECT 1 FROM fields f
+       CROSS JOIN LATERAL (
+           SELECT s.scheduled_irrigation_mm > 0 AND s.scheduled_volume_m3 > 0
+                  AND f.area_ha > 0
+                  -- Each hourly action rounds depth and volume to six places.
+                  AND abs(s.scheduled_volume_m3::numeric
+                        - s.scheduled_irrigation_mm::numeric * 10 * f.area_ha)
+                      <= (s.horizon_hours + 1) * 0.0000005 * (1 + 10 * f.area_ha)
+                  AS area_matches
+       ) current_field
         WHERE f.tenant_id = s.tenant_id AND f.field_id = s.field_id
+          AND (
+              -- Historical periods keep their recorded area. Holds cannot
+              -- establish a depth/volume ratio for an active season.
+              EXISTS (
+                  SELECT 1 FROM seasons x
+                   WHERE x.tenant_id=s.tenant_id AND x.field_id=s.field_id
+                     AND x.season_id=s.season_id
+                     AND (x.status='closed' OR (x.status='active' AND current_field.area_matches))
+              )
+              OR (
+                  -- Legacy solver-only imports may predate the field catalogue.
+                  -- Reject any operational trace even if one marker is missing.
+                  NOT (s.payload ?| ARRAY[
+                      'orchestration_digest','mode','facts_source','knowledge_context',
+                      'hourly_weather_product_digest','hourly_weather_source',
+                      'hourly_weather_quality','aquifer_allocation'
+                  ])
+                  AND NOT ((s.payload->'source_digests') ?| ARRAY[
+                      'hourly_weather_product_digest','aquifer_allocation_digest'
+                  ])
+                  AND (f.area_ha IS NULL OR current_field.area_matches)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM seasons x
+                       WHERE x.tenant_id=s.tenant_id AND x.field_id=s.field_id
+                  )
+              )
+          )
    )
 """
 )
@@ -129,6 +175,34 @@ async def economics_feasibility_endpoint(
     schedule (``derived_from``); a schedule referenced by digest only is read from this
     tenant's stored schedules before costing.
     """
+    nutrient_report = None
+    if req.nutrient_scope is not None:
+        platform_runtime.require_permission(authorization.Permission.FIELD_VIEW)(
+            user=user, request=request
+        )
+        try:
+            async with platform_runtime.tenant_connection(user) as conn:
+                nutrient_report = await stored_nutrient_seasons(
+                    conn, str(user.tenant_id), req.nutrient_scope
+                )
+        except HTTPException:
+            raise
+        except ValueError as exc:
+            raise HTTPException(422, detail="unavailable_nutrient_comparison") from exc
+        except Exception as exc:
+            raise platform_runtime._db_unavailable("قراءة ميزانيات المغذيات", exc) from exc
+    expenses = None
+    if req.expense_scope is not None:
+        platform_runtime.require_permission(authorization.Permission.ACTIVITY_VIEW)(
+            user=user, request=request
+        )
+        try:
+            async with platform_runtime.tenant_connection(user) as conn:
+                expenses = await booked_expenses(conn, str(user.tenant_id), req.expense_scope)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise platform_runtime._db_unavailable("قراءة مصروفات الموسم", exc) from exc
     if req.fertilizer_cost_scenario is not None:
         # Preserve the permission and strict revocation policy of manual 4R planning.
         platform_runtime.require_permission(authorization.Permission.ACTIVITY_PLAN)(
@@ -163,11 +237,49 @@ async def economics_feasibility_endpoint(
     if req.water_cost_scenario is not None:
         result["water_cost_scenario"] = estimate_pumping_cost(req.water_cost_scenario, req.area_ha)
     if req.lifecycle_scenario is not None:
-        result["lifecycle_scenario"] = req.lifecycle_scenario.evaluate()
+        evaluation = req.lifecycle_scenario.evaluate()
+        if (
+            req.expected_lifecycle_digest is not None
+            and req.expected_lifecycle_digest != evaluation["evaluation_digest"]
+        ):
+            raise HTTPException(409, detail="lifecycle_evaluation_changed")
+        result["lifecycle_scenario"] = evaluation
+    if nutrient_report is not None:
+        result["nutrient_comparison"] = nutrient_report
+    if expenses is not None:
+        result["season_expenses"] = expenses
     if fertilizer_quote is not None:
         result["fertilizer_cost_scenario"] = fertilizer_quote
     if earthworks_quote is not None:
         result["earthworks_cost_scenario"] = earthworks_quote
+    if not req.include_feasibility_digest and req.expected_feasibility_digest is None:
+        return result
+    # Bind the actual snapshot, including the resolved ledger evidence. Pins are
+    # preconditions, not inputs. Never return the old result on failed validation.
+    try:
+        fingerprint = canonical_digest(
+            {
+                "schema": "feasibility.v1",
+                "tenant": str(user.tenant_id),
+                "inputs": req.model_dump(
+                    mode="json",
+                    exclude={
+                        "expected_lifecycle_digest",
+                        "expected_feasibility_digest",
+                        "include_feasibility_digest",
+                    },
+                ),
+                "result": result,
+            }
+        )
+    except ValueError as exc:
+        raise HTTPException(422, detail="invalid_feasibility_inputs") from exc
+    if (
+        req.expected_feasibility_digest is not None
+        and req.expected_feasibility_digest != fingerprint
+    ):
+        raise HTTPException(409, detail="feasibility_evaluation_changed")
+    result["feasibility_digest"] = fingerprint
     return result
 
 

@@ -135,6 +135,10 @@ async def load_nutrient_ledger(
     )
     if not row:
         return None
+    return nutrient_ledger_from_row(row)
+
+
+def nutrient_ledger_from_row(row: Any) -> CanonicalNutrientLedger:
     balances = tuple(NutrientBalance(**item) for item in _json(row["balances"], []))
     return CanonicalNutrientLedger(
         tenant_id=str(row["tenant_id"]),
