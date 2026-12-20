@@ -2086,6 +2086,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
+          "signal": "filename:_test."
+        },
+        {
+          "evidence_type": "unit",
           "path": "mobile/sahool_app/test/features/farms/farms_screen_test.dart",
           "signal": "filename:_test."
         },
@@ -2206,6 +2211,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_farmland_review.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_farmland_water_cost_feasibility.py",
           "signal": "filename:test_"
         },
@@ -2268,6 +2278,16 @@
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_ui4_field_operating_contract_guard.py",
           "signal": "filename:contract_without_integration_signal"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_w6_farmland_recovery.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_w6_farmland_reference.py",
+          "signal": "filename:test_"
         },
         {
           "evidence_type": "unit",
@@ -2427,6 +2447,7 @@
         "mobile/sahool_app/test/features/farm_book/farm_book_route_test.dart",
         "mobile/sahool_app/test/features/farm_book/farm_book_screen_test.dart",
         "mobile/sahool_app/test/features/farm_book/farm_book_text_test.dart",
+        "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "mobile/sahool_app/test/features/farms/farms_screen_test.dart",
         "mobile/sahool_app/test/features/fields/fields_list_refresh_test.dart",
         "mobile/sahool_app/test/features/fields/fields_screen_test.dart",
@@ -2451,6 +2472,7 @@
         "services/sahool-platform/tests/test_farmland_approved_k_4r.py",
         "services/sahool-platform/tests/test_farmland_fertilizer_integration.py",
         "services/sahool-platform/tests/test_farmland_lifecycle.py",
+        "services/sahool-platform/tests/test_farmland_review.py",
         "services/sahool-platform/tests/test_farmland_water_cost_feasibility.py",
         "services/sahool-platform/tests/test_farmonaut.py",
         "services/sahool-platform/tests/test_learn_from_harvest.py",
@@ -2464,6 +2486,8 @@
         "services/sahool-platform/tests/test_simple_farm_book.py",
         "services/sahool-platform/tests/test_ui20_field_workspace_backend_facade_guard.py",
         "services/sahool-platform/tests/test_ui4_field_operating_contract_guard.py",
+        "services/sahool-platform/tests/test_w6_farmland_recovery.py",
+        "services/sahool-platform/tests/test_w6_farmland_reference.py",
         "services/soil-service/test_farmland_drainage_design.py",
         "shared/test_autonomous_farm_os_phase9.py",
         "tests_v9/test_calibration_candidate_product_wiring.py",
@@ -2867,6 +2891,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
+          "signal": "filename:_test."
+        },
+        {
+          "evidence_type": "unit",
           "path": "mobile/sahool_app/test/features/fields/cross_feature_routes_test.dart",
           "signal": "filename:_test."
         },
@@ -3021,6 +3050,21 @@
           "signal": "pytest.mark.unit"
         },
         {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_w3_energy.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_w3_nutrient_seasons.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_w3_owner_season.py",
+          "signal": "filename:test_"
+        },
+        {
           "evidence_type": "integration",
           "path": "services/scout-ingest-service/tests/test_season_live.py",
           "signal": "pytest.mark.integration"
@@ -3171,6 +3215,7 @@
         "mobile/sahool_app/test/features/crop_season/crop_season_screen_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_create_reconcile_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_form_logic_test.dart",
+        "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "mobile/sahool_app/test/features/fields/cross_feature_routes_test.dart",
         "mobile/sahool_app/test/features/offline_sync/operation_reconcile_default_ledger_test.dart",
         "mobile/sahool_app/test/features/offline_sync/operation_store_failure_test.dart",
@@ -3202,6 +3247,9 @@
         "services/sahool-platform/tests/test_seasons_endpoint.py",
         "services/sahool-platform/tests/test_tier2_modules.py",
         "services/sahool-platform/tests/test_v26_water_twin_season_context.py",
+        "services/sahool-platform/tests/test_w3_energy.py",
+        "services/sahool-platform/tests/test_w3_nutrient_seasons.py",
+        "services/sahool-platform/tests/test_w3_owner_season.py",
         "tests_v9/test_canonical_phenology_contract_truth.py",
         "tests_v9/test_export_season_runs_for_golden.py",
         "tests_v9/test_fii_prescription_season_context_guard.py",
