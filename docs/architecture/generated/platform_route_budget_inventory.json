@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 624
   },
-  "inventory_sha256": "a561e09ae5eb9ec84d0ebf37de8daecbb757a12c93807e592e90d1c76cbd0fb9",
+  "inventory_sha256": "d6fedf66a9f53e814533a988894ffcae5737a0a923f572ae1e232ae04fe80f71",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "64e70a442b88d4162b21e0c80b16851127b674f3d12437f0434c40b3305adfb7"
+    "policy_sha256": "dcbb054ea56abf7abefec753841ba3bad5a4c1e6a8bb76db208662e5b49df285"
   },
   "routes": [
     {
@@ -874,7 +874,7 @@
     {
       "classification": "domain",
       "function": "book_balances",
-      "line": 707,
+      "line": 704,
       "method": "GET",
       "path": "/api/v1/farm-book/balances",
       "source": "api/routers/simple_farm_book.py"
@@ -882,7 +882,7 @@
     {
       "classification": "domain",
       "function": "list_entries",
-      "line": 632,
+      "line": 629,
       "method": "GET",
       "path": "/api/v1/farm-book/entries",
       "source": "api/routers/simple_farm_book.py"
@@ -890,7 +890,7 @@
     {
       "classification": "domain",
       "function": "export_book",
-      "line": 733,
+      "line": 730,
       "method": "GET",
       "path": "/api/v1/farm-book/export",
       "source": "api/routers/simple_farm_book.py"
@@ -898,7 +898,7 @@
     {
       "classification": "domain",
       "function": "monthly_report",
-      "line": 667,
+      "line": 664,
       "method": "GET",
       "path": "/api/v1/farm-book/monthly",
       "source": "api/routers/simple_farm_book.py"
@@ -906,7 +906,7 @@
     {
       "classification": "domain",
       "function": "list_parties",
-      "line": 251,
+      "line": 254,
       "method": "GET",
       "path": "/api/v1/farm-book/parties",
       "source": "api/routers/simple_farm_book.py"
@@ -3378,7 +3378,7 @@
     {
       "classification": "domain",
       "function": "create_entry",
-      "line": 433,
+      "line": 430,
       "method": "POST",
       "path": "/api/v1/farm-book/entries",
       "source": "api/routers/simple_farm_book.py"
@@ -3386,7 +3386,7 @@
     {
       "classification": "domain",
       "function": "create_party",
-      "line": 219,
+      "line": 222,
       "method": "POST",
       "path": "/api/v1/farm-book/parties",
       "source": "api/routers/simple_farm_book.py"

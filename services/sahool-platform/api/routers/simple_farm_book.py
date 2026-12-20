@@ -16,6 +16,9 @@ from core.simple_farm_book import entries_csv, monthly_pdf, summarize_entries
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
+from api.farm_ledger_amounts import BOOK_ENTRY_FIELD as _EFFECTIVE_FIELD
+from api.farm_ledger_amounts import BOOK_ENTRY_LINK_JOIN as _LINK_JOIN
+from api.farm_ledger_amounts import BOOK_ENTRY_TASK as _EFFECTIVE_TASK
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
@@ -418,12 +421,6 @@ async def _assert_reversal(conn, tenant_id: str, req: SimpleEntryIn) -> None:
         raise HTTPException(status_code=409, detail="entry_already_reversed")
 
 
-# Entries written with v245 carry task_id. Historical expense links (v276, read-only here) are
-# append-only and apply to the original plus its existing and future children.
-_LINK_JOIN = """LEFT JOIN task_expense_links link ON link.tenant_id=e.tenant_id
-    AND link.entry_id=COALESCE(e.reverses_entry_id,e.settles_entry_id,e.entry_id)"""
-_EFFECTIVE_TASK = "COALESCE(e.task_id, link.task_id)"
-_EFFECTIVE_FIELD = "COALESCE(e.field_id, link.field_id)"
 _REPLAY_ENTRY = f"""SELECT e.entry_id, e.client_operation_id, e.request_digest, e.sync_status,
                            {_EFFECTIVE_TASK} AS task_id
                     FROM farm_ledger_entries e {_LINK_JOIN}
