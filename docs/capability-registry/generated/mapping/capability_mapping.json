@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8215,
+    "files_scanned": 8218,
     "files_by_kind": {
       "backend": 1344,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2338,
-      "tests": 2986,
+      "other": 2340,
+      "tests": 2987,
       "web": 626
     },
-    "unmapped_artifacts": 3909,
+    "unmapped_artifacts": 3910,
     "ambiguous_artifacts": 293,
     "files_by_reading": {
-      "python_functional": 4526,
-      "raw": 3689
+      "python_functional": 4528,
+      "raw": 3690
     },
-    "test_dependency_files": 2320,
-    "test_dependency_edges": 7298,
+    "test_dependency_files": 2321,
+    "test_dependency_edges": 7299,
     "test_dependency_bounded_files": 1356,
     "test_dependency_unresolved_relations": 22
   },
@@ -50489,6 +50489,10 @@
     },
     {
       "path": "tests_v9/test_snapshot_eligibility_separation_guard.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_soil_clay_preflight.py",
       "kind": "tests"
     },
     {
@@ -110239,6 +110243,21 @@
           "source": "scripts/ci/snapshot_eligibility_separation_guard.py",
           "kind": "source_read",
           "line": 17
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_soil_clay_preflight.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference"
+      ],
+      "edges": [
+        {
+          "source": "scripts/soil/clay_preflight.py",
+          "kind": "import",
+          "line": 10
         }
       ],
       "unresolved": []
