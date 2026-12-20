@@ -1,0 +1,56 @@
+name: Export verified Farmland 1956 generated tree
+on:
+  push:
+    branches: [ci/prepare-farmland-1956-salinity-lineage]
+    paths: [.github/workflows/export-farmland-1956-generated.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SEED: 9cd739cdb829e81d246c04487a84d8c858936d38
+      BASE: 16c50f2c85cdbe15e0e911e091807e45bf5dea59
+      SEED_TREE: 8b517c55631926232a152f4c5a91fb4d7f3709e0
+      GENERATED_TREE: 5841aab45de3fbb727f232ea6f99dd5c24c8317f
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 9cd739cdb829e81d246c04487a84d8c858936d38
+          fetch-depth: 1
+      - name: Validate artifact and export exact tree to audit branch only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SEED_TREE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/codex/farmland-mpc-salinity-lineage-20261220 | cut -f1)" = "$SEED"
+          test -z "$(git ls-remote origin refs/heads/audit/farmland-1956-generated-9cd739cd)"
+          d="$(mktemp -d)"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/17351897706/zip" > "$d/artifact.zip"
+          echo "f8179bcdfa7a53346db6df443455e90864e507b993e9d82e2d5a53eb61d3ec8b  $d/artifact.zip" | sha256sum -c
+          unzip -q "$d/artifact.zip" -d "$d/verified"
+          (cd "$d/verified" && sha256sum -c SHA256SUMS)
+          grep -Fx "seed=$SEED" "$d/verified/identity"
+          grep -Fx "seed_tree=$SEED_TREE" "$d/verified/identity"
+          grep -Fx "generated_tree=$GENERATED_TREE" "$d/verified/identity"
+          echo "c77a4235e8abcea1423572d4ebf90324d2df968ed78b4dd1b46bd0b6b04ce006  $d/verified/generated.patch" | sha256sum -c
+          echo "7f89feaf90bb98171aa986cf0ec859ab3836ea8f3b55dcafbe3ba2e9c88ca139  $d/verified/paths.txt" | sha256sum -c
+          git apply --index --check "$d/verified/generated.patch"
+          git apply --index "$d/verified/generated.patch"
+          git diff --cached --name-status > "$d/actual_paths.txt"
+          diff -u "$d/verified/paths.txt" "$d/actual_paths.txt"
+          git diff --cached --check
+          test "$(git write-tree)" = "$GENERATED_TREE"
+          git -c user.name='Farmland evidence' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore(farmland): apply verified MPC lineage generated artifacts'
+          test "$(git rev-parse HEAD^)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$GENERATED_TREE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/codex/farmland-mpc-salinity-lineage-20261220 | cut -f1)" = "$SEED"
+          git push origin HEAD:refs/heads/audit/farmland-1956-generated-9cd739cd
+          test "$(git ls-remote origin refs/heads/audit/farmland-1956-generated-9cd739cd | cut -f1)" = "$(git rev-parse HEAD)"
+          git log -1 --format='exported_commit=%H tree=%T parent=%P'
