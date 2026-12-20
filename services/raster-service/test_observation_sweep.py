@@ -83,6 +83,8 @@ def _item(payload, digest=None, asset_id=None):
         "asset_id": asset_id if asset_id is not None else next(_IDS),
         "owning_field": payload["field_id"],
         "product_identity_key": payload["product_identity_key"],
+        "cog_uri": payload["cog_uri"],
+        "index_name": payload["indicator"],
         "payload": payload,
         "digest": digest or observation_outbox.payload_sha256(payload),
     }
@@ -239,3 +241,49 @@ def test_an_unparseable_sweep_interval_falls_back_and_has_a_floor(monkeypatch):
     assert observation_sweep.interval_seconds() == 300.0
     monkeypatch.setenv("RASTER_OBSERVATION_SWEEP_INTERVAL_SECONDS", "1")
     assert observation_sweep.interval_seconds() == 5.0
+
+
+def test_sweep_requires_matching_product_identity_even_if_payload_digest_is_valid(sweep):
+    bad = _item(_payload(scene="stale"))
+    bad["product_identity_key"] = "different-owner-product"
+    good = _payload(scene="current")
+    sweep["missing"][TENANT] = [bad, _item(good)]
+    result = asyncio.run(observation_sweep.run_once())
+    assert sweep["enqueued"] == [good]
+    assert result["tenants"][TENANT]["product_mismatch"] == 1
+    assert observation_sweep.state()["last_run_mismatches"] == 1
+    assert observation_sweep.state()["last_run_ok"] is False
+
+
+def test_sweep_unencodable_payload_does_not_block_recovery(sweep):
+    bad = _item(_payload(scene="bad"))
+    # A finite PostgreSQL numeric beyond double range decodes to inf in Python.
+    bad["payload"]["stats"]["mean"] = float("1e400")
+    good = _payload(scene="recoverable")
+    sweep["missing"][TENANT] = [bad, _item(good)]
+    result = asyncio.run(observation_sweep.run_once())
+    assert sweep["enqueued"] == [good]
+    assert result["tenants"][TENANT]["digest_mismatch"] == 1
+
+
+@pytest.mark.parametrize("column", ["cog_uri", "index_name", "product_identity_key"])
+def test_sweep_requires_asset_binding(sweep, column):
+    payload = _payload()
+    if column == "product_identity_key":
+        payload[column] = ""
+    item = _item(payload)
+    if column != "product_identity_key":
+        item[column] = "different"
+    sweep["missing"][TENANT] = [item]
+    result = asyncio.run(observation_sweep.run_once())
+    assert result["tenants"][TENANT]["product_mismatch"] == 1
+    assert sweep["enqueued"] == []
+
+
+def test_sweep_rejects_matching_blank_indicators(sweep):
+    payload = _payload()
+    payload["indicator"] = ""
+    sweep["missing"][TENANT] = [_item(payload)]
+    result = asyncio.run(observation_sweep.run_once())
+    assert result["tenants"][TENANT]["product_mismatch"] == 1
+    assert sweep["enqueued"] == []

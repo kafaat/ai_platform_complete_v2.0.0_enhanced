@@ -5956,6 +5956,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/raster-service/observation_transaction.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/raster-service/quality_metrics.py",
     "kind": "backend"
   },
@@ -6102,6 +6106,10 @@
   {
     "path": "services/raster-service/soil_zones.py",
     "kind": "backend"
+  },
+  {
+    "path": "services/raster-service/test_atomic_observation.py",
+    "kind": "tests"
   },
   {
     "path": "services/raster-service/test_available_dates_provider_datetime.py",
