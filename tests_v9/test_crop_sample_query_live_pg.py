@@ -12,7 +12,11 @@ no witness (lab receipt c10-1961-v1, mutants Y05 and Y06):
 * ``revision IS NOT NULL``: a field with no geometry-history revision is not a sample;
 * each remaining filter has a field that fails only it: an inactive boundary, a season sown
   in the future, a ``planned`` season, a ``closed`` season with no end, and a season with
-  two crops (review of #1963).
+  two crops (review of #1963);
+* ``confidence_score BETWEEN $3 AND 1``: both ends are inside. A boundary scored exactly at
+  the review threshold or exactly 1 is a sample; one step below the threshold, or above 1,
+  is not (lab receipt 1963-v2, mutant Y10: every field used to carry 0.9, so the bound
+  could move without a failure). A step is 0.001, the column's own scale.
 
 The test runs the router's own query text, read from the source with ``ast``, never a copy,
 with the router's own confidence threshold, read the same way from ``boundary_confidence.py``.
@@ -50,6 +54,8 @@ _TENANT = "c0ffee00-0e02-4000-8000-00000000000a"
 _OTHER = "c0ffee00-0e02-4000-8000-00000000000b"
 _SQUARE = "POLYGON((44 15,44.01 15,44.01 15.01,44 15.01,44 15))"
 _SHIFTED = "POLYGON((44.002 15,44.012 15,44.012 15.01,44.002 15.01,44.002 15))"
+# field_boundaries.confidence_score is numeric(4,3): the smallest step it can store.
+_STEP = 0.001
 
 
 def _query() -> str:
@@ -109,6 +115,7 @@ async def _seed_field(
     *,
     history=True,
     boundary_active=True,
+    confidence=0.9,
 ):
     await conn.execute(
         # fields.geom is derived from the GeoJSON column by trg_fields_sync_geom.
@@ -122,11 +129,13 @@ async def _seed_field(
     await conn.execute(
         "INSERT INTO field_boundaries (field_id, field_name, tenant_id, geom, active, "
         "review_status, confidence_score) "
-        "VALUES ($1, $1, $2::uuid, ST_GeomFromText($3, 4326), $4, 'approved', 0.9)",
+        "VALUES ($1, $1, $2::uuid, ST_GeomFromText($3, 4326), $4, 'approved', "
+        "$5::double precision)",
         field_id,
         tenant,
         boundary_geom,
         boundary_active,
+        confidence,
     )
     # Inserting a field creates no history row; the query requires one.
     revisions = (
@@ -236,6 +245,23 @@ async def _sample(app_role: str | None) -> list[dict]:
                     _SQUARE,
                     [(f"{tag}-s-{name}", *season)],
                 )
+            # The confidence bound, one field on each side of each end (Y10).
+            for name, confidence in (
+                ("below-threshold", _threshold() - _STEP),
+                ("at-threshold", _threshold()),
+                ("at-one", 1.0),
+                ("above-one", 1.0 + _STEP),
+            ):
+                await _seed_field(
+                    conn,
+                    _TENANT,
+                    f"{tag}-{name}",
+                    zone,
+                    _SQUARE,
+                    _SQUARE,
+                    [(f"{tag}-s-{name}", date(2025, 3, 1), None, "active", "teff")],
+                    confidence=confidence,
+                )
             # Matching geometry but no geometry-history revision: not a sample.
             await _seed_field(
                 conn,
@@ -329,5 +355,7 @@ def _check_sample(rows: list[dict]) -> None:
     assert got == {
         f"{tag}-latest": ("barley", date(2025, 3, 1), date(2025, 8, 1)),
         f"{tag}-latest-active": ("oats", date(2025, 3, 1), None),
+        f"{tag}-at-threshold": ("teff", date(2025, 3, 1), None),
+        f"{tag}-at-one": ("teff", date(2025, 3, 1), None),
     }, rows
     assert all(row["revision"] is not None for row in rows)
