@@ -1,0 +1,93 @@
+name: Farmland 1959 hourly owner salinity parity qualification
+on:
+  push:
+    branches: [ci/prepare-farmland-1959-hourly-salinity]
+    paths: [.github/workflows/prepare-farmland-1959-hourly-salinity.yml]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  SEED: a0225ec27bac3185bde173b97fb859b86bae1c0b
+  RED: b8234216f3961472743c47f03ba569559b058156
+  PARENT: 7b38a8c86eb8e6b6c3175d6de7b66c52b33ac66b
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a0225ec27bac3185bde173b97fb859b86bae1c0b
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install official platform CI dependencies
+        run: |
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
+          python -m pip install -c constraints-ci-tools.txt ruff
+      - name: Native RED and GREEN on pinned commits
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse HEAD^^)" = "$RED"
+          test "$(git rev-parse HEAD^^^^)" = "$PARENT"
+          export PYTHONPATH="$PWD/services/sahool-platform:$PWD"
+          mkdir -p "$RUNNER_TEMP/verified"
+          t=services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py
+          selection='test_hourly_uses_owner_salinity_gate_before_scheduling or test_hourly_salinity_read_failure_is_not_an_unbound_field or test_hourly_salinity_sample_replacement_invalidates_schedule or test_hourly_schedule_digest_carries_selected_salinity_evidence'
+          git checkout --detach "$RED"
+          set +e
+          python -m pytest -q -p no:cacheprovider "$t" -k "$selection" --junitxml="$RUNNER_TEMP/verified/red.xml" > "$RUNNER_TEMP/verified/red.txt" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/verified/red.txt"
+          git checkout --detach "$SEED"
+          test "$rc" = 1
+          python - "$RUNNER_TEMP/verified/red.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
+          assert len(cases) == 8, cases
+          for case in cases:
+              name = case.get("name", "")
+              failure = case.find("failure")
+              assert failure is not None, name
+              assert case.find("error") is None and case.find("skipped") is None
+              message = (failure.text or "") + (failure.get("message") or "")
+              if name == "test_hourly_schedule_digest_carries_selected_salinity_evidence":
+                  assert "water_salinity" in message and "KeyError" in message, message
+              else:
+                  assert "blocked" in message and ("verified" in message or "degraded" in message), message
+          PY
+          python -m pytest -q -p no:cacheprovider "$t" -k "$selection" --junitxml="$RUNNER_TEMP/verified/green.xml" | tee "$RUNNER_TEMP/verified/green.txt"
+          python - "$RUNNER_TEMP/verified/green.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
+          assert len(cases) == 8
+          assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
+          PY
+          python -m pytest -q -p no:cacheprovider "$t" --junitxml="$RUNNER_TEMP/verified/orchestrator.xml" | tee "$RUNNER_TEMP/verified/orchestrator.txt"
+          python -m pytest -q -p no:cacheprovider tests_v9/test_perf09_irrigation_connection_released_during_upstream_calls.py tests_v9/test_hourly_energy_aware_irrigation_mpc.py --junitxml="$RUNNER_TEMP/verified/regression.xml" | tee "$RUNNER_TEMP/verified/regression.txt"
+          git diff --name-only "$PARENT" "$SEED" -- '*.py' | xargs ruff check
+          git diff --name-only "$PARENT" "$SEED" -- '*.py' | xargs ruff format --check
+          python -m pytest -q -p no:cacheprovider tests/architecture/test_router_size_ratchet.py
+      - name: Official regeneration and read-only validation
+        run: |
+          set -euo pipefail
+          bash scripts/ci/regenerate_all_generated.sh
+          python scripts/ci/integration_runtime_governance_closure.py --check
+          git add -A
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          git diff --cached --check
+          git diff --cached --binary --full-index > "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/verified/paths.txt"
+          printf 'seed=%s\nred=%s\nparent=%s\nseed_tree=%s\ngenerated_tree=%s\n' "$SEED" "$RED" "$PARENT" "$(git rev-parse 'HEAD^{tree}')" "$(git write-tree)" > "$RUNNER_TEMP/verified/identity"
+          (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt identity red.txt red.xml green.txt green.xml orchestrator.txt orchestrator.xml regression.txt regression.xml > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: verified-farmland-1959-hourly-salinity
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: warn
+          retention-days: 7
