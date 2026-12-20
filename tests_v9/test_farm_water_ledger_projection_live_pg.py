@@ -60,9 +60,27 @@ pytestmark.append(
 )
 
 _PLATFORM = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
-# The projection and the worker both date the day by the ledger timezone; UTC keeps the test's
-# own calendar day (``_today``) on that day whenever the test runs.
-_TZ = "UTC"
+
+
+def _ledger_zone_where_it_is_midday(now: _dt.datetime) -> str:
+    """A fixed-offset zone in which ``now`` is between 12:00 and 13:00 local time.
+
+    The test, the projection, the reconcile and the worker each read the clock and date the day
+    in the ledger timezone. Under UTC a run seeded at 00:01Z had its observations at 23:59Z the
+    day before, so the reconcile dated it to the 19th while the test wrote the person's entry on
+    the 20th (CI on #1923, 613a8628). Noon local keeps every clock read of the module run on the
+    same ledger day for at least eleven hours either side. Etc/GMT signs are inverted (Etc/GMT-3 is UTC+3).
+    """
+    offset = 12 - now.astimezone(_dt.UTC).hour  # -11 .. +12, all of them real Etc/GMT zones
+    zone = f"Etc/GMT{-offset:+d}"
+    local = now.astimezone(ZoneInfo(zone))
+    assert local.hour == 12, (zone, local)
+    return zone
+
+
+# The projection and the worker both date the day by the ledger timezone; a zone in which the
+# module starts at noon keeps the test's own calendar day (``_today``) and theirs the same.
+_TZ = _ledger_zone_where_it_is_midday(_dt.datetime.now(_dt.UTC))
 _ET0_MM = 6.0
 
 
@@ -222,6 +240,25 @@ class Live:
             self.field_id,
             _today(),
         )
+
+
+# Moments around the failure: the seeded run reaches back 22 minutes before the clock read.
+_MIDNIGHT = _dt.datetime(2026, 12, 20, tzinfo=_dt.UTC)
+_CLOCKS = {
+    "utc-midnight": _MIDNIGHT,
+    "just-past-utc-midnight": _MIDNIGHT + _dt.timedelta(minutes=1, seconds=47),
+    "utc-noon": _MIDNIGHT + _dt.timedelta(hours=12),
+    "just-before-utc-midnight": _MIDNIGHT - _dt.timedelta(seconds=13),
+}
+
+
+@pytest.mark.parametrize("now", list(_CLOCKS.values()), ids=list(_CLOCKS))
+def test_a_seeded_run_and_the_tests_day_share_one_ledger_day(now):
+    zone = ZoneInfo(_ledger_zone_where_it_is_midday(now))
+    run_starts = now - _dt.timedelta(minutes=22)
+    hours_later = now + _dt.timedelta(hours=11)
+    assert run_starts.astimezone(zone).date() == now.astimezone(zone).date()
+    assert hours_later.astimezone(zone).date() == now.astimezone(zone).date()
 
 
 async def test_500_m3_on_one_hectare_is_50_mm_of_irrigation_with_its_source(monkeypatch):
