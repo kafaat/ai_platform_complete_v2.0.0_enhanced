@@ -138,8 +138,20 @@ def evaluate_alerts(
         cov = fvc_result.get("coverage_pct")
         areas = fvc_result.get("areas")
         desert = areas.get("desertification_pct") if isinstance(areas, dict) else None
+        # Legacy FVC responses omitted the field but used valid pixels. An explicit
+        # incompatible denominator must not be reinterpreted as valid pixels.
+        denominator = fvc_result.get("percentage_denominator", "valid_pixels")
+        # Legacy producer exposes its low-contrast warning through note; the new
+        # producer additionally sets an assessment status and reason.
+        assessed = (
+            fvc_result.get("assessment_status", "assessed") == "assessed"
+            and fvc_result.get("assessment_reason") is None
+            and fvc_result.get("note") is None
+        )
         if (
-            type(cov) in (float, int)
+            assessed
+            and denominator == "valid_pixels"
+            and type(cov) in (float, int)
             and _MIN_COVERAGE <= cov <= 100
             and type(desert) in (float, int)
             and _DESERT_PCT <= desert <= 100
