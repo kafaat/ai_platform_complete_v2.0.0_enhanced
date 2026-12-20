@@ -80,7 +80,8 @@ def _ledger_zone_where_it_is_midday(now: _dt.datetime) -> str:
 
 # The projection and the worker both date the day by the ledger timezone; a zone in which the
 # module starts at noon keeps the test's own calendar day (``_today``) and theirs the same.
-_TZ = _ledger_zone_where_it_is_midday(_dt.datetime.now(_dt.UTC))
+_MODULE_START = _dt.datetime.now(_dt.UTC)
+_TZ = _ledger_zone_where_it_is_midday(_MODULE_START)
 _ET0_MM = 6.0
 
 
@@ -262,6 +263,13 @@ def test_a_seeded_run_and_the_tests_day_share_one_ledger_day(now):
     assert run_starts.astimezone(zone).date() == now.astimezone(zone).date()
     assert hours_later.astimezone(zone).date() == now.astimezone(zone).date()
     assert now.astimezone(zone).hour == 12, (zone, now)
+
+
+def test_the_module_dates_its_days_in_the_midday_zone():
+    """Every clock read in the module uses ``_TZ``; a module back on "UTC" fails only at midnight
+    (lab receipt 1949-v1, M03), so the zone itself is held here."""
+    assert _TZ == _ledger_zone_where_it_is_midday(_MODULE_START)
+    assert _MODULE_START.astimezone(ZoneInfo(_TZ)).hour == 12
 
 
 async def test_500_m3_on_one_hectare_is_50_mm_of_irrigation_with_its_source(monkeypatch):

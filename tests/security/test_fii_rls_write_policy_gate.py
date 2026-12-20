@@ -913,6 +913,13 @@ def test_a_longer_lowercase_letter_does_not_shift_the_check_clause():
         ("'a'::bpchar = 'a '::varchar", True),  # bpchar against varchar compares as bpchar
         ("'a'::text::bpchar = 'a '", True),  # the outermost type is the one compared
         ("N'a '::text = 'a'", True),
+        # The same rules with bpchar on the right-hand side (lab receipt 1923-v8 and review).
+        ("'a'::text = 'a '::bpchar", True),  # the bpchar side drops its trailing space
+        ("'a  '::text = 'a  '::bpchar", False),  # compared as text: 'a  ' against 'a'
+        ("'a  '::TEXT = 'a  '::BPCHAR", False),
+        ("'a  '::bpchar = 'a '::character varying", True),  # compared as bpchar
+        ("'a '::varchar = 'a'::bpchar", True),
+        ("'a '::varchar::bpchar = 'a'::text", True),
     ],
 )
 def test_bpchar_casts_apply_innermost_first(check: str, flagged: bool):
