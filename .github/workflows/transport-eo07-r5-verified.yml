@@ -1,0 +1,52 @@
+name: EO07 exact artifact transport to isolated ref
+on:
+  push:
+    branches: [ci/prepare-farmland-1966-1967-r4]
+    paths: [.github/workflows/transport-eo07-r5-verified.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SEED: 6667146343c3d804809cdb21bc64708b233ecfb7
+      SEED_TREE: 7860b2efa8621d2a180201450a9a5cb36dc55a76
+      GENERATED_TREE: d6f83f268d639ac559ab57128cf367b3a51ee8ec
+      TARGET: refs/heads/ci/eo07-r5-generated-transport
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 6667146343c3d804809cdb21bc64708b233ecfb7
+          fetch-depth: 1
+      - name: Fetch and verify exact official artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/eo07"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17373072520/zip" > "$RUNNER_TEMP/eo07.zip"
+          unzip -q "$RUNNER_TEMP/eo07.zip" -d "$RUNNER_TEMP/eo07"
+          cd "$RUNNER_TEMP/eo07"
+          sha256sum -c SHA256SUMS
+          echo 'b3e619314437f1e5165253047863958c43d34867a9088a14e33d33afaa35c2bf  generated.patch' | sha256sum -c -
+          echo '7fcedd20b57ecf2e5710d75e97708fffd7716950a599028f67658a63b6462dda  identity' | sha256sum -c -
+          echo 'f41e17b7ce99bd80bdbf7d6988412ff7390d57b809d6632d0b9ba533498b22ad  paths.txt' | sha256sum -c -
+      - name: Apply exact generated tree and push only to isolated ref
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse HEAD^{tree})" = "$SEED_TREE"
+          test -z "$(git status --porcelain)"
+          git apply --check --index "$RUNNER_TEMP/eo07/generated.patch"
+          git apply --index "$RUNNER_TEMP/eo07/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/actual-paths"
+          diff -u "$RUNNER_TEMP/eo07/paths.txt" "$RUNNER_TEMP/actual-paths"
+          test "$(git write-tree)" = "$GENERATED_TREE"
+          test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$SEED"
+          git -c user.name='CI artifact transport' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore(governance): transport verified EO07 generated tree'
+          test "$(git rev-parse HEAD^{tree})" = "$GENERATED_TREE"
+          git push origin "HEAD:$TARGET"
+          test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "transport_commit=$(git rev-parse HEAD)"
