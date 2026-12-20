@@ -28615,7 +28615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e2ebe87942a7b01535163da53a0020fa696ae09e3f4c0c568cdabfe5150e0508"
+          "content": "52c015ea6bd8b7357cbe278537c3052abdbc252ce228e1ac3403f3fed0834d16"
         }
       ],
       "name": "services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py",
@@ -28965,7 +28965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "69177c1b79f42398c0671131956559d2b6dbfd4d240544de5f87d64a0bb7b980"
+          "content": "2aba133b25830fee2fabb1d35a88267666c1b77140f8ef69d1e633fde5cc6a89"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
@@ -38385,7 +38385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e2ad04732e2dffdeff4867e6cee85e0dc7362756974122f5e9c342fbb52a3b39"
+          "content": "60e512c889ab74d4edacdd247be10a43da42411374dadfa95c67c075a9570242"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
