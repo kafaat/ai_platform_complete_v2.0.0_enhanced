@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -407,3 +408,50 @@ def test_profile_volume_is_mandatory_and_exposes_only_the_manifest():
 def test_profile_options_are_validated_on_every_render():
     template = (CHART / "templates" / "deployments.yaml").read_text(encoding="utf-8")
     assert '{{- include "sahool.ragRetrievalProfile.validate" . -}}' in template
+
+
+@pytest.mark.parametrize(
+    ("dotenv", "digest", "error"),
+    [
+        ("", "", "APP_DB_PASSWORD, DB_PASSWORD, ZLMEDIAKIT_IMAGE"),
+        ("APP_DB_PASSWORD=example", "1" * 64, "Missing isolated Compose inputs: DB_PASSWORD"),
+        ("APP_DB_PASSWORD=example\nDB_PASSWORD=test", "0" * 64, "Invalid ZLMEDIAKIT_IMAGE"),
+        ("APP_DB_PASSWORD=example\nDB_PASSWORD=test", "1" * 64, ""),
+    ],
+)
+def test_chaos_preflight_before_writing_env(tmp_path, dotenv, digest, error):
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/sahool-production-gates.yml").read_text(encoding="utf-8")
+    )
+    steps = workflow["jobs"]["runtime-stack-e2e-chaos"]["steps"]
+    step = next(s for s in steps if s.get("name") == "Check isolated runtime configuration")
+    code = step["run"].split("python - <<'PYTHON'\n", 1)[1].split("\nPYTHON", 1)[0]
+    (tmp_path / "docker-compose.v9.yml").write_text(
+        "services:\n  db:\n    environment:\n"
+        + "".join(
+            f"      {key}: ${{{key}:?required}}\n"
+            for key in ("APP_DB_PASSWORD", "DB_PASSWORD", "ZLMEDIAKIT_IMAGE", "DATABASE_URL")
+        ),
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env={
+            "PYTHONPATH": str(ROOT),
+            "SANDBOX_ENV": dotenv,
+            "IMAGE_PIN": f"example.invalid/image@sha256:{digest}" if digest else "",
+            **{k: os.environ[k] for k in ("SYSTEMROOT", "PATH") if k in os.environ},
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    target = tmp_path / ".env"
+    if error:
+        assert result.returncode != 0 and error in result.stderr
+        assert "example" not in result.stderr
+        assert not target.exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        assert "sslmode=verify-full" in target.read_text(encoding="utf-8")
