@@ -14891,6 +14891,7 @@
     {
       "code_readers": [
         "services/field-management-service/fm_task_costs.py",
+        "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/routers/simple_farm_book.py"
       ],
       "code_writers": [
@@ -15599,6 +15600,7 @@
         "services/raster-service/follow_up_runtime.py",
         "services/sahool-platform/api/imagery_automation.py",
         "services/sahool-platform/api/routers/fields.py",
+        "services/sahool-platform/api/routers/market.py",
         "services/sahool-platform/api/routers/seasons.py"
       ],
       "code_writers": [
@@ -19612,10 +19614,12 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/offline_pending_db.py"
+        "services/sahool-platform/api/offline_pending_db.py",
+        "services/sahool-platform/tests/test_w6_offline_recovery.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/offline_pending_db.py"
+        "services/sahool-platform/api/offline_pending_db.py",
+        "services/sahool-platform/tests/test_w6_offline_recovery.py"
       ],
       "created_in": "v92_offline_pending_ops.sql",
       "has_tenant_id": true,
@@ -19643,10 +19647,12 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/offline_sync_db.py"
+        "services/sahool-platform/api/offline_sync_db.py",
+        "services/sahool-platform/tests/test_w6_offline_recovery.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/offline_sync_db.py"
+        "services/sahool-platform/api/offline_sync_db.py",
+        "services/sahool-platform/tests/test_w6_offline_recovery.py"
       ],
       "created_in": "v15_offline_synced_operations.sql",
       "has_tenant_id": true,
@@ -21520,12 +21526,15 @@
         "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/phase_runtime_workers.py",
+        "services/sahool-platform/api/routers/economics.py",
         "services/sahool-platform/api/routers/field_completeness.py",
         "services/sahool-platform/api/routers/field_twin.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/harvest_traceability.py",
         "services/sahool-platform/api/routers/indicators.py",
+        "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/learning.py",
+        "services/sahool-platform/api/routers/market.py",
         "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/phenology.py",
         "services/sahool-platform/api/routers/reports.py",

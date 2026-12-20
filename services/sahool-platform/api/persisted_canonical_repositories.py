@@ -7,14 +7,23 @@ identifiers only; canonical objects are reconstructed from persisted rows.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from dataclasses import asdict
-from datetime import UTC, datetime, timedelta
-from typing import Any
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
 from api.canonical_irrigation_capability_graph import build_canonical_irrigation_capability_graph
-from api.canonical_nutrient_ledger import CanonicalNutrientLedger, NutrientBalance
+from api.canonical_nutrient_ledger import (
+    CanonicalNutrientLedger,
+    NutrientBalance,
+    _hash,
+    ledger_inconsistencies,
+)
 from api.canonical_phenology_state import CanonicalPhenologyState, PhenologyObservation
 from api.canonical_salinity_state import CanonicalSalinityState
 
@@ -135,6 +144,10 @@ async def load_nutrient_ledger(
     )
     if not row:
         return None
+    return nutrient_ledger_from_row(row)
+
+
+def nutrient_ledger_from_row(row: Any) -> CanonicalNutrientLedger:
     balances = tuple(NutrientBalance(**item) for item in _json(row["balances"], []))
     return CanonicalNutrientLedger(
         tenant_id=str(row["tenant_id"]),
@@ -843,3 +856,228 @@ async def revalidate_persisted_irrigation_graph(
     stored = {key: value for key, value in payload.items() if key not in ignored}
     rebuilt = {key: value for key, value in current.to_dict().items() if key not in ignored}
     return json.dumps(stored, sort_keys=True) == json.dumps(rebuilt, sort_keys=True)
+
+
+# Read-only, same-statement comparison of owner projections for visible seasons.
+Identifier = Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class NutrientScope(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    field_id: Identifier
+    season_ids: list[Identifier] = Field(min_length=2, max_length=24)
+
+    @model_validator(mode="after")
+    def unique_seasons(self):
+        if len(set(self.season_ids)) != len(self.season_ids):
+            raise ValueError("distinct season identifiers required")
+        return self
+
+
+async def stored_nutrient_seasons(conn, tenant_id: str, scope: NutrientScope) -> dict:
+    # v226 is tenant-scoped. Resolve visible field and season via the same RLS
+    # context as v287. Do not select a winner for conflicting snapshot times.
+    records = await conn.fetch(
+        """
+        WITH ranked AS (
+            SELECT l.*, s.status AS season_status,
+                   rank() OVER (PARTITION BY l.season_id ORDER BY l.as_of DESC) AS r
+              FROM canonical_nutrient_ledgers l
+              JOIN fields f ON f.field_id=l.field_id AND f.tenant_id=l.tenant_id
+              JOIN seasons s ON s.field_id=l.field_id AND s.season_id=l.season_id
+                             AND s.tenant_id=l.tenant_id
+                             AND s.status IN ('active', 'closed')
+             WHERE l.tenant_id=$1::uuid AND l.field_id=$2 AND l.season_id=ANY($3::text[])
+               AND l.as_of <= transaction_timestamp()
+        )
+        SELECT * FROM ranked WHERE r=1 ORDER BY as_of, season_id LIMIT 25
+        """,
+        tenant_id,
+        scope.field_id,
+        scope.season_ids,
+    )
+    if len(records) != len(scope.season_ids) or {r["season_id"] for r in records} != set(
+        scope.season_ids
+    ):
+        raise ValueError("missing or ambiguous owner projections")
+    rows = []
+    previous = {}
+    seen = set()
+    for record in records:
+        ledger = nutrient_ledger_from_row(record)
+        if (
+            ledger.tenant_id != tenant_id
+            or ledger.field_id != scope.field_id
+            or ledger_inconsistencies(ledger)
+        ):
+            raise ValueError("invalid owner projection")
+        for operation_id in ledger.verified_operation_ids:
+            if operation_id in seen:
+                raise ValueError("duplicate verified operation")
+            seen.add(operation_id)
+        changes = {}
+        for b in ledger.balances:
+            old = previous.get(b.nutrient)
+            changes[b.nutrient] = (
+                round(b.remaining_requirement_kg_ha - old.remaining_requirement_kg_ha, 6)
+                if old and old.actionable and b.actionable
+                else None
+            )
+        rows.append(
+            {
+                "season_id": ledger.season_id,
+                "season_status": record["season_status"],
+                "crop_id": ledger.crop_id,
+                "as_of": ledger.as_of.isoformat(),
+                "ledger_digest": ledger.ledger_digest,
+                "status": ledger.status,
+                "limitations": list(ledger.limitations),
+                "balances": [asdict(b) for b in ledger.balances],
+                "remaining_change_kg_ha": changes,
+            }
+        )
+        previous = {b.nutrient: b for b in ledger.balances}
+    report = {
+        "field_id": scope.field_id,
+        "basis": "owner_ledger_snapshots_ordered_by_as_of_without_surplus_carryover",
+        "advisory_only": True,
+        "seasons": rows,
+    }
+    return {**report, "comparison_digest": _hash({"tenant_id": tenant_id, **report})}
+
+
+# Currency-separated actuals. Caller-supplied expense classes are never accepted.
+class ExpenseScope(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    field_id: str = Field(min_length=1, max_length=128)
+    season_id: str = Field(min_length=1, max_length=128)
+
+
+_Label = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^\S(.*\S)?$")]
+
+
+class _BookPolicy(BaseModel):
+    """Deployment configuration, not an API schema or proof of approval."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    reference: _Label
+    revision: _Label
+    valid_from: date
+    valid_through: date
+    categories: dict[_Label, Literal["CAPEX", "OPEX"]] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def check_range(self):
+        if self.valid_through < self.valid_from:
+            raise ValueError("invalid accounting policy dates")
+        return self
+
+
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate key in accounting policy")
+        result[key] = value
+    return result
+
+
+def _book_policy(tenant_id: str) -> tuple[_BookPolicy | None, str | None]:
+    raw = os.getenv("SAHOOL_BOOK_POLICY_JSON")
+    pin = os.getenv("SAHOOL_BOOK_POLICY_SHA256")
+    if raw is None and pin is None:
+        return None, None
+    if not raw or hashlib.sha256(raw.encode()).hexdigest() != pin:
+        raise ValueError("missing or inconsistent accounting policy configuration")
+    tenant = str(UUID(tenant_id))
+    document = json.loads(raw, object_pairs_hook=_unique_pairs)
+    if not isinstance(document, dict) or any(str(UUID(key)) != key for key in document):
+        raise ValueError("canonical tenant identifiers required")
+    if tenant not in document:
+        return None, None
+    scoped = json.dumps({tenant: document[tenant]}, sort_keys=True, separators=(",", ":"))
+    policy = _BookPolicy.model_validate_json(json.dumps(document[tenant]))
+    return policy, hashlib.sha256(scoped.encode()).hexdigest()
+
+
+async def booked_expenses(conn, tenant_id: str, scope: ExpenseScope) -> dict:
+    # Each posted expense contributes exactly once in one statement snapshot.
+    # No classification by substring, estimated price, amount or payment method.
+    policy, digest = _book_policy(tenant_id)
+    rows = await conn.fetch(
+        """
+        WITH posted AS (
+            SELECT e.currency, e.amount, e.entry_id, e.request_digest,
+                   CASE WHEN e.occurred_on BETWEEN $5::date AND $6::date
+                        THEN $4::jsonb ->> e.category END AS bucket
+              FROM farm_ledger_entries e
+             WHERE e.tenant_id=$1::uuid AND e.field_id=$2 AND e.season_id=$3
+               AND e.entry_type='expense' AND e.sync_status='synced'
+               AND e.reverses_entry_id IS NULL
+               AND EXISTS (SELECT 1 FROM fields f
+                           WHERE f.tenant_id=e.tenant_id AND f.field_id=e.field_id)
+               AND NOT EXISTS (SELECT 1 FROM farm_ledger_entries r
+                               WHERE r.tenant_id=e.tenant_id AND r.reverses_entry_id=e.entry_id
+                                 AND r.sync_status='synced')
+        )
+        SELECT currency, count(*) AS entries, sum(amount) AS amount,
+               (SELECT s.status FROM seasons s WHERE s.tenant_id=$1::uuid
+                   AND s.field_id=$2 AND s.season_id=$3) AS season_status,
+               encode(sha256(convert_to(jsonb_agg(
+                    jsonb_build_array(entry_id, request_digest)
+                    ORDER BY entry_id COLLATE "C")::text, 'UTF8')), 'hex') AS entries_digest,
+               coalesce(sum(amount) FILTER (WHERE bucket='CAPEX'), 0.00) AS capex,
+               coalesce(sum(amount) FILTER (WHERE bucket='OPEX'), 0.00) AS opex,
+               coalesce(sum(amount) FILTER (WHERE bucket IS NULL), 0.00) AS unclassified,
+               count(*) FILTER (WHERE bucket IS NULL) AS unmapped_entries
+          FROM posted GROUP BY currency ORDER BY currency
+        """,
+        tenant_id,
+        scope.field_id,
+        scope.season_id,
+        json.dumps(policy.categories if policy else {}),
+        policy.valid_from if policy else None,
+        policy.valid_through if policy else None,
+    )
+    if any(not row["amount"].is_finite() for row in rows):
+        raise ValueError("nonfinite ledger amount")
+    status = "empty"
+    if rows:
+        status = "unclassified"
+        if policy:
+            unresolved = sum(r["unmapped_entries"] for r in rows)
+            if not unresolved:
+                status = "classified"
+            elif unresolved < sum(r["entries"] for r in rows):
+                status = "partial"
+    return {
+        **scope.model_dump(),
+        # Include the lifecycle dependency in the feasibility fingerprint.
+        # Legacy entries without a matching season are still booked facts.
+        "season_status": rows[0]["season_status"] if rows else None,
+        "basis": "visible_synced_unreversed_book_expenses",
+        "included_in_feasibility": False,
+        "totals": [
+            {"currency": row["currency"], "entries": row["entries"], "amount": str(row["amount"])}
+            for row in rows
+        ],
+        "effective_entry_digests": {row["currency"]: row["entries_digest"] for row in rows},
+        "classification": {
+            "status": status,
+            "policy_digest": digest,
+            "policy_ref": policy.reference if policy else None,
+            "revision": policy.revision if policy else None,
+            "rows": [
+                {
+                    "currency": row["currency"],
+                    "capex": str(row["capex"]),
+                    "opex": str(row["opex"]),
+                    "unclassified": str(row["unclassified"]),
+                    "unmapped_entries": row["unmapped_entries"],
+                }
+                for row in rows
+            ],
+        },
+    }

@@ -77,6 +77,8 @@ class Conn:
         raise AssertionError(sql)
 
     async def fetch(self, sql, *args):
+        if "field_irrigation_source_assignments" in sql:
+            return []
         if "FROM water_ledger" in sql:
             return []  # the ledger chain window: no unconfirmed forecast rain
         raise AssertionError(sql)

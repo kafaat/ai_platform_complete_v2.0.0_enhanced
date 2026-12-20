@@ -55,12 +55,24 @@ def test_low_confidence_suppresses_critical():
 def test_change_detection_degradation_and_cloud_suppression():
     ae = _ae()
     healthy = _state({"crop_vigor": 0.7})
-    change = {"coverage_pct": 90.0, "areas": {"degraded_pct": 30.0, "severe_degraded_pct": 12.0}}
+    change = {
+        "status": "assessed",
+        "verdict_withheld": False,
+        "comparison": {
+            "status": "reported_comparable",
+            "reason_codes": [],
+            "reported_evidence": {"evidence_id": "pair1"},
+        },
+        "percentage_denominator": "common_valid_pixels",
+        "coverage_pct": 90.0,
+        "degraded_grid_pct": 27.0,
+        "areas": {"degraded_pct": 30.0, "severe_degraded_pct": 12.0},
+    }
     alerts = ae.evaluate_alerts(healthy, change_result=change)
     deg = [a for a in alerts if a["code"] == "spatial_degradation"]
     assert deg and deg[0]["severity"] == "critical"  # severe>=10 ⇒ حرج
     # تغطية منخفضة (سحاب) ⇒ يُكبَح
-    cloudy = {"coverage_pct": 30.0, "areas": {"degraded_pct": 30.0, "severe_degraded_pct": 12.0}}
+    cloudy = {**change, "coverage_pct": 30.0, "degraded_grid_pct": 9.0}
     assert not [
         a
         for a in ae.evaluate_alerts(healthy, change_result=cloudy)
@@ -118,24 +130,71 @@ def test_engine_wired_into_endpoint():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    "coverage", [None, False, "99", -1, 101, float("inf"), float("nan"), 49.99]
-)
-def test_bad_coverage_cannot_trigger_spatial_alerts(coverage):
-    result = {"areas": {"degraded_pct": 100, "desertification_pct": 100}}
+def test_observation_only_does_not_trigger_alert_and_denominator_is_preserved():
+    spec = importlib.util.spec_from_file_location(
+        "change_detection", os.path.join(ROOT, "services/raster-service/change_detection.py")
+    )
+    cd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cd)
     ae = _ae()
-    assert not ae.evaluate_alerts(_state({}), result, result)
-    result["coverage_pct"] = coverage
-    assert not ae.evaluate_alerts(_state({}), result, result)
+    before = [[0.8] * 100]
+    evidence = {
+        "evidence_id": "pair1",
+        "sensor_before": "S2",
+        "sensor_after": "S2",
+        "baseline_before": "05",
+        "baseline_after": "05",
+        "processing_level_before": "L2A",
+        "processing_level_after": "L2A",
+        "registration_rmse_px": 0.2,
+        "phenology_comparable": True,
+    }
+    for n in (49, 50, 60, 100):
+        after = [[0.2] * 15 + [0.8] * (n - 15) + [None] * (100 - n)]
+        raw = cd.detect_change(before, after)
+        assert not ae.evaluate_alerts(_state({}), change_result=raw)
+        result = cd.detect_change(before, after, comparison_evidence=evidence)
+        assert result["degraded_grid_pct"] == 15
+        alerts = ae.evaluate_alerts(_state({}), change_result=result)
+        if n == 60:
+            assert len(alerts) == 1
+            assert alerts[0]["coverage_pct"] == 60
+            assert alerts[0]["degraded_pct"] == 25
+            assert alerts[0]["degraded_grid_pct"] == 15
+            assert "من الحقل" not in alerts[0]["message_ar"]
+            for key, bad in [
+                ("comparison", None),
+                ("coverage_pct", float("nan")),
+                ("coverage_pct", None),
+                ("percentage_denominator", "total_pixels"),
+                ("degraded_grid_pct", 30.0),
+                ("status", "not_assessable"),
+            ]:
+                assert not ae.evaluate_alerts(_state({}), change_result={**result, key: bad})
+        else:
+            assert alerts == []
 
 
 @pytest.mark.unit
-def test_partial_observation_preserves_denominator():
-    result = {"coverage_pct": 50, "areas": {"degraded_pct": 100, "severe_degraded_pct": 100}}
+@pytest.mark.parametrize("bad", [None, True, "90", -1, 101, float("inf"), float("nan")])
+def test_invalid_fvc_evidence_is_withheld(bad):
     ae = _ae()
-    (alert,) = ae.evaluate_alerts(_state({}), result)
-    assert alert["percentage_denominator"] == "common_valid_pixels"
-    assert alert["coverage_pct"] == 50 and "من الحقل" not in alert["message_ar"]
-    assert "50%" in alert["message_ar"]
-    for flag in ({"verdict_withheld": True}, {"status": "not_assessable"}, {"areas": None}):
-        assert not ae.evaluate_alerts(_state({}), result | flag)
+    for result in (
+        {"areas": {"desertification_pct": 80}},
+        {"coverage_pct": bad, "areas": {"desertification_pct": 80}},
+        {"coverage_pct": 95, "areas": {"desertification_pct": bad}},
+        {"coverage_pct": 95, "areas": [80]},
+    ):
+        assert not ae.evaluate_alerts(None, fvc_result=result)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("coverage", [49.99, 50, 100])
+def test_fvc_coverage_boundary_and_evidence(coverage):
+    result = {"coverage_pct": coverage, "areas": {"desertification_pct": 80}}
+    alerts = _ae().evaluate_alerts(None, fvc_result=result)
+    assert bool(alerts) == (coverage >= 50)
+    if alerts:
+        assert alerts[0]["coverage_pct"] == coverage
+        assert alerts[0]["percentage_denominator"] == "valid_pixels"
+        assert "من الحقل" not in alerts[0]["message_ar"]

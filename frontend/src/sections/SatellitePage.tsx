@@ -826,11 +826,11 @@ export default function SatellitePage() {
                     <div className="grid grid-cols-2 gap-2">
                       <div className="rounded-lg px-2 py-1.5 text-center" style={{ background:'#13301f', border:'1px solid #2d6a3e' }}>
                         <div className="text-base font-bold text-emerald-400">{change.improved_pct == null ? 'غير متاح' : `${change.improved_pct.toFixed(1)}%`}</div>
-                        <div className="text-[10px] text-emerald-300/70">تحسّن</div>
+                        <div className="text-[10px] text-emerald-300/70">تحسّن المؤشر ضمن المرصود</div>
                       </div>
                       <div className="rounded-lg px-2 py-1.5 text-center" style={{ background:'#3a1414', border:'1px solid #7a2a2a' }}>
                         <div className="text-base font-bold text-red-400">{change.degraded_pct == null ? 'غير متاح' : `${change.degraded_pct.toFixed(1)}%`}</div>
-                        <div className="text-[10px] text-red-300/70">تدهور</div>
+                        <div className="text-[10px] text-red-300/70">تدهور المؤشر ضمن المرصود</div>
                       </div>
                     </div>
                     <div className="flex justify-between text-[10px] text-sahool-muted">

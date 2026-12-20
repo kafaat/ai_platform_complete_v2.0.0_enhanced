@@ -179,26 +179,42 @@ def build_terrain_derivatives(r: TerrainRequest) -> TerrainDerivativesProduct:
                         "depth_proxy_m": round(min(neigh) - z[i][j], 4),
                     }
                 )
+    paths = []
+    algorithm_version = "terrain-v2"
+    hydro = {}
+    unavailable = {
+        "wadi_distance_m": "no_wadi_geometry",
+        "flow_accumulation": "no_flow_routing",
+        "drainage_paths": "no_flow_routing",
+        "twi": "no_upslope_contributing_area",
+    }
+    if r.hydrology is not None:
+        from terrain_d8 import route_d8
+
+        algorithm_version = "terrain-v3-d8"
+        routing, paths = route_d8(r)
+        hydro["hydrology"] = routing
+        unavailable = {"wadi_distance_m": "no_wadi_geometry"}
+        if routing["status"] != "assessed":
+            for key in ("flow_direction", "flow_accumulation", "drainage_paths", "twi"):
+                unavailable[key] = routing["reason"]
+
     return TerrainDerivativesProduct(
         tenant_id=r.tenant_id,
         field_id=r.field_id,
         geometry_hash=r.geometry_hash,
         dem_version=r.dem_version,
-        algorithm_version="terrain-v2",
+        algorithm_version=algorithm_version,
         shape=[h, w],
         summaries={k: _stats(v) for k, v in metrics.items()},
-        drainage_paths=[],
+        drainage_paths=paths,
         depressions=depressions,
         landform_counts=land,
         provenance={
             "cell_size_m": cs,
             "algorithm": "finite_difference_3x3_v2",
-            "unavailable": {
-                "wadi_distance_m": "no_wadi_geometry",
-                "flow_accumulation": "no_flow_routing",
-                "drainage_paths": "no_flow_routing",
-                "twi": "no_upslope_contributing_area",
-            },
+            "unavailable": unavailable,
+            **hydro,
             "limitations": [
                 "engineering drainage design requires surveyed elevations and field verification"
             ],

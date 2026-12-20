@@ -482,6 +482,8 @@ async def irrigation_mpc_recommendation(
             source_verdicts.append(
                 {
                     "water_source_id": b["water_source_id"],
+                    "water_quality_sample_id": b.get("water_quality_sample_id"),
+                    "sampled_at": (b["water_quality"] or {}).get("sampled_at"),
                     "priority": b["priority"],
                     "mixing_ratio": b["mixing_ratio"],
                     "status": gate["status"],
@@ -632,6 +634,7 @@ async def irrigation_mpc_recommendation(
         season_budget_mm=season_budget_mm,
         water_price_per_m3=req.water_price_per_m3,
         water_allocation=water_allocation,
+        water_salinity=salinity_provenance,
         # MPC-OPERATIONAL-ROUTE-DROPS-CONFIDENCE-AND-DEGRADATION-01: كانت قيمتان ثابتتان (None/False)، فقيدُ
         # دفترٍ بثقة 0.4 أو لقطةٌ متدهورةُ ET0 تُنتِج NORMAL_OPTIMIZATION بثقة 0.7. السياسةُ قائمةٌ في
         # المُحلِّل (ثقة < 0.5 أو تدهور ⇒ DATA_DEGRADED وسقفُ ثقة 0.4) — ينقصها أن يصلها حكمُ المُنتِج.

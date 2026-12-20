@@ -45,7 +45,7 @@ def _pct(value: Any) -> float | None:
 
 def _observed(result):
     if (
-        not result
+        not isinstance(result, dict)
         or result.get("verdict_withheld")
         or result.get("status", "assessed") != "assessed"
     ):
@@ -110,27 +110,45 @@ def evaluate_alerts(
         add(INFO, "ndvi_decline", "اتّجاه NDVI هابط — إنذار مبكر، تابع عن قرب حتّى لو القيمة طبيعيّة.")
 
     # ── تدهور مكاني (ربط change_detection) — مكبوح على تغطية منخفضة ──
-    cov, areas = _observed(change_result)
-    degraded = _pct(areas.get("degraded_pct"))
-    severe = _pct(areas.get("severe_degraded_pct", 0))
-    if (
-        cov is not None
-        and cov >= _MIN_COVERAGE
-        and degraded is not None
-        and degraded >= _DEGRADED_PCT
-        and severe is not None
-        and severe <= degraded
-    ):
-        add(
-            CRITICAL if severe >= _SEVERE_PCT else WARNING,
-            "spatial_degradation",
-            f"تدهور في {degraded:g}% من البكسلات المرصودة المشتركة "
-            f"(منها الشديد بنسبة {severe:g}% من المرصود). تغطية المقارنة {cov:g}% من الشبكة.",
-            degraded_pct=degraded,
-            severe_pct=severe,
-            coverage_pct=cov,
-            percentage_denominator="common_valid_pixels",
-        )
+    if change_result:
+        comparison = change_result.get("comparison")
+        areas = change_result.get("areas")
+        cov = change_result.get("coverage_pct")
+        degraded = areas.get("degraded_pct") if isinstance(areas, dict) else None
+        severe = areas.get("severe_degraded_pct") if isinstance(areas, dict) else None
+        grid_share = change_result.get("degraded_grid_pct")
+        # Never reinterpret a missing percentage as full coverage. Screened
+        # comparisons describe the index only, not crop loss or field area.
+        if (
+            change_result.get("status") == "assessed"
+            and change_result.get("verdict_withheld") is False
+            and change_result.get("percentage_denominator") == "common_valid_pixels"
+            and isinstance(comparison, dict)
+            and comparison.get("status") == "reported_comparable"
+            and comparison.get("reason_codes") == []
+            and comparison.get("reported_evidence")
+            and all(
+                type(v) in (float, int) and 0 <= v <= 100
+                for v in (cov, degraded, severe, grid_share)
+            )
+            and cov >= _MIN_COVERAGE
+            and degraded >= _DEGRADED_PCT
+            and severe <= degraded
+            and abs(degraded * cov / 100 - grid_share) <= 0.016
+        ):
+            sev = CRITICAL if severe >= _SEVERE_PCT else WARNING
+            add(
+                sev,
+                "spatial_degradation",
+                f"تراجع المؤشر في {degraded}% من البكسلات المشتركة ({severe}% بشدة). "
+                f"تغطية المقارنة {cov}% من الشبكة والتراجع المرصود يشمل {grid_share}% من الشبكة. "
+                "تحقّق ميدانيًا من السبب.",
+                degraded_pct=degraded,
+                severe_pct=severe,
+                coverage_pct=cov,
+                degraded_grid_pct=grid_share,
+                percentage_denominator="common_valid_pixels",
+            )
 
     cov, areas = _observed(fvc_result)
     desert = _pct(areas.get("desertification_pct"))

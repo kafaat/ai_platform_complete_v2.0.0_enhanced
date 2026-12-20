@@ -24,7 +24,10 @@ Sentinel-2) لكن يتطلّب **بيانات تدريب أرضيّة** (ground
 
 from __future__ import annotations
 
+import asyncio
+from collections import Counter
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from enum import Enum
 
 
@@ -50,19 +53,26 @@ class CropSampleInventory:
     avg_temporal_scenes: float  # متوسّط المشاهد الزمنيّة/حقل
     gps_quality_ok: bool  # هل الإحداثيّات دقيقة كفاية؟
 
+    # Legacy aggregate-only inventories remain accepted for offline planning.
+    qualified_fields_by_crop: dict[str, int] | None = None
+    scan_complete: bool = True
+
 
 def assess_classification_readiness(inv: CropSampleInventory) -> dict:
     """يقرّر جاهزيّة تصنيف المحاصيل بالأقمار لمنطقة (حتمي، صادق).
 
     قبل الكفاية: يُعلن أنّ التصنيف غير متاح + كم ينقص (لا تصنيف وهمي).
     """
-    crops_ready = {
-        crop: n for crop, n in inv.fields_with_crop_and_gps.items() if n >= MIN_FIELDS_PER_CROP
+    qualified = inv.qualified_fields_by_crop
+    counts = {
+        crop: n if qualified is None else min(n, qualified.get(crop, 0))
+        for crop, n in inv.fields_with_crop_and_gps.items()
     }
+    crops_ready = {crop: n for crop, n in counts.items() if n >= MIN_FIELDS_PER_CROP}
     crops_accumulating = {
         crop: n
         for crop, n in inv.fields_with_crop_and_gps.items()
-        if ACCUMULATING_FLOOR <= n < MIN_FIELDS_PER_CROP
+        if ACCUMULATING_FLOOR <= n and crop not in crops_ready
     }
     total_crops = len(inv.fields_with_crop_and_gps)
 
@@ -70,9 +80,11 @@ def assess_classification_readiness(inv: CropSampleInventory) -> dict:
     if len(crops_ready) < MIN_CROPS_FOR_USEFUL_MAP:
         blockers.append(
             f"محاصيل جاهزة {len(crops_ready)} < {MIN_CROPS_FOR_USEFUL_MAP} "
-            f"(كلّ محصول يحتاج ≥{MIN_FIELDS_PER_CROP} حقل بـGPS)"
+            f"(كلّ محصول يحتاج ≥{MIN_FIELDS_PER_CROP} حقل بـGPS و≥{MIN_TEMPORAL_SCENES} مشاهد لكل حقل)"
         )
-    if inv.avg_temporal_scenes < MIN_TEMPORAL_SCENES:
+    if not inv.scan_complete:
+        blockers.append("لم تكتمل قراءة السلاسل الزمنية من خدمة الراستر")
+    if qualified is None and not inv.avg_temporal_scenes >= MIN_TEMPORAL_SCENES:
         blockers.append(
             f"مشاهد زمنيّة {inv.avg_temporal_scenes:.1f} < {MIN_TEMPORAL_SCENES} "
             "(التصنيف يحتاج سلسلة زمنيّة لالتقاط التطوّر الفينولوجي)"
@@ -98,7 +110,7 @@ def assess_classification_readiness(inv: CropSampleInventory) -> dict:
         ),
         ClassificationReadiness.READY: (
             "جاهز — عيّنات كافية لتدريب مصنّف (RF/U-Net) على هذه المنطقة. "
-            "يمكن تصنيف المحاصيل بالأقمار ثمّ تغذية فجوة السوق الإقليميّة."
+            "يلزم تقييم المصنّف ميدانيّاً قبل استخدامه."
         ),
     }[state]
 
@@ -122,6 +134,91 @@ def assess_classification_readiness(inv: CropSampleInventory) -> dict:
             "'كلّ المنطقة' (يشمل غير المشتركين) → فجوة سوق أدقّ وأشمل."
         ),
     }
+
+
+def _between(value, lo, hi):
+    return type(value) in (float, int) and lo <= value <= hi
+
+
+def qualified_days(points, revision, start, end):
+    """Count distinct observed UTC dates. Missing QA or mismatched lineage never count."""
+    days = set()
+    for point in points:
+        if not (
+            type(point.get("geometry_revision")) is int
+            and point["geometry_revision"] == revision
+            and _between(point.get("mean"), -1, 1)
+            and _between(point.get("cloud_pct"), 0, 30)
+            and _between(point.get("valid_pixel_ratio"), 0.7, 1)
+            and _between(point.get("coverage_ratio"), 0.7, 1)
+        ):
+            continue
+        try:
+            day = date.fromisoformat(point["datetime"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if start <= day <= end:
+            days.add(day)
+    return len(days)
+
+
+async def measure_coverage(zone, tenant, rows, read_points, resolve_crop):
+    """Summarise the raster service's recent window. Never pool scenes across fields."""
+    today = datetime.now(UTC).date()
+    eligible = Counter()
+    candidates = Counter()
+    counts = []
+    pending = iter(rows)
+
+    async def worker():
+        for row in pending:
+            crop = resolve_crop(row["crop"])
+            end = min(row["season_end"] or today, today)
+            if not crop or end < row["sowing_date"]:
+                continue
+            candidates[crop] += 1
+            points = await read_points(
+                row["field_id"], tenant_id=tenant, index="ndvi", timeout_s=5.0
+            )
+            if points is None:
+                continue
+            n = qualified_days(points, row["revision"], row["sowing_date"], end)
+            counts.append(n)
+            if n >= MIN_TEMPORAL_SCENES:
+                eligible[crop] += 1
+
+    # No per-field task fan-out or unlimited request time.
+    timed_out = False
+    try:
+        await asyncio.wait_for(asyncio.gather(*(worker() for _ in range(4))), timeout=20)
+    except TimeoutError:
+        timed_out = True
+    complete = not timed_out and len(counts) == sum(candidates.values())
+    inv = CropSampleInventory(
+        zone_key=zone,
+        fields_with_crop_and_gps=dict(candidates),
+        avg_temporal_scenes=sum(counts) / len(counts) if counts else 0.0,
+        gps_quality_ok=bool(rows),
+        qualified_fields_by_crop=dict(eligible),
+        scan_complete=complete,
+    )
+    result = assess_classification_readiness(inv)
+    result.update(
+        has_sample_data=bool(candidates),
+        scan_complete=complete,
+        candidate_fields_by_crop=dict(candidates),
+        qualified_fields_by_crop=dict(eligible),
+        fields_scanned=len(counts),
+        data_ready=result["can_classify"],
+        model_ready=False,
+        can_classify=False,
+        data_source_note_ar=(
+            "آخر موسم مزروع أحادي المحصول وفق السجل. تُحسب تواريخ NDVI الصالحة "
+            "ضمن نافذة خدمة الراستر لنفس نسخة الحدود. ثقة الحدود تقدير هندسي. "
+            "جاهزية بيانات التدريب لا تعني اعتماد نموذج للتصنيف."
+        ),
+    )
+    return result
 
 
 def readiness_roadmap(inventories: list[CropSampleInventory]) -> dict:
