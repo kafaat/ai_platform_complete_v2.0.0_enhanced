@@ -242,77 +242,6 @@ def _texture_est(f: TextureFeatureVector):
     return tuple(v * 100 / total for v in available)
 
 
-def _blocked_texture_cv(r: TextureProbabilityRequest) -> dict:
-    """Diagnostic only. Fit clay bias inside each split, never change the map."""
-    k = r.validation_folds
-    samples = r.calibration_samples
-    result = {
-        "method": "spatial_block",
-        "folds": k,
-        "sample_count": len(samples),
-        "status": "not_evaluated",
-        "metrics": {},
-    }
-    if len(samples) < k * 3:
-        return result | {"status": "insufficient_local_samples"}
-    size, epsg = r.validation_block_m, r.validation_utm_epsg
-    if not size or not (epsg in range(32601, 32661) or epsg in range(32701, 32761)):
-        return result | {"reason": "utm_grid_required"}
-    blocks = {}
-    locations = set()
-    for sample in samples:
-        x, y = sample.easting_m, sample.northing_m
-        estimate = _texture_est(sample.feature)
-        if x is None or y is None or (x, y) in locations or not estimate:
-            return result | {"reason": "distinct_located_samples_with_estimates_required"}
-        if abs(sample.clay_pct + sample.sand_pct + sample.silt_pct - 100) > 1:
-            return result | {"reason": "invalid_particle_fractions"}
-        locations.add((x, y))
-        block = (int(x // size), int(y // size))
-        blocks.setdefault(block, []).append((estimate[0], sample.clay_pct))
-    if len(blocks) < k:
-        return result | {"reason": "insufficient_spatial_blocks"}
-    ordered = sorted(blocks)
-    folds = []
-    errors = []
-    baseline = []
-    for i in range(k):
-        held = ordered[i::k]
-        # Exclude an entire ring of neighbours across partition boundaries.
-        excluded = {(x + dx, y + dy) for x, y in held for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
-        train = [row for b in ordered if b not in excluded for row in blocks[b]]
-        test = [row for b in held for row in blocks[b]]
-        if len(train) < 3 or len(test) < 3:
-            return result | {"reason": "insufficient_buffered_fold_support"}
-        shift = statistics.fmean(y - p for p, y in train)
-        residuals = [min(100, max(0, p + shift)) - y for p, y in test]
-        errors.extend(residuals)
-        baseline.extend(p - y for p, y in test)
-        folds.append(
-            {
-                "fold": i,
-                "train_n": len(train),
-                "test_n": len(test),
-                "held_blocks": len(held),
-                "clay_bias_correction": shift,
-                "mae": statistics.fmean(map(abs, residuals)),
-            }
-        )
-    return result | {
-        "status": "evaluated",
-        "scope": "diagnostic_clay_bias_only",
-        "utm_epsg": epsg,
-        "block_m": size,
-        "buffer_blocks": 1,
-        "fold_metrics": folds,
-        "metrics": {
-            "mae": statistics.fmean(map(abs, errors)),
-            "rmse": math.sqrt(statistics.fmean(e * e for e in errors)),
-            "baseline_mae": statistics.fmean(map(abs, baseline)),
-        },
-    }
-
-
 def build_texture_probability(r: TextureProbabilityRequest) -> TextureProbabilityProduct:
     from shared.soil_texture import usda_texture_class
 
@@ -338,7 +267,16 @@ def build_texture_probability(r: TextureProbabilityRequest) -> TextureProbabilit
                 estimated_silt_pct=round(silt, 3),
             )
         )
-    cv = _blocked_texture_cv(r)
+    # deterministic spatial-CV readiness statement; no false accuracy claim without samples
+    cv = {
+        "method": "spatial_block",
+        "folds": r.validation_folds,
+        "sample_count": len(r.calibration_samples),
+        "status": "not_evaluated"
+        if len(r.calibration_samples) >= r.validation_folds * 3
+        else "insufficient_local_samples",
+        "metrics": {},
+    }
     return TextureProbabilityProduct(
         tenant_id=r.tenant_id,
         field_id=r.field_id,

@@ -134,22 +134,15 @@ def evaluate_alerts(
             )
 
     # ── تصحّر / تغطية منخفضة (ربط FVC) — مكبوح على تغطية منخفضة ──
-    if isinstance(fvc_result, dict):
-        cov = fvc_result.get("coverage_pct")
-        areas = fvc_result.get("areas")
-        desert = areas.get("desertification_pct") if isinstance(areas, dict) else None
-        if (
-            type(cov) in (float, int)
-            and _MIN_COVERAGE <= cov <= 100
-            and type(desert) in (float, int)
-            and _DESERT_PCT <= desert <= 100
-        ):
+    if fvc_result:
+        cov = float(fvc_result.get("coverage_pct", 100.0))
+        desert = float((fvc_result.get("areas", {}) or {}).get("desertification_pct", 0.0))
+        if cov >= _MIN_COVERAGE and desert >= _DESERT_PCT:
             add(
                 WARNING,
                 "desertification",
                 f"تغطية نباتيّة منخفضة على {desert}% من الحقل — تصحّر محتمل.",
                 desertification_pct=desert,
-                coverage_pct=cov,
             )
 
     # ── تناقضات الحالة (شفافيّة، لا قرار) ──
