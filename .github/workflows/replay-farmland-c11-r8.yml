@@ -1,0 +1,140 @@
+name: Farmland R8 functional replay on C11 (read only)
+on:
+  push:
+    branches: [ci/prepare-farmland-1966-1967-r4]
+    paths: [.github/workflows/replay-farmland-c11-r8.yml]
+permissions:
+  contents: read
+env:
+  BASE: a7521b695882c6a90fac8ad01719d7cfe84fd5bb
+  OLD_BASE: 5371de01730a6390a7ca529e28a04793e53c93d8
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 1966
+            seed: ff864893223b31da97d95c139c4fa183b9a7775a
+          - pr: 1967
+            seed: 54c964759e4d059564ec19b1197980b8d34ecdfd
+    env:
+      PR: ${{ matrix.pr }}
+      SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a7521b695882c6a90fac8ad01719d7cfe84fd5bb
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: matrix.pr == 1966
+        with:
+          node-version: '22'
+      - name: Verify fixed source identities and install test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test "$(git merge-base "$BASE" "$SEED")" = "$OLD_BASE"
+          test -z "$(git status --porcelain)"
+          mkdir -p "$RUNNER_TEMP/r8"
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow numpy
+          python -m pip install -c constraints-ci-tools.txt ruff
+          if [[ "$PR" == 1966 ]]; then (cd frontend && npm ci --ignore-scripts --no-audit --no-fund); fi
+      - name: RED and GREEN with the same tests on detached C11
+        shell: bash
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/r8"
+          if [[ "$PR" == 1966 ]]; then
+            tests=(services/sahool-platform/tests/test_w3_book_policy.py frontend/src/components/fieldview/EnergyLifecycleComparison.invalidation.test.tsx)
+            source=(services/sahool-platform/api/farm_ledger_amounts.py services/sahool-platform/api/persisted_canonical_repositories.py services/sahool-platform/api/routers/simple_farm_book.py frontend/src/components/fieldview/EnergyLifecycleComparison.tsx docs/architecture/platform_extraction_map.json)
+            export PYTHONPATH="$PWD:$PWD/services/sahool-platform"
+            red=("${tests[0]}::test_booked_expenses_reads_same_effective_field_as_farm_book")
+            green=("${tests[0]}")
+            expected=1
+          else
+            tests=(services/raster-service/test_change_detection_grid.py)
+            source=(services/raster-service/change_detection.py)
+            export PYTHONPATH="$PWD:$PWD/services/raster-service"
+            red=("${tests[0]}::test_ndvi_common_support_excludes_out_of_domain_operands" "${tests[0]}::test_ndvi_only_out_of_domain_observations_are_not_assessable")
+            green=("${tests[0]}")
+            expected=2
+          fi
+          git diff --exit-code "$OLD_BASE" "$BASE" -- "${source[@]}" "${tests[@]}"
+          git restore --source="$SEED" -- "${tests[@]}"
+          set +e
+          python -m pytest -q "${red[@]}" --junitxml="$E/red.xml" 2>&1 | tee "$E/red.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          test "$rc" = 1
+          python - "$E/red.xml" "$expected" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).iter('testcase'))
+          assert len(cases) == int(sys.argv[2]), len(cases)
+          assert all(c.find('failure') is not None and c.find('error') is None and c.find('skipped') is None for c in cases)
+          PY
+          if [[ "$PR" == 1966 ]]; then
+            set +e
+            (cd frontend && npm test -- src/components/fieldview/EnergyLifecycleComparison.invalidation.test.tsx -t 'defers a pinned quote|expires an unpinned quote at its deadline' --reporter=junit --outputFile="$E/ui-red.xml") 2>&1 | tee "$E/ui-red.log"
+            rc=${PIPESTATUS[0]}
+            set -e
+            test "$rc" = 1
+            python - "$E/ui-red.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = [c for c in ET.parse(sys.argv[1]).iter('testcase') if c.find('skipped') is None]
+          assert len(cases) == 2, [(c.get('name'), c.get('classname')) for c in cases]
+          assert all(c.find('failure') is not None and c.find('error') is None for c in cases)
+          PY
+          fi
+          git restore --source="$SEED" -- "${source[@]}"
+          python -m pytest -q "${green[@]}" --junitxml="$E/green.xml" 2>&1 | tee "$E/green.log"
+          python - "$E/green.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).iter('testcase'))
+          assert cases and all(c.find('failure') is None and c.find('error') is None and c.find('skipped') is None for c in cases)
+          PY
+          if [[ "$PR" == 1966 ]]; then
+            (cd frontend && npm test -- src/components/fieldview/EnergyLifecycleComparison.invalidation.test.tsx --reporter=junit --outputFile="$E/ui-green.xml") 2>&1 | tee "$E/ui-green.log"
+          fi
+          git add -- "${source[@]}" "${tests[@]}"
+          git diff --cached --check
+          git diff --cached --binary --full-index > "$E/functional.patch"
+          git diff --cached --name-status > "$E/functional-paths.txt"
+          printf 'base=%s\nold_base=%s\nseed=%s\nfunctional_tree=%s\n' "$BASE" "$OLD_BASE" "$SEED" "$(git write-tree)" > "$E/identity"
+      - name: Regenerate and verify on the new base without transferring stale generated files
+        shell: bash
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/r8"
+          FUNCTIONAL_TREE=$(git write-tree)
+          bash scripts/ci/regenerate_all_generated.sh | tee "$E/regenerate.log"
+          python scripts/ci/integration_runtime_governance_closure.py --check | tee "$E/governance.log"
+          git add -A
+          git diff --cached --check
+          git diff --cached --exit-code "$FUNCTIONAL_TREE" -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          git diff --cached --binary --full-index > "$E/candidate.patch"
+          git diff --cached --name-status > "$E/candidate-paths.txt"
+          printf 'generated_tree=%s\n' "$(git write-tree)" >> "$E/identity"
+      - name: Hash all measured evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/r8"
+          cd "$RUNNER_TEMP/r8"
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-r8-c11-${{ matrix.pr }}
+          path: ${{ runner.temp }}/r8/
+          if-no-files-found: error
+          retention-days: 7
