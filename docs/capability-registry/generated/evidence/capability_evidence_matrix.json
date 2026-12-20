@@ -2086,6 +2086,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
+          "signal": "filename:_test."
+        },
+        {
+          "evidence_type": "unit",
           "path": "mobile/sahool_app/test/features/farms/farms_screen_test.dart",
           "signal": "filename:_test."
         },
@@ -2427,6 +2432,7 @@
         "mobile/sahool_app/test/features/farm_book/farm_book_route_test.dart",
         "mobile/sahool_app/test/features/farm_book/farm_book_screen_test.dart",
         "mobile/sahool_app/test/features/farm_book/farm_book_text_test.dart",
+        "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "mobile/sahool_app/test/features/farms/farms_screen_test.dart",
         "mobile/sahool_app/test/features/fields/fields_list_refresh_test.dart",
         "mobile/sahool_app/test/features/fields/fields_screen_test.dart",
@@ -2867,6 +2873,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
+          "signal": "filename:_test."
+        },
+        {
+          "evidence_type": "unit",
           "path": "mobile/sahool_app/test/features/fields/cross_feature_routes_test.dart",
           "signal": "filename:_test."
         },
@@ -3171,6 +3182,7 @@
         "mobile/sahool_app/test/features/crop_season/crop_season_screen_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_create_reconcile_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_form_logic_test.dart",
+        "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "mobile/sahool_app/test/features/fields/cross_feature_routes_test.dart",
         "mobile/sahool_app/test/features/offline_sync/operation_reconcile_default_ledger_test.dart",
         "mobile/sahool_app/test/features/offline_sync/operation_store_failure_test.dart",
