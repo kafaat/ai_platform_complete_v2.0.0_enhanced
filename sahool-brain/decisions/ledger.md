@@ -5682,3 +5682,24 @@ On the `01d3402d` baseline, probing the server before a build gives the operator
 - **ما لم يقرّره أحد بعد:** دمج [#1957](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1957)؛ مصير سلسلة W3 ([#1927](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1927) و[#1931](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1931) و[#1932](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1932)) و[#1935](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1935)؛ تسجيل
   B4–B7 وباقيات عدّة 1948 فجواتٍ؛ وصول تغييرات المنصّة في C10 إلى الإنتاج (فرع نشر `sahool-platform` ليس `main`)؛ وهجرات
   الإنتاج المعلّقة v299 وv305 وv306 وv311 وv312 (تحتاج تفويضاً صريحاً).
+
+## 2026-12-20 — دمج طلب الدماغ ([#1957](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1957)) بـ`fdf4fc37`، ونقل رسالة Farm180، وفتح هذا التحديث
+
+- **قرار المالك (نصّه):** «ادمج 1957 حين تنجح الاختبارات». **السبب:** طلب دماغ صرف (أربعة ملفّات تحت `sahool-brain/`)،
+  يُدمج بلا حكم مستشفى ولا إيصال مختبر كسابقاته بقرار المالك في كلّ مرّة. **التنفيذ:** بعد اكتمال CI على الرأس `fd2d4139`
+  بلا فشل (كلّ فحص ملغى له بديل ناجح) وإشعار المستشفى، دُمج squash مثبّتاً على الرأس بـ
+  `fdf4fc3736d78249bd7a7be163514d2b3ef6f510` عند 13:37:01Z؛ شجرته `6c5c3eb3` تساوي ناتج merge-tree المحسوب قبل الدمج.
+- **قرار المالك (نصّه):** «نعم، انقلها إلى المستشفى مع ما تحقّقتَ منه» — جواباً على عرض الجسر نقل رسالة طلب الرأي في حامل
+  Farm180 إلى كاتب lab#604 الفعليّ (جلسة المستشفى). **التنفيذ:** نُقلت 13:22:23Z مع ما قرأه الجسر من GitHub وملاحظاته
+  الخمس. لم يكتب الجسر في أيّ فرع في مستودع المختبر.
+- **قرار المالك (نصّه):** «نعم، افتح طلب سحب مسوّدة لتحديث الدماغ» — جواباً على سؤال الجسر «هل أفتح طلب سحب مسوّدة جديداً
+  لتحديث الدماغ بما لم يُسجَّل بعد (دمج 1957، الإيصال بعد الدمج، إيصال 1963 الفاشل ورأسه الجديد، ونقل رسالة Farm180)؟».
+  **التنفيذ:** هذا القسم وقسم `log.md` المقابل وسطر `hot.md`، في طلب مسوّدة.
+- **ما قاله المالك للعلم (نصّه، ليس أمراً للجسر):** «تم فتح طلب متابعة يضيف اختبارات تغلق الفجوات الثلاث وطفرات الربط
+  الأربع الناجية من قبل المستشفى». الطلب هو [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963)؛ قرأه الجسر قراءةً فقط.
+- **ما لم يفهمه الجسر تفويضاً:** دمج هذا الطلب؛ الدفع إلى فرع [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963) أو التعليق عليه أو دمجه؛ تسجيل الطافرات الناجية
+  فجواتٍ؛ أيّ عمل على [#1962](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1962) أو [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) (لم يُقرآ)؛ أيّ تغيير في Railway أو فرع نشر المنصّة أو تشغيل هجرة.
+- **ما لم يقرّره أحد بعد:** دمج [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963) (يحتاج إيصالاً وحكماً مستقلّاً على رأسه النهائيّ وأمر المالك)؛ مصير سلسلة W3
+  ([#1927](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1927) و[#1931](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1931) و[#1932](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1932)) و[#1935](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1935)؛ تسجيل B4–B7 وباقيات عدّة 1948 وW5 وY07b فجواتٍ؛ وصول تغييرات المنصّة في
+  C10 إلى الإنتاج (فرع نشر `sahool-platform` ليس `main`)؛ وهجرات الإنتاج المعلّقة v299 وv305 وv306 وv311 وv312 (تحتاج
+  تفويضاً صريحاً).
