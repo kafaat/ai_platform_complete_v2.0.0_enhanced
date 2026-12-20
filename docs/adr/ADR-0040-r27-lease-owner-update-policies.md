@@ -159,7 +159,14 @@ Two literals compared with `=` are read as PostgreSQL reads them (lab receipt 19
 quoted pieces separated by whitespace holding a newline are one literal (`'a'<newline>'b'`),
 `N''` is bpchar and its comparison ignores trailing spaces, and a value under an explicit
 `COLLATE` (one or more) is still a literal, as is one cast to `text`, `varchar` or `bpchar`
-(lab receipt 1923-v3). A newline is `\n` or `\r`, as in PostgreSQL's scanner: it continues a literal and ends a
+(lab receipt 1923-v3). Casts apply innermost first and the outermost type is the one
+compared: `bpchar` cast to `text` or `varchar` drops its trailing spaces
+(`'a'::bpchar::text = 'a '` is false); `bpchar` against `text` compares as text
+(`'b '::bpchar = 'b '::text` is false); `bpchar` against `varchar`, `bpchar` or an
+untyped literal compares as `bpchar`, without trailing spaces (`'a'::bpchar = 'a '::varchar`
+is true). This was checked against PostgreSQL 16 on every pair of eight literal forms under
+cast chains of up to two casts (63,504 comparisons), with no contradiction (hospital review of
+#1923 found the earlier reading treating any `bpchar` in a chain as the compared type). A newline is `\n` or `\r`, as in PostgreSQL's scanner: it continues a literal and ends a
 `--` comment, including in SQL unpacked from an `E''` string (lab receipt 1923-v4). Other
 casts (`::name`, a bounded `varchar(n)`, which truncates: `'ab'::varchar(1) = 'a'` is true, `CAST(... AS text)`) and functions of literals
 are not read and stay unknown.
@@ -194,8 +201,8 @@ gate does not evaluate these, and that list is not complete either. What is not
 accepted is a policy the gate misses for any other reason: a case where the gate
 now misreads text it read correctly before.
 
-Equal values make the comparison true; a difference under
-`COLLATE` or bpchar is treated as unknown, not false, since a collation may be
+Equal values make the comparison true; a difference under `COLLATE`, or in a comparison
+resolved as `bpchar`, is treated as unknown, not false, since a collation may be
 nondeterministic.
 
 Known false positives, all of which block a migration rather than let one

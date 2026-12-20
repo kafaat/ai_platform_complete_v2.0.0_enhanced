@@ -310,34 +310,46 @@ _NOT_LITERALS = object()
 def _compare_literals(left: str, right: str) -> object:
     """``left = right`` for two literals: True, False, None when unknown, else _NOT_LITERALS.
 
-    An explicit COLLATE may be nondeterministic and bpchar ignores trailing spaces, so a
-    difference between such values is unknown rather than false; equal values are true.
+    Casts apply innermost first, as PostgreSQL evaluates them: bpchar cast to text or
+    varchar drops its trailing spaces, and the outermost type is the one compared. bpchar
+    against text compares as text; against varchar, bpchar or an untyped literal it
+    compares as bpchar, without trailing spaces. An explicit COLLATE may be
+    nondeterministic and a bpchar comparison stays as cautious as before, so a difference
+    under either is unknown rather than false; equal values are true.
     """
     sides = []
     collated = False
     for side in (left, right):
-        found, side_collated, side_bpchar = _literal(side), False, False
+        found, casts = _literal(side), []
         text = side
         while found is None:
             text = text.strip()
             while text.startswith("(") and text.endswith(")"):
                 text = text[1:-1].strip()
             if m := _COLLATE.fullmatch(text):
-                side_collated = True
+                collated = True
             elif m := _TEXT_CAST.fullmatch(text):
-                side_bpchar = side_bpchar or (m.group(2) or "").lower() == "bpchar"
+                casts.append((m.group(2) or "varchar").lower())
             else:
                 return _NOT_LITERALS
             text = m.group(1)
             found = _literal(text)
-        collated = collated or side_collated
-        sides.append((found[0], found[1] or side_bpchar))
-    (a, a_bpchar), (b, b_bpchar) = sides
-    if a_bpchar or b_bpchar:
-        a, b = a.rstrip(" "), b.rstrip(" ")
+        value, kind = found[0], "bpchar" if found[1] else "unknown"
+        for cast in reversed(casts):
+            if cast != "bpchar" and kind == "bpchar":
+                value = value.rstrip(" ")
+            kind = cast
+        sides.append((value, kind))
+    (a, a_kind), (b, b_kind) = sides
+    # bpchar = text resolves to text; bpchar = varchar, bpchar or an untyped literal to bpchar.
+    bpchar_compare = "bpchar" in (a_kind, b_kind) and "text" not in (a_kind, b_kind)
+    if bpchar_compare or a_kind == "bpchar":
+        a = a.rstrip(" ")
+    if bpchar_compare or b_kind == "bpchar":
+        b = b.rstrip(" ")
     if a == b:
         return True
-    return None if collated or a_bpchar or b_bpchar else False
+    return None if collated or bpchar_compare else False
 
 
 def _constant(expr: str) -> bool:

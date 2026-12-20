@@ -902,6 +902,24 @@ def test_a_longer_lowercase_letter_does_not_shift_the_check_clause():
     assert gate.unconditional_writes(flagged)
 
 
+@pytest.mark.parametrize(
+    ("check", "flagged"),
+    [
+        # Each verdict is what PostgreSQL 16 returns for the expression.
+        ("'a'::bpchar::text = 'a '", False),  # bpchar to text drops trailing spaces
+        ("'a'::bpchar::varchar = 'a '", False),
+        ("'b '::bpchar = 'b '::text", False),  # bpchar against text compares as text
+        ("(NOT ('a'::bpchar::text = 'a ')) = (1 = 1)", True),
+        ("'a'::bpchar = 'a '::varchar", True),  # bpchar against varchar compares as bpchar
+        ("'a'::text::bpchar = 'a '", True),  # the outermost type is the one compared
+        ("N'a '::text = 'a'", True),
+    ],
+)
+def test_bpchar_casts_apply_innermost_first(check: str, flagged: bool):
+    sql = f"CREATE POLICY p ON t FOR INSERT WITH CHECK ({check});"
+    assert bool(_gate_module().unconditional_writes(sql)) is flagged, check
+
+
 def test_invalid_utf8_in_an_e_string_does_not_crash_the_gate():
     # PostgreSQL rejects these strings, so no such policy can be created; the gate
     # must still return a verdict rather than raise.
