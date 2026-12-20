@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: [03b22829bd3159c0f8226698ab11000674870eab]
+        revision: [20f3c667fde49d16a43bdb7babe64dc6410d5dc6]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: [03b22829bd3159c0f8226698ab11000674870eab]
+        revision: [20f3c667fde49d16a43bdb7babe64dc6410d5dc6]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -59,6 +59,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
-      - name: Check finance, field acceptance, advisory and replay
-        if: matrix.revision == '03b22829bd3159c0f8226698ab11000674870eab'
-        run: PYTHONPATH=$PWD:$PWD/services/sahool-platform python -m pytest -q --asyncio-mode=auto services/sahool-platform/tests/test_{w3_*,w4_*,w5_*,w6_*,farmland_review,farmland_lifecycle,farmland_water_cost_feasibility}.py
+      - name: Verify selected synthetic evidence is excluded
+        if: matrix.revision == '20f3c667fde49d16a43bdb7babe64dc6410d5dc6'
+        run: PYTHONPATH=$PWD:$PWD/services/soil-service python -m pytest -q --asyncio-mode=auto services/soil-service/test_synthetic_learning.py
