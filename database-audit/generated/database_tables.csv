@@ -338,7 +338,7 @@ soil_verification_records,v164_soil_p4_closed_loop.sql,169,True,True,False,False
 soil_visual_observations,v163_soil_p3_assessment_products.sql,168,True,True,False,False,True,,0,0,0,False,True,0,0
 stac_item_registry,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,2,2
 task_cost_history,v276_task_cost_trace.sql,262,True,True,False,False,True,,1,1,1,True,True,1,0
-task_expense_links,v276_task_cost_trace.sql,262,True,True,False,False,True,,1,1,1,True,True,3,1
+task_expense_links,v276_task_cost_trace.sql,262,True,True,False,False,True,,1,1,1,True,True,4,1
 tenant_ai_policies,v124_tenant_ai_policies.sql,130,True,True,True,True,True,,0,0,0,False,False,1,0
 training_datasets,v119_phase10_continuous_learning.sql,125,True,True,True,True,True,,1,1,1,False,False,0,1
 trueup_calibrations,v12_trueup_sharing.sql,15,True,True,True,False,True,,1,1,1,False,True,2,1

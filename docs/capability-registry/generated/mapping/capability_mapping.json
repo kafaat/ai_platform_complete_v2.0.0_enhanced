@@ -26,13 +26,13 @@
       "web": 626
     },
     "unmapped_artifacts": 3911,
-    "ambiguous_artifacts": 293,
+    "ambiguous_artifacts": 294,
     "files_by_reading": {
       "python_functional": 4528,
       "raw": 3689
     },
     "test_dependency_files": 2322,
-    "test_dependency_edges": 7308,
+    "test_dependency_edges": 7309,
     "test_dependency_bounded_files": 1356,
     "test_dependency_unresolved_relations": 22
   },
@@ -22535,6 +22535,14 @@
           ]
         },
         {
+          "path": "services/raster-service/change_detection.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "services/raster-service/fvc.py",
           "score": 8,
           "signals": [
@@ -24964,7 +24972,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 62,
+        "backend": 63,
         "routes": 42,
         "database": 5,
         "events": 82,
@@ -55221,6 +55229,29 @@
       ]
     },
     {
+      "path": "services/raster-service/change_detection.py",
+      "kind": "backend",
+      "candidates": [
+        {
+          "capability_id": "SAT-007",
+          "score": 11,
+          "signals": [
+            "path:Change detection",
+            "content:Change detection",
+            "dedup:Change detection=change detection"
+          ]
+        },
+        {
+          "capability_id": "SAT-003",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        }
+      ]
+    },
+    {
       "path": "services/raster-service/cloud_native_catalog.py",
       "kind": "backend",
       "candidates": [
@@ -77034,6 +77065,11 @@
           "source": "services/sahool-platform/api/farm_ledger_amounts.py",
           "kind": "import",
           "line": 6
+        },
+        {
+          "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
+          "kind": "import",
+          "line": 54
         }
       ],
       "unresolved": []
