@@ -90,7 +90,15 @@ async def _seed(conn, tenant: str, field: str, horizon_start: datetime) -> str:
         "taw_mm": 80.0,
         "raw_mm": 40.0,
         "limitations": [],
-        "source_digests": {"water_state_digest": "a" * 64},
+        "season_id": "season-fixture",
+        "status": "verified",
+        "scheduled_irrigation_mm": 4.0,
+        "scheduled_volume_m3": 40.0,
+        "source_digests": {
+            "water_state_digest": "a" * 64,
+            "irrigation_capability_digest": "a" * 64,
+            "commissioning_executability_digest": "a" * 64,
+        },
         "actions": [],
         "schedule_digest": digest,
     }
@@ -114,6 +122,16 @@ async def _measure(monkeypatch) -> dict:
         await owner.execute(f'SET search_path TO "{schema}"')
         await owner.execute(DDL)
         await owner.execute(
+            "CREATE TABLE fields (tenant_id uuid, field_id text, area_ha numeric);"
+            "CREATE TABLE seasons (tenant_id uuid, field_id text, season_id text,"
+            "status text, created_at timestamptz DEFAULT now())"
+        )
+        for subject in (tenant, other):
+            await owner.execute("INSERT INTO fields VALUES ($1,$2,1)", subject, field)
+            await owner.execute(
+                "INSERT INTO seasons VALUES ($1,$2,'season-fixture','active')", subject, field
+            )
+        await owner.execute(
             f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
             f'GRANT USAGE ON SCHEMA "{schema}" TO "{role}";'
             f'GRANT SELECT ON ALL TABLES IN SCHEMA "{schema}" TO "{role}";'
@@ -134,6 +152,9 @@ async def _measure(monkeypatch) -> dict:
 
         monkeypatch.setenv("SAHOOL_ADVISOR_ENGINE_PROPOSALS", "true")
         out["mine"] = await load(tenant, tenant, field)
+        await owner.execute("UPDATE fields SET area_ha=2 WHERE tenant_id=$1", tenant)
+        out["area_changed"] = await load(tenant, tenant, field)
+        await owner.execute("UPDATE fields SET area_ha=1 WHERE tenant_id=$1", tenant)
         out["cross"] = await load(tenant, other, field)  # RLS context A, asking for B
         out["empty"] = await load(tenant, tenant, empty_field)
         monkeypatch.delenv("SAHOOL_ADVISOR_ENGINE_PROPOSALS")
@@ -190,3 +211,7 @@ def test_flag_off_reads_nothing_and_nothing_is_written(measured):
     assert measured["off"]["proposals"] == []
     assert measured["off"]["reason_codes"] == ["feature_flag_off"]
     assert measured["count_before"] == measured["count_after"] == 3
+
+
+def test_changed_area_withholds_the_old_volume(measured):
+    assert measured["area_changed"]["proposals"] == []

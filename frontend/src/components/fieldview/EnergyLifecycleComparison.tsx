@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { clearOfflineQuoteDraft, readOfflineQuote, rememberOfflineQuote } from '../../lib/offlineQuoteDraft';
 import { kongApi } from '../../services/api/client';
 import { getAuthScope, getTenantId } from '../../lib/authStorage';
 import { readAquiferPlanEvidence, type AquiferPlanEvidence } from '../../lib/aquiferPlanEvidence';
@@ -33,8 +34,20 @@ function CapitalLines({lines}: {lines: Comparison['sharedCapital']}) {
   </ul>;
 }
 
-export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, activeSeasonId, networkPlan }: {authScope:string;areaHa:number;fieldId?:string;activeSeasonId?:string|null;networkPlan?:unknown}) {
-  const [input,setInput]=useState('');
+type ComparisonProps = {authScope:string;areaHa:number;fieldId?:string;activeSeasonId?:string|null;networkPlan?:unknown};
+
+export default function EnergyLifecycleComparison(props: ComparisonProps) {
+  // A new owner/context must never inherit either a quote or an in-flight reply.
+  const key = JSON.stringify([props.authScope, getAuthScope(), getTenantId(), props.fieldId,
+    props.activeSeasonId, props.areaHa, props.networkPlan !== undefined, props.networkPlan]);
+  return <ScopedComparison key={key} {...props}/>;
+}
+
+function ScopedComparison({authScope,areaHa,fieldId,activeSeasonId,networkPlan}: ComparisonProps) {
+  const tenant = getTenantId();
+  const draftKey=fieldId && tenant && authScope && authScope===getAuthScope() && networkPlan===undefined
+    ? JSON.stringify([authScope,tenant,fieldId,activeSeasonId,areaHa]) : '';
+  const [input,setInput]=useState(()=>readOfflineQuote(draftKey));
   const [comparison,setComparison]=useState<Comparison|null>(null);
   const [aquiferRecord,setAquiferRecord]=useState<{
     evidence: AquiferPlanEvidence; status: 'verified' | 'degraded' | 'blocked';
@@ -84,7 +97,7 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
       releaseSchedule();
     }
   }
-  async function compare(){
+  const compare = useCallback(async (expectedDigest?: string)=>{
     if(schedulePending.current || getAuthScope()!==authScope) return;
     const request=++revision.current;
     setError('');setComparison(null);
@@ -95,15 +108,71 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
       if(!scenario) throw new Error('invalid field-bound lifecycle scenario');
       const {data}=await kongApi.post('/api/v1/economics/feasibility',{
         area_ha:areaHa, yield_t_per_ha:0, price_per_t:0, lifecycle_scenario:scenario,
+        ...(expectedDigest && { expected_lifecycle_digest: expectedDigest }),
       },{expectedAuthScope:authScope});
       if(request!==revision.current || getAuthScope()!==authScope || getTenantId()!==tenantId) return;
       const result=readLifecycleEvidence(data,areaHa,scenario,tenantId,fieldId);
-      if(!result) throw new Error('incomplete or mismatched evidence');
+      if(!result || (expectedDigest && result.evaluationDigest !== expectedDigest))
+        throw new Error('incomplete or mismatched evidence');
       setComparison(result);
-    } catch {
+    } catch (reason) {
+      if(expectedDigest && request===revision.current && getAuthScope()===authScope &&
+         (reason as {response?: {status?: number}} | null)?.response?.status === 409) {
+        setError('تغيّر التقييم. أعد المقارنة لمراجعة النتائج الحالية.');
+        return;
+      }
       if(request===revision.current && getAuthScope()===authScope) setError('تعذرت المقارنة. تحقق من الحقل المحدد وملف عروض الأسعار والعملة ومصدر كل بديل.');
     }
-  }
+  },[authScope,fieldId,areaHa,input,networkPlan]);
+
+  useEffect(()=>{
+    // Reconnection can remount the field card during data refresh.
+    const save=()=>{
+      if(draftKey && !aquiferRecord && authScope===getAuthScope() && tenant===getTenantId()){
+        rememberOfflineQuote(draftKey,input);
+      }else clearOfflineQuoteDraft();
+    };
+    if(readOfflineQuote(draftKey)!==input || !input || aquiferRecord) clearOfflineQuoteDraft();
+    if(!navigator.onLine) save();
+    window.addEventListener('offline',save);
+    return ()=>window.removeEventListener('offline',save);
+  },[draftKey,input,authScope,tenant,aquiferRecord]);
+
+  useEffect(()=>{
+    // Revalidate quotes only, never replay the schedule writer.
+    let pending = false;
+    const contextChanged = () => {
+      if(getAuthScope()===authScope && getTenantId()===tenant) return false;
+      revision.current++;
+      clearOfflineQuoteDraft();setComparison(null);setInput('');setError('');setAquiferRecord(null);
+      return true;
+    };
+    const invalidate = () => {
+      revision.current++;
+      setComparison(null);
+      if(comparison) setError('تعذر تأكيد صلاحية التقييم. أعد المقارنة بعد الاتصال.');
+    };
+    const refresh = () => {
+      if(contextChanged() || !comparison || pending || document.visibilityState==='hidden') return;
+      if(!comparison.evaluationDigest || !navigator.onLine){invalidate();return;}
+      pending=true;
+      void compare(comparison.evaluationDigest);
+    };
+    // Proposed UI refresh interval. Each successful quote schedules its own next check.
+    const deadline = comparison ? window.setTimeout(refresh, 300_000) : undefined;
+    window.addEventListener('focus',refresh);
+    window.addEventListener('storage',contextChanged);
+    window.addEventListener('offline',invalidate);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{
+      if (deadline !== undefined) window.clearTimeout(deadline);
+      window.removeEventListener('focus',refresh);
+      window.removeEventListener('storage',contextChanged);
+      window.removeEventListener('offline',invalidate);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  },[authScope,tenant,comparison,compare]);
+
   return <details className="mt-4 border-t border-slate-700 pt-3"><summary>مقارنة دورة حياة الشبكة والديزل والطاقة الشمسية</summary>
     <p>أدخل عروض الأسعار بعملة واحدة. تشمل تكلفة الطاقة لكل kWh كلفة الوقود المحوّل إلى كهرباء للديزل. يتطلب العائد المقارن حجم مياه سنويًا متكافئًا ونطاق طاقة متجانسًا؛ العائد اليدوي تقديري ونطاقه غير متحقق.</p>
     {networkPlan !== undefined && <p>مقارنة أسعار لنفس خدمة البوستر المحاكاة فقط، وليست محاكاة مستقلة للشبكة أو الديزل. المساحة تصميمية مدخلة، والفترة غير معمّمة على السنة؛ الساعات الأخرى مفترضة بلا ري. لا تشمل طاقة الآبار أو إثبات ملكية أو أمر تشغيل.</p>}
@@ -132,11 +201,28 @@ export default function EnergyLifecycleComparison({ authScope, areaHa, fieldId, 
       </li>)}</ul>
       <p>الدليل تاريخي مرتبط بالتوصية المحفوظة فقط. يتطلب السحب حجزًا ذريًا وإعادة تحقق لدى مالك المورد؛ هذه المقارنة لا تمنح إذن تشغيل.</p>
     </details>}
-    <button type="button" disabled={loadingSchedule || !input.trim()} onClick={compare}>قارن تكاليف الطاقة</button>
+    <button type="button" disabled={loadingSchedule || !input.trim()} onClick={()=>void compare()}>قارن تكاليف الطاقة</button>
     {blockedAquifer && <p role="alert">توصية الري محجوبة لدى المحرك المالك. هذا دليل تاريخي مستقل؛ لم تُربط بالبدائل ولم تُستبدل المدخلات اليدوية.</p>}
     {error && <p role="alert">{error}</p>}
     {comparison && <><p className="text-xs">هذه تقديرات من عروض الأسعار أو المحاكاة وليست قياسات أو تكاليف مسجلة.</p><table><caption>تقديرات بالعملة {comparison.currency}</caption><thead><tr>{['المصدر','تكلفة التأسيس','التشغيل السنوي','التكلفة المخصومة','العائد الإضافي %','مقارنة نطاق الطاقة'].map(x=><th key={x}>{x}</th>)}</tr></thead>
       <tbody>{comparison.options.map(r=><tr key={r.source}><th>{labels[r.source]}</th>{[r.capex,r.annual_opex,r.discounted_cost,r.incremental_roi_pct].map((n,i)=><td key={i}>{n==null?'—':n.toLocaleString('ar')}</td>)}<td>{scopeLabels[r.energyScopeComparison]}</td></tr>)}</tbody></table>
+      {!comparison.evaluationDigest && <p role="status">نتيجة غير مثبتة ببصمة تقييم. أعد المقارنة قبل الاعتماد عليها.</p>}
+      {comparison.evaluationDigest && <section>
+        <p>بصمة تقييم دورة الحياة <code dir="ltr" className="break-all">{comparison.evaluationDigest}</code></p>
+        <button type="button" onClick={()=>void compare(comparison.evaluationDigest)}>تحقق من ثبات التقييم</button>
+        {comparison.options.some(r=>r.finance) && <>
+          <p>تمثل المؤشرات وفورات التكلفة قياسًا بالبديل المرجعي، دون إيرادات المشروع. المدخلات اليدوية تقديرية.</p>
+          <table><caption>وفورات البدائل بالعملة {comparison.currency}</caption>
+            <thead><tr><th>المصدر</th><th>صافي القيمة الحالية</th><th>العائد الداخلي</th><th>سنة الاسترداد المستدام</th></tr></thead>
+            <tbody>{comparison.options.map(r=>r.finance && <tr key={r.source}>
+              <th>{labels[r.source]}</th>
+              <td>{r.finance.npv.toLocaleString('ar')}</td>
+              <td>{r.finance.irrFraction?.toLocaleString('ar',{style:'percent',maximumFractionDigits:2}) ?? '—'}</td>
+              <td>{r.finance.paybackYear?.toLocaleString('ar') ?? '—'}</td>
+            </tr>)}</tbody>
+          </table>
+        </>}
+      </section>}
       {comparison.sharedCapital.length > 0 && <details className="mt-2 border-t border-slate-700 pt-2"><summary>بنود التأسيس المشتركة بين البدائل</summary><p className="text-xs">مدرجة بالفعل في تكلفة كل بديل؛ لا تضفها مرة أخرى.</p><CapitalLines lines={comparison.sharedCapital}/></details>}
       {comparison.options.map(r=><details key={r.source} className="mt-2 border-t border-slate-700 pt-2"><summary>أدلة تقدير {labels[r.source]}</summary>
         <p>مرجع العرض: {r.sourceRef}</p>
