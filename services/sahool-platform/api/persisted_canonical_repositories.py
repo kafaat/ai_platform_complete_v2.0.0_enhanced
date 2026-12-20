@@ -26,6 +26,7 @@ from api.canonical_nutrient_ledger import (
 )
 from api.canonical_phenology_state import CanonicalPhenologyState, PhenologyObservation
 from api.canonical_salinity_state import CanonicalSalinityState
+from api.farm_ledger_amounts import BOOK_ENTRY_FIELD, BOOK_ENTRY_LINK_JOIN
 
 
 def decode_jsonb(value: Any, default: Any) -> Any:
@@ -985,8 +986,10 @@ def _unique_pairs(pairs):
 
 
 def _book_policy(tenant_id: str) -> tuple[_BookPolicy | None, str | None]:
-    raw = os.getenv("SAHOOL_BOOK_POLICY_JSON")
-    pin = os.getenv("SAHOOL_BOOK_POLICY_SHA256")
+    # An explicitly empty deployment variable has the same meaning as absent.
+    # A configured policy still requires both values and exact pin validation.
+    raw = os.getenv("SAHOOL_BOOK_POLICY_JSON") or None
+    pin = os.getenv("SAHOOL_BOOK_POLICY_SHA256") or None
     if raw is None and pin is None:
         return None, None
     if not raw or hashlib.sha256(raw.encode()).hexdigest() != pin:
@@ -1007,17 +1010,17 @@ async def booked_expenses(conn, tenant_id: str, scope: ExpenseScope) -> dict:
     # No classification by substring, estimated price, amount or payment method.
     policy, digest = _book_policy(tenant_id)
     rows = await conn.fetch(
-        """
+        f"""
         WITH posted AS (
             SELECT e.currency, e.amount, e.entry_id, e.request_digest,
                    CASE WHEN e.occurred_on BETWEEN $5::date AND $6::date
                         THEN $4::jsonb ->> e.category END AS bucket
-              FROM farm_ledger_entries e
-             WHERE e.tenant_id=$1::uuid AND e.field_id=$2 AND e.season_id=$3
+              FROM farm_ledger_entries e {BOOK_ENTRY_LINK_JOIN}
+             WHERE e.tenant_id=$1::uuid AND {BOOK_ENTRY_FIELD}=$2 AND e.season_id=$3
                AND e.entry_type='expense' AND e.sync_status='synced'
                AND e.reverses_entry_id IS NULL
                AND EXISTS (SELECT 1 FROM fields f
-                           WHERE f.tenant_id=e.tenant_id AND f.field_id=e.field_id)
+                           WHERE f.tenant_id=e.tenant_id AND f.field_id={BOOK_ENTRY_FIELD})
                AND NOT EXISTS (SELECT 1 FROM farm_ledger_entries r
                                WHERE r.tenant_id=e.tenant_id AND r.reverses_entry_id=e.entry_id
                                  AND r.sync_status='synced')

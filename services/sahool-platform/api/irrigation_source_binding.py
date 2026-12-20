@@ -198,6 +198,51 @@ async def aquifer_allocation_blocker(
     return AQUIFER_ALLOCATION_UNVERIFIED if has_well else None
 
 
+async def source_assignment_transition_blocker(
+    conn: Any,
+    field_id: str,
+    *,
+    tenant_id: str,
+    start: datetime,
+    end: datetime,
+) -> str | None:
+    """A single source proof cannot authorize a window spanning an assignment change.
+
+    The interval is half-open. A boundary at its end does not affect the plan.
+    This is a conservative planning guard, not a reservation or a forecast of quality.
+    """
+    import asyncpg
+
+    if start >= end:
+        return "water_source_binding_unresolved"
+    try:
+        changed = await conn.fetchval(
+            """
+            SELECT CASE WHEN current_setting('app.current_tenant', true) = $4::text
+            THEN EXISTS (
+                SELECT 1 FROM field_irrigation_source_assignments a
+                WHERE a.tenant_id = ($4::text)::uuid AND a.field_id = $1
+                  AND a.status = 'active'
+                  AND (
+                      (a.valid_from > $2 AND a.valid_from < $3)
+                      OR (a.valid_to > $2 AND a.valid_to < $3)
+                  )
+            ) END
+            """,
+            field_id,
+            start,
+            end,
+            str(tenant_id),
+        )
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
+        return "water_source_binding_unresolved"
+    if changed is True:
+        return "water_source_assignment_changes_in_horizon"
+    if changed is not False:
+        return "water_source_binding_unresolved"
+    return None
+
+
 def _float(value: Any) -> float | None:
     return None if value is None else float(value)
 
