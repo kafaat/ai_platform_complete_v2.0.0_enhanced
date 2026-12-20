@@ -1,0 +1,60 @@
+name: Farmland R4 exact-source official regeneration
+on:
+  push:
+    branches: [ci/prepare-farmland-1966-1967-r4]
+    paths: [.github/workflows/prepare-farmland-1966-1967-r4.yml]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PARENT: 5371de01730a6390a7ca529e28a04793e53c93d8
+jobs:
+  regenerate:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 1966
+            seed: 8842bcd4eca5ff30c33574b9bd63dee9cd55b907
+          - pr: 1967
+            seed: 6667146343c3d804809cdb21bc64708b233ecfb7
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ matrix.seed }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install official platform CI dependencies
+        run: |
+          python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
+          python -m pip install -c constraints-ci-tools.txt ruff
+      - name: Official regeneration on exact source and read-only validation
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git merge-base HEAD "$PARENT")" = "$PARENT"
+          test -z "$(git status --porcelain)"
+          mkdir -p "$RUNNER_TEMP/verified"
+          bash scripts/ci/regenerate_all_generated.sh | tee "$RUNNER_TEMP/verified/regenerate.txt"
+          python scripts/ci/integration_runtime_governance_closure.py --check | tee "$RUNNER_TEMP/verified/governance.txt"
+          git add -A
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          git diff --cached --check
+          git diff --cached --binary --full-index > "$RUNNER_TEMP/verified/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/verified/paths.txt"
+          printf 'seed=%s\nparent=%s\nseed_tree=%s\ngenerated_tree=%s\n' "$SEED" "$PARENT" "$(git rev-parse 'HEAD^{tree}')" "$(git write-tree)" > "$RUNNER_TEMP/verified/identity"
+          (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt identity regenerate.txt governance.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: verified-farmland-r4-${{ matrix.pr }}
+          path: ${{ runner.temp }}/verified/
+          if-no-files-found: warn
+          retention-days: 7
