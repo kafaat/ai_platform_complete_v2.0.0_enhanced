@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8215,
+    "files_scanned": 8217,
     "files_by_kind": {
       "backend": 1344,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2338,
-      "tests": 2986,
+      "other": 2339,
+      "tests": 2987,
       "web": 626
     },
     "unmapped_artifacts": 3909,
     "ambiguous_artifacts": 293,
     "files_by_reading": {
-      "python_functional": 4526,
+      "python_functional": 4528,
       "raw": 3689
     },
-    "test_dependency_files": 2320,
-    "test_dependency_edges": 7298,
-    "test_dependency_bounded_files": 1356,
+    "test_dependency_files": 2321,
+    "test_dependency_edges": 7299,
+    "test_dependency_bounded_files": 1357,
     "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
@@ -8720,6 +8720,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_season_cost_reconciliation.py",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
           "path": "tests_v9/test_season_edge_attestation.py",
           "score": 14,
           "signals": [
@@ -9038,6 +9046,14 @@
           ]
         },
         {
+          "path": "scripts/audit/season_cost_reconciliation.py",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
           "path": "scripts/e2e/season_gateway_live_gate.py",
           "score": 14,
           "signals": [
@@ -9123,9 +9139,9 @@
         "events": 48,
         "web": 19,
         "mobile": 17,
-        "tests": 75,
+        "tests": 76,
         "governance": 0,
-        "other_evidence": 16
+        "other_evidence": 17
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -109303,6 +109319,19 @@
           "source": "shared/storage/blob_store.py",
           "kind": "source_read",
           "line": 26
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_season_cost_reconciliation.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/audit/season_cost_reconciliation.py",
+          "kind": "import",
+          "line": 7
         }
       ],
       "unresolved": []
