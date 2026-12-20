@@ -1,0 +1,94 @@
+name: Transport measured EO07 C11 candidate to isolated ref
+on:
+  push:
+    branches: [ci/prepare-farmland-1966-1967-r4]
+    paths: [.github/workflows/transport-farmland-1967-c11-r9.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BASE: a7521b695882c6a90fac8ad01719d7cfe84fd5bb
+      SEED: 54c964759e4d059564ec19b1197980b8d34ecdfd
+      TARGET: refs/heads/ci/verified-farmland-1967-c11-r9
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: a7521b695882c6a90fac8ad01719d7cfe84fd5bb
+          fetch-depth: 0
+      - name: Verify the original artifact, identities and exact scoped changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/eo07-c11"
+          mkdir -p "$E"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17383821573/zip" > "$E.zip"
+          echo "2caa71fe9db40291d23188a1c0253717067763445576cd70288fa955ac7d58c8  $E.zip" | sha256sum -c -
+          unzip -q "$E.zip" -d "$E"
+          (cd "$E" && sha256sum -c SHA256SUMS)
+          grep -Fx "base=$BASE" "$E/identity"
+          grep -Fx "seed=$SEED" "$E/identity"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/codex/eo07-ndvi-domain-20261220-a9 | cut -f1)" = "$SEED"
+          test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$BASE"
+          test -z "$(git status --porcelain)"
+          git apply --check --index "$E/candidate.patch"
+          git apply --index "$E/candidate.patch"
+          git diff --cached --name-status > "$E/actual-paths"
+          diff -u "$E/candidate-paths.txt" "$E/actual-paths"
+          git diff --cached --check
+          git diff --cached --name-only > "$E/changed"
+          cat > "$E/allowed" <<'EOF'
+          SERVICE_REGISTRY.md
+          decision-lineage/generated/DECISION_LINEAGE_REPORT.md
+          decision-lineage/generated/decision_lineage_graph.json
+          decision-lineage/generated/decision_lineage_nodes.csv
+          docs/capability-registry/generated/impact/impact_index_summary.json
+          docs/capability-registry/generated/management/management_manifest.json
+          docs/capability-registry/generated/mapping/CAPABILITY_MAPPING_REPORT.md
+          docs/capability-registry/generated/mapping/ambiguous_artifacts.json
+          docs/capability-registry/generated/mapping/capability_mapping.csv
+          docs/capability-registry/generated/mapping/capability_mapping.json
+          docs/capability-registry/generated/mapping/mapping_manifest.json
+          execution-audit/generated/.audit.sha256
+          execution-audit/generated/EXECUTION_DEPENDENCY_AUDIT_REPORT.md
+          execution-audit/generated/execution_audit_summary.json
+          execution-audit/generated/execution_dependency_audit.json
+          governance/generated/STATIC_GOVERNANCE_ARTIFACTS.sha256
+          release/FILE_CHECKSUMS.sha256
+          release/SAHOOL_RELEASE_MANIFEST_20260626.json
+          release/SBOM_MINIMAL.json
+          service_inventory.csv
+          service_inventory.generated.json
+          services/raster-service/change_detection.py
+          services/raster-service/test_change_detection_grid.py
+          EOF
+          python - "$E" <<'PY'
+          import sys
+          from pathlib import Path
+          e = Path(sys.argv[1])
+          actual = set((e/'changed').read_text().splitlines())
+          allowed = set((e/'allowed').read_text().splitlines())
+          required = {'services/raster-service/change_detection.py', 'services/raster-service/test_change_detection_grid.py'}
+          assert required <= actual, required - actual
+          assert actual <= allowed, actual - allowed
+          PY
+          for p in services/raster-service/change_detection.py services/raster-service/test_change_detection_grid.py; do
+            test "$(git rev-parse ":$p")" = "$(git rev-parse "$SEED:$p")"
+          done
+          expected=$(sed -n 's/^generated_tree=//p' "$E/identity")
+          test "$(git write-tree)" = "$expected"
+          git -c user.name='CI artifact transport' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'fix(eo07): replay verified NDVI domain fix on C11'
+          test "$(git rev-parse HEAD^{tree})" = "$expected"
+          test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          git push origin "HEAD:$TARGET"
+          test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "transport_commit=$(git rev-parse HEAD)"
+          echo "transport_tree=$expected"
