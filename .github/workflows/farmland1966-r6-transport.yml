@@ -1,0 +1,54 @@
+name: Transport exact verified Farmland 1966 generated tree
+on:
+  push:
+    branches: [ci/farmland1966-r6-transport-run]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SEED: 103744ae461a553e284ca9408f786db9ceff4c87
+      SEED_TREE: 7242435a551d20191a61acfd95db24452c0b69d3
+      GENERATED_TREE: 7154a0ebd6768a05bb33ee440618f6b5368ae779
+      TARGET: refs/heads/ci/farmland1966-r6-transport-target
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 103744ae461a553e284ca9408f786db9ceff4c87
+      - name: Fetch and verify official artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/verified1966"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17376102221/zip" > "$RUNNER_TEMP/1966.zip"
+          echo '5510f786fbc5086e590c4be4ce928e3d271384ac14ac2a96b4870b881e6edc1c  '"$RUNNER_TEMP/1966.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/1966.zip" -d "$RUNNER_TEMP/verified1966"
+          cd "$RUNNER_TEMP/verified1966"
+          sha256sum -c SHA256SUMS
+          echo 'ef4e077e31be4270b860581e3931eba2f0a5a2b4bc415f0ca0a2cea97b9e8516  generated.patch' | sha256sum -c -
+          echo 'fc7b9a4db599c9b8259fb723682d89e3d88742ece331a734428679801d8388e6  identity' | sha256sum -c -
+          echo '3856ccfb40c7e4957568afbc334524a67dc5f25e06bcf8782d7d4a0dee9baa2e  paths.txt' | sha256sum -c -
+      - name: Transport exact generated tree only to isolated ref
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse HEAD^{tree})" = "$SEED_TREE"
+          test -z "$(git status --porcelain)"
+          git apply --check --index "$RUNNER_TEMP/verified1966/generated.patch"
+          git apply --index "$RUNNER_TEMP/verified1966/generated.patch"
+          git diff --cached --name-status > "$RUNNER_TEMP/actual-paths"
+          diff -u "$RUNNER_TEMP/verified1966/paths.txt" "$RUNNER_TEMP/actual-paths"
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e ':(exclude)frontend/src/lib/platformCatalog.generated.ts'
+          test "$(git write-tree)" = "$GENERATED_TREE"
+          test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$SEED"
+          git -c user.name='CI artifact transport' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore(governance): transport verified Farmland 1966 generated tree'
+          test "$(git rev-parse HEAD^{tree})" = "$GENERATED_TREE"
+          git push origin "HEAD:$TARGET"
+          test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "transport_commit=$(git rev-parse HEAD)"
