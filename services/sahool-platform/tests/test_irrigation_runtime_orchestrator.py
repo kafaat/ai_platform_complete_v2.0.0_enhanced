@@ -1383,9 +1383,7 @@ async def test_hourly_salinity_sample_replacement_invalidates_schedule(monkeypat
 @pytest.mark.asyncio
 async def test_hourly_schedule_digest_carries_selected_salinity_evidence(monkeypatch):
     row = _salinity_row()
-    out, _, _ = await _hourly_with_well(
-        monkeypatch, None, well=False, binding_reads=([row], [row])
-    )
+    out, _, _ = await _hourly_with_well(monkeypatch, None, well=False, binding_reads=([row], [row]))
     assert out["status"] in {"verified", "degraded"}, out
     assert out["water_salinity"]["source_verdicts"][0]["water_quality_sample_id"] == "sample-a"
     assert out["source_digests"]["water_salinity_digest"] == mod._digest(out["water_salinity"])

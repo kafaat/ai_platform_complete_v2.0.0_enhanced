@@ -14,6 +14,8 @@ from shared.farmland_water import (
     review_steady_balance,
 )
 
+pytestmark = pytest.mark.unit
+
 SITE = Scope("tenant", "field", "network")
 AT = datetime(2026, 1, 1, tzinfo=UTC)
 FLOW = "flow_m3_h"

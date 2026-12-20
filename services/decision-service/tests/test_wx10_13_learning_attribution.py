@@ -60,7 +60,13 @@ def test_bff_proves_authoritative_attribution():
     assert ast.literal_eval(args["learning_state"]) == "attributed"
     required = set(ast.literal_eval(args["required"]))
     assert {"learning_attribution_id", "attributed_by", "attributed_at"} <= required
-    for key in ("model_id", "feature_set_id", "attribution_method", "label", "evidence_snapshot_id"):
+    for key in (
+        "model_id",
+        "feature_set_id",
+        "attribution_method",
+        "label",
+        "evidence_snapshot_id",
+    ):
         assert args[key] == f"req.{key}"
     # A delegated proof must still check both flags and the tenant on the owner reply.
     client = (ROOT / "services/sahool-platform/api/decision_service_client.py").read_text()
