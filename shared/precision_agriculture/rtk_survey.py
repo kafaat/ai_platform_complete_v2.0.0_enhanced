@@ -1617,3 +1617,11 @@ def grid_idw(
     blob = json.dumps(grid, sort_keys=True, separators=(",", ":"), allow_nan=False)
     grid["digest"] = hashlib.sha256(blob.encode("utf-8")).hexdigest()
     return grid
+
+
+def shared_check_points(survey: SurveyIntakeResult, checks: SurveyIntakeResult) -> bool:
+    """Identify reused point IDs or survey locations across two aligned intakes."""
+    tolerance = max(survey.config.coincident_tolerance_m, checks.config.coincident_tolerance_m)
+    ids = {p.point_id for p in survey.accepted}
+    locations = _GridIndex([(p.x, p.y) for p in survey.accepted], tolerance)
+    return any(p.point_id in ids or locations.within(p.x, p.y, tolerance) for p in checks.accepted)

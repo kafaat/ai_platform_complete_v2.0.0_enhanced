@@ -214,6 +214,7 @@
         "mobile/sahool_app/lib/features/activities/presentation/farm_feed_cubit.dart",
         "mobile/sahool_app/lib/features/farm_book/data/farm_book_api.dart",
         "mobile/sahool_app/lib/features/farm_book/data/farm_book_models.dart",
+        "mobile/sahool_app/lib/features/farm_book/data/season_estimate.dart",
         "mobile/sahool_app/lib/features/farm_book/farm_book_routes.dart",
         "mobile/sahool_app/lib/features/farm_book/presentation/entry_form_sheet.dart",
         "mobile/sahool_app/lib/features/farm_book/presentation/farm_book_cubit.dart",
@@ -223,13 +224,12 @@
         "mobile/sahool_app/lib/features/farm_book/presentation/farm_book_screen.dart",
         "mobile/sahool_app/lib/features/farm_book/presentation/farm_book_state.dart",
         "mobile/sahool_app/lib/features/farm_book/presentation/farm_book_text.dart",
+        "mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart",
         "mobile/sahool_app/lib/features/farms/data/farms_api.dart",
         "mobile/sahool_app/lib/features/farms/farms_routes.dart",
         "mobile/sahool_app/lib/features/farms/presentation/farm_form_sheet.dart",
         "mobile/sahool_app/lib/features/farms/presentation/farm_permissions.dart",
-        "mobile/sahool_app/lib/features/farms/presentation/farms_cubit.dart",
-        "mobile/sahool_app/lib/features/farms/presentation/farms_screen.dart",
-        "mobile/sahool_app/lib/features/maps/presentation/farm_map_cubit.dart"
+        "mobile/sahool_app/lib/features/farms/presentation/farms_cubit.dart"
       ],
       "tests": [
         "mobile/sahool_app/test/features/farm_book/farm_book_api_test.dart",
@@ -238,6 +238,7 @@
         "mobile/sahool_app/test/features/farm_book/farm_book_route_test.dart",
         "mobile/sahool_app/test/features/farm_book/farm_book_screen_test.dart",
         "mobile/sahool_app/test/features/farm_book/farm_book_text_test.dart",
+        "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "mobile/sahool_app/test/features/farms/farms_screen_test.dart",
         "mobile/sahool_app/test/features/maps/farm_map_screen_test.dart",
         "services/sahool-platform/tests/test_farm_closed_loop.py",
@@ -255,15 +256,13 @@
         "tests_v9/test_farm_access_scope.py",
         "tests_v9/test_farm_access_scope_live_pg.py",
         "tests_v9/test_farm_book_corrections_and_categories.py",
-        "tests_v9/test_farm_book_receipt_field.py",
-        "tests_v9/test_farm_book_receipt_scope_live_pg.py"
+        "tests_v9/test_farm_book_receipt_field.py"
       ],
       "runtime": {
         "metrics": [],
         "traces": [],
         "receipts": [
-          "receipt:test:tests_v9/test_farm_book_receipt_field.py",
-          "receipt:test:tests_v9/test_farm_book_receipt_scope_live_pg.py"
+          "receipt:test:tests_v9/test_farm_book_receipt_field.py"
         ],
         "audit_events": []
       },
@@ -298,8 +297,8 @@
         "Farmonaut": "3"
       },
       "evidence_truncated": {
-        "tests": 6,
-        "mobile_consumers": 2
+        "tests": 7,
+        "mobile_consumers": 4
       }
     },
     {
@@ -525,12 +524,15 @@
         "mobile/sahool_app/lib/features/crop_season/presentation/season_state_screen.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/seasons_cubit.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/seasons_screen.dart",
+        "mobile/sahool_app/lib/features/farm_book/data/season_estimate.dart",
+        "mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart",
         "mobile/sahool_app/lib/features/fields/presentation/workspace/season_section.dart"
       ],
       "tests": [
         "mobile/sahool_app/test/features/crop_season/crop_season_screen_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_create_reconcile_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_form_logic_test.dart",
+        "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "services/sahool-platform/tests/test_farm_full_season_forensic.py",
         "services/sahool-platform/tests/test_field_season_projection.py",
         "services/sahool-platform/tests/test_field_season_projection_reconciled_outcomes.py",
@@ -551,8 +553,7 @@
         "services/sahool-platform/tests/test_season_state_weather_inputs.py",
         "services/sahool-platform/tests/test_season_weather_contract.py",
         "services/sahool-platform/tests/test_v26_water_twin_season_context.py",
-        "services/scout-ingest-service/tests/test_season_live.py",
-        "tests_v9/test_digital_twin_season_live_pg.py"
+        "services/sahool-platform/tests/test_w3_owner_season.py"
       ],
       "runtime": {
         "metrics": [],
@@ -584,7 +585,7 @@
           "path": "migrations/v207_historical_season_simulation_bridge.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=28, tests=25, ui=2, mobile=12. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=28, tests=25, ui=2, mobile=14. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -593,7 +594,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 23
+        "tests": 25
       }
     },
     {
@@ -747,8 +748,8 @@
       "services": [],
       "apis": [
         "GET /api/v1/decision/economics @ services/sahool-platform/api/routers/decision_impact.py:181",
-        "GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:175",
-        "GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:117",
+        "GET /api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:286",
+        "GET /api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:162",
         "GET /api/v1/farm-ledger/budgets/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:530",
         "GET /api/v1/farm-ledger/variance/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:606",
         "GET /api/v1/orchard/economics @ services/sahool-platform/api/routers/orchard.py:30",
@@ -756,7 +757,7 @@
         "GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147",
         "GET /v1/fields/{field_id}/soil/reclamation-economics @ services/soil-service/routers/p3_products.py:428",
         "POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:618",
-        "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:123",
+        "POST /api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:168",
         "POST /api/v1/farm-ledger/budgets @ services/sahool-platform/api/routers/farm_operations_ledger.py:464",
         "POST /api/v1/scenario/economics @ services/sahool-platform/api/routers/scenario.py:141",
         "POST /internal/seasons/{season_id}/costs @ services/scout-ingest-service/season_api.py:624",
@@ -771,6 +772,7 @@
         "services/sahool-platform/tests/test_farmland_water_cost_feasibility.py",
         "services/sahool-platform/tests/test_p2_6_platform_route_budget_reduction.py",
         "services/sahool-platform/tests/test_profit_aware_decision_endpoint.py",
+        "services/sahool-platform/tests/test_w3_budget_inputs.py",
         "services/sahool-platform/tests/test_water_cost_numeric_contract.py",
         "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
         "services/soil-service/test_reclamation_economics_owner_link.py",
@@ -833,7 +835,7 @@
           "path": "migrations/v293_aquifer_budget_authority.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=21, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=0, apis=15, tests=22, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -2753,6 +2755,7 @@
         "services/sahool-platform/tests/test_edge_sync_detection_provenance.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/soil-service/test_soil_observation_provenance.py",
+        "services/soil-service/test_synthetic_provenance.py",
         "services/weather-service/tests/test_archive_model_provenance.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
         "services/weather-service/tests/test_provider_grid_cell_provenance.py",
@@ -2765,8 +2768,7 @@
         "tests_v9/test_sot_provenance_guard.py",
         "tests_v9/test_v239_detection_provenance_live_pg.py",
         "tests_v9/test_water_ledger_et0_provenance_live_pg.py",
-        "tests_v9/test_water_ledger_rain_provenance.py",
-        "tests_v9/test_wofost_weather_provenance.py"
+        "tests_v9/test_water_ledger_rain_provenance.py"
       ],
       "runtime": {
         "metrics": [],
@@ -2817,6 +2819,9 @@
         "GeoPard": null,
         "Cropwise": null,
         "Farmonaut": null
+      },
+      "evidence_truncated": {
+        "tests": 1
       }
     },
     {
@@ -3021,6 +3026,7 @@
       "tests": [
         "services/sahool-platform/tests/test_nutrient_4r.py",
         "services/sahool-platform/tests/test_nutrient_calibration.py",
+        "services/sahool-platform/tests/test_w3_nutrient_seasons.py",
         "tests_v9/test_canonical_nutrient_ledger.py",
         "tests_v9/test_canonical_nutrient_ledger_contract.py",
         "tests_v9/test_nutrient_ledger_worker_revalidation.py",
@@ -3050,7 +3056,7 @@
           "path": "shared/precision_agriculture/nutrient_units.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=6, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=7, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -4696,8 +4702,8 @@
         "services/local-ai-rag/test_rag_offline_guards.py",
         "services/sahool-platform/tests/test_offline_first.py",
         "services/sahool-platform/tests/test_phase10_offline_dataset_as_of.py",
-        "tests/mobile/test_phase11_mobile_offline_sync_runtime.py",
-        "tests_v9/run_offline_suite.py"
+        "services/sahool-platform/tests/test_w6_offline_recovery.py",
+        "tests/mobile/test_phase11_mobile_offline_sync_runtime.py"
       ],
       "runtime": {
         "metrics": [],
@@ -4736,7 +4742,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 6,
+        "tests": 7,
         "mobile_consumers": 2
       }
     },
@@ -4960,7 +4966,7 @@
         "POST /v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1852",
         "POST /v1/evidence/field-counts @ services/decision-service/main.py:1339",
         "POST /v1/evidence/vegetation-snapshots @ services/decision-service/main.py:665",
-        "POST /v1/fields/{field_id}/soil/evidence @ services/soil-service/routers/canonical.py:150",
+        "POST /v1/fields/{field_id}/soil/evidence @ services/soil-service/routers/canonical.py:155",
         "POST /v1/learning/reconcile-evidence @ services/decision-service/main.py:3238"
       ],
       "ui_consumers": [
@@ -5166,8 +5172,11 @@
         "services/sahool-platform/tests/test_decision_approve_permission.py",
         "services/sahool-platform/tests/test_decision_review_endpoint.py",
         "services/sahool-platform/tests/test_decision_review_queue_endpoint.py",
+        "services/sahool-platform/tests/test_farmland_review.py",
         "services/sahool-platform/tests/test_mcp_streaming_review_artifacts.py",
         "services/sahool-platform/tests/test_review_fixes.py",
+        "services/sahool-platform/tests/test_w3_economic_review.py",
+        "services/sahool-platform/tests/test_w5_decision_review.py",
         "services/vegetation-analysis-service/test_rs_review_hardening.py",
         "tests_v9/test_ai_agronomist_approval_identity_t11.py",
         "tests_v9/test_ai_approval_audit_v55.py",
@@ -5178,10 +5187,7 @@
         "tests_v9/test_copilot_review_876_regressions.py",
         "tests_v9/test_decision_review_backfill_verify.py",
         "tests_v9/test_decision_review_boundary_guard.py",
-        "tests_v9/test_governed_learning_review_contract.py",
-        "tests_v9/test_governed_learning_review_live_pg.py",
-        "tests_v9/test_lab_water_review_live_pg.py",
-        "tests_v9/test_learning_review_persistence_gap.py"
+        "tests_v9/test_governed_learning_review_contract.py"
       ],
       "runtime": {
         "metrics": [],
@@ -5246,7 +5252,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 7
+        "tests": 10
       }
     },
     {

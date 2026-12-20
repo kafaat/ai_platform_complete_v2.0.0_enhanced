@@ -310,8 +310,42 @@ SELECT schedule_id::text AS schedule_id, tenant_id::text AS tenant_id, field_id,
        solver_version, status, recommendation_only, execution_allowed, horizon_start,
        horizon_hours, initial_depletion_mm, required_refill_mm, scheduled_irrigation_mm,
        scheduled_volume_m3, schedule_digest, payload, created_at
-  FROM hourly_irrigation_mpc_schedules
+  FROM hourly_irrigation_mpc_schedules AS s
  WHERE tenant_id = $1::uuid AND field_id = $2
+   -- F8 is a current specialist review, not the historical economics reader.
+   -- Check owner and payload in one snapshot before limiting eligible records.
+   AND s.payload->'season_id' = to_jsonb(s.season_id)
+   AND s.payload#>'{source_digests,water_state_digest}' = to_jsonb(s.water_state_digest::text)
+   AND s.payload#>'{source_digests,irrigation_capability_digest}'
+       = to_jsonb(s.irrigation_capability_digest::text)
+   AND s.payload#>'{source_digests,commissioning_executability_digest}'
+       = to_jsonb(s.commissioning_executability_digest::text)
+   AND s.payload->'status' = to_jsonb(s.status)
+   AND s.payload->'scheduled_irrigation_mm' = to_jsonb(s.scheduled_irrigation_mm)
+   AND s.payload->'scheduled_volume_m3' = to_jsonb(s.scheduled_volume_m3)
+   AND EXISTS (
+       SELECT 1 FROM fields f
+        WHERE f.tenant_id=s.tenant_id AND f.field_id=s.field_id
+          AND (
+              -- A genuine hold has no water volume to scale.
+              (s.payload->>'decision'='hold' AND s.scheduled_irrigation_mm=0
+               AND s.scheduled_volume_m3=0)
+              OR (
+                  s.payload->>'decision'='irrigate'
+                  AND s.scheduled_irrigation_mm>0 AND s.scheduled_volume_m3>0
+                  AND f.area_ha>0
+                  -- Depth and volume are each rounded to six places per hour.
+                  AND abs(s.scheduled_volume_m3::numeric
+                        - s.scheduled_irrigation_mm::numeric * 10 * f.area_ha)
+                      <= (s.horizon_hours + 1) * 0.0000005 * (1 + 10 * f.area_ha)
+              )
+          )
+   )
+   AND s.season_id = (
+       SELECT x.season_id FROM seasons x
+        WHERE x.tenant_id = s.tenant_id AND x.field_id = s.field_id AND x.status = 'active'
+        ORDER BY x.created_at DESC LIMIT 1
+   )
  ORDER BY created_at DESC
  LIMIT 10
 """

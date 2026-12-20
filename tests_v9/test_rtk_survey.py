@@ -865,3 +865,59 @@ def test_rtk_earthworks_rejects_intake_only_crs():
     boundary, plane = _rtk_earthworks_design()
     with pytest.raises(EarthworksInputError, match="verified projected-metric"):
         compute_earthworks_from_rtk(survey, boundary, plane, cell_size_m=1.0, search_radius_m=1.0)
+
+
+def _check_points(*, datum="EGM2008", first_id="C0", x0=0.5, residual=0.03):
+    rows = []
+    for i, (dx, dy, dz) in enumerate([(x0, 0.5, residual), (1.5, 1.5, -0.04), (8.5, 6.5, 0)]):
+        x, y = 500000 + dx, 1700000 + dy
+        rows.append(
+            _row(pid=first_id if not i else f"C{i}", x=x, y=y, z=_plane(x, y) + dz, datum=datum)
+        )
+    return _import(_csv(rows))
+
+
+def _with_checks(checks, n=11):
+    boundary, plane = _rtk_earthworks_design()
+    return compute_earthworks_from_rtk(
+        _lattice_result(n=n),
+        boundary,
+        plane,
+        cell_size_m=1.0,
+        search_radius_m=1.0,
+        check_survey=checks,
+    )
+
+
+def test_held_out_vertical_rmse_binds_the_actual_grid_without_conferring_approval():
+    r = _with_checks(_check_points())
+    evidence = r["vertical_check"]
+    assert evidence["evaluated"] == 3
+    assert evidence["rmse_m"] == pytest.approx((0.0025 / 3) ** 0.5)
+    assert evidence["bias_grid_minus_check_m"] == pytest.approx(0.01 / 3)
+    assert evidence["grid_digest"] == r["rtk_grid_provenance"]["grid_digest"]
+    assert not r["rtk_grid_provenance"]["grid_accuracy_verified"]
+    assert r["surface_accuracy_m"] is None
+    changed = _with_checks(_check_points(residual=0.05))
+    assert changed["source_digest"] == r["source_digest"]
+    assert changed["vertical_check"]["digest"] != evidence["digest"]
+
+
+def test_partial_vertical_check_reports_missing_cells_and_withholds_overall_rmse():
+    r = _with_checks(_check_points(), n=4)
+    assert r["vertical_check"]["evaluated"] == 2
+    assert r["vertical_check"]["nodata"] == 1
+    assert r["vertical_check"]["rmse_m"] is None
+    assert "costing_quantity_items" not in r
+
+
+@pytest.mark.parametrize("bad", [dict(first_id="L0_0"), dict(datum="local"), dict(x0=15)])
+def test_vertical_check_refuses_overlap_wrong_datum_and_outside_points(bad):
+    with pytest.raises(EarthworksInputError):
+        _with_checks(_check_points(**bad))
+
+
+def test_vertical_check_refuses_renamed_or_near_coincident_training_points():
+    checks = _import(_csv([_row(pid=f"C{i}", x=500000 + i + 0.001, y=1700001) for i in range(3)]))
+    with pytest.raises(EarthworksInputError):
+        _with_checks(checks)
