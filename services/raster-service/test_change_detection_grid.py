@@ -111,3 +111,31 @@ def test_all_gaps_zero_coverage():
     assert res["cloud_warning"] is True
     assert res["status"] == "not_assessable"
     assert res["mean_delta"] is None
+
+
+def test_ndvi_common_support_excludes_out_of_domain_operands():
+    # The normalized index is bounded on each date, not just on the difference.
+    # Retain exact physical endpoints and normal negative values.
+    before = [[1.1, 0.4, -1.1, 0.4, -1.0, -0.5]]
+    after = [[0.4, 1.1, 0.4, -1.1, 1.0, -0.25]]
+    res = cd.detect_change(before, after, index="NDVI")
+    assert res["valid_pixels"] == 2
+    assert res["delta_grid"] == [[None, None, None, None, 2.0, 0.25]]
+    assert res["change_grid"] == [[None, None, None, None, 1, 1]]
+    assert res["coverage_pct"] == 33.33
+    assert res["improved_pct"] == 100.0
+
+
+def test_ndvi_only_out_of_domain_observations_are_not_assessable():
+    res = cd.detect_change([[1.1, 0.4]], [[0.4, -1.1]], index="ndvi")
+    assert res["status"] == "not_assessable"
+    assert res["valid_pixels"] == 0
+    assert res["mean_delta"] is None
+    assert res["delta_grid"] == [[None, None]]
+
+
+def test_ndvi_domain_does_not_apply_to_temperature_change():
+    res = cd.detect_change([[24.0]], [[25.0]], index="lst")
+    assert res["valid_pixels"] == 1
+    assert res["delta_grid"] == [[1.0]]
+    assert res["mean_delta"] == 1.0

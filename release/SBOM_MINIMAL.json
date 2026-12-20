@@ -23965,7 +23965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e375ea2428b27153f3f360f590878bd6d81095f9f878e66481bba79e941edcba"
+          "content": "8035d7c7a1b96de067f3679a18cd6da06ec4eedc013b11d5bea647d959608979"
         }
       ],
       "name": "services/raster-service/change_detection.py",
@@ -25375,7 +25375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "30ea359a0d4d7199114fbc42292c19329182dabf9ffb134750026b61fec03368"
+          "content": "77a2b1107d1093ab4ffed0b4c2ceb4b2886572a34f922f6d7b7b37489946b4cf"
         }
       ],
       "name": "services/raster-service/test_change_detection_grid.py",
