@@ -1,0 +1,40 @@
+name: Verify and transport standards C13 generated tree
+on:
+  push:
+    branches: [ci/standards-c13-r13-artifacts]
+    paths: [.github/workflows/standards-c13-transfer.yml]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      SEED: 6d691869b38a6709b9edcb73cc438d3775514a00
+      TARGET: refs/heads/ci/standards-c13-r13-verified
+      EXPECTED: c497cd4794fae3a253b447e540e466eedd2d1577
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 3159814edf127a217b7c0397e291918be47182ea
+          fetch-depth: 2
+      - name: Pin input, verify generated files and isolate the transfer
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '5e5fda26cbb3bdb95435b4cb7e4f2259fa23d5d0727fff0fa0feb126ecdea350  standards-generated.patch' | sha256sum -c -
+          cp standards-generated.patch "$RUNNER_TEMP/generated.patch"
+          test "$(git rev-parse HEAD^)" = "$SEED"
+          git checkout --detach "$SEED"
+          git apply --check --index "$RUNNER_TEMP/generated.patch"
+          git apply --index "$RUNNER_TEMP/generated.patch"
+          git diff --cached --check
+          git diff --cached --exit-code -- .github services frontend mobile shared tests tests_v9 migrations
+          test "$(git diff --cached --name-only | wc -l)" = 14
+          test "$(git write-tree)" = "$EXPECTED"
+          test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$SEED"
+          git -c user.name='CI artifact transport' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Regenerate standards artifacts on C13'
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED"
+          git push origin "HEAD:$TARGET"
+          test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "transport_commit=$(git rev-parse HEAD)"
