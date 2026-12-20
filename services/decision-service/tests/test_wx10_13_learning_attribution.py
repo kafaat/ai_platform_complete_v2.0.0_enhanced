@@ -41,22 +41,15 @@ def test_bff_proves_authoritative_attribution():
     # attribution handler itself rather than matching checks in unrelated routes.
     router = ast.parse(ROUTER)
     handler_name = "create_learning_attribution_boundary"
-    handler = next(
-        node
-        for node in router.body
-        if isinstance(node, ast.AsyncFunctionDef) and node.name == handler_name
-    )
+    handlers = [node for node in router.body if isinstance(node, ast.AsyncFunctionDef)]
+    handler = next(node for node in handlers if node.name == handler_name)
     source = ast.get_source_segment(ROUTER, handler)
     assert source is not None
     assert "/api/v1/outcomes/{outcome_id}/learning-attribution" in ROUTER
     assert "Permission.DECISION_LEARNING_ATTRIBUTE" in source
-    calls = [
-        node
-        for node in ast.walk(handler)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "require_authoritative_response"
-    ]
+    named_calls = [node for node in ast.walk(handler) if isinstance(node, ast.Call)]
+    named_calls = [node for node in named_calls if isinstance(node.func, ast.Name)]
+    calls = [node for node in named_calls if node.func.id == "require_authoritative_response"]
     assert len(calls) == 1
     proof = calls[0]
     return_line = next(node.lineno for node in handler.body if isinstance(node, ast.Return))
@@ -71,11 +64,8 @@ def test_bff_proves_authoritative_attribution():
         assert args[key] == f"req.{key}"
     # A delegated proof must still check both flags and the tenant on the owner reply.
     client = (ROOT / "services/sahool-platform/api/decision_service_client.py").read_text()
-    guard = next(
-        node
-        for node in ast.parse(client).body
-        if isinstance(node, ast.FunctionDef) and node.name == "require_authoritative_response"
-    )
+    functions = [node for node in ast.parse(client).body if isinstance(node, ast.FunctionDef)]
+    guard = next(node for node in functions if node.name == "require_authoritative_response")
     guard_source = ast.get_source_segment(client, guard)
     assert guard_source is not None
     assert 'result.get("authoritative") is True' in guard_source
