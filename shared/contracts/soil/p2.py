@@ -112,6 +112,9 @@ class TextureFeatureVector(BaseModel):
 
 
 class TextureCalibrationSample(BaseModel):
+    # All samples in a request share a projected UTM zone.
+    easting_m: FiniteFloat | None = Field(default=None, ge=100000, le=900000)
+    northing_m: FiniteFloat | None = Field(default=None, ge=0, le=10000000)
     feature: TextureFeatureVector
     clay_pct: float = Field(ge=0, le=100)
     sand_pct: float = Field(ge=0, le=100)
@@ -125,6 +128,8 @@ class TextureProbabilityRequest(BaseModel):
     model_version: str = "texture-prob-v1"
     features: list[TextureFeatureVector]
     calibration_samples: list[TextureCalibrationSample] = []
+    validation_utm_epsg: int | None = None
+    validation_block_m: FiniteFloat | None = Field(default=None, ge=1)
     validation_folds: int = Field(default=5, ge=2, le=10)
 
 
