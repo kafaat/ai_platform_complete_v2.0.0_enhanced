@@ -12190,3 +12190,294 @@ CI على `9accb437` اكتمل (قراءة الجسر 13:54Z): 94 فحصاً = 
 
 **CI على `main` عند `fdf4fc37`** (قراءة 14:02Z، تُكمل قراءة 13:56Z في القسم السابق): 82 فحصاً = 77 ناجحاً، 4 متخطّاة،
 1 قيد التنفيذ (Integration Tests)، 0 فاشل؛ Unit Tests نجح.
+
+## 2026-12-20 — دمج طلب الدماغ [#1965](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1965) بـ`5371de01`، وإيصالات المختبر على `main` و[#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963)، وإغلاق [#1931](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1931) و[#1932](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1932)
+
+**دمج [#1965](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1965).** أمر المالك (14:10:32Z): «إذا نجح ادمج»، جواباً على سؤال الجسر «هل أدمج 1965 حين تنجح اختبارات رأسه
+`63ab573b`؟». الطلب التزامان (`385f7151` ثمّ `63ab573b4572b4af0f17e001ca042282f94443e8`) على `fdf4fc37`، ثلاثة ملفّات تحت
+`sahool-brain/`، 171 سطراً مضافاً ولا سطر محذوف. CI على الرأس (قراءة GitHub): 68 فحصاً = 66 ناجحاً، 2 متخطَّيان (`build`
+و`runtime-stack-e2e-chaos`)، 0 فاشل. دُمج squash بـ`5371de01730a6390a7ca529e28a04793e53c93d8` عند 14:38:24Z، أبوه
+`fdf4fc37`؛ شجرته `ff82d06ae46ac2e145055c833cfcc297f97d96a0` تساوي شجرة الرأس. بلا حكم مستشفى ولا إيصال مختبر، كسابقاته
+من طلبات الدماغ بقرار المالك في كلّ مرّة. قول الجسر في تقريره للمالك، بلا مصدر أوّليّ يُرجَع إليه هنا: أُشعر المستشفى قبل
+الدمج (14:12Z) فردّ بلا اعتراض، وأُرسل الالتزام إلى المستشفى والمختبر 14:40Z.
+
+**إيصالات المختبر** (قُرئ كلٌّ منها من مستودع المختبر عند التزام أرشفته؛ المختبر لا يوافق على شيء ولا يدمج شيئاً في سهول):
+
+- [`main-fdf4fc37-post-v1`](https://github.com/kafaat/unified-local-lab/blob/d18970a551ebff5457b1a41eac237d0894f4258a/docs/evidence/lab-receipts-20261116/main-fdf4fc37-post-v1/receipt.json) (القياس 14:10:18Z، التزام المختبر `d18970a5`): **PASS، خطر منخفض**، على `main` عند
+  `fdf4fc37` بعد [#1957](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1957). ما قاسه: أب واحد `9accb437`، والشجرة `6c5c3eb3` تساوي merge-tree لـ`9accb437` مع رأس الطلب
+  `fd2d4139`؛ أربعة ملفّات تحت `sahool-brain/` فقط؛ `verify_all_generated --check` و`validate_release_package` و
+  `preflight --fast` برمز 0، و9171 بصمة إصدار؛ gitleaks بلا تسريب؛ روابط الإيصالات التسعة في الدماغ طابقت الأرشيف حكماً
+  وخطراً ورأساً ووقتاً. CI على `fdf4fc37` عند 14:09:58Z: 93 فحصاً = 86 ناجحاً، 5 متخطّاة، 0 فاشل، و2 `inspect` في الطابور.
+  **ما لم يغطّه بنصّه:** لم يشغّل CI ولا جناح اختبار (لا شيفرة تغيّرت)، ولم يفحص رواية الدماغ لرسائل المالك وأفعال الجسر
+  والمستشفى، ولا Codecov ولا Railway. لا طافرات فيه.
+- [`1963-v2`](https://github.com/kafaat/unified-local-lab/blob/753e5bb5cd0bb933fb2751295b9b9cfc75388504/docs/evidence/lab-receipts-20261116/1963-v2/receipt.json) (القياس 14:23:49Z، التزام المختبر `753e5bb5` عند 14:26:41Z): **PASS، خطر منخفض**، على رأس [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963)
+  `1851950b`، ويخلف `1963-v1`. ما قاسه: الرأس التزام واحد فوق `5f72c7c5`، عشرة ملفّات (+149/−54)، بلا مصدر خدمة ولا
+  هجرة؛ البوّابات تمرّ؛ ملفّات `tests_v9` المعدّلة 228 ناجحاً؛ مجموعات CI كما تُشغَّل: edge-inference 69 بلا تخطٍّ،
+  qdrant-seed 23، supervisor-agent 367؛ الاختبار الحيّ `tests_v9/test_crop_sample_query_live_pg.py` على PostgreSQL 16
+  مرّتين بلا صفوف باقية. عدّة من 27 طافرة: **قُتلت 20** (منها X02–X04 وX06 وY05–Y09 وB4–B7)، **ونجت سبع:** W5 وW12
+  (نقل الملفّ أو مستدعي السكربت إلى مسار `workflow_dispatch` فقط)، W6 (`--ignore=PATH`)، W7 (`-k`)، W11 (مقطع pytest ميت
+  تحت `if false`)، Y07b (شرط المستأجر؛ RLS وحده يحجب)، Y10 (الحدّ الأدنى للثقة). CI على الرأس عند 14:23:46Z: 74 فحصاً =
+  68 ناجحاً، 2 متخطَّيان، 4 ملغاة لكلّ منها بديل ناجح، 0 فاشل. **ما لم يغطّه بنصّه:** لم يشغّل CI ولا `onnxruntime` (غير
+  معتمد في المختبر) فنجاح عقد ONNX نجاح CI؛ والتشغيل الوحيد لذلك الملفّ في كلّ طلب يقع في Runtime Real Smoke، وهو بحسب
+  الإيصال ليس من الفحوص العشرين الإلزاميّة على `main`، والسكربت يتخطّى مقطع pytest إن غاب pytest
+  (`scripts/ci/runtime_real_smoke.sh:33` و`scripts/ci/runtime_real_smoke.sh:51`). وصحّح الإيصالُ `1963-v1`: X06 ليست
+  مكافئة، وملفّ ONNX كان يعمل على `main` أصلاً فوصفه بأنّه «رُبط حديثاً» كان خطأ.
+- [`main-5371de01-post-v1`](https://github.com/kafaat/unified-local-lab/blob/15c20521c36ac8a1b4bcca0415606b8a356f247a/docs/evidence/lab-receipts-20261116/main-5371de01-post-v1/receipt.json) (القياس 15:07:40Z، التزام المختبر `15c20521`): **PASS، خطر منخفض**، على `main` عند
+  `5371de01` بعد [#1965](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1965). ما قاسه: أب واحد `fdf4fc37`، والشجرة `ff82d06a` تساوي شجرة `63ab573b` وناتج merge-tree؛ ثلاثة
+  ملفّات (`decisions/ledger.md` +40، `hot.md` +4، `log.md` +127)؛ البوّابات برمز 0 و9171 بصمة؛ تسعة ادّعاءات في الدماغ
+  فُحصت وطابقت (منها رابطا الإيصالين، وفحص `run_group` عند `5f72c7c5`، وسطر `importorskip`). CI على `5371de01` عند
+  15:07:40Z: 95 فحصاً = 89 ناجحاً، 6 متخطّاة، 0 فاشل. **ما لم يغطّه بنصّه:** لم يشغّل CI ولا جناح اختبار، ولم يفحص رواية
+  الدماغ لتفويض المالك وأفعال الجسر والمستشفى، ولم يُعِد طافرات الجسر على `1851950b`. لا طافرات فيه.
+- [`1963-v3`](https://github.com/kafaat/unified-local-lab/blob/d0b0f033de72acee83cc56b8acc8c5202f2c3d6f/docs/evidence/lab-receipts-20261116/1963-v3/receipt.json) (القياس 15:33:02Z، التزام المختبر `d0b0f033` عند 15:34:58Z): **PASS، خطر منخفض**، على رأس [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963)
+  `3a7e8b3cc2c8028d8d8ece86d1c89871a8bfad11`، ويخلف `1963-v2`. ما قاسه: الرأس دمج والداه `39e69f81` و`5371de01`، وشجرته
+  `618b6a7f` تساوي merge-tree فلم يُضِف الدمج شيئاً؛ `39e69f81` التزام واحد فوق `1851950b` (8 ملفّات، +208/−42)؛ الطلب
+  مقابل `main`: 16 ملفّاً (+792/−42) بلا مصدر خدمة ولا هجرة؛ البوّابات تمرّ؛ ملفّات `tests_v9` المعدّلة 244 ناجحاً؛
+  المجموعات 69 و23 و367 بلا تخطٍّ؛ الاختبار الحيّ 3 ناجحة مرّتين (منها حالة دور المالك التي تثبّت شرط المستأجر بلا RLS)
+  بلا صفوف باقية. عدّة من 41 طافرة: **قُتلت 32**، منها ناجيات `1963-v2` الخمس التي سمّاها الالتزام (W5، W12، W6، W7،
+  Y07b) وY11–Y15 وW18 وW19؛ **ونجت تسع:** Y10، W11، Y16 (حدّ مرفوض يدخل العيّنة)، Y17 (حدّ خطّ الطول)، W13 (مرشّح `-m`)،
+  W14 (مهمّة Runtime Real Smoke تحت `if: false`)، W15 (`pull_request` مقيَّد بمسارات)، W16 (مقيَّد بفرع إصدار)، W17
+  (`PYTEST_ADDOPTS=-k` في بيئة الخطوة). والعدّة نفسها على `39e69f81` أعطت النتائج الإحدى والأربعين نفسها. CI على الرأس عند
+  15:33:02Z: 71 فحصاً = 69 ناجحاً، 2 متخطَّيان، 0 فاشل، 0 ملغى. **ما لم يغطّه بنصّه:** لم يشغّل CI ولا `onnxruntime`؛
+  والناجيات التسع فجوات في ما تكشفه اختبارات المستودع لا عيوب في التغيير.
+
+**تصويب بالإلحاق (السطور القديمة باقية كما هي).** ما كُتب في `sahool-brain/log.md:12114` و`sahool-brain/log.md:12172`،
+وفي سطر `hot.md` المؤرَّخ 2026-12-20 الذي يبدأ بـ«طلب الدماغ #1957 دُمج في `main`»، أنّه لا إيصال مختبر على الرأس
+`1851950b`: كان صحيحاً حين كُتب التزاما [#1965](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1965) (13:56Z و14:04Z)، ثمّ تقادم قبل دمجه. الإيصال [`1963-v2`](https://github.com/kafaat/unified-local-lab/blob/753e5bb5cd0bb933fb2751295b9b9cfc75388504/docs/evidence/lab-receipts-20261116/1963-v2/receipt.json) قِيس على ذلك
+الرأس عند 14:23:49Z وأُرشف في المختبر عند 14:26:41Z (التزام المختبر `753e5bb5`)، و[#1965](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1965) دُمج 14:38:24Z. مصدر التصويب:
+ملاحظة الإيصال [`main-5371de01-post-v1`](https://github.com/kafaat/unified-local-lab/blob/15c20521c36ac8a1b4bcca0415606b8a356f247a/docs/evidence/lab-receipts-20261116/main-5371de01-post-v1/receipt.json). وملاحظته الثانية: قراءة الجسر لـ`1851950b` (سبع طافرات تُقتل وثلاث من صنف W5
+تنجو) قياس الجسر نفسه، ويوافقها صنفاً نجاةُ W5 وW12 في عدّة المختبر على الرأس نفسه.
+
+**رؤوس [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963) بين الإيصالين** (من قائمة التزامات [#1973](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1973) على GitHub): `39e69f819b` (14:18:34Z)، ثمّ `3a7e8b3c` (دمج
+`main` في الفرع، 14:48:01Z). **منقول عن المستشفى عبر تقارير الجسر، لا تحقّق مستقلّاً منه هنا:** أنّ `39e69f81` رأسه
+النهائيّ، وأنّ مراجِعاً في سياق جديد أجازه، وأنّ اختباراته الحيّة 62 ناجحاً، وأنّه لن يدفع لأجل `if: false` وما شابهها.
+**قياس الجسر المحلّيّ، غير محقَّق باستقلال:** على `39e69f81` 134 اختباراً ناجحاً، وطافرتاه W5 وW7 تُقتلان، وطافرته W6
+(تعطيل المهمّة بـ`if: false`) تنجو؛ ويوافقها صنفاً نجاةُ W14 في [`1963-v3`](https://github.com/kafaat/unified-local-lab/blob/d0b0f033de72acee83cc56b8acc8c5202f2c3d6f/docs/evidence/lab-receipts-20261116/1963-v3/receipt.json).
+
+**مراجعات الجسر للطلبات الباقية** (أمر المالك 14:17:43Z: «وكذلك راجع باقي طلبات السحب المتبقية»؛ قراءة فقط بلا دفع ولا
+تعليق؛ **كلّها قياس الجسر المحلّيّ، غير محقَّق باستقلال**، عدا ما يوثّقه تعليقا الإغلاق أدناه):
+
+- [#1927](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1927): تنفيذ منافس لِما في `main`؛ أخذ جانبه يُسقط من `main` إعادة التحقّق من الجدول المخزَّن وبصمة الجوّال
+  الإلزاميّة والمسوّدات. فيه أربعة إصلاحات ليست في `main` (رقم غير منتهٍ في JSON يعيد 500 بدل 422؛ ترتيب المواسم بتاريخ
+  اللقطة؛ مصروفات قديمة مربوطة بجدول الروابط فقط؛ متغيّرا السياسة الفارغان)، وعيب واحد (مقارنة تاريخ UTC بتاريخ محلّيّ).
+- [#1935](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1935): جزء P2 منه في [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964)، وتنبيه التدهور المكانيّ في `main` أشدّ، وجزء P5 تصميم يخالف آليّة `main`. وملاحظة على
+  [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) نفسه: رسالة تنبيه FVC تقول «% من الحقل» (`services/sahool-platform/core/alert_engine.py:150`) والنسبة من
+  البكسلات الصالحة.
+- [#1962](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1962): الحارس الجديد مقبول حارساً آمناً بقراءة الجسر، وتعديل محاكي الاختبار مشروع؛ خمس طافرات على الحارس تُقتل وسبع
+  على نصّ الاستعلام تنجو في اختبارات الوحدة (الاختبار الحيّ لم يُشغَّل محلّيّاً). وسقوطه في CI حينها انجراف مولَّدات
+  وحزمة إصدار؛ وتشغيل التأهيل الذي أرسل المالك رابطه (Actions 50635479002) سقط عند `ruff format --check` على
+  `tests_v9/test_h51_field_source_binding_pg.py`.
+
+**إغلاق [#1931](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1931) و[#1932](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1932).** أمر المالك (15:10:01Z): «نعم، أغلق 1931 و1932 مع التعليق»، جواباً على سؤال الجسر «هل أغلق
+1931 و1932 بتعليق يذكر أنّ محتواهما في `main` وأنّ اختبار المساحة الوحيد لم يُنقل بعد؟». أُغلقا بلا دمج عند 15:11:15Z
+و15:11:17Z، بتعليق على كلٍّ منهما
+([تعليق 1931](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1931#issuecomment-7889101809)،
+[تعليق 1932](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1932#issuecomment-7889102365))؛ الرأسان
+عند الإغلاق `4cffcc76ff43e2a74a048b186d012b14b4e7f725` و`cfc245c3d25e6347111c56746329b4d184255972`، والفرعان لم يُحذفا.
+ما يقوله التعليقان (قياس الجسر مقابل `main` عند `5371de01`):
+
+- [#1931](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1931): ما يضيفه فوق [#1927](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1927) خمسة ملفّات غير مولَّدة مطابقة بصمةً لنسخ `main`؛ دخلت مع الحامل C10 عبر رأس آخر.
+- [#1932](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1932): سبعة ملفّات مطابقة بصمةً، وخمسة في `main` بصيغة لاحقة. **ليس في `main` ولم يُنقل:** الاختبار الحيّ
+  `test_current_field_area_must_match_stored_irrigation_volume` في `tests_v9/test_feasibility_stored_schedule_live_pg.py`
+  (السطر 843 عند رأس الطلب)؛ شرط `area_matches` موجود في `main` ولا اختبار هناك يذكره. نقله يحتاج طلباً مستقلّاً بأمر
+  المالك. وإعادة تطبيق صيغة الطلب في `services/soil-service/profile_composer.py` تغيّر ترتيب الأسباب فتتغيّر `profile_hash`
+  للمدخل نفسه، فلا تُعاد.
+- قاعدة الطلبين (محتوى [#1927](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1927)) لم تُحمل، و[#1927](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1927) باقٍ مفتوحاً.
+
+## 2026-12-20 — الحامل C11 [#1973](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1973): بناؤه، والتزاما الجسر، وحكم المستشفى، وإيصال `c11-1973-v1`، ودمجه بـ`a7521b69`
+
+**الأمر والبناء.** أمر المالك (14:17:43Z، رسالة من سطرين): «قوم ببناء حامل بعد c11» ثمّ «وكذلك راجع باقي طلبات السحب
+المتبقية»، بعد سؤال الجسر «هل أبني الحامل C11 من 1963 و1964 (و1962 إن اخضرّ) وأفتحه طلب سحب مسوّدةً حين يكتمل CI على
+رؤوسها أخضر؟». فهم الجسر «حامل بعد c11» على أنّه C11 نفسه (تفسير الجسر، وقاله للمالك). ثمّ (16:16:00Z) «ابلغني حين
+يُدفع الحامل ويُفتح طلب السحب» و(16:16:25Z) «اطلب حكم المستشفى وإيصال المختبر على رأس الحامل». فُتح [#1973](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1973) مسوّدةً عند
+16:18:28Z من الفرع `claude/carrier-c11-20261220` على `main` عند `5371de01`؛ رأسه الأوّل المدفوع
+`49660ccf0308146acf84c24ee97f5347d0a40014` ورأسه النهائيّ `d78075b388bff960b5f6cba15c5b192ef6a7fc53` (التزامه 16:51:55Z)؛
+21 التزاماً، 29 ملفّاً (+1988/−146). لا هجرة ولا مسار جديد.
+
+- **المحمول:** [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963) عند `3a7e8b3cc2c8028d8d8ece86d1c89871a8bfad11` (حارس ربط الاختبارات المحلّيّة للخدمات بمهامّ
+  `pull_request`، وشاهد حيّ لاستعلام عيّنة المحاصيل)، و[#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) عند `31948732f240ca596d831a82ded2ad9f56b14b5a` (طيّات
+  مكانيّة معزولة لتشخيص انحياز الطين في P2 للتربة، وحجب تنبيه FVC عند فقد التغطية أو فساد النسب).
+- **المستثنى بنصّ الطلب:** [#1962](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1962) و[#1966](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1966) و[#1967](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1967) (فحوص ساقطة على رؤوسها حينها)، و[#1927](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1927) و[#1935](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1935) (تعارضات
+  مصدر مع `main` أو محتوى في `main` بصيغة لاحقة)، و[#1968](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1968) إلى [#1972](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1972) (فُتحت أثناء البناء ولم تُراجَع). والالتزام
+  `487b4e04523f21f61d27e793eeb43c8680daa800` الذي أُضيف إلى [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) عند 16:39:42Z **غير محمول**.
+- **التزاما الجسر**، على ملفَّي اختبار فقط (`tests_v9/test_service_local_tests_are_wired.py` و
+  `tests_v9/test_crop_sample_query_live_pg.py`):
+  - `e866c1bb0210235c314e0b6336b7b489a2f750bf` (15:57:25Z): ثلاث ملاحظات مراجعة مضادّة على [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963): صيغ الانتقاء (`-k`
+    بكلّ كتاباتها، و`--collectonly`، ونمط `--ignore-glob` الذي لا يبدأ بـ`services/`)؛ شروط التنفيذ (`if:` على المهمّة
+    أو الخطوة، وفرع shell تحت `if false`)؛ وطرفا حدّ الثقة (أربعة حقول على جانبَي كلّ طرف). تقرير المراجعة المضادّة وصل
+    الجسر عبر المالك ونصّه ليس في مصادر هذا التحديث فلا يُقتبَس؛ وإدراج الإصلاح داخل C11 قراءة الجسر لتوصية فيه (انظر
+    `decisions/ledger.md`).
+  - `719b736bf753bd7801330a1328e04db32c59ab46` (16:35:44Z)، بأمر المالك (16:23:42Z، نصّه في `decisions/ledger.md`):
+    الناجيات الستّ الباقية من [`1963-v3`](https://github.com/kafaat/unified-local-lab/blob/d0b0f033de72acee83cc56b8acc8c5202f2c3d6f/docs/evidence/lab-receipts-20261116/1963-v3/receipt.json): W13 (مرشّح `-m` بكلّ صيغه لا يُحتسب)، W15 وW16 (ملفّ workflow لا يُحتسب إلا
+    إن كان مشغِّله يأخذ كلّ طلب سحب إلى `main`)، W17 (`PYTEST_ADDOPTS` من `env` يُقرأ خياراتٍ)، Y16 (حالة المراجعة)، Y17
+    (أربعة حقول، كلٌّ خارج حدّ إحداثيّ واحد).
+  - التزاما إعادة توليد بعد كلٍّ منهما: `49660ccf` و`d78075b3` (أربعة مخرجات لسجلّ القدرات وملفّا حزمة الإصدار).
+- **قياس الجسر المحلّيّ على `d78075b3` (من نصّ الطلب، غير محقَّق باستقلال إلا حيث أعاده المختبر أو المستشفى):**
+  `preflight.sh --fast` 0 إخفاقات و0 متخطّاة؛ 9,173 بصمة إصدار؛ 358 ناجحاً في ستّة ملفّات `tests_v9` و8 في
+  `services/soil-service/test_soil_p2_products.py`؛ `pytest -m unit` 19,869 ناجحاً و69 متخطّى مع 3 فاشلة و72 خطأ في خمسة
+  ملفّات تحتاج Redis حيّاً أو `ssh-keygen` (شُغّل على الشجرة قبل إعادة توليد الملفّات الستّة لا على الرأس المدفوع حرفيّاً)؛
+  `pytest tests/` شُغّل قبل التزامَي الجسر فقط (`eb4a3662`: 2,085 ناجحاً و16 متخطّى)؛ لم تُشغَّل طبقة `--full`.
+
+**حكم المستشفى على `d78075b3`: ناجح بملاحظات غير حاجبة**
+([التعليق](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1973#issuecomment-7892030854)، 18:20:40Z).
+مراجعتان في سياق جديد لم يكتب أيٌّ منهما الشيفرة: واحدة على `49660ccf` (جزء [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964)، و`e866c1bb`، والجمع، وإعادة
+التوليد)، وواحدة على الفرق `49660ccf..d78075b3` (`719b736b` وإعادة التوليد). جلسة المستشفى كتبت ملفّات [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963) المحمولة
+ولم تكتب [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) ولا التزامَي الجسر. **ما قاسه بنصّه:** كلّ ملفّ غير مولَّد يساوي رأسه المحمول عدا ملفَّي الجسر؛
+`verify_all_generated.py --check` برمز 0 و9173 بصمة؛ `preflight.sh --fast` 0 و0؛ ملفّ الحارس 112 من 112 والخدمات الأربع عشرة
+مغطّاة ولا أمر مشروعاً مرفوض؛ طافرات نسخ `ci.yml` كلّها تُقتل، و16 من 17 إضعافاً بسطر واحد للحارس تُكشف؛ الاختبار الحيّ
+3 من 3 بدور التطبيق وبالمالك، وطافرات الحدّ الثماني وطافرات Y16/Y17 الثماني تُقتل. **ملاحظاته السبع (غير حاجبة):**
+(1) خطوة تكتب `PYTEST_ADDOPTS` إلى `$GITHUB_ENV` ترشّح ما بعدها والحارس أخضر؛ (2) `PYTEST_ADDOPTS` بقيمة تعبير تُقبل؛
+(3) خيارات داخل جسم `run_group()` لا تُقرأ (قائمة من قبل)؛ (4) صيغ لا تشغّل اختباراً ما زالت تُحتسب (`--setup-plan`،
+`--setup-only`، `--fixtures`، `--markers`، `--version`، `--ignore` بـ`./` أو بمسار مطلق، `-o addopts=`، `|| true`)؛
+(5) داخليّات في الحارس بلا اختبار؛ (6) لا هندسة على ±180/±90 تماماً؛ (7) مسارات إدخال في
+`services/soil-service/p2_products.py:245-313` بلا اختبار، وعتبة الصحراء في
+`services/sahool-platform/core/alert_engine.py:145` بلا اختبار (قائمة من قبل)، ولم يُرَ خطأ صحّة. **ما لم يشغّله:**
+الأجنحة الكاملة و`preflight.sh` بلا `--fast`. **ما لم يغطّه:** رأسا [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) اللاحقان `487b4e04` و`092a674e`.
+
+**إيصال المختبر [`c11-1973-v1`](https://github.com/kafaat/unified-local-lab/blob/f14032dc8766b5501f1a5e09e47691d771df14b1/docs/evidence/lab-receipts-20261116/c11-1973-v1/receipt.json)** (القياس 18:00:04Z، التزام المختبر `f14032dc` عند 18:03:49Z): **PASS، خطر عالٍ**، على
+`d78075b3`. ما قاسه:
+
+- **التركيب:** الرأس ينحدر من `5371de01`؛ 29 ملفّاً تختلف عن `main`: 7 مطابقة بصمةً لـ[#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963) عند `3a7e8b3c`، و13
+  لـ[#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) عند `31948732`، والتسعة الباقية سبعة ملفّات مولَّدة وملفّا اختبار الجسر. لا ملفّ مصدر خدمة يختلف عن رأسه
+  المحمول.
+- **البوّابات:** `verify_all_generated --check` برمز 0 على `d78075b3`، وبرمز 1 على كلٍّ من `e866c1bb` و`719b736b` قبل
+  إعادة توليده، فكلّ التزام توليد كان لازماً وهو كامل؛ حزمة الإصدار و`preflight --fast` وgitleaks و`ruff` تمرّ.
+- **الاختبارات كما تُشغَّل في CI:** المعدّلة 350 ناجحاً؛ المجموعات edge-inference 69، qdrant-seed 23، supervisor-agent
+  367، ومجموعة التربة (52 ملفّاً) 811، بلا تخطٍّ؛ الاختبار الحيّ 3 ناجحة مرّتين على PostgreSQL 16 بلا صفوف باقية.
+- **الطافرات:** 117، **قُتلت 81**. عدّة `1963-v3` كلّها 41 من 41 (كانت 32 من 41 على [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963))، فالناجيات الستّ التي
+  سمّاها `719b736b` تُقتل؛ عشرون صيغة أخرى لتلك الستّ 20 من 20؛ حدود الثقة 4 من 4؛ الصيغ المشروعة الأربع عشرة مقبولة
+  كلّها، وL09 مرفوضة كما يعلن الحارس.
+- **الناجية التي عدّها:** مسابير على الحارس P01، P05–P08، P11، P12، P13، P15، P16، ثمّ P17 وP20 وP29؛ منها خارج ما يعلنه
+  توثيق الحارس: P05 (`-p no:python`)، P11 (مهمّة تعتمد على مهمّة تحت `if: false`)، P12 وP15 (متغيّر غير مقتبس يتوسّع إلى
+  `--ignore` أو `-k`)، P13 (`PYTEST_ADDOPTS` إلى `$GITHUB_ENV`)، P17 (تعبير matrix)، P16 وP20 (`-k` في `addopts` بملفّ
+  الإعداد). وفي جزء [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964): من 20 طافرة مفردة قُتلت 8 ونجت 12 (A1، A5، A8، S1–S3، S6–S8، S10–S12)، وA1 مكافئة؛ وهي
+  بنصّه فجوات اختبار لا انحدارات (مثلاً A5: نسبة تصحّر تساوي 40 تماماً بلا اختبار).
+- **CI على `d78075b3` عند 17:59:59Z:** 91 فحصاً = 85 ناجحاً، 2 متخطَّيان (`docker-build` و`runtime-stack-e2e-chaos`)، 4
+  ملغاة لكلّ منها بديل ناجح في تشغيل لاحق على الرأس نفسه، 0 فاشل.
+- **ما لم يغطّه بنصّه:** [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) بعد `31948732`، والدمج نفسه. وعلى الرأس السابق `49660ccf` وقع في خطوة التربة عيب في
+  عدّة المختبر لا في الطلب، فأُعيد القياس كلّه على `d78075b3`. وملاحظته: قاعدة `-m` في الحارس تُسقط أيضاً خطوة `ci.yml`
+  الحيّة المشتركة، فأيّ ملفّ خدمة يُربط لاحقاً بخطوة `-m` وحدها سيُبلَّغ عنه غير مربوط.
+
+**الدمج.** أمر المالك (18:02:26Z): «ادمج الحامل حين يصل إيصال المختبر». أُرشف الإيصال في المختبر 18:03:49Z، ونُشر حكم
+المستشفى على الطلب 18:20:40Z. دُمج [#1973](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1973) squash بـ`a7521b695882c6a90fac8ad01719d7cfe84fd5bb` عند 18:29:19Z، أبوه
+`5371de01`؛ شجرته `557edc92b351805d317be5b132df022ed9ab989e` تساوي شجرة الرأس `d78075b3` (قراءة GitHub للالتزامين). CI
+على الرأس عند الدمج: 91 فحصاً = 85 ناجحاً، 2 متخطَّيان، 4 ملغاة ببدائل ناجحة، 0 فاشل. لم تُشغَّل هجرة ولم يتغيّر شيء في
+Railway (نصّ الطلب)؛ ومنصّة الإنتاج لا تُنشر من `main`، فتعديل `alert_engine.py` لا يصلها بهذا الدمج (نصّ الطلب).
+[#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963) و[#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) بقيا مسوّدتين مفتوحتين بعد الدمج؛ محتوى الأوّل كلّه في `main`، وعلى الثاني التزامان لم يحملهما الحامل
+(`487b4e04` و`092a674e`).
+
+**إيصال ما بعد الدمج [`main-a7521b69-post-v1`](https://github.com/kafaat/unified-local-lab/blob/c3907ad62e5e26c3e9aab6f4993a018269969324/docs/evidence/lab-receipts-20261116/main-a7521b69-post-v1/receipt.json)** (القياس 18:55:19Z، التزام المختبر `c3907ad6` عند 18:57:11Z): **PASS،
+خطر عالٍ**، على `main` عند `a7521b69`. ما قاسه: أب واحد `5371de01`؛ الشجرة `557edc92` تساوي شجرة `d78075b3` وناتج
+merge-tree، و`git diff d78075b3 a7521b69` فارغ؛ 29 ملفّاً (+1988/−146) هي نفسها التي حاسب عليها `c11-1973-v1`؛ البوّابات
+برمز 0 (`preflight --fast`: 0 فشل، 0 متخطّى) و9173 بصمة؛ gitleaks بلا تسريب؛ اختبار حارس الربط واختبار خطوات الاعتماد 151
+ناجحاً. CI على `a7521b69` عند 18:55:12Z: 79 فحصاً = 78 ناجحاً، 1 متخطّى، 0 فاشل. **ما لم يغطّه بنصّه:** لم يشغّل CI، ولم
+يُعِد مجموعات `c11-1973-v1` ولا اختباره الحيّ ولا طافراته على `main` (الشجرة مطابقة بايتاً ببايت). ونصّه أنّ حدود الحارس
+(P05، P11، P12، P13، P15، P16، P17، P20) وفجوات اختبار [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) (A5، A8، S1–S3، S6–S8، S10–S12) صارت الآن على `main`.
+قراءة الجسر لـCI على `a7521b69` عند 20:10Z: 104 فحوص = 98 ناجحاً، 6 متخطّاة، 0 فاشل.
+
+## 2026-12-20 — طلب المتابعة [#1976](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1976) وحكم المستشفى FAIL على رأسه، وطلب المستشفى [#1975](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1975)، وما فتحته جلسات أخرى
+
+**الأمر.** أمر المالك (18:03:28Z): «و في حالة هناك خطر او اضافة قوم بعمل pr لإصلاح هذا الخطر او الإضافة». **قراءة الجسر
+له (تفسيره، ومكتوب في نصّ الطلب ليصحّحه المالك):** «الخطر» هو الملاحظات غير الحاجبة في حكم المستشفى على C11 وفي إيصال
+`c11-1973-v1`، و«الإضافة» ما أُضيف إلى [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) بعد الرأس الذي حُمل. ثمّ (18:53:05Z): «ابلغني حين يُدفع الفرع ويُفتح طلب
+السحب».
+
+**[#1976](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1976).** فُتح مسوّدةً عند 19:06:30Z من الفرع `claude/c11-followup-20261220` على `main` عند `a7521b69`؛ رأسه
+`99b881a30a97be38a5d28a63c0d5b937760429f0` وشجرته `4155a73d84a448d8a7e71f92c760be6d2ff2a62c`؛ 25 ملفّاً (+1480/−132). بلا
+شيفرة خدمة ولا هجرة ولا تغيير workflow (نصّ الطلب، ويؤكّده حكم المستشفى). التزاماته الخمسة:
+
+1. `90e32b501`، `tests_v9/test_service_local_tests_are_wired.py`: حارس الربط صار قائمة سماح، يحتسب أمر pytest فقط إذا
+   فهم كلّ كلمة فيه. يعالج ملاحظات المستشفى على C11 ومسابير المختبر P01 وP05 وP11–P13 وP15–P17 وP20 وP29.
+2. `8bd430e26`، `tests_v9/test_crop_sample_query_live_pg.py`: الحقول الخارجة صارت تبعد 0.001 درجة، وأربعة حقول على الحدّ
+   تماماً (±180، ±90) يجب أن تظهر في العيّنة.
+3. `cad33d7b7`، `services/soil-service/test_soil_p2_products.py` و`tests_v9/test_alert_engine.py`: اختبارات فقط لفجوات
+   المختبر في شيفرة [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) (S1، S2، S3، S6، S7، S8، S10، S11، S12، A5، A8).
+4. `1ee54163e`: التزام [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) `487b4e04` محمولاً بـcherry-pick (`scripts/soil/clay_preflight.py`،
+   `scripts/soil/CLAY_PREFLIGHT_AR.md`، `scripts/soil/clay_template.csv`، `tests_v9/test_soil_clay_preflight.py`)؛ سكربت
+   يعمل خارج الخطّ، بلا مسار ولا هجرة. الالتزام اللاحق `092a674e` لم يُحمل لأنّه إعادة توليد فقط.
+5. `99b881a30`: إعادة توليد 17 ملفّاً مولَّداً.
+
+- **CI على `99b881a3`** (قراءة GitHub 20:10Z؛ آخر فحص اكتمل 19:40:37Z): 70 فحصاً = 69 ناجحاً، 1 متخطّى
+  (`runtime-stack-e2e-chaos`)، 0 فاشل.
+- **قياس الجسر المحلّيّ قبل الدفع (من نصّ الطلب، غير محقَّق باستقلال):** `preflight.sh --fast` 0 و0؛ 9,177 بصمة إصدار؛
+  الملفّات الممسوسة 347 ناجحاً و18 لاختبار الفحص المحمول؛ `pytest -m unit` 20,033 ناجحاً و69 متخطّى مع 3 فاشلة و72 خطأ في
+  الملفّات الخمسة نفسها التي تسقط محلّيّاً على `main`؛ إضعافات الحارس 43 من 43 وشيفرة [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) 27 من 27 تُكشف. لم يُشغَّل
+  `pytest tests/` ولا طبقة `--full`.
+
+**حكم المستشفى على `99b881a3`: FAIL**
+([التعليق](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1976#issuecomment-7893240014)، 19:39:39Z)،
+من مراجِع في سياق جديد لم يكتب شيئاً من الشيفرة، مقابل الأساس `a7521b69`.
+
+- **الصيغتان الحاجبتان** (الحارس يحتسب الملفّ مشغَّلاً وpytest لا يشغّله أو لا يُسقط الخطوة):
+  1. `pytest X && cmd || true` يُخفي الفشل: قراءة الحارس تقف عند `&&` فلا يُقرأ `|| true` اللاحق؛ وتحت `bash -e` تخرج
+     الخطوة بـ0 مع pytest فاشل. والالتزام الأوّل يقول إنّه يسدّ حالة إخفاء النتيجة، وهذه هي بعامل إضافيّ.
+  2. `--deselect` يطابق بالبادئة في pytest (جُرّب على pytest 9.1.1: `…/test_a`، `…/test_a.py::`، `…/test_a.py::test`،
+     و`services/x/t` التي تُسقط الملفّين)، والحارس يعامله معرّفاً كاملاً فيبقى الملفّ محتسَباً. ليست انحداراً (الأساس
+     يحملها) لكنّ التوثيق يعرض `--deselect` معالَجاً.
+  - بنصّه: لا صيغة منهما مستعملة اليوم في ملفّات workflow ولا في `scripts/ci/*.sh`، فـ`main` غير مكشوف.
+- **الطافرات الثلاث الحيّة غير الحاجبة** في `services/soil-service/p2_products.py` بعد الالتزام الثالث: استبدال RMSE
+  بـMAE (`services/soil-service/p2_products.py:310`)؛ وحذف `x is None`؛ وحذف `or not estimate` (كلاهما في
+  `services/soil-service/p2_products.py:266`)، وفي الحالتين الأخيرتين تنهار الطافرة بدل أن ترفض. وغير حاجب أيضاً: معالجة
+  الفشل داخل جسم `run_group` لا تُقرأ.
+- **ما طابق عنده:** الفرق يطابق الالتزامات الخمسة؛ الالتزام الرابع مطابق بصمةً لـ`487b4e04` في ملفّاته الأربعة؛ الحرّاس
+  والاختبارات الممسوسة 381 ناجحاً و2 متخطَّيان (الحالتان الحيّتان)؛ `verify_all_generated.py --check` برمز 0 و9177 بصمة؛
+  24 من 24 إضعافاً للحارس تُكشف؛ ولا رفض كاذباً للخدمات الأربع عشرة. و`clay_preflight.py` يقرأ ملفّ CSV المعطى فقط ويطبع
+  JSON، بلا كتابة ملفّات ولا شبكة ولا قاعدة بيانات ولا قراءة أسرار، ويفشل مغلقاً على المدخل الفاسد.
+- **ملاحظاته على `clay_preflight.py` (غير حاجبة):** رمز الخروج 0 يعني `n >= 30` فقط حتى مع `metric_gate_passed=False`؛
+  يقبل `campaign_id` مختلطاً و`observed_at` في المستقبل؛ و`csv.Error` لا يُلتقط لكنّه يخرج بغير صفر.
+- **ما لم يشغّله:** حالات الحدّ الحيّة في الالتزام الثاني، وCI، وإيصالات المختبر.
+- **شرطه للنجاح:** رفض أيّ `||` في سلسلة الأمر كلّها، ورفض `--deselect` أو مطابقته بالبادئة، مع اختبار لكلّ صيغة؛
+  والناجيات الثلاث تُقتل بثلاثة اختبارات صغيرة.
+
+**لا إيصال مختبر على [#1976](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1976):** مجلّد إيصالات المختبر عند قراءة 20:09Z لا يحمل إيصالاً له. **الحالة نحو 20:15Z:** الجسر
+يصلح الحارس محلّيّاً؛ لا شيء مدفوعاً بعد `99b881a3`؛ والتزام محلّيّ واحد غير مدفوع يضيف ثلاثة اختبارات للتربة.
+
+**طلب المستشفى [#1975](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1975) والترتيب.** فُتح مسوّدةً عند 18:58:59Z من الفرع `claude/c11-r2-agronomic-tests-20261220`؛ رأسه
+`8729fa99090f060da8a9018495e9f58fcf61b94f` وشجرته `603e9e4868952602bf42da4c933fcd22bd860f67`، التزام واحد على `a7521b69`،
+14 ملفّاً (+262/−41)، منها `services/sahool-platform/core/alert_engine.py` و
+`services/soil-service/test_soil_p2_products.py` و`tests_v9/test_alert_engine.py` والباقي مولَّد؛ فهو يمسّ ملفَّي الاختبار
+اللذين يضيف إليهما الالتزام الثالث في [#1976](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1976). CI على رأسه عند 20:10Z: 79 فحصاً = 76 ناجحاً، 2 متخطَّيان، 1 فاشل
+(`capability-registry`). اقترح المستشفى أن يتقدّم [#1976](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1976) ثمّ يعيد هو تأسيس [#1975](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1975) عليه ويزيل الاختبارات المكرّرة
+(منقول عبر تقرير الجسر). سأل الجسر المالك «هل يتقدّم طلب السحب 1976 أوّلاً ثم يُعاد تأسيس 1975 عليه، أم تريد ترتيباً آخر؟»
+فأجاب (19:35:55Z): «قوم بعمل ماتراه مناسب وصحيح». اختار الجسر اقتراح المستشفى (اختيار الجسر بتفويض، لا نصّ المالك).
+**منقول لا قرار مدوَّن:** قال المستشفى إنّ المالك أقرّ الترتيب نفسه في جلسته؛ هذا وصل الجسر من جلسة المستشفى لا من
+المالك.
+
+**طلبات فتحتها جلسات أخرى وما زالت مسوّدات مفتوحة** (للتدوين فقط؛ قراءة GitHub 20:09Z–20:11Z؛ لم يُتحقَّق من أنّ لكلّ
+فحص ملغى بديلاً ناجحاً، ولم تُقرأ أسباب السقوط):
+
+- **من فروع `codex/…`:** [#1962](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1962) (`codex/farmland-hourly-source-horizon-20261220`) رأسه `af347d49` وقاعدته صارت
+  `a7521b69`، 8 التزامات و16 ملفّاً، وعليه 79 فحصاً = 73 ناجحاً، 2 متخطَّيان، 4 ملغاة، 0 فاشل. [#1966](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1966)
+  (`codex/farmland-r2-economics-energy-20261220`) رأسه `ff864893`: 80 فحصاً، 74 ناجحاً و4 ملغاة. [#1967](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1967)
+  (`codex/eo07-ndvi-domain-20261220-a9`) رأسه `54c96475`: 81 فحصاً، 75 ناجحاً و4 ملغاة. [#1974](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1974)
+  (`codex/chaos-preflight-20261220`، فُتح 17:37:48Z، أربعة ملفّات) رأسه `b8384755`: 69 فحصاً، 67 ناجحاً، 0 فاشل.
+- **سلسلة `codex/w4-r3-*` (فُتحت بين 15:21Z و15:28Z):** [#1968](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1968) (harvest) رأسه `b84d4dfd`: 78 فحصاً، 72 ناجحاً و4
+  ملغاة؛ [#1969](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1969) (soil) رأسه `28ec2173`: 85 فحصاً، 73 ناجحاً و**10 فاشلة**؛ [#1970](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1970) (raster) رأسه `679ad0a3`: 83
+  فحصاً، 76 ناجحاً و4 ملغاة و**1 فاشل**؛ [#1971](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1971) (finance) رأسه `11d9975e`: 72 فحصاً، 69 ناجحاً و**1 فاشل**
+  (`capability-registry`)؛ [#1972](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1972) (water) رأسه `a3c8870b`: 78 فحصاً، 72 ناجحاً و4 ملغاة. في كلٍّ منها فحصان متخطَّيان.
+- [#1977](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1977) (`claude/w4-f01-f09-20261220`، فُتح 19:16:08Z على `a7521b69`، 106 ملفّات، +10993/−4420) رأسه `926501e3`:
+  100 فحص، 96 ناجحاً و2 متخطَّيان و2 فاشلان (`capability-registry` و`codecov/patch`). لم يرد ذكره ولا ذكر [#1974](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1974) في
+  تقارير الجسر، ولم يقرأ الجسر أيّاً منهما.
+- [#1927](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1927) (الرأس `1d136f57`) و[#1935](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1935) (الرأس `4741ad1a`): مفتوحان مسوّدتين كما كانا.
+- [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963) (الرأس `3a7e8b3c`) و[#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) (الرأس `092a674e`، وعليه 84 فحصاً = 82 ناجحاً، 2 متخطَّيان، 0 فاشل): مفتوحان
+  و`mergeable_state` لكلٍّ منهما `dirty`. محتوى الأوّل في `main` عبر C11؛ والثاني حُمل عند `31948732` في C11، والتزامه
+  `487b4e04` محمول في [#1976](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1976) غير المدموج، والتزامه `092a674e` إعادة توليد. إغلاقهما قرار المالك.
+
+**ما ورد للاطّلاع وفُحص قراءةً فقط (لا إجراء).** أرسل المالك خلال هذه الفترة رقعاً وأرشيفات وتقارير: رقعة
+`SAHOOL_1964_R4.patch`، وأرشيف `Kafaat_5_Tracks_R3_A9_20261220.zip`، وأرشيف `SAHOOL_1964_A9_R4.zip`، وأرشيف رقعتَي
+[#1966](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1966) و[#1967](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1967)، وحزمة R5 ثمّ حزمة R5 النهائيّة، وتقارير A9 المرافقة. **قول الجسر في تقاريره للمالك (قياسه المحلّيّ،
+غير محقَّق باستقلال):** استُخرج كلٌّ منها في مجلّد معزول، وطابقت بصماتها الداخليّة قوائمها، ولم يُشغَّل منها شيء، ولم
+يُتّخذ بناءً عليها إجراء، وأُبلغ المالك بما تقادم فيها؛ ورقعة R4 تمثّل [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) عند التزامه الأقدم `78d0e679`، ورقعة R5
+الأولى تنتج على `5371de01` شجرة رأس [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) `31948732` نفسها. **رقعة R5 النهائيّة غير محمولة:** قال المستشفى (منقول عبر
+تقرير الجسر، لم يُقَس هنا) إنّ حارس نموّ وحدات المنصّة يرفض الملفّ الجديد `core/fvc_advisory.py` (690 مقابل حدّ 689)؛ ورفع
+خطّ أساس قرار المالك. وقياس الجسر المحلّيّ أنّها لا تنطبق نصّيّاً على رأس [#1976](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1976) في
+`services/soil-service/test_soil_p2_products.py` و`tests_v9/test_alert_engine.py`.
+
+**أخطاء الجسر في هذه الفترة (من تقاريره للمالك).** أوقف عند استئناف الجلسة تشغيلَي الخلفيّة (إعادة التوليد وجناح الوحدة)
+ثمّ أعادهما 16:40Z؛ والتزم محلّيّاً في فرع المتابعة قبل قراءة نتيجة تشغيل فيه اختبار فاشل، وتبيّن أنّ سببه ملفّ bytecode
+قديم خلّفه مشغّل الطافرات لا الشيفرة، فأُعيدت الطافرات مع تعطيل كتابة bytecode؛ وعدّل هويّة التزامه الأوّل في الحامل
+مرّتين قبل الدفع (`700fdb85` ثمّ `e866c1bb`) بعد أن أظهر [`1963-v3`](https://github.com/kafaat/unified-local-lab/blob/d0b0f033de72acee83cc56b8acc8c5202f2c3d6f/docs/evidence/lab-receipts-20261116/1963-v3/receipt.json) نجاة W11 من صيغته الأولى وأسقط حارس الترميز سطراً
+ناقصاً في اختباره.
+
+**ما ليس مسجَّلاً فجوةً:** ناجيات الإيصالات أعلاه (حدود الحارس P05 وP11–P13 وP15–P17 وP20، وفجوات اختبار [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964)، وصيغتا
+حكم المستشفى على [#1976](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1976)، وتخطّي `scripts/ci/runtime_real_smoke.sh` عند غياب pytest) فجوات اختبار قاسها المختبر أو
+المستشفى؛ لم تُضَف إلى `gaps/registry.md` لأنّ المالك لم يقرّر تسجيلها. لا تغيير في حالة أيّ فجوة في هذا التحديث.
