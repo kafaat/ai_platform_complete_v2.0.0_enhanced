@@ -1429,6 +1429,15 @@ jobs:
           PGOPTIONS="-c default_transaction_read_only=on" psql -X -h localhost -p 5433 -U sahool_test -d sahool_test -At -F '|' -c "$q" || true
           echo "in-session SET route (the probe's contract; expected on|on):"
           psql -X -h localhost -p 5433 -U sahool_test -d sahool_test -At -F '|' -c "SET SESSION default_transaction_read_only = on" -c "$q" || true
+      # Measure fixture-backed soil HTTP routes before the shared live run.
+      # The restricted-role certification steps later append to the same report.
+      - name: Soil spatial calibration HTTP coverage (fixture store)
+        env:
+          COVERAGE_FILE: .coverage.integration-auth
+        run: >-
+          pytest -q -rs -p no:cacheprovider services/soil-service/test_soil_spatial_validation.py
+          --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
       - env:
           TEST_DATABASE_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           TEST_REDIS_URL: redis://localhost:6380/0
@@ -2237,15 +2246,6 @@ jobs:
           psql -h localhost -p 5433 -U sahool_test -d sahool_test -v ON_ERROR_STOP=1 \
             -c "create database kg_parity_cov template template0 locale_provider icu icu_locale 'en-US'"
           pytest -v -m integration -rs tests_v9/test_kg_postgres_parity.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
-
-      # The unit-floor configuration omits soil HTTP handlers. Append the route
-      # contract's coverage here using owner-store doubles and the real ASGI routes.
-      - name: Soil spatial calibration HTTP coverage (fixture store)
-        env:
-          COVERAGE_FILE: .coverage.integration-auth
-        run: >-
-          pytest -q -rs -p no:cacheprovider services/soil-service/test_soil_spatial_validation.py
-          --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # Live coverage (#1427 follow-up, extended by CI-LIVE-PG-COVERAGE-UNREPORTED-01): every
       # certification step after the shared run appends to .coverage.integration-auth with
