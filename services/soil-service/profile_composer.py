@@ -32,6 +32,7 @@ from shared.contracts.soil.observation import SENSOR_EC_PROPERTY
 #: > quality tier > recency > source > confidence; v1 ranked source+10·accepted, then
 #: confidence, then recency — so a 30-day-old reading or an uncalibrated sensor could win.
 POLICY_VERSION = "soil-profile-selection.v2"
+_SYNTHETIC_REASON = "synthetic_selected_evidence"
 _STATIC_SOURCE_PRIORITY = {
     "laboratory": 100,
     "field": 80,
@@ -79,8 +80,8 @@ _UNITS = {
 }
 
 
-def _provenance_uncertainty(row: dict[str, Any]) -> dict[str, Any]:
-    """Extract the uncertainty map from an observation's provenance.
+def _provenance(row: dict[str, Any]) -> dict[str, Any]:
+    """Read an observation's provenance.
 
     Provenance is a dict in-process but a JSONB string from PostgreSQL (no codec registered),
     so normalise before access to avoid ``'str' object has no attribute 'get'``.
@@ -88,7 +89,7 @@ def _provenance_uncertainty(row: dict[str, Any]) -> dict[str, Any]:
     prov = row.get("provenance") or {}
     if isinstance(prov, str):
         prov = json.loads(prov) if prov else {}
-    return dict(prov.get("uncertainty") or {}) if isinstance(prov, dict) else {}
+    return prov if isinstance(prov, dict) else {}
 
 
 _MIN_TS = datetime.min.replace(tzinfo=UTC)
@@ -197,6 +198,9 @@ def compose_snapshot(
         for property_name, candidates in properties.items():
             ranked = sorted(candidates, key=lambda item: _score(item, now), reverse=True)
             selected = ranked[0]
+            provenance = _provenance(selected)
+            if provenance.get("synthetic") is True and _SYNTHETIC_REASON not in gate_reasons:
+                gate_reasons.append(_SYNTHETIC_REASON)
             if _decision_eligible(selected, now):
                 eligible_selected += 1
             elif property_name in _DYNAMIC_PROPERTIES:
@@ -239,7 +243,7 @@ def compose_snapshot(
                 observed_at=selected.get("observed_at"),
                 confidence=float(selected.get("confidence") or 0),
                 verification_required=source_type not in {"laboratory", "sensor", "field"},
-                uncertainty=_provenance_uncertainty(selected),
+                uncertainty=dict(provenance.get("uncertainty") or {}),
                 alternatives=alternatives,
             )
         layers.append(

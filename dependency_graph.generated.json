@@ -1,5 +1,5 @@
 {
-  "edge_count": 1309,
+  "edge_count": 1318,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3322,6 +3322,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farm_ledger_entries",
+      "to": "db://farm_ledger_entries",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/simple_farm_book.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3623,6 +3633,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/fields.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_geometry_history",
+      "to": "db://field_geometry_history",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/market.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -5652,7 +5672,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_w6_offline_recovery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://offline_pending_ops",
+      "to": "db://offline_pending_ops",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/offline_sync_db.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://offline_synced_operations",
+      "to": "db://offline_synced_operations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_w6_offline_recovery.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6152,6 +6192,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/economics.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/field_completeness.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -6202,7 +6252,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/internal_service.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/learning.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/market.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -11662,7 +11732,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/tests/test_w6_offline_recovery.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://offline_pending_ops",
+      "to": "db://offline_pending_ops",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/offline_sync_db.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://offline_synced_operations",
+      "to": "db://offline_synced_operations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_w6_offline_recovery.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13110,9 +13200,9 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 720,
+    "READS": 727,
     "ROUTES_TO": 87,
-    "WRITES": 430
+    "WRITES": 432
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -13127,8 +13217,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1151,
-      "resolved": 1150,
+      "observed": 1160,
+      "resolved": 1159,
       "unresolved_component_paths": 0
     }
   }

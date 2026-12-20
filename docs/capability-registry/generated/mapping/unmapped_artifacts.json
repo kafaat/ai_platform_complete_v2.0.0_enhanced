@@ -452,6 +452,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.invalidation.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.reload.test.tsx",
     "kind": "web"
   },
@@ -1746,6 +1750,10 @@
   {
     "path": "frontend/src/lib/measureDrawWiring.test.ts",
     "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/offlineQuoteDraft.ts",
+    "kind": "web"
   },
   {
     "path": "frontend/src/lib/openMeteoAttribution.ts",
@@ -6136,6 +6144,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/raster-service/test_change_comparison_evidence.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/raster-service/test_change_direction_policy.py",
     "kind": "tests"
   },
@@ -9320,6 +9332,14 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_eo01_fusion.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_eo_crop_consumer.py",
     "kind": "tests"
   },
@@ -10328,7 +10348,55 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_w3_book_policy.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_boq.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_budget_inputs.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_cash_http.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_economic_review.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_finance.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_project_cashflows.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_revalidation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w3_specification.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_w4_09_retired_dead_routes.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w4_handover.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w5_decision_review.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_w6_offline_recovery.py",
     "kind": "tests"
   },
   {
@@ -10612,10 +10680,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/soil-service/routers/canonical.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/soil-service/routers/health.py",
     "kind": "backend"
   },
@@ -10644,11 +10708,19 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/soil_spatial_diagnostics.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/soilgrids_cache.py",
     "kind": "backend"
   },
   {
     "path": "services/soil-service/soilgrids_client.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/soil-service/spatial_validation.py",
     "kind": "backend"
   },
   {
@@ -10820,6 +10892,14 @@
     "kind": "tests"
   },
   {
+    "path": "services/soil-service/test_soil_spatial_diagnostics.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_spatial_validation.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_soil_standards_compliance.py",
     "kind": "tests"
   },
@@ -10829,6 +10909,14 @@
   },
   {
     "path": "services/soil-service/test_soil_validation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_synthetic_learning.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_synthetic_provenance.py",
     "kind": "tests"
   },
   {
@@ -12765,6 +12853,14 @@
   },
   {
     "path": "tests_v9/test_env_compose_drift_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_eo08_weather.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_eo_benchmark.py",
     "kind": "tests"
   },
   {

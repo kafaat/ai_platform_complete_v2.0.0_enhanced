@@ -13,6 +13,7 @@ import '../data/farm_book_models.dart';
 import 'farm_book_cubit.dart';
 import 'farm_book_state.dart';
 import 'farm_book_text.dart';
+import 'season_estimate_dialog.dart';
 
 class FarmBookEntriesTab extends StatelessWidget {
   const FarmBookEntriesTab({super.key, required this.onAdd});
@@ -245,6 +246,16 @@ class _EntryDetailsSheetState extends State<EntryDetailsSheet> {
         _Row('الدفع', paymentMethodLabel(e.paymentMethod)),
         _Row('الطرف', e.partyName ?? '—'),
         if (e.fieldId != null) _Row('الحقل', field ?? e.fieldId!),
+        if (cubit.access.canReport)
+          OutlinedButton(
+            onPressed: _submitting
+                ? null
+                : () => showDialog<void>(
+                    context: context,
+                    builder: (_) => SeasonEstimateDialog(entry: e),
+                  ),
+            child: const Text('تقدير جدوى المحصول'),
+          ),
         if (e.description != null) _Row('ملاحظة', e.description!),
         if (e.isReversal) const _Row('تصحيح', 'هذا قيد عكسي يلغي أثر قيد سابق'),
         if (cubit.access.canWrite) ...[

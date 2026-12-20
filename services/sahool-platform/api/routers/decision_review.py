@@ -465,24 +465,19 @@ async def verify_execution_outcome_boundary(
                 status_code=503, detail="decision-service outcome verification unavailable"
             ) from exc
         raise
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("execution_request_id") == execution_request_id
-        and result.get("execution_plan_id") == req.execution_plan_id
-        and result.get("dispatch_authorization_id") == req.dispatch_authorization_id
-        and result.get("decision_id") == req.decision_id
-        and result.get("receipt_id") == req.receipt_id
-        and result.get("verification_state") == req.verification_state
-        and result.get("evidence_snapshot_id") == req.evidence_snapshot_id
-        and bool(result.get("outcome_id"))
-        and bool(result.get("verified_by"))
-        and bool(result.get("verified_at"))
+    require_authoritative_response(
+        result if user.tenant_id else None,
+        tenant_id=str(user.tenant_id),
+        execution_request_id=execution_request_id,
+        execution_plan_id=req.execution_plan_id,
+        dispatch_authorization_id=req.dispatch_authorization_id,
+        decision_id=req.decision_id,
+        receipt_id=req.receipt_id,
+        verification_state=req.verification_state,
+        evidence_snapshot_id=req.evidence_snapshot_id,
+        required=("outcome_id", "verified_by", "verified_at"),
+        proof_name="outcome",
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503, detail="decision-service did not prove an authoritative outcome"
-        )
     return {
         "outcome_id": result["outcome_id"],
         "execution_request_id": execution_request_id,
@@ -528,25 +523,19 @@ async def create_learning_attribution_boundary(
                 status_code=503, detail="decision-service learning attribution unavailable"
             ) from exc
         raise
-    proven = (
-        result.get("authoritative") is True
-        and result.get("persisted") is True
-        and result.get("outcome_id") == outcome_id
-        and result.get("model_id") == req.model_id
-        and result.get("feature_set_id") == req.feature_set_id
-        and result.get("attribution_method") == req.attribution_method
-        and result.get("label") == req.label
-        and result.get("evidence_snapshot_id") == req.evidence_snapshot_id
-        and result.get("learning_state") == "attributed"
-        and bool(result.get("learning_attribution_id"))
-        and bool(result.get("attributed_by"))
-        and bool(result.get("attributed_at"))
+    require_authoritative_response(
+        result if user.tenant_id else None,
+        tenant_id=str(user.tenant_id),
+        outcome_id=outcome_id,
+        model_id=req.model_id,
+        feature_set_id=req.feature_set_id,
+        attribution_method=req.attribution_method,
+        label=req.label,
+        evidence_snapshot_id=req.evidence_snapshot_id,
+        learning_state="attributed",
+        required=("learning_attribution_id", "attributed_by", "attributed_at"),
+        proof_name="learning attribution",
     )
-    if not proven:
-        raise HTTPException(
-            status_code=503,
-            detail="decision-service did not prove an authoritative learning attribution",
-        )
     return {
         "learning_attribution_id": result["learning_attribution_id"],
         "outcome_id": outcome_id,

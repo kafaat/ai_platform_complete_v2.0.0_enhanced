@@ -82,9 +82,14 @@ async def rebuild_profile(field_id: str, x_agent_token: str = Header(None)):
     await main._require_field_tenant(field_id)
     if not main._pool:
         raise HTTPException(503, "database unavailable")
-    snapshot = await soil_store.rebuild_snapshot_locked(
-        main._pool, tenant_id=tenant_id, field_id=field_id
-    )
+    try:
+        snapshot = await soil_store.rebuild_snapshot_locked(
+            main._pool, tenant_id=tenant_id, field_id=field_id
+        )
+    except ValueError as exc:
+        if str(exc) != "soil_profile_no_usable_observations":
+            raise
+        raise HTTPException(409, "soil_profile_no_usable_observations") from exc
     return snapshot
 
 

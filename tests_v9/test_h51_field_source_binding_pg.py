@@ -122,16 +122,18 @@ async def _seed_source(admin, tenant: str, *, ec_limit: float | None) -> str:
 
 async def _add_sample(
     admin, tenant, source_id, *, ec, quality, days_ago=10, sampled_at=None
-) -> None:
-    await admin.execute(
+) -> str:
+    sample_id = await admin.fetchval(
         "INSERT INTO irrigation_water_quality_samples "
-        "(tenant_id, water_source_id, sampled_at, ec_ds_m, quality) VALUES ($1,$2,$3,$4,$5)",
+        "(tenant_id, water_source_id, sampled_at, ec_ds_m, quality) VALUES ($1,$2,$3,$4,$5) "
+        "RETURNING id",
         tenant,
         source_id,
         sampled_at if sampled_at is not None else datetime.now(UTC) - timedelta(days=days_ago),
         ec,
         quality,
     )
+    return str(sample_id)
 
 
 async def _bind(
@@ -200,10 +202,12 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
         # sample with missing EC must reach the gate as stored. Future observations are
         # outside the evaluation time and cannot displace an eligible past sample.
         past = now - timedelta(days=4)
-        for source in sources[:3]:
+        past_ids = [
             await _add_sample(admin, tenant, source, ec=1, quality="certified", sampled_at=past)
+            for source in sources[:3]
+        ]
         await _add_sample(admin, tenant, sources[0], ec=5, quality="measured", days_ago=1)
-        await _add_sample(
+        missing_id = await _add_sample(
             admin, tenant, sources[1], ec=None, quality="field_validated", sampled_at=now
         )
         # A same-time low EC cannot override missing decision-grade evidence.
@@ -211,16 +215,26 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
         future = now + timedelta(days=1)
         await _add_sample(admin, tenant, sources[2], ec=4, quality="certified", sampled_at=future)
         await _add_sample(admin, tenant, sources[3], ec=1, quality="estimated")
-        for ec in (1, 6):
+        tie_ids = [
             await _add_sample(admin, tenant, sources[4], ec=ec, quality="certified", sampled_at=now)
+            for ec in (1, 6)
+        ]
 
         # Another tenant uses the same field label and has its own source and evidence.
         foreign = await _seed_source(admin, other, ec_limit=2)
         await _bind(admin, other, field, foreign)
-        await _add_sample(admin, other, foreign, ec=7, quality="certified")
+        foreign_id = await _add_sample(admin, other, foreign, ec=7, quality="certified")
 
         mixed = {row["water_source_id"]: row for row in await read(tenant)}
         assert set(mixed) == set(sources)
+        assert [mixed[source]["water_quality_sample_id"] for source in sources] == [
+            past_ids[0],
+            missing_id,
+            past_ids[2],
+            None,
+            tie_ids[1],
+            None,
+        ]
         qualities = [mixed[source]["water_quality"] for source in sources]
         assert qualities[0]["quality"] == "certified" and qualities[0]["ec_ds_m"] == 1
         assert qualities[1] == {
@@ -258,6 +272,7 @@ async def test_binding_evidence_for_a_blend_uses_one_statement():
         foreign_rows = await read(other)
         assert [row["water_source_id"] for row in foreign_rows] == [foreign]
         assert foreign_rows[0]["water_quality"]["ec_ds_m"] == 7
+        assert foreign_rows[0]["water_quality_sample_id"] == foreign_id
     finally:
         await app.close()
         await admin.close()

@@ -174,6 +174,87 @@ def test_sentinel_accepts_uuid_field_id(sentinel):
     assert calls[0]["url"].endswith(f"/v1/fields/{field_id}/indicator-grid")
 
 
+@pytest.mark.parametrize(
+    ("include_map", "map_status", "expected_status"),
+    [(False, "assessed", 200), (True, "assessed", 200), (True, "not_assessable", 424)],
+)
+def test_sentinel_attaches_map_for_qualified_dates(
+    sentinel, monkeypatch, include_map, map_status, expected_status
+):
+    import httpx
+    import respx
+
+    module, _ = sentinel
+    base_url = "http://raster.test"
+    monkeypatch.setattr(module, "RASTER_SERVICE_URL", base_url)
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "local-fixture")
+    points = [
+        {"date": "2026-03-01", "mean": 0.6, "cloud_pct": 5},
+        {"date": "2026-03-08", "mean": 0.4, "cloud_pct": 4},
+        {"date": "2026-03-20", "mean": 0.1, "cloud_pct": 75},
+    ]
+    dates = {"date_a": "2026-03-01", "date_b": "2026-03-08"}
+    evidence = {
+        "field_id": "field_01",
+        "index": "ndvi",
+        **dates,
+        "status": map_status,
+        "available": True,
+        "real_data": True,
+        "verdict_withheld": False,
+        "direction": "lower_is_worse",
+        "cloud_warning": False,
+        "grid_identity": {
+            "crs": "EPSG:32638",
+            "geometry_revision": 9,
+            "rows": 1,
+            "cols": 2,
+            "transform": [10, 0, 400000, 0, -10, 1600000],
+        },
+        "change_grid": [[-1, None]],
+        "delta_grid": [[-0.2, None]],
+        "valid_pixels": 1,
+    }
+
+    with respx.mock(assert_all_called=False) as raster:
+
+        async def timeseries_request(method, url, **kwargs):
+            assert url == f"{base_url}/v1/fields/field_01/timeseries"
+            assert kwargs["headers"]["X-Tenant-Id"] == "tenant-a"
+            return httpx.Response(200, json={"available": True, "points": points})
+
+        monkeypatch.setattr(module, "retry_request", timeseries_request)
+        mapping = raster.post(f"{base_url}/v1/fields/field_01/change").respond(json=evidence)
+        response = _client(module.app).post(
+            "/v1/mcp/tools/call",
+            json={
+                "name": "analyze_field_change",
+                "arguments": {"field_id": "field_01", "include_map": include_map},
+            },
+            headers=_auth(),
+        )
+
+    assert response.status_code == expected_status, response.text
+    assert mapping.call_count == int(include_map)
+    if include_map:
+        request = mapping.calls.last.request
+        assert request.headers["X-Tenant-Id"] == "tenant-a"
+        assert request.headers["X-Agent-Token"] == "local-fixture"
+        assert json.loads(request.content) == {"index": "ndvi", "grid": 16, **dates}
+    if expected_status == 200:
+        payload = json.loads(response.json()["content"][0]["text"])
+        assert payload["observations_used"] == 2
+        assert payload["to"]["date"] == dates["date_b"]
+        if include_map:
+            evidence = payload["spatial_evidence"]
+            assert evidence["common_valid_cells"] == 1
+            assert evidence["inspection_points"] == [
+                {"row": 0, "col": 0, "xy": [400005.0, 1599995.0], "delta": -0.2}
+            ]
+        else:
+            assert "spatial_evidence" not in payload
+
+
 # ── market_server: procurement approval and write scope ─────────────────────
 
 
@@ -482,3 +563,72 @@ def test_wofost_get_crop_parameters_serves_no_invented_values(mcp_env, monkeypat
     assert response.status_code == 501, response.text
     assert "tsum1" not in response.text.lower()
     assert module.IDEMPOTENCY_CACHE == {}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"index": "lst"}, {"field_id": "different"}, {"tenant_id": "different"}, {"real_data": 1}, {}],
+)
+def test_sentinel_preserves_observation_scope_and_quality(sentinel, monkeypatch, change):
+    import httpx
+
+    module, _ = sentinel
+
+    async def observation(*args, **kwargs):
+        return httpx.Response(
+            200,
+            json={
+                "real_data": True,
+                "quality": False,
+                "quality_gate": "pass",
+                "indicator_product": {"quality_gate_passed": False},
+                "stats": {"mean": 0.4},
+                **change,
+            },
+        )
+
+    monkeypatch.setattr(module, "retry_request", observation)
+    response = _client(module.app).post(
+        "/v1/mcp/tools/call",
+        json={"name": "read_indicator_observation", "arguments": {"field_id": "field_01"}},
+        headers=_auth(),
+    )
+    if change:
+        assert response.status_code == 424
+    else:
+        assert response.status_code == 200
+        payload = json.loads(response.json()["content"][0]["text"])
+        assert payload["quality_gate_passed"] is False
+        assert payload["quality"] is False
+
+
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        {"field_id": "other"},
+        {"index": "lst"},
+        {"tenant_id": "other"},
+        {"source": "simulation"},
+        {"real_data": False},
+        {"estimated": True},
+    ],
+)
+def test_sentinel_checks_embedded_product_scope(sentinel, conflict):
+    from fastapi import HTTPException
+
+    module, _ = sentinel
+    data = {"real_data": True, "indicator_product": {"quality_gate_passed": True, **conflict}}
+    with pytest.raises(HTTPException) as exc:
+        module._observation_summary(data, "field_01", "tenant-a", "ndvi")
+    assert exc.value.status_code == 424
+
+
+def test_sentinel_top_level_quality_rejection_wins(sentinel):
+    module, _ = sentinel
+    data = {
+        "real_data": True,
+        "indicator_product": {"quality_gate_passed": True},
+        "quality_gate_passed": False,
+        "stats": {"mean": 0.3},
+    }
+    assert module._observation_summary(data, "field_01", "tenant-a", "ndvi") == (None, False, 0.3)
