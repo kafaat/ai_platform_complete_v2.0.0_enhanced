@@ -903,3 +903,45 @@ def test_observation_cannot_postdate_evaluation_without_an_age_limit(
         assert report.results[0].reason == reason
     if reason == "observation_in_future":
         assert report.results[0].evidence["observed"]["age_days"] < 0
+
+
+@pytest.mark.parametrize(
+    "refs", [("TEST-STD@v1", "TEST-STD@v1"), ("TEST-STD", "TEST-STD@v1")]
+)
+def test_profile_ref_aliases_cannot_duplicate_clause_evidence(refs):
+    registry = StandardsRegistry()
+    registry.register(_std("v1", date(2000, 1, 1)))
+    with pytest.raises(StandardsRegistryError, match="duplicate_profile_standard:TEST-STD@v1"):
+        registry.register_profile(ComplianceProfile("farm-180-duplicate", "YE", refs))
+    assert "farm-180-duplicate" not in registry.profiles
+
+
+def test_profile_ref_identity_is_rechecked_for_historical_evaluation():
+    registry = StandardsRegistry()
+    registry.register(_std("v1", date(2000, 1, 1)))
+    registry.register(_std("v2", date(2020, 1, 1)))
+    registry.register_profile(
+        ComplianceProfile("farm-180-history", "YE", ("TEST-STD@v1", "TEST-STD"))
+    )
+    # Two distinct editions today are valid; the floating reference aliases v1 in 2010.
+    assert [s.ref for s in registry.profile_standards("farm-180-history", ON)] == [
+        "TEST-STD@v1",
+        "TEST-STD@v2",
+    ]
+    with pytest.raises(StandardsRegistryError, match="duplicate_profile_standard:TEST-STD@v1"):
+        evaluate_profile(registry, "farm-180-history", [], on=date(2010, 1, 1))
+
+
+def test_profile_ref_identity_preserves_distinct_explicit_editions():
+    registry = StandardsRegistry()
+    registry.register(_std("v1", date(2000, 1, 1)))
+    registry.register(_std("v2", date(2020, 1, 1)))
+    registry.register_profile(
+        ComplianceProfile("farm-180-distinct", "YE", ("TEST-STD@v1", "TEST-STD@v2"))
+    )
+    report = evaluate_profile(
+        registry, "farm-180-distinct", [_obs("ece_ds_m", 1.0, "dS/m")], on=ON
+    )
+    assert [row.standard_ref for row in report.results] == ["TEST-STD@v1", "TEST-STD@v2"]
+    assert report.counts["pass"] == 2
+    assert report.legally_binding is False
