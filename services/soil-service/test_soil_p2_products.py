@@ -438,6 +438,27 @@ def test_clay_fit_reports_root_mean_square_error_apart_from_the_mean_error():
     assert cv["metrics"]["baseline_mae"] == 2
 
 
+def test_clay_fit_measures_error_over_the_samples_and_not_over_the_folds():
+    # Lab receipt 1976-v2, C07. Two folds over four blocks: the first holds out blocks one
+    # and three, the second blocks two and four. Estimate 20 everywhere; observed 20, 23, 26
+    # and 20, with six samples in the last block. The first fold trains +1 and misses by 1
+    # and 5; the second trains +3 and misses by 0 and 3. Errors differ inside a fold and the
+    # folds differ in size, so a measure taken from the folds' own figures is another number.
+    blocks = [
+        (500, 1500, 3, 20, 20),
+        (510, 1500, 3, 20, 23),
+        (520, 1500, 3, 20, 26),
+        (530, 1500, 6, 20, 20),
+    ]
+    cv = _clay_cv(blocks, folds=2)
+    assert [f["clay_bias_correction"] for f in cv["fold_metrics"]] == [1, 3]
+    assert [f["test_n"] for f in cv["fold_metrics"]] == [6, 9]
+    assert [f["mae"] for f in cv["fold_metrics"]] == [3, 2]
+    assert cv["metrics"]["mae"] == pytest.approx(36 / 15, abs=1e-12)
+    assert cv["metrics"]["rmse"] == pytest.approx((132 / 15) ** 0.5, abs=1e-12)
+    assert cv["metrics"]["baseline_mae"] == pytest.approx(27 / 15, abs=1e-12)
+
+
 def test_clay_fit_refuses_fewer_occupied_blocks_than_folds():
     # S12: nine samples are enough for three folds, but they sit in two blocks.
     two_blocks = [(500, 1500, 5, 20, 22), (510, 1500, 4, 20, 22)]
