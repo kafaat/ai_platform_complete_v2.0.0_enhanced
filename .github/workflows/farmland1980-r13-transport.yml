@@ -1,0 +1,52 @@
+name: Transport exact verified Farmland 1980 generated tree
+on:
+  push:
+    branches: [ci/farmland1980-r13-transport-run]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SEED: 718d24216890088644e9ea83cb9be9771168d1d5
+      SEED_TREE: 182e963628bfce2f0b6d3ff0a10f077bd659debb
+      GENERATED_TREE: 51a35721365652d323630847b8f72b47a7e49baf
+      TARGET: refs/heads/ci/farmland1980-r13-transport-target
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 718d24216890088644e9ea83cb9be9771168d1d5
+      - name: Fetch and verify official artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/verified1980"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17393831073/zip" > "$RUNNER_TEMP/1980.zip"
+          echo 'af2fafcfc5c7914d8547d998833229cddcac4dd0d2ddb7ce63d33da96553d8eb  '"$RUNNER_TEMP/1980.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/1980.zip" -d "$RUNNER_TEMP/verified1980"
+          cd "$RUNNER_TEMP/verified1980"
+          sha256sum -c SHA256SUMS
+          test "$(cat head.txt)" = "$SEED"
+          echo 'd4fd0974419986f9728ab072a8b6433b8594b7e86c887fbc6ddc015ea0cf4f9a  generated.patch' | sha256sum -c -
+      - name: Transport exact generated tree only to isolated ref
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse HEAD^{tree})" = "$SEED_TREE"
+          test -z "$(git status --porcelain)"
+          git apply --check --index "$RUNNER_TEMP/verified1980/generated.patch"
+          git apply --index "$RUNNER_TEMP/verified1980/generated.patch"
+          git diff --cached --check
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e ':(exclude)services/soil-service/test_soil_standards_compliance.py'
+          test "$(git write-tree)" = "$GENERATED_TREE"
+          test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$SEED"
+          git -c user.name='CI artifact transport' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore(governance): transport verified Farmland 1980 generated tree'
+          test "$(git rev-parse HEAD^{tree})" = "$GENERATED_TREE"
+          git push origin "HEAD:$TARGET"
+          test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "transport_commit=$(git rev-parse HEAD)"
