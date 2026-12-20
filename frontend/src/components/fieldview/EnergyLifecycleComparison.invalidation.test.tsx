@@ -115,6 +115,24 @@ describe('lifecycle evaluation invalidation',()=>{
     } finally {vi.useRealTimers();}
   });
 
+  it('defers a pinned quote revalidation until the document becomes visible',async()=>{
+    vi.useFakeTimers();
+    const visibility=vi.spyOn(document,'visibilityState','get').mockReturnValue('visible');
+    try {
+      const {response}=await displayed();
+      visibility.mockReturnValue('hidden');
+      fireEvent(document,new Event('visibilitychange'));
+      await act(async()=>{await vi.advanceTimersByTimeAsync(300_000);});
+      expect(mocks.post).toHaveBeenCalledTimes(1);
+      mocks.post.mockResolvedValueOnce(response);
+      visibility.mockReturnValue('visible');
+      await act(async()=>{fireEvent(document,new Event('visibilitychange'));});
+      expect(mocks.post).toHaveBeenCalledTimes(2);
+      expect(mocks.post.mock.calls[1][1].expected_lifecycle_digest).toBe(digest);
+      expect(screen.getByText(digest)).toBeTruthy();
+    } finally { visibility.mockRestore(); vi.useRealTimers(); }
+  });
+
   it('cancels the deadline when the visible quote is unmounted',async()=>{
     vi.useFakeTimers();
     try {
@@ -139,6 +157,24 @@ it('labels and expires an unpinned legacy response without replaying it',async()
     expect(screen.queryAllByRole('table')).toHaveLength(0);
     expect(mocks.post).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
+});
+
+it('expires an unpinned quote at its deadline while the document is hidden',async()=>{
+  mocks.post.mockReset(); mocks.scope.mockReturnValue(props.authScope); mocks.tenant.mockReturnValue('tenant-a');
+  vi.useFakeTimers();
+  const visibility=vi.spyOn(document,'visibilityState','get').mockReturnValue('visible');
+  try {
+    setup();
+    mocks.post.mockResolvedValueOnce({data:fixture().data});
+    await act(async()=>{fireEvent.click(screen.getByText('قارن تكاليف الطاقة'));});
+    expect(screen.getByText(/نتيجة غير مثبتة/)).toBeTruthy();
+    visibility.mockReturnValue('hidden');
+    fireEvent(document,new Event('visibilitychange'));
+    await act(async()=>{await vi.advanceTimersByTimeAsync(300_000);});
+    expect(screen.queryByText(/نتيجة غير مثبتة/)).toBeNull();
+    expect(screen.queryAllByRole('table')).toHaveLength(0);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+  } finally { visibility.mockRestore(); vi.useRealTimers(); }
 });
 
 describe('offline manual draft',()=>{
