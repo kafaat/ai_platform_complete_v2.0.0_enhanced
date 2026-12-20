@@ -35,9 +35,9 @@ that does not exist at runtime.
 - naming a service's `*_URL` or `*_HOST` still draws an edge;
 - the `no_cycles` closure check is unchanged.
 
-After the change, the 8 soil-service code-reference edges left in the graph each name
-`soil_service` or `SOIL_SERVICE_URL` / `SOIL_SERVICE_HOST`. A test asserts this on the generated
-graph.
+After the change, the code-reference edges left pointing into soil-service (5 on `main`, all
+from platform) each name `soil_service` or `SOIL_SERVICE_URL` / `SOIL_SERVICE_HOST`. A test
+asserts this on the generated graph.
 
 ## Alternatives
 
@@ -53,5 +53,8 @@ graph.
 - The graph, the closure reports and the release fingerprints regenerate. They lose the 12 false
   edges and gain W4's one real edge.
 - **Not covered:** a service that reaches another only through a `shared.*` wrapper calling it
-  over HTTP. That wrapper names the target's `*_URL`, and the scanner does not read `shared/`
-  itself, so such an edge was not drawn before this change either.
+  over HTTP. The scanner does not read `shared/` itself. Before this change such a wrapper drew
+  an edge only if its import path happened to contain the target's name (for example
+  `shared/.../soil/...`); after it, the edge is not drawn. No such wrapper exists today: none of
+  the `shared/contracts/soil/` modules makes a network call or reads a `*_URL`.
+- **Numbering:** ADR-0042 is held for the pending v308 (R32) decision.
