@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -552,6 +553,7 @@ def solve_lexicographic_irrigation(
     depletion_confidence: float | None = None,
     data_degraded: bool = False,
     water_allocation: dict | None = None,
+    water_salinity: dict | None = None,
 ) -> LexicographicIrrigationDecision:
     """يحلّ قرار الريّ معجميّاً على أفق يوميّ — نقيّ حتميّ، توصية-فقط.
 
@@ -561,6 +563,7 @@ def solve_lexicographic_irrigation(
     فشل-مُغلَق على المدخلات غير الصالحة (NaN/Inf/خارج المدى) بدل حساب على قمامة.
     `water_allocation` بيّنةُ حصّة الخزّان التي سقفت `season_budget_mm` (إن وُجدت): تُسجَّل في
     `constraint_trace` فتدخل بصمةَ المحتوى؛ والسقفُ نفسُه هو `season_budget_mm`.
+    water_salinity is server-owned gate evidence, not an additional numerical constraint.
     """
     if not forecast:
         return _emergency_decision(
@@ -762,6 +765,8 @@ def solve_lexicographic_irrigation(
     if water_allocation is not None:
         # بيّنةُ الحصّة التي سقفت season_budget_mm (بصمتُها وجهتُها) تدخل بصمةَ المحتوى.
         constraint_trace["water_allocation"] = water_allocation
+    if water_salinity is not None:
+        constraint_trace["water_salinity"] = deepcopy(water_salinity)
 
     forecast_sig = _forecast_sig(forecast)
     # بصمة المحتوى الكاملة (sha256 64-hex): كلّ المدخلات + القيود + الإصدار + السياسة الفائزة
