@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from api import stored_nutrient_seasons as nutrients
+from api import persisted_canonical_repositories as nutrients
 from api.feasibility_models import canonical_digest
-from api.season_expenses import ExpenseScope, booked_expenses
+from api.persisted_canonical_repositories import ExpenseScope, booked_expenses
 
 
 @pytest.mark.asyncio

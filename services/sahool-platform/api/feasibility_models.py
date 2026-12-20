@@ -150,11 +150,10 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from api.api_models import FertilizerPlanningScenario
 from api.hourly_energy_aware_irrigation_mpc import SCHEMA_VERSION as MPC_SCHEMA_VERSION
-from api.lifecycle_finance import add_incremental_finance
-from api.project_cashflows import ProjectCashflows
-from api.season_expenses import ExpenseScope
-from api.seasonal_energy import SeasonalAllocation
-from api.stored_nutrient_seasons import NutrientScope
+from api.persisted_canonical_repositories import ExpenseScope, NutrientScope
+from shared.farmland.lifecycle_finance import add_incremental_finance
+from shared.farmland.project_cashflows import ProjectCashflows
+from shared.farmland.seasonal_energy import SeasonalAllocation
 
 # ─── ٤١. دراسة الجدوى الاقتصاديّة (هل سأربح؟) ─────────────────────
 

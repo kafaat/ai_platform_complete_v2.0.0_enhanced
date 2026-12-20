@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from api.lifecycle_finance import _irr
+from shared.farmland.lifecycle_finance import _irr
 
 Amount = Annotated[float, Field(ge=0, le=1e15)]
 Source = Literal["grid", "diesel", "solar"]

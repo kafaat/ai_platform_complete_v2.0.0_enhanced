@@ -10,7 +10,7 @@ from pathlib import Path
 from statistics import quantiles
 
 import pytest
-from api.farmland_review import Observation, compare
+from api.farm_economics import Observation, compare
 from test_farmland_review import AT, fixture
 from test_w3_boq import design, model
 

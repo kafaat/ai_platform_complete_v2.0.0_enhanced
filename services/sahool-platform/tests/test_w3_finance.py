@@ -1,6 +1,7 @@
 import pytest
-from api.lifecycle_finance import _irr
 from test_farmland_lifecycle import comparison, model
+
+from shared.farmland.lifecycle_finance import _irr
 
 
 def test_incremental_cashflows():

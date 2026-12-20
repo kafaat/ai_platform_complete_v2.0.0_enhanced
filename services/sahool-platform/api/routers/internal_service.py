@@ -311,7 +311,7 @@ SELECT schedule_id::text AS schedule_id, tenant_id::text AS tenant_id, field_id,
        horizon_hours, initial_depletion_mm, required_refill_mm, scheduled_irrigation_mm,
        scheduled_volume_m3, schedule_digest, payload, created_at
   FROM hourly_irrigation_mpc_schedules AS s
- WHERE s.tenant_id = $1::uuid AND s.field_id = $2
+ WHERE tenant_id = $1::uuid AND field_id = $2
    -- F8 is a current specialist review, not the historical economics reader.
    -- Check owner and payload in one snapshot before limiting eligible records.
    AND s.payload->'season_id' = to_jsonb(s.season_id)

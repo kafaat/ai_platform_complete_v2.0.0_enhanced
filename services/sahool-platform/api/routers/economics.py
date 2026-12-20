@@ -32,9 +32,8 @@ from api.farm_economics import (
     feasibility,
 )
 from api.feasibility_models import FeasibilityRequest, canonical_digest
+from api.persisted_canonical_repositories import booked_expenses, stored_nutrient_seasons
 from api.platform_runtime import get_current_user
-from api.season_expenses import booked_expenses
-from api.stored_nutrient_seasons import stored_nutrient_seasons
 
 router = APIRouter()
 

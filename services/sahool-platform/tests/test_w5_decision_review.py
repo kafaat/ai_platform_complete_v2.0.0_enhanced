@@ -4,7 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from api.farmland_review import KnowledgeTerms, LocalContext, compare
+from api.farm_economics import KnowledgeTerms, LocalContext, compare
 from test_farmland_review import AT, fixture
 
 

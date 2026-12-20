@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 
 import pytest
-from api.farmland_review import Delivery, Observation, Scope, compare
+from api.farm_economics import Delivery, Observation, Scope, compare
 from api.feasibility_models import LifecycleScenario
 from test_farmland_review import fixture
 

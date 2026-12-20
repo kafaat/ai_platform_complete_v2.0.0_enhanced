@@ -3,7 +3,7 @@ import json
 from uuid import uuid4
 
 import pytest
-from api.season_expenses import _book_policy
+from api.persisted_canonical_repositories import _book_policy
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from api.farmland_review import Delivery, Observation, Scope, compare, handover
+from api.farm_economics import Delivery, Observation, Scope, compare, handover
 from api.feasibility_models import canonical_digest
 from test_w3_boq import design, model
 

@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-if TYPE_CHECKING:
-    from api.feasibility_models import SupplyOption
+
+class SupplyOption(Protocol):
+    source: str
+    source_ref: str
+    delivered_m3: float
+    energy_kwh: float
+    energy_price_per_kwh: float
+    annual_maintenance: float
+
 
 _Label = Annotated[str, Field(min_length=1, max_length=128, pattern=r"\S")]
 

@@ -4,7 +4,7 @@ from datetime import timedelta
 from decimal import Decimal, localcontext
 
 import pytest
-from api.farmland_review import Delivery, TaskExport, compare, handover, review_work_package
+from api.farm_economics import Delivery, TaskExport, compare, handover, review_work_package
 from test_farmland_review import AT, fixture
 from test_w3_boq import design, model
 

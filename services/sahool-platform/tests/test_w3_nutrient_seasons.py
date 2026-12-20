@@ -5,9 +5,10 @@ import pytest
 from api.canonical_nutrient_ledger import (
     CropNutrientDemand,
     NutrientApplication,
+    SeasonEvidence,
     SoilNutrientEvidence,
+    compare_nutrient_seasons,
 )
-from api.nutrient_seasons import SeasonEvidence, compare_nutrient_seasons
 
 
 def season(year, supply):
