@@ -1,0 +1,29 @@
+name: Reproduce PR 1964 execution audit
+on:
+  push:
+    branches: [codex/1964-coverage-audit-435f679a]
+    paths: [.github/workflows/1964-audit-rebuild.yml]
+permissions: {}
+jobs:
+  regenerate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Reproduce the pinned blob on this scratch branch only
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD^)" = "c66481507d31ecc6ffc4dcf2a98e72475bc1efec"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/1964-audit-rebuild.yml"
+          python scripts/ci/execution_dependency_audit.py --generate
+          test "$(git hash-object execution-audit/generated/execution_dependency_audit.json)" = 501da42ddac3812185c65cd2c0dd1520f30afb9e
+          git add -- execution-audit/generated/execution_dependency_audit.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "build: reproduce verified PR 1964 audit blob"
+          git push origin HEAD:refs/heads/codex/1964-coverage-audit-435f679a
