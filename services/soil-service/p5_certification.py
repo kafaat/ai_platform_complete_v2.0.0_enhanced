@@ -8,6 +8,8 @@ import math
 from collections import defaultdict
 from collections.abc import Iterable
 
+from spatial_validation import MODEL, spatial_predictions
+
 from shared.contracts.soil.p5 import (
     AcceptanceThreshold,
     CalibrationMetric,
@@ -98,6 +100,18 @@ def build_calibration(
     * ``field_diversity_passed``: ≥3 حقول مميّزة ولا يتجاوز نصيب حقل واحد نصف الملاحظات المميّزة.
     """
     all_records = list(records)
+    evidence = None
+    if model_version == MODEL:
+        if training_field_ids:
+            raise ValueError("spatial baseline fits its own training fields")
+        all_records, evidence = spatial_predictions(
+            all_records,
+            tenant_id=tenant_id,
+            governorate=governorate,
+            crop=crop,
+            product_type=product_type,
+            dataset_version=dataset_version,
+        )
     id_counts: dict[str, int] = defaultdict(int)
     for r in all_records:
         id_counts[r.validation_id] += 1
@@ -160,14 +174,47 @@ def build_calibration(
         minimum_samples=minimum_samples,
         status="candidate" if enough else "insufficient_data",
         model_version=model_version,
-        training_data_hash=h,
+        training_data_hash=evidence["source_sha256"] if evidence else h,
+        spatial_evidence=evidence,
         leakage_checks_passed=not duplicated_ids and not training_overlap,
     )
 
 
+def _verified_spatial_run(artifact, source_records):
+    """Only trusted owner records can establish CV; never trust a persisted flag."""
+    if artifact.model_version != MODEL or not artifact.spatial_evidence or source_records is None:
+        return False
+    try:
+        replay = build_calibration(
+            tenant_id=artifact.tenant_id,
+            governorate=artifact.governorate,
+            crop=artifact.crop,
+            product_type=artifact.product_type,
+            dataset_version=artifact.dataset_version,
+            model_version=artifact.model_version,
+            records=source_records,
+            minimum_samples=artifact.minimum_samples,
+        )
+    except (TypeError, ValueError):
+        return False
+    return (
+        replay.model_copy(
+            update={
+                "calibration_id": artifact.calibration_id,
+                "created_at": artifact.created_at,
+            }
+        )
+        == artifact
+    )
+
+
 def evaluate_promotion(
-    artifact: RegionalCalibrationArtifact, thresholds: list[AcceptanceThreshold] | None = None
+    artifact: RegionalCalibrationArtifact,
+    thresholds: list[AcceptanceThreshold] | None = None,
+    *,
+    source_records: Iterable[FieldValidationRecord] | None = None,
 ) -> CalibrationPromotionDecision:
+    verified = _verified_spatial_run(artifact, source_records)
     reasons = []
     checked = []
     thresholds = thresholds or [
@@ -190,7 +237,7 @@ def evaluate_promotion(
         failures = []
         if m.n < t.min_samples:
             failures.append("sample_count")
-        if t.require_spatial_cv and not m.spatial_cv:
+        if (t.require_spatial_cv or artifact.model_version == MODEL) and not verified:
             failures.append("spatial_cv")
         if t.max_mae is not None and (m.mae is None or m.mae > t.max_mae):
             failures.append("mae")
@@ -201,7 +248,11 @@ def evaluate_promotion(
         if t.min_r2 is not None and (m.r2 is None or m.r2 < t.min_r2):
             failures.append("r2")
         item.update(
-            {"passed": not failures, "failures": failures, "metric": m.model_dump(mode="json")}
+            {
+                "passed": not failures,
+                "failures": failures,
+                "metric": {**m.model_dump(mode="json"), "spatial_cv": verified},
+            }
         )
         checked.append(item)
         reasons.extend(f"{t.property_name}:{f}" for f in failures)

@@ -12,8 +12,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import httpx
+from eo_season import SeasonAnalysisRequest
 from fastapi import APIRouter, Header, HTTPException, Query
-from raster_api_models import TimeSeriesAnalyzeRequest
 from raster_http_policy import JsonSafeValidationRoute
 from raster_security_context import require_service_token
 from stac_search import stac_search
@@ -75,9 +75,7 @@ async def imagery_timeseries(
 
 
 @router.post("/v1/imagery/timeseries/analyze")
-async def imagery_timeseries_analyze(
-    req: TimeSeriesAnalyzeRequest, x_agent_token: str = Header(None)
-):
+async def imagery_timeseries_analyze(req: SeasonAnalysisRequest, x_agent_token: str = Header(None)):
     """يحلّل قيم مؤشّر محسوبة عبر الزمن: تركيب شهري + اتّجاه + شذوذ.
 
     يستقبل قيم المؤشّر المحسوبة فعليّاً لكلّ مشهد (من /v1/process) ويُرجِع
@@ -86,12 +84,14 @@ async def imagery_timeseries_analyze(
     require_service_token(x_agent_token)
     import time_series as ts
 
-    return ts.build_time_series(req.scene_values, value_key="mean")
+    values, metadata = _prepare(req)
+
+    return {**ts.build_time_series(values, value_key="mean"), **metadata}
 
 
 @router.post("/v1/imagery/timeseries/parallel")
 async def imagery_timeseries_parallel(
-    req: TimeSeriesAnalyzeRequest,
+    req: SeasonAnalysisRequest,
     max_concurrency: int = Query(4, ge=1, le=10),
     x_agent_token: str = Header(None),
 ):
@@ -108,6 +108,15 @@ async def imagery_timeseries_parallel(
         # تستبدلها بدالّة تحسب المؤشّر من COG المشهد.
         return sc.get("mean")
 
-    return await ts.build_time_series_parallel(
-        req.scene_values, _passthrough, max_concurrency=max_concurrency
+    values, metadata = _prepare(req)
+    result = await ts.build_time_series_parallel(
+        values, _passthrough, max_concurrency=max_concurrency
     )
+    return {**result, **metadata}
+
+
+def _prepare(req: SeasonAnalysisRequest):
+    try:
+        return req.prepare()
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid field season observations") from exc

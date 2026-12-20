@@ -15600,6 +15600,7 @@
         "services/raster-service/follow_up_runtime.py",
         "services/sahool-platform/api/imagery_automation.py",
         "services/sahool-platform/api/routers/fields.py",
+        "services/sahool-platform/api/routers/market.py",
         "services/sahool-platform/api/routers/seasons.py"
       ],
       "code_writers": [
@@ -21533,6 +21534,7 @@
         "services/sahool-platform/api/routers/indicators.py",
         "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/api/routers/learning.py",
+        "services/sahool-platform/api/routers/market.py",
         "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/phenology.py",
         "services/sahool-platform/api/routers/reports.py",

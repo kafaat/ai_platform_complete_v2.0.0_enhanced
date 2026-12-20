@@ -2939,6 +2939,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/raster-service/test_eo_season.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_canonical_schemas.py",
           "signal": "filename:test_"
         },
@@ -3239,6 +3244,7 @@
         "mobile/sahool_app/test/features/offline_sync/operation_store_failure_test.dart",
         "mobile/sahool_app/test/features/offline_sync/operation_store_unreadable_screens_test.dart",
         "mobile/sahool_app/test/features/offline_sync/operation_store_unreadable_test.dart",
+        "services/raster-service/test_eo_season.py",
         "services/sahool-platform/tests/test_canonical_schemas.py",
         "services/sahool-platform/tests/test_crop_rotation_intelligence.py",
         "services/sahool-platform/tests/test_cropin_advisor_crop_reference_v1.py",
@@ -4478,6 +4484,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/soil-service/test_terrain_d8.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_actuator_idempotency.py",
           "signal": "pytest.mark.unit"
         },
@@ -4579,6 +4590,7 @@
         "services/sahool-platform/tests/test_task_update_idempotency.py",
         "services/soil-service/test_soil_p2_products.py",
         "services/soil-service/test_soil_terrain_finite.py",
+        "services/soil-service/test_terrain_d8.py",
         "tests_v9/test_actuator_idempotency.py",
         "tests_v9/test_chatgpt_gap_batch_20261015.py",
         "tests_v9/test_dem_quality_and_registry_v63_6.py",
@@ -10203,6 +10215,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/supervisor-agent/test_ndvi_scientific_replay.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/vegetation-analysis-service/test_analysis_satellite_label.py",
           "signal": "pytest.mark.unit"
         },
@@ -10280,6 +10297,11 @@
           "evidence_type": "integration",
           "path": "tests_v9/test_d1_raster_invalidation_owner_api_integration.py",
           "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_eo07_mapped_ndvi.py",
+          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "unit",
@@ -10481,6 +10503,7 @@
         "services/sahool-platform/tests/test_soil_remote.py",
         "services/sahool-platform/tests/test_yield_heuristics.py",
         "services/sahool-platform/tests/test_yield_server_features.py",
+        "services/supervisor-agent/test_ndvi_scientific_replay.py",
         "services/vegetation-analysis-service/test_analysis_satellite_label.py",
         "services/vegetation-analysis-service/test_anomaly_engine.py",
         "services/vegetation-analysis-service/test_canopy_greenness_not_health_verdict.py",
@@ -10495,6 +10518,7 @@
         "tests_v9/test_agronomic_replay_shape.py",
         "tests_v9/test_confidence_failures.py",
         "tests_v9/test_cropwise_evidence_quality.py",
+        "tests_v9/test_eo07_mapped_ndvi.py",
         "tests_v9/test_etc_dual_fresh_ndvi.py",
         "tests_v9/test_etc_dual_router.py",
         "tests_v9/test_evidence_contract_v62_3.py",

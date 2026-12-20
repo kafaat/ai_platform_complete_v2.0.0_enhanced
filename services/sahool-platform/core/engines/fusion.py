@@ -25,8 +25,9 @@ Sources:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
+from math import isfinite
 
 
 class Confidence(str, Enum):
@@ -96,9 +97,20 @@ def fuse_health(
 
     cloud_cover_pct: if high, optical is down-weighted toward SAR.
     cwsi: optional Crop Water Stress Index (thermal) — applies a penalty.
+    Raises ValueError with INSUFFICIENT_EVIDENCE if no valid estimate can be made.
     """
     notes: list[str] = []
-    rs = [r for r in readings]
+    if not 0 <= cloud_cover_pct <= 100 or (cwsi is not None and not isfinite(cwsi)):
+        raise ValueError("INSUFFICIENT_EVIDENCE: invalid cloud cover or CWSI")
+    rs = []
+    for r in readings:
+        if not isfinite(r.weight) or r.weight < 0:
+            raise ValueError("INSUFFICIENT_EVIDENCE: invalid weight")
+        if r.weight == 0:
+            continue
+        if not isfinite(r.value) or not isfinite(r.sigma) or r.sigma < 0:
+            raise ValueError("INSUFFICIENT_EVIDENCE: invalid measurement or uncertainty")
+        rs.append(replace(r))
 
     # cloud-driven reweighting
     if cloud_cover_pct > 20.0:
@@ -110,7 +122,9 @@ def fuse_health(
                 r.weight *= 2.0
 
     # renormalise weights
-    total_w = sum(r.weight for r in rs) or 1.0
+    total_w = sum(r.weight for r in rs)
+    if not isfinite(total_w) or total_w <= 0:
+        raise ValueError("INSUFFICIENT_EVIDENCE: no usable weight")
     for r in rs:
         r.weight /= total_w
 
