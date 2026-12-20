@@ -20272,10 +20272,12 @@
     {
       "code_readers": [
         "services/raster-service/observation_outbox.py",
-        "services/raster-service/observation_sweep.py"
+        "services/raster-service/observation_sweep.py",
+        "services/raster-service/observation_transaction.py"
       ],
       "code_writers": [
-        "services/raster-service/observation_outbox.py"
+        "services/raster-service/observation_outbox.py",
+        "services/raster-service/observation_transaction.py"
       ],
       "created_in": "v286_canonical_observations.sql",
       "has_tenant_id": true,

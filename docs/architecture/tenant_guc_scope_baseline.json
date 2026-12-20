@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "71a4a908f381f7d3e7751af37ebb450ef3a2f98e",
+  "measured_on": "e361ec7d0a5de90599d4fa22b641cb536efe2f7f",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "3c57798d1580b5c4955f9b1db00a8c0c75fc2fb56db6ff32958bcb1610d8a2a7",
+  "measurement_input_digest": "b807f441305213433a2b40c5d100d5fad1286c8d0b594518349aa4ff38d80419",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "de18a8143c5727da98a6fc95d76873a0a5c97f7b1282154ef02d91e02dd1092f",
+  "measurement_basis_digest": "6d051a78defe3afb9a417d5a35e8f22c7367a2160436bd3df2ad5814a30a7be5",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -132,7 +132,7 @@
     },
     {
       "path": "services/raster-service/db_persist.py",
-      "sha256": "3447ea41b52c71782fbe5ee62f80fb042a33795fae4fa942f129a7f3873e0561"
+      "sha256": "c8353da037aeb6b9c7e672271dc4c1cc6de95b84dd17f6f5d05e416201f6345d"
     },
     {
       "path": "services/raster-service/follow_up_store.py",
@@ -144,11 +144,11 @@
     },
     {
       "path": "services/raster-service/observation_outbox.py",
-      "sha256": "6eb1a92af04d5ce017eef6697d4893343fb6379d80c1f6ae7b9897cdf8b5d96d"
+      "sha256": "a93cd1ed9f7c168719fcd32f1fedc37a585ffc52c3af09a11cb4b2104463110b"
     },
     {
       "path": "services/raster-service/observation_sweep.py",
-      "sha256": "12918b14a9705bf806adbe01f1e9fd186834db4a8ef3bb8a6be43d7b9e0945f7"
+      "sha256": "4399515f93553a5ba95c925d2f8f74872c814e165975f2ed799bc927fe52317f"
     },
     {
       "path": "services/raster-service/raster_batch_job_store.py",

@@ -2213,6 +2213,7 @@
       "tests": [
         "services/raster-service/test_acquisition_date_provenance.py",
         "services/raster-service/test_advisor_signed_grid.py",
+        "services/raster-service/test_atomic_observation.py",
         "services/raster-service/test_available_dates_provider_datetime.py",
         "services/raster-service/test_backfill_admission_policy.py",
         "services/raster-service/test_backfill_field_bbox.py",
@@ -2234,8 +2235,7 @@
         "services/raster-service/test_cdse_durable_diagnostics.py",
         "services/raster-service/test_cdse_empty_raster_not_cached.py",
         "services/raster-service/test_cdse_job_result.py",
-        "services/raster-service/test_cdse_maintenance_retry.py",
-        "services/raster-service/test_cdse_native_product.py"
+        "services/raster-service/test_cdse_maintenance_retry.py"
       ],
       "runtime": {
         "metrics": [],
@@ -2279,7 +2279,7 @@
       },
       "evidence_truncated": {
         "apis": 66,
-        "tests": 209
+        "tests": 210
       }
     },
     {
