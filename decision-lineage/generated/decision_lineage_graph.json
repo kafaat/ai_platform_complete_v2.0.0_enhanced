@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 949,
+      "evidence_count": 948,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -390,7 +390,7 @@
         "services/sahool-platform/api/evidence_policy.py",
         "services/sahool-platform/api/evidence_registry.py",
         "services/sahool-platform/api/failure_modes.py",
-        "services/sahool-platform/api/farmland_review.py",
+        "services/sahool-platform/api/farm_economics.py",
         "services/sahool-platform/api/feature_registry.py",
         "services/sahool-platform/api/field_cameras.py",
         "services/sahool-platform/api/field_context.py",
@@ -427,7 +427,6 @@
         "services/sahool-platform/api/learning_summary.py",
         "services/sahool-platform/api/main.py",
         "services/sahool-platform/api/nutrient_4r.py",
-        "services/sahool-platform/api/nutrient_seasons.py",
         "services/sahool-platform/api/offline_sync_contracts.py",
         "services/sahool-platform/api/outcome_measurement.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py",
@@ -2152,7 +2151,7 @@
         "services/sahool-platform/api/earthworks.py",
         "services/sahool-platform/api/equipment_models.py",
         "services/sahool-platform/api/evidence_registry.py",
-        "services/sahool-platform/api/farmland_review.py",
+        "services/sahool-platform/api/farm_economics.py",
         "services/sahool-platform/api/field_boundary_pipeline.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/field_operational_state.py",
@@ -3127,7 +3126,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 481,
+      "evidence_count": 480,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3326,7 +3325,6 @@
         "services/sahool-platform/api/event_replay.py",
         "services/sahool-platform/api/evidence_registry.py",
         "services/sahool-platform/api/farm_economics.py",
-        "services/sahool-platform/api/farmland_review.py",
         "services/sahool-platform/api/feature_registry.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/field_lifecycle.py",
@@ -3745,7 +3743,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 949,
+      "source_evidence_count": 948,
       "target_evidence_count": 636,
       "static_supported": true,
       "runtime_verified": false
@@ -4231,7 +4229,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 73,
-      "target_evidence_count": 481,
+      "target_evidence_count": 480,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4241,5 +4239,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "d5c873c6d498de61191267442e7f7e387219b9c3407804f1a3549ac3b383d136"
+  "content_sha256": "42b32d0c5f7d5e09b6f5201a2c9e00d8687a77397015e83a8cef7a495b067b94"
 }

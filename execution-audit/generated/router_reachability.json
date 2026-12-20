@@ -1054,7 +1054,7 @@
     },
     {
       "kind": "router",
-      "line": 39,
+      "line": 38,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -3342,7 +3342,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "116355fde120b1136b9d62092895edcf0ce71826fff145055010b8dd523196f5",
+  "inventory_sha256": "c9eb15ea03f619f3934c32171165ac6f2d96f4ef1a2c5458424233d55c2de844",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4208,7 +4208,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 39,
+      "line": 38,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,

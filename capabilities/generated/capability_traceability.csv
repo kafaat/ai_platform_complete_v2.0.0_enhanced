@@ -68,7 +68,7 @@ SEC-008,Secrets and production fail-closed,security,auth,1,0,17,0,0,4,50,"api,ui
 SOIL-001,Soil profile,soil,soil-service,1,2,2,0,0,1,67,"ui,mobile"
 SOIL-002,Soil sampling,soil,soil-service,1,17,4,0,0,7,67,"ui,mobile"
 SOIL-003,Laboratory results,soil,soil-service,1,2,0,0,1,0,67,"test,ui"
-SOIL-004,pH EC SOM nutrients,soil,soil-service,1,1,7,0,0,6,67,"ui,mobile"
+SOIL-004,pH EC SOM nutrients,soil,soil-service,1,1,7,0,0,4,67,"ui,mobile"
 SOIL-005,Soil water properties,soil,soil-service,1,0,3,0,0,1,50,"api,ui,mobile"
 WX-001,Current weather,weather,weather-service,1,2,0,0,0,0,50,"test,ui,mobile"
 WX-002,Weather forecast,weather,weather-service,1,2,0,1,0,0,67,"test,mobile"

@@ -580,9 +580,9 @@ sahool-platform,services/sahool-platform/api/routers/drawing_features.py,417,POS
 sahool-platform,services/sahool-platform/api/routers/drawing_features.py,439,POST,/api/v1/drawing-features,create_drawing_feature
 sahool-platform,services/sahool-platform/api/routers/drawing_features.py,542,PATCH,/api/v1/drawing-features/{feature_id},update_drawing_feature
 sahool-platform,services/sahool-platform/api/routers/drawing_features.py,641,DELETE,/api/v1/drawing-features/{feature_id},delete_drawing_feature
-sahool-platform,services/sahool-platform/api/routers/economics.py,163,GET,/api/v1/economics/cost-categories,economics_categories_endpoint
-sahool-platform,services/sahool-platform/api/routers/economics.py,169,POST,/api/v1/economics/feasibility,economics_feasibility_endpoint
-sahool-platform,services/sahool-platform/api/routers/economics.py,287,GET,/api/v1/economics/break-even,economics_break_even_endpoint
+sahool-platform,services/sahool-platform/api/routers/economics.py,162,GET,/api/v1/economics/cost-categories,economics_categories_endpoint
+sahool-platform,services/sahool-platform/api/routers/economics.py,168,POST,/api/v1/economics/feasibility,economics_feasibility_endpoint
+sahool-platform,services/sahool-platform/api/routers/economics.py,286,GET,/api/v1/economics/break-even,economics_break_even_endpoint
 sahool-platform,services/sahool-platform/api/routers/edge.py,62,POST,/api/v1/edge/sync,edge_sync_receive
 sahool-platform,services/sahool-platform/api/routers/edge.py,62,POST,/v1/edge/sync,edge_sync_receive
 sahool-platform,services/sahool-platform/api/routers/equipment.py,61,POST,/api/v1/equipment,create_equipment

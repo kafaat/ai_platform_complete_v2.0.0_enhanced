@@ -1,5 +1,5 @@
 {
-  "edge_count": 1317,
+  "edge_count": 1312,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2612,16 +2612,6 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/stored_nutrient_seasons.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://canonical_nutrient_ledgers",
-      "to": "db://canonical_nutrient_ledgers",
-      "to_kind": "resource"
-    },
-    {
       "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -3332,7 +3322,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/routers/simple_farm_book.py",
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3342,7 +3332,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/season_expenses.py",
+      "evidence": "services/sahool-platform/api/routers/simple_farm_book.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -4453,26 +4443,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/scouting_pins.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://fields",
-      "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/season_expenses.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://fields",
-      "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/stored_nutrient_seasons.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6353,26 +6323,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/yield_map_ingestion.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://seasons",
-      "to": "db://seasons",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/season_expenses.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://seasons",
-      "to": "db://seasons",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/stored_nutrient_seasons.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13190,7 +13140,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 728,
+    "READS": 723,
     "ROUTES_TO": 87,
     "WRITES": 430
   },
@@ -13207,8 +13157,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1159,
-      "resolved": 1158,
+      "observed": 1154,
+      "resolved": 1153,
       "unresolved_component_paths": 0
     }
   }

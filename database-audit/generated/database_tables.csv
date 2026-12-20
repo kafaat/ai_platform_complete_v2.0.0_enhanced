@@ -35,7 +35,7 @@ canonical_energy_capabilities,v174_energy_agricultural_microgrid_capability.sql,
 canonical_hydraulic_capabilities,v171_pump_hydraulic_network_capability.sql,176,True,True,False,False,True,,0,0,0,False,True,2,0
 canonical_irrigation_capability_graphs,v175_unified_irrigation_capability_graph.sql,180,True,True,False,False,True,,0,0,0,False,True,3,1
 canonical_irrigation_machine_capabilities,v172_irrigation_machine_capability.sql,177,True,True,False,False,True,,0,0,0,False,True,1,0
-canonical_nutrient_ledgers,v226_canonical_nutrient_ledger.sql,223,True,True,True,True,True,,1,1,1,True,False,2,1
+canonical_nutrient_ledgers,v226_canonical_nutrient_ledger.sql,223,True,True,True,True,True,,1,1,1,True,False,1,1
 canonical_observations,v286_canonical_observations.sql,272,True,True,True,True,True,,1,1,1,True,False,1,1
 canonical_phenology_states,v224_canonical_phenology_state.sql,221,True,True,True,True,True,,1,1,1,True,False,1,2
 canonical_projection_requests,v227_decision_learning_runtime.sql,224,True,True,True,True,True,,1,1,1,True,False,1,1
@@ -123,7 +123,7 @@ field_state_snapshots,v60_event_snapshots.sql,65,True,True,False,False,True,,0,0
 field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,16,5
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,1,0
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,92,13
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,90,13
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0
@@ -299,7 +299,7 @@ season_harvest,v201_season_records.sql,206,True,True,False,False,True,,0,0,0,Fal
 season_record_links,v207_historical_season_simulation_bridge.sql,211,True,True,False,False,True,,0,0,0,False,True,3,2
 season_records,v201_season_records.sql,206,True,True,False,False,True,,0,0,0,False,True,8,3
 season_simulation_runs,v207_historical_season_simulation_bridge.sql,211,True,True,False,False,True,,0,0,0,False,True,1,2
-seasons,v32_seasons.sql,36,True,True,False,False,True,,2,2,2,True,True,37,5
+seasons,v32_seasons.sql,36,True,True,False,False,True,,2,2,2,True,True,35,5
 settings,v28_settings.sql,32,True,True,False,False,True,,0,0,0,False,True,5,1
 sharing_keys,v12_trueup_sharing.sql,15,True,True,True,False,True,,1,1,1,False,True,1,1
 signal_anomalies,v191_rs_signal_anomalies_store.sql,196,True,True,True,True,True,,1,1,1,True,False,2,3

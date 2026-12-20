@@ -7016,10 +7016,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/lifecycle_finance.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/manual_converter.py",
     "kind": "backend"
   },
@@ -7089,10 +7085,6 @@
   },
   {
     "path": "services/sahool-platform/api/prescription_shapefile.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/project_cashflows.py",
     "kind": "backend"
   },
   {
