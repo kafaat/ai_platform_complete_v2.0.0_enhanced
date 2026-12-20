@@ -25315,7 +25315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dc377f2f187413894ed290c4bd15e27860662fc6d78a07e9474123299a1ac990"
+          "content": "427dafc8f7dd52e463bd81f143ac5028f587b09e9e5e9697494fb810d28b66ea"
         }
       ],
       "name": "services/raster-service/test_change_comparison_evidence.py",
@@ -25545,7 +25545,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "69f19ad1d8067650c7d3fb8f8cfbf60a918f9e60a97af7c57d4589bb45c279be"
+          "content": "9bec75c9d65347be353d20b52e3ea2398301ca1f56b9a7bcdd798b9d7dfbc227"
         }
       ],
       "name": "services/raster-service/test_eo_season.py",
@@ -37035,7 +37035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6ec397fa37083960fdcfd17da17b4039bbeeb59aa4a6ce973c5cd39090f89eed"
+          "content": "b391b8c9934aaf8b11dea86097958d072c1e100d254b4e957fe14e457d1017a0"
         }
       ],
       "name": "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
@@ -42625,7 +42625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0c89103dda8a86ac34b70fc14582f623c8e4927f70bf3c561a1a1b7abe6475f0"
+          "content": "6d4ac50afe4c83c5258f15ad1f4d206462e483bbdf00a2089e4556c61a5368cf"
         }
       ],
       "name": "services/soil-service/test_soil_spatial_diagnostics.py",
@@ -42635,7 +42635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "244281b2bb559571558f41aab9f4b2806f8b5571ebf4c2a913d3a3dfb5c40852"
+          "content": "1ec398541f5b399bc0098295ef763b00f02f58797d4957f1c7ab5c53ed117bd9"
         }
       ],
       "name": "services/soil-service/test_soil_spatial_validation.py",

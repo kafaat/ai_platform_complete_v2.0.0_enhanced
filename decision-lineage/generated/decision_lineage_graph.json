@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 951,
+      "evidence_count": 952,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -654,6 +654,7 @@
         "services/sahool-platform/tests/test_decision_review_queue_endpoint.py",
         "services/sahool-platform/tests/test_economic_intelligence.py",
         "services/sahool-platform/tests/test_eo01_fusion.py",
+        "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
         "services/sahool-platform/tests/test_eo_crop_consumer.py",
         "services/sahool-platform/tests/test_eo_lineage_resolver.py",
         "services/sahool-platform/tests/test_eo_quality_gating.py",
@@ -1000,7 +1001,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 639,
+      "evidence_count": 640,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1461,6 +1462,7 @@
         "services/sahool-platform/tests/test_decision_sor_write_guard.py",
         "services/sahool-platform/tests/test_dispatch_executor.py",
         "services/sahool-platform/tests/test_district_baseline.py",
+        "services/sahool-platform/tests/test_eo02_crop_sample_coverage.py",
         "services/sahool-platform/tests/test_etc_estimate_is_not_irrigation_schedule_f5.py",
         "services/sahool-platform/tests/test_evidence_graph.py",
         "services/sahool-platform/tests/test_evidence_graph_normalize.py",
@@ -3741,8 +3743,8 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 951,
-      "target_evidence_count": 639,
+      "source_evidence_count": 952,
+      "target_evidence_count": 640,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3853,7 +3855,7 @@
         "services/sahool-platform/core/outcome_reconciler.py",
         "services/sahool-platform/core/work_order_from_recommendation.py"
       ],
-      "source_evidence_count": 639,
+      "source_evidence_count": 640,
       "target_evidence_count": 228,
       "static_supported": true,
       "runtime_verified": false
@@ -4237,5 +4239,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "7508dd8962c40bb6916cdf096dbb2ef8055b5242b51eed8c025135231a381237"
+  "content_sha256": "88576ccf9d905ffdae69eb668fce5e1502c54a0c82fd3b0732f87f6b21e643db"
 }

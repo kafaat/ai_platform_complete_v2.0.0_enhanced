@@ -2650,7 +2650,7 @@
     },
     {
       "expression": "analysis.router",
-      "line": 92,
+      "line": 93,
       "module": "services/raster-service/test_change_comparison_evidence.py",
       "prefix": null,
       "resolved": false,
@@ -3360,7 +3360,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "f5da9ec12ceae2ec7055c1168bd7223f9b434411c5dd6d8058d183124f4f7395",
+  "inventory_sha256": "1648659a0a19749d20f29f971a05c2d4eedf7e5d0af51fdc7b629780f7a8eb9e",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5814,7 +5814,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/raster-service/test_change_comparison_evidence.py",
-      "line": 92,
+      "line": 93,
       "module": "services.raster-service.test_change_comparison_evidence",
       "source": null,
       "target_expression": "analysis.router"

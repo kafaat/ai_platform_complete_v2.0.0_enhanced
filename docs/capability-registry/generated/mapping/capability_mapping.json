@@ -32,7 +32,7 @@
       "raw": 3684
     },
     "test_dependency_files": 2297,
-    "test_dependency_edges": 7239,
+    "test_dependency_edges": 7244,
     "test_dependency_bounded_files": 1334,
     "test_dependency_unresolved_relations": 22
   },
@@ -62187,12 +62187,12 @@
         {
           "source": "services/raster-service/routers/__init__.py",
           "kind": "import",
-          "line": 88
+          "line": 89
         },
         {
           "source": "services/raster-service/routers/analysis.py",
           "kind": "import",
-          "line": 88
+          "line": 89
         }
       ],
       "unresolved": []
@@ -68773,9 +68773,19 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/sahool-platform/core/engines/__init__.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
           "source": "services/sahool-platform/core/engines/crop_classification_readiness.py",
           "kind": "import",
-          "line": 7
+          "line": 8
+        },
+        {
+          "source": "services/sahool-platform/core/season_phenology.py",
+          "kind": "import",
+          "line": 10
         }
       ],
       "unresolved": []
@@ -79162,18 +79172,24 @@
       "test": "services/soil-service/test_soil_spatial_diagnostics.py",
       "bounded": false,
       "unbounded_reasons": [
+        "dynamic_loader",
         "subprocess"
       ],
       "edges": [
         {
           "source": "services/soil-service/soil_spatial_diagnostics.py",
           "kind": "import",
-          "line": 10
+          "line": 12
+        },
+        {
+          "source": "services/soil-service/soil_spatial_diagnostics.py",
+          "kind": "loader",
+          "line": 120
         },
         {
           "source": "services/soil-service/soil_spatial_diagnostics.py",
           "kind": "source_read",
-          "line": 102
+          "line": 112
         }
       ],
       "unresolved": []
@@ -79184,19 +79200,29 @@
       "unbounded_reasons": [],
       "edges": [
         {
-          "source": "services/soil-service/p5_certification.py",
+          "source": "services/soil-service/main.py",
           "kind": "import",
           "line": 6
         },
         {
-          "source": "services/soil-service/spatial_validation.py",
+          "source": "services/soil-service/p4_store.py",
           "kind": "import",
           "line": 7
         },
         {
+          "source": "services/soil-service/p5_certification.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "services/soil-service/spatial_validation.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
           "source": "shared/contracts/soil/p5.py",
           "kind": "import",
-          "line": 9
+          "line": 13
         }
       ],
       "unresolved": []
