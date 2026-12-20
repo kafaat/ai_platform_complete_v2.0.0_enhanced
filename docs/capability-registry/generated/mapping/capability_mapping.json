@@ -32,7 +32,7 @@
       "raw": 3689
     },
     "test_dependency_files": 2330,
-    "test_dependency_edges": 7341,
+    "test_dependency_edges": 7343,
     "test_dependency_bounded_files": 1364,
     "test_dependency_unresolved_relations": 22
   },
@@ -79186,29 +79186,39 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/soil-service/execution_authority.py",
+          "kind": "import",
+          "line": 279
+        },
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
           "source": "services/soil-service/p4_governance.py",
           "kind": "import",
-          "line": 172
+          "line": 214
         },
         {
           "source": "services/soil-service/p4_store.py",
           "kind": "import",
-          "line": 118
+          "line": 160
         },
         {
           "source": "services/soil-service/routers/__init__.py",
           "kind": "import",
-          "line": 9
+          "line": 14
         },
         {
           "source": "services/soil-service/routers/p4_workflow.py",
           "kind": "import",
-          "line": 9
+          "line": 14
         },
         {
           "source": "shared/contracts/soil/p4.py",
           "kind": "import",
-          "line": 11
+          "line": 16
         }
       ],
       "unresolved": []
