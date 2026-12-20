@@ -196,3 +196,23 @@ def test_fvc_coverage_boundary_and_evidence(coverage):
     assert bool(alerts) == (coverage >= 50)
     if alerts:
         assert alerts[0]["coverage_pct"] == coverage
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("share", "alerts"), [(39.99, False), (40, True), (40.0, True), (100, True), (100.01, False)]
+)
+def test_fvc_desertification_share_boundaries(share, alerts):
+    # Lab receipt c11-1973-v1, A5: the alert starts at exactly 40% and ends at 100%.
+    result = {"coverage_pct": 95, "areas": {"desertification_pct": share}}
+    found = _ae().evaluate_alerts(None, fvc_result=result)
+    assert [a["code"] for a in found] == (["desertification"] if alerts else [])
+    if alerts:
+        assert found[0]["desertification_pct"] == share
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("result", [[1], "assessed", 1, 0.5, ("coverage_pct", 95), True])
+def test_fvc_result_that_is_not_a_mapping_is_ignored(result):
+    # A8: a truthy value that is not a mapping carries no evidence and must not raise.
+    assert _ae().evaluate_alerts(None, fvc_result=result) == []
