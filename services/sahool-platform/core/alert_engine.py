@@ -147,9 +147,10 @@ def evaluate_alerts(
             add(
                 WARNING,
                 "desertification",
-                f"تغطية نباتيّة منخفضة على {desert}% من الحقل — تصحّر محتمل.",
+                f"تغطية نباتيّة منخفضة على {desert}% من البكسلات الصالحة للرصد — تصحّر محتمل.",
                 desertification_pct=desert,
                 coverage_pct=cov,
+                percentage_denominator="valid_pixels",
             )
 
     # ── تناقضات الحالة (شفافيّة، لا قرار) ──

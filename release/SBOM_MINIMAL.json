@@ -31945,7 +31945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a7b2a3ebc7a91f169409e909199a3fe8dd9711c68f13294dfadf0a592635353a"
+          "content": "698ff756e424e5040752a838af3c3539f0670e7bcd3420e42760324b0083a5f7"
         }
       ],
       "name": "services/sahool-platform/core/alert_engine.py",
@@ -42615,7 +42615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "90fd08170d16e0ed05b17eccf7bd8a4b21d7e150b2483b2fc6af7b8e6952e276"
+          "content": "95dc8d98ca687151607ffc79c7626908c86a8da32896169f6f847204d3384f24"
         }
       ],
       "name": "services/soil-service/test_soil_p2_products.py",

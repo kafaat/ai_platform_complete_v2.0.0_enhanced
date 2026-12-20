@@ -196,3 +196,19 @@ def test_fvc_coverage_boundary_and_evidence(coverage):
     assert bool(alerts) == (coverage >= 50)
     if alerts:
         assert alerts[0]["coverage_pct"] == coverage
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "desert,expected", [(39.99, False), (40, True), (40.01, True), (100, True)]
+)
+def test_fvc_desertification_threshold_inclusive(desert, expected):
+    result = {"coverage_pct": 75, "areas": {"desertification_pct": desert}}
+    alerts = _ae().evaluate_alerts(None, fvc_result=result)
+    assert bool(alerts) is expected
+    if expected:
+        assert alerts[0]["code"] == "desertification"
+        assert alerts[0]["severity"] == "warning"
+        assert alerts[0]["desertification_pct"] == desert
+        assert alerts[0]["percentage_denominator"] == "valid_pixels"
+        assert "البكسلات الصالحة" in alerts[0]["message_ar"]
