@@ -1,0 +1,28 @@
+name: W4 regenerate raster
+on:
+  push:
+    branches: ['codex/w4-check-raster-e361ec7d']
+permissions:
+  contents: write
+jobs:
+  regenerate:
+    if: github.repository == 'kafaat/ai_platform_complete_v2.0.0_enhanced'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: e361ec7d0a5de90599d4fa22b641cb536efe2f7f
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9 pydantic==2.13.4 httpx==0.28.1
+      - run: |
+          test "$(git rev-parse HEAD)" = "e361ec7d0a5de90599d4fa22b641cb536efe2f7f"
+          bash scripts/ci/regenerate_all_generated.sh
+          git add -u
+          git diff --cached --stat
+          if git diff --cached --name-only | grep -E '^(services|shared|tests_v9|scripts|.github)/.*[.](py|yml|sh)$'; then exit 1; fi
+          git -c user.name="Kafaat CI" -c user.email="github-actions[bot]@users.noreply.github.com" commit --allow-empty -m "Regenerate tracked inventories for raster e361ec7d"
+          git push origin HEAD:refs/heads/codex/w4-generated-raster-e361ec7d
