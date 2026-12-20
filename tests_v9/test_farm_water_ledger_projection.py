@@ -266,3 +266,71 @@ def test_a_skipped_days_reported_water_is_its_measured_total():
     assert (unobserved, untracked) == (False, False), (
         "a reported day is measured: neither unobserved nor untracked"
     )
+
+
+@pytest.mark.parametrize("volume, area", [(True, 1), (500, False), ("bad", 1), (1e308, 1e-305)])
+def test_invalid_or_unrepresentable_water_depth(volume, area):
+    assert irrigation_mm_from_volume(volume, area) is None
+
+
+@pytest.mark.parametrize("withdraw", [False, True])
+def test_past_farm_projection_and_withdrawal_revisit_the_balance(monkeypatch, withdraw):
+    from datetime import date
+    from unittest.mock import AsyncMock
+    import asyncio
+    from api import water_ledger_compute as ledger
+
+    day, today = date(2026, 12, 1), date(2026, 12, 3)
+    conn = AsyncMock()
+    conn.fetchrow.return_value = dict(
+        local_today=today, records=2, measured=1 if withdraw else 2, volume_m3=500, area_ha=1
+    )
+    conn.fetchval.return_value = 1
+    refresh = AsyncMock(return_value={
+        "balance_recomputed_by_worker": False,
+        "ledger_recomputed_dates": [] if withdraw else [day.isoformat()],
+        "ledger_chain_stale_from": day.isoformat() if withdraw else None,
+    })
+    monkeypatch.setattr(ledger, "_refresh_farm_chain", refresh)
+    result = asyncio.run(project_farm_water_to_ledger(
+        conn, tenant_id="t", field_id="f", record_date=day, reporter="r",
+        auto_created_by="water-balance-auto",
+    ))
+    refresh.assert_awaited_once_with(conn, field_id="f", booked_date=day, today=today)
+    assert result["balance_recomputed"] is (not withdraw)
+    if withdraw:
+        assert result["withdrawn_projection"] is True
+        assert result["ledger_chain_stale_from"] == day.isoformat()
+    else:
+        assert result["depth_basis"] == "volume_over_field_area"
+        assert result["infiltrated_depth_mm"] is None
+        assert result["irrigation_mm"] == 50.0
+
+
+@pytest.mark.parametrize(
+    "net,gross,reason",
+    [(2, 0, None), (0, 0, None), (1, 0, "mixed_water_basis"),
+     (1, 1, "mixed_water_basis"), (0, 2, "missing_efficiency_snapshot")],
+)
+def test_projection_distinguishes_meter_basis(net, gross, reason):
+    import asyncio
+    from datetime import date
+    from unittest.mock import AsyncMock
+
+    day = date(2026, 12, 1)
+    conn = AsyncMock()
+    conn.fetchrow.return_value = dict(
+        local_today=day, records=2, measured=2, volume_m3=500, area_ha=1,
+        net_records=net, gross_records=gross,
+    )
+    conn.fetchval.return_value = 1
+    result = asyncio.run(project_farm_water_to_ledger(
+        conn, tenant_id="t", field_id="f", record_date=day, reporter="r",
+        auto_created_by="water-balance-auto",
+    ))
+    if reason:
+        assert result["reason"] == reason
+        assert result["withdrawn_projection"]
+    else:
+        assert result["infiltrated_depth_mm"] == (50 if net else None)
+        assert result["needs_basis_review"] is (net == 0)

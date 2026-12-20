@@ -107,15 +107,32 @@ def compose_historical_season_context(
             return None
         return number
 
+    # Completeness concerns the recorded irrigation events in this window only.
+    # A missing depth or a low-confidence report is not evidence of zero water.
+    irrigation_events = [
+        e for e in event_rows
+        if e.get("event_type") == "irrigation" and _in_window(e.get("event_date"))
+    ]
     trusted_irrigation = [
         amount
-        for e in event_rows
-        if e.get("event_type") == "irrigation"
-        and not bool(e.get("low_confidence"))
-        and _in_window(e.get("event_date"))
+        for e in irrigation_events
+        if not bool(e.get("low_confidence"))
         if (amount := _finite(e.get("amount_mm"))) is not None
     ]
-    irrigation_mm_total = sum(trusted_irrigation) if trusted_irrigation else None
+    count = len(irrigation_events)
+    measured = len(trusted_irrigation)
+    known_sum = sum(trusted_irrigation) if measured else None
+    if known_sum is not None and not math.isfinite(known_sum):
+        known_sum = None
+    coverage = {
+        "event_count": count,
+        "unknown_count": count - measured,
+        "low_confidence_count": sum(bool(e.get("low_confidence")) for e in irrigation_events),
+        "known_sum_mm": known_sum,
+        "coverage_ratio": measured / count if count else None,
+        "complete": known_sum is not None and count == measured,
+    }
+    irrigation_mm_total = known_sum if coverage["complete"] else None
 
     valid_vegetation: list[dict[str, Any]] = []
     fapar_values: list[float] = []
@@ -189,7 +206,8 @@ def compose_historical_season_context(
             "manual_record_accepted": bool(
                 season_record and season_record.get("trust_status") == "accepted"
             ),
-            "irrigation_measurement_count": len(trusted_irrigation),
+            "irrigation_measurement_count": measured,
+            "irrigation_coverage": coverage,
             "vegetation_observation_count": len(valid_vegetation),
             "weather_day_count": len(weather_rows),
             "no_daily_fapar_interpolation": True,
