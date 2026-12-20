@@ -188,6 +188,25 @@ _EXISTING = """
 """
 
 
+async def enqueue_in_transaction(conn, payload: dict[str, Any]):
+    """Use the caller's tenant transaction and propagate errors."""
+    tenant = str(payload["tenant_id"])
+    digest = payload_sha256(payload)
+    identity = payload.get("product_identity_key") or digest
+    row = await conn.fetchrow(
+        _ENQUEUE,
+        tenant,
+        payload["field_id"],
+        payload["indicator"],
+        identity,
+        json.dumps(payload, sort_keys=True, allow_nan=False),
+        digest,
+    )
+    if row is None:
+        row = await conn.fetchrow(_EXISTING, tenant, identity, digest)
+    return row
+
+
 async def enqueue(payload: dict[str, Any]) -> tuple[int, str] | None:
     """Write the outbox row for this exact content (once); return ``(id, status)``.
 
@@ -195,25 +214,13 @@ async def enqueue(payload: dict[str, Any]) -> tuple[int, str] | None:
     import db_persist
 
     tenant = str(payload["tenant_id"])
-    digest = payload_sha256(payload)
-    identity = payload.get("product_identity_key") or digest
     conn = await db_persist._connect()
     if conn is None:
         return None
     try:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
-            row = await conn.fetchrow(
-                _ENQUEUE,
-                tenant,
-                payload["field_id"],
-                payload["indicator"],
-                identity,
-                json.dumps(payload, sort_keys=True, allow_nan=False),
-                digest,
-            )
-            if row is None:
-                row = await conn.fetchrow(_EXISTING, tenant, identity, digest)
+            row = await enqueue_in_transaction(conn, payload)
         return (int(row["id"]), str(row["status"])) if row is not None else None
     except Exception as exc:  # noqa: BLE001 — the caller holds the payload as unqueued
         logger.error("raster_observation_outbox write failed: %s", type(exc).__name__)
