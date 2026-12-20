@@ -402,6 +402,42 @@ def test_clay_fit_refuses_two_samples_at_one_location():
     assert cv["metrics"] == {}
 
 
+@pytest.mark.parametrize("missing", ["easting_m", "northing_m"])
+def test_clay_fit_refuses_a_sample_without_a_coordinate(missing):
+    # Hospital verdict on PR 1976: without the check the block arithmetic meets None.
+    request = _clay_request(_apart([3, 3, 3]), folds=3)
+    setattr(request.calibration_samples[4], missing, None)
+    cv = build_texture_probability(request).spatial_cv
+    assert cv["reason"] == "distinct_located_samples_with_estimates_required"
+    assert cv["metrics"] == {}
+
+
+def test_clay_fit_refuses_a_sample_without_a_usable_estimate():
+    # Hospital verdict on PR 1976: one SoilGrids fraction alone gives no clay estimate.
+    request = _clay_request(_apart([3, 3, 3]), folds=3)
+    request.calibration_samples[4].feature = TextureFeatureVector(
+        zone_id="no-estimate", bare_bands={}, soilgrids={"clay_pct": 20}
+    )
+    cv = build_texture_probability(request).spatial_cv
+    assert cv["reason"] == "distinct_located_samples_with_estimates_required"
+    assert cv["metrics"] == {}
+
+
+def test_clay_fit_reports_root_mean_square_error_apart_from_the_mean_error():
+    # Hospital verdict on PR 1976. Estimate 20 everywhere; observed 20, 20 and 26. Holding
+    # out either of the first two blocks trains a correction of +3 and misses by 3; holding
+    # out the last trains none and misses by 6. Unequal errors keep the two measures apart.
+    blocks = [
+        (x, y, 3, 20, observed) for (x, y), observed in zip(_APART, (20, 20, 26), strict=True)
+    ]
+    cv = _clay_cv(blocks, folds=3)
+    assert [f["clay_bias_correction"] for f in cv["fold_metrics"]] == [3, 3, 0]
+    assert [f["mae"] for f in cv["fold_metrics"]] == [3, 3, 6]
+    assert cv["metrics"]["mae"] == 4
+    assert cv["metrics"]["rmse"] == pytest.approx(18**0.5, abs=1e-12)
+    assert cv["metrics"]["baseline_mae"] == 2
+
+
 def test_clay_fit_refuses_fewer_occupied_blocks_than_folds():
     # S12: nine samples are enough for three folds, but they sit in two blocks.
     two_blocks = [(500, 1500, 5, 20, 22), (510, 1500, 4, 20, 22)]
