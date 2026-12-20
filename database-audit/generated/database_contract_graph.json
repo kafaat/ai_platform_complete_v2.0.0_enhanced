@@ -13806,6 +13806,7 @@
         "services/decision-service/tests/test_migration_036_correlation_pg16.py",
         "services/decision-service/tests/test_platform_v235_correlation_pg16.py",
         "services/decision-service/tests/test_snapshot_id_validation.py",
+        "services/decision-service/tests/test_soil_execution_approval.py",
         "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
         "services/decision-service/tests/test_wx10_11_execution_request.py",
         "services/decision-service/tests/test_wx10_7_decision_review.py",
@@ -21772,8 +21773,11 @@
         "services/soil-service/p4_store.py"
       ],
       "code_writers": [
+        "services/soil-service/test_p4_owner_measurement_pg.py",
         "services/soil-service/test_soil_p4_learning_owner.py",
-        "services/soil-service/test_soil_p4_parent_scope.py"
+        "services/soil-service/test_soil_p4_parent_scope.py",
+        "services/soil-service/test_soil_p5_dataset_readback.py",
+        "services/soil-service/test_soil_p5_history.py"
       ],
       "created_in": "v164_soil_p4_closed_loop.sql",
       "has_tenant_id": true,
@@ -21925,11 +21929,15 @@
     {
       "code_readers": [
         "services/soil-service/p4_store.py",
-        "services/soil-service/test_soil_p4_learning_owner.py"
+        "services/soil-service/test_p4_owner_measurement_pg.py",
+        "services/soil-service/test_soil_p4_learning_owner.py",
+        "services/soil-service/test_soil_p5_dataset_readback.py"
       ],
       "code_writers": [
         "services/soil-service/p4_store.py",
-        "services/soil-service/test_soil_p4_learning_owner.py"
+        "services/soil-service/test_soil_p4_learning_owner.py",
+        "services/soil-service/test_soil_p5_dataset_readback.py",
+        "services/soil-service/test_soil_p5_history.py"
       ],
       "created_in": "v164_soil_p4_closed_loop.sql",
       "has_tenant_id": true,
@@ -21956,8 +21964,15 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
-      "code_writers": [],
+      "code_readers": [
+        "services/soil-service/p5_history.py",
+        "services/soil-service/test_soil_p5_dataset_readback.py",
+        "services/soil-service/test_soil_p5_history.py"
+      ],
+      "code_writers": [
+        "services/soil-service/test_soil_p5_dataset_readback.py",
+        "services/soil-service/test_soil_p5_history.py"
+      ],
       "created_in": "v165_soil_p5_validation_calibration_certification.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -21984,10 +21999,15 @@
     },
     {
       "code_readers": [
-        "services/soil-service/soil_store.py"
+        "services/soil-service/p4_measurements.py",
+        "services/soil-service/soil_store.py",
+        "services/soil-service/test_p4_owner_measurement_pg.py",
+        "services/soil-service/test_soil_p5_history.py"
       ],
       "code_writers": [
-        "services/soil-service/soil_store.py"
+        "services/soil-service/soil_store.py",
+        "services/soil-service/test_p4_owner_measurement_pg.py",
+        "services/soil-service/test_soil_p5_history.py"
       ],
       "created_in": "v159_soil_observation_supersession_current_pointer.sql",
       "has_tenant_id": true,
@@ -22018,12 +22038,15 @@
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/freshness_store.py",
         "services/soil-service/p1_store.py",
+        "services/soil-service/p4_measurements.py",
         "services/soil-service/soil_store.py",
         "services/soil-service/test_soil_p1_spatial_ingest.py"
       ],
       "code_writers": [
         "services/soil-service/soil_store.py",
-        "services/soil-service/test_soil_p1_spatial_ingest.py"
+        "services/soil-service/test_p4_owner_measurement_pg.py",
+        "services/soil-service/test_soil_p1_spatial_ingest.py",
+        "services/soil-service/test_soil_p5_history.py"
       ],
       "created_in": "v155_soil_observations_profiles.sql",
       "has_tenant_id": true,
@@ -22054,7 +22077,10 @@
         "services/soil-service/p4_store.py"
       ],
       "code_writers": [
-        "services/soil-service/test_soil_p4_learning_owner.py"
+        "services/soil-service/test_p4_owner_measurement_pg.py",
+        "services/soil-service/test_soil_p4_learning_owner.py",
+        "services/soil-service/test_soil_p5_dataset_readback.py",
+        "services/soil-service/test_soil_p5_history.py"
       ],
       "created_in": "v164_soil_p4_closed_loop.sql",
       "has_tenant_id": true,
@@ -22110,11 +22136,13 @@
     {
       "code_readers": [
         "services/soil-service/p1_store.py",
+        "services/soil-service/p4_store.py",
         "services/soil-service/soil_store.py",
         "services/soil-service/test_soil_supersession_current_pointer.py"
       ],
       "code_writers": [
-        "services/soil-service/soil_store.py"
+        "services/soil-service/soil_store.py",
+        "services/soil-service/test_soil_p4_evidence_snapshot.py"
       ],
       "created_in": "v159_soil_observation_supersession_current_pointer.sql",
       "has_tenant_id": true,
@@ -22176,7 +22204,10 @@
         "services/soil-service/soil_store.py"
       ],
       "code_writers": [
-        "services/soil-service/soil_store.py"
+        "services/soil-service/soil_store.py",
+        "services/soil-service/test_p4_owner_measurement_pg.py",
+        "services/soil-service/test_soil_p5_dataset_readback.py",
+        "services/soil-service/test_soil_p5_history.py"
       ],
       "created_in": "v155_soil_observations_profiles.sql",
       "has_tenant_id": true,
@@ -22603,7 +22634,10 @@
       "code_readers": [
         "services/soil-service/p4_store.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/soil-service/test_p4_owner_measurement_pg.py",
+        "services/soil-service/test_soil_p5_history.py"
+      ],
       "created_in": "v164_soil_p4_closed_loop.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,

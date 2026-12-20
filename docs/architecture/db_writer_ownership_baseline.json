@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "3f7ce6dd116ebce5cb3f086726d5d2b2c6487e3c",
+  "measured_on": "28ec2173dface026cdca50287634f11b00a4da21",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -175,6 +175,7 @@
       "recommendations::agriai-engine",
       "soil_execution_records::soil-service",
       "soil_lab_tests::soil-service",
+      "soil_learning_datasets::soil-service",
       "soil_outcome_records::soil-service",
       "soil_reconciliation_checkpoints::soil-service",
       "soil_reconciliation_deferrals::soil-service",
@@ -459,6 +460,15 @@
         ],
         "table_name_value_sites": [
           "services/sahool-platform/api/irrigation_recommendation_policy.py"
+        ]
+      },
+      "soil_learning_datasets": {
+        "measured_readers": [
+          "soil-service"
+        ],
+        "table_name_value_sites": [
+          "services/soil-service/p4_store.py",
+          "services/soil-service/routers/p5_certification.py"
         ]
       },
       "soil_outcome_records": {
@@ -748,7 +758,6 @@
       "soil_analog_products",
       "soil_bare_composites",
       "soil_drainage_assessments",
-      "soil_learning_datasets",
       "soil_production_certifications",
       "soil_reclamation_assessments",
       "soil_reclamation_economics",
