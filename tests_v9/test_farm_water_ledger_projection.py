@@ -334,3 +334,32 @@ def test_projection_distinguishes_meter_basis(net, gross, reason):
     else:
         assert result["infiltrated_depth_mm"] == (50 if net else None)
         assert result["needs_basis_review"] is (net == 0)
+
+
+@pytest.mark.parametrize("changed", [{"records": 0}, {"volume_m3": -1}, {"area_ha": None}])
+@pytest.mark.parametrize("withdrawn", [True, False])
+def test_unusable_projection_retracts_only_own_figure(monkeypatch, changed, withdrawn):
+    import asyncio
+    from datetime import date
+    from unittest.mock import AsyncMock
+
+    from api import water_ledger_compute as ledger
+
+    conn = AsyncMock()
+    day = date(2026, 12, 1)
+    conn.fetchrow.return_value = {
+        "local_today": date(2026, 12, 2), "records": 1, "measured": 1,
+        "volume_m3": 20, "area_ha": 1, **changed,
+    }
+    conn.fetchval.return_value = 1 if withdrawn else None
+    refresh = AsyncMock(return_value={
+        "ledger_recomputed_dates": [], "ledger_chain_stale_from": day.isoformat(),
+    })
+    monkeypatch.setattr(ledger, "_refresh_farm_chain", refresh)
+    result = asyncio.run(project_farm_water_to_ledger(
+        conn, tenant_id="t", field_id="f", record_date=day, reporter="r",
+        auto_created_by="water-balance-auto",
+    ))
+    assert conn.fetchval.await_args.args[0] == FARM_LEDGER_PROJECTION_WITHDRAW_SQL
+    assert result.get("withdrawn_projection", False) is withdrawn
+    assert refresh.await_count == int(withdrawn)

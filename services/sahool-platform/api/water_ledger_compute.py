@@ -410,8 +410,9 @@ async def project_farm_water_to_ledger(
     row = await conn.fetchrow(FARM_WATER_DAY_SQL, tenant_id, field_id, day, ledger_timezone())
     base = {"ledger_date": day.isoformat(), "source": IRRIGATION_SOURCE_FARM_LEDGER}
     records = int(row["records"] or 0) if row else 0
-    if not records:
-        return {**base, "status": "skipped", "reason": "no_completed_water_record"}
+    if row is None:
+        raise RuntimeError("water aggregate did not return a row")
+
     async def with_balance_status(receipt):
         today = row["local_today"]
         if today is None or day >= today:
@@ -425,11 +426,7 @@ async def project_farm_water_to_ledger(
             receipt.setdefault("reason", "past_day_balance_not_recomputed")
         return {**receipt, **chain, "balance_recomputed": complete}
 
-    net = int(row.get("net_records") or 0)
-    gross = int(row.get("gross_records") or 0)
-    # A gross meter has no recorded efficiency snapshot. Do not mix bases.
-    basis_unknown = gross > 0 or 0 < net < records
-    if int(row["measured"] or 0) < records or basis_unknown:
+    async def withdraw(reason, **details):
         withdrawn = await conn.fetchval(
             FARM_LEDGER_PROJECTION_WITHDRAW_SQL,
             tenant_id,
@@ -438,21 +435,27 @@ async def project_farm_water_to_ledger(
             auto_created_by,
             IRRIGATION_SOURCE_FARM_LEDGER,
         )
-        reason = "unmeasured_water_record"
-        if basis_unknown:
-            reason = "missing_efficiency_snapshot" if gross == records else "mixed_water_basis"
-        out = {**base, "status": "skipped", "reason": reason}
+        out = {**base, "status": "skipped", "reason": reason, **details}
         if withdrawn:
             return await with_balance_status({**out, "withdrawn_projection": True})
         return out
+
+    if not records:
+        return await withdraw("no_completed_water_record")
+    net = int(row.get("net_records") or 0)
+    gross = int(row.get("gross_records") or 0)
+    # A gross meter has no recorded efficiency snapshot. Do not mix bases.
+    basis_unknown = gross > 0 or 0 < net < records
+    if int(row["measured"] or 0) < records or basis_unknown:
+        reason = "unmeasured_water_record"
+        if basis_unknown:
+            reason = "missing_efficiency_snapshot" if gross == records else "mixed_water_basis"
+        return await withdraw(reason)
     irrigation_mm = irrigation_mm_from_volume(row["volume_m3"], row["area_ha"])
     if irrigation_mm is None:
         if irrigation_mm_from_volume(row["volume_m3"], 1) is None:
-            return {**base, "status": "skipped", "reason": "invalid_water_volume"}
-        return {
-            **base, "status": "skipped", "reason": "field_area_unknown",
-            "volume_m3": float(row["volume_m3"]),
-        }
+            return await withdraw("invalid_water_volume")
+        return await withdraw("field_area_unknown", volume_m3=float(row["volume_m3"]))
     volume = float(row["volume_m3"])
     area = float(row["area_ha"])
     stored = await conn.fetchval(
