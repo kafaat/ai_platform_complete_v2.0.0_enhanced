@@ -180,6 +180,22 @@ async def create_learning_dataset(payload: dict, x_agent_token: str = Header(Non
     t = _tenant()
     if not main._pool:
         raise HTTPException(503, "database unavailable")
+    if "revalidate_dataset_id" in payload:
+        from fastapi.responses import JSONResponse
+        from p5_history import DatasetUnavailable, load_training_dataset
+
+        key = payload["revalidate_dataset_id"]
+        if len(payload) != 1 or not isinstance(key, str) or not key.strip():
+            raise HTTPException(422, "invalid revalidation request")
+        try:
+            checked = await load_training_dataset(
+                main._pool, tenant_id=t, dataset_id=key, field_owner=main._require_field_tenant
+            )
+        except DatasetUnavailable as exc:
+            raise HTTPException(409, "historical dataset cannot be reproduced") from exc
+        if checked is None:
+            raise HTTPException(404, "dataset not found")
+        return JSONResponse(status_code=200, content=checked[0])
     references = payload.get("learning_rows", [])
     if not isinstance(references, list) or any(
         not isinstance(ref, dict)

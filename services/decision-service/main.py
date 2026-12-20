@@ -1470,8 +1470,18 @@ async def decision_lineage(
     decision_id: str,
     x_tenant_id: str | None = Header(default=None),
     limit: int = Query(50, ge=1, le=200),
+    soil_execution: bool = False,
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
+    if soil_execution:
+        from persistence import read_soil_execution_approval
+
+        if not sor_enabled() or not os.getenv("DECISION_SERVICE_AUTH_TOKEN", "").strip():
+            raise HTTPException(503, "soil approval owner unavailable")
+        approval = await read_soil_execution_approval(tenant_id=tenant, decision_id=decision_id)
+        if approval is None:
+            raise HTTPException(404, "approved soil decision unavailable")
+        return approval
     if sor_enabled():
         result = await read_decision_lineage(tenant_id=tenant, decision_id=decision_id, limit=limit)
         return {"tenant_id": tenant, "authoritative": True, **result}

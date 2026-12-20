@@ -130,6 +130,9 @@ class LearningDatasetManifest(BaseModel):
     name: str
     version: str
     source_learning_ids: list[str]
+    excluded_learning_rows: dict[str, list[str]] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     feature_schema_version: str
     target_schema_version: str
     train_count: int = 0
