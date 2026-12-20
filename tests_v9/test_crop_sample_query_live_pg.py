@@ -9,7 +9,10 @@ no witness (lab receipt c10-1961-v1, mutants Y05 and Y06):
 * ``ORDER BY ... s.sowing_date DESC``: a field contributes its latest season, not its oldest,
   whatever the seasons' status (one field's latest season is closed and the other's active, so
   a sort on ``status`` ahead of ``sowing_date`` is caught in either direction);
-* ``revision IS NOT NULL``: a field with no geometry-history revision is not a sample.
+* ``revision IS NOT NULL``: a field with no geometry-history revision is not a sample;
+* each remaining filter has a field that fails only it: an inactive boundary, a season sown
+  in the future, a ``planned`` season, a ``closed`` season with no end, and a season with
+  two crops (review of #1963).
 
 The test runs the router's own query text, read from the source with ``ast``, never a copy,
 with the router's own confidence threshold, read the same way from ``boundary_confidence.py``.
@@ -17,6 +20,10 @@ Everything happens in one transaction that is rolled back: rows are seeded by th
 then the query runs under ``SET LOCAL ROLE`` as the NOBYPASSRLS application role with the
 tenant context ``tenant_connection`` sets. ``field_geometry_history`` is append-only, so a
 rollback is the only clean way to leave nothing behind.
+
+The query also filters the tenant itself (``f.tenant_id=$2``), a second line behind RLS. Under
+the application role RLS alone hides the other tenant, so a second run as the owner, who
+bypasses RLS, is what shows that filter at work (lab receipt 1963-v1, mutant Y07b).
 
 Runs in "Live PG Proofs" (``SAHOOL_REQUIRE_LIVE_PG=1``: absent database = failure, not skip).
 """
@@ -28,7 +35,7 @@ import asyncio
 import json
 import os
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -92,7 +99,16 @@ def _dsn() -> dict:
 
 
 async def _seed_field(
-    conn, tenant, field_id, zone, field_geom, boundary_geom, seasons, *, history=True
+    conn,
+    tenant,
+    field_id,
+    zone,
+    field_geom,
+    boundary_geom,
+    seasons,
+    *,
+    history=True,
+    boundary_active=True,
 ):
     await conn.execute(
         # fields.geom is derived from the GeoJSON column by trg_fields_sync_geom.
@@ -106,10 +122,11 @@ async def _seed_field(
     await conn.execute(
         "INSERT INTO field_boundaries (field_id, field_name, tenant_id, geom, active, "
         "review_status, confidence_score) "
-        "VALUES ($1, $1, $2::uuid, ST_GeomFromText($3, 4326), true, 'approved', 0.9)",
+        "VALUES ($1, $1, $2::uuid, ST_GeomFromText($3, 4326), $4, 'approved', 0.9)",
         field_id,
         tenant,
         boundary_geom,
+        boundary_active,
     )
     # Inserting a field creates no history row; the query requires one.
     revisions = (
@@ -136,14 +153,15 @@ async def _seed_field(
             season_id,
             tenant,
             field_id,
-            json.dumps([crop]),
+            json.dumps(crop if isinstance(crop, list) else [crop]),
             sowing,
             end,
             status,
         )
 
 
-async def _sample(app_role: str) -> list[dict]:
+async def _sample(app_role: str | None) -> list[dict]:
+    """Seed, then run the query as ``app_role``, or as the RLS-bypassing owner if None."""
     import asyncpg
 
     tag = uuid.uuid4().hex[:8]
@@ -190,6 +208,34 @@ async def _sample(app_role: str) -> list[dict]:
                     (f"{tag}-s-new2", date(2025, 3, 1), None, "active", "oats"),
                 ],
             )
+            # Each of these fails exactly one filter of the query, so is not a sample.
+            future = date.today() + timedelta(days=400)
+            await _seed_field(
+                conn,
+                _TENANT,
+                f"{tag}-inactive",
+                zone,
+                _SQUARE,
+                _SQUARE,
+                [(f"{tag}-s-inactive", date(2025, 3, 1), None, "active", "rice")],
+                boundary_active=False,
+            )
+            for name, season in (
+                ("future", (future, None, "active", "rye")),
+                # An end date, so only ``status IN ('active','closed')`` drops it.
+                ("planned", (date(2025, 3, 1), date(2025, 8, 1), "planned", "rye")),
+                ("closed-open", (date(2025, 3, 1), None, "closed", "rye")),
+                ("two-crops", (date(2025, 3, 1), None, "active", ["rye", "oats"])),
+            ):
+                await _seed_field(
+                    conn,
+                    _TENANT,
+                    f"{tag}-{name}",
+                    zone,
+                    _SQUARE,
+                    _SQUARE,
+                    [(f"{tag}-s-{name}", *season)],
+                )
             # Matching geometry but no geometry-history revision: not a sample.
             await _seed_field(
                 conn,
@@ -211,11 +257,22 @@ async def _sample(app_role: str) -> list[dict]:
                 _SQUARE,
                 [(f"{tag}-s-other", date(2025, 3, 1), None, "active", "sorghum")],
             )
-            await conn.execute(f'SET LOCAL ROLE "{app_role}"')
+            if app_role is not None:
+                await conn.execute(f'SET LOCAL ROLE "{app_role}"')
             role = await conn.fetchrow(
                 "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
             )
-            assert role is not None and not role["rolsuper"] and not role["rolbypassrls"]
+            assert role is not None
+            bypasses = role["rolsuper"] or role["rolbypassrls"]
+            assert bypasses is (app_role is None), dict(role)
+            if app_role is None:
+                # The other tenant's field is visible here, so only the query can drop it.
+                visible = await conn.fetchval(
+                    "SELECT count(*) FROM fields WHERE zone_key=$1 AND tenant_id=$2::uuid",
+                    zone,
+                    _OTHER,
+                )
+                assert visible == 1
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", _TENANT)
             rows = await conn.fetch(_query(), zone, _TENANT, _threshold())
             return [dict(row) | {"tag": tag} for row in rows]
@@ -255,7 +312,18 @@ def test_sample_takes_the_latest_season_of_matching_fields_only():
         if _REQUIRE:
             pytest.fail("SAHOOL_REQUIRE_LIVE_PG=1 but the database is unreachable")
         pytest.skip("no live Postgres (set SAHOOL_REQUIRE_LIVE_PG=1 to make this a failure)")
-    rows = asyncio.run(_sample(os.environ.get("SAHOOL_TEST_PGROLE", "sahool_app")))
+    _check_sample(asyncio.run(_sample(os.environ.get("SAHOOL_TEST_PGROLE", "sahool_app"))))
+
+
+def test_the_query_filters_the_tenant_without_rls():
+    if not _db_reachable():
+        if _REQUIRE:
+            pytest.fail("SAHOOL_REQUIRE_LIVE_PG=1 but the database is unreachable")
+        pytest.skip("no live Postgres (set SAHOOL_REQUIRE_LIVE_PG=1 to make this a failure)")
+    _check_sample(asyncio.run(_sample(None)))
+
+
+def _check_sample(rows: list[dict]) -> None:
     tag = rows[0]["tag"] if rows else ""
     got = {row["field_id"]: (row["crop"], row["sowing_date"], row["season_end"]) for row in rows}
     assert got == {
