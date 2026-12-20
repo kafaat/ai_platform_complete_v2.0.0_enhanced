@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SEED: a0225ec27bac3185bde173b97fb859b86bae1c0b
+  SEED: f0ddf98c21a42fbe302a5740941351bbda7538ff
   RED: b8234216f3961472743c47f03ba569559b058156
   PARENT: 7b38a8c86eb8e6b6c3175d6de7b66c52b33ac66b
 jobs:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: a0225ec27bac3185bde173b97fb859b86bae1c0b
+          ref: f0ddf98c21a42fbe302a5740941351bbda7538ff
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -31,8 +31,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SEED"
-          test "$(git rev-parse HEAD^^)" = "$RED"
-          test "$(git rev-parse HEAD^^^^)" = "$PARENT"
+          test "$(git rev-parse HEAD^^^)" = "$RED"
+          test "$(git rev-parse HEAD^^^^^)" = "$PARENT"
           export PYTHONPATH="$PWD/services/sahool-platform:$PWD"
           mkdir -p "$RUNNER_TEMP/verified"
           t=services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py
