@@ -8354,7 +8354,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 92,
+    "line": 97,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/profile",
     "function": "current_profile"
@@ -8362,7 +8362,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 107,
+    "line": 112,
     "method": "GET",
     "path": "/v1/fields/{field_id}/soil/profile/history",
     "function": "profile_history"
@@ -8370,7 +8370,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 150,
+    "line": 155,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/evidence",
     "function": "ingest_typed_evidence"
@@ -8378,7 +8378,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/canonical.py",
-    "line": 221,
+    "line": 226,
     "method": "GET",
     "path": "/v1/soil/cutover/readiness",
     "function": "soil_cutover_readiness"

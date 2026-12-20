@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 939,
+      "evidence_count": 941,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -839,6 +839,8 @@
         "services/soil-service/test_soil_snapshot_identity.py",
         "services/soil-service/test_soil_standards_compliance.py",
         "services/soil-service/test_soil_supersession_current_pointer.py",
+        "services/soil-service/test_synthetic_learning.py",
+        "services/soil-service/test_synthetic_provenance.py",
         "services/supervisor-agent/answer_provenance.py",
         "services/supervisor-agent/main.py",
         "services/supervisor-agent/routers/agent.py",
@@ -1664,7 +1666,7 @@
       "kind": "lineage_stage",
       "stage": "decision",
       "order": 3,
-      "evidence_count": 228,
+      "evidence_count": 230,
       "owners": [
         "database",
         "decision-service",
@@ -1895,6 +1897,8 @@
         "services/soil-service/test_soil_p4_learning_owner.py",
         "services/soil-service/test_soil_p4_parent_scope.py",
         "services/soil-service/test_soil_p5_learning_replay_source.py",
+        "services/soil-service/test_synthetic_learning.py",
+        "services/soil-service/test_synthetic_provenance.py",
         "services/vegetation-analysis-service/decision_bridge.py",
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
@@ -3720,7 +3724,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 939,
+      "source_evidence_count": 941,
       "target_evidence_count": 636,
       "static_supported": true,
       "runtime_verified": false
@@ -3833,7 +3837,7 @@
         "services/sahool-platform/core/work_order_from_recommendation.py"
       ],
       "source_evidence_count": 636,
-      "target_evidence_count": 228,
+      "target_evidence_count": 230,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3944,7 +3948,7 @@
         "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
         "shared/ai/recommendation_runtime/human_review_repository.py"
       ],
-      "source_evidence_count": 228,
+      "source_evidence_count": 230,
       "target_evidence_count": 482,
       "static_supported": true,
       "runtime_verified": false
@@ -4216,5 +4220,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "fd70142e8f286b1a2300af5be7e344f6cb3fd4b7bab8c73b52d6abf374d2c70b"
+  "content_sha256": "61c357e39dbf020980442ac03264b433c1f110a7cac15d35367781e61fd57feb"
 }

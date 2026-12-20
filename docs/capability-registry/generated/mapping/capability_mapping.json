@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8160,
+    "files_scanned": 8162,
     "files_by_kind": {
       "backend": 1340,
       "database": 400,
       "governance": 92,
       "mobile": 427,
       "other": 2326,
-      "tests": 2951,
+      "tests": 2953,
       "web": 624
     },
-    "unmapped_artifacts": 3885,
+    "unmapped_artifacts": 3886,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4477,
+      "python_functional": 4479,
       "raw": 3683
     },
-    "test_dependency_files": 2286,
-    "test_dependency_edges": 7212,
-    "test_dependency_bounded_files": 1326,
+    "test_dependency_files": 2288,
+    "test_dependency_edges": 7219,
+    "test_dependency_bounded_files": 1328,
     "test_dependency_unresolved_relations": 21
   },
   "capabilities": [
@@ -31703,6 +31703,14 @@
           ]
         },
         {
+          "path": "services/soil-service/routers/canonical.py",
+          "score": 8,
+          "signals": [
+            "content:Soil profile",
+            "dedup:Soil profile=soil profile"
+          ]
+        },
+        {
           "path": "services/soil-service/routers/p4_workflow.py",
           "score": 8,
           "signals": [
@@ -31737,6 +31745,10 @@
           "score": 8
         },
         {
+          "value": "/v1/fields/{field_id}/soil/evidence @ services/soil-service/routers/canonical.py:154",
+          "score": 8
+        },
+        {
           "value": "/v1/fields/{field_id}/soil/executions @ services/soil-service/routers/p4_workflow.py:72",
           "score": 8
         },
@@ -31745,7 +31757,23 @@
           "score": 8
         },
         {
+          "value": "/v1/fields/{field_id}/soil/observations @ services/soil-service/routers/canonical.py:61",
+          "score": 8
+        },
+        {
           "value": "/v1/fields/{field_id}/soil/outcomes @ services/soil-service/routers/p4_workflow.py:114",
+          "score": 8
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/profile @ services/soil-service/routers/canonical.py:96",
+          "score": 8
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/profile/history @ services/soil-service/routers/canonical.py:111",
+          "score": 8
+        },
+        {
+          "value": "/v1/fields/{field_id}/soil/profile/rebuild @ services/soil-service/routers/canonical.py:78",
           "score": 8
         },
         {
@@ -31754,6 +31782,14 @@
         },
         {
           "value": "/v1/soil/action-policies @ services/soil-service/routers/p4_workflow.py:35",
+          "score": 8
+        },
+        {
+          "value": "/v1/soil/cutover/readiness @ services/soil-service/routers/canonical.py:225",
+          "score": 8
+        },
+        {
+          "value": "/v1/soil/observations @ services/soil-service/routers/canonical.py:21",
           "score": 8
         }
       ],
@@ -32019,8 +32055,8 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 8,
-        "routes": 9,
+        "backend": 9,
+        "routes": 16,
         "database": 14,
         "events": 20,
         "web": 0,
@@ -33070,7 +33106,7 @@
           "score": 12
         },
         {
-          "value": "soil-profile.v1 @ services/soil-service/profile_composer.py:299",
+          "value": "soil-profile.v1 @ services/soil-service/profile_composer.py:303",
           "score": 12
         },
         {
@@ -45906,10 +45942,6 @@
       "kind": "backend"
     },
     {
-      "path": "services/soil-service/routers/canonical.py",
-      "kind": "backend"
-    },
-    {
       "path": "services/soil-service/routers/health.py",
       "kind": "backend"
     },
@@ -46123,6 +46155,14 @@
     },
     {
       "path": "services/soil-service/test_soil_validation.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_synthetic_learning.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_synthetic_provenance.py",
       "kind": "tests"
     },
     {
@@ -79040,6 +79080,57 @@
           "source": "services/soil-service/main.py",
           "kind": "import",
           "line": 19
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_synthetic_learning.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p4_governance.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/soil-service/profile_composer.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/soil-service/test_canonical_soil_profile.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "shared/contracts/soil/p4.py",
+          "kind": "import",
+          "line": 10
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_synthetic_provenance.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p4_governance.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/soil-service/profile_composer.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "shared/contracts/soil/p4.py",
+          "kind": "import",
+          "line": 10
         }
       ],
       "unresolved": []

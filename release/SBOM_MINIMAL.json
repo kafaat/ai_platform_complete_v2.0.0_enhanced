@@ -41765,7 +41765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4d978bc1636d55baca941075f7c6f4d416045e5ae19a007f405eab9789a55d44"
+          "content": "04b7de6516c1b125ee843747b0962cf9bc4e3dfd04570143ad29d27f17adece6"
         }
       ],
       "name": "services/soil-service/p4_governance.py",
@@ -41825,7 +41825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7105e7d2f79ae462fd5003e643f52a77898f438f0d552338fb662b407bd1194c"
+          "content": "75436718cc6d85ad3cdfaa2e36b133c2297f938ea2ab7ae9adbb95921e6ff7f3"
         }
       ],
       "name": "services/soil-service/profile_composer.py",
@@ -41885,7 +41885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b56b61b734b2573b26eec73bc514a994135b9c5591b1e866af6f160433bd3728"
+          "content": "bb53ed7c2f8641f13d08193bee6e3e25e2655a1b2eb6d844232ccf651fa78ffb"
         }
       ],
       "name": "services/soil-service/routers/canonical.py",
@@ -42579,6 +42579,26 @@
         }
       ],
       "name": "services/soil-service/test_soil_validation.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "68e6a40469d283e29e689223fca77792fcb135602aa344d463dde9c920f7976c"
+        }
+      ],
+      "name": "services/soil-service/test_synthetic_learning.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ffbf2f0ce9d5e3ddd411bdf64ceca8c2ff2026e12763b150c182efab33522799"
+        }
+      ],
+      "name": "services/soil-service/test_synthetic_provenance.py",
       "type": "file"
     },
     {

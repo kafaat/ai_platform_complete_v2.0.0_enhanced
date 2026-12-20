@@ -1043,10 +1043,10 @@ soil-service,services/soil-service/main.py,220,GET,/runtime-identity,runtime_evi
 soil-service,services/soil-service/routers/canonical.py,22,POST,/v1/soil/observations,create_observation
 soil-service,services/soil-service/routers/canonical.py,62,GET,/v1/fields/{field_id}/soil/observations,observations
 soil-service,services/soil-service/routers/canonical.py,79,POST,/v1/fields/{field_id}/soil/profile/rebuild,rebuild_profile
-soil-service,services/soil-service/routers/canonical.py,92,GET,/v1/fields/{field_id}/soil/profile,current_profile
-soil-service,services/soil-service/routers/canonical.py,107,GET,/v1/fields/{field_id}/soil/profile/history,profile_history
-soil-service,services/soil-service/routers/canonical.py,150,POST,/v1/fields/{field_id}/soil/evidence,ingest_typed_evidence
-soil-service,services/soil-service/routers/canonical.py,221,GET,/v1/soil/cutover/readiness,soil_cutover_readiness
+soil-service,services/soil-service/routers/canonical.py,97,GET,/v1/fields/{field_id}/soil/profile,current_profile
+soil-service,services/soil-service/routers/canonical.py,112,GET,/v1/fields/{field_id}/soil/profile/history,profile_history
+soil-service,services/soil-service/routers/canonical.py,155,POST,/v1/fields/{field_id}/soil/evidence,ingest_typed_evidence
+soil-service,services/soil-service/routers/canonical.py,226,GET,/v1/soil/cutover/readiness,soil_cutover_readiness
 soil-service,services/soil-service/routers/health.py,24,GET,/healthz,health
 soil-service,services/soil-service/routers/health.py,24,GET,/health,health
 soil-service,services/soil-service/routers/health.py,29,GET,/readyz,readyz

@@ -2753,6 +2753,7 @@
         "services/sahool-platform/tests/test_edge_sync_detection_provenance.py",
         "services/sahool-platform/tests/test_season_spatial_provenance.py",
         "services/soil-service/test_soil_observation_provenance.py",
+        "services/soil-service/test_synthetic_provenance.py",
         "services/weather-service/tests/test_archive_model_provenance.py",
         "services/weather-service/tests/test_canonical_weather_state.py",
         "services/weather-service/tests/test_provider_grid_cell_provenance.py",
@@ -2765,8 +2766,7 @@
         "tests_v9/test_sot_provenance_guard.py",
         "tests_v9/test_v239_detection_provenance_live_pg.py",
         "tests_v9/test_water_ledger_et0_provenance_live_pg.py",
-        "tests_v9/test_water_ledger_rain_provenance.py",
-        "tests_v9/test_wofost_weather_provenance.py"
+        "tests_v9/test_water_ledger_rain_provenance.py"
       ],
       "runtime": {
         "metrics": [],
@@ -2817,6 +2817,9 @@
         "GeoPard": null,
         "Cropwise": null,
         "Farmonaut": null
+      },
+      "evidence_truncated": {
+        "tests": 1
       }
     },
     {
@@ -4960,7 +4963,7 @@
         "POST /v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1852",
         "POST /v1/evidence/field-counts @ services/decision-service/main.py:1339",
         "POST /v1/evidence/vegetation-snapshots @ services/decision-service/main.py:665",
-        "POST /v1/fields/{field_id}/soil/evidence @ services/soil-service/routers/canonical.py:150",
+        "POST /v1/fields/{field_id}/soil/evidence @ services/soil-service/routers/canonical.py:155",
         "POST /v1/learning/reconcile-evidence @ services/decision-service/main.py:3238"
       ],
       "ui_consumers": [

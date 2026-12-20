@@ -10612,10 +10612,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/soil-service/routers/canonical.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/soil-service/routers/health.py",
     "kind": "backend"
   },
@@ -10829,6 +10825,14 @@
   },
   {
     "path": "services/soil-service/test_soil_validation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_synthetic_learning.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_synthetic_provenance.py",
     "kind": "tests"
   },
   {
