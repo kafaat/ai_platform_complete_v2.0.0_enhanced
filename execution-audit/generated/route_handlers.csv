@@ -941,9 +941,9 @@ sahool-platform,GET,/api/v1/wofost/crop-types,wofost_crop_types_endpoint,service
 sahool-platform,GET,/api/v1/wofost/adaptation-guidance,wofost_adaptation_endpoint,services/sahool-platform/api/routers/wofost.py,33
 sahool-platform,GET,/api/v1/analysis/yield,yield_analysis_endpoint,services/sahool-platform/api/routers/yield_analysis.py,35
 sahool-platform,POST,/api/v1/fields/{field_id}/yield-interval,field_yield_interval_endpoint,services/sahool-platform/api/routers/yield_interval.py,56
-sahool-platform,POST,/api/v1/fields/{field_id}/yield-maps/ingestions,ingest_yield_map,services/sahool-platform/api/routers/yield_map_ingestion.py,85
-sahool-platform,GET,/api/v1/fields/{field_id}/yield-maps/ingestions,list_yield_map_ingestions,services/sahool-platform/api/routers/yield_map_ingestion.py,258
-sahool-platform,GET,/api/v1/fields/{field_id}/yield-map-records,query_yield_map_records,services/sahool-platform/api/routers/yield_map_ingestion.py,292
+sahool-platform,POST,/api/v1/fields/{field_id}/yield-maps/ingestions,ingest_yield_map,services/sahool-platform/api/routers/yield_map_ingestion.py,87
+sahool-platform,GET,/api/v1/fields/{field_id}/yield-maps/ingestions,list_yield_map_ingestions,services/sahool-platform/api/routers/yield_map_ingestion.py,288
+sahool-platform,GET,/api/v1/fields/{field_id}/yield-map-records,query_yield_map_records,services/sahool-platform/api/routers/yield_map_ingestion.py,322
 sam2-inference,POST,/v1/predict,predict,services/sam2-inference/main.py,48
 sam2-inference,GET,/healthz,healthz,services/sam2-inference/main.py,130
 sam2-inference,GET,/health,legacy_health,services/sam2-inference/main.py,135

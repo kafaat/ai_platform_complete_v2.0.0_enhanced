@@ -19481,15 +19481,15 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/fields/{field_id}/yield-map-records @ services/sahool-platform/api/routers/yield_map_ingestion.py:291",
+          "value": "/api/v1/fields/{field_id}/yield-map-records @ services/sahool-platform/api/routers/yield_map_ingestion.py:321",
           "score": 48
         },
         {
-          "value": "/api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:254",
+          "value": "/api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:284",
           "score": 48
         },
         {
-          "value": "/api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:80",
+          "value": "/api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:82",
           "score": 48
         },
         {
@@ -19561,7 +19561,7 @@
       ],
       "events": [
         {
-          "value": "api.routers.yield_map_ingestion._assert_field_in_tenant @ services/sahool-platform/tests/test_yield_map_ingestion.py:360",
+          "value": "api.routers.yield_map_ingestion._assert_field_in_tenant @ services/sahool-platform/tests/test_yield_map_ingestion.py:362",
           "score": 48
         }
       ],
