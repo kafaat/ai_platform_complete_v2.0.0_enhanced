@@ -42335,7 +42335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "791e8ee8a418a2d95eb9b11aab9f3cd11bd2b418c539bc170372e25f504ab8b4"
+          "content": "ff9ed118fc4fb871f9d14081ee393963faa869114a34fcf6112d23864b73f33c"
         }
       ],
       "name": "services/soil-service/spatial_validation.py",
@@ -45855,6 +45855,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "1754538ff1c5d0b7ceedd7a54735b199a57287b9ecbfbadf831a4055b39edf66"
+        }
+      ],
+      "name": "shared/feature_store/geo_training.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "e9c223e12ddac62064df5e8cca3e05f86024f0f342948f39e94c94e6578ecac7"
         }
       ],
@@ -46009,6 +46019,16 @@
         }
       ],
       "name": "shared/gis/phase5_runtime.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c3d81e59dfb9aa9585fe2b9fb9fadfcb9a58deca09061a52dada8ba06391afa3"
+        }
+      ],
+      "name": "shared/gis/spatial_buffer.py",
       "type": "file"
     },
     {

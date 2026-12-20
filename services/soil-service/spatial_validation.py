@@ -14,6 +14,7 @@ from collections import defaultdict
 from statistics import fmean
 
 from shared.contracts.soil.p5 import FieldValidationRecord, ValidationPoint
+from shared.gis.spatial_buffer import distance_m, outside_buffer
 
 MODEL = "soil-spatial-knn3-v1"
 TARGETS = {"salinity": ("ec_ds_m", "dS/m"), "texture_probability": ("clay_pct", "%")}
@@ -23,10 +24,7 @@ MAX_SAMPLES = 1000
 
 
 def _distance(a: ValidationPoint, b: ValidationPoint) -> float:
-    x, y = math.radians(a.latitude), math.radians(b.latitude)
-    d = math.radians(a.longitude - b.longitude)
-    h = math.sin((x - y) / 2) ** 2 + math.cos(x) * math.cos(y) * math.sin(d / 2) ** 2
-    return 12742000 * math.asin(math.sqrt(min(1.0, h)))
+    return distance_m((a.latitude, a.longitude), (b.latitude, b.longitude))
 
 
 def _block(point):
@@ -107,8 +105,12 @@ def spatial_predictions(
             for r in rows
             if r.field_id not in held
             and all(
-                _distance(r.sample_point, t.sample_point)
-                >= BUFFER_M + r.gps_accuracy_m + t.gps_accuracy_m
+                outside_buffer(
+                    _distance(r.sample_point, t.sample_point),
+                    BUFFER_M,
+                    r.gps_accuracy_m,
+                    t.gps_accuracy_m,
+                )
                 for t in test
             )
         ]

@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8217,
+    "files_scanned": 8221,
     "files_by_kind": {
       "backend": 1344,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2338,
-      "tests": 2988,
+      "other": 2341,
+      "tests": 2989,
       "web": 626
     },
-    "unmapped_artifacts": 3911,
+    "unmapped_artifacts": 3912,
     "ambiguous_artifacts": 293,
     "files_by_reading": {
-      "python_functional": 4528,
-      "raw": 3689
+      "python_functional": 4531,
+      "raw": 3690
     },
-    "test_dependency_files": 2322,
-    "test_dependency_edges": 7306,
-    "test_dependency_bounded_files": 1356,
+    "test_dependency_files": 2323,
+    "test_dependency_edges": 7307,
+    "test_dependency_bounded_files": 1357,
     "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
@@ -47120,6 +47120,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests/phase6/test_geo_training.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests/phase6/test_ml_quality_bridge.py",
       "kind": "tests"
     },
@@ -82451,6 +82455,19 @@
           "source": "shared/feature_store/__init__.py",
           "kind": "import",
           "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests/phase6/test_geo_training.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/feature_store/geo_training.py",
+          "kind": "import",
+          "line": 7
         }
       ],
       "unresolved": []

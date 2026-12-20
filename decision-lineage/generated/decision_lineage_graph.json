@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 969,
+      "evidence_count": 970,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -983,6 +983,7 @@
         "shared/farmland_operations/__init__.py",
         "shared/farmland_water/__init__.py",
         "shared/farmland_water/review.py",
+        "shared/feature_store/geo_training.py",
         "shared/feature_store/practice_review.py",
         "shared/feature_store/runtime.py",
         "shared/federated_agent_runtime.py",
@@ -3787,7 +3788,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 969,
+      "source_evidence_count": 970,
       "target_evidence_count": 640,
       "static_supported": true,
       "runtime_verified": false
@@ -4286,5 +4287,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "8d56ce143c922f420f0316ee7ef84ebd05d69486f9dff93c1ccaed769a797081"
+  "content_sha256": "49df9e0cac8a38a6a3f5f2af76f856ba80ae978cbf151d8e5f4beb9c0fbf2a6c"
 }

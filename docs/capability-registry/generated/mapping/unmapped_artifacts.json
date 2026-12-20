@@ -11544,6 +11544,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests/phase6/test_geo_training.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests/phase6/test_ml_quality_bridge.py",
     "kind": "tests"
   },
