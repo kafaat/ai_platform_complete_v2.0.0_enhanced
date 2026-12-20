@@ -1,0 +1,101 @@
+name: Export measured Farmland 1934 and 1947 generated trees
+on:
+  push:
+    branches: ['ci/export-farmland-1934-1947-20261220']
+    paths: ['.github/workflows/farmland-1934-1947-verified-export.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - number: "1934"
+            seed: "0754dbae74ebb9dcfacd8ea48024896893963a1d"
+            base: "e338ed954f479c4944e531888610200d297ced83"
+            seed_tree: "7d08eb6f08f064d234653262cae5928a09c49cfb"
+            generated_tree: "b422bfdcb149a0503777fa21f51975d0bc58a499"
+            run_id: "50552115866"
+            artifact: "17336038514"
+            digest: "8d116d7eac9e2dfcdec142f65c9c06e1c41c3488d1e10cb20b3855d4ec0c78cd"
+            source: "codex/farmland-outcome-tenant-proof-20261219"
+            target: "refs/heads/ci/evidence-farmland-1934-verified-0754dbae"
+            green: "46"
+          - number: "1947"
+            seed: "42caf794056b9286d6385866534bd463d735c742"
+            base: "0754dbae74ebb9dcfacd8ea48024896893963a1d"
+            seed_tree: "df6a6620789e1af392e37e9e38bf920cfac2a2df"
+            generated_tree: "e5c9a5831122df196c3654659ad3c0a40e76e561"
+            run_id: "50552503931"
+            artifact: "17337551010"
+            digest: "fba748f5d3b9d48b6bf1fa14c6664d89237988c7b580826c1a38a6621759164f"
+            source: "codex/farmland-learning-tenant-proof-20261219"
+            target: "refs/heads/ci/evidence-farmland-1947-verified-42caf794"
+            green: "58"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ matrix.seed }}
+          fetch-depth: 0
+      - name: Verify and export only the measured generated tree to an isolated ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEED: ${{ matrix.seed }}
+          BASE: ${{ matrix.base }}
+          SEED_TREE: ${{ matrix.seed_tree }}
+          GEN_TREE: ${{ matrix.generated_tree }}
+          RUN_ID: ${{ matrix.run_id }}
+          ARTIFACT: ${{ matrix.artifact }}
+          DIGEST: ${{ matrix.digest }}
+          SOURCE: ${{ matrix.source }}
+          TARGET: ${{ matrix.target }}
+          GREEN: ${{ matrix.green }}
+          MAIN: 7224b90a74ff2111fe80a539459c1646b930cac5
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SEED_TREE"
+          test "$(git ls-remote origin "refs/heads/$SOURCE" | cut -f1)" = "$SEED"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$MAIN"
+          test "$(git ls-remote origin refs/heads/codex/farmland-outcome-tenant-proof-20261219 | cut -f1)" = 0754dbae74ebb9dcfacd8ea48024896893963a1d
+          test -z "$(git ls-remote origin "$TARGET")"
+          git merge-base --is-ancestor e338ed954f479c4944e531888610200d297ced83 "$MAIN"
+          test -z "$(git diff --name-only e338ed954f479c4944e531888610200d297ced83 "$MAIN" -- . ':!sahool-brain/**')"
+          git merge-base --is-ancestor "$BASE" "$SEED"
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.conclusion' | grep -Fx success
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT" --jq '.workflow_run.id' | grep -Fx "$RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > verified.zip
+          echo "$DIGEST  verified.zip" | sha256sum -c -
+          mkdir verified-export
+          cd verified-export
+          unzip -q ../verified.zip
+          sha256sum -c SHA256SUMS
+          grep -Fx "seed=$SEED" identity
+          grep -Fx "base_observed=$BASE" identity
+          grep -Fx "seed_tree=$SEED_TREE" identity
+          grep -Fx "generated_tree=$GEN_TREE" identity
+          grep -F '10 failed' red.txt
+          grep -F "$GREEN passed" green.txt
+          cd "$GITHUB_WORKSPACE"
+          git apply --index "$RUNNER_TEMP/verified-export/generated.patch"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | wc -l)" = 33
+          git diff --cached --exit-code -- .github/workflows services shared tests tests_v9 migrations mobile frontend/src frontend/e2e
+          git diff --cached --name-status | diff -u "$RUNNER_TEMP/verified-export/paths.txt" -
+          tree=$(git write-tree)
+          test "$tree" = "$GEN_TREE"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: export verified Farmland generated tree'
+          test "$(git rev-parse HEAD^)" = "$SEED"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$GEN_TREE"
+          test "$(git ls-remote origin "refs/heads/$SOURCE" | cut -f1)" = "$SEED"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$MAIN"
+          test "$(git ls-remote origin refs/heads/codex/farmland-outcome-tenant-proof-20261219 | cut -f1)" = 0754dbae74ebb9dcfacd8ea48024896893963a1d
+          git push origin "HEAD:$TARGET"
+          echo "VERIFIED_EXPORT_COMMIT=$(git rev-parse HEAD)"
+          echo "VERIFIED_EXPORT_TREE=$tree"
