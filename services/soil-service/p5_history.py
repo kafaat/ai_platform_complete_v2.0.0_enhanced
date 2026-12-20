@@ -24,15 +24,17 @@ class _Snapshot:
 async def load_training_dataset(pool, *, tenant_id, dataset_id, field_owner):
     rows = []
     try:
-        async with pool.acquire() as conn, conn.transaction(
-            isolation="repeatable_read", readonly=True
+        async with (
+            pool.acquire() as conn,
+            conn.transaction(isolation="repeatable_read", readonly=True),
         ):
             await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
             saved = await conn.fetchrow(
                 """SELECT name, version, eligible_for_training, payload
                    FROM soil_learning_datasets
                    WHERE tenant_id=$1 AND dataset_id=$2 AND field_id='dataset'""",
-                tenant_id, dataset_id,
+                tenant_id,
+                dataset_id,
             )
             if saved is None:
                 return None
@@ -40,9 +42,12 @@ async def load_training_dataset(pool, *, tenant_id, dataset_id, field_owner):
             payload = json.loads(raw) if isinstance(raw, str) else raw
             m = LearningDatasetManifest.model_validate(payload)
             if (
-                m.tenant_id != tenant_id or m.dataset_id != dataset_id
-                or m.name != saved["name"] or m.version != saved["version"]
-                or saved["eligible_for_training"] is not True or m.created_at.utcoffset() is None
+                m.tenant_id != tenant_id
+                or m.dataset_id != dataset_id
+                or m.name != saved["name"]
+                or m.version != saved["version"]
+                or saved["eligible_for_training"] is not True
+                or m.created_at.utcoffset() is None
             ):
                 raise DatasetUnavailable()
             for key in [*m.source_learning_ids, *m.excluded_learning_rows]:
@@ -53,7 +58,10 @@ async def load_training_dataset(pool, *, tenant_id, dataset_id, field_owner):
                     raise DatasetUnavailable()
                 rows.append(row)
             replay = build_learning_manifest(
-                tenant_id=tenant_id, name=m.name, version=m.version, learning_rows=rows,
+                tenant_id=tenant_id,
+                name=m.name,
+                version=m.version,
+                learning_rows=rows,
                 feature_schema_version=m.feature_schema_version,
                 target_schema_version=m.target_schema_version,
             )

@@ -1802,16 +1802,12 @@ async def list_decision_records(
         await conn.close()
 
 
-async def read_soil_execution_approval(
-    *, tenant_id: str, decision_id: str
-) -> dict | None:
+async def read_soil_execution_approval(*, tenant_id: str, decision_id: str) -> dict | None:
     """Return only the reviewed soil plan, from one owner-side snapshot."""
     conn = await _connect()
     try:
         async with conn.transaction(readonly=True):
-            await conn.execute(
-                "SELECT set_config('app.current_tenant', $1, true)", tenant_id
-            )
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
             row = await conn.fetchrow(
                 """SELECT d.field_id, d.season_id, d.decision_value, d.decision_value_digest,
                           d.candidate_lineage_id, r.review_id, r.reviewed_by, r.reviewed_at
@@ -1833,10 +1829,7 @@ async def read_soil_execution_approval(
     if not row:
         return None
     value = _jsonish(row["decision_value"])
-    if (
-        not isinstance(value, dict)
-        or decision_value_digest(value) != row["decision_value_digest"]
-    ):
+    if not isinstance(value, dict) or decision_value_digest(value) != row["decision_value_digest"]:
         return None
     plan = value.get("soil_execution")
     if not isinstance(plan, dict) or value.get("season_id") != row["season_id"]:
@@ -1871,10 +1864,7 @@ async def read_soil_execution_approval(
                 "decision_value_digest",
             )
         },
-        **{
-            key: plan.get(key)
-            for key in ("action_type", "profile_hash", "planned", "valid_until")
-        },
+        **{key: plan.get(key) for key in ("action_type", "profile_hash", "planned", "valid_until")},
     }
 
 

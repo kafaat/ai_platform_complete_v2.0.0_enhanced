@@ -188,17 +188,13 @@ async def test_profile_composer_action_names(monkeypatch, action, canonical, blo
         completeness_score=1,
         quality_gate={"passed": True},
         selection_policy_version="test",
-        blocked_use=[]
-        if blocked is None
-        else [action if blocked == "original" else canonical],
+        blocked_use=[] if blocked is None else [action if blocked == "original" else canonical],
         allowed_use=[canonical],
     )
     # Isolate permission vocabulary from the separate measured-depth and freshness gate.
     from types import SimpleNamespace
 
-    monkeypatch.setattr(
-        p4_governance, "evaluate_action", lambda *_: SimpleNamespace(allowed=True)
-    )
+    monkeypatch.setattr(p4_governance, "evaluate_action", lambda *_: SimpleNamespace(allowed=True))
     conn = AsyncMock()
     conn.fetchval.return_value = profile
     check = p4_store._check_execution(

@@ -66,9 +66,7 @@ def test_reviewed_soil_plan(case):
         conn = await asyncpg.connect(os.environ["DATABASE_URL"])
         try:
             async with conn.transaction():
-                await conn.execute(
-                    "SELECT set_config('app.current_tenant',$1,true)", tenant
-                )
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
                 await conn.execute(
                     """INSERT INTO decision_record
                     (decision_id, tenant_id, field_id, season_id, decision_type, stage, decision_value,
