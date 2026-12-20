@@ -1802,6 +1802,82 @@ async def list_decision_records(
         await conn.close()
 
 
+async def read_soil_execution_approval(
+    *, tenant_id: str, decision_id: str
+) -> dict | None:
+    """Return only the reviewed soil plan, from one owner-side snapshot."""
+    conn = await _connect()
+    try:
+        async with conn.transaction(readonly=True):
+            await conn.execute(
+                "SELECT set_config('app.current_tenant', $1, true)", tenant_id
+            )
+            row = await conn.fetchrow(
+                """SELECT d.field_id, d.season_id, d.decision_value, d.decision_value_digest,
+                          d.candidate_lineage_id, r.review_id, r.reviewed_by, r.reviewed_at
+                     FROM decision_record d
+                     JOIN decision_reviews r ON r.tenant_id=d.tenant_id
+                      AND r.decision_id=d.decision_id
+                      AND r.candidate_lineage_id=d.candidate_lineage_id
+                      AND r.approved_decision_value_digest=d.decision_value_digest
+                    WHERE d.tenant_id=$1::uuid AND d.decision_id=$2
+                      AND d.decision_type='soil_execution'
+                      AND d.stage='candidate' AND d.review_state='approved'
+                      AND r.action='approve' AND r.new_state='approved'
+                      AND r.previous_state='pending_approval'""",
+                tenant_id,
+                decision_id,
+            )
+    finally:
+        await conn.close()
+    if not row:
+        return None
+    value = _jsonish(row["decision_value"])
+    if (
+        not isinstance(value, dict)
+        or decision_value_digest(value) != row["decision_value_digest"]
+    ):
+        return None
+    plan = value.get("soil_execution")
+    if not isinstance(plan, dict) or value.get("season_id") != row["season_id"]:
+        return None
+    if (
+        not (row["candidate_lineage_id"] or "").strip()
+        or value.get("candidate_lineage_id") != row["candidate_lineage_id"]
+        or not isinstance(plan.get("planned"), dict)
+        or not plan["planned"]
+    ):
+        return None
+    try:
+        valid_until = datetime.fromisoformat(plan["valid_until"])
+        if not row["reviewed_at"] <= datetime.now(UTC) < valid_until:
+            return None
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    if value.get("field_id") != row["field_id"] or value.get("tenant_id") != tenant_id:
+        return None
+    return {
+        "authoritative": True,
+        "tenant_id": tenant_id,
+        "decision_id": decision_id,
+        **{
+            key: row[key]
+            for key in (
+                "field_id",
+                "season_id",
+                "review_id",
+                "reviewed_by",
+                "reviewed_at",
+                "decision_value_digest",
+            )
+        },
+        **{
+            key: plan.get(key)
+            for key in ("action_type", "profile_hash", "planned", "valid_until")
+        },
+    }
+
+
 async def read_decision_lineage(
     *, tenant_id: str, limit: int, decision_id: str | None = None, field_id: str | None = None
 ) -> dict[str, Any]:

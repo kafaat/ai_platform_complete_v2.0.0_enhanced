@@ -1,0 +1,48 @@
+name: W4 integrated evidence
+on:
+  push:
+    branches: ['codex/w4-evidence-20261220']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-dev.txt -r services/soil-service/requirements.txt numpy shapely jsonschema pyyaml reportlab python-multipart
+      - name: Test water and harvest
+        run: |
+          export PYTHONPATH=$PWD/services/sahool-platform:$PWD
+          python -m pytest -o addopts= --asyncio-mode=auto -q services/sahool-platform/tests/{test_historical_season_context,test_yield_map_ingestion,test_yield_intelligence_wiring,test_v26_zero_yield_map}.py tests_v9/{test_historical_season_bridge_static,test_farm_water_ledger_projection,test_v215_yield_map_ingestion_static}.py
+      - name: Test raster and economics
+        if: always()
+        run: |
+          export PYTHONPATH=$PWD/services/raster-service:$PWD
+          python -m pytest -o addopts= --asyncio-mode=auto -q services/raster-service/test_{atomic_observation,observation_outbox,observation_sweep}.py tests_v9/test_season_cost_reconciliation.py
+      - name: Soil owner replay on isolated PostgreSQL
+        if: always()
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          export PGHOST="$RUNNER_TEMP" PGPORT=55474 PGDATABASE=postgres
+          initdb -D "$RUNNER_TEMP/w4" -A trust --no-locale -E UTF8
+          pg_ctl -D "$RUNNER_TEMP/w4" -o "-c listen_addresses='' -k $PGHOST -p $PGPORT" -l "$RUNNER_TEMP/db.log" start
+          trap 'pg_ctl -D "$RUNNER_TEMP/w4" stop -m fast' EXIT
+          sed -n '13,50p' migrations/v9_rls_tenant_isolation.sql | psql -v ON_ERROR_STOP=1
+          for v in 155 157 159 161 164 165; do psql -v ON_ERROR_STOP=1 -f migrations/v${v}_soil*.sql; done
+          psql -v ON_ERROR_STOP=1 -c 'CREATE ROLE soiltest LOGIN NOSUPERUSER NOBYPASSRLS; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO soiltest; GRANT USAGE ON SEQUENCE soil_profile_projection_jobs_job_id_seq TO soiltest'
+          export TEST_DATABASE_URL="postgresql://soiltest@/postgres?host=$PGHOST&port=$PGPORT"
+          export PYTHONPATH=$PWD/services/soil-service:$PWD:$PWD/services/sahool-platform
+          python -m pytest -o addopts= --asyncio-mode=auto -q services/soil-service tests_v9/test_soil_p4_multisource_e2e.py
+          createdb owner
+          export PGDATABASE=owner
+          for f in services/decision-service/migrations/*.sql; do psql -v ON_ERROR_STOP=1 -f "$f"; done
+          psql -v ON_ERROR_STOP=1 -c 'GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO soiltest; GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO soiltest'
+          export DATABASE_URL="postgresql://soiltest@/owner?host=$PGHOST&port=$PGPORT" DECISION_SERVICE_SOR_ENABLED=true
+          export PYTHONPATH=$PWD/services/decision-service:$PWD
+          python -m pytest -o addopts= -q services/decision-service/tests/test_soil_execution_approval.py

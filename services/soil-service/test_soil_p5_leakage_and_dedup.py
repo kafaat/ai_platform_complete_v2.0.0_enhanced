@@ -128,3 +128,39 @@ def test_manifest_with_unique_ids_stays_eligible():
     m = _manifest(_learning_rows([f"l{i}" for i in range(30)]))
     assert m.leakage_checks_passed is True
     assert m.eligible_for_training is True
+
+
+@pytest.mark.parametrize("flag", [True, False, "true", 1])
+def test_excluded_owner_rows_do_not_supply_the_thirtieth_label(flag):
+    rows = _learning_rows([f"l{i}" for i in range(30)])
+    rows[-1].update(eligible_for_training=flag, exclusion_reasons=["verification_pair_missing"])
+    manifest = _manifest(rows)
+    assert not manifest.eligible_for_training
+    assert manifest.excluded_learning_rows == {"l29": ["verification_pair_missing"]}
+    assert "l29" not in manifest.source_learning_ids
+    assert manifest.train_count + manifest.validation_count + manifest.test_count == 29
+
+
+def test_excluded_rows_are_audited_but_not_part_of_the_training_set():
+    rows = _learning_rows([f"l{i}" for i in range(31)])
+    rows[-1]["eligible_for_training"] = False
+    manifest = _manifest(rows)
+    assert manifest.eligible_for_training
+    assert manifest.excluded_learning_rows == {"l30": ["training_not_approved"]}
+    assert manifest.dataset_hash == _manifest(rows[:-1]).dataset_hash
+
+
+def test_repeated_id_cannot_be_both_eligible_and_excluded():
+    rows = _learning_rows([f"l{i}" for i in range(30)])
+    manifest = _manifest([*rows, dict(rows[-1], eligible_for_training=False)])
+    assert not manifest.eligible_for_training
+    assert "l29" not in manifest.source_learning_ids
+    assert "l29" in manifest.excluded_learning_rows
+
+
+def test_repeated_execution_cannot_count_as_independent_examples():
+    rows = _learning_rows([f"l{i}" for i in range(30)])
+    for i, row in enumerate(rows):
+        row["execution_id"] = f"e{i}"
+    rows[-1]["execution_id"] = rows[0]["execution_id"]
+    assert not _manifest(rows).eligible_for_training
