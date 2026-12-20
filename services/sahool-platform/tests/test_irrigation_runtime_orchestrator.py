@@ -1182,6 +1182,12 @@ async def _hourly_at_quarter_past(monkeypatch, *, horizon_hours):
 
     class QuarterPastConn(FakeConn):
         async def fetchval(self, sql, *args):
+            # This fixture has a stable source assignment but a finite aquifer quota.
+            # Do not conflate an interior assignment transition with well presence.
+            if "a.valid_from > $2" in sql:
+                assert args[0] == "f1" and args[3] == "t1"
+                assert args[1] == hour0 and args[2] == hour0 + timedelta(hours=horizon_hours)
+                return False
             if "field_irrigation_source_assignments" in sql:
                 return True
             return await super().fetchval(sql, *args)
