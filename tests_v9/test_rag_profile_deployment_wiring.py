@@ -445,6 +445,7 @@ def test_chaos_preflight_before_writing_env(tmp_path, dotenv, digest, error):
         },
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
     target = tmp_path / ".env"
