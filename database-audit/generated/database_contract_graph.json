@@ -22756,7 +22756,9 @@
     {
       "code_readers": [
         "services/field-management-service/fm_task_costs.py",
-        "services/sahool-platform/api/routers/simple_farm_book.py"
+        "services/sahool-platform/api/farm_ledger_amounts.py",
+        "services/sahool-platform/api/routers/simple_farm_book.py",
+        "services/sahool-platform/tests/test_w3_book_policy.py"
       ],
       "code_writers": [
         "services/field-management-service/fm_task_costs.py"

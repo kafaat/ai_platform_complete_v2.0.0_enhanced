@@ -1,5 +1,5 @@
 {
-  "edge_count": 1351,
+  "edge_count": 1353,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -6592,7 +6592,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://task_expense_links",
+      "to": "db://task_expense_links",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/simple_farm_book.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://task_expense_links",
+      "to": "db://task_expense_links",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/tests/test_w3_book_policy.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13530,7 +13550,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 738,
+    "READS": 740,
     "ROUTES_TO": 87,
     "WRITES": 454
   },
@@ -13547,8 +13567,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1193,
-      "resolved": 1192,
+      "observed": 1195,
+      "resolved": 1194,
       "unresolved_component_paths": 0
     }
   }

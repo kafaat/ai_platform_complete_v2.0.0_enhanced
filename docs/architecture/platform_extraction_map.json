@@ -6176,7 +6176,7 @@
       "function": "create_party",
       "method": "POST",
       "path": "/api/v1/farm-book/parties",
-      "line": 219,
+      "line": 222,
       "route_key": "api/routers/simple_farm_book.py::POST /api/v1/farm-book/parties::create_party",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6186,7 +6186,7 @@
       "function": "list_parties",
       "method": "GET",
       "path": "/api/v1/farm-book/parties",
-      "line": 251,
+      "line": 254,
       "route_key": "api/routers/simple_farm_book.py::GET /api/v1/farm-book/parties::list_parties",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6196,7 +6196,7 @@
       "function": "create_entry",
       "method": "POST",
       "path": "/api/v1/farm-book/entries",
-      "line": 433,
+      "line": 430,
       "route_key": "api/routers/simple_farm_book.py::POST /api/v1/farm-book/entries::create_entry",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6206,7 +6206,7 @@
       "function": "list_entries",
       "method": "GET",
       "path": "/api/v1/farm-book/entries",
-      "line": 632,
+      "line": 629,
       "route_key": "api/routers/simple_farm_book.py::GET /api/v1/farm-book/entries::list_entries",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6216,7 +6216,7 @@
       "function": "monthly_report",
       "method": "GET",
       "path": "/api/v1/farm-book/monthly",
-      "line": 667,
+      "line": 664,
       "route_key": "api/routers/simple_farm_book.py::GET /api/v1/farm-book/monthly::monthly_report",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6226,7 +6226,7 @@
       "function": "book_balances",
       "method": "GET",
       "path": "/api/v1/farm-book/balances",
-      "line": 707,
+      "line": 704,
       "route_key": "api/routers/simple_farm_book.py::GET /api/v1/farm-book/balances::book_balances",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6236,7 +6236,7 @@
       "function": "export_book",
       "method": "GET",
       "path": "/api/v1/farm-book/export",
-      "line": 733,
+      "line": 730,
       "route_key": "api/routers/simple_farm_book.py::GET /api/v1/farm-book/export::export_book",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"

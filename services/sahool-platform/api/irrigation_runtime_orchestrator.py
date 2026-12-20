@@ -26,6 +26,7 @@ from api.irrigation_source_binding import (
     approved_aquifer_plan_budget,
     aquifer_allocation_blocker,
     resolve_active_bindings,
+    source_assignment_transition_blocker,
     summarize_blend_water_quality,
 )
 from api.persisted_canonical_repositories import decode_jsonb, revalidate_persisted_irrigation_graph
@@ -685,7 +686,8 @@ async def orchestrate_irrigation_recommendation(
 
     # The daily recommendation already enforces this owner policy. Hourly is also
     # operational planning, so a configured source limit cannot be skipped here.
-    salinity = await _current_salinity_proof(conn, field_id=field_id, now=datetime.now(UTC))
+    salinity_checked_at = datetime.now(UTC)
+    salinity = await _current_salinity_proof(conn, field_id=field_id, now=salinity_checked_at)
     if reason := _salinity_blocker(salinity):
         return _blocked(
             field_id=field_id,
@@ -772,6 +774,17 @@ async def orchestrate_irrigation_recommendation(
     hours = [datetime.fromisoformat(item["hour"].replace("Z", "+00:00")) for item in hourly]
     window_start = min(datetime.now(UTC), min(hours))
     window_end = max(hours) + timedelta(hours=1)
+    # The current sample cannot qualify a different assignment later in the plan.
+    # Include the proof instant even if upstream I/O advanced the clock.
+    salinity_window_start = min(salinity_checked_at, min(hours))
+    if reason := await source_assignment_transition_blocker(
+        conn,
+        field_id,
+        tenant_id=tenant_id,
+        start=salinity_window_start,
+        end=window_end,
+    ):
+        return _blocked(field_id=field_id, reason=reason, requires_expert_review=True)
     blocker, aquifer_budget = await _aquifer_gate(
         conn, tenant_id=tenant_id, field_id=field_id, start=window_start, end=window_end
     )
@@ -884,6 +897,14 @@ async def orchestrate_irrigation_recommendation(
             water_salinity=current_salinity,
             requires_expert_review=True,
         )
+    if reason := await source_assignment_transition_blocker(
+        conn,
+        field_id,
+        tenant_id=tenant_id,
+        start=salinity_window_start,
+        end=window_end,
+    ):
+        return _blocked(field_id=field_id, reason=reason, requires_expert_review=True)
     if persist and schedule["status"] in {"verified", "degraded", "blocked"}:
         # The HTTP lease reopens after upstream I/O. Apply v287's write scope in
         # the final transaction, not merely the field's earlier read visibility.

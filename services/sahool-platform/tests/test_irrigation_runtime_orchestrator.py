@@ -978,6 +978,7 @@ async def _hourly_with_well(
     well_graph=False,
     source_checks=(True, True),
     binding_reads=None,
+    transition_reads=(False, False),
 ):
     """Real solver; source authority is a controlled unit-test seam, not a DB proof."""
 
@@ -1019,6 +1020,7 @@ async def _hourly_with_well(
         }
 
     binding_results = iter(binding_reads) if binding_reads is not None else None
+    transitions = iter(transition_reads)
 
     class WellConn(FakeConn):
         async def fetch(self, sql, *args):
@@ -1030,6 +1032,11 @@ async def _hourly_with_well(
             return await super().fetch(sql, *args)
 
         async def fetchval(self, sql, *args):
+            if "a.valid_from > $2" in sql:
+                value = next(transitions)
+                if isinstance(value, Exception):
+                    raise value
+                return value
             if "field_irrigation_source_assignments" in sql:
                 return well
             return await super().fetchval(sql, *args)
@@ -1175,6 +1182,12 @@ async def _hourly_at_quarter_past(monkeypatch, *, horizon_hours):
 
     class QuarterPastConn(FakeConn):
         async def fetchval(self, sql, *args):
+            # This fixture has a stable source assignment but a finite aquifer quota.
+            # Do not conflate an interior assignment transition with well presence.
+            if "a.valid_from > $2" in sql:
+                assert args[0] == "f1" and args[3] == "t1"
+                assert args[1] == hour0 and args[2] == hour0 + timedelta(hours=horizon_hours)
+                return False
             if "field_irrigation_source_assignments" in sql:
                 return True
             return await super().fetchval(sql, *args)
@@ -1389,3 +1402,30 @@ async def test_hourly_schedule_digest_carries_selected_salinity_evidence(monkeyp
     assert out["source_digests"]["water_salinity_digest"] == mod._digest(out["water_salinity"])
     assert out["execution_allowed"] is False
     assert out["persistence_status"] == "persisted"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "transitions,reason",
+    [
+        ((True,), "water_source_assignment_changes_in_horizon"),
+        ((False, True), "water_source_assignment_changes_in_horizon"),
+        ((None,), "water_source_binding_unresolved"),
+        ((False, OSError("database unavailable")), "water_source_binding_unresolved"),
+    ],
+)
+async def test_hourly_blocks_assignment_transitions_in_planning_window(
+    monkeypatch, transitions, reason
+):
+    row = _salinity_row()
+    out, _, conn = await _hourly_with_well(
+        monkeypatch,
+        None,
+        well=False,
+        binding_reads=([row], [row]),
+        transition_reads=transitions,
+    )
+    assert out["status"] == "blocked"
+    assert out["reason"] == reason
+    assert out["execution_allowed"] is False
+    assert conn.executed == []

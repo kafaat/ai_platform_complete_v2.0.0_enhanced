@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 979,
+      "evidence_count": 980,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -319,6 +319,7 @@
         "services/raster-service/test_cdse_empty_raster_not_cached.py",
         "services/raster-service/test_cdse_native_product.py",
         "services/raster-service/test_change_comparison_evidence.py",
+        "services/raster-service/test_change_detection_grid.py",
         "services/raster-service/test_cloud_mask_strategies.py",
         "services/raster-service/test_clp_encoding_contract.py",
         "services/raster-service/test_eo_season.py",
@@ -3822,7 +3823,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 979,
+      "source_evidence_count": 980,
       "target_evidence_count": 641,
       "static_supported": true,
       "runtime_verified": false
@@ -4324,5 +4325,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "b21d41b4cfafecc750ef01fcdf129ed5ebdf19712524a389e9834361ff73c2ba"
+  "content_sha256": "681bea07d0996e256b9f4cbeecef1485117dd88bf4435189ffcb220fc57bba03"
 }
