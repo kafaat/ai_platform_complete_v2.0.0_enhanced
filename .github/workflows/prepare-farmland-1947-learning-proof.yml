@@ -1,4 +1,4 @@
-name: Farmland 1947 learning attribution tenant-bound owner receipt native regression and official regeneration
+name: Farmland 1947 exact-head contract regression and official regeneration
 on:
   push:
     branches: [ci/prepare-farmland-1947-learning-proof]
@@ -7,9 +7,8 @@ permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SEED: 42caf794056b9286d6385866534bd463d735c742
-  BASE: 0754dbae74ebb9dcfacd8ea48024896893963a1d
-  MAIN: e338ed954f479c4944e531888610200d297ced83
+  SEED: 7427f60e25982a8442a4afab2b25bc6b967749ec
+  PREVIOUS: 05486e6606dfb2d5a4e49a2ef310937d6b5336e5
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -17,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 42caf794056b9286d6385866534bd463d735c742
+          ref: 7427f60e25982a8442a4afab2b25bc6b967749ec
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -27,22 +26,20 @@ jobs:
         run: |
           python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
           python -m pip install -c constraints-ci-tools.txt ruff
-      - name: Native RED GREEN on exact source and tests
+      - name: Verify native contract and behavioral regressions
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SEED"
-          git merge-base --is-ancestor "$BASE" "$SEED"
-          git merge-base --is-ancestor "$MAIN" "$BASE"
-          src=services/sahool-platform/api/routers/decision_review.py
-          tests=services/sahool-platform/tests/test_decision_correlation_http_projection.py
-          printf '%s\n' "$src" "$tests" tests/architecture/test_router_size_ratchet.py | LC_ALL=C sort > "$RUNNER_TEMP/expected"
-          git diff --name-only "$BASE" "$SEED" | LC_ALL=C sort > "$RUNNER_TEMP/actual"
-          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          git merge-base --is-ancestor "$PREVIOUS" "$SEED"
+          test "$(git diff --name-only "$PREVIOUS" "$SEED")" = services/decision-service/tests/test_wx10_13_learning_attribution.py
           mkdir -p "$RUNNER_TEMP/verified"
-          trap 'git restore -- "$src"' EXIT
-          git show "$BASE:$src" > "$src"
+          t=services/decision-service/tests/test_wx10_13_learning_attribution.py
+          ruff check "$t"
+          ruff format --check "$t"
+          trap 'git restore -- "$t"' EXIT
+          git show "$PREVIOUS:$t" > "$t"
           set +e
-          (cd services/sahool-platform && PYTHONPATH=. python -m pytest -q -p no:cacheprovider tests/test_decision_correlation_http_projection.py -k test_learning_attribution_requires_tenant_bound_owner_receipt --junitxml="$RUNNER_TEMP/verified/red.xml") > "$RUNNER_TEMP/verified/red.txt" 2>&1
+          python -m pytest -q -p no:cacheprovider "$t" --junitxml="$RUNNER_TEMP/verified/red.xml" > "$RUNNER_TEMP/verified/red.txt" 2>&1
           rc=$?
           set -e
           cat "$RUNNER_TEMP/verified/red.txt"
@@ -50,56 +47,29 @@ jobs:
           python - "$RUNNER_TEMP/verified/red.xml" <<'PY'
           import sys, xml.etree.ElementTree as ET
           cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
-          assert len(cases) == 12, len(cases)
+          assert len(cases) == 3
           failed = [c for c in cases if c.find("failure") is not None]
-          assert len(failed) == 10
+          assert len(failed) == 1
+          assert failed[0].get("name") == "test_bff_proves_authoritative_attribution"
+          assert "learning_state" in (failed[0].find("failure").text or "")
           assert all(c.find("error") is None and c.find("skipped") is None for c in cases)
-          assert all("200" in (c.find("failure").text or "") and "503" in (c.find("failure").text or "") for c in failed)
           PY
-          git restore -- "$src"
+          git restore -- "$t"
           trap - EXIT
-          test "$(git hash-object "$src")" = "$(git rev-parse "$SEED:$src")"
-          ruff check "$src" "$tests"
-          ruff format --check "$src" "$tests" tests/architecture/test_router_size_ratchet.py
+          test "$(git hash-object "$t")" = "$(git rev-parse "$SEED:$t")"
+          python -m pytest -q -p no:cacheprovider "$t" --junitxml="$RUNNER_TEMP/verified/contract.xml" | tee "$RUNNER_TEMP/verified/contract.txt"
           python -m pytest -q -p no:cacheprovider tests/architecture/test_router_size_ratchet.py
           (cd services/sahool-platform && PYTHONPATH=. python -m pytest -q -p no:cacheprovider tests/test_decision_correlation_http_projection.py --junitxml="$RUNNER_TEMP/verified/green.xml") | tee "$RUNNER_TEMP/verified/green.txt"
-          python - "$RUNNER_TEMP/verified/green.xml" <<'PY'
+          python - "$RUNNER_TEMP/verified/contract.xml" "$RUNNER_TEMP/verified/green.xml" <<'PY'
           import sys, xml.etree.ElementTree as ET
-          cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
-          assert len(cases) == 58, len(cases)
-          assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
+          for path, count in zip(sys.argv[1:], (3, 58)):
+              cases = list(ET.parse(path).getroot().iter("testcase"))
+              assert len(cases) == count, len(cases)
+              assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
           PY
       - name: Official regeneration and read-only validation
         run: |
           set -euo pipefail
-          # Policy anchors are deliberately not generated by --fix (runbook §3.15).
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          from scripts.ci.platform_route_ownership_guard import collect_surface, PLATFORM_ROOT, MAP_PATH
-
-          p = Path(MAP_PATH)
-          doc = json.loads(p.read_text(encoding="utf-8"))
-          surface = {item.identity: item for item in collect_surface(PLATFORM_ROOT)}
-          changed = []
-          for row in doc["routes"]:
-              key = (str(row["method"]), str(row["path"]), str(row["function"]))
-              cur = surface.get(key)
-              if cur is None:
-                  raise AssertionError(f"unresolved policy route: {key}")
-              if row["file"] != cur.file or int(row["line"]) != cur.line:
-                  assert row["file"] == cur.file == "api/routers/decision_review.py", key
-                  old_line = int(row["line"])
-                  assert old_line > 485, key
-                  assert cur.line == old_line - (11 if old_line > 544 else 5), key
-                  changed.append((key, row["line"], cur.line))
-                  row["line"] = cur.line
-          assert changed, changed
-          print("Exact route anchor reconciliation:", changed)
-          p.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-          PY
-          python scripts/ci/platform_route_ownership_guard.py --write-generated
-          python scripts/ci/platform_route_governance_attestation.py --write-generated
           bash scripts/ci/regenerate_all_generated.sh
           python scripts/ci/integration_runtime_governance_closure.py --check
           git add -A
@@ -108,12 +78,12 @@ jobs:
           git diff --cached --stat
           git diff --cached --binary --full-index > "$RUNNER_TEMP/verified/generated.patch"
           git diff --cached --name-status > "$RUNNER_TEMP/verified/paths.txt"
-          printf 'seed=%s\nbase_observed=%s\nseed_tree=%s\ngenerated_tree=%s\n' "$SEED" "$BASE" "$(git rev-parse 'HEAD^{tree}')" "$(git write-tree)" > "$RUNNER_TEMP/verified/identity"
-          (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt identity red.txt green.txt red.xml green.xml > SHA256SUMS)
+          printf 'seed=%s\nprevious=%s\nseed_tree=%s\ngenerated_tree=%s\n' "$SEED" "$PREVIOUS" "$(git rev-parse 'HEAD^{tree}')" "$(git write-tree)" > "$RUNNER_TEMP/verified/identity"
+          (cd "$RUNNER_TEMP/verified" && sha256sum generated.patch paths.txt identity red.txt red.xml contract.txt contract.xml green.txt green.xml > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: verified-farmland-1947-learning-proof
+          name: verified-farmland-1947-contract-regeneration
           path: ${{ runner.temp }}/verified/
           if-no-files-found: warn
           retention-days: 7
