@@ -38,3 +38,5 @@ jobs:
           git push origin "HEAD:$TARGET"
           test "$(git ls-remote origin "$TARGET" | cut -f1)" = "$(git rev-parse HEAD)"
           echo "transport_commit=$(git rev-parse HEAD)"
+
+# Test-only C13 follow-up, PR 1985.
