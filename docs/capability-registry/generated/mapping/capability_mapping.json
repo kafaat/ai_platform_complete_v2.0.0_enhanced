@@ -26,7 +26,7 @@
       "web": 626
     },
     "unmapped_artifacts": 3909,
-    "ambiguous_artifacts": 293,
+    "ambiguous_artifacts": 294,
     "files_by_reading": {
       "python_functional": 4526,
       "raw": 3689
@@ -22535,6 +22535,14 @@
           ]
         },
         {
+          "path": "services/raster-service/change_detection.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "services/raster-service/fvc.py",
           "score": 8,
           "signals": [
@@ -24964,7 +24972,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 62,
+        "backend": 63,
         "routes": 42,
         "database": 5,
         "events": 82,
@@ -55200,6 +55208,29 @@
           "signals": [
             "content:cdse",
             "content:sentinel"
+          ]
+        },
+        {
+          "capability_id": "SAT-003",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "services/raster-service/change_detection.py",
+      "kind": "backend",
+      "candidates": [
+        {
+          "capability_id": "SAT-007",
+          "score": 11,
+          "signals": [
+            "path:Change detection",
+            "content:Change detection",
+            "dedup:Change detection=change detection"
           ]
         },
         {
