@@ -32,7 +32,7 @@
       "raw": 3690
     },
     "test_dependency_files": 2323,
-    "test_dependency_edges": 7307,
+    "test_dependency_edges": 7308,
     "test_dependency_bounded_files": 1356,
     "test_dependency_unresolved_relations": 22
   },
@@ -109999,9 +109999,14 @@
       ],
       "edges": [
         {
+          "source": "conftest.py",
+          "kind": "source_read",
+          "line": 608
+        },
+        {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 1596
+          "line": 2785
         }
       ],
       "unresolved": []
