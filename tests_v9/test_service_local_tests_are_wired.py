@@ -15,9 +15,14 @@ at the start of a line), not where a step merely mentions it.
 
 A command covers a file when it names the file or a directory above it, and does not take it
 out again with ``--ignore``, ``--ignore=``, ``--ignore-glob`` (whatever the pattern starts
-with, matching the file or a directory above it) or a whole-file ``--deselect``. pytest 9
-runs a path named outright even when an ignore matches that same path; here such a line does
-not count, so it has to be rewritten rather than trusted.
+with, matching the file or a directory above it) or ``--deselect``. pytest 9 runs a path
+named outright even when an ignore matches that same path; here such a line does not count,
+so it has to be rewritten rather than trusted. pytest drops every test whose id starts with
+the ``--deselect`` operand (measured on pytest 9: ``services/x/t`` drops every file whose
+path starts so, and ``test_a.py::test`` every test whose name does), so a file is out when
+its id and the operand share a start in either direction: the start of its path, the file
+itself, or any id inside it, even one test's. Other files stay covered (hospital verdict on
+PR 1976).
 
 A command counts only when every word it gives pytest is understood (hospital verdict on
 carrier C11). Understood are: paths; the exclusions above, with an operand written relative
@@ -29,8 +34,10 @@ being guessed at: ``-k`` and ``-m`` in every spelling, ``--collect-only``, ``--s
 ``--fixtures``, ``--version``, ``-o`` rewriting the ini, ``-p`` switching a plugin on or
 off, a bare ``--cov`` (which takes the next word as its source), any word the shell or the
 runner expands (``$VAR``, ``"$@"``, ``${{ }}`` outside the value of a listed option), and a
-``|``, ``||`` or ``&`` after the command, which hides its result. Redirections are dropped
-and ``&&`` or ``;`` ends the command. Adding an option to a command that covers a listed
+``|``, ``||``, ``&`` or ``&&`` after the command: the shell does not stop at a failure left
+of any of them (hospital verdict on PR 1976: ``pytest X && echo ok || true`` exits 0).
+Redirections are dropped and ``;`` ends the command, unless a word that closes a compound
+follows on the line (``; } || true``). Adding an option to a command that covers a listed
 service means adding it to FLAG or VALUED here, deliberately. One test runs real pytest on
 the rejected forms, so the reading here cannot drift from what pytest does (counter-review
 of PR 1963, CR-01; lab mutant W13). Only what follows ``pytest`` or ``run_group`` is read
@@ -39,13 +46,16 @@ as pytest's, so the interpreter's own ``python -m`` is not a filter.
 ``run_group`` is a shell function, so its calls carry paths only and the options sit on the
 one pytest line of its body, the line that takes ``"$@"``. Those options are read in front
 of every call; a text with no such function, more than one, or more than one such line is
-not read at all.
+not read at all. Whether the body passes pytest's failure on is not read from its text: one
+test runs each body under ``bash -e`` with a stand-in for python and requires the step to
+stop on a failure, on a skip and on an empty run.
 
 PYTEST_ADDOPTS from the workflow, job or step ``env`` (the nearest wins) is read as options
 in front of every pytest command under it, scripts included (lab mutant W17); a value that
-is an expression is a word nobody can read. A step whose text, or a script it runs, mentions
-PYTEST_ADDOPTS outside a comment may set it for itself or, through ``GITHUB_ENV``, for every
-later step of the job: that step and the steps after it do not count.
+is an expression is a word nobody can read. A step whose text, or a script it mentions
+(however the script is run), mentions PYTEST_ADDOPTS outside a comment may set it for itself
+or, through ``GITHUB_ENV``, for every later step of the job: that step and the steps after
+it do not count.
 
 ``addopts`` in the root pytest.ini is read the same way, in front of the environment's
 options, unless the command or the environment empties it with ``-o addopts=`` (lab receipt
@@ -65,14 +75,34 @@ path in the text and runs nothing (CR-02). A job that ``needs`` another counts o
 every job it needs, however far back, always runs too, because a skipped job skips the jobs
 that need it; ``always()`` and ``!cancelled()`` on the job itself run it regardless (probe
 P11). A job or step with ``continue-on-error`` set to
-anything but false does not count either: its failure is waved through. In shell text, a
-branch under a literal ``if false`` / ``if ! true`` (alone or ``&&``-ed with anything), or
-the ``else`` of ``if true``, does not count (lab mutant W11), and a script is read only
-where a line that can run executes it. Other shell conditions are not evaluated and count
-as reachable, a command after an early ``exit`` is not detected, and a script that goes on
-after a failed command (no ``set -e``) is not detected. An action (``uses:``) that sets the
-environment is not seen. No job runs here: this reads what the workflows say, and the proof
-that a file ran is its job's own log.
+anything but false does not count either: its failure is waved through.
+
+In shell text a command counts only where the shell is known to stop at its failure
+(hospital verdict on PR 1976). A step runs under ``bash -e`` when it names no shell or
+``shell: bash`` (its own, else the job's default, else the workflow's); under any other
+shell it does not count. A script runs in a shell of its own: its commands count only after
+its own ``set -e`` / ``set -o errexit`` outside every ``if``, and only when the line that
+executes it does not hide its result (``bash scripts/ci/x.sh || true``). Not followed, so
+not counted: a branch under a literal ``if false`` / ``if ! true`` (alone or ``&&``-ed with
+anything) or the ``else`` of ``if true`` (lab mutant W11); the body of a loop, a ``case``, a
+function, a ``{ }`` group, a ``( )`` subshell or substitution left open at the end of a
+line, and a here-document; an ``if`` whose ``fi`` is followed by anything (``fi || true``);
+whatever follows an ``exit`` outside every ``if``; whatever follows ``set +e`` /
+``set +o errexit``, and the whole text when one sits in a body that is not followed; and a
+text with a ``trap`` anywhere in it, which can rewrite the exit status. One test runs real
+bash on each of these forms and on the forms that still count, so the reading here cannot
+drift from what the shell does.
+
+Paths are read from the repository root, where a step starts: a step with a
+``working-directory`` (its own or a default) does not count, and neither does a text with a
+``cd`` or ``pushd`` anywhere in it.
+
+Still not seen: other shell conditions (``if [ -n "$X" ]``) are not evaluated and count as
+reachable; ``eval``, ``source``, a function or alias named ``pytest``, an ``exit`` that is
+not the first word of a line outside every ``if``, a ``cd`` or ``trap`` that is not the
+first word of its line, and a compound opened in the middle of a line are not read; and an
+action (``uses:``) that sets the environment is not seen. No job runs here: this reads what the
+workflows say, and the proof that a file ran is its job's own log.
 
 This covers the services whose service-local files are all named today. soil-service has its
 own guard (test_soil_service_tests_are_wired.py). Services left out run their tests by glob
@@ -127,7 +157,7 @@ IF = re.compile(r"^\s*if\s+(.*?)\s*(?:;\s*then\s*)?$")
 FALSE = re.compile(r"^(?:false|!\s*true)$")
 # run_group, pytest, python -m pytest, and "$PYTHON_BIN" -m pytest in scripts.
 COMMAND = re.compile(r'^\s*(?:run_group|pytest|(?:python3?|"?\$\{?\w+\}?"?) -m pytest)(?:\s|$)')
-SCRIPT = re.compile(r"^\s*(?:bash\s+)?(scripts/ci/[\w.-]+\.sh)(?=\s|$)", re.MULTILINE)
+SCRIPT = re.compile(r"^\s*(?:bash\s+)?(scripts/ci/[\w.-]+\.sh)(?=[\s;]|$)", re.MULTILINE)
 SERVICES = (
     "ai_agronomist",
     "auth",
@@ -146,7 +176,15 @@ SERVICES = (
 )
 
 
-Command = tuple[frozenset[str], frozenset[str]]
+Command = tuple[frozenset[str], frozenset[str], frozenset[str]]
+# Words that close a compound command, and the openers the guard does not follow into.
+MENTIONED = re.compile(r"scripts/ci/[\w.-]+\.sh")
+CLOSING = frozenset({"}", "fi", "done", "esac"})
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w+)\1")
+# ``cd`` moves the directory pytest resolves its paths against; ``trap`` can rewrite the status.
+UNREAD = re.compile(r"^\s*(?:cd|pushd|trap)(?:\s|$)")
+ERREXIT_ON = re.compile(r"^\s*set\s+(?:-[A-Za-z]*e[A-Za-z]*(?:\s|$)|(?:-\w+\s+)*-o\s+errexit\b)")
+ERREXIT_OFF = re.compile(r"^\s*set\s+(?:\+[A-Za-z]*e|\+o\s+errexit\b)")
 
 
 def _never(condition: str) -> bool:
@@ -156,29 +194,122 @@ def _never(condition: str) -> bool:
     return any(FALSE.match(operand.strip()) for operand in condition.split("&&"))
 
 
-def _reachable_lines(text: str) -> list[str]:
-    """Lines outside a shell branch that can never run (a literal false ``if``)."""
-    lines: list[str] = []
-    # One frame per open ``if``: [this branch is dead, an earlier branch always runs].
-    frames: list[list[bool]] = []
+def _opens(word: str) -> str | None:
+    """The pattern that closes the block this line opens, for a block the guard does not follow.
+
+    A loop may run no times, a ``case`` may match nothing, a function may never be called, a
+    group, a subshell or a substitution may sit where its result is not looked at, and the
+    lines of a here-document are not commands: what is inside is not known to run and fail.
+    """
+    if found := HEREDOC.search(word):
+        return re.escape(found.group(2)) + "$"
+    if re.search(r"(?:^|[\s;])do$", word):
+        return r"done\b"
+    if re.match(r"case\b", word):
+        return None if re.search(r"\besac\b", word) else r"esac\b"
+    if re.search(r"(?:^|[\s)])\{$", word) or (
+        re.match(r"\{\s", word) and not re.search(r";\s*\}", word)
+    ):
+        return r"\}"
+    if word.endswith("(") or (word.startswith("(") and word.count("(") > word.count(")")):
+        return r"\)"
+    return None
+
+
+def _reachable_lines(text: str) -> list[tuple[str, int]]:
+    """(line, depth of ``if``) for each line that is known to run, in order.
+
+    Left out: a branch under a literal false ``if``, everything inside a loop, a ``case``, a
+    function body, a group or a subshell, an ``if`` whose ``fi`` is followed by anything (its
+    result is hidden: ``fi || true``), and whatever follows an ``exit`` outside every ``if``.
+    """
+    lines: list[tuple[str, int]] = []
+    # One frame per open ``if``: [this branch is dead, an earlier branch always runs, start].
+    frames: list[list] = []
+    closers: list[str] = []
     for line in text.replace("\\\n", " ").splitlines():
         code = line.split("#", 1)[0]
         word = code.strip().rstrip(";")
+        if closers:
+            if re.match(closers[-1], line.strip() if closers[-1].endswith("$") else word):
+                closers.pop()
+            # Nothing inside a here-document opens anything: its lines are text.
+            elif not closers[-1].endswith("$") and (closer := _opens(word)):
+                closers.append(closer)
+            continue
+        if closer := _opens(word):
+            closers.append(closer)
+            continue
         opened = IF.match(code)
         if opened and not re.search(r";\s*fi$", word):
             condition = opened.group(1).strip()
-            frames.append([_never(condition), condition == "true"])
+            frames.append([_never(condition), condition == "true", len(lines)])
         elif re.match(r"elif\b", word) and frames:
             condition = word[4:].split(";")[0].strip()
             taken = frames[-1][1]
-            frames[-1] = [taken or _never(condition), taken or condition == "true"]
+            frames[-1][:2] = [taken or _never(condition), taken or condition == "true"]
         elif word == "else" and frames:
             frames[-1][0] = frames[-1][1]
-        elif word == "fi" and frames:
-            frames.pop()
-        elif not any(dead for dead, _ in frames):
-            lines.append(line)
+        elif re.match(r"fi\b", word) and frames:
+            start = frames.pop()[2]
+            if word != "fi":
+                del lines[start:]
+        elif not any(frame[0] for frame in frames):
+            if not frames and re.match(r"exit\b", word):
+                break
+            lines.append((line, len(frames)))
     return lines
+
+
+def _switches_off(line: str) -> bool:
+    return bool(ERREXIT_OFF.match(line.split("#", 1)[0]))
+
+
+def _live_lines(text: str, strict: bool = True) -> list[str]:
+    """Reachable lines that run while the shell stops at a failed command.
+
+    A step's shell starts that way (``bash -e``); a script runs in its own shell and has to
+    say ``set -e`` itself, outside every ``if``. After ``set +e`` nothing counts, and nothing
+    counts in a text that changes directory or sets a trap, wherever in the text it does.
+    """
+    live: list[str] = []
+    if any(UNREAD.match(line.split("#", 1)[0]) for line in text.splitlines()):
+        return live
+    reachable = _reachable_lines(text)
+    # A switch-off in a line that is not followed (a function body) may still be run.
+    if sum(map(_switches_off, text.splitlines())) > sum(
+        _switches_off(line) for line, _ in reachable
+    ):
+        return live
+    for line, depth in reachable:
+        code = line.split("#", 1)[0]
+        if _switches_off(line):
+            break
+        if ERREXIT_ON.match(code):
+            strict = strict or depth == 0
+        elif strict:
+            live.append(line)
+    return live
+
+
+def _own_words(tokens: list[str]) -> list[str] | None:
+    """The words of one command, up to a ``;``; None when the shell hides its failure.
+
+    bash -e does not stop at a failure left of ``&&``, ``||`` or ``|``, nor at one inside a
+    compound whose closing word shows up later on the line.
+    """
+    for index, token in enumerate(tokens):
+        if token == ";":
+            rest = tokens[index:]
+            # A closing word counts where a command starts, not as an argument (``echo done``).
+            hidden = any(
+                word[:1] == ")" or (word in CLOSING and before == ";")
+                for before, word in zip(rest, rest[1:], strict=False)
+            )
+            return None if hidden else tokens[:index]
+        if token[:1] in ("", ";", "&", "|", "(", ")", "<", ">"):
+            return None
+    return tokens
 
 
 def _tokens(text: str) -> list[str]:
@@ -190,29 +321,29 @@ def _tokens(text: str) -> list[str]:
 
 
 def _read(tokens: list[str]) -> Command | None:
-    """(named, excluded) operands of one pytest invocation; None when a word is not understood.
+    """(named, excluded, deselected) operands of one pytest invocation; None when not understood.
 
-    A word the shell or the runner expands (``$``), a pipe or ``||`` after the command, an
-    option outside the short list above: any of these can change what runs, so none is guessed.
+    A word the shell or the runner expands (``$``), anything after the command that hides its
+    result, an option outside the short list above: any of these can change what runs or
+    whether its failure is seen, so none is guessed.
     """
     named: set[str] = set()
     excluded: set[str] = set()
-    rest = iter(tokens)
+    deselected: set[str] = set()
+    own = _own_words(tokens)
+    if own is None:
+        return None
+    rest = iter(own)
     for arg in rest:
         option, joined, value = arg.partition("=")
-        if arg == "&&" or arg[:1] in (";", ")"):
-            break
-        if arg[:1] in ("", "$", "|", "&", "(", "<", ">"):
-            return None
         if option in EXCLUDING:
             operand = value if joined else next(rest, "")
-            # A deselected test id matches no file below, so the rest of its file still counts.
             operand = posixpath.normpath(operand) if operand else ""
             # pytest resolves the operand against its working directory; one that is empty,
             # absolute, above it or expanded cannot be matched to a path here.
             if not operand or "$" in operand or operand.startswith(("/", "..")):
                 return None
-            excluded.add(operand)
+            (deselected if option == "--deselect" else excluded).add(operand)
         elif FLAG.match(arg) or (joined and option in VALUED | {"--cov"}):
             continue
         elif arg in VALUED:
@@ -229,7 +360,7 @@ def _read(tokens: list[str]) -> Command | None:
             name = posixpath.normpath(arg)
             if name == "services" or name.startswith("services/"):
                 named.add(name)
-    return frozenset(named), frozenset(excluded)
+    return frozenset(named), frozenset(excluded), frozenset(deselected)
 
 
 def _wrapper(text: str) -> list[str] | None:
@@ -247,7 +378,9 @@ def _wrapper(text: str) -> list[str] | None:
         return None
     tokens: list[str] = []
     for token in _tokens(found.group(1)):
-        if token == "&&" or token[:1] in (";", ")"):
+        if token == "&&":
+            return None
+        if token[:1] in (";", ")"):
             break
         tokens.append(token)
     if tokens.count("$@") != 1:
@@ -270,18 +403,22 @@ def _ini_addopts(root: Path) -> list[str]:
     return shlex.split(parser.get("pytest", "addopts", fallback=""))
 
 
-def _commands(text: str, addopts: str = "", ini: tuple[str, ...] = ()) -> list[Command]:
-    """(named, excluded) operands of each supported command that can run and runs tests.
+def _commands(
+    text: str, addopts: str = "", ini: tuple[str, ...] = (), strict: bool = True
+) -> list[Command]:
+    """Operands of each supported command that runs its tests and whose failure is fatal.
 
     ``addopts`` is the PYTEST_ADDOPTS the step's environment gives every pytest under it and
-    ``ini`` the ``addopts`` of the root pytest.ini, which ``-o addopts=`` empties.
+    ``ini`` the ``addopts`` of the root pytest.ini, which ``-o addopts=`` empties. ``strict``
+    says whether the text starts in a shell that stops at a failure: a step does, a script
+    does not.
     """
     # The runner substitutes ${{ }} before the shell reads the text; its value is not known.
     text = EXPRESSION.sub("$EXPR", text)
     wrapper = _wrapper(text)
     environment = shlex.split(EXPRESSION.sub("$EXPR", addopts))
     commands: list[Command] = []
-    for line in _reachable_lines(text):
+    for line in _live_lines(text, strict):
         if not COMMAND.match(line):
             continue
         tokens = _tokens(line)
@@ -301,7 +438,7 @@ def _commands(text: str, addopts: str = "", ini: tuple[str, ...] = ()) -> list[C
 
 
 def _named(text: str) -> set[str]:
-    return set().union(*(named for named, _ in _commands(text)))
+    return set().union(*(named for named, _, _ in _commands(text)))
 
 
 def _patterns(value: object) -> list[str]:
@@ -358,6 +495,27 @@ def _reached(name: str, jobs: dict, seen: frozenset[str] = frozenset()) -> bool:
     return all(_reached(needed, jobs, seen | {name}) for needed in _patterns(job.get("needs")))
 
 
+def _scripts(run: str, root: Path) -> list[str]:
+    """Texts of the scripts a live line of the step executes without hiding the result."""
+    return [
+        (root / found.group(1)).read_text(encoding="utf-8")
+        for line in _live_lines(run)
+        if (found := SCRIPT.match(line))
+        and _own_words(_tokens(line)) is not None
+        and (root / found.group(1)).is_file()
+    ]
+
+
+def _setting(key: str, step: dict, job: dict, workflow: dict) -> object:
+    """The step's ``shell`` or ``working-directory``: its own, else the job's default, else
+    the workflow's, else None."""
+    for level in (job, workflow):
+        default = ((level.get("defaults") or {}).get("run") or {}).get(key)
+        if key not in step and default is not None:
+            return default
+    return step.get(key)
+
+
 def _gates(item: dict) -> bool:
     """Always runs, and a failure in it is not waved through."""
     return _always_runs(item) and not item.get("continue-on-error")
@@ -379,19 +537,29 @@ def _workflow_commands(workflows: Path = WORKFLOWS, root: Path = ROOT) -> list[C
             handed_on = False
             for step in job.get("steps", []):
                 run = step.get("run") or ""
-                scripts = [
-                    (root / script).read_text(encoding="utf-8")
-                    for script in SCRIPT.findall("\n".join(_reachable_lines(run)))
-                    if (root / script).is_file()
+                scripts = _scripts(run, root)
+                # However a script the step mentions is run, it may write the variable.
+                mentioned = [
+                    (root / name).read_text(encoding="utf-8")
+                    for name in sorted(set(MENTIONED.findall(run)))
+                    if (root / name).is_file()
                 ]
-                handed_on = handed_on or any(_sets_addopts(text) for text in (run, *scripts))
-                if handed_on or not _gates(step):
+                handed_on = handed_on or any(_sets_addopts(text) for text in (run, *mentioned))
+                # Only the runner's default shell and ``bash`` are known to run with -e, and
+                # paths are read from the repository root, where a step starts by default.
+                if (
+                    handed_on
+                    or not _gates(step)
+                    or _setting("shell", step, job, workflow) not in (None, "bash")
+                    or _setting("working-directory", step, job, workflow) is not None
+                ):
                     continue
                 # The nearest env wins, as on the runner.
                 env = {**(workflow.get("env") or {}), **(job.get("env") or {})}
                 addopts = str({**env, **(step.get("env") or {})}.get("PYTEST_ADDOPTS") or "")
-                for text in (run, *scripts):
-                    commands += _commands(text, addopts, ini)
+                commands += _commands(run, addopts, ini)
+                for script in scripts:
+                    commands += _commands(script, addopts, ini, strict=False)
     return commands
 
 
@@ -405,10 +573,22 @@ def _excluded(path: str, operand: str) -> bool:
     return any(_under("/".join(parts[:end]), operand) for end in range(1, len(parts) + 1))
 
 
+def _deselects(path: str, operand: str) -> bool:
+    """pytest drops every test whose id starts with the operand; here a shared start is enough.
+
+    ``services/x/t`` takes out every file that starts with it, and an id inside the file may be
+    the start of all its tests, so the file does not count either way.
+    """
+    node = path + "::"
+    return node.startswith(operand) or operand.startswith(node)
+
+
 def _covered(path: str, commands: list[Command]) -> bool:
     return any(
-        any(_under(path, arg) for arg in named) and not any(_excluded(path, e) for e in excluded)
-        for named, excluded in commands
+        any(_under(path, arg) for arg in named)
+        and not any(_excluded(path, operand) for operand in excluded)
+        and not any(_deselects(path, operand) for operand in deselected)
+        for named, excluded, deselected in commands
     )
 
 
@@ -491,6 +671,24 @@ def test_a_directory_covers_its_files_but_not_a_sibling_prefix() -> None:
         "pytest services/x/tests --ignore",
         "pytest services/x/tests || true",
         "pytest services/x/tests||true",
+        # Hospital verdict on PR 1976: bash -e does not stop at a failure left of ``&&``.
+        "pytest services/x/tests && echo ok || true",
+        "pytest services/x/tests && echo ok",
+        "pytest services/x/tests &&",
+        "pytest services/x/tests; } || true",
+        "pytest services/x/tests; fi || true",
+        "pytest services/x/tests; done",
+        "pytest services/x/tests; esac",
+        "pytest services/x/tests; ) || true",
+        "pytest services/x/tests; echo ready; } || true",
+        # Hospital verdict on PR 1976: pytest drops every test whose id starts with the operand.
+        "pytest services/x/tests --deselect services/x/t",
+        "pytest services/x/tests --deselect services",
+        "pytest services/x/tests --deselect services/x/tests/test_a",
+        "pytest services/x/tests --deselect services/x/tests/test_a.py::",
+        "pytest services/x/tests --deselect services/x/tests/test_a.py::test_t",
+        "pytest services/x/tests --deselect=services/x/tests/test_a.py::test_one",
+        "pytest services/x/tests --deselect ./services/x/tests/test_a.py::test_one",
         "pytest services/x/tests || rc=$?",
         "pytest services/x/tests | tee log.txt",
         "pytest services/x/tests 2>&1 | tee log.txt",
@@ -521,7 +719,6 @@ def test_a_command_that_drops_or_does_not_run_the_file_does_not_cover_it(line) -
         "pytest services/x/tests --junitxml=$RUNNER_TEMP/a.xml --cov-fail-under 43",
         "pytest services/x/tests --cov=${{ github.workspace }}/services/x --cov-config .coveragerc",
         "pytest services/x/tests > log.txt 2>&1",
-        "pytest services/x/tests && echo done",
         "pytest services/x/tests; echo done",
         "pytest services/x/tests --ignore=./services/x/tests/test_b.py",
         "pytest tests_v9/test_other.py services/x/tests  # trailing note",
@@ -561,6 +758,10 @@ _PYTEST = (
         ["--ignore-glob=services/*"],
         ["--ignore=services/x/tests/test_a.py"],
         ["--deselect", "services/x/tests/test_a.py"],
+        ["--deselect", "services/x/tests/test_a"],
+        ["--deselect", "services/x/tests/test_a.py::"],
+        ["--deselect", "services/x/tests/test_a.py::test_t"],
+        ["--deselect=services/x/tests/test_a.py::test"],
         ["-m", "slow"],
         ["-m=slow"],
         ["-mslow"],
@@ -641,9 +842,43 @@ def test_pytest_itself_obeys_an_absolute_ignore(tmp_path) -> None:
     assert not _covered("services/x/tests/test_a.py", _commands(f"pytest {ignore} services"))
 
 
-def test_deselecting_one_test_leaves_its_file_covered() -> None:
+def test_a_deselect_takes_its_file_out_and_leaves_the_others() -> None:
+    """A test id is a prefix to pytest: ``::test_one`` also drops ``test_one_more``."""
     line = "pytest services/x/tests --deselect services/x/tests/test_a.py::test_one"
-    assert _covered("services/x/tests/test_a.py", _commands(line))
+    commands = _commands(line)
+    assert not _covered("services/x/tests/test_a.py", commands)
+    assert _covered("services/x/tests/test_ab.py", commands)
+    assert _covered("services/x/tests/test_b.py", commands)
+    # A prefix that stops inside the file name reaches every file that starts with it.
+    shorter = _commands("pytest services/x/tests --deselect services/x/tests/test_a")
+    assert not _covered("services/x/tests/test_ab.py", shorter)
+    assert _covered("services/x/tests/test_b.py", shorter)
+
+
+def test_pytest_itself_treats_a_deselected_id_as_a_prefix(tmp_path) -> None:
+    """Ties the reading above to pytest: one id takes out both tests that start with it."""
+    tests = tmp_path / "services" / "x" / "tests"
+    tests.mkdir(parents=True)
+    (tests / "test_a.py").write_text(
+        "def test_one():\n    assert True\n\n\ndef test_one_more():\n    assert True\n",
+        encoding="utf-8",
+    )
+    (tests / "test_b.py").write_text("def test_other():\n    assert True\n", encoding="utf-8")
+    environment = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
+    environment["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+    done = subprocess.run(  # noqa: S603
+        [*_PYTEST, "-rA", "--deselect", "services/x/tests/test_a.py::test_one", "services"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "PASSED services/x/tests/test_b.py::test_other" in done.stdout
+    assert "test_a.py::test_one" not in done.stdout
 
 
 def test_a_script_counts_only_where_a_step_executes_it() -> None:
@@ -671,8 +906,13 @@ def test_only_pull_request_workflows_count(triggers, counts) -> None:
 
 
 def _tree(
-    tmp_path: Path, workflow: dict, script: str | None = None, ini: str | None = None
+    tmp_path: Path,
+    workflow: dict,
+    script: str | None = None,
+    ini: str | None = None,
+    strict: bool = True,
 ) -> list[Command]:
+    """Commands of a one-workflow tree; its script stops at a failure unless ``strict`` is off."""
     workflows = tmp_path / ".github" / "workflows"
     workflows.mkdir(parents=True)
     (workflows / "w.yml").write_text(yaml.safe_dump(workflow), encoding="utf-8")
@@ -680,6 +920,8 @@ def _tree(
         (tmp_path / "pytest.ini").write_text(ini, encoding="utf-8")
     if script is not None:
         (tmp_path / "scripts" / "ci").mkdir(parents=True)
+        if strict and not script.startswith("set -e"):
+            script = "set -euo pipefail\n" + script
         (tmp_path / "scripts" / "ci" / "smoke.sh").write_text(script, encoding="utf-8")
     return _workflow_commands(workflows, tmp_path)
 
@@ -902,6 +1144,14 @@ _PYTEST_STEP = {"run": "pytest -q services/x/tests"}
         {"run": "printf 'PYTEST_ADDOPTS=%s\\n' '-k not_onnx' >> \"$GITHUB_ENV\""},
         {"run": 'echo "PYTEST_ADDOPTS=-k x" >> "$GITHUB_ENV"', "if": "failure()"},
         {"run": "bash scripts/ci/smoke.sh"},
+        # However the script is run, and whether or not its own tests would count.
+        {"run": "bash scripts/ci/smoke.sh || true"},
+        {"run": "if true; then\n  bash scripts/ci/smoke.sh\nfi || true"},
+        {"run": "set +e\nbash scripts/ci/smoke.sh"},
+        {"run": "cd . && bash scripts/ci/smoke.sh"},
+        {"run": "source scripts/ci/smoke.sh"},
+        {"run": "hand_on() {\n  bash scripts/ci/smoke.sh\n}\nhand_on"},
+        {"run": 'echo "PYTEST_ADDOPTS=-k x" >> "$GITHUB_ENV"', "shell": "sh"},
     ],
 )
 def test_options_a_step_hands_to_later_steps_take_those_steps_out(writer, tmp_path) -> None:
@@ -983,6 +1233,7 @@ def test_a_group_call_counts_with_the_options_its_function_gives_pytest() -> Non
         '--ignore-glob="*test_a*" "$@"',
         '$EXTRA "$@"',
         '"$@" || true',
+        '"$@" && true',
         "services/x/tests",
         'services/y; echo "$@"',
     ],
@@ -1178,6 +1429,162 @@ def test_pytest_itself_obeys_the_ini_options_until_they_are_emptied(
     assert ("PASSED services/x/tests/test_a.py::test_target" in done.stdout) == ran
 
 
+_COMMAND = "pytest -q services/x/tests"
+# Shell texts in which a failing command does not fail the script under ``bash -e``.
+_SWALLOWED = {
+    "and-or": "CMD && echo ok || true\n",
+    "and-then-more-lines": "CMD && echo ok\necho end\n",
+    "and-continued-on-the-next-line": "CMD &&\n  echo ok || true\necho end\n",
+    "or": "CMD || true\n",
+    "function-never-called": "check() {\n  CMD\n}\necho end\n",
+    "function-keyword-never-called": "function check {\n  CMD\n}\necho end\n",
+    "loop-over-nothing": "for s in; do\n  CMD\ndone\necho end\n",
+    "while-false": "while false; do\n  CMD\ndone\necho end\n",
+    "until-true": "until true; do\n  CMD\ndone\necho end\n",
+    "case-not-taken": "case none in\n  some)\n    CMD\n    ;;\nesac\necho end\n",
+    "group-or": "{\n  CMD\n} || true\n",
+    "subshell-or": "(\n  CMD\n) || true\n",
+    "if-or": "if true; then\n  CMD\nfi || true\n",
+    "if-and": "if true; then\n  CMD\nfi && echo ok\necho end\n",
+    "if-piped": "if true; then\n  CMD\nfi | cat\n",
+    "after-exit": "exit 0\nCMD\n",
+    "after-exit-below-a-one-line-if": "if true; then echo ready; fi\nexit 0\nCMD\n",
+    "errexit-switched-off": "set +e\nCMD\necho end\n",
+    "errexit-switched-off-by-name": "set +o errexit\nCMD\necho end\n",
+    "errexit-switched-off-in-a-function": "relax() {\n  set +e\n}\nrelax\nCMD\necho end\n",
+    "exit-trap": "trap 'exit 0' EXIT\nCMD\n",
+    "error-trap": "trap 'exit 0' ERR\nCMD\necho end\n",
+    "trap-set-in-a-function": "arm() {\n  trap 'exit 0' EXIT\n}\narm\nCMD\n",
+    "group-opened-with-a-command": "{ echo ready\n  CMD\n} || true\n",
+    "group-after-and": "true && {\n  CMD\n} || true\n",
+    "group-opened-with-an-expansion": '{ echo "${HOME}"\n  CMD\n} || true\n',
+    "subshell-opened-with-a-command": "(echo ready\n  CMD\n) || true\n",
+    "piped-loop-over-nothing": ": | while read -r s; do\n  CMD\ndone\necho end\n",
+    "inside-a-substitution": 'echo "$(\n  CMD\n)"\necho end\n',
+    "inside-a-here-document": "cat <<EOF\nCMD\nEOF\n",
+    "inside-a-quoted-here-document": "cat <<-'EOF'\nCMD\nEOF\n",
+    "loop-over-a-word-that-reads-done": "for s in ${done:-}; do\n  CMD\ndone\necho end\n",
+}
+# Shell texts in which the same failure does fail the script.
+_FATAL = {
+    "plain": "CMD\necho end\n",
+    "then-semicolon": "CMD; echo end\n",
+    "inside-if": "if true; then\n  CMD\nfi\necho end\n",
+    "after-a-loop": "for s in a b; do\n  echo ready\ndone\nCMD\necho end\n",
+    "after-a-one-line-loop": "for s in a b; do echo ready; done\nCMD\n",
+    "after-a-function": "check() {\n  if true; then\n    echo ready\n  fi\n}\ncheck\nCMD\n",
+    "after-a-case": "case one in\n  one)\n    echo ready\n    ;;\nesac\nCMD\n",
+    "after-a-group": "{\n  echo ready\n}\nCMD\n",
+    "after-a-conditional-exit": "if false; then\n  exit 0\nfi\nCMD\n",
+    "after-an-exit-under-a-condition-not-met": 'if [ -n "${NEVER:-}" ]; then\n  exit 0\nfi\nCMD\n',
+    "after-a-one-line-if": "if true; then echo ready; fi\nCMD\n",
+    "after-a-group-opened-with-a-command": "{ echo ready\n}\nCMD\n",
+    "after-a-one-line-group": "{ echo ready; }\nCMD\n",
+    "after-a-one-line-subshell": "(echo ready)\nCMD\n",
+    "after-a-piped-loop": "echo a | while read -r s; do\n  echo ready\ndone\nCMD\n",
+    "after-a-substitution": 'echo "$(\n  echo ready\n)"\nCMD\n',
+    "after-a-here-document": "cat <<EOF\nready\nEOF\nCMD\n",
+    "after-a-here-document-of-code": (
+        "python3 - <<'PY'\nfor s in (1, 2):\n    d = {\n        s: (\n        )\n    }\nPY\nCMD\n"
+    ),
+    "after-a-here-document-with-an-open-brace": "cat <<EOF\nopen {\nEOF\nCMD\n",
+    "after-a-here-string": "cat <<<ready\nCMD\n",
+}
+
+
+def _bash(text: str) -> int:
+    done = subprocess.run(  # noqa: S603
+        ["bash", "-e", "-c", text.replace("CMD", "false")],  # noqa: S607
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    return done.returncode
+
+
+@pytest.mark.parametrize("text", _SWALLOWED.values(), ids=_SWALLOWED.keys())
+def test_a_failure_the_shell_swallows_does_not_count(text, tmp_path) -> None:
+    """Hospital verdict on PR 1976. bash itself confirms each text exits 0 on a failure."""
+    assert _bash(text) == 0
+    step = text.replace("CMD", _COMMAND)
+    assert not _covered(_FILE, _tree(tmp_path / "step", _workflow(run=step)))
+    script = _tree(tmp_path / "script", _workflow(run="bash scripts/ci/smoke.sh"), step)
+    assert not _covered(_FILE, script)
+
+
+@pytest.mark.parametrize("text", _FATAL.values(), ids=_FATAL.keys())
+def test_a_failure_the_shell_stops_at_still_counts(text, tmp_path) -> None:
+    assert _bash(text) != 0
+    step = text.replace("CMD", _COMMAND)
+    assert _covered(_FILE, _tree(tmp_path / "step", _workflow(run=step)))
+    script = _tree(tmp_path / "script", _workflow(run="bash scripts/ci/smoke.sh"), step)
+    assert _covered(_FILE, script)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "bash scripts/ci/smoke.sh || true",
+        "bash scripts/ci/smoke.sh && echo ok",
+        "bash scripts/ci/smoke.sh | tee log.txt",
+        "scripts/ci/smoke.sh || echo failed",
+        "bash scripts/ci/smoke.sh &",
+        "check() {\n  bash scripts/ci/smoke.sh\n}\n",
+        "bash scripts/ci/smoke.sh; fi || true",
+    ],
+)
+def test_a_script_whose_result_the_step_hides_does_not_count(call, tmp_path) -> None:
+    assert not _covered(_FILE, _tree(tmp_path / "hidden", _workflow(run=call), _SCRIPT))
+    plain = _workflow(run="bash scripts/ci/smoke.sh --fast; echo done")
+    assert _covered(_FILE, _tree(tmp_path / "plain", plain, _SCRIPT))
+    bare = _workflow(run="scripts/ci/smoke.sh; echo done")
+    assert _covered(_FILE, _tree(tmp_path / "bare", bare, _SCRIPT))
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        _COMMAND + "\n",
+        "set -u\n" + _COMMAND + "\n",
+        "set -euo pipefail\nset +e\n" + _COMMAND + "\n",
+        "if true; then\n  set -e\nfi\n" + _COMMAND + "\n",
+        _COMMAND + "\nset -e\n",
+    ],
+)
+def test_a_script_that_goes_on_after_a_failure_does_not_count(script, tmp_path) -> None:
+    """A script runs in its own shell: without its own ``set -e`` a failed pytest is not fatal."""
+    workflow = _workflow(run="bash scripts/ci/smoke.sh")
+    assert not _covered(_FILE, _tree(tmp_path, workflow, script, strict=False))
+
+
+@pytest.mark.parametrize("first", ["set -e", "set -euo pipefail", "set -o errexit", "set -eu"])
+def test_a_script_that_stops_at_a_failure_counts(first, tmp_path) -> None:
+    script = f"#!/usr/bin/env bash\n# strict\n{first}\n{_COMMAND}\n"
+    workflow = _workflow(run="bash scripts/ci/smoke.sh")
+    assert _covered(_FILE, _tree(tmp_path, workflow, script, strict=False))
+
+
+@pytest.mark.parametrize("shell", ["bash {0}", "sh", "python", "pwsh", "bash --noprofile {0}"])
+def test_a_step_under_a_shell_the_guard_does_not_know_does_not_count(shell, tmp_path) -> None:
+    """Only the runner's default shell and ``bash`` are known to stop at a failed command."""
+    assert not _covered(_FILE, _tree(tmp_path / "step", _workflow(step={"shell": shell})))
+    defaults = {"defaults": {"run": {"shell": shell}}}
+    assert not _covered(_FILE, _tree(tmp_path / "job", _workflow(job=defaults)))
+    workflow = {**_workflow(), **defaults}
+    assert not _covered(_FILE, _tree(tmp_path / "workflow", workflow))
+    # The nearest setting wins, as on the runner.
+    restored = {**_workflow(step={"shell": "bash"}), **defaults}
+    assert _covered(_FILE, _tree(tmp_path / "restored", restored))
+
+
+def test_a_job_default_shell_is_nearer_than_the_workflow_default(tmp_path) -> None:
+    sh, bash = ({"defaults": {"run": {"shell": name}}} for name in ("sh", "bash"))
+    assert _covered(_FILE, _tree(tmp_path / "job-wins", {**_workflow(job=bash), **sh}))
+    assert not _covered(_FILE, _tree(tmp_path / "job-loses", {**_workflow(job=sh), **bash}))
+
+
 def test_every_file_that_says_it_runs_in_live_pg_proofs_is_run_there() -> None:
     """A live proof that the job stops naming would skip silently everywhere else."""
     claims = sorted(
@@ -1193,3 +1600,89 @@ def test_every_file_that_says_it_runs_in_live_pg_proofs_is_run_there() -> None:
         for step in workflow["jobs"]["live-pg-fake-connection-proofs"]["steps"]
     ).split()
     assert [path for path in claims if path not in runs] == []
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "cd elsewhere",
+        "pushd elsewhere",
+        "cd elsewhere && echo moved",
+        "move() {\n  cd elsewhere\n}\nmove",
+        "if true; then\n  cd elsewhere\nfi",
+    ],
+)
+def test_a_text_that_changes_directory_does_not_count(before, tmp_path) -> None:
+    """pytest resolves the paths it is given against the directory it starts in."""
+    step = f"{before}\n{_COMMAND}\n"
+    assert not _covered(_FILE, _tree(tmp_path / "step", _workflow(run=step)))
+    script = _tree(tmp_path / "script", _workflow(run="bash scripts/ci/smoke.sh"), step)
+    assert not _covered(_FILE, script)
+    # The step moves, then runs the script from there.
+    moved = f"{before}\nbash scripts/ci/smoke.sh\n"
+    assert not _covered(_FILE, _tree(tmp_path / "moved", _workflow(run=moved), _COMMAND + "\n"))
+    # A word that only starts like one of these is not one of them.
+    named = "cdk synth\ntraps=0\n" + _COMMAND + "\n"
+    assert _covered(_FILE, _tree(tmp_path / "named", _workflow(run=named)))
+
+
+def test_a_step_that_starts_in_another_directory_does_not_count(tmp_path) -> None:
+    elsewhere = {"working-directory": "elsewhere"}
+    assert not _covered(_FILE, _tree(tmp_path / "step", _workflow(step=elsewhere)))
+    defaults = {"defaults": {"run": elsewhere}}
+    assert not _covered(_FILE, _tree(tmp_path / "job", _workflow(job=defaults)))
+    assert not _covered(_FILE, _tree(tmp_path / "all", {**_workflow(), **defaults}))
+    # A script the step runs starts where the step does.
+    called = _workflow(step={"run": "bash scripts/ci/smoke.sh", **elsewhere})
+    assert not _covered(_FILE, _tree(tmp_path / "script", called, _COMMAND + "\n"))
+    # Other defaults leave the step where it is.
+    other = {"defaults": {"run": {"shell": "bash"}}}
+    assert _covered(_FILE, _tree(tmp_path / "other", {**_workflow(job=other), **other}))
+
+
+def _group_bodies() -> list[str]:
+    """Body of every ``run_group`` a workflow step defines."""
+    bodies = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for job in (workflow.get("jobs") or {}).values():
+            for step in job.get("steps", []):
+                bodies += WRAPPER.findall(step.get("run") or "")
+    return bodies
+
+
+@pytest.mark.parametrize(
+    ("summary", "status", "passes"),
+    [
+        ("3 passed in 0.10s", 0, True),
+        ("1 failed, 2 passed in 0.10s", 1, False),
+        ("2 passed, 1 skipped in 0.10s", 0, False),
+        ("no tests ran in 0.10s", 5, False),
+    ],
+)
+def test_the_group_function_itself_stops_the_step_when_pytest_does_not_pass(
+    summary, status, passes
+) -> None:
+    """The guard reads the options of ``run_group`` and takes on trust that its body passes a
+    failure on. This runs the body under ``bash -e`` with a stand-in for python that prints a
+    pytest summary and returns its status: the step must go on only after a clean pass.
+    """
+    bodies = _group_bodies()
+    assert bodies, "no workflow step defines run_group"
+    for body in bodies:
+        text = (
+            f"python() {{ printf '%s\\n' '{summary}'; return {status}; }}\n"
+            f"run_group() {{\n{body}\n}}\n"
+            "run_group services/x/tests\necho went-on\n"
+        )
+        done = subprocess.run(  # noqa: S603
+            ["bash", "-e", "-c", text],  # noqa: S607
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+            check=False,
+        )
+        assert summary in done.stdout, done.stderr
+        assert (done.returncode == 0) is passes, done.stdout + done.stderr
+        assert ("went-on" in done.stdout) is passes
