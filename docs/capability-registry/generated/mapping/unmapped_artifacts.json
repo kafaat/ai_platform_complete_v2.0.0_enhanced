@@ -12580,6 +12580,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_crop_sample_query_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_crop_suitability_contract.py",
     "kind": "tests"
   },
@@ -14853,6 +14857,10 @@
   },
   {
     "path": "tests_v9/test_service_feature_ui_contract_gate.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_service_local_tests_are_wired.py",
     "kind": "tests"
   },
   {

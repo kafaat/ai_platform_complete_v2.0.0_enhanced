@@ -255,6 +255,70 @@ def test_sentinel_attaches_map_for_qualified_dates(
             assert "spatial_evidence" not in payload
 
 
+def _change_call(module, monkeypatch, arguments):
+    """Call analyze_field_change over two qualified dates; return the response and map route."""
+    import httpx
+    import respx
+
+    base_url = "http://raster.test"
+    monkeypatch.setattr(module, "RASTER_SERVICE_URL", base_url)
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "local-fixture")
+    points = [
+        {"date": "2026-03-01", "mean": 0.6, "cloud_pct": 5},
+        {"date": "2026-03-08", "mean": 0.4, "cloud_pct": 4},
+    ]
+
+    async def timeseries_request(method, url, **kwargs):
+        return httpx.Response(200, json={"available": True, "points": points})
+
+    monkeypatch.setattr(module, "retry_request", timeseries_request)
+    with respx.mock(assert_all_called=False) as raster:
+        mapping = raster.post(f"{base_url}/v1/fields/field_01/change").respond(
+            json={"status": "assessed"}
+        )
+        response = _client(module.app).post(
+            "/v1/mcp/tools/call",
+            json={
+                "name": "analyze_field_change",
+                "arguments": {"field_id": "field_01", **arguments},
+            },
+            headers=_auth(),
+        )
+    return response, mapping
+
+
+# The map is fetched for the literal boolean true only. A caller that sends a truthy
+# string or number gets the plain summary, not a map request it did not ask for in
+# the schema's own type (lab c10-1961-v1, mutant X02).
+@pytest.mark.parametrize("include_map", ["true", "false", 1, "yes", [True]])
+def test_sentinel_fetches_the_map_only_for_boolean_true(sentinel, monkeypatch, include_map):
+    module, _ = sentinel
+    response, mapping = _change_call(module, monkeypatch, {"include_map": include_map})
+    assert response.status_code == 200, response.text
+    assert mapping.call_count == 0
+    assert "spatial_evidence" not in json.loads(response.json()["content"][0]["text"])
+
+
+# The mapped comparison is NDVI-only: any other index is refused before raster-service
+# is asked for a map (mutant X04).
+@pytest.mark.parametrize("index", ["evi", "lst"])
+def test_sentinel_refuses_a_map_for_an_index_other_than_ndvi(sentinel, monkeypatch, index):
+    module, _ = sentinel
+    response, mapping = _change_call(module, monkeypatch, {"index": index, "include_map": True})
+    assert response.status_code == 422, response.text
+    assert mapping.call_count == 0
+
+
+# A client learns the map option from the published schema (mutant X03).
+def test_sentinel_publishes_include_map_as_an_off_by_default_boolean(sentinel):
+    module, _ = sentinel
+    response = _client(module.app).get("/v1/mcp/tools", headers=_auth())
+    assert response.status_code == 200, response.text
+    tools = {tool["name"]: tool for tool in response.json()["tools"]}
+    option = tools["analyze_field_change"]["inputSchema"]["properties"]["include_map"]
+    assert option == {"type": "boolean", "default": False}
+
+
 # ── market_server: procurement approval and write scope ─────────────────────
 
 
