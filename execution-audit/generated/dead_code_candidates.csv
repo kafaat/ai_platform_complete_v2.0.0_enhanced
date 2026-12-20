@@ -134,7 +134,6 @@ medium,sahool-platform,function,list_decisions,services/sahool-platform/api/deci
 medium,sahool-platform,function,get_field_lineage,services/sahool-platform/api/decision_service_client.py,742,0,review_before_delete,False,False,False
 medium,sahool-platform,function,get_reconciled_outcomes,services/sahool-platform/api/decision_service_client.py,750,0,review_before_delete,False,False,False
 medium,sahool-platform,function,submit_irrigation_candidate,services/sahool-platform/api/decision_service_client.py,864,0,review_before_delete,False,False,False
-medium,sahool-platform,function,cross_section,services/sahool-platform/api/earthworks.py,825,0,review_before_delete,False,False,False
 medium,sahool-platform,function,suggest_best_fit_plane,services/sahool-platform/api/earthworks.py,916,0,review_before_delete,False,False,False
 medium,sahool-platform,function,parse_survey_points_csv,services/sahool-platform/api/earthworks.py,984,0,review_before_delete,False,False,False
 medium,sahool-platform,function,grid_from_survey_points,services/sahool-platform/api/earthworks.py,1042,0,review_before_delete,False,False,False
@@ -640,6 +639,16 @@ medium,shared,class,ObservationRejectedEventV1,shared/contracts/remote_sensing/e
 medium,shared,class,RasterAssetPersistedEventV1,shared/contracts/remote_sensing/events/raster_events_v1.py,15,0,review_before_delete,False,False,False
 medium,shared,class,RasterAssetFailedEventV1,shared/contracts/remote_sensing/events/raster_events_v1.py,32,0,review_before_delete,False,False,False
 medium,shared,function,is_canonical_field_geometry,shared/domain/field_geometry.py,92,0,review_before_delete,False,False,False
+medium,shared,function,section_report,shared/farmland_gis/__init__.py,41,0,review_before_delete,False,False,False
+medium,shared,function,mass_haul,shared/farmland_gis/__init__.py,118,0,review_before_delete,False,False,False
+medium,shared,class,Layer,shared/farmland_gis/__init__.py,190,0,review_before_delete,False,False,False
+medium,shared,function,compare_layouts,shared/farmland_gis/__init__.py,197,0,review_before_delete,False,False,False
+medium,shared,function,reliability,shared/farmland_operations/__init__.py,43,0,review_before_delete,False,False,False
+medium,shared,class,EngineeringException,shared/farmland_operations/__init__.py,100,0,review_before_delete,False,False,False
+medium,shared,function,plan_svg,shared/farmland_operations/plan.py,32,0,review_before_delete,False,False,False
+medium,shared,function,review_calibration,shared/farmland_water/review.py,158,0,review_before_delete,False,False,False
+medium,shared,function,review_steady_balance,shared/farmland_water/review.py,227,0,review_before_delete,False,False,False
+medium,shared,function,review_resource,shared/farmland_water/review.py,269,0,review_before_delete,False,False,False
 medium,shared,function,export_ml_quality_candidate,shared/feature_store/ml_quality_bridge.py,113,0,review_before_delete,False,False,False
 medium,shared,function,build_feature_lineage_manifest,shared/feature_store/runtime.py,556,0,review_before_delete,False,False,False
 medium,shared,function,strict_shadow_snapshot,shared/feature_store/strict_shadow.py,39,0,review_before_delete,False,False,False

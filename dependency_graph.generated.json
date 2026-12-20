@@ -1,5 +1,5 @@
 {
-  "edge_count": 1316,
+  "edge_count": 1318,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3642,6 +3642,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/routers/market.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_geometry_history",
+      "to": "db://field_geometry_history",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/seasons.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -6253,6 +6263,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/learning.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/market.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13180,7 +13200,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 725,
+    "READS": 727,
     "ROUTES_TO": 87,
     "WRITES": 432
   },
@@ -13197,8 +13217,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1158,
-      "resolved": 1157,
+      "observed": 1160,
+      "resolved": 1159,
       "unresolved_component_paths": 0
     }
   }

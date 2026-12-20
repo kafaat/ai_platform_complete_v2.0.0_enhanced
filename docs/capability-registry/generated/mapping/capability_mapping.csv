@@ -10,16 +10,16 @@ DEC-008,decision,Learning attribution,True,4,0,1,2,1,0,0,1,0
 DEC-009,decision,Model calibration,True,1,0,0,2,0,0,0,0,0
 DEC-010,decision,Model lifecycle and activation,True,5,5,93,60,15,0,0,10,1
 FM-001,farm_management,Tenant and organization management,True,6,17,2,50,12,1,0,50,0
-FM-002,farm_management,Farm registry,True,7,42,47,100,29,22,36,82,0
+FM-002,farm_management,Farm registry,True,7,42,47,100,29,22,36,85,0
 FM-003,farm_management,Field registry and boundaries,True,7,15,56,5,57,3,2,18,1
-FM-004,farm_management,Season lifecycle,True,7,34,82,74,48,19,17,74,0
+FM-004,farm_management,Season lifecycle,True,7,35,82,74,48,19,17,75,0
 FM-005,farm_management,Crop and cultivar catalog,True,5,14,0,0,15,5,1,9,0
 FM-006,farm_management,Farm economics,True,3,1,0,0,0,2,0,1,0
 FM-007,farm_management,Inventory and procurement,True,7,9,19,8,1,1,4,9,0
 FM-008,farm_management,ERP integration,True,5,10,32,5,3,0,0,11,0
 GIS-001,gis,Field geometry validation,True,3,0,0,1,0,1,0,1,0
 GIS-002,gis,Map layers,True,4,2,4,0,0,4,0,2,0
-GIS-003,gis,Terrain and DEM,True,7,34,100,11,54,13,4,44,0
+GIS-003,gis,Terrain and DEM,True,7,35,100,11,54,13,4,45,0
 GIS-004,gis,Spatial analytics,True,3,1,0,1,0,0,0,1,0
 INT-001,farm_management,Public API and SDK,True,2,0,3,0,0,0,0,2,0
 INT-002,farm_management,Event bus integration,True,5,8,19,2,100,0,0,25,2
@@ -50,7 +50,7 @@ PA-004,precision,As-applied data,True,4,1,0,18,1,0,0,1,0
 PA-005,precision,Machine telemetry,True,1,1,0,0,0,0,0,0,0
 SAT-001,satellite,Satellite scene search,True,6,50,100,20,30,6,0,70,0
 SAT-002,satellite,True color imagery,True,4,0,1,0,1,1,0,4,0
-SAT-003,satellite,NDVI,True,7,62,42,5,82,39,5,94,0
+SAT-003,satellite,NDVI,True,7,62,42,5,82,39,5,96,0
 SAT-004,satellite,NDMI,True,6,9,4,5,10,3,0,11,0
 SAT-005,satellite,Cloud screening,True,4,7,6,0,1,0,0,15,0
 SAT-006,satellite,Historical imagery timeline,True,3,1,0,0,1,0,0,3,0

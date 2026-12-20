@@ -2407,7 +2407,7 @@
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_farmland_water_review.py",
-          "signal": "filename:test_"
+          "signal": "pytest.mark.unit"
         },
         {
           "evidence_type": "integration",

@@ -34,6 +34,7 @@ DEC-001,test,services/decision-service/tests/test_decision_evidence_read.py,7,ap
 DEC-001,test,services/gis-workflow-service/tests/test_bulletin_bundle_evidence.py,3,applied
 DEC-001,test,services/gis-workflow-service/tests/test_run_bundle_validity_and_evidence.py,3,applied
 DEC-001,test,services/raster-service/test_cdse_cause_evidence.py,3,applied
+DEC-001,test,services/raster-service/test_change_comparison_evidence.py,3,applied
 DEC-001,test,services/raster-service/test_sar_tillage_change_evidence.py,3,applied
 DEC-001,test,services/sahool-platform/tests/test_adapt_from_evidence.py,3,applied
 DEC-001,test,services/sahool-platform/tests/test_evidence_class.py,3,applied
@@ -1196,6 +1197,7 @@ FM-004,test,mobile/sahool_app/test/features/crop_season/crop_season_screen_test.
 FM-004,test,mobile/sahool_app/test/features/crop_season/season_create_reconcile_test.dart,5,applied
 FM-004,test,mobile/sahool_app/test/features/crop_season/season_form_logic_test.dart,5,applied
 FM-004,test,mobile/sahool_app/test/features/farm_book/season_estimate_test.dart,3,applied
+FM-004,test,services/raster-service/test_eo_season.py,3,applied
 FM-004,test,services/sahool-platform/tests/test_farm_full_season_forensic.py,3,applied
 FM-004,test,services/sahool-platform/tests/test_field_season_projection.py,3,applied
 FM-004,test,services/sahool-platform/tests/test_field_season_projection_reconciled_outcomes.py,3,applied
@@ -1319,6 +1321,7 @@ FM-005,test,services/sahool-platform/tests/test_crop_twin_compose_endpoint.py,3,
 FM-005,test,services/sahool-platform/tests/test_crop_twin_server_spectral.py,3,applied
 FM-005,test,services/sahool-platform/tests/test_crop_water_sensitivity.py,3,applied
 FM-005,test,services/sahool-platform/tests/test_cropin_advisor_crop_reference_v1.py,3,applied
+FM-005,test,services/sahool-platform/tests/test_eo02_crop_sample_coverage.py,3,applied
 FM-005,test,services/sahool-platform/tests/test_eo_crop_consumer.py,3,applied
 FM-005,test,services/sahool-platform/tests/test_v26_variety_crop_boundary.py,5,applied
 FM-005,test,services/sahool-platform/tests/test_variety_suitability.py,3,applied
@@ -1625,6 +1628,7 @@ GIS-003,test,services/raster-service/test_terrain_render.py,3,applied
 GIS-003,test,services/sahool-platform/tests/test_dem_auto_fill_refusal.py,3,applied
 GIS-003,test,services/sahool-platform/tests/test_dem_enrichment.py,3,applied
 GIS-003,test,services/soil-service/test_soil_terrain_finite.py,3,applied
+GIS-003,test,services/soil-service/test_terrain_d8.py,3,applied
 GIS-003,test,tests_v9/test_dem_quality_and_registry_v63_6.py,3,applied
 GIS-003,test,tests_v9/test_field_terrain_foundation_v31_2.py,3,applied
 GIS-003,test,tests_v9/test_terrain_layers_v31_6.py,3,applied
@@ -1638,6 +1642,8 @@ GIS-004,test,services/sahool-platform/tests/test_season_spatial_provenance.py,3,
 GIS-004,test,services/sahool-platform/tests/test_spatial_geometry_integrity.py,3,applied
 GIS-004,test,services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py,3,applied
 GIS-004,test,services/soil-service/test_soil_p1_spatial_ingest.py,3,applied
+GIS-004,test,services/soil-service/test_soil_spatial_diagnostics.py,3,applied
+GIS-004,test,services/soil-service/test_soil_spatial_validation.py,3,applied
 GIS-004,test,services/vegetation-analysis-service/test_analysis_spatial_sampling.py,3,applied
 GIS-004,test,tests_v9/test_geospatial.py,3,applied
 GIS-004,test,tests_v9/test_spatial_e2e_smoke.py,3,applied
@@ -2280,8 +2286,10 @@ SAT-003,test,services/raster-service/test_ndvi_revision_resolution.py,3,applied
 SAT-003,test,services/raster-service/test_ndvi_same_day_withdrawal.py,3,applied
 SAT-003,test,services/raster-service/test_ndvi_withdrawn_layer_tiles.py,3,applied
 SAT-003,test,services/sahool-platform/tests/test_ndvi_analysis.py,3,applied
+SAT-003,test,services/supervisor-agent/test_ndvi_scientific_replay.py,3,applied
 SAT-003,test,services/vegetation-analysis-service/test_current_ndvi_requests_a_bounded_read.py,3,applied
 SAT-003,test,services/vegetation-analysis-service/test_last_recorded_ndvi.py,3,applied
+SAT-003,test,tests_v9/test_eo07_mapped_ndvi.py,3,applied
 SAT-003,test,tests_v9/test_etc_dual_fresh_ndvi.py,3,applied
 SAT-003,test,tests_v9/test_field_state_ndvi_enrichment.py,3,applied
 SAT-003,test,tests_v9/test_kc_from_ndvi.py,3,applied
@@ -2397,6 +2405,7 @@ SAT-007,api,POST /v1/auth/change-password @ services/auth/routers/registration.p
 SAT-007,api,POST /v1/change/detect @ services/raster-service/routers/analysis.py:51,3,applied
 SAT-007,api,POST /v1/fields/{field_id}/change @ services/raster-service/routers/fields.py:1150,3,applied
 SAT-007,service,services/raster-service/main.py,10,applied
+SAT-007,test,services/raster-service/test_change_comparison_evidence.py,3,applied
 SAT-007,test,services/raster-service/test_change_detection_grid.py,7,applied
 SAT-007,test,services/raster-service/test_change_detection_validity.py,7,applied
 SAT-007,test,services/raster-service/test_change_direction_policy.py,3,applied
@@ -2571,6 +2580,7 @@ SAT-009,test,services/raster-service/test_cdse_reflectance.py,3,applied
 SAT-009,test,services/raster-service/test_cdse_shutdown_pg.py,3,applied
 SAT-009,test,services/raster-service/test_cdse_tilejson_availability.py,5,applied
 SAT-009,test,services/raster-service/test_cdse_timeline_pg.py,3,applied
+SAT-009,test,services/raster-service/test_change_comparison_evidence.py,3,applied
 SAT-009,test,services/raster-service/test_change_detection_grid.py,3,applied
 SAT-009,test,services/raster-service/test_change_detection_validity.py,3,applied
 SAT-009,test,services/raster-service/test_change_direction_policy.py,3,applied
@@ -2593,6 +2603,7 @@ SAT-009,test,services/raster-service/test_db_rehydrate.py,3,applied
 SAT-009,test,services/raster-service/test_element84_vrt_containment_runtime.py,3,applied
 SAT-009,test,services/raster-service/test_element84_vrt_defect_witnesses.py,3,applied
 SAT-009,test,services/raster-service/test_enterprise_imagery_best_practices.py,3,applied
+SAT-009,test,services/raster-service/test_eo_season.py,3,applied
 SAT-009,test,services/raster-service/test_field_change_alignment.py,3,applied
 SAT-009,test,services/raster-service/test_field_product_ownership_pg.py,3,applied
 SAT-009,test,services/raster-service/test_field_tenant_isolation_t10.py,3,applied
