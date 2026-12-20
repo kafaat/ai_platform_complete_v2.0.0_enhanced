@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8215,
+    "files_scanned": 8217,
     "files_by_kind": {
       "backend": 1344,
       "database": 400,
       "governance": 92,
       "mobile": 429,
       "other": 2338,
-      "tests": 2986,
+      "tests": 2988,
       "web": 626
     },
-    "unmapped_artifacts": 3909,
+    "unmapped_artifacts": 3911,
     "ambiguous_artifacts": 293,
     "files_by_reading": {
-      "python_functional": 4526,
+      "python_functional": 4528,
       "raw": 3689
     },
-    "test_dependency_files": 2320,
-    "test_dependency_edges": 7298,
+    "test_dependency_files": 2322,
+    "test_dependency_edges": 7306,
     "test_dependency_bounded_files": 1356,
     "test_dependency_unresolved_relations": 22
   },
@@ -48156,6 +48156,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_crop_sample_query_live_pg.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_crop_suitability_contract.py",
       "kind": "tests"
     },
@@ -50429,6 +50433,10 @@
     },
     {
       "path": "tests_v9/test_service_feature_ui_contract_gate.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_service_local_tests_are_wired.py",
       "kind": "tests"
     },
     {
@@ -89669,7 +89677,7 @@
         {
           "source": "scripts/ci/codecov_coverage_guard.py",
           "kind": "source_read",
-          "line": 401
+          "line": 434
         },
         {
           "source": "services/auth/routers/invitations.py",
@@ -89689,7 +89697,22 @@
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 824
+          "line": 857
+        },
+        {
+          "source": "services/raster-service/test_change_comparison_evidence.py",
+          "kind": "source_read",
+          "line": 222
+        },
+        {
+          "source": "services/raster-service/test_eo_season.py",
+          "kind": "source_read",
+          "line": 221
+        },
+        {
+          "source": "services/sahool-platform/api/routers/equipment.py",
+          "kind": "source_read",
+          "line": 188
         },
         {
           "source": "services/sahool-platform/api/routers/security_audit.py",
@@ -89699,12 +89722,22 @@
         {
           "source": "services/sahool-platform/workers/canonical_execution_learning_worker.py",
           "kind": "source_read",
-          "line": 267
+          "line": 300
         },
         {
           "source": "services/soil-service/plan_copy_store.py",
           "kind": "source_read",
           "line": 187
+        },
+        {
+          "source": "services/soil-service/routers/p5_certification.py",
+          "kind": "source_read",
+          "line": 190
+        },
+        {
+          "source": "services/soil-service/test_soil_spatial_validation.py",
+          "kind": "source_read",
+          "line": 199
         },
         {
           "source": "services/vegetation-analysis-service/anomaly_store_pg.py",
@@ -89714,7 +89747,7 @@
         {
           "source": "tests/architecture/test_notification_rollout_postgres_image.py",
           "kind": "source_read",
-          "line": 275
+          "line": 308
         },
         {
           "source": "tests_v9/test_auth_admin_authz_live_pg_redis.py",
@@ -89734,27 +89767,27 @@
         {
           "source": "tests_v9/test_nats_least_privilege.py",
           "kind": "source_read",
-          "line": 281
+          "line": 314
         },
         {
           "source": "tests_v9/test_nats_password_expansion.py",
           "kind": "source_read",
-          "line": 282
+          "line": 315
         },
         {
           "source": "tests_v9/test_notification_delivery_reliability.py",
           "kind": "source_read",
-          "line": 273
+          "line": 306
         },
         {
           "source": "tests_v9/test_notification_queue_rollout.py",
           "kind": "source_read",
-          "line": 272
+          "line": 305
         },
         {
           "source": "tests_v9/test_notification_subjects_prefix.py",
           "kind": "source_read",
-          "line": 274
+          "line": 307
         },
         {
           "source": "tests_v9/test_platform_denial_log_scope_live.py",
@@ -89764,7 +89797,7 @@
       ],
       "unresolved": [
         {
-          "line": 782,
+          "line": 815,
           "call": "run_path"
         }
       ]
@@ -90580,6 +90613,26 @@
           "source": "services/sahool-platform/api/canonical_root_zone_profile.py",
           "kind": "import",
           "line": 49
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_crop_sample_query_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/boundary_confidence.py",
+          "kind": "source_read",
+          "line": 56
+        },
+        {
+          "source": "services/sahool-platform/api/routers/market.py",
+          "kind": "source_read",
+          "line": 55
         }
       ],
       "unresolved": []
@@ -109927,6 +109980,23 @@
           "source": "scripts/ci/service_feature_ui_contract_gate.py",
           "kind": "import",
           "line": 5
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_service_local_tests_are_wired.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "subprocess",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "tests_v9/test_crop_sample_query_live_pg.py",
+          "kind": "source_read",
+          "line": 631
         }
       ],
       "unresolved": []
