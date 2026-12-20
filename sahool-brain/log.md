@@ -12140,3 +12140,53 @@ CI على `9accb437` اكتمل (قراءة الجسر 13:54Z): 94 فحصاً = 
 
 **ما ليس مسجَّلاً فجوةً:** الطافرات الناجية (B4–B7 وباقيات عدّة 1948 على `main`، وW5 وY07b على [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963)) فجوات اختبار
 قاسها المختبر؛ لم تُضَف إلى `gaps/registry.md` لأنّ المالك لم يقرّر تسجيلها. لا تغيير في حالة أيّ فجوة في هذا التحديث.
+
+## 2026-12-20 — قراءة مستقلّة لرأس [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963) الجديد، وفرز [#1962](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1962) و[#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) (قراءة فقط، بتفويض المالك)
+
+قال المالك بعد فتح طلب الدماغ [#1965](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1965): «وعمل ماتراه مناسبا لما تبقى». ما رآه الجسر مناسباً وما لم يره مدوَّن في
+`decisions/ledger.md`. كلّ ما في هذا القسم قراءة فقط: لا دفع إلى فرع غير فرع هذا الطلب، ولا تعليق على طلب جلسة أخرى.
+
+**قراءة الجسر لرأس [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963) `1851950b4b07a7c2c580ee5b7bbce82e9a2c2217`** (الجسر ليس كاتبه؛ محلّيّاً في شجرة عمل منفصلة،
+أُعيد كلّ ملفّ بعد كلّ طافرة):
+
+- **الإصلاح صحيح في CI.** مهمّة runtime-real-smoke على هذا الرأس ناجحة (156238109922)، وسجلّها يُظهر تثبيت
+  `onnxruntime` 1.32.0 ثمّ السطر `services/edge-inference/tests/test_onnx_batch_contract.py ....`: الاختبارات الأربعة عملت
+  ونجحت. والمسار يعمل على `pull_request` وعلى `push` إلى `main` (`.github/workflows/runtime-real-smoke.yml:2-5`)، ويثبّت
+  متطلّبات الخدمة (`.github/workflows/runtime-real-smoke.yml:28-32`)، ويستدعي `scripts/ci/runtime_real_smoke.sh` الذي يشغّل
+  `services/edge-inference/tests` (`scripts/ci/runtime_real_smoke.sh:39`).
+- **الضابطان:** `tests_v9/test_service_local_tests_are_wired.py` و`tests_v9/test_codecov_coverage_wiring.py`، 118 اختباراً
+  ناجحاً. **سبع طافرات تُقتل، كلٌّ باختبار واحد بعينه:** حذف مجلّد edge من `runtime_real_smoke.sh`؛ فكّ
+  `test_seed_claim_provenance.py` (qdrant-seed)؛ فكّ `test_ndvi_scientific_replay.py` (B4/Z04)؛ حذف سطر الملفّ الحيّ من
+  Live PG Proofs؛ B5 (فكّ `test_eo_season.py`)؛ B6 (حذف خطوة HTTP للتربة)؛ B7 (حذف `--require-file` لـ`p5_certification`).
+- **ثلاث طافرات تنجو، كلّها من صنف W5 الذي ذكره المختبر (فجوات ضابط، لا عيب في الإصلاح):**
+  - W5: فكّ ملفّ qdrant من `ci.yml` وتسميته في workflow جديد يعمل بـ`workflow_dispatch` فقط.
+  - W7، **قائمة فعلاً لا مصطنعة**: حذف السطر الذي يستدعي السكربت من `runtime-real-smoke.yml`؛ الضابط يمرّ لأنّ
+    `.github/workflows/production-certification-blockers.yml:98` يستدعي السكربت نفسه، وذلك المسار `workflow_dispatch` فقط
+    (`.github/workflows/production-certification-blockers.yml:64-65`).
+  - W6: تعطيل المهمّة بـ`if: false` على مستواها.
+- **ملاحظة سابقة للطلب:** كتلة pytest في `scripts/ci/runtime_real_smoke.sh` تعمل بـ`-q` بلا إسقاط عند التخطّي؛ لو غاب
+  `onnxruntime` هناك لتخطّت الأربعة والمهمّة خضراء.
+- **ما لم يتحقّق منه الجسر:** اختبار X06 الجديد، والاختبار الحيّ (لا PostgreSQL محلّيّاً)، وإعادة التوليد وحزمة الإصدار.
+- أُرسلت القراءة إلى المستشفى 14:04Z للعلم. رأي الجسر (رأي لا حكم ملزم): الرأس يحسّن الحال ولا يُرى فيه مانع، والطافرات
+  الثلاث تُغلق إن قُصر العدّ على مسارات تعمل على الطلبات أو الدفع ومهامّ بلا شرط معطِّل. CI على `1851950b` عند 14:02Z:
+  74 فحصاً = 64 ناجحاً، 2 متخطَّيان، 4 قيد التنفيذ، 4 ملغاة، 0 فاشل. **لا إيصال مختبر على هذا الرأس بعد.**
+
+**فرز الطلبات الأحدث** (كلّها مسوّدات من جلسات أخرى، على `9accb437`، وتندمج مع `main` عند `fdf4fc37` بلا تعارض):
+
+- [#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) (الرأس `78d0e679`، التزامان، 16 ملفّاً): CI مكتمل 84 فحصاً = 82 ناجحاً، 2 متخطَّيان، 0 فاشل؛ `mergeable_state`
+  نظيف. ملفّاته غير المولَّدة خمسة: `services/sahool-platform/core/alert_engine.py`، `services/soil-service/p2_products.py`،
+  `services/soil-service/test_soil_p2_products.py`، `shared/contracts/soil/p2.py`، `tests_v9/test_alert_engine.py`. **كلّها
+  من ملفّات [#1935](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1935) الخمسة عشر**: نصّه يقول إنّه يعيد تطبيق تغييرات التربة وFVC وحدها على C10؛ ملفّ الاختبار
+  `test_soil_p2_products.py` مطابق حرفيّاً لنسخة [#1935](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1935) والأربعة الأخرى نسخ مختلفة عنها. فهو يغطّي جزءاً من [#1935](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1935)
+  لا كلّه. تعليقه الوحيد من Codecov (سطران غير مغطَّيين في الرقعة). لا حكم ولا إيصال عليه.
+- [#1962](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1962) (الرأس `8ca43d77`، أربعة التزامات، أربعة ملفّات): CI مكتمل 74 فحصاً = 63 ناجحاً، 3 متخطّاة، **8 ساقطة**.
+  منها سقوط حقيقيّ في Platform Unit Tests: اختباران في `services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py`
+  (`test_a_quota_ending_on_the_solver_hour_boundary_approves_the_plan` يعيد `blocked` بسبب
+  `water_source_assignment_changes_in_horizon`، و`test_a_quota_ending_before_the_last_solver_hour_still_blocks` يعيد ذلك السبب
+  بدل المتوقَّع). والباقي انجراف: `ruff format` على `tests_v9/test_h51_field_source_binding_pg.py`، وجرد الخدمات،
+  وحزمة الإصدار، وسجلّ القدرات. إصلاحه عند كاتبه.
+- [#1963](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1963) و[#1964](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1964) لا يتقاطعان في ملفّ مصدر؛ تعارضهما في `release/FILE_CHECKSUMS.sha256` و
+  `release/SAHOOL_RELEASE_MANIFEST_20260626.json` وحدهما (تُبنى الحزمة آخِراً). و[#1962](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1962) لا يتعارض مع أيّ منهما.
+
+**CI على `main` عند `fdf4fc37`** (قراءة 14:02Z، تُكمل قراءة 13:56Z في القسم السابق): 82 فحصاً = 77 ناجحاً، 4 متخطّاة،
+1 قيد التنفيذ (Integration Tests)، 0 فاشل؛ Unit Tests نجح.
