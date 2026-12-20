@@ -27,7 +27,7 @@ ATOMIC_OUTBOX = os.getenv("RASTER_ATOMIC_OBSERVATION_OUTBOX", "").strip().lower(
 }
 
 
-async def _queue_ready(conn, tenant, field, key, uri, provenance):
+async def _queue_ready(conn, tenant, field, key, uri, provenance, indicator):
     import observation_transaction as outbox
 
     if isinstance(provenance, str):
@@ -36,7 +36,9 @@ async def _queue_ready(conn, tenant, field, key, uri, provenance):
     payload = provenance.get(outbox.PROVENANCE_PAYLOAD_KEY)
     if (
         not isinstance(payload, dict)
-        or not key
+        or not str(key or "").strip()
+        or not str(uri or "").strip()
+        or payload.get("indicator") != str(indicator or "").strip().lower()
         or not tenant
         or payload.get("field_id") != field
         or payload.get("tenant_id") != str(tenant)
@@ -343,7 +345,7 @@ async def insert_raster_asset(
             )
             if ATOMIC_OUTBOX and asset_status == "ready" and result == "INSERT 0 1":
                 await _queue_ready(
-                    conn, tenant_id, field_id, product_identity_key, cog_uri, provenance_json
+                    conn, tenant_id, field_id, product_identity_key, cog_uri, provenance_json, index_name
                 )
         return result == "INSERT 0 1"
     except Exception as e:  # noqa: BLE001 — صدق: لا نُفشل المعالجة لغياب القاعدة
@@ -385,13 +387,14 @@ async def set_raster_asset_status(
         if ATOMIC_OUTBOX and status == "ready":
             async with conn.transaction():
                 row = await conn.fetchrow(
-                    update + " AND tenant_id = $4::uuid RETURNING field_id, provenance",
+                    update + " AND tenant_id = $4::uuid RETURNING field_id, provenance, index_name",
                     status, product_identity_key, cog_uri, tenant_id,
                 )
                 if row is None:
                     return False
                 await _queue_ready(
-                    conn, tenant_id, row["field_id"], product_identity_key, cog_uri, row["provenance"]
+                    conn, tenant_id, row["field_id"], product_identity_key, cog_uri,
+                    row["provenance"], row["index_name"],
                 )
             return True
         result = await conn.execute(update, status, product_identity_key, cog_uri)
