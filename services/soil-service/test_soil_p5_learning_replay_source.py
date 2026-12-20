@@ -5,6 +5,7 @@ from copy import deepcopy
 import p4_store
 import pytest
 from p4_governance import build_learning
+from p4_measurement_fixtures import verified_pair
 
 from shared.contracts.soil.p4 import SoilExecutionRecord, SoilOutcomeRecord, SoilVerificationRecord
 from shared.contracts.soil.profile import SoilProfileSnapshot
@@ -28,7 +29,9 @@ def owner_row(*, verified=True):
         quality_gate={"passed": True},
         selection_policy_version="synthetic-test",
     ).model_dump(mode="json")
+    ek, vk, ok, obs = verified_pair(tenant, field)
     execution = SoilExecutionRecord(
+        **ek,
         tenant_id=tenant,
         field_id=field,
         decision_id="decision-a",
@@ -37,6 +40,7 @@ def owner_row(*, verified=True):
         approved_by=["synthetic-reviewer"],
     )
     verification = SoilVerificationRecord(
+        **vk,
         tenant_id=tenant,
         field_id=field,
         execution_id=execution.execution_id,
@@ -44,6 +48,7 @@ def owner_row(*, verified=True):
         after={"ec": 4.0},
     )
     outcome = SoilOutcomeRecord(
+        **ok,
         tenant_id=tenant,
         field_id=field,
         execution_id=execution.execution_id,
@@ -51,7 +56,13 @@ def owner_row(*, verified=True):
         effectiveness_score=0.6,
         metrics={"yield_delta": 0.1},
     )
-    learning = build_learning(outcome, execution, profile).model_dump(mode="json")
+    learning = build_learning(
+        outcome,
+        execution,
+        profile,
+        verification=verification if verified else None,
+        observations=obs,
+    ).model_dump(mode="json")
     row = {
         key: learning[key]
         for key in (
@@ -68,6 +79,7 @@ def owner_row(*, verified=True):
     row.update(
         payload=deepcopy(learning),
         lineage_valid=True,
+        observations=obs,
         execution=execution.model_dump(mode="json"),
         outcome=outcome.model_dump(mode="json"),
         profile=profile,
@@ -129,3 +141,46 @@ def test_p5_replays_owner_learning(case):
         with pytest.raises(p4_store.LearningSourceMismatch):
             p4_store._replay_learning_attribution(stored_row, tenant_id=row["tenant_id"])
     assert row == snapshot
+
+
+@pytest.mark.parametrize(
+    "value", [None, True, False, float("nan"), float("inf"), -float("inf"), "5"]
+)
+def test_invalid_measurement_cannot_certify_historical_label(value):
+    row = owner_row()
+    row["verification"].update(before={"ec": value}, after={})
+    with pytest.raises(p4_store.LearningSourceMismatch):
+        p4_store._replay_learning_attribution(row, tenant_id=row["tenant_id"])
+
+
+@pytest.mark.parametrize("after", [{}, {"ph": 6}, {"ec": None}])
+def test_unpaired_evidence_cannot_replay_positive_label(after):
+    row = owner_row()
+    row["verification"]["after"] = after
+    with pytest.raises(p4_store.LearningSourceMismatch):
+        p4_store._replay_learning_attribution(row, tenant_id=row["tenant_id"])
+
+
+def test_zero_is_valid_and_reference_alone_is_insufficient():
+    row = owner_row()
+    for r in row["observations"]:
+        r["value"] = 0
+    row["verification"].update(before={"ec": 0}, after={"ec": 0.0})
+    assert p4_store._replay_learning_attribution(row, tenant_id=row["tenant_id"]) == row["payload"]
+    outcome = SoilOutcomeRecord.model_validate(row["outcome"])
+    execution = SoilExecutionRecord.model_validate(row["execution"])
+    assert not build_learning(outcome, execution, row["profile"]).eligible_for_training
+
+
+@pytest.mark.parametrize("key", ["verification_id", "tenant_id", "field_id", "execution_id"])
+def test_verification_must_match_owner_scope(key):
+    row = owner_row()
+    row["verification"][key] = "unrelated"
+    learning = build_learning(
+        SoilOutcomeRecord.model_validate(row["outcome"]),
+        SoilExecutionRecord.model_validate(row["execution"]),
+        row["profile"],
+        verification=SoilVerificationRecord.model_validate(row["verification"]),
+    )
+    assert not learning.eligible_for_training
+    assert "verification_scope_mismatch" in learning.exclusion_reasons

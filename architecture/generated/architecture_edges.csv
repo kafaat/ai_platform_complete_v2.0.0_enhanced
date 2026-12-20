@@ -1,12 +1,8 @@
 source,target,kind,evidence
 actuator-service,decision-service,code-reference,services/actuator-service/actuator_runtime.py
-agriai-engine,soil-service,code-reference,services/agriai-engine/agronomic_context.py
 ai-agronomist,knowledge-graph,code-reference,services/ai_agronomist/ai_evidence_runtime.py
 ai-agronomist,knowledge-graph,code-reference,services/ai_agronomist/main.py
 ai-agronomist,platform,code-reference,services/ai_agronomist/ai_evidence_runtime.py
-decision-service,soil-service,code-reference,services/decision-service/agronomic_context/point_in_time.py
-decision-service,soil-service,code-reference,services/decision-service/main.py
-decision-service,soil-service,code-reference,services/decision-service/persistence.py
 erpnext-backend,erpnext-create-site,compose-depends-on,docker-compose.erpnext.yml
 erpnext-configurator,erpnext-db,compose-depends-on,docker-compose.erpnext.yml
 erpnext-configurator,erpnext-redis-cache,compose-depends-on,docker-compose.erpnext.yml
@@ -43,17 +39,10 @@ platform,sahool-postgres,compose-depends-on,docker-compose.v9.yml
 platform,sahool-redis,compose-depends-on,docker-compose.v9.yml
 platform,sahool-redis-state,compose-depends-on,docker-compose.v9.yml
 platform,scout-ingest-service,code-reference,services/sahool-platform/api/routers/service_proxy.py
-platform,soil-service,code-reference,services/sahool-platform/api/agronomic_context_composer.py
 platform,soil-service,code-reference,services/sahool-platform/api/canonical_soil_state.py
-platform,soil-service,code-reference,services/sahool-platform/api/device_registry.py
-platform,soil-service,code-reference,services/sahool-platform/api/irrigation_recommendation_policy.py
-platform,soil-service,code-reference,services/sahool-platform/api/irrigation_state_guard.py
 platform,soil-service,code-reference,services/sahool-platform/api/routers/service_proxy.py
-platform,soil-service,code-reference,services/sahool-platform/api/routers/weather.py
 platform,soil-service,code-reference,services/sahool-platform/api/soil_evidence_bridge.py
 platform,soil-service,code-reference,services/sahool-platform/api/soil_hydraulic_client.py
-platform,soil-service,code-reference,services/sahool-platform/api/soil_telemetry.py
-platform,soil-service,code-reference,services/sahool-platform/api/water_twin_seed.py
 platform,soil-service,code-reference,services/sahool-platform/core/field_intelligence_adapters.py
 platform,weather-service,code-reference,services/sahool-platform/api/weather_service_client.py
 platform,weather-service,code-reference,services/sahool-platform/core/capabilities.py
@@ -187,6 +176,7 @@ sahool-weather-service,sahool-redis,compose-depends-on,docker-compose.v9.yml
 sahool-weather-signal-engine,sahool-migrate,compose-depends-on,docker-compose.v9.yml
 sahool-weather-signal-engine,sahool-postgres,compose-depends-on,docker-compose.v9.yml
 sahool-zlmediakit,sahool-zlmediakit-config,compose-depends-on,docker-compose.v9.yml
+soil-service,decision-service,code-reference,services/soil-service/execution_authority.py
 supervisor-agent,agriai-engine,code-reference,services/supervisor-agent/skills/crop_model_skill.py
 supervisor-agent,local-ai-rag,code-reference,services/supervisor-agent/skills/advisory_skill.py
 supervisor-agent,platform,code-reference,services/supervisor-agent/main.py
@@ -204,4 +194,3 @@ vegetation-analysis-service,raster-service,code-reference,services/vegetation-an
 vegetation-analysis-service,raster-service,code-reference,services/vegetation-analysis-service/routers/health.py
 vegetation-analysis-service,raster-service,code-reference,services/vegetation-analysis-service/vegetation_runtime.py
 video-processor,edge-inference,code-reference,services/video-processor/main.py
-weather-service,soil-service,code-reference,services/weather-service/operations.py

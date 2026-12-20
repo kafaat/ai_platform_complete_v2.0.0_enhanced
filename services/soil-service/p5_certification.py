@@ -306,7 +306,15 @@ def build_learning_manifest(
     feature_schema_version: str,
     target_schema_version: str,
 ) -> LearningDatasetManifest:
-    eligible = [r for r in learning_rows if r.get("eligible_for_training")]
+    # The router replays owner evidence before invoking this builder. Persist only
+    # reason codes for excluded records. A contradictory duplicate cannot restore an ID.
+    excluded = {}
+    for row in learning_rows:
+        if row.get("eligible_for_training") is not True or row.get("exclusion_reasons"):
+            excluded[str(row["learning_id"])] = row.get("exclusion_reasons") or [
+                "training_not_approved"
+            ]
+    eligible = [row for row in learning_rows if str(row["learning_id"]) not in excluded]
     exclusions = []
     if len(eligible) < 30:
         exclusions.append("minimum_training_rows_not_met")
@@ -330,6 +338,7 @@ def build_learning_manifest(
         name=name,
         version=version,
         source_learning_ids=ids,
+        excluded_learning_rows=excluded,
         feature_schema_version=feature_schema_version,
         target_schema_version=target_schema_version,
         train_count=train,

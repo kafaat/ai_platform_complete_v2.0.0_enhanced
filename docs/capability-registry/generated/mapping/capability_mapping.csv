@@ -12,7 +12,7 @@ DEC-010,decision,Model lifecycle and activation,True,5,5,93,60,15,0,0,10,1
 FM-001,farm_management,Tenant and organization management,True,6,17,2,50,12,1,0,50,0
 FM-002,farm_management,Farm registry,True,7,42,47,100,29,22,36,85,0
 FM-003,farm_management,Field registry and boundaries,True,7,15,56,5,57,3,2,18,1
-FM-004,farm_management,Season lifecycle,True,7,35,82,74,48,19,17,75,0
+FM-004,farm_management,Season lifecycle,True,7,35,82,74,48,19,17,76,0
 FM-005,farm_management,Crop and cultivar catalog,True,5,14,0,0,15,5,1,9,0
 FM-006,farm_management,Farm economics,True,3,1,0,0,0,2,0,1,0
 FM-007,farm_management,Inventory and procurement,True,7,9,19,8,1,1,4,9,0
@@ -65,7 +65,7 @@ SEC-005,security,Audit logging,True,2,0,0,4,0,0,0,3,0
 SEC-006,security,Service token guard,True,4,3,88,0,3,0,0,13,0
 SEC-007,security,Decision SoR DB ownership,True,5,3,74,15,31,0,0,11,0
 SEC-008,security,Secrets and production fail-closed,True,3,0,0,6,3,0,0,11,0
-SOIL-001,soil,Soil profile,True,5,9,16,14,20,0,0,5,0
+SOIL-001,soil,Soil profile,True,5,10,16,14,20,0,0,5,0
 SOIL-002,soil,Soil sampling,True,7,13,32,14,12,3,1,10,1
 SOIL-003,soil,Laboratory results,True,5,4,3,15,0,0,1,3,0
 SOIL-004,soil,pH EC SOM nutrients,True,3,3,6,7,0,0,0,0,0

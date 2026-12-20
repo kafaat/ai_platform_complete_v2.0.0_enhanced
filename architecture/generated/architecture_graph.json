@@ -18,7 +18,7 @@
       ],
       "kind": "service",
       "incoming": 1,
-      "outgoing": 1,
+      "outgoing": 0,
       "orphan": false
     },
     {
@@ -47,8 +47,8 @@
         "services/decision-service"
       ],
       "kind": "service",
-      "incoming": 11,
-      "outgoing": 3,
+      "incoming": 12,
+      "outgoing": 0,
       "orphan": false
     },
     {
@@ -262,7 +262,7 @@
       ],
       "kind": "service",
       "incoming": 8,
-      "outgoing": 30,
+      "outgoing": 23,
       "orphan": false
     },
     {
@@ -913,8 +913,8 @@
         "services/soil-service"
       ],
       "kind": "service",
-      "incoming": 17,
-      "outgoing": 0,
+      "incoming": 5,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -964,7 +964,7 @@
       ],
       "kind": "service",
       "incoming": 5,
-      "outgoing": 1,
+      "outgoing": 0,
       "orphan": false
     },
     {
@@ -986,12 +986,6 @@
       "evidence": "services/actuator-service/actuator_runtime.py"
     },
     {
-      "source": "agriai-engine",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/agriai-engine/agronomic_context.py"
-    },
-    {
       "source": "ai-agronomist",
       "target": "knowledge-graph",
       "kind": "code-reference",
@@ -1008,24 +1002,6 @@
       "target": "platform",
       "kind": "code-reference",
       "evidence": "services/ai_agronomist/ai_evidence_runtime.py"
-    },
-    {
-      "source": "decision-service",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/decision-service/agronomic_context/point_in_time.py"
-    },
-    {
-      "source": "decision-service",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/decision-service/main.py"
-    },
-    {
-      "source": "decision-service",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/decision-service/persistence.py"
     },
     {
       "source": "erpnext-backend",
@@ -1247,43 +1223,13 @@
       "source": "platform",
       "target": "soil-service",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/agronomic_context_composer.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
       "evidence": "services/sahool-platform/api/canonical_soil_state.py"
     },
     {
       "source": "platform",
       "target": "soil-service",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/device_registry.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/irrigation_recommendation_policy.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/irrigation_state_guard.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
       "evidence": "services/sahool-platform/api/routers/service_proxy.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/routers/weather.py"
     },
     {
       "source": "platform",
@@ -1296,18 +1242,6 @@
       "target": "soil-service",
       "kind": "code-reference",
       "evidence": "services/sahool-platform/api/soil_hydraulic_client.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/soil_telemetry.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/water_twin_seed.py"
     },
     {
       "source": "platform",
@@ -2108,6 +2042,12 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "soil-service",
+      "target": "decision-service",
+      "kind": "code-reference",
+      "evidence": "services/soil-service/execution_authority.py"
+    },
+    {
       "source": "supervisor-agent",
       "target": "agriai-engine",
       "kind": "code-reference",
@@ -2208,22 +2148,16 @@
       "target": "edge-inference",
       "kind": "code-reference",
       "evidence": "services/video-processor/main.py"
-    },
-    {
-      "source": "weather-service",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/weather-service/operations.py"
     }
   ],
   "cycles": [],
   "summary": {
     "nodes": 114,
-    "edges": 206,
+    "edges": 195,
     "orphans": 8,
     "cycles": 0,
-    "code_edges": 68,
+    "code_edges": 57,
     "compose_edges": 138
   },
-  "content_sha256": "220454cdd3030d378b7622c8d1ea8ad47c38e587f9fb9b285d08d3f17288904d"
+  "content_sha256": "be83bd1abcb888a7792784f4e3298321fc71c502712fa8feae2d8e7fac1ec3a8"
 }

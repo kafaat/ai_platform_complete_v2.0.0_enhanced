@@ -89,6 +89,11 @@ def service_nodes() -> dict[str, dict]:
     return nodes
 
 
+def _is_shared(module: str) -> bool:
+    """True for the shared contract package (`shared` or `shared.*`), which is no service."""
+    return module == "shared" or module.startswith("shared.")
+
+
 def python_edges(nodes: dict[str, dict]) -> list[dict]:
     path_owner: list[tuple[Path, str]] = []
     for sid, node in nodes.items():
@@ -111,11 +116,14 @@ def python_edges(nodes: dict[str, dict]) -> list[dict]:
                 tree = ast.parse(py.read_text(encoding="utf-8", errors="ignore"))
             except SyntaxError:
                 continue
+            # `shared.*` is the repository's contract package, not a service: importing
+            # `shared.contracts.soil` names the soil contract and calls nothing in soil-service
+            # (ADR-0043). A real call is still an edge through its *_URL / *_HOST name.
             imports = []
             for n in ast.walk(tree):
                 if isinstance(n, ast.Import):
-                    imports.extend(a.name for a in n.names)
-                elif isinstance(n, ast.ImportFrom) and n.module:
+                    imports.extend(a.name for a in n.names if not _is_shared(a.name))
+                elif isinstance(n, ast.ImportFrom) and n.module and not _is_shared(n.module):
                     imports.append(n.module)
             text = py.read_text(encoding="utf-8", errors="ignore")
             for target, _tnode in nodes.items():

@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
+from p4_measurements import load_measurements
+
 _EVIDENCE = {
     "soil_execution_records": ("execution_id", {"decision_id", "action_type", "profile_hash"}),
     "soil_verification_records": ("verification_id", {"execution_id"}),
@@ -63,6 +65,56 @@ class P4EvidenceWriteConflict(ValueError):
     """An existing P4 identity cannot be reused for different evidence."""
 
 
+async def _check_execution(conn, tenant_id, field_id, record_id, extra, payload, approval):
+    from execution_authority import _matches
+    from p4_governance import POLICIES, evaluate_action
+
+    from shared.contracts.soil.p4 import SoilExecutionRecord
+    from shared.contracts.soil.profile import SoilProfileSnapshot
+    from shared.contracts.soil.use_policy import validate_soil_use
+
+    record = SoilExecutionRecord.model_validate(payload)
+    if (
+        (record.tenant_id, record.field_id, record.execution_id) != (tenant_id, field_id, record_id)
+        or any(getattr(record, key) != value for key, value in extra.items())
+        or record.action_type not in POLICIES
+        or POLICIES[record.action_type].approval_requirement != "none"
+        or not _matches(record, approval)
+    ):
+        raise P4EvidenceWriteConflict("execution approval mismatch")
+    # Keep the pointer stable from policy evaluation through the immutable insert.
+    raw = await conn.fetchval(
+        """SELECT s.snapshot FROM soil_profile_current c
+           JOIN soil_profile_snapshots s ON s.tenant_id=c.tenant_id
+            AND s.profile_id=c.current_profile_id AND s.field_id=c.field_id
+           WHERE c.tenant_id=$1::uuid AND c.field_id=$2 AND s.profile_hash=$3
+             AND s.quality_passed AND s.data_available_at <= clock_timestamp()
+           FOR SHARE OF c, s""",
+        tenant_id,
+        field_id,
+        record.profile_hash,
+    )
+    if raw is None:
+        raise P4EvidenceWriteConflict("approved soil profile no longer current")
+    profile = SoilProfileSnapshot.model_validate(json.loads(raw) if isinstance(raw, str) else raw)
+    # Use the composer's decision-grade vocabulary. The original action still
+    # carries its own policy checks and may itself have been explicitly blocked.
+    canonical_use = {
+        "crop_suitability": "crop_selection",
+        "irrigation_guidance": "irrigation_schedule",
+    }.get(record.action_type, record.action_type)
+    if (
+        profile.tenant_id != tenant_id
+        or profile.field_id != field_id
+        or profile.profile_hash != record.profile_hash
+        or record.action_type in profile.blocked_use
+        or not validate_soil_use(profile, canonical_use).allowed
+        or not evaluate_action(profile.model_dump(mode="json"), record.action_type).allowed
+        or not _matches(record, approval)
+    ):
+        raise P4EvidenceWriteConflict("soil policy or approval no longer valid")
+
+
 async def insert_p4_evidence(
     pool,
     *,
@@ -73,6 +125,7 @@ async def insert_p4_evidence(
     field_id: str,
     payload: dict,
     extra: dict,
+    approval: dict | None = None,
 ):
     """Preserve execution, verification and outcome snapshots on exact replay only."""
     _validate_write(_EVIDENCE, table, id_column, extra)
@@ -88,6 +141,10 @@ async def insert_p4_evidence(
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
+            if table == "soil_execution_records":
+                await _check_execution(
+                    conn, tenant_id, field_id, record_id, extra, payload, approval
+                )
             # A global foreign key only establishes existence, not field or tenant ownership.
             # Lock parents in execution -> verification order within the write transaction.
             if table in {"soil_verification_records", "soil_outcome_records"}:
@@ -350,7 +407,7 @@ async def get_p4_learning_inputs(
 ):
     """Resolve execution, outcome and its original profile in one owner read."""
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
             await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
             row = await conn.fetchrow(
                 """SELECT e.payload AS execution, o.payload AS outcome, p.snapshot AS profile,
@@ -373,13 +430,17 @@ async def get_p4_learning_inputs(
             )
             if row is None:
                 return None
-            return _decode_p4_learning_inputs(
+            records = _decode_p4_learning_inputs(
                 row,
                 tenant_id=tenant_id,
                 field_id=field_id,
                 execution_id=execution_id,
                 outcome_id=outcome_id,
             )
+            records["observations"] = await load_measurements(
+                conn, tenant_id, field_id, records.get("verification")
+            )
+            return records
 
 
 def _decode_p4_learning_inputs(
@@ -433,7 +494,7 @@ def _decode_p4_learning_inputs(
 async def get_learning_attribution(pool, *, learning_id: str, tenant_id: str):
     """Read an owner attribution and its tenant/field-bound relational lineage."""
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
             await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
             row = await conn.fetchrow(
                 """SELECT l.learning_id, l.tenant_id, l.field_id, l.outcome_id,
@@ -466,6 +527,11 @@ async def get_learning_attribution(pool, *, learning_id: str, tenant_id: str):
                 learning_id,
                 tenant_id,
             )
+            if row is not None:
+                row = dict(row)
+                row["observations"] = await load_measurements(
+                    conn, tenant_id, row["field_id"], row["verification"]
+                )
             return _replay_learning_attribution(row, tenant_id=tenant_id)
 
 
@@ -503,6 +569,7 @@ def _replay_learning_attribution(row, *, tenant_id: str) -> dict | None:
         execution_id=row["execution_id"],
         outcome_id=row["outcome_id"],
     )
+    records["observations"] = row.get("observations", [])
     _verify_learning_content(payload, records)
     return payload
 
@@ -522,11 +589,20 @@ def _verify_learning_content(payload: dict, records: dict) -> None:
         execution = SoilExecutionRecord.model_validate(records["execution"])
         outcome = SoilOutcomeRecord.model_validate(records["outcome"])
         profile = SoilProfileSnapshot.model_validate(records["profile"])
-        if "verification" in records:
+        verification = (
             SoilVerificationRecord.model_validate(records["verification"])
+            if "verification" in records
+            else None
+        )
         if datetime.fromisoformat(payload["created_at"]).utcoffset() is None:
             raise ValueError("missing timestamp offset")
-        expected = build_learning(outcome, execution, profile.model_dump(mode="json"))
+        expected = build_learning(
+            outcome,
+            execution,
+            profile.model_dump(mode="json"),
+            verification=verification,
+            observations=records["observations"],
+        )
         # The engine generates identity and time; they are not derived features.
         expected_content = expected.model_dump(mode="json", exclude={"learning_id", "created_at"})
         stored_content = {

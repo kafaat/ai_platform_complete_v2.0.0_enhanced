@@ -11,6 +11,7 @@ from shared.contracts.soil.p4 import (
     SoilExecutionRecord,
     SoilLearningAttribution,
     SoilOutcomeRecord,
+    SoilVerificationRecord,
 )
 
 RANK = {
@@ -193,7 +194,12 @@ def evaluate_action(
 
 
 def build_learning(
-    outcome: SoilOutcomeRecord, execution: SoilExecutionRecord, profile: dict[str, Any]
+    outcome: SoilOutcomeRecord,
+    execution: SoilExecutionRecord,
+    profile: dict[str, Any],
+    *,
+    verification: SoilVerificationRecord | None = None,
+    observations: list[dict] | None = None,
 ) -> SoilLearningAttribution:
     reasons = []
     gate = profile.get("quality_gate") or {}
@@ -201,8 +207,19 @@ def build_learning(
         reasons.append("synthetic_selected_evidence")
     if not execution.profile_hash:
         reasons.append("profile_lineage_missing")
-    if not outcome.verification_id:
+    if not (outcome.verification_id or "").strip() or verification is None:
         reasons.append("verification_missing")
+    elif (
+        verification.verification_id != outcome.verification_id
+        or not (verification.tenant_id == execution.tenant_id == outcome.tenant_id)
+        or not (verification.field_id == execution.field_id == outcome.field_id)
+        or not (verification.execution_id == execution.execution_id == outcome.execution_id)
+    ):
+        reasons.append("verification_scope_mismatch")
+    else:
+        from p4_measurements import measurement_exclusions
+
+        reasons.extend(measurement_exclusions(verification, execution, outcome, observations or []))
     if outcome.effectiveness_score < 0 or outcome.effectiveness_score > 1:
         reasons.append("invalid_effectiveness")
     return SoilLearningAttribution(

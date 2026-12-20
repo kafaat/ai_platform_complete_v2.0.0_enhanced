@@ -19,7 +19,9 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-PARSER_VERSION = "yield-map-v2"
+PARSER_VERSION = "yield-map-v3"
+LEGACY_PARSER_VERSION = "yield-map-v2"
+MAPPING_KEY = "_sahool_column_mapping_v1"
 MAX_PAYLOAD_BYTES = 10 * 1024 * 1024
 MAX_RECORDS = 20_000
 MAX_YIELD_KG_HA = 100_000.0
@@ -60,6 +62,8 @@ class YieldMapIngestRequest(BaseModel):
     @field_validator("metadata")
     @classmethod
     def validate_metadata_size(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if MAPPING_KEY in value:
+            raise ValueError(f"{MAPPING_KEY} is reserved for ingestion provenance")
         encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         if len(encoded.encode("utf-8")) > 64 * 1024:
             raise ValueError("metadata exceeds 64 KiB")

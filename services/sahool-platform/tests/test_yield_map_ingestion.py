@@ -217,6 +217,8 @@ def _row(**overrides):
         "source_crs": "EPSG:4326",
         "source_sha256": parse_yield_map(_geojson_request()).source_sha256,
         "parser_version": PARSER_VERSION,
+        "metadata_matches": True,
+        "record_hashes": [r.record_sha256 for r in parse_yield_map(_geojson_request()).records],
         "idempotency_key": "combine-2026-field-1",
         "record_count": 2,
         "min_yield_kg_ha": 4200,
@@ -375,3 +377,119 @@ def test_yield_map_routes_are_registered():
     paths = {getattr(route, "path", None) for route in app.routes}
     assert "/api/v1/fields/{field_id}/yield-maps/ingestions" in paths
     assert "/api/v1/fields/{field_id}/yield-map-records" in paths
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"season_id": "other-season"},
+        {"source_name": "other-source"},
+        {"parser_version": "unknown"},
+        {"metadata_matches": False},
+        {"record_hashes": []},
+        {"record_count": 1},
+    ],
+)
+async def test_key_requires_equivalent_ingestion(monkeypatch, change):
+    conn = _FakeConn(existing=_row(**change))
+    _patch_connection(monkeypatch, conn)
+    with pytest.raises(HTTPException) as error:
+        await ingest_yield_map("field-1", _geojson_request(), user=_USER)
+    assert error.value.status_code == 409
+    assert len(conn.fetchrow_calls) == 1
+
+
+@pytest.mark.parametrize(
+    "options,expected",
+    [
+        ({"offset": 1}, "not_evaluated"),
+        ({"min_yield_kg_ha": 4000}, "not_evaluated"),
+        ({"max_yield_kg_ha": 2000}, "not_evaluated"),
+        ({"bbox": "44,15,45,16"}, "not_evaluated"),
+        ({"limit": 1}, "not_evaluated"),
+        ({"limit": 2}, "evaluated"),
+        ({}, "evaluated"),
+    ],
+)
+async def test_summary_requires_all_owner_rows(monkeypatch, options, expected):
+    def point(index, value):
+        return {
+            "record_id": str(index),
+            "ingestion_id": _row()["ingestion_id"],
+            "season_id": "s1",
+            "source_record_id": str(index),
+            "longitude": 44.0 + index,
+            "latitude": 15.4,
+            "yield_kg_ha": value,
+            "moisture_pct": None,
+            "harvested_at": None,
+            "attributes": {},
+            "record_sha256": str(index) * 64,
+        }
+
+    records = [point(0, 1000), point(1, 5000)]
+    if not options.keys() <= {"limit"}:
+        records = [records[0 if "max_yield_kg_ha" in options or "bbox" in options else 1]]
+
+    class QueryConn(_FakeConn):
+        async def fetchrow(self, sql, *args):
+            return _row(season_id="s1", metadata={}, stored_count=2)
+
+    conn = QueryConn(records=records)
+    _patch_connection(monkeypatch, conn)
+    params = {
+        "ingestion_id": None,
+        "season_id": None,
+        "min_yield_kg_ha": None,
+        "max_yield_kg_ha": None,
+        "bbox": None,
+        "limit": 100,
+        "offset": 0,
+        "summary": True,
+    }
+    params.update(options)
+    response = await query_yield_map_records("field-1", **params, user=_USER)
+    assert len(response["features"]) <= params["limit"]
+    summary = response["intelligence"]
+    assert summary["status"] == expected
+    if expected == "evaluated":
+        assert summary["state"]["raw_mean_kg_ha"] == 3000
+        assert "processing" in summary
+    else:
+        assert summary["state"] is None
+        assert "processing" not in summary
+
+
+def test_client_cannot_replace_mapping_binding():
+    with pytest.raises(ValueError, match="reserved"):
+        _geojson_request(metadata={"_sahool_column_mapping_v1": {"yield_kg_ha": "other"}})
+
+
+@pytest.mark.parametrize("changed", [True, False])
+async def test_legacy_replay_requires_same_canonical_records(monkeypatch, changed):
+    request = YieldMapIngestRequest(
+        source_name="monitor.csv",
+        source_format="csv",
+        idempotency_key="legacy",
+        payload="longitude,latitude,yield_kg_ha,alternate\n44,15,1000,5000\n45,15,5000,5000\n",
+    )
+    parsed = parse_yield_map(request)
+    row = _row(
+        source_name=request.source_name,
+        source_format="csv",
+        source_sha256=parsed.source_sha256,
+        idempotency_key=request.idempotency_key,
+        parser_version="yield-map-v2",
+        record_hashes=[r.record_sha256 for r in reversed(parsed.records)],
+    )
+    conn = _FakeConn(existing=row)
+    _patch_connection(monkeypatch, conn)
+    if changed:
+        request.column_mapping.yield_kg_ha = "alternate"
+        with pytest.raises(HTTPException) as error:
+            await ingest_yield_map("field-1", request, user=_USER)
+        assert error.value.status_code == 409
+    else:
+        replay = await ingest_yield_map("field-1", request, user=_USER)
+        assert replay.replayed
+    assert len(conn.fetchrow_calls) == 1
