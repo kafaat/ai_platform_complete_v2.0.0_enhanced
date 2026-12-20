@@ -107,8 +107,8 @@ medium,sahool-platform,function,consume_nutrient_ledger,services/sahool-platform
 medium,sahool-platform,class,ShareKeyRequest,services/sahool-platform/api/api_models.py,571,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_energy_microgrid_capability,services/sahool-platform/api/canonical_energy_microgrid_capability.py,131,0,review_before_delete,False,False,False
 medium,sahool-platform,function,energy_capability_to_mpc_constraints,services/sahool-platform/api/canonical_energy_microgrid_capability.py,385,0,review_before_delete,False,False,False
-medium,sahool-platform,function,build_canonical_hydraulic_capability,services/sahool-platform/api/canonical_hydraulic_capability.py,119,0,review_before_delete,False,False,False
-medium,sahool-platform,function,hydraulic_capability_to_mpc_constraints,services/sahool-platform/api/canonical_hydraulic_capability.py,311,0,review_before_delete,False,False,False
+medium,sahool-platform,function,build_canonical_hydraulic_capability,services/sahool-platform/api/canonical_hydraulic_capability.py,122,0,review_before_delete,False,False,False
+medium,sahool-platform,function,hydraulic_capability_to_mpc_constraints,services/sahool-platform/api/canonical_hydraulic_capability.py,368,0,review_before_delete,False,False,False
 medium,sahool-platform,function,irrigation_capability_graph_to_mpc_constraints,services/sahool-platform/api/canonical_irrigation_capability_graph.py,415,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_nutrient_ledger,services/sahool-platform/api/canonical_nutrient_ledger.py,230,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_phenology_state,services/sahool-platform/api/canonical_phenology_state.py,203,0,review_before_delete,False,False,False
@@ -135,10 +135,10 @@ medium,sahool-platform,function,list_decisions,services/sahool-platform/api/deci
 medium,sahool-platform,function,get_field_lineage,services/sahool-platform/api/decision_service_client.py,742,0,review_before_delete,False,False,False
 medium,sahool-platform,function,get_reconciled_outcomes,services/sahool-platform/api/decision_service_client.py,750,0,review_before_delete,False,False,False
 medium,sahool-platform,function,submit_irrigation_candidate,services/sahool-platform/api/decision_service_client.py,864,0,review_before_delete,False,False,False
-medium,sahool-platform,function,cross_section,services/sahool-platform/api/earthworks.py,821,0,review_before_delete,False,False,False
-medium,sahool-platform,function,suggest_best_fit_plane,services/sahool-platform/api/earthworks.py,912,0,review_before_delete,False,False,False
-medium,sahool-platform,function,parse_survey_points_csv,services/sahool-platform/api/earthworks.py,980,0,review_before_delete,False,False,False
-medium,sahool-platform,function,grid_from_survey_points,services/sahool-platform/api/earthworks.py,1038,0,review_before_delete,False,False,False
+medium,sahool-platform,function,cross_section,services/sahool-platform/api/earthworks.py,825,0,review_before_delete,False,False,False
+medium,sahool-platform,function,suggest_best_fit_plane,services/sahool-platform/api/earthworks.py,916,0,review_before_delete,False,False,False
+medium,sahool-platform,function,parse_survey_points_csv,services/sahool-platform/api/earthworks.py,984,0,review_before_delete,False,False,False
+medium,sahool-platform,function,grid_from_survey_points,services/sahool-platform/api/earthworks.py,1042,0,review_before_delete,False,False,False
 medium,sahool-platform,class,EventReplay,services/sahool-platform/api/event_replay.py,612,0,review_before_delete,False,False,False
 medium,sahool-platform,function,ndvi_evidence_entry,services/sahool-platform/api/evidence_policy.py,101,0,review_before_delete,False,False,False
 medium,sahool-platform,function,highest_severity,services/sahool-platform/api/failure_modes.py,355,0,review_before_delete,False,False,False
