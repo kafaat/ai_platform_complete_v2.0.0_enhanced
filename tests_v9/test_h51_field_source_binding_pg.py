@@ -808,7 +808,12 @@ async def test_hourly_source_assignment_transition_boundaries_under_rls():
                 """INSERT INTO field_irrigation_source_assignments
                    (tenant_id,field_id,water_source_id,valid_from,valid_to,status)
                    VALUES ($1,$2,$3,$4,$5,$6)""",
-                scope, fid, source, start, stop, status,
+                scope,
+                fid,
+                source,
+                start,
+                stop,
+                status,
             )
 
         async def check(fid=field, scope=tenant):
