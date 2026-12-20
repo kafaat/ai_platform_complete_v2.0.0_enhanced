@@ -26,6 +26,13 @@ jobs:
           test "$(git hash-object services/soil-service/test_soil_standards_compliance.py)" = 3f3d394c01be858053e8875637fcbf6b0f44d282
           python -m pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow numpy
           python -m pip install -c constraints-ci-tools.txt ruff
+      - name: Correct formatter failure before regeneration
+        run: |
+          set -euo pipefail
+          ruff format services/soil-service/test_soil_standards_compliance.py
+          ruff format --check services/soil-service/standards_registry.py services/soil-service/test_soil_standards_compliance.py
+          ruff check services/soil-service/standards_registry.py services/soil-service/test_soil_standards_compliance.py
+          git diff --check
       - name: Generate and verify using repository gates
         run: |
           set -euo pipefail
@@ -36,6 +43,11 @@ jobs:
           git status --short > "$RUNNER_TEMP/standards-evidence/status.txt"
           git diff --binary > "$RUNNER_TEMP/standards-evidence/generated.patch"
           git rev-parse HEAD > "$RUNNER_TEMP/standards-evidence/head.txt"
+          git diff --stat
+          git diff --name-only
+          git hash-object services/soil-service/test_soil_standards_compliance.py
+          git hash-object services/soil-service/standards_registry.py
+          sha256sum "$RUNNER_TEMP/standards-evidence/generated.patch"
           cd "$RUNNER_TEMP/standards-evidence"
           sha256sum * > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
