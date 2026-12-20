@@ -196,6 +196,9 @@ def build_learning(
     outcome: SoilOutcomeRecord, execution: SoilExecutionRecord, profile: dict[str, Any]
 ) -> SoilLearningAttribution:
     reasons = []
+    gate = profile.get("quality_gate") or {}
+    if "synthetic_selected_evidence" in (gate.get("reasons") or []):
+        reasons.append("synthetic_selected_evidence")
     if not execution.profile_hash:
         reasons.append("profile_lineage_missing")
     if not outcome.verification_id:
