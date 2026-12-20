@@ -40,11 +40,15 @@ def test_shared_contract_is_not_an_owner_call_but_real_cycles_remain(tmp_path, m
     for name in nodes:
         (tmp_path / name).mkdir()
     consumer = tmp_path / "alpha-service" / "main.py"
-    consumer.write_text("from shared.contracts.beta import Plan\n")
-    (tmp_path / "beta-service" / "main.py").write_text("import alpha_service.client\n")
+    consumer.write_text("from shared.contracts.beta import Plan\n", encoding="utf-8")
+    (tmp_path / "beta-service" / "main.py").write_text(
+        "import alpha_service.client\n", encoding="utf-8"
+    )
     edges = MOD.python_edges(nodes)
     assert sorted(e["kind"] for e in edges) == ["code-reference", "shared-contract"]
     assert MOD.scc(list(nodes), edges) == []
     for line in ("import beta.client", "import beta_service.api", "url = 'BETA_SERVICE_URL'"):
-        consumer.write_text("from shared.contracts.beta import Plan\n" + line + "\n")
+        consumer.write_text(
+            "from shared.contracts.beta import Plan\n" + line + "\n", encoding="utf-8"
+        )
         assert MOD.scc(list(nodes), MOD.python_edges(nodes)) == [sorted(nodes)]
