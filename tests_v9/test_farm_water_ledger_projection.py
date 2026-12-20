@@ -275,9 +275,10 @@ def test_invalid_or_unrepresentable_water_depth(volume, area):
 
 @pytest.mark.parametrize("withdraw", [False, True])
 def test_past_farm_projection_and_withdrawal_revisit_the_balance(monkeypatch, withdraw):
+    import asyncio
     from datetime import date
     from unittest.mock import AsyncMock
-    import asyncio
+
     from api import water_ledger_compute as ledger
 
     day, today = date(2026, 12, 1), date(2026, 12, 3)
