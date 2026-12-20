@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SEED: 971f70f82516b561fa8a6f5c8c097ebd4ef80b04
+  SEED: 9cd739cdb829e81d246c04487a84d8c858936d38
   RED: c471e69dc93c79c9e1fb5f5ef32291ad4590372e
 jobs:
   verify:
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 971f70f82516b561fa8a6f5c8c097ebd4ef80b04
+          ref: 9cd739cdb829e81d246c04487a84d8c858936d38
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -30,8 +30,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SEED"
-          test "$(git rev-parse HEAD^)" = "c82f7435088c7323af68cffb69dbb1cd20b6c8d5"
-          test "$(git rev-parse HEAD^^)" = "$RED"
+          test "$(git rev-parse HEAD^)" = "971f70f82516b561fa8a6f5c8c097ebd4ef80b04"
+          test "$(git rev-parse HEAD^^)" = "c82f7435088c7323af68cffb69dbb1cd20b6c8d5"
+          test "$(git rev-parse HEAD^^^)" = "$RED"
           mkdir -p "$RUNNER_TEMP/verified"
           t=tests_v9/test_lexicographic_mpc_bridge.py
           selection='test_salinity_proof_changes_candidate_identity_not_logical_slot or test_route_carries_selected_salinity_sample_into_emitted_candidate'
@@ -65,8 +66,8 @@ jobs:
           assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
           PY
           python -m pytest -q -p no:cacheprovider "$t" --junitxml="$RUNNER_TEMP/verified/bridge.xml" | tee "$RUNNER_TEMP/verified/bridge.txt"
-          git diff --name-only "$RED^" "$SEED" | xargs ruff check
-          git diff --name-only "$RED^" "$SEED" | xargs ruff format --check
+          git diff --name-only "$RED^" "$SEED" -- '*.py' | xargs ruff check
+          git diff --name-only "$RED^" "$SEED" -- '*.py' | xargs ruff format --check
           python -m pytest -q -p no:cacheprovider tests/architecture/test_router_size_ratchet.py
       - name: Official regeneration and read-only validation
         run: |
