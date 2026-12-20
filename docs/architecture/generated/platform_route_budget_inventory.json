@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 624
   },
-  "inventory_sha256": "40dc5d99250d362a03e97b08eaee2f238c511ea27b93d7dab546addcd08d76f9",
+  "inventory_sha256": "342dd050f44155a58e5d422aa03d4e8584ace71f52ac9da704c927a17a2a83d9",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "00198c3ab7946cf56797b9aed4b2ea8c941b0e111dc88bdbf0caff9384db78e2"
+    "policy_sha256": "c835fcfb24da1985967e10eedb1e4337476a21bccedb9abc09558e39e65abc8d"
   },
   "routes": [
     {
@@ -1682,7 +1682,7 @@
     {
       "classification": "domain",
       "function": "read_calibration_dataset_boundary",
-      "line": 560,
+      "line": 554,
       "method": "GET",
       "path": "/api/v1/learning/calibration-dataset",
       "source": "api/routers/decision_review.py"
@@ -3986,7 +3986,7 @@
     {
       "classification": "domain",
       "function": "claim_registry_activation_command_bff",
-      "line": 812,
+      "line": 806,
       "method": "POST",
       "path": "/api/v1/learning/activation-commands/{activation_command_id}/claim",
       "source": "api/routers/decision_review.py"
@@ -3994,7 +3994,7 @@
     {
       "classification": "domain",
       "function": "record_registry_activation_receipt_bff",
-      "line": 849,
+      "line": 843,
       "method": "POST",
       "path": "/api/v1/learning/activation-commands/{activation_command_id}/receipt",
       "source": "api/routers/decision_review.py"
@@ -4002,7 +4002,7 @@
     {
       "classification": "domain",
       "function": "create_registry_rollback_command_bff",
-      "line": 884,
+      "line": 878,
       "method": "POST",
       "path": "/api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command",
       "source": "api/routers/decision_review.py"
@@ -4010,7 +4010,7 @@
     {
       "classification": "domain",
       "function": "register_model_activation_request_boundary",
-      "line": 710,
+      "line": 704,
       "method": "POST",
       "path": "/api/v1/learning/activation-requests",
       "source": "api/routers/decision_review.py"
@@ -4018,7 +4018,7 @@
     {
       "classification": "domain",
       "function": "review_model_activation_request_boundary",
-      "line": 758,
+      "line": 752,
       "method": "POST",
       "path": "/api/v1/learning/activation-requests/{activation_request_id}/review",
       "source": "api/routers/decision_review.py"
@@ -4026,7 +4026,7 @@
     {
       "classification": "domain",
       "function": "register_model_evaluation_boundary",
-      "line": 614,
+      "line": 608,
       "method": "POST",
       "path": "/api/v1/learning/evaluation-runs",
       "source": "api/routers/decision_review.py"
@@ -4050,7 +4050,7 @@
     {
       "classification": "domain",
       "function": "register_model_promotion_decision_boundary",
-      "line": 665,
+      "line": 659,
       "method": "POST",
       "path": "/api/v1/learning/promotion-decisions",
       "source": "api/routers/decision_review.py"
