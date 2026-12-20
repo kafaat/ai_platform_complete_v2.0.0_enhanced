@@ -1,16 +1,20 @@
-"""Test files that run only when a workflow names them: keep every one named.
+"""Test files that run only when CI names them: keep every one named.
 
 pytest.ini limits testpaths to tests_v9, so ``services/<name>/test_*.py`` runs only when a
-workflow step passes its path. On main at 9accb437 three passing files were named by no
-workflow and so ran nowhere: supervisor-agent ``test_remote_sensing_skill_observation.py``
-(12 tests), edge-inference ``test_onnx_batch_contract.py`` (4) and qdrant-seed
+workflow step, or a script a step calls, passes its path or its directory to pytest. On
+main at 9accb437 two passing files were named by neither and so ran nowhere: supervisor-agent
+``test_remote_sensing_skill_observation.py`` (12 tests) and qdrant-seed
 ``test_seed_claim_provenance.py`` (2). The lab also showed that removing a supervisor file
 from its group went unnoticed (receipt c10-1961-v1, mutants Z04 and B4).
 
-This covers the services whose service-local files are all named explicitly. soil-service
-has its own guard (test_soil_service_tests_are_wired.py). Services left out run their tests
-by directory or glob in their own jobs (decision-service, raster-service) or still have
-files no workflow names, which this file does not claim to have measured.
+A directory argument covers every test file under it: Runtime Real Smoke runs
+``services/edge-inference/tests`` through ``scripts/ci/runtime_real_smoke.sh``, the one job
+that installs onnxruntime, which ``test_onnx_batch_contract.py`` needs.
+
+This covers the services whose service-local files are all named today. soil-service has its
+own guard (test_soil_service_tests_are_wired.py). Services left out run their tests by glob
+in their own jobs (decision-service, raster-service) or were not traced here, which this
+file does not claim to have measured.
 """
 
 from __future__ import annotations
@@ -27,6 +31,9 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 EXCLUDING = frozenset({"--ignore", "--ignore-glob", "--deselect"})
+# run_group, pytest, python -m pytest, and "$PYTHON_BIN" -m pytest in scripts.
+COMMAND = re.compile(r'^\s*(?:run_group|pytest|(?:python3?|"?\$\{?\w+\}?"?) -m pytest)(?:\s|$)')
+SCRIPT = re.compile(r"scripts/ci/[\w.-]+\.sh")
 SERVICES = (
     "ai_agronomist",
     "auth",
@@ -46,28 +53,41 @@ SERVICES = (
 
 
 def _named(text: str) -> set[str]:
-    """Explicit file arguments of run_group and pytest commands."""
+    """File and directory arguments under services/ of the supported test commands."""
     named: set[str] = set()
     for line in text.replace("\\\n", " ").splitlines():
-        if not re.match(r"^\s*(?:run_group|pytest|python -m pytest)(?:\s|$)", line):
+        if not COMMAND.match(line):
             continue
         args = shlex.split(line, comments=True)
         named.update(
-            arg
+            arg.rstrip("/")
             for previous, arg in zip(args, args[1:], strict=False)
-            if arg.startswith("services/") and arg.endswith(".py") and previous not in EXCLUDING
+            if arg.startswith("services/") and previous not in EXCLUDING
         )
     return named
 
 
-def _workflow_named() -> set[str]:
-    named: set[str] = set()
+def _workflow_texts() -> list[str]:
+    """Every step's run text, and the text of each scripts/ci/*.sh a step calls."""
+    texts: list[str] = []
     for path in sorted(WORKFLOWS.glob("*.yml")):
         workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         for job in (workflow.get("jobs") or {}).values():
             for step in job.get("steps", []):
-                named |= _named(step.get("run") or "")
-    return named
+                run = step.get("run") or ""
+                texts.append(run)
+                for script in SCRIPT.findall(run):
+                    if (ROOT / script).is_file():
+                        texts.append((ROOT / script).read_text(encoding="utf-8"))
+    return texts
+
+
+def _covered(path: str, named: set[str]) -> bool:
+    return any(path == arg or path.startswith(arg + "/") for arg in named)
+
+
+def _workflow_named() -> set[str]:
+    return set().union(*(_named(text) for text in _workflow_texts()))
 
 
 @pytest.mark.parametrize("service", SERVICES)
@@ -75,7 +95,8 @@ def test_every_service_local_test_file_is_named_by_a_workflow(service: str) -> N
     base = ROOT / "services" / service
     files = {p.relative_to(ROOT).as_posix() for p in base.rglob("test_*.py")}
     assert files, f"{service} has no test files; drop it from SERVICES"
-    assert sorted(files - _workflow_named()) == []
+    named = _workflow_named()
+    assert sorted(f for f in files if not _covered(f, named)) == []
 
 
 def test_excluded_paths_are_not_counted_as_named() -> None:

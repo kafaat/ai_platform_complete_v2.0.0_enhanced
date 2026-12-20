@@ -687,6 +687,24 @@ def test_sentinel_checks_embedded_product_scope(sentinel, conflict):
     assert exc.value.status_code == 424
 
 
+@pytest.mark.parametrize("real_data", [1, "true", "yes", [True]])
+def test_sentinel_refuses_truthy_real_data_before_reading_the_product(sentinel, real_data):
+    """``real_data`` must be the boolean True, checked before the product is read.
+
+    With a malformed product the refusal names the missing authoritative observation, not
+    the product: a truthiness check would pass these values on to the product check
+    (lab receipt c10-1961-v1, mutant X06).
+    """
+    from fastapi import HTTPException
+
+    module, _ = sentinel
+    data = {"real_data": real_data, "indicator_product": "not-a-dict"}
+    with pytest.raises(HTTPException) as exc:
+        module._observation_summary(data, "field_01", "tenant-a", "ndvi")
+    assert exc.value.status_code == 424
+    assert exc.value.detail == "authoritative raster observation unavailable"
+
+
 def test_sentinel_top_level_quality_rejection_wins(sentinel):
     module, _ = sentinel
     data = {

@@ -32,7 +32,7 @@
       "raw": 3689
     },
     "test_dependency_files": 2322,
-    "test_dependency_edges": 7305,
+    "test_dependency_edges": 7306,
     "test_dependency_bounded_files": 1356,
     "test_dependency_unresolved_relations": 22
   },
@@ -90625,9 +90625,14 @@
       ],
       "edges": [
         {
+          "source": "services/sahool-platform/api/boundary_confidence.py",
+          "kind": "source_read",
+          "line": 40
+        },
+        {
           "source": "services/sahool-platform/api/routers/market.py",
           "kind": "source_read",
-          "line": 35
+          "line": 39
         }
       ],
       "unresolved": []
@@ -109990,7 +109995,7 @@
         {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 96
+          "line": 117
         }
       ],
       "unresolved": []
