@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "75a4aa428f22b374e890dd4d964123cfc90d2a59bc8a84b326225c539a3dd795"
+          "content": "1a6738d39fcd8038c2069766ee6e1d292a91f0c109554cf466d4e066b13fcdaf"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -23995,7 +23995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3447ea41b52c71782fbe5ee62f80fb042a33795fae4fa942f129a7f3873e0561"
+          "content": "36b64ea06a58119fd8ea724dc1f4111ebf7ddb888212d1443a26167a62fc24de"
         }
       ],
       "name": "services/raster-service/db_persist.py",
@@ -24215,7 +24215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6eb1a92af04d5ce017eef6697d4893343fb6379d80c1f6ae7b9897cdf8b5d96d"
+          "content": "1077bef8f3305c436d2f1ea1bfe64cd3c9d34e1e4fc55d9b17ce2d9eda564549"
         }
       ],
       "name": "services/raster-service/observation_outbox.py",
@@ -24225,10 +24225,20 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "12918b14a9705bf806adbe01f1e9fd186834db4a8ef3bb8a6be43d7b9e0945f7"
+          "content": "faa0c0f1d9cf0363b2999daf6945f33dd918925cef0dd617589e5ab6845005ba"
         }
       ],
       "name": "services/raster-service/observation_sweep.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "78c00d8cbbe6df047d9bb49c3695e03f40cc555c87d1a715cf0a640e5f35daa8"
+        }
+      ],
+      "name": "services/raster-service/observation_transaction.py",
       "type": "file"
     },
     {
@@ -24285,7 +24295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5b83c6af681e25c011eb432a9a8ff8aa997e04fc9199bca01260ec047f1ba224"
+          "content": "a6d18e9b4bd930e1cda829f5ef34e9ba12333b52461ecab26840191a2c373279"
         }
       ],
       "name": "services/raster-service/raster_asset_persistence.py",
@@ -25029,6 +25039,16 @@
         }
       ],
       "name": "services/raster-service/test_advisor_signed_grid.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d153a9dae4d7878364b53300fab664bb18084f166cf8ffd93a49e71e7a8ee152"
+        }
+      ],
+      "name": "services/raster-service/test_atomic_observation.py",
       "type": "file"
     },
     {
@@ -25975,7 +25995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dc7971c4cf31564ebd807ab3b1928137d7073725e369c76c3a1253c3fc331844"
+          "content": "5206c7bc0a9a380faa29d8dc828829b4092926480f4a8e31f9c5bdc505ed585e"
         }
       ],
       "name": "services/raster-service/test_observation_sweep.py",

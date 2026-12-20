@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 969,
+      "evidence_count": 971,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -290,6 +290,7 @@
         "services/raster-service/ndvi_revision_inventory.py",
         "services/raster-service/observation_outbox.py",
         "services/raster-service/observation_sweep.py",
+        "services/raster-service/observation_transaction.py",
         "services/raster-service/raster_api_models.py",
         "services/raster-service/raster_app_lifecycle.py",
         "services/raster-service/raster_asset_persistence.py",
@@ -311,6 +312,7 @@
         "services/raster-service/routers/timeseries_routes.py",
         "services/raster-service/sar_tillage_evidence.py",
         "services/raster-service/stac_search.py",
+        "services/raster-service/test_atomic_observation.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
         "services/raster-service/test_cdse_cause_evidence.py",
         "services/raster-service/test_cdse_durable_diagnostics.py",
@@ -3787,7 +3789,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 969,
+      "source_evidence_count": 971,
       "target_evidence_count": 640,
       "static_supported": true,
       "runtime_verified": false
@@ -4286,5 +4288,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "8d56ce143c922f420f0316ee7ef84ebd05d69486f9dff93c1ccaed769a797081"
+  "content_sha256": "b5b32fa698cdc45fc3a9cee80779de927c67e2b9f5579698cbdc77253609deb9"
 }

@@ -2547,6 +2547,7 @@ SAT-009,mobile,mobile/sahool_app/packages/pmtiles/lib/src/tile.dart,2,applied
 SAT-009,service,services/raster-service/main.py,10,applied
 SAT-009,test,services/raster-service/test_acquisition_date_provenance.py,3,applied
 SAT-009,test,services/raster-service/test_advisor_signed_grid.py,3,applied
+SAT-009,test,services/raster-service/test_atomic_observation.py,3,applied
 SAT-009,test,services/raster-service/test_available_dates_provider_datetime.py,3,applied
 SAT-009,test,services/raster-service/test_backfill_admission_policy.py,3,applied
 SAT-009,test,services/raster-service/test_backfill_field_bbox.py,3,applied
