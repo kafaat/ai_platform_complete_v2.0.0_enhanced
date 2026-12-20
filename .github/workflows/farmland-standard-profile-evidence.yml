@@ -1,0 +1,98 @@
+name: Farmland standards profile evidence identity (isolated read-only replay)
+on:
+  push:
+    branches: [ci/farmland-standard-profile-evidence-20261220]
+    paths: [.github/workflows/farmland-standard-profile-evidence.yml]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 5f81c7ceee15a2a7f153c4330aa95ae3fa865e21
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Run exact regression against unmodified registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5f81c7ceee15a2a7f153c4330aa95ae3fa865e21"
+          test "$(git rev-parse HEAD:services/soil-service/standards_registry.py)" = "bafe7f21fa00b79253e6516d064abde75fccc7ab"
+          test "$(git rev-parse HEAD:services/soil-service/test_soil_standards_compliance.py)" = "3f3d394c01be858053e8875637fcbf6b0f44d282"
+          mkdir -p "$RUNNER_TEMP/standards-evidence"
+          python -m pip install 'pytest>=8.2,<9'
+          export PYTHONPATH="$PWD/services/soil-service"
+          set +e
+          python -m pytest -q --noconftest -c /dev/null services/soil-service/test_soil_standards_compliance.py -k profile_ref --junitxml="$RUNNER_TEMP/standards-evidence/red.xml" 2>&1 | tee "$RUNNER_TEMP/standards-evidence/red.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          test "$rc" = 1
+          python - "$RUNNER_TEMP/standards-evidence/red.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse(sys.argv[1]).iter("testcase"))
+          assert len(cases) == 4, len(cases)
+          failures = [c for c in cases if c.find("failure") is not None]
+          assert len(failures) == 3, [c.get("name") for c in failures]
+          assert all("DID NOT RAISE" in (c.find("failure").get("message") or "") for c in failures)
+          assert all(c.find("error") is None and c.find("skipped") is None for c in cases)
+          assert all("preserves_distinct" not in c.get("name", "") for c in failures)
+          PY
+      - name: Apply exact structural fix in disposable checkout and replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/services/soil-service"
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("services/soil-service/standards_registry.py")
+          s = p.read_text()
+          a = "        for ref in profile.standards:\n            self.resolve(ref)\n"
+          b = "        self._resolve_profile_standards(profile)\n"
+          c = "        out = []\n        for ref in profile.standards:\n            standard = self.resolve(ref, on)\n            mine = "
+          d = "        out = []\n        for standard in self._resolve_profile_standards(profile, on):\n            mine = "
+          anchor = "    def _resolve_ref_for_override(self, profile: ComplianceProfile, standard_id: str) -> Standard:\n"
+          helper = '''    def _resolve_profile_standards(
+                  self, profile: ComplianceProfile, on: date | None = None
+              ) -> list[Standard]:
+                  """Resolve each edition once; aliases must not duplicate clause evidence."""
+                  on = on or date.today()
+                  out: list[Standard] = []
+                  seen: set[str] = set()
+                  for ref in profile.standards:
+                      standard = self.resolve(ref, on)
+                      if standard.ref in seen:
+                          raise StandardsRegistryError(f"duplicate_profile_standard:{standard.ref}")
+                      seen.add(standard.ref)
+                      out.append(standard)
+                  return out
+
+          '''
+          assert s.count(a) == s.count(c) == s.count(anchor) == 1
+          p.write_text(s.replace(a, b).replace(c, d).replace(anchor, helper + anchor))
+          PY
+          python -m py_compile services/soil-service/standards_registry.py
+          python -m pytest -q --noconftest -c /dev/null services/soil-service/test_soil_standards_compliance.py services/soil-service/test_soil_catalog_coverage.py services/soil-service/test_soil_supersession_current_pointer.py --junitxml="$RUNNER_TEMP/standards-evidence/green.xml" 2>&1 | tee "$RUNNER_TEMP/standards-evidence/green.log"
+          git diff --check
+          git diff --binary --full-index -- services/soil-service/standards_registry.py > "$RUNNER_TEMP/standards-evidence/functional.patch"
+          printf 'test_sha=%s\nsource_before=%s\nsource_after=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD:services/soil-service/standards_registry.py)" "$(git hash-object services/soil-service/standards_registry.py)" > "$RUNNER_TEMP/standards-evidence/identity"
+      - name: Hash evidence
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/standards-evidence"
+          cd "$RUNNER_TEMP/standards-evidence"
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: farmland-standard-profile-evidence
+          path: ${{ runner.temp }}/standards-evidence/
+          if-no-files-found: error
+          retention-days: 7
