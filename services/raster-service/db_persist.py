@@ -38,6 +38,7 @@ async def _queue_ready(conn, tenant, field, key, uri, provenance, indicator):
         not isinstance(payload, dict)
         or not str(key or "").strip()
         or not str(uri or "").strip()
+        or not str(indicator or "").strip()
         or payload.get("indicator") != str(indicator or "").strip().lower()
         or not tenant
         or payload.get("field_id") != field
@@ -273,6 +274,7 @@ async def insert_raster_asset(
             qa_mask_version = EXCLUDED.qa_mask_version,
             field_geometry_hash = EXCLUDED.field_geometry_hash
         WHERE raster_assets.field_id = EXCLUDED.field_id
+          AND lower(btrim(raster_assets.index_name)) = lower(btrim(EXCLUDED.index_name))
           AND raster_assets.tenant_id IS NOT DISTINCT FROM EXCLUDED.tenant_id
     """
     try:

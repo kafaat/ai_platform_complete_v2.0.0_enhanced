@@ -278,3 +278,12 @@ def test_sweep_requires_asset_binding(sweep, column):
     result = asyncio.run(observation_sweep.run_once())
     assert result["tenants"][TENANT]["product_mismatch"] == 1
     assert sweep["enqueued"] == []
+
+
+def test_sweep_rejects_matching_blank_indicators(sweep):
+    payload = _payload()
+    payload["indicator"] = ""
+    sweep["missing"][TENANT] = [_item(payload)]
+    result = asyncio.run(observation_sweep.run_once())
+    assert result["tenants"][TENANT]["product_mismatch"] == 1
+    assert sweep["enqueued"] == []

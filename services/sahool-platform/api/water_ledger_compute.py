@@ -388,7 +388,7 @@ async def project_farm_water_to_ledger(
     """Project the day's measured farm water on ``field_id`` onto ``water_ledger.irrigation_mm``.
 
     Runs on the caller's connection, inside its transaction (the farm operation and its ledger
-    figure commit or roll back together). Writes nothing, and says why, when the day has no
+    figure commit or roll back together). Withdraw only the farm projection when the day has no
     completed water record, when any record that day has no volume (the sum would understate the
     water and the worker would take it as the measured total; a figure an earlier projection
     wrote for that day is withdrawn), when the field has no area, when another writer owns the

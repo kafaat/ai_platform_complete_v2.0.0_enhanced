@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - run: pip install -r requirements-dev.txt -r services/soil-service/requirements.txt numpy shapely jsonschema pyyaml reportlab python-multipart
+      - run: pip install -r requirements-dev.txt -r services/soil-service/requirements.txt numpy scipy shapely jsonschema pyyaml reportlab python-multipart
       - name: Test water and harvest
         run: |
           export PYTHONPATH=$PWD/services/sahool-platform:$PWD

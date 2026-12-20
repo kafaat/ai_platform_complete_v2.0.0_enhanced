@@ -55,12 +55,10 @@ import os
 from datetime import UTC, datetime
 from typing import Any
 
-from observation_transaction import (
-    PROVENANCE_DIGEST_KEY as PROVENANCE_DIGEST_KEY,
-    PROVENANCE_PAYLOAD_KEY as PROVENANCE_PAYLOAD_KEY,
-    enqueue_in_transaction,
-    payload_sha256 as payload_sha256,
-)
+from observation_transaction import PROVENANCE_DIGEST_KEY as PROVENANCE_DIGEST_KEY
+from observation_transaction import PROVENANCE_PAYLOAD_KEY as PROVENANCE_PAYLOAD_KEY
+from observation_transaction import enqueue_in_transaction
+from observation_transaction import payload_sha256 as payload_sha256
 
 logger = logging.getLogger("raster-service.observation_outbox")
 
