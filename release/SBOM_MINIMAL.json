@@ -45375,6 +45375,56 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "a1324cf79a4732a7f5456f5299a22f90a7c70ae2f6d1f7777757646a76170f1e"
+        }
+      ],
+      "name": "shared/farmland_gis/__init__.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b92096abce9960f95e9bc508dcedadc9c62868fd13332a3a0379bc511315d259"
+        }
+      ],
+      "name": "shared/farmland_operations/__init__.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1a9b2f602f95fd962dff4419dda37abb6a983b859c1ccb1b1e30027bd7a32956"
+        }
+      ],
+      "name": "shared/farmland_operations/plan.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3e1a16269d2cf19943d7859717f52e0eba7d161cbaff5b3a898e4d2958adba2a"
+        }
+      ],
+      "name": "shared/farmland_water/__init__.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e7ffb554f87ff7046e97ed472b70cf247ad124f6f25735e9814ca902943563ac"
+        }
+      ],
+      "name": "shared/farmland_water/review.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "4ba0cb1044e20a15901a3054d6ca204573c06a78868b34607800a3fdba4a6134"
         }
       ],

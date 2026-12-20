@@ -5178,10 +5178,10 @@
         "tests_v9/test_copilot_review_876_regressions.py",
         "tests_v9/test_decision_review_backfill_verify.py",
         "tests_v9/test_decision_review_boundary_guard.py",
+        "tests_v9/test_farmland_gis_review.py",
+        "tests_v9/test_farmland_water_review.py",
         "tests_v9/test_governed_learning_review_contract.py",
-        "tests_v9/test_governed_learning_review_live_pg.py",
-        "tests_v9/test_lab_water_review_live_pg.py",
-        "tests_v9/test_learning_review_persistence_gap.py"
+        "tests_v9/test_governed_learning_review_live_pg.py"
       ],
       "runtime": {
         "metrics": [],
@@ -5246,7 +5246,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 7
+        "tests": 9
       }
     },
     {

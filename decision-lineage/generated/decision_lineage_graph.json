@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 939,
+      "evidence_count": 942,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -953,6 +953,9 @@
         "shared/contracts/soil/use_policy.py",
         "shared/enterprise_gis/phase7_enterprise.py",
         "shared/enterprise_gis/phase8_global_scale.py",
+        "shared/farmland_operations/__init__.py",
+        "shared/farmland_water/__init__.py",
+        "shared/farmland_water/review.py",
         "shared/feature_store/practice_review.py",
         "shared/feature_store/runtime.py",
         "shared/federated_agent_runtime.py",
@@ -1664,7 +1667,7 @@
       "kind": "lineage_stage",
       "stage": "decision",
       "order": 3,
-      "evidence_count": 228,
+      "evidence_count": 229,
       "owners": [
         "database",
         "decision-service",
@@ -1902,6 +1905,7 @@
         "shared/ai/recommendation_runtime/human_review_repository.py",
         "shared/continuous_learning_phase10.py",
         "shared/contracts/soil/p4.py",
+        "shared/farmland_operations/__init__.py",
         "shared/federated_agent_runtime.py",
         "shared/federated_agents_phase11.py"
       ],
@@ -1912,7 +1916,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 482,
+      "evidence_count": 486,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2403,6 +2407,10 @@
         "shared/contracts/soil/p3.py",
         "shared/contracts/soil/p4.py",
         "shared/contracts/soil/p5.py",
+        "shared/farmland_gis/__init__.py",
+        "shared/farmland_operations/plan.py",
+        "shared/farmland_water/__init__.py",
+        "shared/farmland_water/review.py",
         "shared/feature_store/practice_review.py",
         "shared/federated_agent_runtime.py",
         "shared/gis/phase5_runtime.py",
@@ -3110,7 +3118,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 473,
+      "evidence_count": 475,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3599,6 +3607,8 @@
         "shared/contracts/soil/soil_observation.v1.schema.json",
         "shared/dependency_readiness.py",
         "shared/enterprise_gis/phase8_global_scale.py",
+        "shared/farmland_water/__init__.py",
+        "shared/farmland_water/review.py",
         "shared/iot_execution_runtime.py",
         "shared/nats_stream_contract.py",
         "shared/notification_consumers.py",
@@ -3720,7 +3730,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 939,
+      "source_evidence_count": 942,
       "target_evidence_count": 636,
       "static_supported": true,
       "runtime_verified": false
@@ -3833,7 +3843,7 @@
         "services/sahool-platform/core/work_order_from_recommendation.py"
       ],
       "source_evidence_count": 636,
-      "target_evidence_count": 228,
+      "target_evidence_count": 229,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3944,8 +3954,8 @@
         "services/vegetation-analysis-service/test_decision_bridge_candidate.py",
         "shared/ai/recommendation_runtime/human_review_repository.py"
       ],
-      "source_evidence_count": 228,
-      "target_evidence_count": 482,
+      "source_evidence_count": 229,
+      "target_evidence_count": 486,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -3995,7 +4005,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 482,
+      "source_evidence_count": 486,
       "target_evidence_count": 56,
       "static_supported": true,
       "runtime_verified": false
@@ -4206,7 +4216,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 73,
-      "target_evidence_count": 473,
+      "target_evidence_count": 475,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4216,5 +4226,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "fd70142e8f286b1a2300af5be7e344f6cb3fd4b7bab8c73b52d6abf374d2c70b"
+  "content_sha256": "ef0c6835c630bfa5663dd6dd0fa03a97b40869f6dfa556bcdee0f4e21dacaa4b"
 }

@@ -2371,8 +2371,23 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_farmland_gis_review.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_farmland_operations.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_farmland_p1_network.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_farmland_water_review.py",
+          "signal": "filename:test_"
         },
         {
           "evidence_type": "integration",
@@ -2477,7 +2492,10 @@
         "tests_v9/test_farmland_drainage_decision_evidence.py",
         "tests_v9/test_farmland_earthworks_cost_consumer.py",
         "tests_v9/test_farmland_fertilizer_cost_consumer.py",
+        "tests_v9/test_farmland_gis_review.py",
+        "tests_v9/test_farmland_operations.py",
         "tests_v9/test_farmland_p1_network.py",
+        "tests_v9/test_farmland_water_review.py",
         "tests_v9/test_irrx1_farmer_manual_operations_ui.py",
         "tests_v9/test_sim_golden.py",
         "tests_v9/test_writeops_events_emitted.py"

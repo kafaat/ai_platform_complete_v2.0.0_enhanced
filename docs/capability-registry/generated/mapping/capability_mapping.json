@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8160,
+    "files_scanned": 8168,
     "files_by_kind": {
       "backend": 1340,
       "database": 400,
       "governance": 92,
       "mobile": 427,
-      "other": 2326,
-      "tests": 2951,
+      "other": 2331,
+      "tests": 2954,
       "web": 624
     },
     "unmapped_artifacts": 3885,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4477,
+      "python_functional": 4485,
       "raw": 3683
     },
-    "test_dependency_files": 2286,
-    "test_dependency_edges": 7212,
-    "test_dependency_bounded_files": 1326,
+    "test_dependency_files": 2289,
+    "test_dependency_edges": 7218,
+    "test_dependency_bounded_files": 1328,
     "test_dependency_unresolved_relations": 21
   },
   "capabilities": [
@@ -5225,6 +5225,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_farmland_operations.py",
+          "score": 12,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
           "path": "tests_v9/test_feasibility_stored_schedule_live_pg.py",
           "score": 12,
           "signals": [
@@ -5273,7 +5281,23 @@
           ]
         },
         {
+          "path": "tests_v9/test_farmland_gis_review.py",
+          "score": 11,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
           "path": "tests_v9/test_farmland_p1_network.py",
+          "score": 11,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
+          "path": "tests_v9/test_farmland_water_review.py",
           "score": 11,
           "signals": [
             "path:farm",
@@ -5703,6 +5727,41 @@
           "signals": [
             "path:farm"
           ]
+        },
+        {
+          "path": "shared/farmland_gis/__init__.py",
+          "score": 8,
+          "signals": [
+            "path:farm"
+          ]
+        },
+        {
+          "path": "shared/farmland_operations/__init__.py",
+          "score": 8,
+          "signals": [
+            "path:farm"
+          ]
+        },
+        {
+          "path": "shared/farmland_operations/plan.py",
+          "score": 8,
+          "signals": [
+            "path:farm"
+          ]
+        },
+        {
+          "path": "shared/farmland_water/__init__.py",
+          "score": 8,
+          "signals": [
+            "path:farm"
+          ]
+        },
+        {
+          "path": "shared/farmland_water/review.py",
+          "score": 8,
+          "signals": [
+            "path:farm"
+          ]
         }
       ],
       "ambiguous": [],
@@ -5719,9 +5778,9 @@
         "events": 29,
         "web": 22,
         "mobile": 35,
-        "tests": 78,
+        "tests": 81,
         "governance": 0,
-        "other_evidence": 31
+        "other_evidence": 36
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -93250,6 +93309,49 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_farmland_gis_review.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/sahool-platform/api/earthworks.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "shared/farmland_gis/__init__.py",
+          "kind": "import",
+          "line": 10
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_farmland_operations.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/farmland_operations/__init__.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "shared/farmland_operations/plan.py",
+          "kind": "import",
+          "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_farmland_p1_network.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -93258,6 +93360,19 @@
           "source": "tests_v9/test_irrx1_8_reservoir_booster_optional_pivot.py",
           "kind": "import",
           "line": 6
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_farmland_water_review.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/farmland_water/__init__.py",
+          "kind": "import",
+          "line": 9
         }
       ],
       "unresolved": []
