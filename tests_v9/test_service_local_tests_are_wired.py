@@ -673,13 +673,17 @@ def _covered(path: str, commands: list[Command]) -> bool:
     )
 
 
+def _unnamed(files: set[str], commands: list[Command], root: Path = ROOT) -> list[str]:
+    """Files no command covers, or that pytest would read under another configuration."""
+    return sorted(f for f in files if not _covered(f, commands) or _shadowed(f, root))
+
+
 @pytest.mark.parametrize("service", SERVICES)
 def test_every_service_local_test_file_is_named_by_a_workflow(service: str) -> None:
     base = ROOT / "services" / service
     files = {p.relative_to(ROOT).as_posix() for p in base.rglob("test_*.py")}
     assert files, f"{service} has no test files; drop it from SERVICES"
-    commands = _workflow_commands()
-    unnamed = sorted(f for f in files if not _covered(f, commands) or _shadowed(f, ROOT))
+    unnamed = _unnamed(files, _workflow_commands())
     assert unnamed == [], (
         "no pull_request command that this guard can read in full names these files; "
         "a command with an option, expansion or operator outside the module's short list "
@@ -1626,6 +1630,16 @@ def test_a_file_without_a_pytest_section_leaves_the_file_in(name, tmp_path) -> N
     assert not _shadowed(_FILE, tmp_path)
 
 
+def test_a_file_under_a_nearer_configuration_file_is_reported_as_unnamed(tmp_path) -> None:
+    """What the guard reports for this repository goes through the same rule."""
+    tests = _failing_tree(tmp_path)
+    commands = _commands(_COMMAND + "\n")
+    assert _unnamed({_FILE}, commands, tmp_path) == []
+    (tests / "pytest.ini").write_text(_RIVALS["pytest.ini"], encoding="utf-8")
+    assert _unnamed({_FILE}, commands, tmp_path) == [_FILE]
+    assert _unnamed({_FILE}, [], tmp_path / "elsewhere") == [_FILE]
+
+
 def test_a_configuration_file_beside_another_service_leaves_the_file_in(tmp_path) -> None:
     _failing_tree(tmp_path)
     other = tmp_path / "services" / "y"
@@ -1711,6 +1725,7 @@ _FATAL = {
     "after-shopt-sets-another-option": "shopt -s nullglob\nCMD\necho end\n",
     "after-shopt-unsets-another-option": "shopt -u nullglob\nCMD\necho end\n",
     "after-errexit-is-set-again": "set -u -e\nCMD\necho end\n",
+    "after-shopt-sets-errexit": "shopt -s -o errexit\nCMD\necho end\n",
 }
 
 
