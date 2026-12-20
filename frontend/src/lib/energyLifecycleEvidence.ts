@@ -42,12 +42,14 @@ function periodSubject(row: Record<string, unknown>): { ownerSubject: PeriodSubj
 }
 type DerivationEvidence = { digest: string; periods: PeriodEvidence[] };
 type CapitalEvidence = { item: string; unit: string; quantity: number; unitPrice: number; amount: number; serviceLifeYears: number; quantitySourceRef?: string; quantitySourceDigest?: string; rateSourceRef?: string };
+type IncrementalFinance = { npv: number; irrFraction: number | null; paybackYear: number | null };
 type CostRow = {
+  finance?: IncrementalFinance;
   source: EnergySource; sourceRef: string; water: QuantityEvidence; energy: QuantityEvidence;
   traceabilityDigest: string; derivation: DerivationEvidence | null; comparableWaterService: boolean; energyScopeComparison: EnergyScopeComparison; capital: CapitalEvidence[];
   capex: number; annual_opex: number; discounted_cost: number; incremental_roi_pct: number | null;
 };
-export type Comparison = { currency: string; options: CostRow[]; sharedCapital: CapitalEvidence[] };
+export type Comparison = { evaluationDigest?: string; currency: string; options: CostRow[]; sharedCapital: CapitalEvidence[] };
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const nonnegative = (v: unknown): v is number => finite(v) && v >= 0;
@@ -226,8 +228,11 @@ function derivationEvidence(provenance: Record<string, unknown>, submitted: unkn
   return { digest: actual.derivation_digest, periods };
 }
 
+function normalizedSpecs(items: unknown): unknown {
+  return Array.isArray(items) ? items.map(item => record(item) ? { ...item, specification: item.specification ?? null } : item) : items;
+}
 function normalizedItems(items: unknown): unknown {
-  return Array.isArray(items) ? items.map(item => record(item) ? { ...item, source_ref: item.source_ref ?? null } : item) : items;
+  return Array.isArray(items) ? items.map(item => record(item) ? { ...item, source_ref: item.source_ref ?? null, specification: item.specification ?? null } : item) : items;
 }
 function pricedLines(items: unknown, rates: unknown, scope: 'scenario' | 'option'): Record<string, unknown>[] | null {
   if (!Array.isArray(items) || !Array.isArray(rates)) return null;
@@ -239,7 +244,7 @@ function pricedLines(items: unknown, rates: unknown, scope: 'scenario' | 'option
     const rate = matches[0];
     lines.push({ basis: 'quantity_item', scope, item: item.item_code, item_code: item.item_code, unit: item.unit,
       quantity: item.quantity, unit_price: rate.unit_price, service_life_years: rate.service_life_years,
-      quantity_source_digest: item.source_digest, quantity_source_ref: item.source_ref ?? null, rate_source_ref: rate.source_ref });
+      ...(item.specification != null && { specification: item.specification }), quantity_source_digest: item.source_digest, quantity_source_ref: item.source_ref ?? null, rate_source_ref: rate.source_ref });
   }
   return lines;
 }
@@ -248,7 +253,8 @@ function capitalEvidence(actual: unknown, expected: Record<string, unknown>[]): 
   const out: CapitalEvidence[] = [];
   for (let i = 0; i < expected.length; i++) {
     const line: unknown = actual[i];
-    if (!record(line) || !Object.keys(expected[i]).every(k => sameJson(line[k], expected[i][k])) ||
+    if (!record(line) || !Object.keys(expected[i]).every(k => k === 'specification' ? sameJson(line[k] ?? null, expected[i][k] ?? null) : sameJson(line[k], expected[i][k])) ||
+        !sameJson(line.specification ?? null, expected[i].specification ?? null) ||
         typeof line.item !== 'string' || typeof line.unit !== 'string' || !finite(line.quantity) || line.quantity <= 0 ||
         !nonnegative(line.unit_price) || !nonnegative(line.amount) || !finite(line.service_life_years) || line.service_life_years < 1) return null;
     out.push({ item: line.item, unit: line.unit, quantity: line.quantity, unitPrice: line.unit_price, amount: line.amount, serviceLifeYears: line.service_life_years,
@@ -266,6 +272,8 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
   if (!record(result) || typeof result.currency !== 'string' || result.currency !== submitted.currency ||
       result.horizon_years !== submitted.horizon_years || result.discount_rate !== submitted.discount_rate ||
       result.baseline !== submitted.baseline || !Array.isArray(result.options) || result.options.length !== 3 || submitted.options.length !== 3) return null;
+  const evaluationDigest = result.evaluation_digest;
+  if (evaluationDigest !== undefined && !digest(evaluationDigest)) return null;
   const sharedExpected = pricedLines(submitted.shared_quantity_items ?? [], submitted.shared_unit_rates ?? [], 'scenario');
   if (!sharedExpected) return null;
   const sharedCapital = capitalEvidence(result.shared_boq_lines, sharedExpected);
@@ -283,7 +291,7 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
         !(row.incremental_roi_pct === null || finite(row.incremental_roi_pct)) ||
         (!row.comparable_water_service && row.incremental_roi_pct !== null)) return null;
     if (row.assumptions.annual_maintenance !== input.annual_maintenance || row.assumptions.energy_price_per_kwh !== input.energy_price_per_kwh ||
-        !sameJson(row.assumptions.boq ?? [], input.boq ?? []) || !sameJson(normalizedItems(row.assumptions.quantity_items ?? []), normalizedItems(input.quantity_items ?? [])) ||
+        !sameJson(normalizedSpecs(row.assumptions.boq ?? []), normalizedSpecs(input.boq ?? [])) || !sameJson(normalizedItems(row.assumptions.quantity_items ?? []), normalizedItems(input.quantity_items ?? [])) ||
         !sameJson(row.assumptions.unit_rates ?? [], input.unit_rates ?? [])) return null;
     const quoted = input.boq ?? [];
     if (!Array.isArray(quoted) || !quoted.every(record)) return null;
@@ -300,7 +308,22 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
     if (derived && !derivation) return null;
     const energyComparison = readLifecycleEnergyComparison(row.energy_scope_comparison, row.incremental_roi_pct);
     if (!energyComparison) return null;
-    options.push({ source, sourceRef: input.source_ref, water, energy, derivation, traceabilityDigest: row.traceability_digest,
+    let finance: IncrementalFinance | undefined;
+    if (row.incremental_finance != null) {
+      const details = row.incremental_finance;
+      if (!evaluationDigest || source === result.baseline || !row.comparable_water_service ||
+          !record(details) || details.scope !== energyComparison.energyScopeComparison ||
+          !['same_declared_scope', 'manual_scope_unverified'].includes(energyComparison.energyScopeComparison) ||
+          details.basis !== 'baseline_minus_option_costs_end_of_year' || !finite(details.npv)) return null;
+      const irr = details.irr_fraction;
+      const payback = details.sustained_simple_payback_year;
+      if (typeof details.irr_status !== 'string' || (details.irr_status === 'unique'
+        ? !finite(irr) || irr <= -1 : irr !== null)) return null;
+      if (payback !== null && (!finite(payback) || !Number.isInteger(payback) ||
+          payback < 1 || !finite(result.horizon_years) || payback > result.horizon_years)) return null;
+      finance = { npv: details.npv, irrFraction: finite(irr) ? irr : null, paybackYear: payback };
+    }
+    options.push({ ...(finance && { finance }), source, sourceRef: input.source_ref, water, energy, derivation, traceabilityDigest: row.traceability_digest,
       comparableWaterService: row.comparable_water_service, capital: capital.slice(0, expected.length), capex: row.capex, annual_opex: row.annual_opex,
       discounted_cost: row.discounted_cost, ...energyComparison });
   }
@@ -308,7 +331,7 @@ export function readLifecycleEvidence(data: unknown, areaHa: number, submitted: 
   if (!baseline) return null;
   const scopes = (option: CostRow) => option.derivation?.periods.map(period => period.energyScope) ?? [];
   if (!options.every(option => scopeComparisonMatchesPeriods(option.energyScopeComparison, scopes(baseline), scopes(option)))) return null;
-  return { currency: result.currency, options, sharedCapital };
+  return { ...(evaluationDigest && { evaluationDigest }), currency: result.currency, options, sharedCapital };
 }
 
 // Only a unique, field-owned active season can authorize the stored recommendation link.

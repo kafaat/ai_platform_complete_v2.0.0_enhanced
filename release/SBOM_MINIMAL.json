@@ -1605,6 +1605,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "6a278f4bb637620c9445cb58b116ca2a579a414b2526e6b6b277884e5496a2a6"
+        }
+      ],
+      "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.invalidation.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "6b0c444dc87c1a2ae4435d6ef0e90e8f76429895ea59d40f91073f18724cbe73"
         }
       ],
@@ -1615,7 +1625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "eafeb67eddd4de9ce94878c6a786ff249ee5fca5814b6d304008d08185ce29b1"
+          "content": "20d8bfd424abbfb0cb95ab729473f687362a538f000576b9aeaf8a79961595e1"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.tsx",
@@ -3605,7 +3615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "deaf30b16c3689073ce1a360819d15003ec3e938daff2aaad8909ae2986ba5cc"
+          "content": "fda7d49b5837c493b0346e5a015f23b4c49869b1fead27f44d67f12f185f6125"
         }
       ],
       "name": "frontend/src/hooks/useAuth.ts",
@@ -4235,7 +4245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "aacc520299da87166238708f50ed81ab2cf8b5d16fedf858dac96a9aa2740904"
+          "content": "94c69ee217e55614f02f745ce3e30c64362308341d66153c98cd08b7ba03fa0b"
         }
       ],
       "name": "frontend/src/lib/authStorage.ts",
@@ -4485,7 +4495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6a334151f20ede845b683eb61a914ddbbf8a6ae52ceff6ea487c04f0ac9758bf"
+          "content": "736f3ef35f6f6212d33028cc2f2e407e59292ff73c4cedc9b13840dbfb3c4375"
         }
       ],
       "name": "frontend/src/lib/energyLifecycleEvidence.test.ts",
@@ -4495,7 +4505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d5b446cadbb293f9887024353a3e108e9c8fed522c133091d3c1febfd836baa7"
+          "content": "a815ab467605e415bdef323b80c54f4edc7373d1096168c745c50823806a7fc1"
         }
       ],
       "name": "frontend/src/lib/energyLifecycleEvidence.ts",
@@ -5579,6 +5589,16 @@
         }
       ],
       "name": "frontend/src/lib/measureDrawWiring.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "25f6f094066fa1512f159a23141260c2702ed59b7017e5abc08a8b2cbb2b03ae"
+        }
+      ],
+      "name": "frontend/src/lib/offlineQuoteDraft.ts",
       "type": "file"
     },
     {
@@ -14725,6 +14745,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "3c6686c1eddc5823c24cc15f22a9ed94bd5d02030ee462beb5a3ede28431339d"
+        }
+      ],
+      "name": "mobile/sahool_app/lib/features/farm_book/data/season_estimate.dart",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "3977096b96fe10ffdf5a931130c764fe31cf4fc8f6cfbd2be4367b0834241015"
         }
       ],
@@ -14755,7 +14785,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1d7fb1f3cd847f944eeea7af1f6d040c0d6bf975333199e595dfb26a25c1a100"
+          "content": "796cad54c011fbde3f158da28cf02ad3791e78f5d045612197c05b974bbe43e5"
         }
       ],
       "name": "mobile/sahool_app/lib/features/farm_book/presentation/farm_book_entries_tab.dart",
@@ -14809,6 +14839,16 @@
         }
       ],
       "name": "mobile/sahool_app/lib/features/farm_book/presentation/farm_book_text.dart",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e3b64062c177b69861ccf099c40086f0e6b942b428bad56eac471737d766b74e"
+        }
+      ],
+      "name": "mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart",
       "type": "file"
     },
     {
@@ -18159,6 +18199,16 @@
         }
       ],
       "name": "mobile/sahool_app/test/features/farm_book/farm_book_text_test.dart",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f92ab6b071d3e167fdf4284ea61c1da4079a51df70c0e02057f065cb1c406ea0"
+        }
+      ],
+      "name": "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
       "type": "file"
     },
     {

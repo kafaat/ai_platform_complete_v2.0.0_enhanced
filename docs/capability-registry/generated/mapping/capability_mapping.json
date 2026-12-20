@@ -15,21 +15,21 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8160,
+    "files_scanned": 8165,
     "files_by_kind": {
       "backend": 1340,
       "database": 400,
       "governance": 92,
-      "mobile": 427,
+      "mobile": 429,
       "other": 2326,
-      "tests": 2951,
-      "web": 624
+      "tests": 2952,
+      "web": 626
     },
-    "unmapped_artifacts": 3885,
-    "ambiguous_artifacts": 291,
+    "unmapped_artifacts": 3887,
+    "ambiguous_artifacts": 293,
     "files_by_reading": {
       "python_functional": 4477,
-      "raw": 3683
+      "raw": 3688
     },
     "test_dependency_files": 2286,
     "test_dependency_edges": 7212,
@@ -4723,6 +4723,14 @@
           ]
         },
         {
+          "path": "mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart",
+          "score": 13,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
           "path": "mobile/sahool_app/ARCHITECTURE.md",
           "score": 12,
           "signals": [
@@ -4954,6 +4962,14 @@
         },
         {
           "path": "mobile/sahool_app/test/features/farm_book/farm_book_text_test.dart",
+          "score": 14,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        },
+        {
+          "path": "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
           "score": 14,
           "signals": [
             "path:farm",
@@ -5718,8 +5734,8 @@
         "database": 100,
         "events": 29,
         "web": 22,
-        "mobile": 35,
-        "tests": 78,
+        "mobile": 36,
+        "tests": 79,
         "governance": 0,
         "other_evidence": 31
       },
@@ -8174,6 +8190,22 @@
           ]
         },
         {
+          "path": "mobile/sahool_app/lib/features/farm_book/data/season_estimate.dart",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
+          "path": "mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
           "path": "mobile/sahool_app/lib/features/fields/presentation/workspace/season_section.dart",
           "score": 14,
           "signals": [
@@ -8320,6 +8352,14 @@
         },
         {
           "path": "frontend/src/services/api/seasonSimulationTimeout.test.ts",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
+          "path": "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
           "score": 14,
           "signals": [
             "path:season",
@@ -8920,8 +8960,8 @@
         "database": 74,
         "events": 48,
         "web": 19,
-        "mobile": 15,
-        "tests": 70,
+        "mobile": 17,
+        "tests": 71,
         "governance": 0,
         "other_evidence": 15
       },
@@ -35746,6 +35786,10 @@
       "kind": "web"
     },
     {
+      "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.invalidation.test.tsx",
+      "kind": "web"
+    },
+    {
       "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.reload.test.tsx",
       "kind": "web"
     },
@@ -37040,6 +37084,10 @@
     {
       "path": "frontend/src/lib/measureDrawWiring.test.ts",
       "kind": "tests"
+    },
+    {
+      "path": "frontend/src/lib/offlineQuoteDraft.ts",
+      "kind": "web"
     },
     {
       "path": "frontend/src/lib/openMeteoAttribution.ts",
@@ -53829,6 +53877,28 @@
       ]
     },
     {
+      "path": "mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart",
+      "kind": "mobile",
+      "candidates": [
+        {
+          "capability_id": "FM-004",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
+          "capability_id": "FM-002",
+          "score": 13,
+          "signals": [
+            "path:farm",
+            "content:farm"
+          ]
+        }
+      ]
+    },
+    {
       "path": "mobile/sahool_app/lib/features/maps/data/maps_api.dart",
       "kind": "mobile",
       "candidates": [
@@ -53891,6 +53961,28 @@
           "signals": [
             "path:field workspace",
             "content:field workspace"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "FM-004",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
+          "capability_id": "FM-002",
+          "score": 14,
+          "signals": [
+            "path:farm",
+            "content:farm"
           ]
         }
       ]

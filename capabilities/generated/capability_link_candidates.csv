@@ -514,6 +514,7 @@ FM-002,mobile,mobile/sahool_app/lib/features/activities/presentation/farm_activi
 FM-002,mobile,mobile/sahool_app/lib/features/activities/presentation/farm_feed_cubit.dart,2,applied
 FM-002,mobile,mobile/sahool_app/lib/features/farm_book/data/farm_book_api.dart,2,applied
 FM-002,mobile,mobile/sahool_app/lib/features/farm_book/data/farm_book_models.dart,2,applied
+FM-002,mobile,mobile/sahool_app/lib/features/farm_book/data/season_estimate.dart,2,applied
 FM-002,mobile,mobile/sahool_app/lib/features/farm_book/farm_book_routes.dart,2,applied
 FM-002,mobile,mobile/sahool_app/lib/features/farm_book/presentation/entry_form_sheet.dart,2,applied
 FM-002,mobile,mobile/sahool_app/lib/features/farm_book/presentation/farm_book_cubit.dart,2,applied
@@ -523,6 +524,7 @@ FM-002,mobile,mobile/sahool_app/lib/features/farm_book/presentation/farm_book_re
 FM-002,mobile,mobile/sahool_app/lib/features/farm_book/presentation/farm_book_screen.dart,2,applied
 FM-002,mobile,mobile/sahool_app/lib/features/farm_book/presentation/farm_book_state.dart,2,applied
 FM-002,mobile,mobile/sahool_app/lib/features/farm_book/presentation/farm_book_text.dart,2,applied
+FM-002,mobile,mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart,2,applied
 FM-002,mobile,mobile/sahool_app/lib/features/farms/data/farms_api.dart,2,applied
 FM-002,mobile,mobile/sahool_app/lib/features/farms/farms_routes.dart,2,applied
 FM-002,mobile,mobile/sahool_app/lib/features/farms/presentation/farm_form_sheet.dart,4,applied
@@ -539,6 +541,7 @@ FM-002,test,mobile/sahool_app/test/features/farm_book/farm_book_fakes.dart,3,app
 FM-002,test,mobile/sahool_app/test/features/farm_book/farm_book_route_test.dart,3,applied
 FM-002,test,mobile/sahool_app/test/features/farm_book/farm_book_screen_test.dart,3,applied
 FM-002,test,mobile/sahool_app/test/features/farm_book/farm_book_text_test.dart,3,applied
+FM-002,test,mobile/sahool_app/test/features/farm_book/season_estimate_test.dart,3,applied
 FM-002,test,mobile/sahool_app/test/features/farms/farms_screen_test.dart,3,applied
 FM-002,test,mobile/sahool_app/test/features/maps/farm_map_screen_test.dart,3,applied
 FM-002,test,services/sahool-platform/tests/test_farm_closed_loop.py,3,applied
@@ -1180,11 +1183,14 @@ FM-004,mobile,mobile/sahool_app/lib/features/crop_season/presentation/season_for
 FM-004,mobile,mobile/sahool_app/lib/features/crop_season/presentation/season_state_screen.dart,4,applied
 FM-004,mobile,mobile/sahool_app/lib/features/crop_season/presentation/seasons_cubit.dart,4,applied
 FM-004,mobile,mobile/sahool_app/lib/features/crop_season/presentation/seasons_screen.dart,4,applied
+FM-004,mobile,mobile/sahool_app/lib/features/farm_book/data/season_estimate.dart,2,applied
+FM-004,mobile,mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart,2,applied
 FM-004,mobile,mobile/sahool_app/lib/features/fields/presentation/workspace/season_section.dart,2,applied
 FM-004,service,services/field-management-service/main.py,10,applied
 FM-004,test,mobile/sahool_app/test/features/crop_season/crop_season_screen_test.dart,5,applied
 FM-004,test,mobile/sahool_app/test/features/crop_season/season_create_reconcile_test.dart,5,applied
 FM-004,test,mobile/sahool_app/test/features/crop_season/season_form_logic_test.dart,5,applied
+FM-004,test,mobile/sahool_app/test/features/farm_book/season_estimate_test.dart,3,applied
 FM-004,test,services/sahool-platform/tests/test_farm_full_season_forensic.py,3,applied
 FM-004,test,services/sahool-platform/tests/test_field_season_projection.py,3,applied
 FM-004,test,services/sahool-platform/tests/test_field_season_projection_reconciled_outcomes.py,3,applied

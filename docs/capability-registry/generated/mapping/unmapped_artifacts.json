@@ -452,6 +452,10 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.invalidation.test.tsx",
+    "kind": "web"
+  },
+  {
     "path": "frontend/src/components/fieldview/EnergyLifecycleComparison.reload.test.tsx",
     "kind": "web"
   },
@@ -1746,6 +1750,10 @@
   {
     "path": "frontend/src/lib/measureDrawWiring.test.ts",
     "kind": "tests"
+  },
+  {
+    "path": "frontend/src/lib/offlineQuoteDraft.ts",
+    "kind": "web"
   },
   {
     "path": "frontend/src/lib/openMeteoAttribution.ts",

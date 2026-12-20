@@ -12,7 +12,7 @@ DEC-010,Model lifecycle and activation,decision,decision-service,1,11,10,0,0,7,6
 FM-001,Tenant and organization management,farm_management,auth+field-management-service,2,36,25,1,9,8,100,
 FM-002,Farm registry,farm_management,field-management-service,1,37,25,0,20,5,83,ui
 FM-003,Field registry and boundaries,farm_management,field-management-service,1,40,25,7,20,5,100,
-FM-004,Season lifecycle,farm_management,field-management-service,1,28,25,2,12,5,100,
+FM-004,Season lifecycle,farm_management,field-management-service,1,28,25,2,14,5,100,
 FM-005,Crop and cultivar catalog,farm_management,UNASSIGNED,0,25,25,0,11,8,50,"service,ui,owner"
 FM-006,Farm economics,farm_management,UNASSIGNED,0,15,21,1,0,9,50,"service,mobile,owner"
 FM-007,Inventory and procurement,farm_management,UNASSIGNED,0,7,19,1,8,6,67,"service,owner"

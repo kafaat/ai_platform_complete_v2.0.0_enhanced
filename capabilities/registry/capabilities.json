@@ -214,6 +214,7 @@
         "mobile/sahool_app/lib/features/activities/presentation/farm_feed_cubit.dart",
         "mobile/sahool_app/lib/features/farm_book/data/farm_book_api.dart",
         "mobile/sahool_app/lib/features/farm_book/data/farm_book_models.dart",
+        "mobile/sahool_app/lib/features/farm_book/data/season_estimate.dart",
         "mobile/sahool_app/lib/features/farm_book/farm_book_routes.dart",
         "mobile/sahool_app/lib/features/farm_book/presentation/entry_form_sheet.dart",
         "mobile/sahool_app/lib/features/farm_book/presentation/farm_book_cubit.dart",
@@ -223,13 +224,12 @@
         "mobile/sahool_app/lib/features/farm_book/presentation/farm_book_screen.dart",
         "mobile/sahool_app/lib/features/farm_book/presentation/farm_book_state.dart",
         "mobile/sahool_app/lib/features/farm_book/presentation/farm_book_text.dart",
+        "mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart",
         "mobile/sahool_app/lib/features/farms/data/farms_api.dart",
         "mobile/sahool_app/lib/features/farms/farms_routes.dart",
         "mobile/sahool_app/lib/features/farms/presentation/farm_form_sheet.dart",
         "mobile/sahool_app/lib/features/farms/presentation/farm_permissions.dart",
-        "mobile/sahool_app/lib/features/farms/presentation/farms_cubit.dart",
-        "mobile/sahool_app/lib/features/farms/presentation/farms_screen.dart",
-        "mobile/sahool_app/lib/features/maps/presentation/farm_map_cubit.dart"
+        "mobile/sahool_app/lib/features/farms/presentation/farms_cubit.dart"
       ],
       "tests": [
         "mobile/sahool_app/test/features/farm_book/farm_book_api_test.dart",
@@ -238,6 +238,7 @@
         "mobile/sahool_app/test/features/farm_book/farm_book_route_test.dart",
         "mobile/sahool_app/test/features/farm_book/farm_book_screen_test.dart",
         "mobile/sahool_app/test/features/farm_book/farm_book_text_test.dart",
+        "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "mobile/sahool_app/test/features/farms/farms_screen_test.dart",
         "mobile/sahool_app/test/features/maps/farm_map_screen_test.dart",
         "services/sahool-platform/tests/test_farm_closed_loop.py",
@@ -255,15 +256,13 @@
         "tests_v9/test_farm_access_scope.py",
         "tests_v9/test_farm_access_scope_live_pg.py",
         "tests_v9/test_farm_book_corrections_and_categories.py",
-        "tests_v9/test_farm_book_receipt_field.py",
-        "tests_v9/test_farm_book_receipt_scope_live_pg.py"
+        "tests_v9/test_farm_book_receipt_field.py"
       ],
       "runtime": {
         "metrics": [],
         "traces": [],
         "receipts": [
-          "receipt:test:tests_v9/test_farm_book_receipt_field.py",
-          "receipt:test:tests_v9/test_farm_book_receipt_scope_live_pg.py"
+          "receipt:test:tests_v9/test_farm_book_receipt_field.py"
         ],
         "audit_events": []
       },
@@ -298,8 +297,8 @@
         "Farmonaut": "3"
       },
       "evidence_truncated": {
-        "tests": 6,
-        "mobile_consumers": 2
+        "tests": 7,
+        "mobile_consumers": 4
       }
     },
     {
@@ -525,12 +524,15 @@
         "mobile/sahool_app/lib/features/crop_season/presentation/season_state_screen.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/seasons_cubit.dart",
         "mobile/sahool_app/lib/features/crop_season/presentation/seasons_screen.dart",
+        "mobile/sahool_app/lib/features/farm_book/data/season_estimate.dart",
+        "mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart",
         "mobile/sahool_app/lib/features/fields/presentation/workspace/season_section.dart"
       ],
       "tests": [
         "mobile/sahool_app/test/features/crop_season/crop_season_screen_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_create_reconcile_test.dart",
         "mobile/sahool_app/test/features/crop_season/season_form_logic_test.dart",
+        "mobile/sahool_app/test/features/farm_book/season_estimate_test.dart",
         "services/sahool-platform/tests/test_farm_full_season_forensic.py",
         "services/sahool-platform/tests/test_field_season_projection.py",
         "services/sahool-platform/tests/test_field_season_projection_reconciled_outcomes.py",
@@ -551,8 +553,7 @@
         "services/sahool-platform/tests/test_season_state_weather_inputs.py",
         "services/sahool-platform/tests/test_season_weather_contract.py",
         "services/sahool-platform/tests/test_v26_water_twin_season_context.py",
-        "services/scout-ingest-service/tests/test_season_live.py",
-        "tests_v9/test_digital_twin_season_live_pg.py"
+        "services/scout-ingest-service/tests/test_season_live.py"
       ],
       "runtime": {
         "metrics": [],
@@ -584,7 +585,7 @@
           "path": "migrations/v207_historical_season_simulation_bridge.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=28, tests=25, ui=2, mobile=12. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=28, tests=25, ui=2, mobile=14. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -593,7 +594,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 23
+        "tests": 24
       }
     },
     {
