@@ -90627,12 +90627,12 @@
         {
           "source": "services/sahool-platform/api/boundary_confidence.py",
           "kind": "source_read",
-          "line": 51
+          "line": 56
         },
         {
           "source": "services/sahool-platform/api/routers/market.py",
           "kind": "source_read",
-          "line": 50
+          "line": 55
         }
       ],
       "unresolved": []
@@ -109996,7 +109996,7 @@
         {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 460
+          "line": 631
         }
       ],
       "unresolved": []
