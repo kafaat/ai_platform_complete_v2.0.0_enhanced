@@ -80,7 +80,7 @@ _STATE: dict[str, Any] = {
 # its digest when it has none.
 _MISSING = """
     SELECT a.id AS asset_id, a.field_id AS owning_field,
-           a.product_identity_key,
+           a.product_identity_key, a.cog_uri, a.index_name,
            a.provenance -> 'observation_payload' AS payload,
            a.provenance ->> 'observation_payload_sha256' AS digest
     FROM raster_assets a
@@ -208,6 +208,8 @@ async def missing_entries(tenant: str, limit: int, after_id: int = 0) -> list[di
             "asset_id": int(r["asset_id"]),
             "owning_field": r["owning_field"],
             "product_identity_key": r["product_identity_key"],
+            "cog_uri": r["cog_uri"],
+            "index_name": r["index_name"],
             "payload": _decode(r["payload"]),
             "digest": str(r["digest"]),
         }
@@ -257,7 +259,13 @@ async def sweep_tenant(tenant: str, *, limit: int | None = None) -> dict[str, in
             counts["field_mismatch"] += 1
             _count("field_mismatch")
             continue
-        if payload.get("product_identity_key") != item["product_identity_key"]:
+        if (
+            not str(item["product_identity_key"] or "").strip()
+            or payload.get("product_identity_key") != item["product_identity_key"]
+            or not str(item["cog_uri"] or "").strip()
+            or payload.get("cog_uri") != item["cog_uri"]
+            or payload.get("indicator") != str(item["index_name"] or "").strip().lower()
+        ):
             # A matching payload digest alone does not bind it to this asset.
             counts["product_mismatch"] += 1
             _count("product_mismatch")

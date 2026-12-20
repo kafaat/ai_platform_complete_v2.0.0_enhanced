@@ -11,7 +11,7 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize(
-    "changed", ["field_id", "tenant_id", "product_identity_key", "cog_uri", "digest", None]
+    "changed", ["field_id", "tenant_id", "product_identity_key", "cog_uri", "indicator", "digest", None]
 )
 def test_atomic_owner_binding(changed):
     payload = dict(tenant_id="t", field_id="f", product_identity_key="k", indicator="ndvi", cog_uri="c")
@@ -25,7 +25,7 @@ def test_atomic_owner_binding(changed):
         provenance["observation_payload_sha256"] = "0" * 64
     conn = AsyncMock()
     conn.fetchrow.return_value = {"id": 1, "status": "pending"}
-    command = db_persist._queue_ready(conn, "t", "f", "k", "c", provenance)
+    command = db_persist._queue_ready(conn, "t", "f", "k", "c", provenance, "ndvi")
     if changed:
         with pytest.raises(ValueError):
             asyncio.run(command)
