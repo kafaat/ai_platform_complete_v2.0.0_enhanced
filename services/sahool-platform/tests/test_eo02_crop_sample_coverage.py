@@ -2,9 +2,12 @@
 
 import asyncio
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
+from core.engines import crop_classification_readiness as readiness
 from core.engines.crop_classification_readiness import measure_coverage, qualified_days
+from core.season_phenology import resolve_crop_id
 
 
 def _point(day=1):
@@ -75,4 +78,50 @@ def test_partial_outage_blocks_ready_even_if_enough_rows():
     result = _run([6] * 30 + [None])
     assert not result["scan_complete"] and not result["data_ready"]
     assert result["fields_scanned"] == 90
+    assert result["blockers"]
+
+
+def _field(field_id, *, crop="wheat", season_end=date(2025, 1, 20)):
+    return {
+        "field_id": field_id,
+        "crop": crop,
+        "sowing_date": date(2025, 1, 1),
+        "season_end": season_end,
+        "revision": 5,
+    }
+
+
+async def test_invalid_candidates_do_not_trigger_raster_reads():
+    seen = []
+
+    async def read(field, **kwargs):
+        seen.append(field)
+        return [_point(day) for day in range(1, 7)]
+
+    fields = [
+        _field("valid"),
+        _field("unknown", crop="unknown crop"),
+        _field("inverted", season_end=date(2024, 12, 31)),
+    ]
+    result = await measure_coverage("zone", "tenant-a", fields, read, resolve_crop_id)
+    assert seen == ["valid"]
+    assert result["candidate_fields_by_crop"] == {"wheat": 1}
+    assert result["qualified_fields_by_crop"] == {"wheat": 1}
+
+
+async def test_scan_budget_timeout_keeps_training_data_unavailable(monkeypatch):
+    async def expire_now(awaitable, timeout):
+        assert timeout == 20
+        return await asyncio.wait_for(awaitable, timeout=0)
+
+    async def read(*args, **kwargs):
+        pytest.fail("the expired scan must not read raster observations")
+
+    monkeypatch.setattr(
+        readiness, "asyncio", SimpleNamespace(gather=asyncio.gather, wait_for=expire_now)
+    )
+    result = await measure_coverage("zone", "tenant-a", [_field("f1")], read, str.lower)
+    assert result["scan_complete"] is False
+    assert result["data_ready"] is False
+    assert result["fields_scanned"] == 0
     assert result["blockers"]

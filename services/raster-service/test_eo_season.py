@@ -62,13 +62,55 @@ def post(monkeypatch, request):
     with TestClient(app) as client:
 
         def send(rows, season=SEASON, token="test-eo"):
+            body = {"scene_values": rows}
+            if season is not None:
+                body["season"] = season
             return client.post(
                 "/v1/imagery/timeseries/" + request.param,
                 headers={"X-Agent-Token": token},
-                json={"scene_values": rows, "season": season},
+                json=body,
             )
 
         yield send
+
+
+def test_generic_rows_can_omit_opt_in_season_metadata(post):
+    rows = [{"date": "2026-03-01", "mean": 0.0}, {"date": "2026-03-02", "mean": None}]
+    result = post(rows, season=None)
+    assert result.status_code == 200
+    report = result.json()
+    assert report["scenes_used"] == 1
+    assert report["monthly_composite"][0]["median"] == 0.0
+    assert "field_season" not in report
+    assert post(rows).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"end": "2026-02-28"}, "invalid season extent"),
+        ({"end": "2036-03-10"}, "invalid season extent"),
+        ({"as_of": "2026-03-01T00:30:00+02:00"}, "cutoff precedes season"),
+        ({"as_of": "2026-03-05"}, "expected ISO timestamp"),
+    ],
+)
+def test_rejects_invalid_season_period_even_without_observations(post, changes, message):
+    result = post([], season={**SEASON, **changes})
+    assert result.status_code == 422
+    assert message in result.json()["detail"][0]["msg"]
+
+
+def test_capture_must_fall_on_an_inclusive_utc_season_day(post):
+    season = dict(SEASON, end="2026-03-01")
+    inside = scene(datetime="2026-03-02T00:15:00+02:00", available_at="2026-03-01T23:00:00Z")
+    result = post([inside], season)
+    assert result.status_code == 200
+    (day,) = result.json()["field_season"]["daily_mask"]
+    assert day == {"day": "2026-03-01", "valid": True, "source": inside}
+    outside = scene(datetime="2026-03-01T23:30:00-02:00", available_at="2026-03-02T02:00:00Z")
+    result = post([outside], season)
+    assert result.status_code == 422
+    assert result.json()["detail"] == "Invalid field season observations"
 
 
 def test_temporal_masks_as_of_and_zero(post):
@@ -142,7 +184,13 @@ def test_radar(post):
         processing_level="GRD",
     )
     season = dict(SEASON, indicator="rvi")
-    assert post([row], season).json()["scenes_used"] == 1
+    result = post([row], season)
+    assert result.status_code == 200
+    assert result.json()["scenes_used"] == 1
+    assert post([dict(row, mean=-0.1)], season).status_code == 422
+    bands[0]["polarization"] = "HH"
+    assert post([row], season).status_code == 422
+    bands[0]["polarization"] = "VV"
     bands[0]["radiometric_unit"] = "sigma0_linear"
     assert post([row], season).status_code == 422
 

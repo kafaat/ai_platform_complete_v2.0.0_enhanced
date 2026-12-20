@@ -1,6 +1,8 @@
 """Numerical and abstention checks for the offline field survey CLI."""
 
+import io
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -96,6 +98,37 @@ def test_held_out_estimates_do_not_copy_own_measurements():
     assert out["mae"] == pytest.approx(16 / 21)
     assert out["moran"]["status"] == "exploratory"
     assert out == analyze(Survey(**{**data, "samples": samples[::-1]}))["leave_one_site_out"]
+
+
+@pytest.mark.parametrize("residuals", [[0, 0, 0], [0, 0, 0, float("nan")]])
+def test_moran_requires_one_finite_residual_per_site(residuals):
+    sites = [Site(**point(i)) for i in range(4)]
+    with pytest.raises(ValueError, match="one finite residual per site"):
+        global_moran(sites, residuals, 1, 0)
+
+
+@pytest.mark.parametrize("mode", ["survey", "schema", "invalid"])
+def test_cli_contract(mode, monkeypatch, capsys):
+    script = Path(__file__).with_name("soil_spatial_diagnostics.py")
+    args = [str(script), "--schema"] if mode == "schema" else [str(script)]
+    data = survey(epsg=4326) if mode == "invalid" else survey()
+    monkeypatch.setattr(sys, "argv", args)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(data).encode())))
+
+    if mode == "invalid":
+        with pytest.raises(SystemExit) as exc:
+            runpy.run_path(str(script), run_name="__main__")
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert not captured.out
+        assert "WGS84 UTM EPSG required" in captured.err
+    else:
+        runpy.run_path(str(script), run_name="__main__")
+        result = json.loads(capsys.readouterr().out)
+        if mode == "schema":
+            assert result == Survey.model_json_schema()
+        else:
+            assert result == analyze(Survey(**data))
 
 
 def test_cli():

@@ -34,6 +34,7 @@ def _request(**overrides):
 @pytest.mark.parametrize(
     ("overrides", "reason"),
     [
+        ({"evidence_id": "unavailable"}, "comparison_reference_missing"),
         ({"registration_rmse_px": 0.5}, "registration_unconfirmed"),
         ({"sensor_after": "S1"}, "sensor_not_comparable"),
         ({"baseline_after": "04"}, "baseline_not_comparable"),

@@ -1120,7 +1120,8 @@ jobs:
             run_group services/odoo-bridge/test_erp_readiness_granular.py services/odoo-bridge/test_odoo_bridge_router_decomposition_guard.py
             run_group services/qdrant-seed/test_aljawf_knowledge.py
             run_group services/rag-retrieval/tests/test_rag_retrieval_static_route_smoke.py
-            run_group services/raster-service/test_landsat_field_lst.py
+            # Collect EO route and comparison coverage in the existing unit upload.
+            run_group services/raster-service/test_landsat_field_lst.py services/raster-service/test_eo_season.py services/raster-service/test_change_comparison_evidence.py
             # soil-service: every test_*.py there is named by a workflow (live-PG ones in the soil
             # certification steps). 20 database-free files had been named by none, among them the
             # depth-rounding witness of #1827; tests_v9/test_soil_service_tests_are_wired.py.
@@ -1146,6 +1147,7 @@ jobs:
           python scripts/ci/codecov_coverage_guard.py
           --report coverage-unit.xml
           --prefix services
+          --require-file services/raster-service/eo_season.py
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v4.6.0
         with:
           files: coverage-unit.xml
@@ -2236,6 +2238,15 @@ jobs:
             -c "create database kg_parity_cov template template0 locale_provider icu icu_locale 'en-US'"
           pytest -v -m integration -rs tests_v9/test_kg_postgres_parity.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
+      # The unit-floor configuration omits soil HTTP handlers. Append the route
+      # contract's coverage here using owner-store doubles and the real ASGI routes.
+      - name: Soil spatial calibration HTTP coverage (fixture store)
+        env:
+          COVERAGE_FILE: .coverage.integration-auth
+        run: >-
+          pytest -q -rs -p no:cacheprovider services/soil-service/test_soil_spatial_validation.py
+          --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+
       # Live coverage (#1427 follow-up, extended by CI-LIVE-PG-COVERAGE-UNREPORTED-01): every
       # certification step after the shared run appends to .coverage.integration-auth with
       # --cov-append. The auth and platform steps measure their app; the others measure
@@ -2267,6 +2278,7 @@ jobs:
           --require-file services/sahool-platform/api/routers/equipment.py
           --require-file services/vegetation-analysis-service/anomaly_store_pg.py
           --require-file services/soil-service/plan_copy_store.py
+          --require-file services/soil-service/routers/p5_certification.py
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v4.6.0
         with:
           files: coverage-integration-auth.xml
