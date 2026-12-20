@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8215,
+    "files_scanned": 8217,
     "files_by_kind": {
-      "backend": 1344,
+      "backend": 1345,
       "database": 400,
       "governance": 92,
       "mobile": 429,
       "other": 2338,
-      "tests": 2986,
+      "tests": 2987,
       "web": 626
     },
-    "unmapped_artifacts": 3909,
+    "unmapped_artifacts": 3911,
     "ambiguous_artifacts": 293,
     "files_by_reading": {
-      "python_functional": 4526,
+      "python_functional": 4528,
       "raw": 3689
     },
-    "test_dependency_files": 2320,
-    "test_dependency_edges": 7298,
-    "test_dependency_bounded_files": 1356,
+    "test_dependency_files": 2321,
+    "test_dependency_edges": 7300,
+    "test_dependency_bounded_files": 1357,
     "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
@@ -41532,6 +41532,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/raster-service/observation_transaction.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/raster-service/quality_metrics.py",
       "kind": "backend"
     },
@@ -41678,6 +41682,10 @@
     {
       "path": "services/raster-service/soil_zones.py",
       "kind": "backend"
+    },
+    {
+      "path": "services/raster-service/test_atomic_observation.py",
+      "kind": "tests"
     },
     {
       "path": "services/raster-service/test_available_dates_provider_datetime.py",
@@ -61645,6 +61653,24 @@
           "source": "services/raster-service/routers/fields.py",
           "kind": "import",
           "line": 62
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/raster-service/test_atomic_observation.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/raster-service/observation_outbox.py",
+          "kind": "import",
+          "line": 7
         }
       ],
       "unresolved": []
