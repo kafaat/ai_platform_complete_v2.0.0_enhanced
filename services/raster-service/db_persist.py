@@ -28,7 +28,7 @@ ATOMIC_OUTBOX = os.getenv("RASTER_ATOMIC_OBSERVATION_OUTBOX", "").strip().lower(
 
 
 async def _queue_ready(conn, tenant, field, key, uri, provenance):
-    import observation_outbox as outbox
+    import observation_transaction as outbox
 
     if isinstance(provenance, str):
         provenance = json.loads(provenance)
