@@ -249,6 +249,8 @@ _CLOCKS = {
     "just-past-utc-midnight": _MIDNIGHT + _dt.timedelta(minutes=1, seconds=47),
     "utc-noon": _MIDNIGHT + _dt.timedelta(hours=12),
     "just-before-utc-midnight": _MIDNIGHT - _dt.timedelta(seconds=13),
+    # every UTC hour: at 00:00 and 12:00 a sign-flipped offset also lands on local noon
+    **{f"utc-{h:02d}:30": _MIDNIGHT + _dt.timedelta(hours=h, minutes=30) for h in range(24)},
 }
 
 
@@ -259,6 +261,7 @@ def test_a_seeded_run_and_the_tests_day_share_one_ledger_day(now):
     hours_later = now + _dt.timedelta(hours=11)
     assert run_starts.astimezone(zone).date() == now.astimezone(zone).date()
     assert hours_later.astimezone(zone).date() == now.astimezone(zone).date()
+    assert now.astimezone(zone).hour == 12, (zone, now)
 
 
 async def test_500_m3_on_one_hectare_is_50_mm_of_irrigation_with_its_source(monkeypatch):
