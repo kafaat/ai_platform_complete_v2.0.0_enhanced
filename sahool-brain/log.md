@@ -11902,3 +11902,72 @@ The full local unit run exposed two additional test defects. The requirements co
 - **حالة #1948 بعده (GitHub، قراءة الجسر):** عند 02:44Z كان على `7cf16546` فشل واحد في `Unit Tests` (بحسب رسالة المختبر: اختباران في `tests_v9/test_lab_ci_certification_steps.py` لخطوة `ci.yml` جديدة بلا بوّابة مُلزِمة؛ الجسر لم يُعِد إنتاجه) وتعارض مع `main`. عند 09:52Z: الرأس `574b42fc` على الأساس `a0a6d158`، مسوّدة، `mergeable_state` = `dirty`، وCI عليه 92 نجاحاً و2 متخطَّيان و4 ملغاة بلا فشل. لا إيصال `1948-v2` في مستودع المختبر وقت القراءة. الجسر لم يلمس الطلب.
 - **ما لم يُدوَّن هنا:** إيصالات مستودع ai-factory التي أبلغها المختبر (خارج نطاق هذا المستودع، والجسر لم يتحقّق منها)؛ وحُزم المراجعة التي رفعها المالك للاطّلاع (R11 وEO وGeoAI R4 ومراجعة #1935) وما فحصه الجسر فيها قراءةً فقط، إذ لم يأمر المالك بتدوينها.
 - **ما بقي مفتوحاً:** نقل حالة `RLS-WRITE-POLICY-GATE-NON-ASCII-DOLLAR-TAG-BLIND-01` إلى `fixed` (قرار للمالك في تغيير غير دماغيّ بحت)؛ الفجوة `RLS-WRITE-POLICY-GATE-CHAR-CAST-ALIAS-UNREAD-01`؛ فجوتا الاختبار M107 وM108 والطفرات الـ12 الناجية في حارس RLS؛ الحامل #1948 وطلبات EO وGeoAI المصدر (#1937 إلى #1946) و#1935 وطلبات Farmland الجديدة (#1950 إلى #1954 و#1956)، وكلّها مسوّدات لجلسات أخرى؛ وما سبق تدوينه في قسم 19-12 من شروط إطلاق C9 وهجرات الإنتاج.
+
+## 2026-12-20 — إغلاق ثمانية طلبات حملها C9، وبناء الحامل C10 [#1961](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1961) وفتحه مسوّدةً
+
+**إغلاق الطلبات المحمولة في C9.** بأمر المالك أغلق الجسر بين 10:04:42Z و10:04:58Z ثمانية طلبات حملها الحامل C9
+([#1933](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1933)، المدموج بـ`e338ed95`) ولم تُدمج بنفسها: [#1917](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1917)، [#1918](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1918)، [#1919](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1919)، [#1920](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1920)، [#1921](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1921)، [#1922](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1922)، [#1928](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1928)، [#1929](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1929). على كلّ منها تعليق (المعرّفات 7884691655 و7884692220
+و7884692742 و7884693152 و7884693611 و7884694166 و7884694588 و7884695060) يذكر ما تحقّق منه الجسر على `main` عند `16c50f2c`:
+
+- كلّ ملفّ أضافه الطلب وكلّ دالّة اختبار أضافها موجودان في `main`.
+- الأسطر التي لا تطابق حرفيّاً حلّت محلّها صيغ دخلت مع C9: فحص المستأجر في مرحّل الإرسال، وقارئ الأيونات عبر
+  `to_jsonb`/`jsonb_to_record`، و`PRODUCT_VERSION` بقيمة `1.2.0`، و`require_authoritative_response` في
+  `services/sahool-platform/api/decision_service_client.py:503` لربط المستأجر في تفويض الإرسال.
+- اختبارا #1920 يعيشان في `services/sahool-platform/tests/test_irrigation_dispatch_relay_tenant.py` باسم
+  `test_invalid_tenant_is_refused_before_owner_post`.
+
+الطلبات الثمانية مغلقة غير مدموجة، وفروعها لم تُحذف، ولم يُغلق طلب آخر. الإغلاق لا يغلق شروط الإطلاق المفتوحة بعد C9.
+
+**فرز الطلبات المفتوحة (10:19Z، 27 طلباً، كلّها مسوّدات).** بدمج تجريبيّ (`git merge-tree`) لكلّ رأس في `main` ثمّ للرؤوس
+مثنى مثنى:
+
+- تعارضات كلّ الطلبات مع `main` في ملفّات مولَّدة وحزمة الإصدار فقط، لا في المصدر.
+- [#1958](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1958) يحمل #1950–#1954 و[#1948](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1948) يحمل #1937–#1946 (حاملان لجلستين أخريين)، و[#1959](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1959) فوق #1956، و[#1947](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1947)
+  فوق #1934.
+- سلسلة W3 ([#1927](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1927) ← [#1931](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1931) ← [#1932](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1932)) تتعارض مع #1958 في ملفّات مصدر (اقتصاد المنصّة، خدمة التربة، تطبيق
+  الجوّال، `docs/architecture/platform_extraction_map.json`)، وعلى #1932 سبعة إخفاقات CI.
+- [#1935](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1935) يتعارض مع #1948 في ستّة ملفّات مصدر (شهادة P5 للتربة ومحرّك التنبيهات).
+
+**بناء C10.** الفرع `claude/carrier-c10-20261220` من `main` عند `16c50f2c`:
+
+| الرأس المدموج | الرأس المثبّت | يحمل |
+| --- | --- | --- |
+| #1958 | `066fbb4f` | #1950–#1954 |
+| #1960 | `96e82df9` | حسابات المراجعة المكانيّة والمائيّة والتشغيليّة |
+| #1959 | `2aec7c11` | #1956 |
+| #1947 | `ba397f0d` | #1934 |
+| #1948 | `574b42fc` | #1937–#1946 |
+
+ما صنعه الجسر داخل الحامل:
+
+- `.github/workflows/ci.yml`: تعارضت قائمتا اختبارات خدمة التربة والمشرف بين #1958 و#1948، والحلّ اتّحادهما (53 ملفّاً و9).
+- الالتزام `32bd022b8`: `tests_v9/test_farmland_water_review.py` (من #1960) كان بلا علامة pytest مسجّلة، فيسقط
+  `scripts/ci/test_marker_coverage_guard.py` — وهو سبب فشل Unit Tests على رأس #1960 عند 10:21Z — فأُضيفت `pytest.mark.unit`.
+  ونُسّق بـ`ruff format` ملفّان: `services/decision-service/tests/test_wx10_13_learning_attribution.py` (من #1947)
+  و`services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py` (من #1959).
+- الالتزام `884d7a9c`: إعادة توليد المصنوعات وحزمة الإصدار بترتيب دليل البوّابات؛ `verify_all_generated.py --check` متّسق
+  و`validate_release_package.py` تحقّق من 9,171 بصمة. تعارضات `capabilities/registry/capabilities.json` كانت في حقول
+  يكتبها `scripts/ci/capability_linker.py`، و`capability_linker.py --check` يمرّ بعدها.
+- دفع صاحب #1959 أثناء الفحص التزامَي تنسيق (`a0225ec2` ← `2aec7c11`) للملفّ نفسه بالمحتوى نفسه؛ دُمج رأسه الجديد
+  والشجرة لم تتغيّر (`575983a5`).
+
+القياس المحلّيّ على `61e0a805`: `preflight.sh --fast` بلا إخفاق ولا تخطٍّ. `pytest -m unit`: 19,733 ناجحاً، 69 متخطّى، 3
+فاشلة و72 خطأ في خمسة ملفّات تحتاج Redis حيّاً أو `ssh-keygen` غير المتاحين في بيئة البناء، وتعطي النتيجة نفسها على شجرة
+مبنيّة على `main`. `pytest tests/`: 2,085 ناجحاً، 16 متخطّى. لم يُشغَّل محلّيّاً bandit ولا pip-audit ولا جناح لغة C
+ولا اختبارات التكامل والواجهة والجوّال. تشغيل `preflight.sh` الكامل أُوقف عند حدّ ثلاثين دقيقة بعد جناح الوحدة، فشُغّل
+جناح `tests/` منفرداً.
+
+**الطلب [#1961](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1961)** فُتح مسوّدةً عند 11:33Z. CI على `61e0a805` اكتمل 12:05Z: 97 ناجحاً، 2 متخطّيان (`docker-build`
+و`runtime-stack-e2e-chaos`)، 0 فاشل، `mergeable_state` = `clean`. تعليق Codecov (المعرّف 7886365092): تغطية الرقعة 93.98%
+و110 أسطر بلا تغطية، أكبرها `services/sahool-platform/api/routers/economics.py` (22) و
+`services/sahool-platform/api/persisted_canonical_repositories.py` (19) و`services/sahool-platform/api/routers/market.py`
+(10)؛ فحص `codecov/patch` ناجح. هذه أسطر من الطلبات المحمولة، ولم يُضف الجسر اختبارات لها.
+
+**ما ليس عليه بعد:** لا إيصال مختبر ولا حكم مستشفى على `61e0a805`. أُبلغا للعلم 11:36Z، وطُلب الحكم والإيصال برسالتين
+مجدولتين 12:11Z. آخر إيصال على #1948 (`1948-v1`) كان INCONCLUSIVE على رأس أقدم (`202e57a0`). الطلبات الخمسة المحمولة
+مسوّدات كتب أصحابها عليها HOLD وproduction_accepted=false.
+
+**حزمة مرفوعة فُحصت قراءةً فقط:** `SAHOOL_Farmland_R13_A9.zip` (sha256 `e99ab17a…6cf4a0`). `SHA256SUMS` صحيح 283 من 283؛
+أشجار #1952 و#1953 و#1958 و#1960 في `ci/trees.json` تطابق Git؛ `integration.patch` على `16c50f2c` تعطي 53 ملفّاً مطابقة
+لرأس #1958 و`supp.patch` تعطي 8 مطابقة لرأس #1960؛ `tests/union.xml` فيه 745 حالة بلا فشل. لم يُشغَّل شيء من الحزمة، ولم
+تُتحقّق تجارب PostgreSQL 17 ولا حالة المختبر الواردة في `authority.json`.
