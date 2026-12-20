@@ -11,10 +11,13 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize(
-    "changed", ["field_id", "tenant_id", "product_identity_key", "cog_uri", "indicator", "digest", None]
+    "changed",
+    ["field_id", "tenant_id", "product_identity_key", "cog_uri", "indicator", "digest", None],
 )
 def test_atomic_owner_binding(changed):
-    payload = dict(tenant_id="t", field_id="f", product_identity_key="k", indicator="ndvi", cog_uri="c")
+    payload = dict(
+        tenant_id="t", field_id="f", product_identity_key="k", indicator="ndvi", cog_uri="c"
+    )
     if changed:
         payload[changed] = "wrong"
     provenance = dict(
