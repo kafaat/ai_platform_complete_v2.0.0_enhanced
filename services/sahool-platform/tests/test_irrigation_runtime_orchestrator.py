@@ -1347,7 +1347,9 @@ async def test_hourly_uses_owner_salinity_gate_before_scheduling(monkeypatch, ki
     rows = [row]
     if kind == "mixed":
         rows = [row, dict(row, water_source_id="source-b", sample_id="sample-b", ec_ds_m=3.0)]
-    out, _, conn = await _hourly_with_well(monkeypatch, None, well=False, binding_reads=(rows, rows))
+    out, _, conn = await _hourly_with_well(
+        monkeypatch, None, well=False, binding_reads=(rows, rows)
+    )
     assert out["status"] == "blocked"
     assert out["reason"] == "water_salinity_gate_blocked"
     assert out["execution_allowed"] is False
