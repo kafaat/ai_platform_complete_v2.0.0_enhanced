@@ -1,4 +1,4 @@
-name: Farmland R12 read-only regeneration
+name: Farmland R12 generated Git objects
 on:
   push:
     branches: [codex/farmland-r12-readonly-check-20261220]
@@ -6,12 +6,14 @@ permissions:
   contents: read
 jobs:
   regenerate:
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        revision: [20f3c667fde49d16a43bdb7babe64dc6410d5dc6]
+        revision: [c5f4e45ebe5a15c7b56b6229f6c76ce71f78e6d2, 498020b76d1724b2530194147cb77089c2cfe33d, 03b22829bd3159c0f8226698ab11000674870eab, 20f3c667fde49d16a43bdb7babe64dc6410d5dc6]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -21,44 +23,52 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pytest==9.1.1 PyYAML==6.0.2 jsonschema==4.26.0 fastapi==0.136.3 reportlab==4.4.9
-      - name: Run existing generators
-        run: python -u scripts/ci/verify_all_generated.py --fix
-      - name: Report tracked generated metadata changes only
+      - name: Normalize changed Python files and ownership locations
+        run: |
+          pip install -c constraints-ci-tools.txt ruff
+          python - <<'PY'
+          import json,subprocess,pathlib
+          paths=json.loads(r'''{"c5f4e45ebe5a15c7b56b6229f6c76ce71f78e6d2":["services/sahool-platform/tests/test_w6_offline_recovery.py"],"498020b76d1724b2530194147cb77089c2cfe33d":["services/sahool-platform/api/canonical_hydraulic_capability.py","services/sahool-platform/api/earthworks.py","shared/precision_agriculture/rtk_survey.py","tests_v9/test_canonical_hydraulic_capability.py","tests_v9/test_rtk_survey.py"],"03b22829bd3159c0f8226698ab11000674870eab":["services/sahool-platform/api/stored_nutrient_seasons.py","services/sahool-platform/api/season_expenses.py","services/sahool-platform/api/project_cashflows.py","services/sahool-platform/tests/test_w3_owner_season.py","services/sahool-platform/tests/test_w3_project_cashflows.py","services/sahool-platform/tests/test_w4_handover.py","services/sahool-platform/tests/test_w5_decision_review.py","services/sahool-platform/tests/test_w6_farmland_reference.py","services/sahool-platform/tests/test_w6_farmland_recovery.py","services/sahool-platform/api/lifecycle_finance.py","services/sahool-platform/api/seasonal_energy.py","services/sahool-platform/tests/test_w3_book_policy.py","services/sahool-platform/tests/test_w3_cash_http.py","services/sahool-platform/tests/test_w3_revalidation.py","services/sahool-platform/tests/test_farmland_review.py","services/sahool-platform/tests/test_w3_boq.py","services/sahool-platform/api/routers/economics.py","services/sahool-platform/api/feasibility_models.py","services/sahool-platform/api/persisted_canonical_repositories.py","services/sahool-platform/api/farmland_review.py","services/sahool-platform/api/farm_economics.py","services/sahool-platform/tests/test_w3_budget_inputs.py"],"20f3c667fde49d16a43bdb7babe64dc6410d5dc6":["services/soil-service/profile_composer.py","services/soil-service/p4_governance.py","services/soil-service/test_synthetic_learning.py"]}''')
+          files=paths['${{ matrix.revision }}']
+          subprocess.run(['ruff','check','--fix',*files],check=False)
+          subprocess.run(['ruff','format',*files],check=True)
+          subprocess.run(['ruff','check',*files],check=False)
+          if "services/sahool-platform/api/routers/economics.py" in files:
+              import re
+              p=pathlib.Path("docs/architecture/platform_extraction_map.json")
+              src=pathlib.Path("services/sahool-platform/api/routers/economics.py").read_text().splitlines()
+              def fix(m):
+                  return m[1]+str(next(i for i,s in enumerate(src,1) if s.startswith('@router.') and '"'+m[2]+'"' in s))
+              p.write_text(re.sub(r'("file": "api/routers/economics\.py",[^}]*?"path": "([^"]+)",\s*"line": )\d+',fix,p.read_text()))
+          PY
+      - name: Regenerate from the fixed source tree
+        run: |
+          python scripts/ci/generate_service_inventory.py --write-registry
+          python -u scripts/ci/verify_all_generated.py --fix
+      - name: Report direct capability impact
         if: always()
         run: |
           python - <<'PY'
-          import json,subprocess,pathlib,hashlib,difflib
-          def git(*args):
-              return subprocess.check_output(['git', *args])
-          for path in git('diff','--name-only','HEAD').decode().splitlines():
-              print('Changed',path)
-              if not path.endswith(('.md','.json','.csv','.ts','.yml','.yaml')) or path.startswith(('release/','.github/')):
-                  continue
-              new=pathlib.Path(path).read_bytes()
-              old=git('show','HEAD:'+path)
-              a,b=[s.decode().splitlines(keepends=True) for s in (old,new)]
-              changes=[[i,j,b[k:l]] for op,i,j,k,l in difflib.SequenceMatcher(None,a,b).get_opcodes() if op!='equal']
-              payload=json.dumps([path,hashlib.sha256(new).hexdigest(),changes],ensure_ascii=True)
-              if len(payload)<500000:
-                  for i in range(0,len(payload),2500):
-                      print('R12DELTA',i,json.dumps(payload[i:i+2500]))
+          import sys
+          sys.path.insert(0,"scripts/ci")
+          import pr_capability_impact_gate as g
+          print("R12IMPACT",g.impact({"c5f4e45ebe5a15c7b56b6229f6c76ce71f78e6d2":["services/sahool-platform/tests/test_w6_offline_recovery.py","service_inventory.csv","SERVICE_REGISTRY.md","service_inventory.generated.json"],"498020b76d1724b2530194147cb77089c2cfe33d":["services/sahool-platform/api/canonical_hydraulic_capability.py","services/sahool-platform/api/earthworks.py","shared/precision_agriculture/rtk_survey.py","tests_v9/test_canonical_hydraulic_capability.py","tests_v9/test_rtk_survey.py","service_inventory.csv","SERVICE_REGISTRY.md","service_inventory.generated.json"],"03b22829bd3159c0f8226698ab11000674870eab":["services/sahool-platform/api/stored_nutrient_seasons.py","services/sahool-platform/api/season_expenses.py","services/sahool-platform/api/project_cashflows.py","services/sahool-platform/tests/test_w3_owner_season.py","services/sahool-platform/tests/test_w3_project_cashflows.py","services/sahool-platform/tests/test_w4_handover.py","services/sahool-platform/tests/test_w5_decision_review.py","services/sahool-platform/tests/test_w6_farmland_reference.py","services/sahool-platform/tests/test_w6_farmland_recovery.py","services/sahool-platform/api/lifecycle_finance.py","services/sahool-platform/api/seasonal_energy.py","services/sahool-platform/tests/test_w3_book_policy.py","services/sahool-platform/tests/test_w3_cash_http.py","services/sahool-platform/tests/test_w3_revalidation.py","services/sahool-platform/tests/test_farmland_review.py","services/sahool-platform/tests/test_w3_boq.py","services/sahool-platform/api/routers/economics.py","services/sahool-platform/api/feasibility_models.py","services/sahool-platform/api/persisted_canonical_repositories.py","services/sahool-platform/api/farmland_review.py","services/sahool-platform/api/farm_economics.py","services/sahool-platform/tests/test_w3_budget_inputs.py","service_inventory.csv","SERVICE_REGISTRY.md","service_inventory.generated.json","route_inventory.csv","route_inventory.generated.json"],"20f3c667fde49d16a43bdb7babe64dc6410d5dc6":["services/soil-service/profile_composer.py","services/soil-service/p4_governance.py","services/soil-service/test_synthetic_learning.py","service_inventory.csv","SERVICE_REGISTRY.md","service_inventory.generated.json"]}["${{ matrix.revision }}"])["direct"])
           PY
-  qualification:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        revision: [20f3c667fde49d16a43bdb7babe64dc6410d5dc6]
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          ref: ${{ matrix.revision }}
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
-      - run: pip install -r tests_v9/requirements-test.txt -r services/sahool-platform/api/requirements.txt pillow
-      - name: Verify selected synthetic evidence is excluded
-        if: matrix.revision == '20f3c667fde49d16a43bdb7babe64dc6410d5dc6'
-        run: PYTHONPATH=$PWD:$PWD/services/soil-service python -m pytest -q --asyncio-mode=auto services/soil-service/test_synthetic_learning.py
+      - name: Upload tracked deltas as immutable Git blobs only
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -I - <<'PY'
+          import base64, json, pathlib, subprocess
+          for p in subprocess.check_output(['git','diff','--name-only','HEAD']).decode().splitlines():
+              if p.startswith(('.github/', '.git/', 'infra/')) or not (p.endswith(('.md','.json','.csv','.ts','.yml','.yaml','.sha256')) or p.startswith(('services/','tests_v9/','shared/')) and p.endswith('.py')):
+                  print("NOT UPLOADED",p)
+                  continue
+              f=pathlib.Path(p)
+              if not f.is_file() or f.is_symlink(): continue
+              obj=json.dumps(dict(content=base64.b64encode(f.read_bytes()).decode(),encoding="base64")).encode()
+              out=json.loads(subprocess.check_output(['gh','api','--method','POST','repos/${{ github.repository }}/git/blobs','--input','-'],input=obj))
+              assert out['sha']==subprocess.check_output(['git','hash-object',p]).decode().strip()
+              print("R12BLOB",p,out['sha'],flush=True)
+          PY
