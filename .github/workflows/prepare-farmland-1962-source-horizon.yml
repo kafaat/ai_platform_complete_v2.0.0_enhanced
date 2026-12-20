@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  SEED: 2c08060390f986203c6596a56ae78fc2527b7595
+  SEED: 648d2a33eb8c28a3ae88b30812e7f8e2feb6c852
   RED: 3e7770df4c383ac4965ec8b000297357e826d6b1
   PARENT: 9accb4375dd9a04e0de8b7596472a2d91ac30b13
 jobs:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 2c08060390f986203c6596a56ae78fc2527b7595
+          ref: 648d2a33eb8c28a3ae88b30812e7f8e2feb6c852
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -31,8 +31,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SEED"
-          test "$(git rev-parse HEAD^)" = "8ca43d77e75be3fceb13e5296903741f8e42cd44"
-          test "$(git rev-parse HEAD^^^^)" = "$RED"
+          test "$(git rev-parse HEAD^)" = "2c08060390f986203c6596a56ae78fc2527b7595"
+          test "$(git rev-parse HEAD^^)" = "8ca43d77e75be3fceb13e5296903741f8e42cd44"
+          test "$(git rev-parse HEAD^^^^^)" = "$RED"
           test "$(git rev-parse "$RED^")" = "$PARENT"
           export PYTHONPATH="$PWD/services/sahool-platform:$PWD"
           mkdir -p "$RUNNER_TEMP/verified"
