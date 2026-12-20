@@ -1347,9 +1347,7 @@ async def test_hourly_uses_owner_salinity_gate_before_scheduling(monkeypatch, ki
     rows = [row]
     if kind == "mixed":
         rows = [row, dict(row, water_source_id="source-b", sample_id="sample-b", ec_ds_m=3.0)]
-    out, _, conn = await _hourly_with_well(
-        monkeypatch, None, well=False, binding_reads=(rows, rows)
-    )
+    out, _, conn = await _hourly_with_well(monkeypatch, None, well=False, binding_reads=(rows, rows))
     assert out["status"] == "blocked"
     assert out["reason"] == "water_salinity_gate_blocked"
     assert out["execution_allowed"] is False
@@ -1383,9 +1381,7 @@ async def test_hourly_salinity_sample_replacement_invalidates_schedule(monkeypat
 @pytest.mark.asyncio
 async def test_hourly_schedule_digest_carries_selected_salinity_evidence(monkeypatch):
     row = _salinity_row()
-    out, _, _ = await _hourly_with_well(
-        monkeypatch, None, well=False, binding_reads=([row], [row])
-    )
+    out, _, _ = await _hourly_with_well(monkeypatch, None, well=False, binding_reads=([row], [row]))
     assert out["status"] in {"verified", "degraded"}, out
     assert out["water_salinity"]["source_verdicts"][0]["water_quality_sample_id"] == "sample-a"
     assert out["source_digests"]["water_salinity_digest"] == mod._digest(out["water_salinity"])
