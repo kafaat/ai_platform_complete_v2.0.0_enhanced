@@ -412,15 +412,34 @@ def test_clay_fit_refuses_a_sample_without_a_coordinate(missing):
     assert cv["metrics"] == {}
 
 
-def test_clay_fit_refuses_a_sample_without_a_usable_estimate():
+# One SoilGrids fraction alone. At 100 it already sums to 100, which is the only check a
+# full set of three goes through (lab receipt 1976-v2, C14).
+_ALONE = [{"clay_pct": 20}, {"clay_pct": 100}, {"sand_pct": 100}, {"silt_pct": 99.5}]
+
+
+@pytest.mark.parametrize("alone", _ALONE)
+def test_clay_fit_refuses_a_sample_without_a_usable_estimate(alone):
     # Hospital verdict on PR 1976: one SoilGrids fraction alone gives no clay estimate.
     request = _clay_request(_apart([3, 3, 3]), folds=3)
     request.calibration_samples[4].feature = TextureFeatureVector(
-        zone_id="no-estimate", bare_bands={}, soilgrids={"clay_pct": 20}
+        zone_id="no-estimate", bare_bands={}, soilgrids=alone
     )
     cv = build_texture_probability(request).spatial_cv
     assert cv["reason"] == "distinct_located_samples_with_estimates_required"
     assert cv["metrics"] == {}
+
+
+@pytest.mark.parametrize("alone", _ALONE)
+def test_texture_map_leaves_out_a_zone_with_one_fraction_alone(alone):
+    request = TextureProbabilityRequest(
+        tenant_id="test",
+        field_id="field",
+        geometry_hash="hash",
+        features=[TextureFeatureVector(zone_id="alone", bare_bands={}, soilgrids=alone)],
+    )
+    product = build_texture_probability(request)
+    assert product.zones == []
+    assert product.provenance["zones_without_usable_inputs"] == ["alone"]
 
 
 def test_clay_fit_reports_root_mean_square_error_apart_from_the_mean_error():
