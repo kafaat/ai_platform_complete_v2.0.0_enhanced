@@ -1230,6 +1230,7 @@ FM-004,test,tests_v9/test_learning_worker_season_closed_envelope.py,3,applied
 FM-004,test,tests_v9/test_ledger_season_currency_governance_live_pg.py,3,applied
 FM-004,test,tests_v9/test_scout_photo_season_link_contract.py,3,applied
 FM-004,test,tests_v9/test_season_api_static.py,3,applied
+FM-004,test,tests_v9/test_season_cost_reconciliation.py,3,applied
 FM-004,test,tests_v9/test_season_edge_attestation.py,3,applied
 FM-004,test,tests_v9/test_season_edge_sign_endpoint_static.py,3,applied
 FM-004,test,tests_v9/test_season_gateway_nginx_static.py,3,applied
@@ -1374,6 +1375,7 @@ FM-006,test,tests_v9/test_farm_ledger_cost_coverage_live_pg.py,3,applied
 FM-006,test,tests_v9/test_farmland_earthworks_cost_consumer.py,3,applied
 FM-006,test,tests_v9/test_farmland_fertilizer_cost_consumer.py,3,applied
 FM-006,test,tests_v9/test_rag_bm25_search_cost.py,3,applied
+FM-006,test,tests_v9/test_season_cost_reconciliation.py,3,applied
 FM-006,test,tests_v9/test_tool_loop_budget_v58_2c.py,3,applied
 FM-006,ui,frontend/src/sections/TasksPage.cost.test.tsx,2,applied
 FM-007,api,GET /api/v1/farm-ledger/inventory-projection/{season_id} @ services/sahool-platform/api/routers/farm_operations_ledger.py:837,2,applied
