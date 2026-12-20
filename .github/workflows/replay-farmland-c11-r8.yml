@@ -19,8 +19,6 @@ jobs:
         include:
           - pr: 1966
             seed: ff864893223b31da97d95c139c4fa183b9a7775a
-          - pr: 1967
-            seed: 54c964759e4d059564ec19b1197980b8d34ecdfd
     env:
       PR: ${{ matrix.pr }}
       SEED: ${{ matrix.seed }}
@@ -91,7 +89,13 @@ jobs:
           import sys, xml.etree.ElementTree as ET
           cases = [c for c in ET.parse(sys.argv[1]).iter('testcase') if c.find('skipped') is None]
           assert len(cases) == 2, [(c.get('name'), c.get('classname')) for c in cases]
-          assert all(c.find('failure') is not None and c.find('error') is None for c in cases)
+          assert all(c.find('error') is None for c in cases)
+          pinned = [c for c in cases if c.get('name', '').endswith('defers a pinned quote revalidation until the document becomes visible')]
+          unpinned = [c for c in cases if c.get('name', '').endswith('expires an unpinned quote at its deadline while the document is hidden')]
+          assert len(pinned) == len(unpinned) == 1, [c.get('name') for c in cases]
+          assert pinned[0].find('failure') is None, 'Existing pinned behavior must remain a passing control'
+          assert unpinned[0].find('failure') is not None, 'Hidden unpinned quote must reproduce the defect'
+          print('RED: hidden unpinned quote failed; pinned visibility control passed')
           PY
           fi
           git restore --source="$SEED" -- "${source[@]}"
