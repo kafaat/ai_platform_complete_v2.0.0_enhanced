@@ -30955,7 +30955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4883b7dac5280fcb8a22e65dad9f624ac5aebfa1205bd994cdefabe061e9f60a"
+          "content": "37adf30fbe18aa3b844e6a18c4281f623fa5d560a25991ce3089bf865e5b415d"
         }
       ],
       "name": "services/sahool-platform/api/routers/seasons.py",
@@ -31625,7 +31625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3843a303e984d99870238120bec5cdd063b7c47038a69a07db800626fa98267f"
+          "content": "dad2c37cac369019a6b9a3ef7454512ee178f7e77ae13a1ec63aabb64030104c"
         }
       ],
       "name": "services/sahool-platform/api/water_ledger_compute.py",
@@ -33985,7 +33985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7687d0a64d94fd5b94304aedfb3434a04c199cb82eed9462ffff424bba3128ae"
+          "content": "a90c95080206eaffbe8ccc3af532c54d7b74dd7e5b36dd7d87279567f024bda4"
         }
       ],
       "name": "services/sahool-platform/core/historical_season_context.py",
@@ -38155,7 +38155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dece854ade9e1feeb8d9b89a6bb612f470e1ab4f1f13aee91c2605b670281cd5"
+          "content": "5bbf8e576261b015c97cfccda05859b344c9bb71c1a960de30af20df2d15602e"
         }
       ],
       "name": "services/sahool-platform/tests/test_historical_season_context.py",
