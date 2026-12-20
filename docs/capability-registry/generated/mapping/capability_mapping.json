@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8160,
+    "files_scanned": 8161,
     "files_by_kind": {
       "backend": 1340,
       "database": 400,
       "governance": 92,
       "mobile": 427,
       "other": 2326,
-      "tests": 2951,
+      "tests": 2952,
       "web": 624
     },
-    "unmapped_artifacts": 3885,
+    "unmapped_artifacts": 3886,
     "ambiguous_artifacts": 291,
     "files_by_reading": {
-      "python_functional": 4477,
+      "python_functional": 4478,
       "raw": 3683
     },
-    "test_dependency_files": 2286,
-    "test_dependency_edges": 7212,
-    "test_dependency_bounded_files": 1326,
+    "test_dependency_files": 2287,
+    "test_dependency_edges": 7215,
+    "test_dependency_bounded_files": 1327,
     "test_dependency_unresolved_relations": 21
   },
   "capabilities": [
@@ -45626,6 +45626,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/sahool-platform/tests/test_w6_offline_recovery.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/sahool-platform/tests/test_water_cost_numeric_contract.py",
       "kind": "tests"
     },
@@ -76510,6 +76514,29 @@
           "source": "services/sahool-platform/api/routers/registry.py",
           "kind": "source_read",
           "line": 43
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_w6_offline_recovery.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/offline_pending_db.py",
+          "kind": "import",
+          "line": 15
+        },
+        {
+          "source": "services/sahool-platform/api/offline_sync_db.py",
+          "kind": "import",
+          "line": 23
+        },
+        {
+          "source": "services/sahool-platform/core/offline_first.py",
+          "kind": "import",
+          "line": 24
         }
       ],
       "unresolved": []

@@ -4696,8 +4696,8 @@
         "services/local-ai-rag/test_rag_offline_guards.py",
         "services/sahool-platform/tests/test_offline_first.py",
         "services/sahool-platform/tests/test_phase10_offline_dataset_as_of.py",
-        "tests/mobile/test_phase11_mobile_offline_sync_runtime.py",
-        "tests_v9/run_offline_suite.py"
+        "services/sahool-platform/tests/test_w6_offline_recovery.py",
+        "tests/mobile/test_phase11_mobile_offline_sync_runtime.py"
       ],
       "runtime": {
         "metrics": [],
@@ -4736,7 +4736,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 6,
+        "tests": 7,
         "mobile_consumers": 2
       }
     },

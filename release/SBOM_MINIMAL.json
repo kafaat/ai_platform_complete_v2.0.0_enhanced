@@ -5685,7 +5685,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4dd04d4b329c105af0036fb4482fb02d0c725c93e010a17eb48bde8aef8defd6"
+          "content": "04a39f1eb52e80c2f6b4c507f214dabc7c359e231990bf0cf17034489c0226a6"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -40779,6 +40779,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_w4_09_retired_dead_routes.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "23f4973e09c375cb1a2959abcdcb8bd3f02cce38c75d789f36077d2202e3cf4c"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_w6_offline_recovery.py",
       "type": "file"
     },
     {

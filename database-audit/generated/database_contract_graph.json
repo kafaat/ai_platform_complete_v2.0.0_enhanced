@@ -19612,10 +19612,12 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/offline_pending_db.py"
+        "services/sahool-platform/api/offline_pending_db.py",
+        "services/sahool-platform/tests/test_w6_offline_recovery.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/offline_pending_db.py"
+        "services/sahool-platform/api/offline_pending_db.py",
+        "services/sahool-platform/tests/test_w6_offline_recovery.py"
       ],
       "created_in": "v92_offline_pending_ops.sql",
       "has_tenant_id": true,
@@ -19643,10 +19645,12 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/offline_sync_db.py"
+        "services/sahool-platform/api/offline_sync_db.py",
+        "services/sahool-platform/tests/test_w6_offline_recovery.py"
       ],
       "code_writers": [
-        "services/sahool-platform/api/offline_sync_db.py"
+        "services/sahool-platform/api/offline_sync_db.py",
+        "services/sahool-platform/tests/test_w6_offline_recovery.py"
       ],
       "created_in": "v15_offline_synced_operations.sql",
       "has_tenant_id": true,

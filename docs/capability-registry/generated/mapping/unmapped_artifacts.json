@@ -10332,6 +10332,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_w6_offline_recovery.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_water_cost_numeric_contract.py",
     "kind": "tests"
   },
