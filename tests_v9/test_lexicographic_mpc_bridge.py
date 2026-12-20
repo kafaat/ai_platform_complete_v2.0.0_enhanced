@@ -823,6 +823,7 @@ def test_degraded_input_becomes_the_state_when_no_higher_priority_state_applies(
     normal = solve_lexicographic_irrigation(**kw, depletion_confidence=0.9).to_dict()
     assert normal["operating_state"] == "NORMAL_OPTIMIZATION"
 
+
 def test_salinity_proof_changes_candidate_identity_not_logical_slot():
     proof = {"mode": "server_bound_sources", "source_verdicts": [{"water_quality_sample_id": "a"}]}
     first = _decision(water_salinity=proof)
