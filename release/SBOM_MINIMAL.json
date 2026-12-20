@@ -31945,7 +31945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ecfb321fa50c08214717df6a13605a14d368655658843842dc14be034efa76d5"
+          "content": "a7b2a3ebc7a91f169409e909199a3fe8dd9711c68f13294dfadf0a592635353a"
         }
       ],
       "name": "services/sahool-platform/core/alert_engine.py",
@@ -42005,7 +42005,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "72046fcdfe65df1432c72f01015a963afb9d9e108bbdcd0d1ea7dc42f68621c5"
+          "content": "14c206b2f656cf2b751ef09160083afcec1f34c7c5ecf3f6a94997a9d54fc0e8"
         }
       ],
       "name": "services/soil-service/p2_products.py",
@@ -42615,7 +42615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a8e24761a7d34afe690ace4057cc0923b42f3ac4f7cbf1eee1409c4bbed6903a"
+          "content": "7e58860332fadba7dc42c5f87bb3c917a87135b5ea6f4ce4c0f1dfbd61573318"
         }
       ],
       "name": "services/soil-service/test_soil_p2_products.py",
@@ -45565,7 +45565,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "67f2ff9ea1b71a57a0559e302c535bccc88f57847863598af1cad8210dc7c58f"
+          "content": "e264d783cfaa7abef319c6058237c0349e9cd12808f57a12a84fba5eb510841e"
         }
       ],
       "name": "shared/contracts/soil/p2.py",
