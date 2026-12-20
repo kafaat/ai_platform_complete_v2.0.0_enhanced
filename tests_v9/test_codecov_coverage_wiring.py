@@ -185,8 +185,41 @@ def test_live_auth_export_is_guarded_after_every_live_step():
         # Reached only by live certification steps (#1508 read anomaly_store_pg.py at 35%).
         "services/vegetation-analysis-service/anomaly_store_pg.py",
         "services/soil-service/plan_copy_store.py",
+        "services/sahool-platform/api/routers/equipment.py",
+        # Reached first by the fixture-backed soil HTTP step (lab c10-1961-v1, mutant B7).
+        "services/soil-service/routers/p5_certification.py",
     ):
         assert f"--require-file {required}" in runs[guard], required
+
+
+def test_soil_http_step_measures_the_p5_routes_before_the_live_export():
+    """The live report requires p5_certification.py; this step is what reaches it (mutant B6)."""
+    steps = JOBS["integration-tests"]["steps"]
+    runs, export, _ = _live_auth_reporting_positions(steps)
+    target = "services/soil-service/test_soil_spatial_validation.py"
+    selected = [i for i, r in enumerate(runs) if i < export and target in r.split()]
+    assert len(selected) == 1, "one fixture-backed soil HTTP step must feed the live report"
+    step = steps[selected[0]]
+    assert step["env"]["COVERAGE_FILE"] == ".coverage.integration-auth"
+    words = step["run"].split()
+    assert words[0] == "pytest"
+    assert {"--cov=services", "--cov-append", "--cov-report="} <= set(words), step["run"]
+
+
+def test_unit_report_requires_eo_season_and_a_test_that_reaches_it():
+    """--require-file eo_season.py passes only while the unit job runs its test (mutant B5)."""
+    runs = [step.get("run") or "" for step in JOBS["unit-tests"]["steps"]]
+    guard = next(r for r in runs if "--report coverage-unit.xml" in r)
+    assert "--require-file services/raster-service/eo_season.py" in guard
+    groups = [
+        line.split()
+        for r in runs
+        for line in r.splitlines()
+        if line.lstrip().startswith("run_group services/raster-service/")
+    ]
+    assert len(groups) == 1
+    assert "services/raster-service/test_eo_season.py" in groups[0]
+    assert "services/raster-service/test_change_comparison_evidence.py" in groups[0]
 
 
 @pytest.mark.parametrize(

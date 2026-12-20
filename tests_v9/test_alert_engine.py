@@ -173,3 +173,26 @@ def test_observation_only_does_not_trigger_alert_and_denominator_is_preserved():
                 assert not ae.evaluate_alerts(_state({}), change_result={**result, key: bad})
         else:
             assert alerts == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad", [None, True, "90", -1, 101, float("inf"), float("nan")])
+def test_invalid_fvc_evidence_is_withheld(bad):
+    ae = _ae()
+    for result in (
+        {"areas": {"desertification_pct": 80}},
+        {"coverage_pct": bad, "areas": {"desertification_pct": 80}},
+        {"coverage_pct": 95, "areas": {"desertification_pct": bad}},
+        {"coverage_pct": 95, "areas": [80]},
+    ):
+        assert not ae.evaluate_alerts(None, fvc_result=result)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("coverage", [49.99, 50, 100])
+def test_fvc_coverage_boundary_and_evidence(coverage):
+    result = {"coverage_pct": coverage, "areas": {"desertification_pct": 80}}
+    alerts = _ae().evaluate_alerts(None, fvc_result=result)
+    assert bool(alerts) == (coverage >= 50)
+    if alerts:
+        assert alerts[0]["coverage_pct"] == coverage
