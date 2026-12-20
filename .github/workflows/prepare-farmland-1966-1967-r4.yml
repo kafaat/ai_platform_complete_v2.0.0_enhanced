@@ -15,9 +15,7 @@ jobs:
       matrix:
         include:
           - pr: 1966
-            seed: 8842bcd4eca5ff30c33574b9bd63dee9cd55b907
-          - pr: 1967
-            seed: 6667146343c3d804809cdb21bc64708b233ecfb7
+            seed: 103744ae461a553e284ca9408f786db9ceff4c87
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
