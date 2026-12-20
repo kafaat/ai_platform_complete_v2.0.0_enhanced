@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 624
   },
-  "inventory_sha256": "b2fe0286857398ced65bdc4ffa7c343237c209d3fef147817ce870ed35f19b04",
+  "inventory_sha256": "c69c36fe56bb19b1f1eb417d05439c852252956807ad58ae27c5093b6a113a4f",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "c4f80b21f57ca8cbf0402f0ab53b770cc09c0e526c1a0676148a12844e9ad5d7"
+    "policy_sha256": "28ac90c540abd447be1b643b3efc8c44643157176c72232050df7bc1eaa28b46"
   },
   "routes": [
     {
@@ -1274,7 +1274,7 @@
     {
       "classification": "domain",
       "function": "field_season_state_endpoint",
-      "line": 586,
+      "line": 592,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/seasons/{season_id}/state",
       "source": "api/routers/seasons.py"

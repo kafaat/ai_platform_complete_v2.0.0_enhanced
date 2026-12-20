@@ -5420,6 +5420,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/decision-service/tests/test_soil_execution_approval.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/decision-service/tests/test_w4_05_model_lifecycle_feed_live_pg.py",
     "kind": "tests"
   },
@@ -10640,6 +10644,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/execution_authority.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/jsonb_values.py",
     "kind": "backend"
   },
@@ -10660,11 +10668,19 @@
     "kind": "backend"
   },
   {
-    "path": "services/soil-service/p4_store.py",
+    "path": "services/soil-service/p4_measurement_fixtures.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/soil-service/p4_measurements.py",
     "kind": "backend"
   },
   {
     "path": "services/soil-service/p5_certification.py",
+    "kind": "backend"
+  },
+  {
+    "path": "services/soil-service/p5_history.py",
     "kind": "backend"
   },
   {
@@ -10748,6 +10764,14 @@
     "kind": "tests"
   },
   {
+    "path": "services/soil-service/test_p4_measurements.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_p4_owner_measurement_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/soil-service/test_reclamation_binding_refusal_witness.py",
     "kind": "tests"
   },
@@ -10785,6 +10809,10 @@
   },
   {
     "path": "services/soil-service/test_soil_evidence_adapters_and_policy.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_execution_authority.py",
     "kind": "tests"
   },
   {
@@ -10857,6 +10885,14 @@
   },
   {
     "path": "services/soil-service/test_soil_p5_certification_route.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p5_dataset_readback.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_p5_history.py",
     "kind": "tests"
   },
   {

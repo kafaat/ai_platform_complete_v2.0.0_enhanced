@@ -2639,6 +2639,7 @@
       },
       "configuration": [
         "DATABASE_URL",
+        "DECISION_SERVICE_URL",
         "NATS_URL",
         "SAHOOL_ENV",
         "SAHOOL_ROUTER_LOAD_POLICY",
@@ -2676,6 +2677,7 @@
       "evidence_paths": {
         "configuration": [
           "services/soil-service/db_persist.py",
+          "services/soil-service/execution_authority.py",
           "services/soil-service/main.py",
           "services/soil-service/projection_jobs.py",
           "services/soil-service/projection_observability.py",
