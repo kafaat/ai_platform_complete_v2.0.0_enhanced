@@ -124,7 +124,13 @@ def python_edges(nodes: dict[str, dict]) -> list[dict]:
                 target_norm = target.replace("-", "_")
                 target_base = target_norm.removesuffix("_service")
                 matched = False
+                contract = False
                 for imp in imports:
+                    # A domain in shared.contracts is a schema dependency. Continue
+                    # looking for actual imports and endpoints in the same file.
+                    if imp.split(".")[:3] == ["shared", "contracts", target_base]:
+                        contract = True
+                        continue
                     parts = {part.lower().replace("-", "_") for part in imp.split(".")}
                     if target_norm in parts or (target_base and target_base in parts):
                         matched = True
@@ -133,16 +139,17 @@ def python_edges(nodes: dict[str, dict]) -> list[dict]:
                     m.group(1).lower().removesuffix("_service") == target_base
                     for m in ENV_SERVICE_RE.finditer(text)
                 )
-                if matched or env_match:
+                if matched or env_match or contract:
+                    kind = "code-reference" if matched or env_match else "shared-contract"
                     evidence = str(py.relative_to(ROOT))
-                    key = (src, target, "code-reference", evidence)
+                    key = (src, target, kind, evidence)
                     if key not in seen:
                         seen.add(key)
                         edges.append(
                             {
                                 "source": src,
                                 "target": target,
-                                "kind": "code-reference",
+                                "kind": kind,
                                 "evidence": evidence,
                             }
                         )
@@ -181,7 +188,8 @@ def compose_edges(nodes: dict[str, dict]) -> list[dict]:
 def scc(nodes: list[str], edges: list[dict]) -> list[list[str]]:
     graph = defaultdict(list)
     for e in edges:
-        graph[e["source"]].append(e["target"])
+        if e.get("kind") != "shared-contract":
+            graph[e["source"]].append(e["target"])
     index = 0
     stack = []
     on = set()
@@ -245,6 +253,7 @@ def build() -> dict:
         "orphans": sum(n["orphan"] for n in node_rows),
         "cycles": len(cycles),
         "code_edges": sum(e["kind"] == "code-reference" for e in edges),
+        "contract_edges": sum(e["kind"] == "shared-contract" for e in edges),
         "compose_edges": sum(e["kind"] == "compose-depends-on" for e in edges),
     }
     payload["content_sha256"] = hashlib.sha256(
@@ -278,6 +287,7 @@ def write(payload: dict):
         "",
         f"- Nodes: {s['nodes']}",
         f"- Edges: {s['edges']}",
+        f"- Shared contract references (excluded from service cycles): {s['contract_edges']}",
         f"- Code-reference edges: {s['code_edges']}",
         f"- Compose dependency edges: {s['compose_edges']}",
         f"- Orphan nodes: {s['orphans']}",

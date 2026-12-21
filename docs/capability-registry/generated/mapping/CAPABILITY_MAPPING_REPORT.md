@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **47**
-- Files scanned: **8221**
+- Files scanned: **8232**
 - Ambiguous artifacts queued: **294**
-- Unmapped artifacts queued: **3911**
+- Unmapped artifacts queued: **3921**
 
 ## Capability coverage
 
@@ -33,7 +33,7 @@
 | FM-001 | farm_management | 17 | 2 | 50 | 12 | 1 | 0 | 50 | 6 |
 | FM-002 | farm_management | 42 | 47 | 100 | 29 | 22 | 36 | 85 | 7 |
 | FM-003 | farm_management | 15 | 56 | 5 | 57 | 3 | 2 | 18 | 7 |
-| FM-004 | farm_management | 35 | 82 | 74 | 48 | 19 | 17 | 75 | 7 |
+| FM-004 | farm_management | 35 | 82 | 74 | 48 | 19 | 17 | 76 | 7 |
 | FM-005 | farm_management | 14 | 0 | 0 | 15 | 5 | 1 | 9 | 5 |
 | FM-006 | farm_management | 1 | 0 | 0 | 0 | 2 | 0 | 1 | 3 |
 | FM-007 | farm_management | 9 | 19 | 8 | 1 | 1 | 4 | 9 | 7 |
@@ -86,7 +86,7 @@
 | SEC-006 | security | 3 | 88 | 0 | 3 | 0 | 0 | 13 | 4 |
 | SEC-007 | security | 3 | 74 | 15 | 31 | 0 | 0 | 11 | 5 |
 | SEC-008 | security | 0 | 0 | 6 | 3 | 0 | 0 | 11 | 3 |
-| SOIL-001 | soil | 9 | 16 | 14 | 20 | 0 | 0 | 5 | 5 |
+| SOIL-001 | soil | 10 | 16 | 14 | 20 | 0 | 0 | 5 | 5 |
 | SOIL-002 | soil | 13 | 32 | 14 | 12 | 3 | 1 | 10 | 7 |
 | SOIL-003 | soil | 4 | 3 | 15 | 0 | 0 | 1 | 3 | 5 |
 | SOIL-004 | soil | 3 | 6 | 7 | 0 | 0 | 0 | 0 | 3 |

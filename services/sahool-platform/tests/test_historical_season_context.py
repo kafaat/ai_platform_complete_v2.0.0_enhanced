@@ -57,7 +57,11 @@ def test_only_measured_high_confidence_irrigation_influences_simulation():
             },
         ]
     )
-    assert out["simulation_inputs"]["irrigation_mm_total"] == 12.0
+    assert out["simulation_inputs"]["irrigation_mm_total"] is None
+    coverage = out["quality"]["irrigation_coverage"]
+    assert coverage["known_sum_mm"] == 12.0
+    assert coverage["unknown_count"] == 2
+    assert coverage["low_confidence_count"] == 1
     assert out["quality"]["irrigation_measurement_count"] == 1
 
 
@@ -283,3 +287,37 @@ def test_measured_zero_ndvi_with_nonzero_coverage_remains_valid():
     )
     assert out["vegetation"]["observation_count"] == 1
     assert out["simulation_inputs"]["observed_fapar"] is not None
+
+
+def test_mixed_irrigation_unknown_does_not_become_a_season_total():
+    for value in (None, True, -2, "nan", "inf", "unknown"):
+        events = [
+            {"event_type": "irrigation", "amount_mm": 30},
+            {"event_type": "irrigation", "amount_mm": value},
+        ]
+        out = _context(events=events)
+        assert out["simulation_inputs"]["irrigation_mm_total"] is None
+        coverage = out["quality"]["irrigation_coverage"]
+        assert coverage["known_sum_mm"] == 30
+        assert coverage["unknown_count"] == 1
+        assert coverage["coverage_ratio"] == 0.5
+        assert coverage["complete"] is False
+
+
+def test_irrigation_coverage_excludes_outside_window_and_other_work():
+    events = [
+        {"event_type": "irrigation", "amount_mm": 0, "event_date": "2025-01-02"},
+        {"event_type": "irrigation", "amount_mm": None, "event_date": "2024-12-31"},
+        {"event_type": "fertilizer", "amount_mm": None, "event_date": "2025-01-02"},
+    ]
+    out = _context(events=events, simulation_window={"start": "2025-01-01", "end": "2025-01-31"})
+    assert out["simulation_inputs"]["irrigation_mm_total"] == 0
+    assert out["quality"]["irrigation_coverage"]["coverage_ratio"] == 1
+    assert out["quality"]["irrigation_coverage"]["complete"] is True
+
+
+def test_no_events_has_no_coverage_and_no_estimated_zero():
+    coverage = _context()["quality"]["irrigation_coverage"]
+    assert coverage["known_sum_mm"] is None
+    assert coverage["coverage_ratio"] is None
+    assert coverage["complete"] is False

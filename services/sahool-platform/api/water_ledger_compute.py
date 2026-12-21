@@ -271,11 +271,17 @@ def irrigation_mm_from_volume(volume_m3, area_ha) -> float | None:
     """
     if volume_m3 is None or area_ha is None:
         return None
-    volume = float(volume_m3)
-    area = float(area_ha)
+    try:
+        volume = _coerce_number(volume_m3)
+        area = _coerce_number(area_ha)
+    except (ValueError, OverflowError):
+        return None
+    if volume is None or area is None:
+        return None
     if not (math.isfinite(volume) and math.isfinite(area)) or area <= 0 or volume < 0:
         return None
-    return volume / area / 10.0
+    depth = volume / area / 10.0
+    return depth if math.isfinite(depth) else None
 
 
 #: Serializes the projections of one (tenant, field, day). The projection reads the day's sum
@@ -309,7 +315,9 @@ FARM_WATER_DAY_SQL = (
     " (now() AT TIME ZONE $4)::date AS local_today,"
     " COUNT(w.water_record_id) AS records,"
     " COUNT(w.water_volume_m3) AS measured,"
-    " SUM(w.water_volume_m3) AS volume_m3"
+    " SUM(w.water_volume_m3) AS volume_m3,"
+    " COUNT(*) FILTER (WHERE w.measurement_method = 'meter_net_root_zone') AS net_records,"
+    " COUNT(*) FILTER (WHERE w.measurement_method = 'meter_gross_field') AS gross_records"
     " FROM farm_water_records w"
     " JOIN farm_operation_ledger o"
     " ON o.operation_id = w.operation_id AND o.tenant_id = w.tenant_id"
@@ -364,13 +372,23 @@ FARM_LEDGER_PROJECTION_WITHDRAW_SQL = (
 )
 
 
+async def _refresh_farm_chain(conn, *, field_id, booked_date, today):
+    # Share the worker-compatible recompute and stale guard. Imported here because
+    # the runtime also gets ledger_timezone from this module.
+    from api.irrigation_closed_loop_runtime import _recompute_past_chain
+
+    return await _recompute_past_chain(
+        conn, field_id=field_id, booked_date=booked_date, today=today
+    )
+
+
 async def project_farm_water_to_ledger(
     conn, *, tenant_id: str, field_id: str, record_date, reporter: str, auto_created_by: str
 ) -> dict:
     """Project the day's measured farm water on ``field_id`` onto ``water_ledger.irrigation_mm``.
 
     Runs on the caller's connection, inside its transaction (the farm operation and its ledger
-    figure commit or roll back together). Writes nothing, and says why, when the day has no
+    figure commit or roll back together). Withdraw only the farm projection when the day has no
     completed water record, when any record that day has no volume (the sum would understate the
     water and the worker would take it as the measured total; a figure an earlier projection
     wrote for that day is withdrawn), when the field has no area, when another writer owns the
@@ -384,18 +402,31 @@ async def project_farm_water_to_ledger(
     Projections of the same (tenant, field, day) are serialized by a transaction-scoped
     advisory lock taken before the day's sum, so concurrent operations never lose water.
 
-    A day before the ledger's local today gets its figure, but the worker has already computed
-    that day's balance and does not recompute it: the result carries
-    ``balance_recomputed: False`` so the caller is not told the balance chain reflects it.
+    A past change revisits computed balances in the same transaction. The receipt
+    distinguishes rebuilt dates, skipped days left to the worker, and stale chains.
     """
     day = parse_ledger_date(record_date)
     await conn.execute(FARM_WATER_DAY_LOCK_SQL, farm_water_day_lock_key(tenant_id, field_id, day))
     row = await conn.fetchrow(FARM_WATER_DAY_SQL, tenant_id, field_id, day, ledger_timezone())
     base = {"ledger_date": day.isoformat(), "source": IRRIGATION_SOURCE_FARM_LEDGER}
     records = int(row["records"] or 0) if row else 0
-    if not records:
-        return {**base, "status": "skipped", "reason": "no_completed_water_record"}
-    if int(row["measured"] or 0) < records:
+    if row is None:
+        raise RuntimeError("water aggregate did not return a row")
+
+    async def with_balance_status(receipt):
+        today = row["local_today"]
+        if today is None or day >= today:
+            return receipt
+        chain = await _refresh_farm_chain(conn, field_id=field_id, booked_date=day, today=today)
+        complete = (
+            day.isoformat() in chain["ledger_recomputed_dates"]
+            and chain["ledger_chain_stale_from"] is None
+        )
+        if not complete:
+            receipt.setdefault("reason", "past_day_balance_not_recomputed")
+        return {**receipt, **chain, "balance_recomputed": complete}
+
+    async def withdraw(reason, **details):
         withdrawn = await conn.fetchval(
             FARM_LEDGER_PROJECTION_WITHDRAW_SQL,
             tenant_id,
@@ -404,13 +435,29 @@ async def project_farm_water_to_ledger(
             auto_created_by,
             IRRIGATION_SOURCE_FARM_LEDGER,
         )
-        out = {**base, "status": "skipped", "reason": "unmeasured_water_record"}
-        return {**out, "withdrawn_projection": True} if withdrawn else out
-    volume = float(row["volume_m3"])
-    area = None if row["area_ha"] is None else float(row["area_ha"])
-    irrigation_mm = irrigation_mm_from_volume(volume, area)
+        out = {**base, "status": "skipped", "reason": reason, **details}
+        if withdrawn:
+            return await with_balance_status({**out, "withdrawn_projection": True})
+        return out
+
+    if not records:
+        return await withdraw("no_completed_water_record")
+    net = int(row.get("net_records") or 0)
+    gross = int(row.get("gross_records") or 0)
+    # A gross meter has no recorded efficiency snapshot. Do not mix bases.
+    basis_unknown = gross > 0 or 0 < net < records
+    if int(row["measured"] or 0) < records or basis_unknown:
+        reason = "unmeasured_water_record"
+        if basis_unknown:
+            reason = "missing_efficiency_snapshot" if gross == records else "mixed_water_basis"
+        return await withdraw(reason)
+    irrigation_mm = irrigation_mm_from_volume(row["volume_m3"], row["area_ha"])
     if irrigation_mm is None:
-        return {**base, "status": "skipped", "reason": "field_area_unknown", "volume_m3": volume}
+        if irrigation_mm_from_volume(row["volume_m3"], 1) is None:
+            return await withdraw("invalid_water_volume")
+        return await withdraw("field_area_unknown", volume_m3=float(row["volume_m3"]))
+    volume = float(row["volume_m3"])
+    area = float(row["area_ha"])
     stored = await conn.fetchval(
         FARM_LEDGER_IRRIGATION_UPSERT_SQL,
         tenant_id,
@@ -421,7 +468,18 @@ async def project_farm_water_to_ledger(
         reporter,
         IRRIGATION_SOURCE_FARM_LEDGER,
     )
-    out = {**base, "volume_m3": volume, "area_ha": area, "irrigation_mm": irrigation_mm}
+    # v100 does not encode the measurement point. The geometric depth does not
+    # prove root-zone infiltration. Do not invent a gross/net conversion.
+    out = {
+        **base,
+        "volume_m3": volume,
+        "area_ha": area,
+        "irrigation_mm": irrigation_mm,
+        "depth_basis": "volume_over_field_area",
+        "measurement_basis": "net_root_zone" if net == records else "legacy_unclassified",
+        "needs_basis_review": net != records,
+        "infiltrated_depth_mm": irrigation_mm if net == records else None,
+    }
     if stored is None:
         owner = await conn.fetchrow(FARM_LEDGER_DAY_OWNER_SQL, tenant_id, field_id, day)
         reason = (
@@ -430,14 +488,4 @@ async def project_farm_water_to_ledger(
             else "day_owned_by_another_writer"
         )
         return {**out, "status": "skipped", "reason": reason}
-    local_today = row["local_today"]
-    if local_today is not None and day < local_today:
-        # W0-13 known limit: a past day's depletion is not recomputed, so later days' balance
-        # does not yet reflect this water. Said, not hidden.
-        return {
-            **out,
-            "status": "projected",
-            "balance_recomputed": False,
-            "reason": "past_day_balance_not_recomputed",
-        }
-    return {**out, "status": "projected"}
+    return await with_balance_status({**out, "status": "projected"})

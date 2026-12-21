@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 624
   },
-  "inventory_sha256": "a76b90c34a68ff42cea0f4fe518efe0ed2d178e7c789c81cd71068da24c4b3e5",
+  "inventory_sha256": "c40cab8307290cb007c05e92d3de74eb84fa1615e69b906d5b81cad861e1c19d",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "0f4b1f6f762ac028116796e8d37e85849cf0f971b7eebb94c27047500780dc23"
+    "policy_sha256": "f480a808cee8254435963e166532c6e3917d003d3f2b13219d46d5d2fd0515a3"
   },
   "routes": [
     {
@@ -1274,7 +1274,7 @@
     {
       "classification": "domain",
       "function": "field_season_state_endpoint",
-      "line": 586,
+      "line": 592,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/seasons/{season_id}/state",
       "source": "api/routers/seasons.py"
@@ -1434,7 +1434,7 @@
     {
       "classification": "domain",
       "function": "query_yield_map_records",
-      "line": 291,
+      "line": 321,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/yield-map-records",
       "source": "api/routers/yield_map_ingestion.py"
@@ -1442,7 +1442,7 @@
     {
       "classification": "domain",
       "function": "list_yield_map_ingestions",
-      "line": 254,
+      "line": 284,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/yield-maps/ingestions",
       "source": "api/routers/yield_map_ingestion.py"
@@ -3762,7 +3762,7 @@
     {
       "classification": "domain",
       "function": "ingest_yield_map",
-      "line": 80,
+      "line": 82,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/yield-maps/ingestions",
       "source": "api/routers/yield_map_ingestion.py"

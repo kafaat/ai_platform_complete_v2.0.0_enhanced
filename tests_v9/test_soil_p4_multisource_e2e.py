@@ -12,8 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "services/soil-service"))
 from p4_governance import build_learning, evaluate_action  # noqa: E402
+from p4_measurement_fixtures import verified_pair  # noqa: E402
 
-from shared.contracts.soil.p4 import SoilExecutionRecord, SoilOutcomeRecord  # noqa: E402
+from shared.contracts.soil.p4 import (  # noqa: E402
+    SoilExecutionRecord,
+    SoilOutcomeRecord,
+    SoilVerificationRecord,
+)
 
 
 def test_multisource_profile_to_decision_execution_outcome_learning():
@@ -31,7 +36,9 @@ def test_multisource_profile_to_decision_execution_outcome_learning():
     }
     gate = evaluate_action(profile, "fertilizer_rate")
     assert gate.allowed
+    ek, vk, ok, obs = verified_pair("t", "f", "nitrogen", 12.0, 15.0)
     execution = SoilExecutionRecord(
+        **ek,
         tenant_id="t",
         field_id="f",
         decision_id="d",
@@ -41,6 +48,7 @@ def test_multisource_profile_to_decision_execution_outcome_learning():
         actual={"n_kg_ha": 80},
     )
     outcome = SoilOutcomeRecord(
+        **ok,
         tenant_id="t",
         field_id="f",
         execution_id=execution.execution_id,
@@ -48,7 +56,18 @@ def test_multisource_profile_to_decision_execution_outcome_learning():
         effectiveness_score=0.84,
         metrics={"yield_uniformity": 0.78},
     )
-    learning = build_learning(outcome, execution, profile)
+    verification = SoilVerificationRecord(
+        **vk,
+        tenant_id="t",
+        field_id="f",
+        execution_id=execution.execution_id,
+        verification_id="v1",
+        before={"nitrogen": 12.0},
+        after={"nitrogen": 15.0},
+    )
+    learning = build_learning(
+        outcome, execution, profile, verification=verification, observations=obs
+    )
     assert learning.eligible_for_training
     assert learning.source_profile_hash == "ph"
     assert len(profile["evidence_ids"]) == 5
