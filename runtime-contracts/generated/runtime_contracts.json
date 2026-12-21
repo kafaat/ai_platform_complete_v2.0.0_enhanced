@@ -2158,6 +2158,7 @@
           "services/sahool-platform/api/decision_sor_mode.py",
           "services/sahool-platform/api/event_bus.py",
           "services/sahool-platform/api/event_replay.py",
+          "services/sahool-platform/api/farm_ledger_amounts.py",
           "services/sahool-platform/api/farm_scope.py",
           "services/sahool-platform/api/feature_registry.py",
           "services/sahool-platform/api/field_state_projection.py",
@@ -2170,7 +2171,6 @@
           "services/sahool-platform/api/main.py",
           "services/sahool-platform/api/offline_pending_db.py",
           "services/sahool-platform/api/onboarding.py",
-          "services/sahool-platform/api/persisted_canonical_repositories.py",
           "services/sahool-platform/api/phase_runtime_store.py",
           "services/sahool-platform/api/phase_runtime_workers.py",
           "services/sahool-platform/api/platform_runtime.py",
@@ -2643,6 +2643,7 @@
         "NATS_URL",
         "SAHOOL_ENV",
         "SAHOOL_ROUTER_LOAD_POLICY",
+        "SAHOOL_SOIL_CV_DIR",
         "SOILGRIDS_CACHE_TTL_SECONDS",
         "SOILGRIDS_ROUTE_WAIT_SECONDS",
         "SOILGRIDS_TIMEOUT",
@@ -2683,7 +2684,8 @@
           "services/soil-service/projection_observability.py",
           "services/soil-service/router_registry.py",
           "services/soil-service/routers/soil_profile.py",
-          "services/soil-service/soilgrids_client.py"
+          "services/soil-service/soilgrids_client.py",
+          "services/soil-service/spatial_validation.py"
         ],
         "metrics": [
           "services/soil-service/projection_observability.py",

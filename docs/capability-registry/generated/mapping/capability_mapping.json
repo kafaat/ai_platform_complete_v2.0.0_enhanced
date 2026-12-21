@@ -15,13 +15,13 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8231,
+    "files_scanned": 8232,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2339,
+      "other": 2340,
       "tests": 2996,
       "web": 626
     },
@@ -29,10 +29,10 @@
     "ambiguous_artifacts": 294,
     "files_by_reading": {
       "python_functional": 4542,
-      "raw": 3689
+      "raw": 3690
     },
     "test_dependency_files": 2330,
-    "test_dependency_edges": 7346,
+    "test_dependency_edges": 7349,
     "test_dependency_bounded_files": 1364,
     "test_dependency_unresolved_relations": 22
   },
@@ -3569,31 +3569,31 @@
           "score": 28
         },
         {
-          "value": "/api/v1/farm-book/balances @ services/sahool-platform/api/routers/simple_farm_book.py:704",
+          "value": "/api/v1/farm-book/balances @ services/sahool-platform/api/routers/simple_farm_book.py:702",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:430",
+          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:428",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:629",
+          "value": "/api/v1/farm-book/entries @ services/sahool-platform/api/routers/simple_farm_book.py:627",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/export @ services/sahool-platform/api/routers/simple_farm_book.py:730",
+          "value": "/api/v1/farm-book/export @ services/sahool-platform/api/routers/simple_farm_book.py:728",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/monthly @ services/sahool-platform/api/routers/simple_farm_book.py:664",
+          "value": "/api/v1/farm-book/monthly @ services/sahool-platform/api/routers/simple_farm_book.py:662",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:222",
+          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:220",
           "score": 19
         },
         {
-          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:254",
+          "value": "/api/v1/farm-book/parties @ services/sahool-platform/api/routers/simple_farm_book.py:252",
           "score": 19
         },
         {
@@ -3725,15 +3725,15 @@
           "score": 10
         },
         {
-          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:285",
+          "value": "/api/v1/economics/break-even @ services/sahool-platform/api/routers/economics.py:312",
           "score": 8
         },
         {
-          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:161",
+          "value": "/api/v1/economics/cost-categories @ services/sahool-platform/api/routers/economics.py:188",
           "score": 8
         },
         {
-          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:167",
+          "value": "/api/v1/economics/feasibility @ services/sahool-platform/api/routers/economics.py:194",
           "score": 8
         },
         {
@@ -77169,9 +77169,14 @@
       "unbounded_reasons": [],
       "edges": [
         {
-          "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
+          "source": "services/sahool-platform/api/farm_ledger_amounts.py",
           "kind": "import",
           "line": 6
+        },
+        {
+          "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
+          "kind": "import",
+          "line": 54
         }
       ],
       "unresolved": []
@@ -77346,7 +77351,7 @@
         {
           "source": "services/sahool-platform/tests/test_farmland_water_cost_feasibility.py",
           "kind": "import",
-          "line": 1
+          "line": 4
         }
       ],
       "unresolved": []
@@ -94899,47 +94904,57 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 385
+          "line": 394
+        },
+        {
+          "source": "services/sahool-platform/api/canonical_nutrient_ledger.py",
+          "kind": "import",
+          "line": 788
         },
         {
           "source": "services/sahool-platform/api/farm_scope.py",
           "kind": "import",
-          "line": 385
+          "line": 394
         },
         {
           "source": "services/sahool-platform/api/feasibility_models.py",
           "kind": "import",
-          "line": 204
+          "line": 207
         },
         {
           "source": "services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py",
           "kind": "import",
-          "line": 83
+          "line": 86
         },
         {
           "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
           "kind": "import",
-          "line": 205
+          "line": 208
         },
         {
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
-          "line": 203
+          "line": 206
+        },
+        {
+          "source": "services/sahool-platform/api/persisted_canonical_repositories.py",
+          "kind": "import",
+          "line": 793
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 428
+          "line": 437
         },
         {
           "source": "services/sahool-platform/api/routers/economics.py",
           "kind": "import",
-          "line": 191
+          "line": 194
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
-          "line": 357
+          "line": 366
         }
       ],
       "unresolved": []

@@ -1,5 +1,5 @@
 {
-  "edge_count": 1353,
+  "edge_count": 1355,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -3332,7 +3332,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3913,6 +3913,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/canonical_water_state.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6133,6 +6143,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/canonical_water_state.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13550,7 +13570,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 740,
+    "READS": 742,
     "ROUTES_TO": 87,
     "WRITES": 454
   },
@@ -13567,8 +13587,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1195,
-      "resolved": 1194,
+      "observed": 1197,
+      "resolved": 1196,
       "unresolved_component_paths": 0
     }
   }

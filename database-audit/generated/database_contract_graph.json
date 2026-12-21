@@ -14892,7 +14892,7 @@
     {
       "code_readers": [
         "services/field-management-service/fm_task_costs.py",
-        "services/sahool-platform/api/persisted_canonical_repositories.py",
+        "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/routers/simple_farm_book.py"
       ],
       "code_writers": [
@@ -15974,6 +15974,7 @@
         "services/raster-service/test_raster_read_pool.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
+        "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/field_models.py",
@@ -21523,6 +21524,7 @@
       "code_readers": [
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_water_state.py",
+        "services/sahool-platform/api/farm_ledger_amounts.py",
         "services/sahool-platform/api/field_aggregate_ports.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/field_state_projection.py",
