@@ -19,9 +19,10 @@ no witness (lab receipt c10-1961-v1, mutants Y05 and Y06):
   could move without a failure). A step is 0.001, the column's own scale;
 * ``review_status IN ('approved','unreviewed')``: an unreviewed boundary is a sample, a
   rejected one and one awaiting an edit are not (lab receipt 1963-v3, mutant Y16);
-* the four coordinate bounds: a boundary one degree outside the longitude or the latitude
-  range, on either side, is not a sample (mutant Y17). Each such field matches its own
-  boundary exactly, so only its bound drops it.
+* the four coordinate bounds: a boundary a thousandth of a degree outside the longitude or
+  the latitude range, on either side, is not a sample, and one with an edge exactly on the
+  bound is (mutant Y17; hospital verdict on carrier C11 for the inclusive edge). Each such
+  field matches its own boundary exactly, so only its bound decides.
 
 The test runs the router's own query text, read from the source with ``ast``, never a copy,
 with the router's own confidence threshold, read the same way from ``boundary_confidence.py``.
@@ -63,17 +64,24 @@ _SHIFTED = "POLYGON((44.002 15,44.012 15,44.012 15.01,44.002 15.01,44.002 15))"
 _STEP = 0.001
 
 
-def _box(west: float, south: float) -> str:
-    east, north = west + 0.01, south + 0.01
+def _rect(west: str, south: str, east: str, north: str) -> str:
     return f"POLYGON(({west} {south},{east} {south},{east} {north},{west} {north},{west} {south}))"
 
 
-# Small squares whose far edge sits one degree past a bound of the query.
+# Small rectangles with one edge a thousandth of a degree past a bound of the query, and
+# their twins with that edge exactly on the bound. Written as text so no float sum moves
+# an edge off the bound.
 _OUT_OF_RANGE = {
-    "west-of-range": _box(-181, 15),
-    "east-of-range": _box(180.99, 15),
-    "south-of-range": _box(44, -91),
-    "north-of-range": _box(44, 90.99),
+    "west-of-range": _rect("-180.001", "15", "-179.99", "15.01"),
+    "east-of-range": _rect("179.99", "15", "180.001", "15.01"),
+    "south-of-range": _rect("44", "-90.001", "44.01", "-89.99"),
+    "north-of-range": _rect("44", "89.99", "44.01", "90.001"),
+}
+_ON_THE_BOUND = {
+    "on-west-bound": _rect("-180", "15", "-179.99", "15.01"),
+    "on-east-bound": _rect("179.99", "15", "180", "15.01"),
+    "on-south-bound": _rect("44", "-90", "44.01", "-89.99"),
+    "on-north-bound": _rect("44", "89.99", "44.01", "90"),
 }
 
 
@@ -295,8 +303,9 @@ async def _sample(app_role: str | None) -> list[dict]:
                     [(f"{tag}-s-{status}", date(2025, 3, 1), None, "active", "flax")],
                     review_status=status,
                 )
-            # One degree outside each coordinate bound, field and boundary alike (Y17).
-            for name, geom in _OUT_OF_RANGE.items():
+            # Just outside each coordinate bound and exactly on it, field and boundary alike
+            # (Y17): the bound is inclusive and sits where the query says.
+            for name, geom in (_OUT_OF_RANGE | _ON_THE_BOUND).items():
                 await _seed_field(
                     conn,
                     _TENANT,
@@ -402,5 +411,6 @@ def _check_sample(rows: list[dict]) -> None:
         f"{tag}-at-threshold": ("teff", date(2025, 3, 1), None),
         f"{tag}-at-one": ("teff", date(2025, 3, 1), None),
         f"{tag}-unreviewed": ("flax", date(2025, 3, 1), None),
+        **{f"{tag}-{name}": ("chia", date(2025, 3, 1), None) for name in _ON_THE_BOUND},
     }, rows
     assert all(row["revision"] is not None for row in rows)
