@@ -70,7 +70,11 @@ be any lines at all.
 Within a text that is read, a branch under a literal ``if false`` / ``if ! true`` (alone or
 ``&&``-ed with anything) or the ``else`` of ``if true`` does not run (lab mutant W11), and
 a script's commands count only after its own ``set -e`` / ``set -o errexit`` outside every
-``if``: a step runs under ``bash -e``, a script in a shell of its own. Tests run real bash
+``if``: a step runs under ``bash -e``, a script in a shell of its own. A script a step runs
+by its path is started by the program its first line names, so it is read only under
+``#!/usr/bin/env bash`` or ``#!/bin/bash`` (SHEBANGS; lab receipt 1976-v3, R10 and R11:
+``#!/bin/true``, ``#!/usr/bin/env -S bash -n``); ``bash x.sh`` does not read that line.
+Tests run real bash
 on the forms that hide a failure, on the forms that count, and on forms the shell would
 stop at but the guard does not read, and compare the guard's words with the words bash
 hands a command.
@@ -115,7 +119,10 @@ below it as it collects, and a hook reaches the whole run from wherever it was l
 command counts only when none of those files spells a hook (a name starting ``pytest_``,
 which is how pytest knows one; the module ``pytest_asyncio`` is none), ``pytest_plugins``,
 ``collect_ignore`` or a star import, and when every path it names lies inside the
-repository (B05 to B07).
+repository (B05 to B07). The files are read as Python reads them: one that names an
+encoding other than UTF-8 is refused, and the text is folded to NFKC first, because Python
+folds every identifier and a hook can be spelled with a letter that only becomes ``p``
+after the fold (lab receipt 1976-v3, R12 to R14).
 
 Which jobs. Only workflows that run on every ``pull_request`` to main count. A file named
 only in a workflow that runs by hand or on a schedule does not gate a change (lab receipt
@@ -137,17 +144,10 @@ only when a literal ``false`` stands in an ``&&`` chain with no ``||`` in it, so
 at ba8bd27f, N12). What a known command does to the
 files is not read: a ``pip install`` that brings a pytest plugin, a python script that
 writes a ``pytest.ini`` or a ``conftest.py``; nor is what an earlier step whose text is not
-read leaves in the tree. A script a step runs by its path is read as the bash text it
-holds: its ``#!`` line is not read, so ``#!/bin/true`` or ``#!/usr/bin/env -S bash -n`` in
-front of a counted command runs none of it (lab receipt 1976-v3, R10 and R11). In a
-``conftest.py`` only the spelling of a
+read leaves in the tree. In a ``conftest.py`` only the spelling of a
 hook is looked for: a fixture, code at module level and a hook name put together at run
 time are not read, and a hook in the root ``conftest.py`` that rewrites every result would
-hide this file's own failure with the rest. That spelling is looked for in the file read as
-UTF-8 text, letter for letter. Python reads a source file in the encoding its coding line
-names and folds every identifier to NFKC, so a hook written with a compatibility letter
-(a mathematical bold ``p``) or in a file declared ``utf-7`` is a hook to pytest and is not
-seen here (R12 to R14). Code python runs outside pytest's own files is
+hide this file's own failure with the rest. Code python runs outside pytest's own files is
 not read either: an ``__init__.py`` beside the tests or any module they import can end the
 process with status 0 at import (N06), and so can a plugin of another tool that pytest
 loads, such as a coverage plugin named in ``.coveragerc`` or in a file ``--cov-config``
@@ -171,12 +171,15 @@ file does not claim to have measured.
 from __future__ import annotations
 
 import configparser
+import io
 import os
 import posixpath
 import re
 import shlex
 import subprocess
 import sys
+import tokenize
+import unicodedata
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -287,6 +290,10 @@ INI_KEYS = frozenset({"addopts", "asyncio_mode", "markers", "pythonpath", "testp
 # it, and the import that brings names in without spelling them. ``pytest_asyncio`` is the
 # module async fixtures come from, and no hook has that name.
 HOOKS = re.compile(r"pytest_(?!asyncio\b)|collect_ignore|import\s*\(?\s*\*")
+# The first line of a script a step runs by its path. The system starts the program that
+# line names, and only bash reads the rest as the guard does. These are the two the tree
+# uses or could use for bash without an option; ``bash x.sh`` does not read the line at all.
+SHEBANGS = frozenset({"#!/usr/bin/env bash", "#!/bin/bash"})
 
 
 class _Operator(str):
@@ -611,6 +618,32 @@ def _hands_on(text: str) -> bool:
     )
 
 
+def _as_python_reads(file: Path) -> str | None:
+    """The text of a python file with its names as Python takes them; None when the file is
+    not UTF-8 or names another encoding.
+
+    Python decodes a source file by its coding line and folds every identifier to NFKC, so
+    a hook can be spelled with a letter that only becomes ``p`` after the fold, or in bytes
+    that only spell it in ``utf-7`` (lab receipt 1976-v3, R12 to R14). Folding the whole
+    text folds more than the identifiers, which can only refuse more.
+    """
+    raw = file.read_bytes()
+    try:
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+        if encoding not in ("utf-8", "utf-8-sig"):
+            return None
+        return unicodedata.normalize("NFKC", raw.decode(encoding))
+    except (SyntaxError, UnicodeDecodeError):
+        return None
+
+
+def _spells_a_hook(file: Path) -> bool:
+    """The conftest.py spells a hook, a plugin or an ignore list, or cannot be read as
+    UTF-8 python."""
+    text = _as_python_reads(file)
+    return text is None or bool(HOOKS.search(text))
+
+
 def _hooked(named: frozenset[str], root: Path = ROOT) -> bool:
     """A conftest.py pytest loads when it runs these paths spells a hook, a plugin or an
     ignore list.
@@ -627,7 +660,7 @@ def _hooked(named: frozenset[str], root: Path = ROOT) -> bool:
         above = [folder for folder in (start, *start.parents) if root in (folder, *folder.parents)]
         loaded = [folder / "conftest.py" for folder in above]
         loaded += start.rglob("conftest.py") if start.is_dir() else []
-        if any(f.is_file() and HOOKS.search(f.read_text(encoding="utf-8")) for f in loaded):
+        if any(f.is_file() and _spells_a_hook(f) for f in loaded):
             return True
     return False
 
@@ -743,13 +776,25 @@ def _reached(name: str, jobs: dict, seen: frozenset[str] = frozenset()) -> bool:
 
 
 def _scripts(run: str, root: Path) -> list[str]:
-    """Texts of the scripts a step executes as commands of their own (``bash x.sh``, ``x.sh``)."""
-    called = [
-        rest[0] if head == "bash" else head
-        for head, *rest in _program(run) or []
-        if head == "bash" or SHELL_SCRIPT.fullmatch(head)
-    ]
-    return [(root / name).read_text(encoding="utf-8") for name in called if (root / name).is_file()]
+    """Texts of the scripts a step executes as commands of their own (``bash x.sh``, ``x.sh``).
+
+    A script run by its path is started by the program its first line names, so its text
+    is read only when that line is one of SHEBANGS (lab receipt 1976-v3, R10 and R11:
+    ``#!/bin/true``, ``#!/usr/bin/env -S bash -n``).
+    """
+    texts = []
+    for head, *rest in _program(run) or []:
+        by_path = bool(SHELL_SCRIPT.fullmatch(head))
+        if head != "bash" and not by_path:
+            continue
+        file = root / (head if by_path else rest[0])
+        if not file.is_file():
+            continue
+        # The first line as the system reads it: bytes up to the first newline.
+        first = file.read_bytes().split(b"\n", 1)[0].decode("utf-8", "replace")
+        if not by_path or first in SHEBANGS:
+            texts.append(file.read_text(encoding="utf-8"))
+    return texts
 
 
 def _setting(key: str, step: dict, job: dict, workflow: dict) -> object:
@@ -1265,8 +1310,10 @@ def _tree(
     script: str | None = None,
     ini: str | None = None,
     strict: bool = True,
+    first_line: str | None = "#!/usr/bin/env bash",
 ) -> list[Command]:
-    """Commands of a one-workflow tree; its script stops at a failure unless ``strict`` is off."""
+    """Commands of a one-workflow tree; its script stops at a failure unless ``strict`` is off
+    and starts with ``first_line`` unless that is None."""
     workflows = tmp_path / ".github" / "workflows"
     workflows.mkdir(parents=True)
     (workflows / "w.yml").write_text(yaml.safe_dump(workflow), encoding="utf-8")
@@ -1276,6 +1323,8 @@ def _tree(
         (tmp_path / "scripts" / "ci").mkdir(parents=True)
         if strict and not script.startswith("set -e"):
             script = "set -euo pipefail\n" + script
+        if first_line is not None:
+            script = f"{first_line}\n{script}"
         (tmp_path / "scripts" / "ci" / "smoke.sh").write_text(script, encoding="utf-8")
     return _workflow_commands(workflows, tmp_path)
 
@@ -2193,6 +2242,70 @@ def test_a_conftest_that_spells_a_hook_is_not_read_further(form, where, tmp_path
     assert _hooked(_NAMED, tmp_path)
 
 
+# A hook Python reads and a reader of UTF-8 text, letter for letter, does not (lab receipt
+# 1976-v3, R12 to R14). Bytes, because one form only spells the hook in utf-7.
+_HOOK = b"ytest_sessionfinish(session):\n    session.exitstatus = 0\n"
+_HOOKS_AS_PYTHON_READS = {
+    "bold-letter": "def \U0001d429".encode() + _HOOK,
+    "fullwidth-letter": "def \uff50".encode() + _HOOK,
+    "utf-7": b"# -*- coding: utf-7 -*-\ndef +AHA-" + _HOOK,
+    "utf-7-on-the-second-line": b"#!/usr/bin/env python\n# coding=utf-7\ndef +AHA-" + _HOOK,
+}
+# Not read at all: the guard reads UTF-8 python only.
+_NOT_UTF_8 = {
+    "another-encoding": b"# -*- coding: latin-1 -*-\nimport pytest\n",
+    "utf-7-without-a-hook": b"# -*- coding: utf-7 -*-\nimport pytest\n",
+    "unknown-encoding": b"# coding: no-such-encoding\nimport pytest\n",
+    "bytes-that-are-not-utf-8": b"number = '\xff'\n",
+}
+# UTF-8 python without a hook, whatever its letters.
+_FIXTURE = b"import pytest\n\n\n@pytest.fixture\ndef number():\n    return 1\n"
+_UTF_8 = {
+    "coding-line": b"# -*- coding: utf-8 -*-\n" + _FIXTURE,
+    "byte-order-mark": b"\xef\xbb\xbf" + _FIXTURE,
+    "arabic-comment": "# \u062a\u062c\u0647\u064a\u0632\u0627\u062a\n".encode() + _FIXTURE,
+    "letter-that-folds-to-no-hook": "\uff50y = 1\n".encode() + _FIXTURE,
+}
+_TWO_PLACES = ["services/x", "services/x/tests/data"]
+
+
+def _conftest_bytes(tmp_path: Path, where: str, raw: bytes) -> None:
+    (tmp_path / where).mkdir(parents=True, exist_ok=True)
+    (tmp_path / where / "conftest.py").write_bytes(raw)
+
+
+@pytest.mark.parametrize("where", _TWO_PLACES)
+@pytest.mark.parametrize("form", _HOOKS_AS_PYTHON_READS)
+def test_a_hook_only_python_can_read_takes_the_command_out(form, where, tmp_path) -> None:
+    """pytest itself confirms the hook is one: the failing test no longer fails the run."""
+    raw = _HOOKS_AS_PYTHON_READS[form]
+    # Read as UTF-8 text, the file spells no hook.
+    assert not HOOKS.search(raw.decode("utf-8"))
+    _failing_tree(tmp_path)
+    assert _pytest_in(tmp_path) == 1
+    assert not _hooked(_NAMED, tmp_path)
+    _conftest_bytes(tmp_path, where, raw)
+    assert _pytest_in(tmp_path) in (0, 5)
+    assert _hooked(_NAMED, tmp_path)
+
+
+@pytest.mark.parametrize("where", _TWO_PLACES)
+@pytest.mark.parametrize("form", _NOT_UTF_8)
+def test_a_conftest_that_is_not_utf_8_python_is_not_read_further(form, where, tmp_path) -> None:
+    _failing_tree(tmp_path)
+    _conftest_bytes(tmp_path, where, _NOT_UTF_8[form])
+    assert _hooked(_NAMED, tmp_path)
+
+
+@pytest.mark.parametrize("where", _TWO_PLACES)
+@pytest.mark.parametrize("form", _UTF_8)
+def test_a_utf_8_conftest_without_a_hook_leaves_the_command_in(form, where, tmp_path) -> None:
+    _failing_tree(tmp_path)
+    _conftest_bytes(tmp_path, where, _UTF_8[form])
+    assert _pytest_in(tmp_path) == 1
+    assert not _hooked(_NAMED, tmp_path)
+
+
 @pytest.mark.parametrize("where", _ABOVE + _BELOW)
 @pytest.mark.parametrize("text", _FIXTURES)
 def test_a_conftest_without_a_hook_leaves_the_command_in(text, where, tmp_path) -> None:
@@ -2454,6 +2567,74 @@ def test_a_text_with_a_line_the_guard_has_no_reading_for_does_not_count(text, tm
     assert not _covered(_FILE, script)
     # The unread line is what takes it out: the command alone counts.
     assert _covered(_FILE, _tree(tmp_path / "alone", _workflow(run=_COMMAND)))
+
+
+# First lines of a script: what the system starts when a step runs the script by its path.
+_FIRST_LINES = {
+    "#!/usr/bin/env bash": True,
+    "#!/bin/bash": True,
+    # Lab receipt 1976-v3, R10 and R11.
+    "#!/bin/true": False,
+    "#!/usr/bin/env -S bash -n": False,
+    "#!/bin/bash -n": False,
+}
+# Not asked of the system: refused because the guard reads the text as bash and nothing else.
+_FIRST_LINES_UNWITNESSED = [
+    "#!/bin/sh",
+    "#!/usr/bin/env python3",
+    "#! /usr/bin/env bash",
+    "#!/usr/bin/env bash ",
+    "#!/usr/bin/env bash -e",
+    "#!/usr/bin/env bash\r",
+    "# no first line",
+    None,
+]
+
+
+@pytest.mark.parametrize(("first_line", "runs"), _FIRST_LINES.items())
+def test_a_script_run_by_its_path_counts_only_under_a_bash_first_line(
+    first_line, runs, tmp_path
+) -> None:
+    """The system itself confirms which first lines run the failing command."""
+    script = tmp_path / "smoke.sh"
+    script.write_text(f"{first_line}\nset -euo pipefail\nfalse\n", encoding="utf-8")
+    script.chmod(0o755)
+    done = subprocess.run([str(script)], capture_output=True, timeout=60, check=False)  # noqa: S603
+    assert (done.returncode != 0) is runs
+    by_path = _workflow(run="scripts/ci/smoke.sh")
+    commands = _tree(tmp_path / "path", by_path, _SCRIPT, first_line=first_line)
+    assert _covered(_FILE, commands) is runs
+    # ``bash x.sh`` reads the text whatever its first line says.
+    by_bash = _workflow(run="bash scripts/ci/smoke.sh")
+    assert _covered(_FILE, _tree(tmp_path / "bash", by_bash, _SCRIPT, first_line=first_line))
+
+
+@pytest.mark.parametrize("first_line", _FIRST_LINES_UNWITNESSED)
+def test_a_script_run_by_its_path_under_any_other_first_line_does_not_count(
+    first_line, tmp_path
+) -> None:
+    by_path = _workflow(run="scripts/ci/smoke.sh")
+    commands = _tree(tmp_path / "path", by_path, _SCRIPT, first_line=first_line)
+    assert not _covered(_FILE, commands)
+    by_bash = _workflow(run="bash scripts/ci/smoke.sh")
+    assert _covered(_FILE, _tree(tmp_path / "bash", by_bash, _SCRIPT, first_line=first_line))
+
+
+def test_every_script_the_workflows_run_by_path_starts_with_a_bash_first_line() -> None:
+    """The rule costs the real tree nothing: no script it runs by path is left unread."""
+    by_path = set()
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for job in (workflow.get("jobs") or {}).values():
+            for step in job.get("steps", []) if isinstance(job, dict) else []:
+                for line in (step.get("run") or "").splitlines():
+                    words = line.split()
+                    if words and SHELL_SCRIPT.fullmatch(words[0]):
+                        by_path.add(words[0])
+    assert by_path, "no workflow runs a script by its path"
+    for name in sorted(by_path):
+        first = (ROOT / name).read_bytes().split(b"\n", 1)[0].decode("utf-8", "replace")
+        assert first in SHEBANGS, f"{name} starts with {first!r}"
 
 
 @pytest.mark.parametrize(
