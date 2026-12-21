@@ -85,22 +85,17 @@ def feasibility(
 ) -> dict:
     """يحسب جدوى المحصول: الإيراد المتوقّع وصافي الربح والهامش.
 
-    مرّر إمّا قاموس التكاليف المفصّل (costs) أو إجماليّاً (total_cost).
+    مرّر تكاليف مفصّلة أو إجماليّاً. إذا مرّرت الاثنين، يجب أن يتطابق المجموع.
     """
     try:
-        validate_budget(area_ha, yield_t_per_ha, price_per_t, costs, total_cost)
+        total = validate_budget(area_ha, yield_t_per_ha, price_per_t, costs, total_cost)
     except ValueError:
         return {"supported": False, "message_ar": "أدخل مساحة وغلّة وسعراً صحيحة."}
 
     revenue = area_ha * yield_t_per_ha * price_per_t
 
-    breakdown = None
-    if costs:
-        breakdown = {k: float(v) for k, v in costs.items() if v is not None}
-        total = sum(breakdown.values())
-    elif total_cost is not None:
-        total = float(total_cost)
-    else:
+    breakdown = {key: float(value) for key, value in costs.items()} if costs else None
+    if total is None:
         # بلا تكاليف → إيراد فقط (غير مكتمل، نوضّح ذلك)
         return {
             "supported": True,
@@ -116,6 +111,9 @@ def feasibility(
 
     net = revenue - total
     margin = (net / revenue * 100) if revenue > 0 else 0.0
+
+    if not math.isfinite(margin):
+        return {"supported": False, "message_ar": "هامش الربح خارج نطاق الحساب."}
 
     if net > 0 and margin >= 30:
         verdict_ar = "✓ مجدٍ بهامش جيّد — لكن تحقّق من واقعيّة الأسعار والغلّة."

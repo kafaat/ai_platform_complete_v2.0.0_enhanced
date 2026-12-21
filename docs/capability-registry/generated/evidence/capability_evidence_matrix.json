@@ -3149,6 +3149,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_season_cost_reconciliation.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_season_edge_attestation.py",
           "signal": "pytest.mark.unit"
         },
@@ -3281,6 +3286,7 @@
         "tests_v9/test_learning_worker_season_closed_envelope.py",
         "tests_v9/test_scout_photo_season_link_contract.py",
         "tests_v9/test_season_api_static.py",
+        "tests_v9/test_season_cost_reconciliation.py",
         "tests_v9/test_season_edge_attestation.py",
         "tests_v9/test_season_edge_sign_endpoint_static.py",
         "tests_v9/test_season_gateway_nginx_static.py",
@@ -10335,6 +10341,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_fvc.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_imagery_batch_wait_before_read.py",
           "signal": "pytest.mark.unit"
         },
@@ -10524,6 +10535,7 @@
         "tests_v9/test_evidence_contract_v62_3.py",
         "tests_v9/test_field_state_ndvi_enrichment.py",
         "tests_v9/test_field_state_unification.py",
+        "tests_v9/test_fvc.py",
         "tests_v9/test_imagery_batch_wait_before_read.py",
         "tests_v9/test_imagery_product_identity_canonical.py",
         "tests_v9/test_imagery_scene_marked_after_persist.py",

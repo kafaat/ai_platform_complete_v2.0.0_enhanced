@@ -70,7 +70,7 @@ def test_duplicate_measurement_rows_do_not_inflate_n_with_25_floor():
 
 
 def test_unique_records_pass_leakage():
-    a = _build([_rec(i) for i in range(30)], minimum_samples=25)
+    a = _build([_rec(i) for i in range(30)], minimum_samples=25, training_field_ids=["other"])
     assert a.leakage_checks_passed is True
     assert a.metrics[0].n == 30
     assert a.metrics[0].field_diversity_passed is True
@@ -128,3 +128,97 @@ def test_manifest_with_unique_ids_stays_eligible():
     m = _manifest(_learning_rows([f"l{i}" for i in range(30)]))
     assert m.leakage_checks_passed is True
     assert m.eligible_for_training is True
+
+
+@pytest.mark.parametrize("flag", [True, False, "true", 1])
+def test_excluded_owner_rows_do_not_supply_the_thirtieth_label(flag):
+    rows = _learning_rows([f"l{i}" for i in range(30)])
+    rows[-1].update(eligible_for_training=flag, exclusion_reasons=["verification_pair_missing"])
+    manifest = _manifest(rows)
+    assert not manifest.eligible_for_training
+    assert manifest.excluded_learning_rows == {"l29": ["verification_pair_missing"]}
+    assert "l29" not in manifest.source_learning_ids
+    assert manifest.train_count + manifest.validation_count + manifest.test_count == 29
+
+
+def test_excluded_rows_are_audited_but_not_part_of_the_training_set():
+    rows = _learning_rows([f"l{i}" for i in range(31)])
+    rows[-1]["eligible_for_training"] = False
+    manifest = _manifest(rows)
+    assert manifest.eligible_for_training
+    assert manifest.excluded_learning_rows == {"l30": ["training_not_approved"]}
+    assert manifest.dataset_hash == _manifest(rows[:-1]).dataset_hash
+
+
+def test_repeated_id_cannot_be_both_eligible_and_excluded():
+    rows = _learning_rows([f"l{i}" for i in range(30)])
+    manifest = _manifest([*rows, dict(rows[-1], eligible_for_training=False)])
+    assert not manifest.eligible_for_training
+    assert "l29" not in manifest.source_learning_ids
+    assert "l29" in manifest.excluded_learning_rows
+
+
+def test_repeated_execution_cannot_count_as_independent_examples():
+    rows = _learning_rows([f"l{i}" for i in range(30)])
+    for i, row in enumerate(rows):
+        row["execution_id"] = f"e{i}"
+    rows[-1]["execution_id"] = rows[0]["execution_id"]
+    assert not _manifest(rows).eligible_for_training
+
+
+@pytest.mark.parametrize("ids", [None, [], [" "], [None], ["other", ""]])
+def test_training_evidence_missing(ids):
+    a = _build([_rec(i) for i in range(30)], training_field_ids=ids)
+    assert not a.leakage_checks_passed
+    assert a.leakage_status == "not_evaluated"
+    assert "leakage_not_evaluated" in evaluate_promotion(a).reasons
+
+
+def test_owner_spatial_run_replay(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setenv("SAHOOL_SOIL_CV_DIR", str(tmp_path))
+    rows = [_rec(i, pred=2.0 + (i % 3) * 0.1) for i in range(30)]
+    assert (
+        _build(rows, training_field_ids=["outside"], training_ids_trusted=False).leakage_status
+        == "not_evaluated"
+    )
+    digest = _build(rows).spatial_input_sha256
+    fields = sorted({r.field_id for r in rows})
+    path = tmp_path / (digest + ".json")
+    run = {
+        "input_sha256": digest,
+        "block_scheme": "synthetic-utm",
+        "field_blocks": {f: f for f in fields},
+        "folds": [
+            {
+                "fit_id": "fit-" + f,
+                "held_out_fields": [f],
+                "training_fields": [x for x in fields if x != f],
+            }
+            for f in fields
+        ],
+    }
+    path.write_text(json.dumps(run))
+    artifact = _build(rows[::-1])
+    assert artifact.leakage_status == "passed"
+    assert not evaluate_promotion(artifact).promotable
+    assert not evaluate_promotion(artifact, owner_records=rows[:-1]).promotable
+    tampered = artifact.model_copy(deep=True)
+    tampered.metrics[0].mae = 0.1
+    assert not evaluate_promotion(tampered, owner_records=rows).promotable
+    assert evaluate_promotion(artifact, owner_records=rows).promotable
+    assert not evaluate_promotion(_build(rows + rows)).promotable
+    rows[0].measurements[0].predicted_value += 0.001
+    assert not evaluate_promotion(_build(rows)).promotable
+    rows[0].measurements[0].predicted_value = 2.0
+    run["field_blocks"]["f1"] = "f0"
+    path.write_text(json.dumps(run))
+    assert not evaluate_promotion(artifact, owner_records=rows).promotable
+    assert _build(rows).leakage_status == "failed"
+    run["field_blocks"]["f1"] = "f1"
+    run["folds"].pop()
+    path.write_text(json.dumps(run))
+    assert _build(rows).leakage_status == "failed"
+    path.unlink()
+    assert not evaluate_promotion(artifact, owner_records=rows).promotable

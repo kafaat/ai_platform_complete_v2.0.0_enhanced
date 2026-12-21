@@ -37,6 +37,40 @@ _DESERT_PCT = 40.0
 _MIN_COVERAGE = 50.0  # تغطية صالحة دونها تُكبَح تنبيهات التدهور/التصحّر
 
 
+def _pct(value: Any) -> float | None:
+    if type(value) in (int, float) and 0 <= value <= 100:
+        return float(value)
+    return None
+
+
+def _observed(result):
+    if (
+        not isinstance(result, dict)
+        or result.get("verdict_withheld")
+        or result.get("status", "assessed") != "assessed"
+    ):
+        return None, {}
+    areas = result.get("areas")
+    return _pct(result.get("coverage_pct")), areas if isinstance(areas, dict) else {}
+
+
+def _fvc_assessed(result: dict) -> bool:
+    """Whether an FVC result says its own percentages can be read as an assessment.
+
+    The FVC producer sets ``assessment_status`` and ``assessment_reason`` and names the
+    denominator of its percentages; its older responses carried only ``note`` for a
+    low-contrast scene and used valid pixels without saying so. A result without these
+    fields is read as before. ``_observed`` separately refuses a result that withholds
+    its verdict or reports a ``status`` other than assessed.
+    """
+    return (
+        result.get("assessment_status", "assessed") == "assessed"
+        and result.get("assessment_reason") is None
+        and result.get("note") is None
+        and result.get("percentage_denominator", "valid_pixels") == "valid_pixels"
+    )
+
+
 def evaluate_alerts(
     state: Any,
     change_result: dict | None = None,
@@ -134,23 +168,24 @@ def evaluate_alerts(
             )
 
     # ── تصحّر / تغطية منخفضة (ربط FVC) — مكبوح على تغطية منخفضة ──
-    if isinstance(fvc_result, dict):
-        cov = fvc_result.get("coverage_pct")
-        areas = fvc_result.get("areas")
-        desert = areas.get("desertification_pct") if isinstance(areas, dict) else None
-        if (
-            type(cov) in (float, int)
-            and _MIN_COVERAGE <= cov <= 100
-            and type(desert) in (float, int)
-            and _DESERT_PCT <= desert <= 100
-        ):
-            add(
-                WARNING,
-                "desertification",
-                f"تغطية نباتيّة منخفضة على {desert}% من الحقل — تصحّر محتمل.",
-                desertification_pct=desert,
-                coverage_pct=cov,
-            )
+    cov, areas = _observed(fvc_result)
+    desert = _pct(areas.get("desertification_pct"))
+    if (
+        cov is not None
+        and desert is not None
+        and _fvc_assessed(fvc_result)
+        and cov >= _MIN_COVERAGE
+        and desert >= _DESERT_PCT
+    ):
+        add(
+            WARNING,
+            "desertification",
+            f"تغطية نباتيّة منخفضة على {desert:g}% من البكسلات الصالحة للرصد. "
+            f"تغطية الرصد {cov:g}% من الشبكة. تصحّر محتمل.",
+            desertification_pct=desert,
+            coverage_pct=cov,
+            percentage_denominator="valid_pixels",
+        )
 
     # ── تناقضات الحالة (شفافيّة، لا قرار) ──
     for c in contradictions:

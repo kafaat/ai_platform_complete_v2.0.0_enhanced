@@ -2213,7 +2213,7 @@
       "function": "economics_break_even_endpoint",
       "method": "GET",
       "path": "/api/v1/economics/break-even",
-      "line": 285,
+      "line": 312,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::GET /api/v1/economics/break-even::economics_break_even_endpoint"
@@ -2223,7 +2223,7 @@
       "function": "economics_categories_endpoint",
       "method": "GET",
       "path": "/api/v1/economics/cost-categories",
-      "line": 161,
+      "line": 188,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::GET /api/v1/economics/cost-categories::economics_categories_endpoint"
@@ -2233,7 +2233,7 @@
       "function": "economics_feasibility_endpoint",
       "method": "POST",
       "path": "/api/v1/economics/feasibility",
-      "line": 167,
+      "line": 194,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/economics.py::POST /api/v1/economics/feasibility::economics_feasibility_endpoint"
@@ -5145,7 +5145,7 @@
       "function": "field_season_state_endpoint",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/seasons/{season_id}/state",
-      "line": 586,
+      "line": 592,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/seasons.py::GET /api/v1/fields/{field_id}/seasons/{season_id}/state::field_season_state_endpoint"
@@ -6176,7 +6176,7 @@
       "function": "create_party",
       "method": "POST",
       "path": "/api/v1/farm-book/parties",
-      "line": 219,
+      "line": 220,
       "route_key": "api/routers/simple_farm_book.py::POST /api/v1/farm-book/parties::create_party",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6186,7 +6186,7 @@
       "function": "list_parties",
       "method": "GET",
       "path": "/api/v1/farm-book/parties",
-      "line": 251,
+      "line": 252,
       "route_key": "api/routers/simple_farm_book.py::GET /api/v1/farm-book/parties::list_parties",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6196,7 +6196,7 @@
       "function": "create_entry",
       "method": "POST",
       "path": "/api/v1/farm-book/entries",
-      "line": 433,
+      "line": 428,
       "route_key": "api/routers/simple_farm_book.py::POST /api/v1/farm-book/entries::create_entry",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6206,7 +6206,7 @@
       "function": "list_entries",
       "method": "GET",
       "path": "/api/v1/farm-book/entries",
-      "line": 632,
+      "line": 627,
       "route_key": "api/routers/simple_farm_book.py::GET /api/v1/farm-book/entries::list_entries",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6216,7 +6216,7 @@
       "function": "monthly_report",
       "method": "GET",
       "path": "/api/v1/farm-book/monthly",
-      "line": 667,
+      "line": 662,
       "route_key": "api/routers/simple_farm_book.py::GET /api/v1/farm-book/monthly::monthly_report",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6226,7 +6226,7 @@
       "function": "book_balances",
       "method": "GET",
       "path": "/api/v1/farm-book/balances",
-      "line": 707,
+      "line": 702,
       "route_key": "api/routers/simple_farm_book.py::GET /api/v1/farm-book/balances::book_balances",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6236,7 +6236,7 @@
       "function": "export_book",
       "method": "GET",
       "path": "/api/v1/farm-book/export",
-      "line": 733,
+      "line": 728,
       "route_key": "api/routers/simple_farm_book.py::GET /api/v1/farm-book/export::export_book",
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator"
@@ -6266,7 +6266,7 @@
       "function": "ingest_yield_map",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/yield-maps/ingestions",
-      "line": 80,
+      "line": 82,
       "target_owner": "sahool-platform",
       "owner_type": "system-of-record",
       "route_key": "api/routers/yield_map_ingestion.py::POST /api/v1/fields/{field_id}/yield-maps/ingestions::ingest_yield_map"
@@ -6276,7 +6276,7 @@
       "function": "list_yield_map_ingestions",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/yield-maps/ingestions",
-      "line": 254,
+      "line": 284,
       "target_owner": "sahool-platform",
       "owner_type": "system-of-record",
       "route_key": "api/routers/yield_map_ingestion.py::GET /api/v1/fields/{field_id}/yield-maps/ingestions::list_yield_map_ingestions"
@@ -6286,7 +6286,7 @@
       "function": "query_yield_map_records",
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/yield-map-records",
-      "line": 291,
+      "line": 321,
       "target_owner": "sahool-platform",
       "owner_type": "system-of-record",
       "route_key": "api/routers/yield_map_ingestion.py::GET /api/v1/fields/{field_id}/yield-map-records::query_yield_map_records"

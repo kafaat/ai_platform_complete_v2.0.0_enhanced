@@ -9,6 +9,7 @@ import main
 import p4_store
 import pytest
 from fastapi import HTTPException
+from p4_measurement_fixtures import verified_pair
 from routers.p4_workflow import create_learning
 
 from shared.contracts.soil import SoilProfileSnapshot
@@ -22,6 +23,8 @@ from shared.contracts.soil.p4 import SoilExecutionRecord, SoilOutcomeRecord, Soi
         ("owner", 201),
         ("exact_profile", 201),
         ("no_verification", 201),
+        ("null_only", 503),
+        ("unpaired", 201),
         ("altered_profile", 409),
         ("altered_execution", 409),
         ("altered_outcome", 409),
@@ -53,7 +56,9 @@ def test_learning_uses_owner_records(monkeypatch, case, expected):
             selection_policy_version="synthetic-test",
         )
     ).model_dump(mode="json")
+    ek, vk, ok, obs = verified_pair(tenant, field)
     execution = SoilExecutionRecord(
+        **ek,
         tenant_id=tenant,
         field_id=field,
         decision_id="decision-a",
@@ -62,6 +67,7 @@ def test_learning_uses_owner_records(monkeypatch, case, expected):
         approved_by=["synthetic-reviewer"],
     ).model_dump(mode="json")
     verification = SoilVerificationRecord(
+        **vk,
         tenant_id=tenant,
         field_id=field,
         execution_id=execution["execution_id"],
@@ -69,6 +75,7 @@ def test_learning_uses_owner_records(monkeypatch, case, expected):
         after={"ec": 4.0},
     ).model_dump(mode="json")
     outcome = SoilOutcomeRecord(
+        **ok,
         tenant_id=tenant,
         field_id=field,
         execution_id=execution["execution_id"],
@@ -76,10 +83,14 @@ def test_learning_uses_owner_records(monkeypatch, case, expected):
         effectiveness_score=0.6,
         metrics={"effectiveness_score": 0.99},
     ).model_dump(mode="json")
-    records = {"execution": execution, "outcome": outcome, "profile": profile}
+    records = {"observations": obs, "execution": execution, "outcome": outcome, "profile": profile}
     if case != "no_verification":
         records["verification"] = verification
     payload = {"execution": copy.deepcopy(execution), "outcome": copy.deepcopy(outcome)}
+    if case == "null_only":
+        verification.update(before={"ec": None}, after={})
+    if case == "unpaired":
+        verification.update(after={"ph": 7.0})
     if case == "exact_profile":
         payload["soil_profile"] = copy.deepcopy(profile)
     elif case == "altered_profile":
@@ -117,7 +128,7 @@ def test_learning_uses_owner_records(monkeypatch, case, expected):
             assert result["feature_snapshot"]["layers"] == profile["layers"]
             assert result["feature_snapshot"]["profile_hash"] == profile["profile_hash"]
             assert result["target_metrics"]["effectiveness_score"] == 0.6
-            assert result["eligible_for_training"] is (case != "no_verification")
+            assert result["eligible_for_training"] is (case not in {"no_verification", "unpaired"})
             read.assert_awaited_once()
             write.assert_awaited_once()
             assert write.await_args.kwargs["outcome_snapshot"] == outcome
@@ -230,3 +241,38 @@ async def test_learning_writer_serializes_and_preserves_history(soil_db, case):
     assert [json.loads(row["payload"]) for row in rows] == sorted(
         expected, key=lambda data: data["learning_id"]
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (None, 422),
+        (True, 422),
+        ("5", 422),
+        (float("nan"), 422),
+        (float("inf"), 422),
+        (-float("inf"), 422),
+        (0, 201),
+        (4.2, 201),
+    ],
+)
+def test_verification_http_measurements(monkeypatch, value, expected):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from routers import p4_workflow
+
+    app = FastAPI()
+    app.include_router(p4_workflow.router)
+    save = AsyncMock(return_value={"ok": True})
+    monkeypatch.setattr(p4_workflow, "_ctx", AsyncMock(return_value="t"))
+    monkeypatch.setattr(p4_workflow, "_save_evidence", save)
+    body = {"tenant_id": "t", "field_id": "f", "execution_id": "e", "before": {"ec": value}}
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/fields/f/soil/verifications",
+            content=json.dumps(body),
+            headers={"Content-Type": "application/json"},
+        )
+    assert response.status_code == expected
+    assert save.await_count == int(expected == 201)

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
+
 import main
 import p4_store
 import soil_store
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from p4_governance import POLICIES, build_learning, evaluate_action
 from pydantic import ValidationError
 
@@ -76,10 +78,12 @@ async def create_execution(
     t = await _ctx(field_id, x_agent_token)
     if payload.tenant_id != t or payload.field_id != field_id:
         raise HTTPException(403, "scope mismatch")
-    if not payload.approved_by:
-        raise HTTPException(422, "approved_by required")
+    from execution_authority import require_approval
+
+    approval = await require_approval(payload)
     return await _save_evidence(
         table="soil_execution_records",
+        approval=approval,
         id_column="execution_id",
         record_id=payload.execution_id,
         tenant_id=t,
@@ -93,7 +97,19 @@ async def create_execution(
     )
 
 
-@router.post("/v1/fields/{field_id}/soil/verifications", status_code=201)
+async def _require_finite_json(request: Request) -> None:
+    # Non-finite inputs cannot be echoed in FastAPI's JSON validation response.
+    try:
+        json.dumps(await request.json(), allow_nan=False)
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(422, "verification requires finite JSON values") from exc
+
+
+@router.post(
+    "/v1/fields/{field_id}/soil/verifications",
+    status_code=201,
+    dependencies=[Depends(_require_finite_json)],
+)
 async def create_verification(
     field_id: str, payload: SoilVerificationRecord, x_agent_token: str = Header(None)
 ):
@@ -154,8 +170,11 @@ async def create_learning(field_id: str, payload: dict, x_agent_token: str = Hea
         execution = SoilExecutionRecord.model_validate(records["execution"])
         outcome = SoilOutcomeRecord.model_validate(records["outcome"])
         profile = SoilProfileSnapshot.model_validate(records["profile"])
-        if "verification" in records:
+        verification = (
             SoilVerificationRecord.model_validate(records["verification"])
+            if "verification" in records
+            else None
+        )
     except (p4_store.LearningSourceMismatch, ValidationError) as exc:
         raise HTTPException(503, "stored learning source invalid") from exc
     if execution != execution_ref or outcome != outcome_ref:
@@ -163,7 +182,13 @@ async def create_learning(field_id: str, payload: dict, x_agent_token: str = Hea
     profile_data = profile.model_dump(mode="json")
     if payload.get("soil_profile") and payload["soil_profile"] != profile_data:
         raise HTTPException(409, "soil profile differs from owner snapshot")
-    item = build_learning(outcome, execution, profile_data)
+    item = build_learning(
+        outcome,
+        execution,
+        profile_data,
+        verification=verification,
+        observations=records.get("observations"),
+    )
     try:
         return await p4_store.save_learning_attribution(
             main._pool, payload=item.model_dump(mode="json"), outcome_snapshot=records["outcome"]

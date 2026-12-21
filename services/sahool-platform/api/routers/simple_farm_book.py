@@ -16,6 +16,7 @@ from core.simple_farm_book import entries_csv, monthly_pdf, summarize_entries
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
+from api.farm_ledger_amounts import BOOK_ENTRY_FIELD, BOOK_ENTRY_LINK_JOIN, BOOK_ENTRY_TASK
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
@@ -418,15 +419,9 @@ async def _assert_reversal(conn, tenant_id: str, req: SimpleEntryIn) -> None:
         raise HTTPException(status_code=409, detail="entry_already_reversed")
 
 
-# Entries written with v245 carry task_id. Historical expense links (v276, read-only here) are
-# append-only and apply to the original plus its existing and future children.
-_LINK_JOIN = """LEFT JOIN task_expense_links link ON link.tenant_id=e.tenant_id
-    AND link.entry_id=COALESCE(e.reverses_entry_id,e.settles_entry_id,e.entry_id)"""
-_EFFECTIVE_TASK = "COALESCE(e.task_id, link.task_id)"
-_EFFECTIVE_FIELD = "COALESCE(e.field_id, link.field_id)"
 _REPLAY_ENTRY = f"""SELECT e.entry_id, e.client_operation_id, e.request_digest, e.sync_status,
-                           {_EFFECTIVE_TASK} AS task_id
-                    FROM farm_ledger_entries e {_LINK_JOIN}
+                           {BOOK_ENTRY_TASK} AS task_id
+                    FROM farm_ledger_entries e {BOOK_ENTRY_LINK_JOIN}
                     WHERE e.tenant_id=$1::uuid AND e.client_operation_id=$2"""
 
 
@@ -581,7 +576,7 @@ def _entry_filters(
             args.append(value)
             own, from_original = f"e.{column}", f"orig.{column}"
             if column in ("field_id", "task_id"):  # a v276 link carries an old expense's task
-                own = _EFFECTIVE_FIELD if column == "field_id" else _EFFECTIVE_TASK
+                own = BOOK_ENTRY_FIELD if column == "field_id" else BOOK_ENTRY_TASK
                 from_original = f"COALESCE(orig.{column}, link.{column})"
             clauses.append(
                 f"(CASE WHEN orig.entry_id IS NULL THEN {own} ELSE {from_original} END)"
@@ -603,10 +598,10 @@ async def _fetch_entries(conn, where: str, args: list, *, limit: int | None = No
         query_args.append(limit)
         limit_sql = f" LIMIT ${len(query_args)}"
     rows = await conn.fetch(
-        f"""SELECT e.*, {_EFFECTIVE_TASK} AS task_id, {_EFFECTIVE_FIELD} AS field_id,
+        f"""SELECT e.*, {BOOK_ENTRY_TASK} AS task_id, {BOOK_ENTRY_FIELD} AS field_id,
                    p.name AS party_name, settled.entry_type AS settled_entry_type,
                    orig.category AS original_category
-            FROM farm_ledger_entries e {_LINK_JOIN}
+            FROM farm_ledger_entries e {BOOK_ENTRY_LINK_JOIN}
             LEFT JOIN farm_ledger_parties p
               ON p.tenant_id=e.tenant_id AND p.party_id=e.party_id
             LEFT JOIN farm_ledger_entries settled

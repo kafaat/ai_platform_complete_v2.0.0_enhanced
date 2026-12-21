@@ -100,6 +100,7 @@ async def create_calibration(payload: dict, x_agent_token: str = Header(None)):
                 if isinstance(payload.get("training_field_ids"), list)
                 else None
             ),
+            training_ids_trusted=False,
         )
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise HTTPException(422, "invalid calibration inputs or spatial evidence") from exc
@@ -180,6 +181,22 @@ async def create_learning_dataset(payload: dict, x_agent_token: str = Header(Non
     t = _tenant()
     if not main._pool:
         raise HTTPException(503, "database unavailable")
+    if "revalidate_dataset_id" in payload:
+        from fastapi.responses import JSONResponse
+        from p5_history import DatasetUnavailable, load_training_dataset
+
+        key = payload["revalidate_dataset_id"]
+        if len(payload) != 1 or not isinstance(key, str) or not key.strip():
+            raise HTTPException(422, "invalid revalidation request")
+        try:
+            checked = await load_training_dataset(
+                main._pool, tenant_id=t, dataset_id=key, field_owner=main._require_field_tenant
+            )
+        except DatasetUnavailable as exc:
+            raise HTTPException(409, "historical dataset cannot be reproduced") from exc
+        if checked is None:
+            raise HTTPException(404, "dataset not found")
+        return JSONResponse(status_code=200, content=checked[0])
     references = payload.get("learning_rows", [])
     if not isinstance(references, list) or any(
         not isinstance(ref, dict)
@@ -256,7 +273,7 @@ def _validation_references(payload):
 async def _evaluate_owner_calibration(artifact, t):
     from spatial_validation import MAX_SAMPLES, MODEL
 
-    if artifact.model_version != MODEL:
+    if artifact.model_version != MODEL and not artifact.spatial_run_sha256:
         return evaluate_promotion(artifact).model_dump(mode="json")
 
     if len(artifact.source_validation_ids) > MAX_SAMPLES:
@@ -275,4 +292,6 @@ async def _evaluate_owner_calibration(artifact, t):
         if await main._require_field_tenant(row.field_id) != t:
             raise HTTPException(403, "field ownership unverified")
         rows.append(row)
-    return evaluate_promotion(artifact, source_records=rows).model_dump(mode="json")
+    return evaluate_promotion(artifact, source_records=rows, owner_records=rows).model_dump(
+        mode="json"
+    )

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, FiniteFloat, field_validator, model_validator
@@ -11,8 +11,8 @@ from pydantic import BaseModel, Field, FiniteFloat, field_validator, model_valid
 
 class ValidationMeasurement(BaseModel):
     property_name: str
-    measured_value: float
-    predicted_value: float | None = None
+    measured_value: FiniteFloat
+    predicted_value: FiniteFloat | None = None
     unit: str
     depth_cm: int | None = Field(default=None, ge=0, le=500)
     method: str
@@ -36,7 +36,7 @@ class FieldValidationRecord(BaseModel):
     campaign_id: str
     season_id: str | None = None
     measurements: list[ValidationMeasurement]
-    gps_accuracy_m: float | None = Field(default=None, ge=0)
+    gps_accuracy_m: FiniteFloat | None = Field(default=None, ge=0)
     sample_point: ValidationPoint | None = Field(default=None, exclude_if=lambda x: x is None)
     reviewer_id: str | None = None
     accepted: bool = False
@@ -81,9 +81,19 @@ class RegionalCalibrationArtifact(BaseModel):
     status: str = "candidate"
     model_version: str
     training_data_hash: str
+    leakage_status: Literal["passed", "failed", "not_evaluated"] = "not_evaluated"
+    spatial_input_sha256: str | None = None
+    spatial_run_sha256: str | None = None
     spatial_evidence: dict[str, Any] | None = Field(default=None, exclude_if=lambda x: x is None)
     leakage_checks_passed: bool = False
+
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    @model_validator(mode="after")
+    def require_checked_leakage(self):
+        if self.leakage_status != "passed":
+            self.leakage_checks_passed = False
+        return self
 
 
 class AcceptanceThreshold(BaseModel):
@@ -130,6 +140,9 @@ class LearningDatasetManifest(BaseModel):
     name: str
     version: str
     source_learning_ids: list[str]
+    excluded_learning_rows: dict[str, list[str]] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     feature_schema_version: str
     target_schema_version: str
     train_count: int = 0

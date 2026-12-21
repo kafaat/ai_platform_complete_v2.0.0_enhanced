@@ -47,7 +47,7 @@
         "services/decision-service"
       ],
       "kind": "service",
-      "incoming": 11,
+      "incoming": 12,
       "outgoing": 3,
       "orphan": false
     },
@@ -914,7 +914,7 @@
       ],
       "kind": "service",
       "incoming": 17,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -988,7 +988,7 @@
     {
       "source": "agriai-engine",
       "target": "soil-service",
-      "kind": "code-reference",
+      "kind": "shared-contract",
       "evidence": "services/agriai-engine/agronomic_context.py"
     },
     {
@@ -1012,19 +1012,19 @@
     {
       "source": "decision-service",
       "target": "soil-service",
-      "kind": "code-reference",
+      "kind": "shared-contract",
       "evidence": "services/decision-service/agronomic_context/point_in_time.py"
     },
     {
       "source": "decision-service",
       "target": "soil-service",
-      "kind": "code-reference",
+      "kind": "shared-contract",
       "evidence": "services/decision-service/main.py"
     },
     {
       "source": "decision-service",
       "target": "soil-service",
-      "kind": "code-reference",
+      "kind": "shared-contract",
       "evidence": "services/decision-service/persistence.py"
     },
     {
@@ -1247,43 +1247,13 @@
       "source": "platform",
       "target": "soil-service",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/agronomic_context_composer.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
       "evidence": "services/sahool-platform/api/canonical_soil_state.py"
     },
     {
       "source": "platform",
       "target": "soil-service",
       "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/device_registry.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/irrigation_recommendation_policy.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/irrigation_state_guard.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
       "evidence": "services/sahool-platform/api/routers/service_proxy.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/api/routers/weather.py"
     },
     {
       "source": "platform",
@@ -1301,19 +1271,49 @@
       "source": "platform",
       "target": "soil-service",
       "kind": "code-reference",
+      "evidence": "services/sahool-platform/core/field_intelligence_adapters.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/api/agronomic_context_composer.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/api/device_registry.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/api/irrigation_recommendation_policy.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/api/irrigation_state_guard.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
+      "evidence": "services/sahool-platform/api/routers/weather.py"
+    },
+    {
+      "source": "platform",
+      "target": "soil-service",
+      "kind": "shared-contract",
       "evidence": "services/sahool-platform/api/soil_telemetry.py"
     },
     {
       "source": "platform",
       "target": "soil-service",
-      "kind": "code-reference",
+      "kind": "shared-contract",
       "evidence": "services/sahool-platform/api/water_twin_seed.py"
-    },
-    {
-      "source": "platform",
-      "target": "soil-service",
-      "kind": "code-reference",
-      "evidence": "services/sahool-platform/core/field_intelligence_adapters.py"
     },
     {
       "source": "platform",
@@ -2108,6 +2108,12 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "soil-service",
+      "target": "decision-service",
+      "kind": "code-reference",
+      "evidence": "services/soil-service/execution_authority.py"
+    },
+    {
       "source": "supervisor-agent",
       "target": "agriai-engine",
       "kind": "code-reference",
@@ -2212,18 +2218,19 @@
     {
       "source": "weather-service",
       "target": "soil-service",
-      "kind": "code-reference",
+      "kind": "shared-contract",
       "evidence": "services/weather-service/operations.py"
     }
   ],
   "cycles": [],
   "summary": {
     "nodes": 114,
-    "edges": 206,
+    "edges": 207,
     "orphans": 8,
     "cycles": 0,
-    "code_edges": 68,
+    "code_edges": 57,
+    "contract_edges": 12,
     "compose_edges": 138
   },
-  "content_sha256": "220454cdd3030d378b7622c8d1ea8ad47c38e587f9fb9b285d08d3f17288904d"
+  "content_sha256": "aaaed72bbf769ee6af6391a134ee2144d43c3bd8cf700ee9afd86a88e655d116"
 }
