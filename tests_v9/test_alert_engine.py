@@ -196,3 +196,47 @@ def test_fvc_coverage_boundary_and_evidence(coverage):
     assert bool(alerts) == (coverage >= 50)
     if alerts:
         assert alerts[0]["coverage_pct"] == coverage
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "desert,expected", [(39.99, False), (40, True), (40.01, True), (100, True)]
+)
+def test_fvc_desertification_threshold_inclusive(desert, expected):
+    result = {"coverage_pct": 75, "areas": {"desertification_pct": desert}}
+    alerts = _ae().evaluate_alerts(None, fvc_result=result)
+    assert bool(alerts) is expected
+    if expected:
+        assert alerts[0]["code"] == "desertification"
+        assert alerts[0]["severity"] == "warning"
+        assert alerts[0]["desertification_pct"] == desert
+        assert alerts[0]["percentage_denominator"] == "valid_pixels"
+        assert "البكسلات الصالحة" in alerts[0]["message_ar"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("denominator", [None, "total_pixels", "common_valid_pixels", "unknown"])
+def test_fvc_explicit_incompatible_denominator_is_withheld(denominator):
+    result = {
+        "coverage_pct": 75,
+        "areas": {"desertification_pct": 60},
+        "percentage_denominator": denominator,
+    }
+    assert not _ae().evaluate_alerts(None, fvc_result=result)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "quality",
+    [
+        {"assessment_status": "not_assessable"},
+        {"assessment_status": "unknown"},
+        {"assessment_status": None},
+        {"note": "تباين NDVI ضئيل (قيم طرفيّة متقاربة) — FVC غير موثوق"},
+        {"assessment_status": "assessed", "note": "unreliable"},
+        {"assessment_status": "assessed", "assessment_reason": "insufficient_ndvi_contrast"},
+    ],
+)
+def test_fvc_unassessable_or_inconsistent_quality_is_withheld(quality):
+    result = {"coverage_pct": 100, "areas": {"desertification_pct": 100}, **quality}
+    assert _ae().evaluate_alerts(None, fvc_result=result) == []

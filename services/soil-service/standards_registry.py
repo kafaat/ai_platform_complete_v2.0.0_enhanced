@@ -206,8 +206,7 @@ class StandardsRegistry:
                 )
             _validate_override(standard.clause(override.clause_id), override)
             overrides.append(replace(override, version=standard.version))
-        for ref in profile.standards:
-            self.resolve(ref)
+        self._resolve_profile_standards(profile)
         listed = {ref.split("@", 1)[0] for ref in profile.standards}
         seen: set[str] = set()
         adoptions: list[StandardAdoption] = []
@@ -344,8 +343,7 @@ class StandardsRegistry:
         except KeyError:
             raise StandardsRegistryError(f"unknown_profile:{profile_id}") from None
         out = []
-        for ref in profile.standards:
-            standard = self.resolve(ref, on)
+        for standard in self._resolve_profile_standards(profile, on):
             mine = [o for o in profile.overrides if o.standard_id == standard.standard_id]
             if mine:
                 for override in mine:
@@ -371,6 +369,21 @@ class StandardsRegistry:
                         )
                     )
                 standard = replace(standard, clauses=tuple(clauses))
+            out.append(standard)
+        return out
+
+    def _resolve_profile_standards(
+        self, profile: ComplianceProfile, on: date | None = None
+    ) -> list[Standard]:
+        """Resolve each edition once; aliases must not duplicate clause evidence."""
+        on = on or date.today()
+        out: list[Standard] = []
+        seen: set[str] = set()
+        for ref in profile.standards:
+            standard = self.resolve(ref, on)
+            if standard.ref in seen:
+                raise StandardsRegistryError(f"duplicate_profile_standard:{standard.ref}")
+            seen.add(standard.ref)
             out.append(standard)
         return out
 
