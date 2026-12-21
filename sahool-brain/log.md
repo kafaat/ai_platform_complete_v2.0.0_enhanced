@@ -12482,6 +12482,9 @@ merge-tree، و`git diff d78075b3 a7521b69` فارغ؛ 29 ملفّاً (+1988/�
 حكم المستشفى على [#1976](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1976)، وتخطّي `scripts/ci/runtime_real_smoke.sh` عند غياب pytest) فجوات اختبار قاسها المختبر أو
 المستشفى؛ لم تُضَف إلى `gaps/registry.md` لأنّ المالك لم يقرّر تسجيلها. لا تغيير في حالة أيّ فجوة في هذا التحديث.
 
+## 2026-12-20 — موجة Geo-ML W1
+
+على قاعدة `7567d240` أضيف مسار مصفوفة التدريب الموسمية وفق [المقابلة وعقد W1](../docs/architecture/GEO_ML_W1_AR.md). أعيد استخدام تحقق Point-in-Time وحساب المسافة العازلة للتربة. تأهيل A9 وقياس المصادر الزراعية الحية قيد المتابعة.
 
 ## 2026-12-20 — دمج الحامل C13 [#1981](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1981) بـ`732e9264`، وتصحيحات سجلّ الفجوات من ملفّ المراجعة، وحال [#1976](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1976) والحامل C14
 

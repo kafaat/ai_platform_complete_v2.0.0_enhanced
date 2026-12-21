@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8237,
+    "files_scanned": 8241,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2343,
-      "tests": 2998,
+      "other": 2345,
+      "tests": 3000,
       "web": 626
     },
-    "unmapped_artifacts": 3923,
+    "unmapped_artifacts": 3925,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4545,
+      "python_functional": 4549,
       "raw": 3692
     },
-    "test_dependency_files": 2331,
-    "test_dependency_edges": 7351,
-    "test_dependency_bounded_files": 1364,
+    "test_dependency_files": 2334,
+    "test_dependency_edges": 7355,
+    "test_dependency_bounded_files": 1366,
     "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
@@ -47208,6 +47208,18 @@
       "kind": "tests"
     },
     {
+      "path": "tests/phase6/test_geo_training.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests/phase6/test_geo_training_inputs.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests/phase6/test_geo_training_temporal.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests/phase6/test_ml_quality_bridge.py",
       "kind": "tests"
     },
@@ -49341,10 +49353,6 @@
     },
     {
       "path": "tests_v9/test_local_ai_rag_upload_filename_conflict.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_local_dependency_cache_contract.py",
       "kind": "tests"
     },
     {
@@ -82797,6 +82805,52 @@
           "source": "shared/feature_store/__init__.py",
           "kind": "import",
           "line": 11
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests/phase6/test_geo_training.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/feature_store/geo_training.py",
+          "kind": "import",
+          "line": 7
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests/phase6/test_geo_training_inputs.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "shared/feature_store/geo_training.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "shared/gis/spatial_buffer.py",
+          "kind": "import",
+          "line": 18
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests/phase6/test_geo_training_temporal.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/feature_store/geo_training.py",
+          "kind": "import",
+          "line": 14
         }
       ],
       "unresolved": []

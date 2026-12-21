@@ -5801,6 +5801,9 @@ On the `01d3402d` baseline, probing the server before a build gives the operator
   و[#1966](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1966) إلى [#1972](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1972)؛ نقل الاختبار الحيّ الباقي من [#1932](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1932)؛ تسجيل ناجيات الإيصالات فجواتٍ؛ وهجرات الإنتاج المعلّقة
   v299 وv305 وv306 وv311 وv312 (لم تُطبَّق؛ تحتاج تفويضاً صريحاً).
 
+## 2026-12-20 — عزل التحقق في Geo-ML W1
+
+على أساس `7567d240` أُعيد استخدام سلطة Feature Store للأزمنة وحساب مسافة التربة لمنع تسرب الخصائص والتداخل المكاني. يخرج W1 مصفوفة غير متصلة بالخدمات الحية وتقسيمًا واحدًا للموسم وبصماته، وتبقى الترقية بيد خدمة القرار. [المقابلة وعقد W1](../../docs/architecture/GEO_ML_W1_AR.md).
 
 ## 2026-12-20 — الحامل C13 ([#1981](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1981)): أمر البناء وأمر الدمج، والحامل C14، وتصحيحات سجلّ الفجوات
 
