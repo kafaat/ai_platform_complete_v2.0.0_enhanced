@@ -100,6 +100,116 @@ GitHub CI and Railway — which build the Dockerfiles directly, never through co
 unchanged. Enforced by
 `tests_v9/test_dockerfile_pip_mirror_guard.py::test_every_compose_pip_build_forwards_the_alibaba_default_index`.
 
+## Local dependency cache for Docker builds (developer machines)
+
+Slow links make a cold local build slow: `apt-get update/install` and a `pip install` of
+about 80 packages are downloaded again by every service. This optional cache keeps them on
+the developer's machine and shares them across services and rebuilds. It is opt-in and local
+only: no Dockerfile, no production compose, no workflow and no Railway configuration changes.
+GitHub CI and Railway build the Dockerfiles directly with their defaults and never read the
+files below.
+
+### Host pip config does not reach Docker builds
+
+`config/setup_pip_mirror.ps1`, `pip.ini`/`pip.conf` and host `PIP_*` variables configure pip
+on the host only. A Docker build runs pip inside the build container, where it sees only the
+Dockerfile `ARG`s. Use build arguments:
+
+| Build argument | Dockerfiles that declare it (`ARG`, counted 2026-12-21) | Cache value |
+|---|---|---|
+| `PIP_INDEX_URL` | 34 of the 35 Dockerfiles under `services/`, `agents/`, `bots/` | `http://devpi:3141/root/pypi/+simple/` |
+| `PIP_TRUSTED_HOST` | same | `devpi` |
+| `DEBIAN_MIRROR` | 28 of the same 35 | `http://apt-cacher-ng:3142/deb.debian.org` |
+
+`PIP_TRUSTED_HOST=devpi` is needed only because the local devpi endpoint is plain HTTP inside
+the build network. Do not set `PIP_TRUSTED_HOST` for an HTTPS mirror with a valid certificate
+(pypi.org, Alibaba): it would only switch off a check that passes. devpi fetches from
+`https://pypi.org/simple/` with certificate verification, and pip still checks each file
+against the `sha256` in the index link; apt still checks the Debian repository signatures.
+
+### The caches
+
+`scripts/dev/compose.local-cache.yml` runs two caches with persistent named volumes:
+
+- **devpi-server** (`devpi:3141`, index `root/pypi`): a caching proxy of pypi.org. A file is
+  downloaded once and served from the volume afterwards. pypiserver was not chosen because it
+  serves local files and is not a transparent caching proxy.
+- **apt-cacher-ng** (`apt-cacher-ng:3142`) in path-style mirror form. Every `DEBIAN_MIRROR`
+  Dockerfile rewrites `http://deb.debian.org/debian` to `${DEBIAN_MIRROR%/}/debian` (and
+  `/debian-security` likewise). With `DEBIAN_MIRROR=http://apt-cacher-ng:3142/deb.debian.org`
+  apt asks for `http://apt-cacher-ng:3142/deb.debian.org/debian/...`. apt-cacher-ng's manual
+  documents this form, the upstream host name as the first path component of the proxy URL,
+  as an alternative to configuring it as an apt proxy. The one Ubuntu-based Dockerfile
+  rewrites `archive.ubuntu.com/ubuntu` instead; for it use
+  `LCACHE_DEBIAN_MIRROR=http://apt-cacher-ng:3142/archive.ubuntu.com`.
+
+Both images are built from digest-pinned official bases (`python:3.12.15-slim-bookworm`,
+`debian:bookworm-20261123-slim`) with a pinned `devpi-server==6.21.0`.
+
+### How the build reaches the caches
+
+`127.0.0.1` inside a build container is the container itself, and a port published on the
+host's `127.0.0.1` is not reachable through `host-gateway` on Linux Engine. So the builds do
+not use host ports at all. The caches sit on the Docker network `sahool-lcache`, and the
+helper builds with the `docker`-driver builder (`BUILDX_BUILDER=default`) and a temporary,
+untracked override that sets `build.network: sahool-lcache` for the one service. `RUN`
+steps then reach `devpi` and `apt-cacher-ng` by name. This is the same path on Linux Engine,
+WSL2 and Docker Desktop (Windows/macOS). The 127.0.0.1 ports (3141, 3142; change them with
+`LCACHE_DEVPI_PORT`/`LCACHE_APT_PORT`) are for the operator's own checks only. Never publish
+them on `0.0.0.0`.
+
+A container on the network reaching `devpi:3141` does not prove that `RUN` steps can, because
+the build network is the builder's. The helper therefore first runs a throwaway probe build
+(Dockerfile in a temp directory, not in the repo) through the same `build.network` path. Its
+`RUN` steps run `apt-get update` through apt-cacher-ng and `pip download numpy==2.5.3 --no-deps`
+through devpi. The helper stops if the probe fails. A `docker-container` buildx builder
+generally does not reach user-defined networks, so the helper refuses to run unless the
+`default` builder uses the `docker` driver.
+
+### Usage
+
+The v9 build needs the same `.env` as any `docker compose -f docker-compose.v9.yml build`.
+The helper fills `TESTED_SHA` and `SAHOOL_BUILD_ID` from `git` when they are unset.
+
+```bash
+bash scripts/dev/local_build.sh --probe-only                  # caches up + probe
+bash scripts/dev/local_build.sh raster-tiler-service          # probe + build, prints elapsed
+bash scripts/dev/local_build.sh --direct raster-tiler-service # fallback / baseline: pypi.org, official apt
+```
+
+```powershell
+pwsh scripts/dev/local_build.ps1 -ProbeOnly
+pwsh scripts/dev/local_build.ps1 raster-tiler-service
+pwsh scripts/dev/local_build.ps1 -Direct raster-tiler-service
+```
+
+Each build runs with `COMPOSE_PARALLEL_LIMIT=1`. `--direct` (`-Direct`) builds from
+`https://pypi.org/simple` and the official apt sources without the caches. That is the
+fallback when the caches are down. Without the helper, a plain
+`docker compose -f docker-compose.v9.yml build` is unchanged. Stop the caches with
+`docker compose -f scripts/dev/compose.local-cache.yml down` (volumes are kept) and wipe them
+with `down -v`. `LCACHE_DEVPI_OFFLINE=1` restarts devpi in `--offline-mode`, which serves only
+cached files, to test a network outage.
+
+### Measuring
+
+Measure a real wheel download, not the index page (the index page is small and says little
+about throughput). For example:
+
+```bash
+docker run --rm --network sahool-lcache python:3.12.15-slim-bookworm \
+  sh -c 'time pip download numpy==2.5.3 --no-deps -d /tmp/w \
+         --index-url http://devpi:3141/root/pypi/+simple/ --trusted-host devpi'
+docker run --rm python:3.12.15-slim-bookworm \
+  sh -c 'time pip download numpy==2.5.3 --no-deps -d /tmp/w'   # direct pypi.org
+```
+
+Compare `--direct`, cold (first cache build) and warm (second build after
+`docker builder prune -f`, so the layer cache does not hide the download) elapsed times. Prove
+reuse from the caches themselves: `docker compose -f scripts/dev/compose.local-cache.yml logs`
+and the size of the `sahool-lcache_devpi-data` and `sahool-lcache_apt-cache` volumes
+(`docker system df -v`). Static checks of these files prove nothing about the cache's effect.
+
 ## Compile transitive service locks
 
 ```bash

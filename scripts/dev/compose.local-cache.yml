@@ -1,0 +1,85 @@
+# Local dependency cache for Docker builds — developer machines only.
+#
+# Opt-in and local: nothing in production, CI or Railway reads this file. It is not an
+# overlay of docker-compose.v9.yml and defines no platform service; it lives under
+# scripts/dev/ (dev tooling), so the root `docker-compose*.yml` service guards do not
+# count it as part of the stack. It is registered in
+# docs/architecture/compose_file_roster.json.
+#
+#   devpi          caching proxy of https://pypi.org (certificate-verified upstream).
+#                  Builds use  PIP_INDEX_URL=http://devpi:3141/root/pypi/+simple/
+#   apt-cacher-ng  caching proxy for apt, in path-style mirror form.
+#                  Builds use  DEBIAN_MIRROR=http://apt-cacher-ng:3142/deb.debian.org
+#
+# How builds reach the caches: scripts/dev/local_build.sh (.ps1) builds with the `docker`
+# driver builder and a temporary, untracked override that sets `build.network:
+# sahool-lcache`, so RUN steps resolve `devpi` and `apt-cacher-ng` by service name. It
+# first runs a throwaway probe build on that same path and stops if the probe fails.
+# Builds need no host port. The 127.0.0.1 ports are for the operator only (stats, manual
+# checks) and are never published on other interfaces.
+#
+# Start:  docker compose -f scripts/dev/compose.local-cache.yml up -d --build --wait
+# Stop:   docker compose -f scripts/dev/compose.local-cache.yml down      (volumes kept)
+# Wipe:   docker compose -f scripts/dev/compose.local-cache.yml down -v
+name: sahool-lcache
+
+services:
+  devpi:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM python:3.12.15-slim-bookworm@sha256:6a0e06f5ba0b373d051aabd3fffb9b873f27f9a2a3a14bcbe37dee6f0e3bbc70
+        RUN pip install --no-cache-dir --timeout 300 --retries 10 devpi-server==6.21.0 \
+         && useradd --system --home-dir /data --shell /usr/sbin/nologin devpi \
+         && mkdir -p /data && chown devpi:devpi /data
+        USER devpi
+    image: sahool-lcache-devpi:6.21.0
+    # devpi-init creates root/pypi, a mirror of https://pypi.org/simple/ (TLS verified).
+    # LCACHE_DEVPI_OFFLINE=1 serves only files already cached (network-outage test).
+    command:
+      - sh
+      - -c
+      - >-
+        [ -e /data/.serverversion ] || devpi-init --serverdir /data;
+        exec devpi-server --serverdir /data --host 0.0.0.0 --port 3141
+        ${LCACHE_DEVPI_OFFLINE:+--offline-mode}
+    volumes:
+      - devpi-data:/data
+    ports:
+      - "127.0.0.1:${LCACHE_DEVPI_PORT:-3141}:3141"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3141/+api', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 30
+
+  apt-cacher-ng:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+        RUN apt-get update \
+         && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends apt-cacher-ng \
+         && rm -rf /var/lib/apt/lists/* \
+         && mkdir -p /run/apt-cacher-ng \
+         && chown apt-cacher-ng:apt-cacher-ng /run/apt-cacher-ng /var/cache/apt-cacher-ng
+        USER apt-cacher-ng
+    image: sahool-lcache-apt-cacher-ng:bookworm-20261123
+    command: ["/usr/sbin/apt-cacher-ng", "-c", "/etc/apt-cacher-ng", "ForeGround=1"]
+    volumes:
+      - apt-cache:/var/cache/apt-cacher-ng
+    ports:
+      - "127.0.0.1:${LCACHE_APT_PORT:-3142}:3142"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3142"]
+      interval: 10s
+      timeout: 6s
+      retries: 30
+
+networks:
+  default:
+    name: sahool-lcache
+
+volumes:
+  devpi-data:
+  apt-cache:
