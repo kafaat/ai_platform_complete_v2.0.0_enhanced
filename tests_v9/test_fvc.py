@@ -216,3 +216,28 @@ def test_fvc_uniform_bare_field_with_fixed_endmembers_remains_assessable():
     consumer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(consumer)
     assert consumer.evaluate_alerts(None, fvc_result=result)[0]["code"] == "desertification"
+
+
+@pytest.mark.unit
+def test_fvc_high_cover_share_uses_valid_pixels_as_denominator():
+    # F6: both area shares are over valid pixels, as percentage_denominator says. With half
+    # the grid NaN, 30 high-cover pixels of 50 valid are 60%, not 30% of all 100.
+    grid = [[0.9] * 30 + [0.1] * 20 + [float("nan")] * 50]
+    result = _load_fvc().compute_fvc(grid, method="dynamic_range", ndvi_soil=0.1, ndvi_veg=0.9)
+    assert result["valid_pixels"] == 50
+    assert result["total_pixels"] == 100
+    assert result["percentage_denominator"] == "valid_pixels"
+    assert result["areas"]["high_cover_pct"] == 60.0
+    assert result["areas"]["desertification_pct"] == 40.0
+
+
+@pytest.mark.unit
+def test_fvc_high_cover_share_excludes_pixels_exactly_at_the_threshold():
+    # F6 boundary: high cover is strictly above _HIGH_ABOVE (0.6). With soil 0 and vegetation
+    # 1 the FVC equals the NDVI, so 0.6 sits exactly on the threshold and 0.61 just above it.
+    fvc = _load_fvc()
+    assert fvc._HIGH_ABOVE == 0.6
+    grid = [[0.6] * 10 + [0.61] * 10 + [0.5] * 30 + [float("nan")] * 50]
+    result = fvc.compute_fvc(grid, method="dynamic_range", ndvi_soil=0.0, ndvi_veg=1.0)
+    assert result["valid_pixels"] == 50
+    assert result["areas"]["high_cover_pct"] == 20.0
