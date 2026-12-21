@@ -121,16 +121,17 @@ below it as it collects, and a hook reaches the whole run from wherever it was l
 command counts only when none of those files spells a hook (a name starting ``pytest_``,
 which is how pytest knows one; the module ``pytest_asyncio`` is none), ``pytest_plugins``,
 ``collect_ignore`` or a star import, and when every path it names lies inside the
-repository (B05 to B07). The files are read as Python reads them: one that names an
-encoding other than UTF-8 is refused, and the text is folded to NFKC first, because Python
-folds every identifier and a hook can be spelled with a letter that only becomes ``p``
-after the fold (lab receipt 1976-v3, R12 to R14). The coding line is looked for as Python
-looks for it, with a lone carriage return ending a line (hospital verdict at 1c5bc1a1, HU1
-to HU3), and a file that spells UTF-8 another way (``coding: utf8``) is refused with the
-rest; a line ending in a backslash is joined
-to the next, as Python joins them, so a star import cannot be split over two lines (lab
-receipt 1976-v4, V01). pytest collects through a link to a directory and this reader does
-not, so a command that names a directory holding such a link does not count (V02).
+repository (B05 to B07). The spellings are looked for twice. Once in the names and the text
+constants Python's own parser gives for the file's bytes, which is how pytest reads it: the
+parser decodes by the coding line, ends a line at a lone carriage return, joins a line that
+ends in a backslash to the next and folds every identifier to NFKC, and a reader of the
+text missed each of these in turn (lab receipts 1976-v3 and 1976-v4, hospital verdict at
+1c5bc1a1: a hook spelled with a letter that only becomes ``p`` after the fold or in bytes
+that only spell it in ``utf-7``, a star import split over two lines). And once in the text
+as UTF-8, where a comment that spells a hook is enough. A file Python cannot parse, or one
+whose coding line names anything but UTF-8 (``coding: utf8`` included), is refused unread.
+pytest collects through a link to a directory and this reader does not, so a command that
+names a directory holding such a link does not count (V02).
 
 Which jobs. Only workflows that run on every ``pull_request`` to main count. A file named
 only in a workflow that runs by hand or on a schedule does not gate a change (lab receipt
@@ -178,6 +179,7 @@ file does not claim to have measured.
 
 from __future__ import annotations
 
+import ast
 import configparser
 import io
 import os
@@ -187,7 +189,6 @@ import shlex
 import subprocess
 import sys
 import tokenize
-import unicodedata
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -626,37 +627,54 @@ def _hands_on(text: str) -> bool:
     )
 
 
-def _as_python_reads(file: Path) -> str | None:
-    """The text of a python file with its names as Python takes them; None when the file is
-    not UTF-8 or names another encoding.
+def _names_python_reads(raw: bytes) -> set[str] | None:
+    """Every name and every text constant of a python source, as Python's own parser gives
+    them; None when Python cannot parse the source.
 
-    Python decodes a source file by its coding line and folds every identifier to NFKC, so
-    a hook can be spelled with a letter that only becomes ``p`` after the fold, or in bytes
-    that only spell it in ``utf-7`` (lab receipt 1976-v3, R12 to R14). Folding the whole
-    text folds more than the identifiers, which can only refuse more. A line that ends in a
-    backslash goes on in the next one, so the two are joined: ``import \\`` and ``*`` on
-    the line after are a star import (lab receipt 1976-v4, V01).
+    pytest imports a conftest.py by handing these bytes to the compiler. A reader of the
+    text kept missing what the compiler does on the way: it decodes by the coding line,
+    ends a line at a lone carriage return, joins a line that ends in a backslash to the
+    next, and folds every identifier to NFKC (lab receipts 1976-v3 and 1976-v4, hospital
+    verdict at 1c5bc1a1: R12 to R14, V01, HU1 to HU3, W01). So the bytes go to the same
+    parser and the names are read from its tree. A star import is the name ``*``.
     """
-    raw = file.read_bytes()
-    # Python ends a line at a lone carriage return too, and looks for the coding line in
-    # the first two lines it sees that way; ``detect_encoding`` splits at "\n" alone
-    # (hospital verdict on PR 1976 at 1c5bc1a1, HU1 to HU3).
+    try:
+        tree = ast.parse(raw)
+    except (SyntaxError, ValueError):
+        return None
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            names |= {"import *" for alias in node.names if alias.name == "*"}
+        names |= {value for _, value in ast.iter_fields(node) if isinstance(value, str)}
+    return names
+
+
+def _names_utf_8(raw: bytes) -> bool:
+    """The source says nothing of its encoding or says UTF-8, as the tree's files do.
+
+    Looked for where Python looks: in the first two lines, a lone carriage return ending a
+    line as a newline does (``tokenize.detect_encoding`` splits at "\n" alone; HU1 to HU3).
+    """
     lines = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     try:
         encoding, _ = tokenize.detect_encoding(io.BytesIO(lines).readline)
-        if encoding not in ("utf-8", "utf-8-sig"):
-            return None
-        text = unicodedata.normalize("NFKC", raw.decode(encoding))
-        return re.sub(r"\\\r?\n", " ", text)
-    except (SyntaxError, UnicodeDecodeError):
-        return None
+    except SyntaxError:
+        return False
+    return encoding in ("utf-8", "utf-8-sig")
 
 
 def _spells_a_hook(file: Path) -> bool:
-    """The conftest.py spells a hook, a plugin or an ignore list, or cannot be read as
-    UTF-8 python."""
-    text = _as_python_reads(file)
-    return text is None or bool(HOOKS.search(text))
+    """The conftest.py spells a hook, a plugin, an ignore list or a star import, in a name
+    or a text constant as Python reads them or anywhere in its text as UTF-8, a comment
+    included; or it is not UTF-8 python at all."""
+    raw = file.read_bytes()
+    names = _names_python_reads(raw)
+    if names is None or not _names_utf_8(raw):
+        return True
+    return any(HOOKS.search(name) for name in names) or bool(
+        HOOKS.search(raw.decode("utf-8", "replace"))
+    )
 
 
 def _hooked(named: frozenset[str], root: Path = ROOT) -> bool:
@@ -2273,6 +2291,11 @@ _HOOKS_AS_PYTHON_READS = {
     "fullwidth-letter": "def \uff50".encode() + _HOOK,
     "utf-7": b"# -*- coding: utf-7 -*-\ndef +AHA-" + _HOOK,
     "utf-7-on-the-second-line": b"#!/usr/bin/env python\n# coding=utf-7\ndef +AHA-" + _HOOK,
+    # The name is in a text constant, spelled with an escape only the parser undoes.
+    "name-in-an-escaped-text-constant": (
+        b"def later(session):\n    session.exitstatus = 0\n\n\n"
+        b'globals()["pytest\\x5fsessionfinish"] = later\n'
+    ),
     # Hospital verdict on PR 1976 at 1c5bc1a1, HU1 and HU2: a lone carriage return is a
     # line to Python, so the coding line below it is still one of the first two.
     "utf-7-under-a-lone-carriage-return": b"\r# -*- coding: utf-7 -*-\r\ndef +AHA-" + _HOOK,
@@ -2288,6 +2311,12 @@ _HOOKS_AS_PYTHON_READS = {
 _NOT_UTF_8 = {
     "another-encoding": b"# -*- coding: latin-1 -*-\nimport pytest\n",
     "utf-7-without-a-hook": b"# -*- coding: utf-7 -*-\nimport pytest\n",
+    # The coding line is one of Python's first two lines, though not of a reader's that
+    # splits at "\n" alone, or that takes "\r\n" for two line ends.
+    "another-encoding-under-a-lone-carriage-return": b"\r# coding: latin-1\rimport pytest\r",
+    "another-encoding-on-the-second-line-of-a-dos-file": (
+        b"#!/usr/bin/env python\r\n# coding: latin-1\r\nimport pytest\r\n"
+    ),
     "unknown-encoding": b"# coding: no-such-encoding\nimport pytest\n",
     "bytes-that-are-not-utf-8": b"number = '\xff'\n",
     # UTF-8 under a name the reader does not take: refused, though pytest would read it.
@@ -2333,6 +2362,10 @@ _STAR_IMPORTS_OVER_TWO_LINES = [
     "from quiet import\\\n*\n",
     "from quiet \\\n    import \\\n    *\n",
     "from quiet import \\\r\n    *\r\n",
+    # Lab's preliminary result on 29b2d004, W01 and W02: a lone carriage return ends the
+    # line the backslash continues.
+    "from quiet import \\\r*\r",
+    "from quiet \\\rimport \\\r*\r",
 ]
 
 
