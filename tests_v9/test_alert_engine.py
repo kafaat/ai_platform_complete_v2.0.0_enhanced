@@ -198,3 +198,111 @@ def test_fvc_coverage_boundary_and_evidence(coverage):
         assert alerts[0]["coverage_pct"] == coverage
         assert alerts[0]["percentage_denominator"] == "valid_pixels"
         assert "من الحقل" not in alerts[0]["message_ar"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "desert,expected", [(39.99, False), (40, True), (40.01, True), (100, True)]
+)
+def test_fvc_desertification_threshold_inclusive(desert, expected):
+    result = {"coverage_pct": 75, "areas": {"desertification_pct": desert}}
+    alerts = _ae().evaluate_alerts(None, fvc_result=result)
+    assert bool(alerts) is expected
+    if expected:
+        assert alerts[0]["code"] == "desertification"
+        assert alerts[0]["severity"] == "warning"
+        assert alerts[0]["desertification_pct"] == desert
+        assert alerts[0]["percentage_denominator"] == "valid_pixels"
+        assert "البكسلات الصالحة" in alerts[0]["message_ar"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("denominator", [None, "total_pixels", "common_valid_pixels", "unknown"])
+def test_fvc_explicit_incompatible_denominator_is_withheld(denominator):
+    result = {
+        "coverage_pct": 75,
+        "areas": {"desertification_pct": 60},
+        "percentage_denominator": denominator,
+    }
+    assert not _ae().evaluate_alerts(None, fvc_result=result)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "quality",
+    [
+        {"assessment_status": "not_assessable"},
+        {"assessment_status": "unknown"},
+        {"assessment_status": None},
+        {"note": "تباين NDVI ضئيل (قيم طرفيّة متقاربة) — FVC غير موثوق"},
+        {"assessment_status": "assessed", "note": "unreliable"},
+        {"assessment_status": "assessed", "assessment_reason": "insufficient_ndvi_contrast"},
+    ],
+)
+def test_fvc_unassessable_or_inconsistent_quality_is_withheld(quality):
+    result = {"coverage_pct": 100, "areas": {"desertification_pct": 100}, **quality}
+    assert _ae().evaluate_alerts(None, fvc_result=result) == []
+
+
+# Carrier C15. PR 1935 and PR 1975 each rewrote the desertification block with guards of
+# their own, and the FVC producer emits only the second set. Every refusal below sets one
+# field and nothing else, so removing any single guard lets its own case through.
+_FVC_ALERTING = {"coverage_pct": 100, "areas": {"desertification_pct": 100}}
+_FVC_REFUSALS = {
+    # PR 1935
+    "status-not-assessed": {"status": "not_assessable"},
+    "status-none": {"status": None},
+    "verdict-withheld": {"verdict_withheld": True},
+    # PR 1975
+    "assessment-status": {"assessment_status": "not_assessable"},
+    "assessment-reason": {"assessment_reason": "insufficient_ndvi_contrast"},
+    "note": {"note": "FVC غير موثوق"},
+    "denominator": {"percentage_denominator": "total_pixels"},
+}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("refusal", _FVC_REFUSALS.values(), ids=_FVC_REFUSALS.keys())
+def test_each_fvc_refusal_alone_withholds_the_desertification_alert(refusal):
+    ae = _ae()
+    assert [a["code"] for a in ae.evaluate_alerts(None, fvc_result=_FVC_ALERTING)] == [
+        "desertification"
+    ]
+    assert ae.evaluate_alerts(None, fvc_result={**_FVC_ALERTING, **refusal}) == []
+
+
+@pytest.mark.unit
+def test_fvc_result_that_passes_every_guard_explicitly_still_alerts():
+    result = {
+        **_FVC_ALERTING,
+        "status": "assessed",
+        "verdict_withheld": False,
+        "assessment_status": "assessed",
+        "assessment_reason": None,
+        "note": None,
+        "percentage_denominator": "valid_pixels",
+    }
+    (alert,) = _ae().evaluate_alerts(None, fvc_result=result)
+    assert alert["code"] == "desertification"
+    assert alert["percentage_denominator"] == "valid_pixels"
+    assert alert["coverage_pct"] == 100
+    assert alert["desertification_pct"] == 100
+    assert "100% من البكسلات الصالحة للرصد" in alert["message_ar"]
+    assert "تغطية الرصد 100% من الشبكة" in alert["message_ar"]
+
+
+class _Percent(float):
+    """A float subclass, as a numpy scalar is."""
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("field", ["coverage_pct", "desertification_pct"])
+def test_fvc_percentage_of_another_numeric_type_is_withheld(field):
+    # Both carried versions read a percentage only when it is exactly an int or a float,
+    # which is what a decoded JSON response holds. Anything else is not evidence here.
+    result = {"coverage_pct": 100, "areas": {"desertification_pct": 100}}
+    if field == "coverage_pct":
+        result[field] = _Percent(100)
+    else:
+        result["areas"][field] = _Percent(100)
+    assert _ae().evaluate_alerts(None, fvc_result=result) == []

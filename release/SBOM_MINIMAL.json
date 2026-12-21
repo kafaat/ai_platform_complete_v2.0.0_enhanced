@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "04877f8f7ac6bd4287286252113bfafcdaa1df60e38a27183997b6aee7106f9c"
+          "content": "a09c9ff14cca664664469b6f86b72a4ead071beb2e4a5c5308d8d61024e3e784"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -7995,7 +7995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a737b6c8c46c19de557722c20d799af7b4bd05ce716f1743b841cf14b6da8e97"
+          "content": "65eec498d1664b61c78a5f4e3e3d01fe040d464f81ad69f04b4211915e0b46f7"
         }
       ],
       "name": "frontend/src/sections/SatellitePage.tsx",
@@ -14845,7 +14845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "41728fd2755dd6fd16318e3796452de7a34caac1674e0a2e53f499b945fa5975"
+          "content": "e3b64062c177b69861ccf099c40086f0e6b942b428bad56eac471737d766b74e"
         }
       ],
       "name": "mobile/sahool_app/lib/features/farm_book/presentation/season_estimate_dialog.dart",
@@ -24055,7 +24055,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cbd6f2ed1018eca78f86161c25017427ec19d155175d5fd262ebfc3f28373290"
+          "content": "791263fec731c432c7aae09cfc018d4cd0db9697bf3bdb7810a7bf31628f5daf"
         }
       ],
       "name": "services/raster-service/fvc.py",
@@ -27585,7 +27585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5f17a1518702dae2a7a0ecfa9abd8bab207539de7fafd297f260fe42f50badb4"
+          "content": "ea85af0af38ba74a41a598d8149b51d02a060d624bb0601c5092b10eb73444eb"
         }
       ],
       "name": "services/sahool-platform/api/canonical_nutrient_ledger.py",
@@ -28265,7 +28265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5a70c35ef78765729b75cf18c00f24cd56e372196b233c607cbba1ea3b89a9eb"
+          "content": "22a825f3c08853e3af2bd189133a38e75b020c50d9a0b3bd5768277cb9651d7a"
         }
       ],
       "name": "services/sahool-platform/api/farm_economics.py",
@@ -28275,7 +28275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ae97ccf86d0ba8559c0d3c7bb9d109b30c4a90308aecc443a2ada0e74b267073"
+          "content": "135d14ce1b07364732f72e6c141d1f775f2fb09f9294129289efb9185fe03378"
         }
       ],
       "name": "services/sahool-platform/api/farm_ledger_amounts.py",
@@ -28295,7 +28295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "95b3a3a1a377ef73197ee0f56ee185bb32686f15baa5738f2784363c68788be2"
+          "content": "a4d4df7260e1aac1c6cae8605dc39fcca796b0499e1c862cb08e70cd04ed2dd1"
         }
       ],
       "name": "services/sahool-platform/api/feasibility_models.py",
@@ -29275,7 +29275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e9301ad5fcf689620a690f3643b6c45307813595c2b1c6639a90e1dc3ae7861d"
+          "content": "0dbf084b484342376ad5540ce992ceffaab0b5cd4ebaa6aae7eb2e08d338b5c8"
         }
       ],
       "name": "services/sahool-platform/api/persisted_canonical_repositories.py",
@@ -29995,7 +29995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05475a7693c2afed242df11e100adb68d16db926340a5c6d07d702035eea5c2d"
+          "content": "68b094e730411bb8313ac4c13aaba75f90ceee946f975244a1572ac8ae0ed262"
         }
       ],
       "name": "services/sahool-platform/api/routers/economics.py",
@@ -30995,7 +30995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c931fe1336fcbe9de6f97766fea6360c6e5b99ff5a97b99d299e986290e48a93"
+          "content": "cbab0afbce6662d873e43bceaba0af5d5a70e289a9e42fc497add99d316f23eb"
         }
       ],
       "name": "services/sahool-platform/api/routers/simple_farm_book.py",
@@ -31945,7 +31945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ee62045726196aa9a772ffacac24f1252c9adef140befa9cb40dbd47c993210d"
+          "content": "17aca230810acfa5da9d0f56c331dea6aafd4d50e7f3eb857342898b73861cc5"
         }
       ],
       "name": "services/sahool-platform/core/alert_engine.py",
@@ -40885,7 +40885,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ff6c9d4d40fa1325f36739a76453a63c05814cff775d7f66f82060af7e5d9904"
+          "content": "3fdf399f3bb262597727bd248f0382cb32d3cebfd0cba91df360b974a082615e"
         }
       ],
       "name": "services/sahool-platform/tests/test_w3_book_policy.py",
@@ -40895,7 +40895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6e987a396969cbbbe6bc215ff21715cff56a9183b9b5db34227c485be74425a1"
+          "content": "d862f584275c6dc1c191def44226cb72cb011c095c9979ab1354857e5b328794"
         }
       ],
       "name": "services/sahool-platform/tests/test_w3_boq.py",
@@ -40935,7 +40935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1ba8eca1b53e940bfa2c74ee2e5693f532e8f75fda1f2da626d62f62e416b6ba"
+          "content": "8f2b1aeaddfc1cf9ffb126ce5e0bf014d547f0ce278a01439639bfd44eb3ede7"
         }
       ],
       "name": "services/sahool-platform/tests/test_w3_energy.py",
@@ -40945,7 +40945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "30d64fc176a057a88301fdfaa3aedd9383a5d7e6b44c50291d62a750834b3c0d"
+          "content": "d32599117ba8dd72554fd5c1cf6bce4ba40cdbb645210222cf0d889ddd882f34"
         }
       ],
       "name": "services/sahool-platform/tests/test_w3_finance.py",
@@ -40965,7 +40965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d351ab7081d4e67dba42ef1364c67acab74da0d623ec01b42d4a5e4d8fdec184"
+          "content": "ab5af07adc15e9919a401933975c292a7b16db8c99efe9dd10cd266b75a631ac"
         }
       ],
       "name": "services/sahool-platform/tests/test_w3_owner_season.py",
@@ -40985,7 +40985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "596cdf022f1351c9c082f8b072cc3f0f3f24ccb8626500493cf9f8bc34ea245a"
+          "content": "776fc1bc48e4ae9350e1999591a758de60391abf970fa30f238d36bc94df76d9"
         }
       ],
       "name": "services/sahool-platform/tests/test_w3_revalidation.py",
@@ -42065,7 +42065,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "084e6ccf4dac3cea5fd4a598a8e8b31649fcc954166db5a0735fc78b10e22af9"
+          "content": "9658a0cad11d06ce6ab4efd5236df94c1d977117e218c5bd7443b166c2128674"
         }
       ],
       "name": "services/soil-service/p5_certification.py",
@@ -42235,7 +42235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "39013b285007afb9a2ec8c10b2e1206ff56546f3b58f2b923cf4ac5ca231dd76"
+          "content": "9df46c4cbc113aaf80f35c88234569793736b4ec6aa51cf3af003424e5dbd69f"
         }
       ],
       "name": "services/soil-service/routers/p5_certification.py",
@@ -42335,7 +42335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e422d81206cea9a2bc335c9df7f5a3391a4028bfe63b0098b4165e27f0fb18b1"
+          "content": "791e8ee8a418a2d95eb9b11aab9f3cd11bd2b418c539bc170372e25f504ab8b4"
         }
       ],
       "name": "services/soil-service/spatial_validation.py",
@@ -42355,7 +42355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ba6661530ec72e5f4d9bced59b0cf85a6a0edd27ee2991d62edd67f1cf272970"
+          "content": "49f9438a1592e2800e3b289707139285b6a3acd302d46840159f54487d19a863"
         }
       ],
       "name": "services/soil-service/standards_registry.py",
@@ -42615,7 +42615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "90fd08170d16e0ed05b17eccf7bd8a4b21d7e150b2483b2fc6af7b8e6952e276"
+          "content": "95dc8d98ca687151607ffc79c7626908c86a8da32896169f6f847204d3384f24"
         }
       ],
       "name": "services/soil-service/test_soil_p2_products.py",
@@ -42695,7 +42695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7523d414646cee0da573f9dd74c931aa177251756ac3e38042aa5703ba58ce38"
+          "content": "7f85e2236370675fa6fb6170c469168450892e17f5864e4ea94f98d69bf3d950"
         }
       ],
       "name": "services/soil-service/test_soil_p5_calibration_evaluation_owner.py",
@@ -42715,7 +42715,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cfc48ea17c95935749363f17fccfc70b5f075dabf2d6a5502c7ef75a7dbd2ac8"
+          "content": "5795cc06164b0f555fab179f37c7531f9d17e0f0431d081ccd09a01b8a20cf59"
         }
       ],
       "name": "services/soil-service/test_soil_p5_certification.py",
@@ -42735,7 +42735,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a29280b0d7abc10c76740897f8ab22e3071928190e91ee634fe2ac6f2cc119c3"
+          "content": "5941575ccf234bf5cbedadc44347687323d3cf53a52755ab8a94f5c99cb016f2"
         }
       ],
       "name": "services/soil-service/test_soil_p5_leakage_and_dedup.py",
@@ -42875,7 +42875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "75f1b1b56299bc8c2dc47a8cf0cfe3aab490c851edd59798cb3fc515c0bb22c9"
+          "content": "658eef6be0836a3253ac52418fbfc699071039beba8546f7a47727b98ad65ff2"
         }
       ],
       "name": "services/soil-service/test_soil_standards_compliance.py",
@@ -45595,7 +45595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ce7350185d9504facbd124349672200b48a0e560d47bec0734b6fab19d537eea"
+          "content": "39ca7776b3105e0aa3c163af6d2737e932d7f710daf77ca8c0c4f1c892e6a443"
         }
       ],
       "name": "shared/contracts/soil/p5.py",
@@ -45755,7 +45755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6131319104fd82143e7d48e4a2f216523612199a5accc3c6f7820bc49ded7368"
+          "content": "f235e9d479590181e6218dfc91e7801db5283574e0d6e4c6321b372929592da1"
         }
       ],
       "name": "shared/farmland/lifecycle_finance.py",
@@ -45765,7 +45765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1db0bcf1e6689da8827db519314568ca98b08933ddbdb65a0aac54adce5fdc84"
+          "content": "21ab1ac471d3194ee909fcdb71d9344430277c9e708375d2fb74abb45bd4dfeb"
         }
       ],
       "name": "shared/farmland/project_cashflows.py",

@@ -54,6 +54,23 @@ def _observed(result):
     return _pct(result.get("coverage_pct")), areas if isinstance(areas, dict) else {}
 
 
+def _fvc_assessed(result: dict) -> bool:
+    """Whether an FVC result says its own percentages can be read as an assessment.
+
+    The FVC producer sets ``assessment_status`` and ``assessment_reason`` and names the
+    denominator of its percentages; its older responses carried only ``note`` for a
+    low-contrast scene and used valid pixels without saying so. A result without these
+    fields is read as before. ``_observed`` separately refuses a result that withholds
+    its verdict or reports a ``status`` other than assessed.
+    """
+    return (
+        result.get("assessment_status", "assessed") == "assessed"
+        and result.get("assessment_reason") is None
+        and result.get("note") is None
+        and result.get("percentage_denominator", "valid_pixels") == "valid_pixels"
+    )
+
+
 def evaluate_alerts(
     state: Any,
     change_result: dict | None = None,
@@ -150,13 +167,20 @@ def evaluate_alerts(
                 percentage_denominator="common_valid_pixels",
             )
 
+    # ── تصحّر / تغطية منخفضة (ربط FVC) — مكبوح على تغطية منخفضة ──
     cov, areas = _observed(fvc_result)
     desert = _pct(areas.get("desertification_pct"))
-    if cov is not None and cov >= _MIN_COVERAGE and desert is not None and desert >= _DESERT_PCT:
+    if (
+        cov is not None
+        and desert is not None
+        and _fvc_assessed(fvc_result)
+        and cov >= _MIN_COVERAGE
+        and desert >= _DESERT_PCT
+    ):
         add(
             WARNING,
             "desertification",
-            f"انخفاض الغطاء النباتي في {desert:g}% من البكسلات المرصودة. "
+            f"تغطية نباتيّة منخفضة على {desert:g}% من البكسلات الصالحة للرصد. "
             f"تغطية الرصد {cov:g}% من الشبكة. تصحّر محتمل.",
             desertification_pct=desert,
             coverage_pct=cov,
