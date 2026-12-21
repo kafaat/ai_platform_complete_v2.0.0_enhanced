@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8235,
+    "files_scanned": 8238,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2342,
-      "tests": 2997,
+      "other": 2344,
+      "tests": 2998,
       "web": 626
     },
-    "unmapped_artifacts": 3922,
+    "unmapped_artifacts": 3923,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4544,
+      "python_functional": 4547,
       "raw": 3691
     },
-    "test_dependency_files": 2331,
-    "test_dependency_edges": 7351,
+    "test_dependency_files": 2332,
+    "test_dependency_edges": 7356,
     "test_dependency_bounded_files": 1364,
     "test_dependency_unresolved_relations": 22
   },
@@ -49857,6 +49857,10 @@
     },
     {
       "path": "tests_v9/test_provision_pg_client.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_pytest_failure_canary.py",
       "kind": "tests"
     },
     {
@@ -104675,6 +104679,44 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_pytest_failure_canary.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "reads_repository_data_file",
+        "subprocess",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "source_read",
+          "line": 30
+        },
+        {
+          "source": "scripts/ci/pytest_failure_canary_guard.py",
+          "kind": "import",
+          "line": 38
+        },
+        {
+          "source": "scripts/ci/pytest_failure_canary_guard.py",
+          "kind": "source_read",
+          "line": 26
+        },
+        {
+          "source": "tests_v9/conftest.py",
+          "kind": "source_read",
+          "line": 30
+        },
+        {
+          "source": "tests_v9/fixtures/known_failure_canary.py",
+          "kind": "source_read",
+          "line": 27
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_python_jose_removed.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -110384,12 +110426,12 @@
         {
           "source": "conftest.py",
           "kind": "source_read",
-          "line": 705
+          "line": 717
         },
         {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 3128
+          "line": 3208
         }
       ],
       "unresolved": []
