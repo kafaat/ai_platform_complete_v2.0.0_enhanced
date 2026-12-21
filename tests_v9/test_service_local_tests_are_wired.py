@@ -168,15 +168,21 @@ a standard-library name) is taken instead of the real one and can end the run wi
 path, and this file run the same way would import the planted module too. So can
 ``sitecustomize``, ``usercustomize`` or a ``.pth`` file (lab receipt 1976-v6, X01 and
 X07). No reading of the workflows and of ``conftest.py`` files sees this class, and naming
-it here does not close it; only a step in the same job that runs a test known to fail by
-the same command and requires it to fail would. The values of the ini keys
+it here does not close it. What answers it is a step that runs:
+scripts/ci/pytest_failure_canary_guard.py, the last test step of the two jobs whose
+commands count here (Unit Tests and Runtime Real Smoke), runs one test that always fails by
+both spellings, ``pytest`` and ``python -m pytest``, and requires status 1 and a last line
+that counts one failed test (tests_v9/test_pytest_failure_canary.py). That shows a failure
+can fail those jobs at that point, not that every failure does: a replacement that lets
+that one file fail and hides the others passes it. The values of the ini keys
 other than ``addopts`` are not read. A step that reaches the environment file or the PATH
 file without naming it, what the directory of the one allowed PATH line holds, and an
 action (``uses:``) that sets the environment are not seen. A body of ``run_group`` that tells the test's
 stand-in from real python or from CI (``$0``, ``BASH_EXECUTION_STRING``, the bytes or the
 path of ``python``, ``python -V``, elapsed time) passes the body test and lets a failure
 through on the runner (hospital verdict on PR 1976 at eaa6d5b4, K01 to K05 and K10); only
-a step that runs a test known to fail and requires a non-zero exit would see it. No job
+a step that calls ``run_group`` itself on a test known to fail and requires a non-zero exit
+would see it, and the canary step above does not call it. No job
 runs here: this reads what the workflows say, and the proof that a file ran is its job's
 own log.
 
