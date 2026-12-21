@@ -11,20 +11,27 @@
 #
 # Build path (the same on Linux Engine, WSL2 and Docker Desktop):
 #   1. start scripts/dev/compose.local-cache.yml (devpi + apt-cacher-ng on network sahool-lcache);
-#   2. use the `docker`-driver builder (BUILDX_BUILDER=default), and write a temporary, untracked
-#      override that sets `build.network: sahool-lcache` for the service;
-#   3. run a throwaway probe build on that same path: its RUN steps do `apt-get update` through
-#      apt-cacher-ng and `pip download` a real wheel through devpi. A failed probe stops here.
-#   4. `docker compose build` the service with COMPOSE_PARALLEL_LIMIT=1, and print the time.
-# The builds never use host ports, and no cache port is published beyond 127.0.0.1.
+#   2. create, if missing, the buildx builder `sahool-lcache` (docker-container driver, attached
+#      to that network with --driver-opt network=sahool-lcache). It is selected per command with
+#      --builder only; this script never runs `buildx use`;
+#   3. run a throwaway probe build with that builder: its RUN steps do `apt-get update` through
+#      apt-cacher-ng and `pip download` a real wheel through devpi. A failed probe stops here;
+#   4. `docker compose build --builder sahool-lcache` the service, with COMPOSE_PARALLEL_LIMIT=1,
+#      and print the time.
+# Builds use no host port. No cache port is published beyond 127.0.0.1.
+# Remove the builder with:  docker buildx rm sahool-lcache
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CACHE_COMPOSE="$ROOT/scripts/dev/compose.local-cache.yml"
 NETWORK="sahool-lcache"
+BUILDER="sahool-lcache"
+BUILDKIT_IMAGE="moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"
 PIP_URL="${LCACHE_PIP_INDEX_URL:-http://devpi:3141/root/pypi/+simple/}"
 PIP_HOST="${LCACHE_PIP_TRUSTED_HOST:-devpi}"
 APT_URL="${LCACHE_DEBIAN_MIRROR:-http://apt-cacher-ng:3142/deb.debian.org}"
+# The probe image is Debian, so the probe always uses the Debian form of the mirror.
+PROBE_APT_URL="http://apt-cacher-ng:3142/deb.debian.org"
 PROBE_WHEEL="${LCACHE_PROBE_WHEEL:-numpy==2.5.3}"
 PROBE_IMAGE="python:3.12.15-slim-bookworm@sha256:6a0e06f5ba0b373d051aabd3fffb9b873f27f9a2a3a14bcbe37dee6f0e3bbc70"
 
@@ -32,8 +39,8 @@ mode=cache
 service=""
 for arg in "$@"; do
   case "$arg" in
-    --probe-only) mode=probe ;;
-    --direct) mode=direct ;;
+    --probe-only) [ "$mode" = direct ] && { echo "--probe-only and --direct exclude each other" >&2; exit 2; }; mode=probe ;;
+    --direct) [ "$mode" = probe ] && { echo "--probe-only and --direct exclude each other" >&2; exit 2; }; mode=direct ;;
     -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
     -*) echo "unknown option: $arg" >&2; exit 2 ;;
     *) service="$arg" ;;
@@ -47,25 +54,32 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-export BUILDX_BUILDER=default
 export COMPOSE_PARALLEL_LIMIT=1
-export DOCKER_BUILDKIT=1
 # docker-compose.v9.yml requires both for the immutable build identity.
 export TESTED_SHA="${TESTED_SHA:-$(git -C "$ROOT" rev-parse HEAD)}"
 export SAHOOL_BUILD_ID="${SAHOOL_BUILD_ID:-local-${TESTED_SHA:0:12}}"
 
-require_docker_driver() {
-  local driver
-  driver="$(docker buildx inspect default 2>/dev/null | awk '/^Driver:/ {print $2; exit}')"
-  if [ "$driver" != "docker" ]; then
-    echo "builder 'default' uses driver '${driver:-unknown}', expected 'docker'." >&2
-    echo "build.network on a user-defined network is used through the docker driver only." >&2
-    exit 3
-  fi
-}
-
 start_caches() {
   docker compose -f "$CACHE_COMPOSE" up -d --build --wait
+}
+
+# A user-defined network cannot be a `build.network` (BuildKit accepts only default, host and
+# none there). The builder container itself joins the cache network instead, and its RUN steps
+# share its network namespace (--oci-worker-net=host), so Docker's DNS resolves `devpi`.
+ensure_builder() {
+  local info
+  if ! info="$(docker buildx inspect "$BUILDER" 2>/dev/null)"; then
+    echo "creating buildx builder $BUILDER (remove later with: docker buildx rm $BUILDER)"
+    docker buildx create --name "$BUILDER" --driver docker-container \
+      --driver-opt "network=$NETWORK" --driver-opt "image=$BUILDKIT_IMAGE" \
+      --buildkitd-flags "--oci-worker-net=host"
+    info="$(docker buildx inspect --bootstrap "$BUILDER")"
+  fi
+  if ! grep -Eq '^Driver:[[:space:]]+docker-container' <<<"$info" || ! grep -q "network=\"\?$NETWORK" <<<"$info"; then
+    echo "builder $BUILDER is not a docker-container builder on network $NETWORK." >&2
+    echo "remove it with 'docker buildx rm $BUILDER' and run this script again." >&2
+    exit 3
+  fi
 }
 
 probe() {
@@ -82,59 +96,39 @@ RUN sed -i -e "s|http://deb.debian.org/debian-security|\${DEBIAN_MIRROR%/}/debia
 RUN pip download --no-deps --dest /tmp/w --index-url "\$PIP_INDEX_URL" \\
       --trusted-host "\$PIP_TRUSTED_HOST" "$PROBE_WHEEL" && ls -l /tmp/w
 EOF
-  cat >"$tmp/probe/compose.yml" <<EOF
-name: sahool-lcache-probe
-services:
-  probe:
-    build:
-      context: .
-      network: $NETWORK
-      args:
-        DEBIAN_MIRROR: "$APT_URL"
-        PIP_INDEX_URL: "$PIP_URL"
-        PIP_TRUSTED_HOST: "$PIP_HOST"
-    image: sahool-lcache-probe:local
-networks:
-  default:
-    name: $NETWORK
-    external: true
-EOF
-  echo "probe: RUN steps on network $NETWORK -> $APT_URL and $PIP_URL ($PROBE_WHEEL)"
-  docker compose -f "$tmp/probe/compose.yml" build --no-cache --progress plain probe
+  echo "probe: RUN steps via builder $BUILDER -> $PROBE_APT_URL and $PIP_URL ($PROBE_WHEEL)"
+  # No --load: the probe image is thrown away, only the RUN steps matter.
+  docker buildx build --builder "$BUILDER" --no-cache --progress plain \
+    --build-arg "DEBIAN_MIRROR=$PROBE_APT_URL" \
+    --build-arg "PIP_INDEX_URL=$PIP_URL" \
+    --build-arg "PIP_TRUSTED_HOST=$PIP_HOST" \
+    "$tmp/probe"
   echo "probe: OK"
 }
 
 build_service() {
-  local -a files=(-f "$ROOT/docker-compose.v9.yml")
   local -a args=()
   if [ "$mode" = cache ]; then
-    cat >"$tmp/override.yml" <<EOF
-services:
-  $service:
-    build:
-      network: $NETWORK
-EOF
-    files+=(-f "$tmp/override.yml")
     # PIP_TRUSTED_HOST is needed only because the local devpi endpoint is plain HTTP.
     # Upstream (devpi -> pypi.org) stays HTTPS with certificate verification.
-    args=(--build-arg "PIP_INDEX_URL=$PIP_URL"
+    args=(--builder "$BUILDER"
+          --build-arg "PIP_INDEX_URL=$PIP_URL"
           --build-arg "PIP_TRUSTED_HOST=$PIP_HOST"
           --build-arg "DEBIAN_MIRROR=$APT_URL")
   else
     args=(--build-arg "PIP_INDEX_URL=https://pypi.org/simple"
-          --build-arg "PIP_TRUSTED_HOST="
           --build-arg "DEBIAN_MIRROR=")
   fi
   local start end
   start="$(date +%s)"
-  docker compose --project-directory "$ROOT" "${files[@]}" build --progress plain "${args[@]}" "$service"
+  docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.v9.yml" \
+    build --progress plain "${args[@]}" "$service"
   end="$(date +%s)"
   echo "elapsed: $((end - start)) s  (service=$service mode=$mode)"
 }
 
-require_docker_driver
 case "$mode" in
-  probe) start_caches; probe ;;
-  cache) start_caches; probe; build_service ;;
+  probe) start_caches; ensure_builder; probe ;;
+  cache) start_caches; ensure_builder; probe; build_service ;;
   direct) build_service ;;
 esac

@@ -11,10 +11,11 @@
 #   apt-cacher-ng  caching proxy for apt, in path-style mirror form.
 #                  Builds use  DEBIAN_MIRROR=http://apt-cacher-ng:3142/deb.debian.org
 #
-# How builds reach the caches: scripts/dev/local_build.sh (.ps1) builds with the `docker`
-# driver builder and a temporary, untracked override that sets `build.network:
-# sahool-lcache`, so RUN steps resolve `devpi` and `apt-cacher-ng` by service name. It
-# first runs a throwaway probe build on that same path and stops if the probe fails.
+# How builds reach the caches: scripts/dev/local_build.sh (.ps1) builds with the buildx
+# builder `sahool-lcache` (docker-container driver, --driver-opt network=sahool-lcache), whose
+# RUN steps resolve `devpi` and `apt-cacher-ng` by service name. A user-defined network
+# cannot be a `build.network` (BuildKit accepts only default, host and none). The helper
+# first runs a throwaway probe build with that builder and stops if the probe fails.
 # Builds need no host port. The 127.0.0.1 ports are for the operator only (stats, manual
 # checks) and are never published on other interfaces.
 #

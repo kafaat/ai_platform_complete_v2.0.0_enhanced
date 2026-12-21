@@ -118,8 +118,12 @@ Dockerfile `ARG`s. Use build arguments:
 | Build argument | Dockerfiles that declare it (`ARG`, counted 2026-12-21) | Cache value |
 |---|---|---|
 | `PIP_INDEX_URL` | 34 of the 35 Dockerfiles under `services/`, `agents/`, `bots/` | `http://devpi:3141/root/pypi/+simple/` |
-| `PIP_TRUSTED_HOST` | same | `devpi` |
+| `PIP_TRUSTED_HOST` | 32 of the same 35 | `devpi` |
 | `DEBIAN_MIRROR` | 28 of the same 35 | `http://apt-cacher-ng:3142/deb.debian.org` |
+
+`services/knowledge-graph` and `services/rag-retrieval` accept `PIP_INDEX_URL` but not
+`PIP_TRUSTED_HOST`, so pip there refuses the plain-HTTP devpi: build them with `--direct`.
+`services/model-registry-adapter` declares neither pip argument.
 
 `PIP_TRUSTED_HOST=devpi` is needed only because the local devpi endpoint is plain HTTP inside
 the build network. Do not set `PIP_TRUSTED_HOST` for an HTTPS mirror with a valid certificate
@@ -140,8 +144,8 @@ against the `sha256` in the index link; apt still checks the Debian repository s
   apt asks for `http://apt-cacher-ng:3142/deb.debian.org/debian/...`. apt-cacher-ng's manual
   documents this form, the upstream host name as the first path component of the proxy URL,
   as an alternative to configuring it as an apt proxy. The one Ubuntu-based Dockerfile
-  rewrites `archive.ubuntu.com/ubuntu` instead; for it use
-  `LCACHE_DEBIAN_MIRROR=http://apt-cacher-ng:3142/archive.ubuntu.com`.
+  rewrites `archive.ubuntu.com/ubuntu` instead, and this value does not fit it: it is not
+  covered by the cache.
 
 Both images are built from digest-pinned official bases (`python:3.12.15-slim-bookworm`,
 `debian:bookworm-20261123-slim`) with a pinned `devpi-server==6.21.0`.
@@ -149,22 +153,42 @@ Both images are built from digest-pinned official bases (`python:3.12.15-slim-bo
 ### How the build reaches the caches
 
 `127.0.0.1` inside a build container is the container itself, and a port published on the
-host's `127.0.0.1` is not reachable through `host-gateway` on Linux Engine. So the builds do
-not use host ports at all. The caches sit on the Docker network `sahool-lcache`, and the
-helper builds with the `docker`-driver builder (`BUILDX_BUILDER=default`) and a temporary,
-untracked override that sets `build.network: sahool-lcache` for the one service. `RUN`
-steps then reach `devpi` and `apt-cacher-ng` by name. This is the same path on Linux Engine,
-WSL2 and Docker Desktop (Windows/macOS). The 127.0.0.1 ports (3141, 3142; change them with
-`LCACHE_DEVPI_PORT`/`LCACHE_APT_PORT`) are for the operator's own checks only. Never publish
-them on `0.0.0.0`.
+host's `127.0.0.1` is not reachable through `host-gateway` on Linux Engine. A
+`build.network: sahool-lcache` does not work either: Compose builds through buildx bake, and
+BuildKit accepts only `default`, `host` and `none` as a build network ("network mode not
+supported by buildkit … use the network driver-opt in buildx create").
 
-A container on the network reaching `devpi:3141` does not prove that `RUN` steps can, because
-the build network is the builder's. The helper therefore first runs a throwaway probe build
-(Dockerfile in a temp directory, not in the repo) through the same `build.network` path. Its
-`RUN` steps run `apt-get update` through apt-cacher-ng and `pip download numpy==2.5.3 --no-deps`
-through devpi. The helper stops if the probe fails. A `docker-container` buildx builder
-generally does not reach user-defined networks, so the helper refuses to run unless the
-`default` builder uses the `docker` driver.
+So the builder itself joins the cache network. The helper creates, only if missing, a buildx
+builder named `sahool-lcache`:
+
+```bash
+docker buildx create --name sahool-lcache --driver docker-container \
+  --driver-opt network=sahool-lcache \
+  --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138e… \
+  --buildkitd-flags --oci-worker-net=host
+```
+
+The BuildKit container sits on `sahool-lcache`, and its `RUN` steps share its network
+namespace (`--oci-worker-net=host` means the builder container's network, not the machine's),
+so Docker's DNS resolves `devpi` and `apt-cacher-ng` by name. The helper selects the builder
+per command with `--builder sahool-lcache` (`docker compose build --builder`, `docker buildx
+build --builder`) and never runs `docker buildx use`, so the machine's default builder is left
+alone. This is the same path on Linux Engine, WSL2 and Docker Desktop (Windows/macOS). Builds
+need no host port. The 127.0.0.1 ports (3141, 3142; change them with
+`LCACHE_DEVPI_PORT`/`LCACHE_APT_PORT`) are for the operator's own checks only. Never publish
+them on `0.0.0.0`. Remove the builder with `docker buildx rm sahool-lcache`.
+
+A `docker-container` builder keeps its result in its own store. `docker compose build` exports
+the built image into the local image store (the equivalent of buildx `--load`, output
+`type=docker`). That costs an export and import of the whole image per build, in time and
+disk, which the elapsed time includes. Check with `docker image ls` after the build. The probe
+is not loaded at all.
+
+A container on the network reaching `devpi:3141` does not prove that `RUN` steps can. The
+helper therefore first runs a throwaway probe build (Dockerfile in a temp directory, not in the
+repo) with the same builder. Its `RUN` steps run `apt-get update` through
+`http://apt-cacher-ng:3142/deb.debian.org` and `pip download numpy==2.5.3 --no-deps` through
+devpi. The helper stops if the probe fails.
 
 ### Usage
 
@@ -205,7 +229,8 @@ docker run --rm python:3.12.15-slim-bookworm \
 ```
 
 Compare `--direct`, cold (first cache build) and warm (second build after
-`docker builder prune -f`, so the layer cache does not hide the download) elapsed times. Prove
+`docker buildx prune --builder sahool-lcache -f`, so the layer cache does not hide the
+download) elapsed times. Prove
 reuse from the caches themselves: `docker compose -f scripts/dev/compose.local-cache.yml logs`
 and the size of the `sahool-lcache_devpi-data` and `sahool-lcache_apt-cache` volumes
 (`docker system df -v`). Static checks of these files prove nothing about the cache's effect.
