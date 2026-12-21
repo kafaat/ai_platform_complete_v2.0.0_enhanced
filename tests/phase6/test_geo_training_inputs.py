@@ -138,6 +138,23 @@ def test_latitude_or_longitude_out_of_range_is_refused(samples, location):
         build_geo_training_dataset(samples, **OPTIONS)
 
 
+@pytest.mark.parametrize(
+    "location",
+    [
+        {"latitude": 90.0},
+        {"latitude": -90.0},
+        {"longitude": -180.0},
+    ],
+)
+def test_latitude_or_longitude_on_the_inclusive_boundary_is_accepted(samples, location):
+    samples[0] = replace(samples[0], **location)
+    result = build_geo_training_dataset(samples, **OPTIONS)
+    assert result["manifest"]["split"]["train"] == ["train"]
+    assert result["manifest"]["split"]["excluded"] == {}
+    expected = [location.get("latitude", 15.0), location.get("longitude", 44.1)]
+    assert result["train"][0]["location"] == expected
+
+
 def test_negative_gps_accuracy_is_refused(samples):
     samples[0] = replace(samples[0], gps_accuracy_m=-0.5)
     with pytest.raises(ValueError, match=REFUSED_INPUT):
