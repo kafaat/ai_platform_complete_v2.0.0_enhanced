@@ -404,7 +404,10 @@ async def simulate_season_endpoint(
             window_start=start,
         )
     )
-    window_warnings = window.warnings_ar()
+    window_warnings = list(window.warnings_ar())
+    irrigation_coverage = historical_context["quality"]["irrigation_coverage"]
+    if irrigation_coverage["event_count"] and not irrigation_coverage["complete"]:
+        window_warnings.append("قياسات الري غير مكتملة. لم يُستخدم المجموع الجزئي في المحاكاة.")
 
     # ٥) حفظ النتائج على صفّ الموسم (+ وقت التشغيل).
     ran_at = datetime.now(UTC)
@@ -507,7 +510,10 @@ async def simulate_season_endpoint(
                 "context": {
                     "crop": historical_context["manual_record"].get("crop") or {"crop": crop},
                     "soil": {"status": "missing", "reason": "not supplied by season simulation"},
-                    "irrigation": {"measured_total_mm": composed_inputs["irrigation_mm_total"]},
+                    "irrigation": {
+                        "measured_total_mm": composed_inputs["irrigation_mm_total"],
+                        "event_coverage": irrigation_coverage,
+                    },
                     "weather": {
                         "source": historical_context["weather"]["source"],
                         "day_count": historical_context["weather"]["day_count"],

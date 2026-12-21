@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8218,
+    "files_scanned": 8232,
     "files_by_kind": {
-      "backend": 1344,
+      "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2339,
-      "tests": 2988,
+      "other": 2340,
+      "tests": 2996,
       "web": 626
     },
-    "unmapped_artifacts": 3910,
+    "unmapped_artifacts": 3921,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4528,
+      "python_functional": 4542,
       "raw": 3690
     },
-    "test_dependency_files": 2322,
-    "test_dependency_edges": 7312,
-    "test_dependency_bounded_files": 1356,
+    "test_dependency_files": 2330,
+    "test_dependency_edges": 7349,
+    "test_dependency_bounded_files": 1364,
     "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
@@ -1286,75 +1286,75 @@
           "score": 12
         },
         {
-          "value": "/v1/activation/evidence-receipts @ services/decision-service/main.py:1777",
+          "value": "/v1/activation/evidence-receipts @ services/decision-service/main.py:1787",
           "score": 12
         },
         {
-          "value": "/v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1851",
+          "value": "/v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1861",
           "score": 12
         },
         {
-          "value": "/v1/activation/irr_f01_reservation @ services/decision-service/main.py:1975",
+          "value": "/v1/activation/irr_f01_reservation @ services/decision-service/main.py:1985",
           "score": 12
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/begin @ services/decision-service/main.py:1919",
+          "value": "/v1/activation/irr_f01_reservation/begin @ services/decision-service/main.py:1929",
           "score": 12
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/complete @ services/decision-service/main.py:1930",
+          "value": "/v1/activation/irr_f01_reservation/complete @ services/decision-service/main.py:1940",
           "score": 12
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/enforce @ services/decision-service/main.py:1894",
+          "value": "/v1/activation/irr_f01_reservation/enforce @ services/decision-service/main.py:1904",
           "score": 12
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/probe @ services/decision-service/main.py:1982",
+          "value": "/v1/activation/irr_f01_reservation/probe @ services/decision-service/main.py:1992",
           "score": 12
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/reset @ services/decision-service/main.py:1964",
+          "value": "/v1/activation/irr_f01_reservation/reset @ services/decision-service/main.py:1974",
           "score": 12
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/revoke @ services/decision-service/main.py:1949",
+          "value": "/v1/activation/irr_f01_reservation/revoke @ services/decision-service/main.py:1959",
           "score": 12
         },
         {
-          "value": "/v1/activation/satellite_cdse @ services/decision-service/main.py:2072",
+          "value": "/v1/activation/satellite_cdse @ services/decision-service/main.py:2082",
           "score": 12
         },
         {
-          "value": "/v1/activation/satellite_cdse/begin @ services/decision-service/main.py:2012",
+          "value": "/v1/activation/satellite_cdse/begin @ services/decision-service/main.py:2022",
           "score": 12
         },
         {
-          "value": "/v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2025",
+          "value": "/v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2035",
           "score": 12
         },
         {
-          "value": "/v1/activation/satellite_cdse/probe @ services/decision-service/main.py:2088",
+          "value": "/v1/activation/satellite_cdse/probe @ services/decision-service/main.py:2098",
           "score": 12
         },
         {
-          "value": "/v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2059",
+          "value": "/v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2069",
           "score": 12
         },
         {
-          "value": "/v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2044",
+          "value": "/v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2054",
           "score": 12
         },
         {
-          "value": "/v1/activation/satellite_cdse/source @ services/decision-service/main.py:2079",
+          "value": "/v1/activation/satellite_cdse/source @ services/decision-service/main.py:2089",
           "score": 12
         },
         {
-          "value": "/v1/context-snapshots @ services/decision-service/main.py:3268",
+          "value": "/v1/context-snapshots @ services/decision-service/main.py:3278",
           "score": 12
         },
         {
-          "value": "/v1/context-snapshots/{snapshot_id} @ services/decision-service/main.py:3300",
+          "value": "/v1/context-snapshots/{snapshot_id} @ services/decision-service/main.py:3310",
           "score": 12
         },
         {
@@ -1390,7 +1390,7 @@
           "score": 12
         },
         {
-          "value": "/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/decision-service/main.py:1588",
+          "value": "/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/decision-service/main.py:1598",
           "score": 12
         },
         {
@@ -1418,31 +1418,31 @@
           "score": 12
         },
         {
-          "value": "/v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/decision-service/main.py:1514",
+          "value": "/v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/decision-service/main.py:1524",
           "score": 12
         },
         {
-          "value": "/v1/execution-requests @ services/decision-service/main.py:2119",
+          "value": "/v1/execution-requests @ services/decision-service/main.py:2129",
           "score": 12
         },
         {
-          "value": "/v1/execution-requests/recovery @ services/decision-service/main.py:2148",
+          "value": "/v1/execution-requests/recovery @ services/decision-service/main.py:2158",
           "score": 12
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/claim @ services/decision-service/main.py:2170",
+          "value": "/v1/execution-requests/{execution_request_id}/claim @ services/decision-service/main.py:2180",
           "score": 12
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/observation-context @ services/decision-service/main.py:2248",
+          "value": "/v1/execution-requests/{execution_request_id}/observation-context @ services/decision-service/main.py:2258",
           "score": 12
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2202",
+          "value": "/v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2212",
           "score": 12
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2265",
+          "value": "/v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2275",
           "score": 12
         },
         {
@@ -1450,27 +1450,27 @@
           "score": 12
         },
         {
-          "value": "/v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2591",
+          "value": "/v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2601",
           "score": 12
         },
         {
-          "value": "/v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2632",
+          "value": "/v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2642",
           "score": 12
         },
         {
-          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2678",
+          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2688",
           "score": 12
         },
         {
-          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan @ services/decision-service/main.py:2891",
+          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan @ services/decision-service/main.py:2901",
           "score": 12
         },
         {
-          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/verification @ services/decision-service/main.py:2851",
+          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/verification @ services/decision-service/main.py:2861",
           "score": 12
         },
         {
-          "value": "/v1/learning/activation-requests @ services/decision-service/main.py:2496",
+          "value": "/v1/learning/activation-requests @ services/decision-service/main.py:2506",
           "score": 12
         },
         {
@@ -1478,7 +1478,7 @@
           "score": 12
         },
         {
-          "value": "/v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2539",
+          "value": "/v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2549",
           "score": 12
         },
         {
@@ -1486,63 +1486,63 @@
           "score": 12
         },
         {
-          "value": "/v1/learning/calibration-dataset @ services/decision-service/main.py:2359",
+          "value": "/v1/learning/calibration-dataset @ services/decision-service/main.py:2369",
           "score": 12
         },
         {
-          "value": "/v1/learning/evaluation-runs @ services/decision-service/main.py:2401",
+          "value": "/v1/learning/evaluation-runs @ services/decision-service/main.py:2411",
           "score": 12
         },
         {
-          "value": "/v1/learning/models/{model_id}/active-state @ services/decision-service/main.py:2819",
+          "value": "/v1/learning/models/{model_id}/active-state @ services/decision-service/main.py:2829",
           "score": 12
         },
         {
-          "value": "/v1/learning/monitoring-snapshots @ services/decision-service/main.py:2929",
+          "value": "/v1/learning/monitoring-snapshots @ services/decision-service/main.py:2939",
           "score": 12
         },
         {
-          "value": "/v1/learning/promotion-decisions @ services/decision-service/main.py:2460",
+          "value": "/v1/learning/promotion-decisions @ services/decision-service/main.py:2470",
           "score": 12
         },
         {
-          "value": "/v1/learning/reconcile-evidence @ services/decision-service/main.py:3237",
+          "value": "/v1/learning/reconcile-evidence @ services/decision-service/main.py:3247",
           "score": 12
         },
         {
-          "value": "/v1/learning/retraining-requests @ services/decision-service/main.py:2971",
+          "value": "/v1/learning/retraining-requests @ services/decision-service/main.py:2981",
           "score": 12
         },
         {
-          "value": "/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt @ services/decision-service/main.py:3140",
+          "value": "/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt @ services/decision-service/main.py:3150",
           "score": 12
         },
         {
-          "value": "/v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2715",
+          "value": "/v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2725",
           "score": 12
         },
         {
-          "value": "/v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2751",
+          "value": "/v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2761",
           "score": 12
         },
         {
-          "value": "/v1/learning/rollout-plans/{rollout_plan_id}/receipt @ services/decision-service/main.py:3098",
+          "value": "/v1/learning/rollout-plans/{rollout_plan_id}/receipt @ services/decision-service/main.py:3108",
           "score": 12
         },
         {
-          "value": "/v1/learning/runtime-schedules @ services/decision-service/main.py:3189",
+          "value": "/v1/learning/runtime-schedules @ services/decision-service/main.py:3199",
           "score": 12
         },
         {
-          "value": "/v1/learning/runtime-work @ services/decision-service/main.py:3002",
+          "value": "/v1/learning/runtime-work @ services/decision-service/main.py:3012",
           "score": 12
         },
         {
-          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3044",
+          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3054",
           "score": 12
         },
         {
-          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3068",
+          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3078",
           "score": 12
         },
         {
@@ -1562,7 +1562,7 @@
           "score": 12
         },
         {
-          "value": "/v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2324",
+          "value": "/v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2334",
           "score": 12
         },
         {
@@ -1570,7 +1570,7 @@
           "score": 12
         },
         {
-          "value": "/v1/reservation-dispatch-intents @ services/decision-service/main.py:1647",
+          "value": "/v1/reservation-dispatch-intents @ services/decision-service/main.py:1657",
           "score": 12
         }
       ],
@@ -1863,11 +1863,11 @@
           "score": 12
         },
         {
-          "value": "irrigation.reservation.dispatch_failed @ services/decision-service/persistence.py:2597",
+          "value": "irrigation.reservation.dispatch_failed @ services/decision-service/persistence.py:2663",
           "score": 12
         },
         {
-          "value": "irrigation.reservation.dispatch_requested @ services/decision-service/persistence.py:2596",
+          "value": "irrigation.reservation.dispatch_requested @ services/decision-service/persistence.py:2662",
           "score": 12
         },
         {
@@ -7369,7 +7369,7 @@
           "score": 14
         },
         {
-          "value": "/api/v1/fields/{field_id}/seasons/{season_id}/state @ services/sahool-platform/api/routers/seasons.py:586",
+          "value": "/api/v1/fields/{field_id}/seasons/{season_id}/state @ services/sahool-platform/api/routers/seasons.py:592",
           "score": 14
         },
         {
@@ -8720,6 +8720,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_season_cost_reconciliation.py",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
           "path": "tests_v9/test_season_edge_attestation.py",
           "score": 14,
           "signals": [
@@ -9038,6 +9046,14 @@
           ]
         },
         {
+          "path": "scripts/audit/season_cost_reconciliation.py",
+          "score": 14,
+          "signals": [
+            "path:season",
+            "content:season"
+          ]
+        },
+        {
           "path": "scripts/e2e/season_gateway_live_gate.py",
           "score": 14,
           "signals": [
@@ -9123,9 +9139,9 @@
         "events": 48,
         "web": 19,
         "mobile": 17,
-        "tests": 75,
+        "tests": 76,
         "governance": 0,
-        "other_evidence": 16
+        "other_evidence": 17
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -19481,15 +19497,15 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/fields/{field_id}/yield-map-records @ services/sahool-platform/api/routers/yield_map_ingestion.py:291",
+          "value": "/api/v1/fields/{field_id}/yield-map-records @ services/sahool-platform/api/routers/yield_map_ingestion.py:321",
           "score": 48
         },
         {
-          "value": "/api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:254",
+          "value": "/api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:284",
           "score": 48
         },
         {
-          "value": "/api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:80",
+          "value": "/api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:82",
           "score": 48
         },
         {
@@ -19561,7 +19577,7 @@
       ],
       "events": [
         {
-          "value": "api.routers.yield_map_ingestion._assert_field_in_tenant @ services/sahool-platform/tests/test_yield_map_ingestion.py:360",
+          "value": "api.routers.yield_map_ingestion._assert_field_in_tenant @ services/sahool-platform/tests/test_yield_map_ingestion.py:362",
           "score": 48
         }
       ],
@@ -20516,67 +20532,67 @@
           "score": 10
         },
         {
-          "value": "/v1/activation/evidence-receipts @ services/decision-service/main.py:1777",
+          "value": "/v1/activation/evidence-receipts @ services/decision-service/main.py:1787",
           "score": 10
         },
         {
-          "value": "/v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1851",
+          "value": "/v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1861",
           "score": 10
         },
         {
-          "value": "/v1/activation/irr_f01_reservation @ services/decision-service/main.py:1975",
+          "value": "/v1/activation/irr_f01_reservation @ services/decision-service/main.py:1985",
           "score": 10
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/begin @ services/decision-service/main.py:1919",
+          "value": "/v1/activation/irr_f01_reservation/begin @ services/decision-service/main.py:1929",
           "score": 10
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/complete @ services/decision-service/main.py:1930",
+          "value": "/v1/activation/irr_f01_reservation/complete @ services/decision-service/main.py:1940",
           "score": 10
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/enforce @ services/decision-service/main.py:1894",
+          "value": "/v1/activation/irr_f01_reservation/enforce @ services/decision-service/main.py:1904",
           "score": 10
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/probe @ services/decision-service/main.py:1982",
+          "value": "/v1/activation/irr_f01_reservation/probe @ services/decision-service/main.py:1992",
           "score": 10
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/reset @ services/decision-service/main.py:1964",
+          "value": "/v1/activation/irr_f01_reservation/reset @ services/decision-service/main.py:1974",
           "score": 10
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/revoke @ services/decision-service/main.py:1949",
+          "value": "/v1/activation/irr_f01_reservation/revoke @ services/decision-service/main.py:1959",
           "score": 10
         },
         {
-          "value": "/v1/activation/satellite_cdse @ services/decision-service/main.py:2072",
+          "value": "/v1/activation/satellite_cdse @ services/decision-service/main.py:2082",
           "score": 10
         },
         {
-          "value": "/v1/activation/satellite_cdse/begin @ services/decision-service/main.py:2012",
+          "value": "/v1/activation/satellite_cdse/begin @ services/decision-service/main.py:2022",
           "score": 10
         },
         {
-          "value": "/v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2025",
+          "value": "/v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2035",
           "score": 10
         },
         {
-          "value": "/v1/activation/satellite_cdse/probe @ services/decision-service/main.py:2088",
+          "value": "/v1/activation/satellite_cdse/probe @ services/decision-service/main.py:2098",
           "score": 10
         },
         {
-          "value": "/v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2059",
+          "value": "/v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2069",
           "score": 10
         },
         {
-          "value": "/v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2044",
+          "value": "/v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2054",
           "score": 10
         },
         {
-          "value": "/v1/activation/satellite_cdse/source @ services/decision-service/main.py:2079",
+          "value": "/v1/activation/satellite_cdse/source @ services/decision-service/main.py:2089",
           "score": 10
         },
         {
@@ -20584,11 +20600,11 @@
           "score": 10
         },
         {
-          "value": "/v1/context-snapshots @ services/decision-service/main.py:3268",
+          "value": "/v1/context-snapshots @ services/decision-service/main.py:3278",
           "score": 10
         },
         {
-          "value": "/v1/context-snapshots/{snapshot_id} @ services/decision-service/main.py:3300",
+          "value": "/v1/context-snapshots/{snapshot_id} @ services/decision-service/main.py:3310",
           "score": 10
         },
         {
@@ -20624,7 +20640,7 @@
           "score": 10
         },
         {
-          "value": "/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/decision-service/main.py:1588",
+          "value": "/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/decision-service/main.py:1598",
           "score": 10
         },
         {
@@ -20652,31 +20668,31 @@
           "score": 10
         },
         {
-          "value": "/v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/decision-service/main.py:1514",
+          "value": "/v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/decision-service/main.py:1524",
           "score": 10
         },
         {
-          "value": "/v1/execution-requests @ services/decision-service/main.py:2119",
+          "value": "/v1/execution-requests @ services/decision-service/main.py:2129",
           "score": 10
         },
         {
-          "value": "/v1/execution-requests/recovery @ services/decision-service/main.py:2148",
+          "value": "/v1/execution-requests/recovery @ services/decision-service/main.py:2158",
           "score": 10
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/claim @ services/decision-service/main.py:2170",
+          "value": "/v1/execution-requests/{execution_request_id}/claim @ services/decision-service/main.py:2180",
           "score": 10
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/observation-context @ services/decision-service/main.py:2248",
+          "value": "/v1/execution-requests/{execution_request_id}/observation-context @ services/decision-service/main.py:2258",
           "score": 10
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2202",
+          "value": "/v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2212",
           "score": 10
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2265",
+          "value": "/v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2275",
           "score": 10
         },
         {
@@ -30555,75 +30571,75 @@
           "score": 11
         },
         {
-          "value": "/v1/activation/evidence-receipts @ services/decision-service/main.py:1777",
+          "value": "/v1/activation/evidence-receipts @ services/decision-service/main.py:1787",
           "score": 11
         },
         {
-          "value": "/v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1851",
+          "value": "/v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1861",
           "score": 11
         },
         {
-          "value": "/v1/activation/irr_f01_reservation @ services/decision-service/main.py:1975",
+          "value": "/v1/activation/irr_f01_reservation @ services/decision-service/main.py:1985",
           "score": 11
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/begin @ services/decision-service/main.py:1919",
+          "value": "/v1/activation/irr_f01_reservation/begin @ services/decision-service/main.py:1929",
           "score": 11
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/complete @ services/decision-service/main.py:1930",
+          "value": "/v1/activation/irr_f01_reservation/complete @ services/decision-service/main.py:1940",
           "score": 11
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/enforce @ services/decision-service/main.py:1894",
+          "value": "/v1/activation/irr_f01_reservation/enforce @ services/decision-service/main.py:1904",
           "score": 11
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/probe @ services/decision-service/main.py:1982",
+          "value": "/v1/activation/irr_f01_reservation/probe @ services/decision-service/main.py:1992",
           "score": 11
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/reset @ services/decision-service/main.py:1964",
+          "value": "/v1/activation/irr_f01_reservation/reset @ services/decision-service/main.py:1974",
           "score": 11
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/revoke @ services/decision-service/main.py:1949",
+          "value": "/v1/activation/irr_f01_reservation/revoke @ services/decision-service/main.py:1959",
           "score": 11
         },
         {
-          "value": "/v1/activation/satellite_cdse @ services/decision-service/main.py:2072",
+          "value": "/v1/activation/satellite_cdse @ services/decision-service/main.py:2082",
           "score": 11
         },
         {
-          "value": "/v1/activation/satellite_cdse/begin @ services/decision-service/main.py:2012",
+          "value": "/v1/activation/satellite_cdse/begin @ services/decision-service/main.py:2022",
           "score": 11
         },
         {
-          "value": "/v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2025",
+          "value": "/v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2035",
           "score": 11
         },
         {
-          "value": "/v1/activation/satellite_cdse/probe @ services/decision-service/main.py:2088",
+          "value": "/v1/activation/satellite_cdse/probe @ services/decision-service/main.py:2098",
           "score": 11
         },
         {
-          "value": "/v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2059",
+          "value": "/v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2069",
           "score": 11
         },
         {
-          "value": "/v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2044",
+          "value": "/v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2054",
           "score": 11
         },
         {
-          "value": "/v1/activation/satellite_cdse/source @ services/decision-service/main.py:2079",
+          "value": "/v1/activation/satellite_cdse/source @ services/decision-service/main.py:2089",
           "score": 11
         },
         {
-          "value": "/v1/context-snapshots @ services/decision-service/main.py:3268",
+          "value": "/v1/context-snapshots @ services/decision-service/main.py:3278",
           "score": 11
         },
         {
-          "value": "/v1/context-snapshots/{snapshot_id} @ services/decision-service/main.py:3300",
+          "value": "/v1/context-snapshots/{snapshot_id} @ services/decision-service/main.py:3310",
           "score": 11
         },
         {
@@ -30659,7 +30675,7 @@
           "score": 11
         },
         {
-          "value": "/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/decision-service/main.py:1588",
+          "value": "/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/decision-service/main.py:1598",
           "score": 11
         },
         {
@@ -30687,31 +30703,31 @@
           "score": 11
         },
         {
-          "value": "/v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/decision-service/main.py:1514",
+          "value": "/v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/decision-service/main.py:1524",
           "score": 11
         },
         {
-          "value": "/v1/execution-requests @ services/decision-service/main.py:2119",
+          "value": "/v1/execution-requests @ services/decision-service/main.py:2129",
           "score": 11
         },
         {
-          "value": "/v1/execution-requests/recovery @ services/decision-service/main.py:2148",
+          "value": "/v1/execution-requests/recovery @ services/decision-service/main.py:2158",
           "score": 11
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/claim @ services/decision-service/main.py:2170",
+          "value": "/v1/execution-requests/{execution_request_id}/claim @ services/decision-service/main.py:2180",
           "score": 11
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/observation-context @ services/decision-service/main.py:2248",
+          "value": "/v1/execution-requests/{execution_request_id}/observation-context @ services/decision-service/main.py:2258",
           "score": 11
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2202",
+          "value": "/v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2212",
           "score": 11
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2265",
+          "value": "/v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2275",
           "score": 11
         },
         {
@@ -30719,91 +30735,91 @@
           "score": 11
         },
         {
-          "value": "/v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2591",
+          "value": "/v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2601",
           "score": 11
         },
         {
-          "value": "/v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2632",
+          "value": "/v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2642",
           "score": 11
         },
         {
-          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2678",
+          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2688",
           "score": 11
         },
         {
-          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan @ services/decision-service/main.py:2891",
+          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan @ services/decision-service/main.py:2901",
           "score": 11
         },
         {
-          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/verification @ services/decision-service/main.py:2851",
+          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/verification @ services/decision-service/main.py:2861",
           "score": 11
         },
         {
-          "value": "/v1/learning/activation-requests @ services/decision-service/main.py:2496",
+          "value": "/v1/learning/activation-requests @ services/decision-service/main.py:2506",
           "score": 11
         },
         {
-          "value": "/v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2539",
+          "value": "/v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2549",
           "score": 11
         },
         {
-          "value": "/v1/learning/calibration-dataset @ services/decision-service/main.py:2359",
+          "value": "/v1/learning/calibration-dataset @ services/decision-service/main.py:2369",
           "score": 11
         },
         {
-          "value": "/v1/learning/evaluation-runs @ services/decision-service/main.py:2401",
+          "value": "/v1/learning/evaluation-runs @ services/decision-service/main.py:2411",
           "score": 11
         },
         {
-          "value": "/v1/learning/models/{model_id}/active-state @ services/decision-service/main.py:2819",
+          "value": "/v1/learning/models/{model_id}/active-state @ services/decision-service/main.py:2829",
           "score": 11
         },
         {
-          "value": "/v1/learning/monitoring-snapshots @ services/decision-service/main.py:2929",
+          "value": "/v1/learning/monitoring-snapshots @ services/decision-service/main.py:2939",
           "score": 11
         },
         {
-          "value": "/v1/learning/promotion-decisions @ services/decision-service/main.py:2460",
+          "value": "/v1/learning/promotion-decisions @ services/decision-service/main.py:2470",
           "score": 11
         },
         {
-          "value": "/v1/learning/reconcile-evidence @ services/decision-service/main.py:3237",
+          "value": "/v1/learning/reconcile-evidence @ services/decision-service/main.py:3247",
           "score": 11
         },
         {
-          "value": "/v1/learning/retraining-requests @ services/decision-service/main.py:2971",
+          "value": "/v1/learning/retraining-requests @ services/decision-service/main.py:2981",
           "score": 11
         },
         {
-          "value": "/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt @ services/decision-service/main.py:3140",
+          "value": "/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt @ services/decision-service/main.py:3150",
           "score": 11
         },
         {
-          "value": "/v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2715",
+          "value": "/v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2725",
           "score": 11
         },
         {
-          "value": "/v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2751",
+          "value": "/v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2761",
           "score": 11
         },
         {
-          "value": "/v1/learning/rollout-plans/{rollout_plan_id}/receipt @ services/decision-service/main.py:3098",
+          "value": "/v1/learning/rollout-plans/{rollout_plan_id}/receipt @ services/decision-service/main.py:3108",
           "score": 11
         },
         {
-          "value": "/v1/learning/runtime-schedules @ services/decision-service/main.py:3189",
+          "value": "/v1/learning/runtime-schedules @ services/decision-service/main.py:3199",
           "score": 11
         },
         {
-          "value": "/v1/learning/runtime-work @ services/decision-service/main.py:3002",
+          "value": "/v1/learning/runtime-work @ services/decision-service/main.py:3012",
           "score": 11
         },
         {
-          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3044",
+          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3054",
           "score": 11
         },
         {
-          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3068",
+          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3078",
           "score": 11
         },
         {
@@ -30823,7 +30839,7 @@
           "score": 11
         },
         {
-          "value": "/v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2324",
+          "value": "/v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2334",
           "score": 11
         },
         {
@@ -30831,7 +30847,7 @@
           "score": 11
         },
         {
-          "value": "/v1/reservation-dispatch-intents @ services/decision-service/main.py:1647",
+          "value": "/v1/reservation-dispatch-intents @ services/decision-service/main.py:1657",
           "score": 11
         },
         {
@@ -31093,75 +31109,75 @@
           "score": 9
         },
         {
-          "value": "/v1/activation/evidence-receipts @ services/decision-service/main.py:1777",
+          "value": "/v1/activation/evidence-receipts @ services/decision-service/main.py:1787",
           "score": 9
         },
         {
-          "value": "/v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1851",
+          "value": "/v1/activation/evidence-receipts/{evidence_id}/revoke @ services/decision-service/main.py:1861",
           "score": 9
         },
         {
-          "value": "/v1/activation/irr_f01_reservation @ services/decision-service/main.py:1975",
+          "value": "/v1/activation/irr_f01_reservation @ services/decision-service/main.py:1985",
           "score": 9
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/begin @ services/decision-service/main.py:1919",
+          "value": "/v1/activation/irr_f01_reservation/begin @ services/decision-service/main.py:1929",
           "score": 9
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/complete @ services/decision-service/main.py:1930",
+          "value": "/v1/activation/irr_f01_reservation/complete @ services/decision-service/main.py:1940",
           "score": 9
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/enforce @ services/decision-service/main.py:1894",
+          "value": "/v1/activation/irr_f01_reservation/enforce @ services/decision-service/main.py:1904",
           "score": 9
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/probe @ services/decision-service/main.py:1982",
+          "value": "/v1/activation/irr_f01_reservation/probe @ services/decision-service/main.py:1992",
           "score": 9
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/reset @ services/decision-service/main.py:1964",
+          "value": "/v1/activation/irr_f01_reservation/reset @ services/decision-service/main.py:1974",
           "score": 9
         },
         {
-          "value": "/v1/activation/irr_f01_reservation/revoke @ services/decision-service/main.py:1949",
+          "value": "/v1/activation/irr_f01_reservation/revoke @ services/decision-service/main.py:1959",
           "score": 9
         },
         {
-          "value": "/v1/activation/satellite_cdse @ services/decision-service/main.py:2072",
+          "value": "/v1/activation/satellite_cdse @ services/decision-service/main.py:2082",
           "score": 9
         },
         {
-          "value": "/v1/activation/satellite_cdse/begin @ services/decision-service/main.py:2012",
+          "value": "/v1/activation/satellite_cdse/begin @ services/decision-service/main.py:2022",
           "score": 9
         },
         {
-          "value": "/v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2025",
+          "value": "/v1/activation/satellite_cdse/complete @ services/decision-service/main.py:2035",
           "score": 9
         },
         {
-          "value": "/v1/activation/satellite_cdse/probe @ services/decision-service/main.py:2088",
+          "value": "/v1/activation/satellite_cdse/probe @ services/decision-service/main.py:2098",
           "score": 9
         },
         {
-          "value": "/v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2059",
+          "value": "/v1/activation/satellite_cdse/reset @ services/decision-service/main.py:2069",
           "score": 9
         },
         {
-          "value": "/v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2044",
+          "value": "/v1/activation/satellite_cdse/revoke @ services/decision-service/main.py:2054",
           "score": 9
         },
         {
-          "value": "/v1/activation/satellite_cdse/source @ services/decision-service/main.py:2079",
+          "value": "/v1/activation/satellite_cdse/source @ services/decision-service/main.py:2089",
           "score": 9
         },
         {
-          "value": "/v1/context-snapshots @ services/decision-service/main.py:3268",
+          "value": "/v1/context-snapshots @ services/decision-service/main.py:3278",
           "score": 9
         },
         {
-          "value": "/v1/context-snapshots/{snapshot_id} @ services/decision-service/main.py:3300",
+          "value": "/v1/context-snapshots/{snapshot_id} @ services/decision-service/main.py:3310",
           "score": 9
         },
         {
@@ -31197,7 +31213,7 @@
           "score": 9
         },
         {
-          "value": "/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/decision-service/main.py:1588",
+          "value": "/v1/dispatch-authorizations/{dispatch_authorization_id}/execute @ services/decision-service/main.py:1598",
           "score": 9
         },
         {
@@ -31225,31 +31241,31 @@
           "score": 9
         },
         {
-          "value": "/v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/decision-service/main.py:1514",
+          "value": "/v1/execution-plans/{execution_plan_id}/authorize-dispatch @ services/decision-service/main.py:1524",
           "score": 9
         },
         {
-          "value": "/v1/execution-requests @ services/decision-service/main.py:2119",
+          "value": "/v1/execution-requests @ services/decision-service/main.py:2129",
           "score": 9
         },
         {
-          "value": "/v1/execution-requests/recovery @ services/decision-service/main.py:2148",
+          "value": "/v1/execution-requests/recovery @ services/decision-service/main.py:2158",
           "score": 9
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/claim @ services/decision-service/main.py:2170",
+          "value": "/v1/execution-requests/{execution_request_id}/claim @ services/decision-service/main.py:2180",
           "score": 9
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/observation-context @ services/decision-service/main.py:2248",
+          "value": "/v1/execution-requests/{execution_request_id}/observation-context @ services/decision-service/main.py:2258",
           "score": 9
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2202",
+          "value": "/v1/execution-requests/{execution_request_id}/receipt @ services/decision-service/main.py:2212",
           "score": 9
         },
         {
-          "value": "/v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2265",
+          "value": "/v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2275",
           "score": 9
         },
         {
@@ -31257,91 +31273,91 @@
           "score": 9
         },
         {
-          "value": "/v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2591",
+          "value": "/v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2601",
           "score": 9
         },
         {
-          "value": "/v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2632",
+          "value": "/v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2642",
           "score": 9
         },
         {
-          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2678",
+          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2688",
           "score": 9
         },
         {
-          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan @ services/decision-service/main.py:2891",
+          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/rollout-plan @ services/decision-service/main.py:2901",
           "score": 9
         },
         {
-          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/verification @ services/decision-service/main.py:2851",
+          "value": "/v1/learning/activation-receipts/{activation_receipt_id}/verification @ services/decision-service/main.py:2861",
           "score": 9
         },
         {
-          "value": "/v1/learning/activation-requests @ services/decision-service/main.py:2496",
+          "value": "/v1/learning/activation-requests @ services/decision-service/main.py:2506",
           "score": 9
         },
         {
-          "value": "/v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2539",
+          "value": "/v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2549",
           "score": 9
         },
         {
-          "value": "/v1/learning/calibration-dataset @ services/decision-service/main.py:2359",
+          "value": "/v1/learning/calibration-dataset @ services/decision-service/main.py:2369",
           "score": 9
         },
         {
-          "value": "/v1/learning/evaluation-runs @ services/decision-service/main.py:2401",
+          "value": "/v1/learning/evaluation-runs @ services/decision-service/main.py:2411",
           "score": 9
         },
         {
-          "value": "/v1/learning/models/{model_id}/active-state @ services/decision-service/main.py:2819",
+          "value": "/v1/learning/models/{model_id}/active-state @ services/decision-service/main.py:2829",
           "score": 9
         },
         {
-          "value": "/v1/learning/monitoring-snapshots @ services/decision-service/main.py:2929",
+          "value": "/v1/learning/monitoring-snapshots @ services/decision-service/main.py:2939",
           "score": 9
         },
         {
-          "value": "/v1/learning/promotion-decisions @ services/decision-service/main.py:2460",
+          "value": "/v1/learning/promotion-decisions @ services/decision-service/main.py:2470",
           "score": 9
         },
         {
-          "value": "/v1/learning/reconcile-evidence @ services/decision-service/main.py:3237",
+          "value": "/v1/learning/reconcile-evidence @ services/decision-service/main.py:3247",
           "score": 9
         },
         {
-          "value": "/v1/learning/retraining-requests @ services/decision-service/main.py:2971",
+          "value": "/v1/learning/retraining-requests @ services/decision-service/main.py:2981",
           "score": 9
         },
         {
-          "value": "/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt @ services/decision-service/main.py:3140",
+          "value": "/v1/learning/retraining-requests/{retraining_request_id}/dispatch-receipt @ services/decision-service/main.py:3150",
           "score": 9
         },
         {
-          "value": "/v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2715",
+          "value": "/v1/learning/rollback-commands/{rollback_command_id}/claim @ services/decision-service/main.py:2725",
           "score": 9
         },
         {
-          "value": "/v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2751",
+          "value": "/v1/learning/rollback-commands/{rollback_command_id}/receipt @ services/decision-service/main.py:2761",
           "score": 9
         },
         {
-          "value": "/v1/learning/rollout-plans/{rollout_plan_id}/receipt @ services/decision-service/main.py:3098",
+          "value": "/v1/learning/rollout-plans/{rollout_plan_id}/receipt @ services/decision-service/main.py:3108",
           "score": 9
         },
         {
-          "value": "/v1/learning/runtime-schedules @ services/decision-service/main.py:3189",
+          "value": "/v1/learning/runtime-schedules @ services/decision-service/main.py:3199",
           "score": 9
         },
         {
-          "value": "/v1/learning/runtime-work @ services/decision-service/main.py:3002",
+          "value": "/v1/learning/runtime-work @ services/decision-service/main.py:3012",
           "score": 9
         },
         {
-          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3044",
+          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3054",
           "score": 9
         },
         {
-          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3068",
+          "value": "/v1/learning/runtime-workers/{worker_id}/tenants @ services/decision-service/main.py:3078",
           "score": 9
         },
         {
@@ -31361,7 +31377,7 @@
           "score": 9
         },
         {
-          "value": "/v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2324",
+          "value": "/v1/outcomes/{outcome_id}/learning-attribution @ services/decision-service/main.py:2334",
           "score": 9
         },
         {
@@ -31369,7 +31385,7 @@
           "score": 9
         },
         {
-          "value": "/v1/reservation-dispatch-intents @ services/decision-service/main.py:1647",
+          "value": "/v1/reservation-dispatch-intents @ services/decision-service/main.py:1657",
           "score": 9
         }
       ],
@@ -31969,6 +31985,14 @@
           ]
         },
         {
+          "path": "services/soil-service/p4_store.py",
+          "score": 8,
+          "signals": [
+            "content:Soil profile",
+            "dedup:Soil profile=soil profile"
+          ]
+        },
+        {
           "path": "services/soil-service/routers/canonical.py",
           "score": 8,
           "signals": [
@@ -32003,11 +32027,11 @@
           "score": 11
         },
         {
-          "value": "/v1/fields/{field_id}/soil/actions/{action_type}/evaluate @ services/soil-service/routers/p4_workflow.py:41",
+          "value": "/v1/fields/{field_id}/soil/actions/{action_type}/evaluate @ services/soil-service/routers/p4_workflow.py:43",
           "score": 8
         },
         {
-          "value": "/v1/fields/{field_id}/soil/closed-loop @ services/soil-service/routers/p4_workflow.py:179",
+          "value": "/v1/fields/{field_id}/soil/closed-loop @ services/soil-service/routers/p4_workflow.py:204",
           "score": 8
         },
         {
@@ -32015,11 +32039,11 @@
           "score": 8
         },
         {
-          "value": "/v1/fields/{field_id}/soil/executions @ services/soil-service/routers/p4_workflow.py:72",
+          "value": "/v1/fields/{field_id}/soil/executions @ services/soil-service/routers/p4_workflow.py:74",
           "score": 8
         },
         {
-          "value": "/v1/fields/{field_id}/soil/learning-attributions @ services/soil-service/routers/p4_workflow.py:132",
+          "value": "/v1/fields/{field_id}/soil/learning-attributions @ services/soil-service/routers/p4_workflow.py:148",
           "score": 8
         },
         {
@@ -32027,7 +32051,7 @@
           "score": 8
         },
         {
-          "value": "/v1/fields/{field_id}/soil/outcomes @ services/soil-service/routers/p4_workflow.py:114",
+          "value": "/v1/fields/{field_id}/soil/outcomes @ services/soil-service/routers/p4_workflow.py:130",
           "score": 8
         },
         {
@@ -32043,11 +32067,11 @@
           "score": 8
         },
         {
-          "value": "/v1/fields/{field_id}/soil/verifications @ services/soil-service/routers/p4_workflow.py:96",
+          "value": "/v1/fields/{field_id}/soil/verifications @ services/soil-service/routers/p4_workflow.py:108",
           "score": 8
         },
         {
-          "value": "/v1/soil/action-policies @ services/soil-service/routers/p4_workflow.py:35",
+          "value": "/v1/soil/action-policies @ services/soil-service/routers/p4_workflow.py:37",
           "score": 8
         },
         {
@@ -32321,7 +32345,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 9,
+        "backend": 10,
         "routes": 16,
         "database": 14,
         "events": 20,
@@ -33651,7 +33675,7 @@
           "score": 12
         },
         {
-          "value": "/api/v1/fields/{field_id}/seasons/{season_id}/state @ services/sahool-platform/api/routers/seasons.py:586",
+          "value": "/api/v1/fields/{field_id}/seasons/{season_id}/state @ services/sahool-platform/api/routers/seasons.py:592",
           "score": 11
         },
         {
@@ -41016,6 +41040,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/decision-service/tests/test_soil_execution_approval.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/decision-service/tests/test_w4_05_model_lifecycle_feed_live_pg.py",
       "kind": "tests"
     },
@@ -41552,6 +41580,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/raster-service/observation_transaction.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/raster-service/quality_metrics.py",
       "kind": "backend"
     },
@@ -41698,6 +41730,10 @@
     {
       "path": "services/raster-service/soil_zones.py",
       "kind": "backend"
+    },
+    {
+      "path": "services/raster-service/test_atomic_observation.py",
+      "kind": "tests"
     },
     {
       "path": "services/raster-service/test_available_dates_provider_datetime.py",
@@ -46228,6 +46264,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/soil-service/execution_authority.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/soil-service/jsonb_values.py",
       "kind": "backend"
     },
@@ -46248,11 +46288,19 @@
       "kind": "backend"
     },
     {
-      "path": "services/soil-service/p4_store.py",
+      "path": "services/soil-service/p4_measurement_fixtures.py",
+      "kind": "backend"
+    },
+    {
+      "path": "services/soil-service/p4_measurements.py",
       "kind": "backend"
     },
     {
       "path": "services/soil-service/p5_certification.py",
+      "kind": "backend"
+    },
+    {
+      "path": "services/soil-service/p5_history.py",
       "kind": "backend"
     },
     {
@@ -46336,6 +46384,14 @@
       "kind": "tests"
     },
     {
+      "path": "services/soil-service/test_p4_measurements.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_p4_owner_measurement_pg.py",
+      "kind": "tests"
+    },
+    {
       "path": "services/soil-service/test_reclamation_binding_refusal_witness.py",
       "kind": "tests"
     },
@@ -46373,6 +46429,10 @@
     },
     {
       "path": "services/soil-service/test_soil_evidence_adapters_and_policy.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_execution_authority.py",
       "kind": "tests"
     },
     {
@@ -46445,6 +46505,14 @@
     },
     {
       "path": "services/soil-service/test_soil_p5_certification_route.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p5_dataset_readback.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_p5_history.py",
       "kind": "tests"
     },
     {
@@ -60322,6 +60390,19 @@
       "unresolved": []
     },
     {
+      "test": "services/decision-service/tests/test_soil_execution_approval.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/decision-service/persistence.py",
+          "kind": "import",
+          "line": 35
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/decision-service/tests/test_soil_profile_context_gate.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -61692,6 +61773,24 @@
           "source": "services/raster-service/routers/fields.py",
           "kind": "import",
           "line": 62
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/raster-service/test_atomic_observation.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/raster-service/db_persist.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/raster-service/observation_outbox.py",
+          "kind": "import",
+          "line": 7
         }
       ],
       "unresolved": []
@@ -78860,6 +78959,42 @@
       "unresolved": []
     },
     {
+      "test": "services/soil-service/test_p4_measurements.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p4_measurement_fixtures.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "services/soil-service/p4_measurements.py",
+          "kind": "import",
+          "line": 9
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_p4_owner_measurement_pg.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/soil-service/test_soil_p5_learning_replay_source.py",
+          "kind": "import",
+          "line": 8
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/soil-service/test_reclamation_binding_refusal_witness.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -79085,6 +79220,49 @@
           "source": "shared/contracts/soil/__init__.py",
           "kind": "import",
           "line": 6
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_execution_authority.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/execution_authority.py",
+          "kind": "import",
+          "line": 279
+        },
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "services/soil-service/p4_governance.py",
+          "kind": "import",
+          "line": 214
+        },
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
+          "line": 160
+        },
+        {
+          "source": "services/soil-service/routers/__init__.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "services/soil-service/routers/p4_workflow.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "shared/contracts/soil/p4.py",
+          "kind": "import",
+          "line": 16
         }
       ],
       "unresolved": []
@@ -79378,22 +79556,32 @@
         {
           "source": "services/soil-service/main.py",
           "kind": "import",
-          "line": 5
+          "line": 7
         },
         {
           "source": "services/soil-service/p4_store.py",
           "kind": "import",
-          "line": 6
+          "line": 8
         },
         {
           "source": "services/soil-service/routers/p4_workflow.py",
           "kind": "import",
-          "line": 9
+          "line": 12
+        },
+        {
+          "source": "services/soil-service/soil_store.py",
+          "kind": "import",
+          "line": 10
         },
         {
           "source": "shared/contracts/soil/p4.py",
           "kind": "import",
-          "line": 11
+          "line": 14
+        },
+        {
+          "source": "shared/contracts/soil/profile.py",
+          "kind": "import",
+          "line": 19
         }
       ],
       "unresolved": []
@@ -79427,24 +79615,34 @@
           "line": 8
         },
         {
+          "source": "services/soil-service/p4_measurement_fixtures.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
           "source": "services/soil-service/p4_store.py",
           "kind": "import",
           "line": 9
         },
         {
+          "source": "services/soil-service/routers/__init__.py",
+          "kind": "import",
+          "line": 263
+        },
+        {
           "source": "services/soil-service/routers/p4_workflow.py",
           "kind": "import",
-          "line": 12
+          "line": 13
         },
         {
           "source": "shared/contracts/soil/__init__.py",
           "kind": "import",
-          "line": 14
+          "line": 15
         },
         {
           "source": "shared/contracts/soil/p4.py",
           "kind": "import",
-          "line": 15
+          "line": 16
         }
       ],
       "unresolved": []
@@ -79570,6 +79768,87 @@
       "unresolved": []
     },
     {
+      "test": "services/soil-service/test_soil_p5_dataset_readback.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/soil-service/p4_governance.py",
+          "kind": "import",
+          "line": 10
+        },
+        {
+          "source": "services/soil-service/routers/p5_certification.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "shared/contracts/soil/p4.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "shared/contracts/soil/profile.py",
+          "kind": "import",
+          "line": 14
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_p5_history.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 7
+        },
+        {
+          "source": "services/soil-service/p4_governance.py",
+          "kind": "import",
+          "line": 11
+        },
+        {
+          "source": "services/soil-service/p4_measurement_fixtures.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/soil-service/p4_store.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
+          "source": "services/soil-service/p5_history.py",
+          "kind": "import",
+          "line": 13
+        },
+        {
+          "source": "services/soil-service/routers/p5_certification.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
+          "source": "shared/contracts/soil/p4.py",
+          "kind": "import",
+          "line": 16
+        },
+        {
+          "source": "shared/contracts/soil/profile.py",
+          "kind": "import",
+          "line": 17
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/soil-service/test_soil_p5_leakage_and_dedup.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -79626,6 +79905,11 @@
           "line": 7
         },
         {
+          "source": "services/soil-service/p4_measurement_fixtures.py",
+          "kind": "import",
+          "line": 8
+        },
+        {
           "source": "services/soil-service/p4_store.py",
           "kind": "import",
           "line": 5
@@ -79633,12 +79917,12 @@
         {
           "source": "shared/contracts/soil/p4.py",
           "kind": "import",
-          "line": 9
+          "line": 10
         },
         {
           "source": "shared/contracts/soil/profile.py",
           "kind": "import",
-          "line": 10
+          "line": 11
         }
       ],
       "unresolved": []
@@ -80025,19 +80309,24 @@
           "line": 6
         },
         {
-          "source": "services/soil-service/profile_composer.py",
+          "source": "services/soil-service/p4_measurement_fixtures.py",
           "kind": "import",
           "line": 7
         },
         {
-          "source": "services/soil-service/test_canonical_soil_profile.py",
+          "source": "services/soil-service/profile_composer.py",
           "kind": "import",
           "line": 8
         },
         {
+          "source": "services/soil-service/test_canonical_soil_profile.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
           "source": "shared/contracts/soil/p4.py",
           "kind": "import",
-          "line": 10
+          "line": 11
         }
       ],
       "unresolved": []
@@ -80053,14 +80342,19 @@
           "line": 7
         },
         {
-          "source": "services/soil-service/profile_composer.py",
+          "source": "services/soil-service/p4_measurement_fixtures.py",
           "kind": "import",
           "line": 8
         },
         {
+          "source": "services/soil-service/profile_composer.py",
+          "kind": "import",
+          "line": 9
+        },
+        {
           "source": "shared/contracts/soil/p4.py",
           "kind": "import",
-          "line": 10
+          "line": 11
         }
       ],
       "unresolved": []
@@ -94296,6 +94590,11 @@
           "source": "services/sahool-platform/api/water_ledger_auto.py",
           "kind": "import",
           "line": 999
+        },
+        {
+          "source": "services/sahool-platform/api/water_ledger_compute.py",
+          "kind": "import",
+          "line": 1163
         },
         {
           "source": "services/sahool-platform/api/weather_service_client.py",
@@ -109432,6 +109731,19 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_season_cost_reconciliation.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "scripts/audit/season_cost_reconciliation.py",
+          "kind": "import",
+          "line": 7
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_season_edge_attestation.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -110713,9 +111025,14 @@
           "line": 14
         },
         {
+          "source": "services/soil-service/p4_measurement_fixtures.py",
+          "kind": "import",
+          "line": 15
+        },
+        {
           "source": "shared/contracts/soil/p4.py",
           "kind": "import",
-          "line": 16
+          "line": 17
         }
       ],
       "unresolved": []

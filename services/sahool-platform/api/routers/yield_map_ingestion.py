@@ -15,7 +15,7 @@ from uuid import UUID
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
-from core.yield_intelligence import assess_yield_scope, summarize_yield_scope
+from core.yield_intelligence import YieldScope, assess_yield_scope, summarize_yield_scope
 from core.yield_map_processing import process_yield_records
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -27,6 +27,8 @@ from api.platform_runtime import (
     tenant_connection,
 )
 from api.yield_map_ingestion import (
+    LEGACY_PARSER_VERSION,
+    MAPPING_KEY,
     PARSER_VERSION,
     ParsedYieldMap,
     YieldMapIngestionSummary,
@@ -90,8 +92,9 @@ async def ingest_yield_map(
     """Persist a validated CSV/GeoJSON yield map for one authorized field.
 
     ``idempotency_key`` is domain-scoped and mandatory.  Replaying the same key
-    with the same source digest returns the original ingestion; the same key with
-    different content fails with 409.  All points must be covered by the current
+    requires matching source, scope, parser, metadata, mapping and canonical records.
+    Legacy v2 lacks mapping history, so only equivalent parsed records may replay.
+    Reusing a key with different content fails with 409.  All points must be covered by the current
     field geometry, preventing cross-field spatial contamination.
     """
 
@@ -102,6 +105,11 @@ async def ingest_yield_map(
 
     ingestion_id = str(uuid.uuid4())
     records_json = _records_json(parsed)
+    bound_metadata = json.dumps(
+        {**request.metadata, MAPPING_KEY: request.column_mapping.model_dump(mode="json")},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
     # v259: a documented zero is kept as a pending point, never in the batch statistics.
     measured = [record.yield_kg_ha for record in parsed.records if record.yield_kg_ha > 0]
     try:
@@ -121,19 +129,41 @@ async def ingest_yield_map(
                     raise HTTPException(status_code=404, detail="الموسم غير موجود لهذا الحقل")
 
             existing = await conn.fetchrow(
-                f"SELECT {_INGESTION_SELECT} FROM yield_map_ingestions WHERE idempotency_key=$1",
+                f"""
+                SELECT {_INGESTION_SELECT},
+                       i.metadata = CASE WHEN i.parser_version = $2 THEN $3::jsonb
+                                         ELSE $4::jsonb END AS metadata_matches,
+                       ARRAY(SELECT r.record_sha256::text FROM yield_map_records r
+                              WHERE r.tenant_id=i.tenant_id AND r.ingestion_id=i.ingestion_id
+                                AND r.field_id=i.field_id
+                                AND r.season_id IS NOT DISTINCT FROM i.season_id) AS record_hashes
+                  FROM yield_map_ingestions i
+                 WHERE idempotency_key=$1 AND i.tenant_id=$5::uuid
+                """,
                 request.idempotency_key,
+                LEGACY_PARSER_VERSION,
+                json.dumps(request.metadata),
+                bound_metadata,
+                str(user.tenant_id),
             )
             if existing is not None:
                 same_source = (
                     existing["field_id"] == field_id
                     and existing["source_sha256"] == parsed.source_sha256
                     and existing["source_format"] == request.source_format.value
+                    and existing["season_id"] == request.season_id
+                    and existing["source_name"] == request.source_name
+                    and existing["source_crs"] == request.source_crs
+                    and existing["parser_version"] in {PARSER_VERSION, LEGACY_PARSER_VERSION}
+                    and existing["metadata_matches"]
+                    and existing["record_count"] == len(parsed.records)
+                    and sorted(existing["record_hashes"])
+                    == sorted(record.record_sha256 for record in parsed.records)
                 )
                 if not same_source:
                     raise HTTPException(
                         status_code=409,
-                        detail="idempotency_key مستخدم لمصدر أو حقل مختلف",
+                        detail="idempotency_key مستخدم لاستيراد مختلف",
                     )
                 return _summary(existing, replayed=True)
 
@@ -221,7 +251,7 @@ async def ingest_yield_map(
                 parsed.source_sha256,
                 PARSER_VERSION,
                 request.idempotency_key,
-                json.dumps(request.metadata, ensure_ascii=False, separators=(",", ":")),
+                bound_metadata,
                 len(parsed.records),
                 min(measured) if measured else None,
                 max(measured) if measured else None,
@@ -371,24 +401,42 @@ async def query_yield_map_records(
                 min_yield_kg_ha,
                 max_yield_kg_ha,
                 *(bbox_values or (None, None, None, None)),
-                limit,
+                limit + 1 if summary else limit,
                 offset,
             )
             yield_summary = None
             if summary:
                 # Scope soundness is decided in core (pure); only the provenance
                 # lookup is I/O, and it is skipped entirely for an unsound scope.
+                truncated = offset > 0 or len(rows) > limit
+                rows = rows[:limit]
                 record_rows = [dict(row) for row in rows]
-                scope = assess_yield_scope(rows=record_rows, truncated=len(rows) >= limit)
+                scope = assess_yield_scope(rows=record_rows, truncated=truncated)
                 source_row = (
                     await conn.fetchrow(
-                        "SELECT source_sha256, metadata FROM yield_map_ingestions "
-                        "WHERE ingestion_id = $1::uuid",
+                        """
+                        SELECT i.source_sha256, i.metadata, i.record_count,
+                               (SELECT COUNT(*) FROM yield_map_records r
+                                 WHERE r.tenant_id=i.tenant_id
+                                   AND r.ingestion_id=i.ingestion_id) AS stored_count
+                          FROM yield_map_ingestions i
+                         WHERE i.ingestion_id=$1::uuid AND i.field_id=$2
+                           AND i.season_id=$3 AND i.tenant_id=$4::uuid
+                        """,
                         scope.ingestion_id,
+                        field_id,
+                        scope.season_id,
+                        str(user.tenant_id),
                     )
                     if scope.evaluable
                     else None
                 )
+                # This page is a subset of one immutable ingestion (no joins, unique PK).
+                # Both the declared and actual cardinalities must match the selected rows.
+                if source_row is not None and not (
+                    source_row["record_count"] == source_row["stored_count"] == len(rows)
+                ):
+                    scope = YieldScope(False, ["incomplete_yield_ingestion"])
                 source_sha256 = source_row["source_sha256"] if source_row is not None else None
                 yield_summary = summarize_yield_scope(
                     field_id=field_id,

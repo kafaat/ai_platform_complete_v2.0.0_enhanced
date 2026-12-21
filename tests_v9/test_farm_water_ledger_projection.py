@@ -266,3 +266,8 @@ def test_a_skipped_days_reported_water_is_its_measured_total():
     assert (unobserved, untracked) == (False, False), (
         "a reported day is measured: neither unobserved nor untracked"
     )
+
+
+@pytest.mark.parametrize("volume, area", [(True, 1), (500, False), ("bad", 1), (1e308, 1e-305)])
+def test_invalid_or_unrepresentable_water_depth(volume, area):
+    assert irrigation_mm_from_volume(volume, area) is None

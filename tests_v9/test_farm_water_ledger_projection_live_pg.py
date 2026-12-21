@@ -1153,3 +1153,155 @@ async def test_reconciliation_http_obeys_farm_write_scope(monkeypatch):
             await live.admin.execute(
                 "DELETE FROM farms WHERE tenant_id=$1::uuid AND farm_id=$2", live.tenant, farm
             )
+
+
+@pytest.fixture
+async def projection_db():
+    """Run real SQL on connection-local tables without touching persisted farm records."""
+    if str(_PLATFORM) not in sys.path:
+        sys.path.insert(0, str(_PLATFORM))
+    from api.water_ledger_compute import ledger_timezone, project_farm_water_to_ledger
+
+    conn = await asyncpg.connect(_APP_DSN)
+    try:
+        role = await conn.fetchrow(
+            "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user"
+        )
+        assert not role["rolsuper"] and not role["rolbypassrls"]
+        async with conn.transaction():
+            await conn.execute("""
+                SET LOCAL search_path = pg_temp, pg_catalog;
+                CREATE TEMP TABLE fields(tenant_id uuid, field_id text, area_ha float8);
+                CREATE TEMP TABLE farm_operation_ledger(
+                    tenant_id uuid, operation_id text, status text, operation_date date);
+                CREATE TEMP TABLE farm_water_records(
+                    tenant_id uuid, operation_id text, field_id text, record_date date,
+                    water_record_id text, water_volume_m3 float8, measurement_method text);
+                CREATE TEMP TABLE water_ledger (
+                    tenant_id uuid, field_id text, ledger_date date, irrigation_mm float8,
+                    created_by text, irrigation_reported_by text, irrigation_source text,
+                    created_at timestamptz, updated_at timestamptz, depletion_mm float8,
+                    rain_source text, rain_mm float8, etc_mm float8, decision text,
+                    taw_mm float8, raw_mm float8, confidence float8, deficit_mm float8,
+                    PRIMARY KEY(field_id,ledger_date));
+            """)
+            tenant = uuid.uuid4()
+            today = await conn.fetchval("SELECT (now() AT TIME ZONE $1)::date", ledger_timezone())
+            day = today - _dt.timedelta(days=2)
+            await conn.execute("INSERT INTO fields VALUES ($1,'f',1)", tenant)
+            await conn.execute(
+                "INSERT INTO farm_operation_ledger VALUES ($1,'o','completed',$2)", tenant, day
+            )
+            await conn.execute(
+                """INSERT INTO farm_water_records VALUES
+                ($1,'o','f',$2,'one',250,'meter'), ($1,'o','f',$2,'two',250,'meter')""",
+                tenant,
+                day,
+            )
+            await conn.execute(
+                """INSERT INTO water_ledger(
+                tenant_id,field_id,ledger_date,created_by,irrigation_mm,depletion_mm,
+                rain_source,rain_mm,etc_mm,decision,taw_mm,raw_mm,confidence)
+                SELECT $1,'f',$2::date+i,'water-balance-auto',0,65+5*i,
+                'reanalysis',0,5,'auto:daily_balance',100,50,0.7
+                FROM generate_series(-1,1) AS i""",
+                tenant,
+                day,
+            )
+
+            async def project():
+                return await project_farm_water_to_ledger(
+                    conn,
+                    tenant_id=str(tenant),
+                    field_id="f",
+                    record_date=day,
+                    reporter="r",
+                    auto_created_by="water-balance-auto",
+                )
+
+            yield conn, day, project
+    finally:
+        await conn.close()
+
+
+@pytest.mark.parametrize("withdraw", [False, True])
+async def test_past_farm_projection_and_withdrawal_revisit_the_balance(projection_db, withdraw):
+    conn, day, project = projection_db
+    result = await project()
+    assert result["balance_recomputed"]
+    assert result["depth_basis"] == "volume_over_field_area"
+    assert result["infiltrated_depth_mm"] is None
+    assert result["irrigation_mm"] == 50.0
+    rows = await conn.fetch("SELECT depletion_mm FROM water_ledger ORDER BY ledger_date")
+    assert [r["depletion_mm"] for r in rows] == [60, 15, 20]
+    if withdraw:
+        await conn.execute(
+            "UPDATE farm_water_records SET water_volume_m3=NULL WHERE water_record_id='two'"
+        )
+        result = await project()
+        assert result["withdrawn_projection"] is True
+        assert not result["balance_recomputed"]
+        assert result["ledger_chain_stale_from"] == day.isoformat()
+        assert (
+            await conn.fetchval("SELECT decision FROM water_ledger WHERE ledger_date=$1", day)
+            == "auto:irrigation_unknown_inherited"
+        )
+    else:
+        assert await project() == result
+
+
+@pytest.mark.parametrize(
+    "first,second,reason",
+    [
+        ("meter_net_root_zone", "meter_net_root_zone", None),
+        ("meter", "meter", None),
+        ("meter_net_root_zone", "meter", "mixed_water_basis"),
+        ("meter_net_root_zone", "meter_gross_field", "mixed_water_basis"),
+        ("meter_gross_field", "meter_gross_field", "missing_efficiency_snapshot"),
+    ],
+)
+async def test_projection_distinguishes_meter_basis(projection_db, first, second, reason):
+    conn, day, project = projection_db
+    assert (await project())["status"] == "projected"
+    await conn.execute(
+        """UPDATE farm_water_records SET measurement_method =
+        CASE WHEN water_record_id='one' THEN $1::text ELSE $2::text END""",
+        first,
+        second,
+    )
+    result = await project()
+    stored = await conn.fetchval("SELECT irrigation_mm FROM water_ledger WHERE ledger_date=$1", day)
+    if reason:
+        assert result["reason"] == reason
+        assert result["withdrawn_projection"]
+        assert stored is None
+    else:
+        assert stored == 50
+        assert result["infiltrated_depth_mm"] == (50 if first == "meter_net_root_zone" else None)
+        assert result["needs_basis_review"] is (first == "meter")
+
+
+@pytest.mark.parametrize("changed", ["cancelled", "negative", "missing_area"])
+@pytest.mark.parametrize("withdrawn", [True, False])
+async def test_unusable_projection_retracts_only_own_figure(projection_db, changed, withdrawn):
+    conn, day, project = projection_db
+    assert (await project())["status"] == "projected"
+    if not withdrawn:
+        await conn.execute(
+            """UPDATE water_ledger SET irrigation_source=NULL,
+            irrigation_reported_by='manual', irrigation_mm=9 WHERE ledger_date=$1""",
+            day,
+        )
+    if changed == "cancelled":
+        await conn.execute("UPDATE farm_operation_ledger SET status='cancelled'")
+    elif changed == "negative":
+        await conn.execute("UPDATE farm_water_records SET water_volume_m3=-1")
+    else:
+        await conn.execute("UPDATE fields SET area_ha=NULL")
+    result = await project()
+    assert result.get("withdrawn_projection", False) is withdrawn
+    assert ("ledger_chain_stale_from" in result) is withdrawn
+    row = await conn.fetchrow(
+        "SELECT irrigation_mm,irrigation_reported_by FROM water_ledger WHERE ledger_date=$1", day
+    )
+    assert tuple(row) == ((None, None) if withdrawn else (9, "manual"))
