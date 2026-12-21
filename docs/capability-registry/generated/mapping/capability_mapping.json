@@ -15,21 +15,21 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8242,
+    "files_scanned": 8244,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2345,
-      "tests": 3001,
+      "other": 2346,
+      "tests": 3002,
       "web": 626
     },
-    "unmapped_artifacts": 3926,
+    "unmapped_artifacts": 3927,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4550,
-      "raw": 3692
+      "python_functional": 4551,
+      "raw": 3693
     },
     "test_dependency_files": 2335,
     "test_dependency_edges": 7356,
@@ -49357,6 +49357,10 @@
     },
     {
       "path": "tests_v9/test_local_ai_rag_upload_filename_conflict.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_local_dependency_cache_contract.py",
       "kind": "tests"
     },
     {
