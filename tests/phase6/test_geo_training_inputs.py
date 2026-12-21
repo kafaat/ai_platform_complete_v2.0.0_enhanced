@@ -188,6 +188,7 @@ def test_cli_refuses_an_empty_holdout_season_with_exit_1_and_no_traceback(sample
         input=json.dumps(payload),
         capture_output=True,
         text=True,
+        encoding="utf-8",
         cwd=REPO_ROOT,
         timeout=60,
         check=False,
