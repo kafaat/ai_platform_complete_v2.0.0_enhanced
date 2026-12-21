@@ -168,13 +168,18 @@ a standard-library name) is taken instead of the real one and can end the run wi
 path, and this file run the same way would import the planted module too. So can
 ``sitecustomize``, ``usercustomize`` or a ``.pth`` file (lab receipt 1976-v6, X01 and
 X07). No reading of the workflows and of ``conftest.py`` files sees this class, and naming
-it here does not close it. What answers it is a step that runs:
+it here does not close it. What answers part of it is a step that runs:
 scripts/ci/pytest_failure_canary_guard.py, the last test step of the two jobs whose
 commands count here (Unit Tests and Runtime Real Smoke), runs one test that always fails by
 both spellings, ``pytest`` and ``python -m pytest``, and requires status 1 and a last line
-that counts one failed test (tests_v9/test_pytest_failure_canary.py). That shows a failure
-can fail those jobs at that point, not that every failure does: a replacement that lets
-that one file fail and hides the others passes it. The values of the ini keys
+that counts one failed test (tests_v9/test_pytest_failure_canary.py). It answers whatever
+makes those two commands pass over a failing test: the planted modules, and a
+``sitecustomize`` or a ``.pth`` file as far as it acts on the pytest processes. The script
+itself runs under ``python -I -S`` and the step compares its last line, so the same things
+do not end the canary's own process green (hospital verdict on PR 1989 at 16618e86, S1 and
+S2). That shows a failure can fail those jobs at that point, not that every failure does:
+a replacement that lets that one file fail and hides the others passes it, and so does one
+that prints the canary's last line itself. The values of the ini keys
 other than ``addopts`` are not read. A step that reaches the environment file or the PATH
 file without naming it, what the directory of the one allowed PATH line holds, and an
 action (``uses:``) that sets the environment are not seen. A body of ``run_group`` that tells the test's

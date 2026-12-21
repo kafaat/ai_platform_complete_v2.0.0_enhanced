@@ -19,6 +19,16 @@ and nothing else. Anything else fails the step: status 0 (the failure was hidden
 status (pytest did not get as far as the test), a last line that counts no failure or
 counts other tests too.
 
+Its own process. The same things reach this script when it is run as ``python x.py``: a
+``re.py`` beside it is imported in place of the standard one, since the script's directory
+is first on ``sys.path``, and a ``sitecustomize`` or a ``.pth`` file can register an exit
+hook that ends the process with status 0 after the error was printed (hospital verdict on
+PR 1989 at 16618e86, S2 and S1). So the step runs it as ``python -I -S``, which leaves the
+script's directory, the ``PYTHON*`` variables and ``site`` out of this process and not out
+of the pytest runs it starts; and the last line it prints, SENTINEL with the number of
+commands, is printed only when every command reported the failure. The step compares that
+line in the shell, so status 0 alone does not pass it.
+
 What this does not see. It runs where a job calls it and says nothing of jobs that do not.
 It sees the tree and the interpreter as they are when its step runs, so it belongs after
 the test steps it speaks for. And a replacement that lets this one file fail and hides the
@@ -39,6 +49,8 @@ CASE = "tests_v9/fixtures/known_failure_canary.py"
 COMMANDS = (("pytest",), ("python", "-m", "pytest"))
 OPTIONS = ("-q", "-p", "no:cacheprovider")
 # pytest's last line for one failed test: bare under -q, between rules otherwise.
+# Printed last, with the number of commands, when each of them reported the failure.
+SENTINEL = "CANARY_OK"
 SUMMARY = re.compile(r"=* ?1 failed(?:, \d+ warnings?)? in \d+\.\d+s(?: \(\d+:\d+:\d+\))? ?=*")
 
 
@@ -84,7 +96,10 @@ def main() -> int:
             f"::error::failure canary: `{shown}` on a test that always fails: {problem}. "
             "A failing test would not fail this job."
         )
-    return 1 if wrong else 0
+    if wrong:
+        return 1
+    print(f"{SENTINEL} {len(COMMANDS)}")
+    return 0
 
 
 if __name__ == "__main__":

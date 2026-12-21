@@ -1137,9 +1137,16 @@ jobs:
       # that reads these workflows goes green through it too. No reading of this file sees
       # that. So one test that always fails is run by both spellings used above and has to
       # fail. Last among the test steps: it speaks for the tree and the interpreter as the
-      # steps above left them.
+      # steps above left them. `-I -S` keeps the script's own process clear of what it looks
+      # for (a module beside it, sitecustomize, a .pth file), and status 0 is not enough: the
+      # last line it prints has to be the one it prints only when both spellings reported
+      # the failure (hospital verdict on PR 1989 at 16618e86, S1 and S2).
       - name: Failure canary (a test that fails has to fail this job's pytest)
-        run: python scripts/ci/pytest_failure_canary_guard.py
+        run: |
+          if out="$(python -I -S scripts/ci/pytest_failure_canary_guard.py)"; then status=0; else status=$?; fi
+          printf '%s\n' "$out"
+          [ "$status" -eq 0 ]
+          [ "${out##*$'\n'}" = "CANARY_OK 2" ]
       # Service-local groups append their coverage to the unit data file (--cov-append above),
       # so the one unit-tests upload counts every test CI runs, not only tests_v9 (codecov/patch
       # on #1504 read the supervisor-agent tests and the code they cover as unmeasured).

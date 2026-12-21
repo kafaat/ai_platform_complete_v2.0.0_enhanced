@@ -5906,9 +5906,9 @@
         },
         {
           "expect": "test_a_hook_that_hides_the_failure_fails_the_canary",
-          "find": "    return 1 if wrong else 0",
-          "replace": "    return 0",
-          "why": "كاشف يطبع الخطأ ويخرج بـ0 لا يوقف الخطوة: الرسالة تظهر في السجلّ والوظيفة خضراء."
+          "find": "    if wrong:\n        return 1",
+          "replace": "    if False:\n        return 1",
+          "why": "كاشف يطبع الخطأ ثمّ يطبع سطره الأخير ويخرج بـ0 لا يوقف الخطوة: الرسالة تظهر في السجلّ والوظيفة خضراء."
         }
       ],
       "test": "tests_v9/test_pytest_failure_canary.py"
