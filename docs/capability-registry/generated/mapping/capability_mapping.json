@@ -32,7 +32,7 @@
       "raw": 3690
     },
     "test_dependency_files": 2322,
-    "test_dependency_edges": 7309,
+    "test_dependency_edges": 7312,
     "test_dependency_bounded_files": 1356,
     "test_dependency_unresolved_relations": 22
   },
