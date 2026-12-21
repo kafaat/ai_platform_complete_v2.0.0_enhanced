@@ -24055,7 +24055,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cbd6f2ed1018eca78f86161c25017427ec19d155175d5fd262ebfc3f28373290"
+          "content": "791263fec731c432c7aae09cfc018d4cd0db9697bf3bdb7810a7bf31628f5daf"
         }
       ],
       "name": "services/raster-service/fvc.py",
@@ -31945,7 +31945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a7b2a3ebc7a91f169409e909199a3fe8dd9711c68f13294dfadf0a592635353a"
+          "content": "17aca230810acfa5da9d0f56c331dea6aafd4d50e7f3eb857342898b73861cc5"
         }
       ],
       "name": "services/sahool-platform/core/alert_engine.py",
@@ -42355,7 +42355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ba6661530ec72e5f4d9bced59b0cf85a6a0edd27ee2991d62edd67f1cf272970"
+          "content": "49f9438a1592e2800e3b289707139285b6a3acd302d46840159f54487d19a863"
         }
       ],
       "name": "services/soil-service/standards_registry.py",
@@ -42615,7 +42615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "90fd08170d16e0ed05b17eccf7bd8a4b21d7e150b2483b2fc6af7b8e6952e276"
+          "content": "95dc8d98ca687151607ffc79c7626908c86a8da32896169f6f847204d3384f24"
         }
       ],
       "name": "services/soil-service/test_soil_p2_products.py",
@@ -42875,7 +42875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "75f1b1b56299bc8c2dc47a8cf0cfe3aab490c851edd59798cb3fc515c0bb22c9"
+          "content": "658eef6be0836a3253ac52418fbfc699071039beba8546f7a47727b98ad65ff2"
         }
       ],
       "name": "services/soil-service/test_soil_standards_compliance.py",
