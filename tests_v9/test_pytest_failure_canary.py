@@ -508,14 +508,39 @@ def test_every_job_whose_commands_count_for_a_listed_service_carries_the_step(tm
 _LOADS_NOTHING = frozenset({"-v", "-q", "-m", "-rs", "--junitxml", "--cov-fail-under", "--version"})
 # Compared by name alone: the steps write reports to files the canary must not write.
 _VALUE_NOT_COMPARED = frozenset({"--cov-report"})
+# A pytest command, its program as written: ``pytest``, a path to one (``.venv/bin/pytest``),
+# or an interpreter with ``-m`` (hospital verdict on PR 1989 at c75c0e5b: a path was missed).
 _PYTEST = re.compile(
-    r"(?:(?P<python>python3?|\"?\$\{?\w+\}?\"?)\s+-m\s+)?(?<![\w./=-])pytest(?![\w.-])"
+    r"(?:(?P<python>python3?|\"?\$\{?\w+\}?\"?)\s+-m\s+)?"
+    r"(?<![\w=-])(?P<program>(?:[\w.-]*/)*pytest)(?![\w.-])"
     r"(?P<rest>[^\n;|&)]*)"
 )
+# Options whose value is the next word and decides what pytest loads: ``-p`` names a plugin,
+# and ``-n`` loads psutil only for ``auto``/``logical``. Read with their value, as ``-p=x``
+# (lab receipt 1989-v3, W20: ``-p lab_quiet`` passed when only the option's name was compared).
+_VALUE_IS_THE_NEXT_WORD = frozenset({"-p", "-n"})
+
+
+def _options(words) -> list[str]:
+    """The option words of a command, each option of _VALUE_IS_THE_NEXT_WORD with its value."""
+    options = []
+    words = list(words)
+    for at, word in enumerate(words):
+        if at and words[at - 1] in _VALUE_IS_THE_NEXT_WORD:
+            continue
+        if word in _VALUE_IS_THE_NEXT_WORD:
+            value = words[at + 1] if at + 1 < len(words) else ""
+            options.append(f"{word}={value}")
+        elif word.startswith("-"):
+            options.append(word)
+    return options
 
 
 def _pytest_commands(text: str) -> list[tuple[str, list[str]]]:
-    """Each pytest command of a shell text: its spelling and the option words it passes."""
+    """Each pytest command of a shell text: its spelling and the option words it passes.
+
+    The spelling is ``python -m pytest`` for an interpreter's ``-m``, else the program as
+    written, so a path to another pytest is not taken for the one on PATH."""
     lines = [
         line for line in text.replace("\\\n", " ").splitlines() if not line.lstrip().startswith("#")
     ]
@@ -525,8 +550,8 @@ def _pytest_commands(text: str) -> list[tuple[str, list[str]]]:
             words = shlex.split(found["rest"])
         except ValueError:
             words = found["rest"].split()
-        spelling = "python -m pytest" if found["python"] else "pytest"
-        commands.append((spelling, [word for word in words if word.startswith("-")]))
+        spelling = "python -m pytest" if found["python"] else found["program"]
+        commands.append((spelling, _options(words)))
     return commands
 
 
@@ -558,10 +583,59 @@ def test_the_commands_of_a_shell_text_are_read_with_their_options() -> None:
         "python scripts/ci/pytest_failure_canary_guard.py --nor-this\n"
     )
     assert _pytest_commands(text) == [
-        ("pytest", ["-v", "-m", "-n", "--cov=services"]),
+        ("pytest", ["-v", "-m", "-n=auto", "--cov=services"]),
         ("python -m pytest", ["-q", "-rs", "--cov-report="]),
         ("python -m pytest", ["-q", "--tb=short"]),
     ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (".venv/bin/pytest -q tests\n", [(".venv/bin/pytest", ["-q"])]),
+        ("/usr/local/bin/pytest -x\n", [("/usr/local/bin/pytest", ["-x"])]),
+        (
+            "pytest -p no:cacheprovider -p lab_quiet t\n",
+            [("pytest", ["-p=no:cacheprovider", "-p=lab_quiet"])],
+        ),
+        ("pytest -n 4 t\n", [("pytest", ["-n=4"])]),
+        ("python scripts/ci/pytest_failure_canary_guard.py\n", []),
+        ("python -m pytest tests_v9/test_pytest_failure_canary.py\n", [("python -m pytest", [])]),
+    ],
+)
+def test_a_path_and_an_option_with_its_value_are_read(text, expected) -> None:
+    """Hospital verdict on PR 1989 at c75c0e5b and lab receipt 1989-v3 (W20)."""
+    assert _pytest_commands(text) == expected
+
+
+def _left_out(commands: list[tuple[str, list[str]]]) -> list[str]:
+    """What the steps' pytest commands pass that the canary does not run: a program other
+    than its two spellings, an option it does not pass, or a value it passes otherwise."""
+    problems = []
+    spellings = {_spelling(command) for command in canary.COMMANDS}
+    for spelling, _ in commands:
+        if spelling not in spellings:
+            problems.append(f"program {spelling!r}: the canary runs {sorted(spellings)}")
+    for spelling in sorted(spellings):
+        passed = {option for name, options in commands if name == spelling for option in options}
+        carried = {
+            word
+            for command in canary.COMMANDS
+            if _spelling(command) == spelling
+            for word in _options((*command[len(spelling.split()) :], *canary.OPTIONS))
+        }
+        names = {_name(option) for option in passed}
+        problems += [
+            f"{spelling}: option {name}"
+            for name in sorted(names - _LOADS_NOTHING - {_name(word) for word in carried})
+        ]
+        valued = {
+            option
+            for option in passed
+            if "=" in option and _name(option) not in _LOADS_NOTHING | _VALUE_NOT_COMPARED
+        }
+        problems += [f"{spelling}: value {option}" for option in sorted(valued - carried)]
+    return problems
 
 
 @pytest.mark.parametrize(("workflow", "job"), JOBS)
@@ -571,23 +645,30 @@ def test_no_test_step_passes_an_option_the_canary_leaves_out(workflow, job) -> N
     the canary, run without them, reported its failure."""
     commands = [command for text in _texts(workflow, job) for command in _pytest_commands(text)]
     assert commands
-    for spelling in ("pytest", "python -m pytest"):
-        passed = {option for name, options in commands if name == spelling for option in options}
-        carried = {
-            word
-            for command in canary.COMMANDS
-            if _spelling(command) == spelling
-            for word in (*command[len(spelling.split()) :], *canary.OPTIONS)
-            if word.startswith("-")
-        }
-        names = {_name(option) for option in passed}
-        assert names - _LOADS_NOTHING <= {_name(word) for word in carried}, (spelling, names)
-        valued = {
-            option
-            for option in passed
-            if "=" in option and _name(option) not in _LOADS_NOTHING | _VALUE_NOT_COMPARED
-        }
-        assert valued <= carried, (spelling, valued)
+    assert _left_out(commands) == []
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "pytest -v -m unit -p lab_quiet\n",
+        "python -m pytest -q -p lab_quiet services/x\n",
+        "pytest -n 4 -m unit\n",
+        ".venv/bin/pytest -q services/x\n",
+        "pytest --cov=shared -m unit\n",
+        "pytest --runxfail -m unit\n",
+    ],
+)
+def test_a_step_the_canary_does_not_mirror_is_reported(step) -> None:
+    """W20 of lab receipt 1989-v3 and the hospital's two notes on c75c0e5b, each planted
+    beside the real steps of Unit Tests."""
+    commands = [
+        command
+        for text in _texts(".github/workflows/ci.yml", "unit-tests")
+        for command in _pytest_commands(text)
+    ]
+    assert _left_out(commands) == []
+    assert _left_out(commands + _pytest_commands(step)) != []
 
 
 @pytest.mark.parametrize(("workflow", "job"), JOBS)
