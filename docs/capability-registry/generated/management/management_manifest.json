@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "inputs": {
     "docs/capability-registry/generated/capability_registry.json": "ae2dd50b6da57784561e7a4220fc4f246b41eb37ff1ff6d1f5e203ab2282f470",
-    "docs/capability-registry/generated/mapping/capability_mapping.json": "497825effed07796481ccf8e8e08955106e317cb989cf891e8cb2c88e8c8aaea",
+    "docs/capability-registry/generated/mapping/capability_mapping.json": "416ee099f4c4e784c0475d3c23aa81f675fa9c982937a4d8d823f0f7e5407015",
     "docs/capability-registry/generated/evidence/capability_evidence_matrix.json": "fc51b9e08ee5779f9b45ab77b924d34d9fef7fd364dd0c28e426a0da13043c25",
     "docs/capability-registry/generated/benchmark/capability_parity_matrix.json": "ee2e39b5d23ed67b5f4ba3bedce074cd363ac344d5e3ff693f5085253be2339e",
     "docs/capability-registry/generated/benchmark/capability_investment_matrix.json": "bb15a8ccad4ad6ca6ccf794179c2a539599d7649e8d5b5c5b2efab3505e3e034",
