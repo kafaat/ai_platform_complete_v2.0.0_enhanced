@@ -11592,6 +11592,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests/phase6/test_geo_training_coverage.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests/phase6/test_geo_training_inputs.py",
     "kind": "tests"
   },
