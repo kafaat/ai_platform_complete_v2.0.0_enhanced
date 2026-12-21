@@ -137,17 +137,30 @@ only when a literal ``false`` stands in an ``&&`` chain with no ``||`` in it, so
 at ba8bd27f, N12). What a known command does to the
 files is not read: a ``pip install`` that brings a pytest plugin, a python script that
 writes a ``pytest.ini`` or a ``conftest.py``; nor is what an earlier step whose text is not
-read leaves in the tree. In a ``conftest.py`` only the spelling of a
+read leaves in the tree. A script a step runs by its path is read as the bash text it
+holds: its ``#!`` line is not read, so ``#!/bin/true`` or ``#!/usr/bin/env -S bash -n`` in
+front of a counted command runs none of it (lab receipt 1976-v3, R10 and R11). In a
+``conftest.py`` only the spelling of a
 hook is looked for: a fixture, code at module level and a hook name put together at run
 time are not read, and a hook in the root ``conftest.py`` that rewrites every result would
-hide this file's own failure with the rest. Code python runs outside pytest's own files is
+hide this file's own failure with the rest. That spelling is looked for in the file read as
+UTF-8 text, letter for letter. Python reads a source file in the encoding its coding line
+names and folds every identifier to NFKC, so a hook written with a compatibility letter
+(a mathematical bold ``p``) or in a file declared ``utf-7`` is a hook to pytest and is not
+seen here (R12 to R14). Code python runs outside pytest's own files is
 not read either: an ``__init__.py`` beside the tests or any module they import can end the
 process with status 0 at import (N06), and so can a plugin of another tool that pytest
-loads, such as a coverage plugin named in ``.coveragerc`` (N16). The values of the ini keys
+loads, such as a coverage plugin named in ``.coveragerc`` or in a file ``--cov-config``
+points to (N16, R18). The values of the ini keys
 other than ``addopts`` are not read. A step that reaches the environment file or the PATH
-file without naming it, what the directory of the one allowed PATH line holds, and an action (``uses:``)
-that sets the environment are not seen. No job runs here: this reads what the workflows
-say, and the proof that a file ran is its job's own log.
+file without naming it, what the directory of the one allowed PATH line holds, and an
+action (``uses:``) that sets the environment are not seen. A body of ``run_group`` that tells the test's
+stand-in from real python or from CI (``$0``, ``BASH_EXECUTION_STRING``, the bytes or the
+path of ``python``, ``python -V``, elapsed time) passes the body test and lets a failure
+through on the runner (hospital verdict on PR 1976 at eaa6d5b4, K01 to K05 and K10); only
+a step that runs a test known to fail and requires a non-zero exit would see it. No job
+runs here: this reads what the workflows say, and the proof that a file ran is its job's
+own log.
 
 This covers the services whose service-local files are all named today. soil-service has its
 own guard (test_soil_service_tests_are_wired.py). Services left out run their tests by glob
@@ -2861,6 +2874,10 @@ def _group_steps() -> list[tuple[str, list[list[str]]]]:
         ("1 failed, 2 passed in 0.10s", 1, False),
         ("2 passed, 1 skipped in 0.10s", 0, False),
         ("no tests ran in 0.10s", 5, False),
+        # Hospital verdict on PR 1976 at eaa6d5b4 (K06): pytest's other failing statuses.
+        ("1 error in 0.10s", 2, False),
+        ("1 error in 0.10s", 3, False),
+        ("1 error in 0.10s", 4, False),
     ],
 )
 def test_the_group_function_itself_stops_the_step_when_pytest_does_not_pass(

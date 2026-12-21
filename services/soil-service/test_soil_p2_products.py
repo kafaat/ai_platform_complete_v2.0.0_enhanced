@@ -458,10 +458,12 @@ def _three_fractions(silt):
     return build_texture_probability(request)
 
 
-@pytest.mark.parametrize("silt", [32, 28])
+@pytest.mark.parametrize("silt", [32, 28, 31.5, 28.5, 31.0625, 28.9375])
 def test_texture_map_leaves_out_three_fractions_that_do_not_close(silt):
     # Hospital verdict on PR 1976 at ba8bd27f: three fractions summing to 102 or 98 are
-    # not one soil. Without the closure check they were rescaled and mapped.
+    # not one soil. Without the closure check they were rescaled and mapped. The totals a
+    # half and a sixteenth of a point past the bound keep the bound itself at one point
+    # (verdict at eaa6d5b4: with whole totals only, a bound of 1.5 passed).
     product = _three_fractions(silt)
     assert product.zones == []
     assert product.provenance["zones_without_usable_inputs"] == ["three"]
