@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8238,
+    "files_scanned": 8241,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2344,
-      "tests": 2998,
+      "other": 2345,
+      "tests": 3000,
       "web": 626
     },
-    "unmapped_artifacts": 3923,
+    "unmapped_artifacts": 3925,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4547,
-      "raw": 3691
+      "python_functional": 4549,
+      "raw": 3692
     },
-    "test_dependency_files": 2332,
-    "test_dependency_edges": 7358,
-    "test_dependency_bounded_files": 1364,
+    "test_dependency_files": 2334,
+    "test_dependency_edges": 7355,
+    "test_dependency_bounded_files": 1366,
     "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
@@ -47208,6 +47208,18 @@
       "kind": "tests"
     },
     {
+      "path": "tests/phase6/test_geo_training.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests/phase6/test_geo_training_inputs.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests/phase6/test_geo_training_temporal.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests/phase6/test_ml_quality_bridge.py",
       "kind": "tests"
     },
@@ -49857,10 +49869,6 @@
     },
     {
       "path": "tests_v9/test_provision_pg_client.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_pytest_failure_canary.py",
       "kind": "tests"
     },
     {
@@ -82802,6 +82810,52 @@
       "unresolved": []
     },
     {
+      "test": "tests/phase6/test_geo_training.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/feature_store/geo_training.py",
+          "kind": "import",
+          "line": 7
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests/phase6/test_geo_training_inputs.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "shared/feature_store/geo_training.py",
+          "kind": "import",
+          "line": 17
+        },
+        {
+          "source": "shared/gis/spatial_buffer.py",
+          "kind": "import",
+          "line": 18
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests/phase6/test_geo_training_temporal.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "shared/feature_store/geo_training.py",
+          "kind": "import",
+          "line": 14
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests/phase6/test_ml_quality_bridge.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -104679,54 +104733,6 @@
       "unresolved": []
     },
     {
-      "test": "tests_v9/test_pytest_failure_canary.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "directory_reference",
-        "reads_repository_data_file",
-        "subprocess",
-        "tree_wide_scan"
-      ],
-      "edges": [
-        {
-          "source": "conftest.py",
-          "kind": "source_read",
-          "line": 46
-        },
-        {
-          "source": "scripts/ci/pytest_failure_canary_guard.py",
-          "kind": "import",
-          "line": 55
-        },
-        {
-          "source": "scripts/ci/pytest_failure_canary_guard.py",
-          "kind": "source_read",
-          "line": 36
-        },
-        {
-          "source": "tests_v9/conftest.py",
-          "kind": "source_read",
-          "line": 46
-        },
-        {
-          "source": "tests_v9/fixtures/known_failure_canary.py",
-          "kind": "source_read",
-          "line": 37
-        },
-        {
-          "source": "tests_v9/test_service_local_tests_are_wired.py",
-          "kind": "loader",
-          "line": 464
-        },
-        {
-          "source": "tests_v9/test_service_local_tests_are_wired.py",
-          "kind": "source_read",
-          "line": 465
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "tests_v9/test_python_jose_removed.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -110436,12 +110442,12 @@
         {
           "source": "conftest.py",
           "kind": "source_read",
-          "line": 726
+          "line": 705
         },
         {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 3217
+          "line": 3128
         }
       ],
       "unresolved": []
