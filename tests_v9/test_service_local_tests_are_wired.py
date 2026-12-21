@@ -122,7 +122,10 @@ which is how pytest knows one; the module ``pytest_asyncio`` is none), ``pytest_
 repository (B05 to B07). The files are read as Python reads them: one that names an
 encoding other than UTF-8 is refused, and the text is folded to NFKC first, because Python
 folds every identifier and a hook can be spelled with a letter that only becomes ``p``
-after the fold (lab receipt 1976-v3, R12 to R14).
+after the fold (lab receipt 1976-v3, R12 to R14); a line ending in a backslash is joined
+to the next, as Python joins them, so a star import cannot be split over two lines (lab
+receipt 1976-v4, V01). pytest collects through a link to a directory and this reader does
+not, so a command that names a directory holding such a link does not count (V02).
 
 Which jobs. Only workflows that run on every ``pull_request`` to main count. A file named
 only in a workflow that runs by hand or on a schedule does not gate a change (lab receipt
@@ -625,14 +628,17 @@ def _as_python_reads(file: Path) -> str | None:
     Python decodes a source file by its coding line and folds every identifier to NFKC, so
     a hook can be spelled with a letter that only becomes ``p`` after the fold, or in bytes
     that only spell it in ``utf-7`` (lab receipt 1976-v3, R12 to R14). Folding the whole
-    text folds more than the identifiers, which can only refuse more.
+    text folds more than the identifiers, which can only refuse more. A line that ends in a
+    backslash goes on in the next one, so the two are joined: ``import \\`` and ``*`` on
+    the line after are a star import (lab receipt 1976-v4, V01).
     """
     raw = file.read_bytes()
     try:
         encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
         if encoding not in ("utf-8", "utf-8-sig"):
             return None
-        return unicodedata.normalize("NFKC", raw.decode(encoding))
+        text = unicodedata.normalize("NFKC", raw.decode(encoding))
+        return re.sub(r"\\\r?\n", " ", text)
     except (SyntaxError, UnicodeDecodeError):
         return None
 
@@ -651,7 +657,9 @@ def _hooked(named: frozenset[str], root: Path = ROOT) -> bool:
     pytest loads every conftest.py above a path it is given, up to the root, and every one
     below it as it collects. A hook reaches the whole run wherever it was loaded from, and
     what it does is not read: it may drop a file, mark tests as expected to fail or rewrite
-    the result of the session.
+    the result of the session. pytest also collects through a link to a directory, where
+    this reader does not go, so a named directory that holds one is taken as hooked (lab
+    receipt 1976-v4, V02).
     """
     for name in named:
         if name.startswith(("/", "..")):
@@ -660,6 +668,12 @@ def _hooked(named: frozenset[str], root: Path = ROOT) -> bool:
         above = [folder for folder in (start, *start.parents) if root in (folder, *folder.parents)]
         loaded = [folder / "conftest.py" for folder in above]
         loaded += start.rglob("conftest.py") if start.is_dir() else []
+        if any(
+            (Path(folder) / below).is_symlink()
+            for folder, folders, _ in os.walk(start)
+            for below in folders
+        ):
+            return True
         if any(f.is_file() and _spells_a_hook(f) for f in loaded):
             return True
     return False
@@ -2285,6 +2299,69 @@ def test_a_hook_only_python_can_read_takes_the_command_out(form, where, tmp_path
     assert _pytest_in(tmp_path) == 1
     assert not _hooked(_NAMED, tmp_path)
     _conftest_bytes(tmp_path, where, raw)
+    assert _pytest_in(tmp_path) in (0, 5)
+    assert _hooked(_NAMED, tmp_path)
+
+
+# A star import pytest reads and a search of one line at a time does not (lab receipt
+# 1976-v4, V01). The module beside the conftest.py holds the hook.
+_STAR_IMPORTS_OVER_TWO_LINES = [
+    "from quiet import \\\n    *\n",
+    "from quiet import\\\n*\n",
+    "from quiet \\\n    import \\\n    *\n",
+    "from quiet import \\\r\n    *\r\n",
+]
+
+
+@pytest.mark.parametrize("where", _TWO_PLACES)
+@pytest.mark.parametrize("text", _STAR_IMPORTS_OVER_TWO_LINES)
+def test_a_star_import_split_over_two_lines_takes_the_command_out(text, where, tmp_path) -> None:
+    """pytest itself confirms the import brings the hook in: the failing test stops failing."""
+    assert not HOOKS.search(text)
+    _failing_tree(tmp_path)
+    assert _pytest_in(tmp_path) == 1
+    _conftest_bytes(tmp_path, where, text.encode())
+    (tmp_path / where / "quiet.py").write_text(_HOOKS["result-rewritten"], encoding="utf-8")
+    assert _pytest_in(tmp_path) in (0, 5)
+    assert _hooked(_NAMED, tmp_path)
+
+
+def test_a_backslash_that_joins_no_star_import_leaves_the_command_in(tmp_path) -> None:
+    _failing_tree(tmp_path)
+    text = "import os, \\\n    sys\n\nNUMBERS = 1 + \\\n    2\n"
+    _conftest(tmp_path, "services/x/tests", text)
+    assert _pytest_in(tmp_path) == 1
+    assert not _hooked(_NAMED, tmp_path)
+
+
+@pytest.mark.parametrize("depth", ["linked", "data/linked"])
+def test_a_linked_directory_under_the_named_path_takes_the_command_out(depth, tmp_path) -> None:
+    """Lab receipt 1976-v4, V02. pytest itself confirms it collects through the link and
+    takes the hook from the conftest.py behind it."""
+    tests = _failing_tree(tmp_path)
+    assert _pytest_in(tmp_path) == 1
+    _conftest(tmp_path, "elsewhere", _HOOKS["result-rewritten"])
+    (tmp_path / "elsewhere" / "test_b.py").write_text("def test_b():\n    pass\n", encoding="utf-8")
+    link = tests / depth
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    # The reader of conftest.py files does not go through the link.
+    assert not list(tests.rglob("conftest.py"))
+    assert _pytest_in(tmp_path) in (0, 5)
+    assert _hooked(_NAMED, tmp_path)
+
+
+def test_a_linked_file_under_the_named_path_leaves_the_command_in(tmp_path) -> None:
+    """Only a link to a directory hides files from this reader; a linked file is read."""
+    tests = _failing_tree(tmp_path)
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "test_b.py").write_text("def test_b():\n    pass\n", encoding="utf-8")
+    (tests / "test_b.py").symlink_to(tmp_path / "elsewhere" / "test_b.py")
+    assert _pytest_in(tmp_path) == 1
+    assert not _hooked(_NAMED, tmp_path)
+    # A linked conftest.py is read through the link.
+    _conftest(tmp_path, "elsewhere", _HOOKS["result-rewritten"])
+    (tests / "conftest.py").symlink_to(tmp_path / "elsewhere" / "conftest.py")
     assert _pytest_in(tmp_path) in (0, 5)
     assert _hooked(_NAMED, tmp_path)
 
