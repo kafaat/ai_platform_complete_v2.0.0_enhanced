@@ -110032,12 +110032,12 @@
         {
           "source": "conftest.py",
           "kind": "source_read",
-          "line": 608
+          "line": 615
         },
         {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 2785
+          "line": 2792
         }
       ],
       "unresolved": []
