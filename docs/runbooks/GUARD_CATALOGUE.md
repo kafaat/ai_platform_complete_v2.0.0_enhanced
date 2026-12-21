@@ -950,7 +950,7 @@
 - الاكتفاء برمز الخروج 1: وحدة تأخذ مكان pytest وتخرج بـ1 قبل أيّ اختبار تُقرأ «أبلغ عن الفشل» ولم يعمل اختبار واحد. — يُسقِط `test_a_module_that_leaves_with_status_1_before_any_test_fails_the_canary`
 - إسقاط صيغة `python -m pytest`: هي الصيغة التي يأخذ فيها `pytest.py` أو `pluggy.py` في الجذر مكان الوحدة الحقيقيّة (X01 وX07)، وسكربت الكونسول لا يتأثّر بهما، فيمرّ الكاشف والخطوات مخطوفة. — يُسقِط `test_a_module_at_the_root_that_takes_pytests_place_fails_the_canary`
 - إسقاط صيغة `pytest` المجرّدة: برنامج آخر بهذا الاسم أوّل PATH يُخفي فشل الخطوات التي تكتبها هكذا، والصيغة الأخرى لا تراه. — يُسقِط `test_another_program_first_on_path_fails_the_canary`
-- كاشف يطبع الخطأ ويخرج بـ0 لا يوقف الخطوة: الرسالة تظهر في السجلّ والوظيفة خضراء. — يُسقِط `test_a_hook_that_hides_the_failure_fails_the_canary`
+- كاشف يطبع الخطأ ثمّ يطبع سطره الأخير ويخرج بـ0 لا يوقف الخطوة: الرسالة تظهر في السجلّ والوظيفة خضراء. — يُسقِط `test_a_hook_that_hides_the_failure_fails_the_canary`
 
 ### `rag_operational_boundary_guard.py`
 

@@ -32,7 +32,7 @@
       "raw": 3691
     },
     "test_dependency_files": 2332,
-    "test_dependency_edges": 7356,
+    "test_dependency_edges": 7358,
     "test_dependency_bounded_files": 1364,
     "test_dependency_unresolved_relations": 22
   },
@@ -104691,27 +104691,37 @@
         {
           "source": "conftest.py",
           "kind": "source_read",
-          "line": 30
+          "line": 42
         },
         {
           "source": "scripts/ci/pytest_failure_canary_guard.py",
           "kind": "import",
-          "line": 38
+          "line": 51
         },
         {
           "source": "scripts/ci/pytest_failure_canary_guard.py",
           "kind": "source_read",
-          "line": 26
+          "line": 32
         },
         {
           "source": "tests_v9/conftest.py",
           "kind": "source_read",
-          "line": 30
+          "line": 42
         },
         {
           "source": "tests_v9/fixtures/known_failure_canary.py",
           "kind": "source_read",
-          "line": 27
+          "line": 33
+        },
+        {
+          "source": "tests_v9/test_service_local_tests_are_wired.py",
+          "kind": "loader",
+          "line": 399
+        },
+        {
+          "source": "tests_v9/test_service_local_tests_are_wired.py",
+          "kind": "source_read",
+          "line": 400
         }
       ],
       "unresolved": []
@@ -110426,12 +110436,12 @@
         {
           "source": "conftest.py",
           "kind": "source_read",
-          "line": 717
+          "line": 722
         },
         {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 3208
+          "line": 3213
         }
       ],
       "unresolved": []
