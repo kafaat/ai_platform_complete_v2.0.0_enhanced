@@ -74,6 +74,8 @@ a script's commands count only after its own ``set -e`` / ``set -o errexit`` out
 by its path is started by the program its first line names, so it is read only under
 ``#!/usr/bin/env bash`` or ``#!/bin/bash`` (SHEBANGS; lab receipt 1976-v3, R10 and R11:
 ``#!/bin/true``, ``#!/usr/bin/env -S bash -n``); ``bash x.sh`` does not read that line.
+The line is compared byte for byte, so a byte-order mark in front of it, a space after
+``#!`` and a carriage return at its end are refused too.
 Tests run real bash
 on the forms that hide a failure, on the forms that count, and on forms the shell would
 stop at but the guard does not read, and compare the guard's words with the words bash
@@ -122,7 +124,10 @@ which is how pytest knows one; the module ``pytest_asyncio`` is none), ``pytest_
 repository (B05 to B07). The files are read as Python reads them: one that names an
 encoding other than UTF-8 is refused, and the text is folded to NFKC first, because Python
 folds every identifier and a hook can be spelled with a letter that only becomes ``p``
-after the fold (lab receipt 1976-v3, R12 to R14); a line ending in a backslash is joined
+after the fold (lab receipt 1976-v3, R12 to R14). The coding line is looked for as Python
+looks for it, with a lone carriage return ending a line (hospital verdict at 1c5bc1a1, HU1
+to HU3), and a file that spells UTF-8 another way (``coding: utf8``) is refused with the
+rest; a line ending in a backslash is joined
 to the next, as Python joins them, so a star import cannot be split over two lines (lab
 receipt 1976-v4, V01). pytest collects through a link to a directory and this reader does
 not, so a command that names a directory holding such a link does not count (V02).
@@ -633,8 +638,12 @@ def _as_python_reads(file: Path) -> str | None:
     the line after are a star import (lab receipt 1976-v4, V01).
     """
     raw = file.read_bytes()
+    # Python ends a line at a lone carriage return too, and looks for the coding line in
+    # the first two lines it sees that way; ``detect_encoding`` splits at "\n" alone
+    # (hospital verdict on PR 1976 at 1c5bc1a1, HU1 to HU3).
+    lines = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     try:
-        encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(lines).readline)
         if encoding not in ("utf-8", "utf-8-sig"):
             return None
         text = unicodedata.normalize("NFKC", raw.decode(encoding))
@@ -2264,6 +2273,16 @@ _HOOKS_AS_PYTHON_READS = {
     "fullwidth-letter": "def \uff50".encode() + _HOOK,
     "utf-7": b"# -*- coding: utf-7 -*-\ndef +AHA-" + _HOOK,
     "utf-7-on-the-second-line": b"#!/usr/bin/env python\n# coding=utf-7\ndef +AHA-" + _HOOK,
+    # Hospital verdict on PR 1976 at 1c5bc1a1, HU1 and HU2: a lone carriage return is a
+    # line to Python, so the coding line below it is still one of the first two.
+    "utf-7-under-a-lone-carriage-return": b"\r# -*- coding: utf-7 -*-\r\ndef +AHA-" + _HOOK,
+    "utf-7-under-a-form-feed-and-a-carriage-return": (
+        b"\x0c\r# -*- coding: utf-7 -*-\r\ndef +AHA-" + _HOOK
+    ),
+    "utf-7-with-carriage-returns-only": b"# coding: utf-7\rdef +AHA-" + _HOOK,
+    "utf-7-on-the-second-line-of-a-dos-file": (
+        b"#!/usr/bin/env python\r\n# coding=utf-7\r\ndef +AHA-" + _HOOK
+    ),
 }
 # Not read at all: the guard reads UTF-8 python only.
 _NOT_UTF_8 = {
@@ -2271,6 +2290,8 @@ _NOT_UTF_8 = {
     "utf-7-without-a-hook": b"# -*- coding: utf-7 -*-\nimport pytest\n",
     "unknown-encoding": b"# coding: no-such-encoding\nimport pytest\n",
     "bytes-that-are-not-utf-8": b"number = '\xff'\n",
+    # UTF-8 under a name the reader does not take: refused, though pytest would read it.
+    "utf-8-under-another-name": b"# coding: utf8\nimport pytest\n",
 }
 # UTF-8 python without a hook, whatever its letters.
 _FIXTURE = b"import pytest\n\n\n@pytest.fixture\ndef number():\n    return 1\n"
@@ -2278,6 +2299,8 @@ _UTF_8 = {
     "coding-line": b"# -*- coding: utf-8 -*-\n" + _FIXTURE,
     "byte-order-mark": b"\xef\xbb\xbf" + _FIXTURE,
     "arabic-comment": "# \u062a\u062c\u0647\u064a\u0632\u0627\u062a\n".encode() + _FIXTURE,
+    "carriage-returns-and-newlines": _FIXTURE.replace(b"\n", b"\r\n"),
+    "coding-line-below-the-first-two": b"import pytest\n\n# coding: utf-7\n" + _FIXTURE,
     "letter-that-folds-to-no-hook": "\uff50y = 1\n".encode() + _FIXTURE,
 }
 _TWO_PLACES = ["services/x", "services/x/tests/data"]
