@@ -582,3 +582,78 @@ def test_calibration_sample_coordinates_stay_inside_a_utm_zone(field, value, acc
     else:
         with pytest.raises(ValidationError):
             TextureCalibrationSample(**values)
+
+
+def _clay_validation_request(epsg=32738, lower=False):
+    from shared.contracts.soil.p2 import TextureCalibrationSample
+
+    samples = []
+    for block in range(5):
+        predicted, measured = (90, 90) if block == 0 else (0, 100)
+        if lower:
+            predicted, measured = 100 - predicted, 100 - measured
+        for index in range(3):
+            feature = TextureFeatureVector(
+                zone_id=f"{block}-{index}",
+                bare_bands={},
+                soilgrids={"clay_pct": predicted, "sand_pct": 100 - predicted},
+            )
+            samples.append(
+                TextureCalibrationSample(
+                    feature=feature,
+                    clay_pct=measured,
+                    sand_pct=100 - measured,
+                    silt_pct=0,
+                    easting_m=500000 + block * 3000 + index,
+                    northing_m=8500000,
+                )
+            )
+    return TextureProbabilityRequest(
+        tenant_id="t",
+        field_id="f",
+        geometry_hash="g",
+        features=[samples[0].feature],
+        calibration_samples=samples,
+        validation_utm_epsg=epsg,
+        validation_block_m=1000,
+    )
+
+
+@pytest.mark.parametrize("epsg", [32601, 32660, 32701, 32760])
+def test_spatial_cv_accepts_utm_zone_boundaries(epsg):
+    cv = build_texture_probability(_clay_validation_request(epsg)).spatial_cv
+    assert cv["status"] == "evaluated"
+    assert cv["utm_epsg"] == epsg
+    assert cv["buffer_blocks"] == 1
+    assert cv["scope"] == "diagnostic_clay_bias_only"
+
+
+@pytest.mark.parametrize("epsg", [None, 32600, 32661, 32700, 32761])
+def test_spatial_cv_rejects_non_utm_zone_boundaries(epsg):
+    cv = build_texture_probability(_clay_validation_request(epsg)).spatial_cv
+    assert cv["status"] == "not_evaluated"
+    assert cv["reason"] == "utm_grid_required"
+    assert cv["metrics"] == {}
+
+
+def test_spatial_cv_rejects_duplicate_coordinates_even_with_distinct_zone_ids():
+    req = _clay_validation_request()
+    first, second = req.calibration_samples[:2]
+    assert first.feature.zone_id != second.feature.zone_id
+    second.easting_m = first.easting_m
+    second.northing_m = first.northing_m
+    cv = build_texture_probability(req).spatial_cv
+    assert cv["status"] == "not_evaluated"
+    assert cv["reason"] == "distinct_located_samples_with_estimates_required"
+    assert cv["metrics"] == {}
+
+
+@pytest.mark.parametrize("lower", [False, True])
+def test_spatial_cv_clamps_both_extremes_without_changing_map(lower):
+    req = _clay_validation_request(lower=lower)
+    product = build_texture_probability(req)
+    cv = product.spatial_cv
+    assert cv["status"] == "evaluated"
+    assert product.zones[0].estimated_clay_pct == (10 if lower else 90)
+    assert [f["mae"] for f in cv["fold_metrics"]] == [10, 25, 25, 25, 25]
+    assert cv["metrics"] == pytest.approx({"mae": 22, "rmse": 520**0.5, "baseline_mae": 80})

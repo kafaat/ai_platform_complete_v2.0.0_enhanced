@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8220,
+    "files_scanned": 8217,
     "files_by_kind": {
       "backend": 1344,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2340,
-      "tests": 2989,
+      "other": 2338,
+      "tests": 2988,
       "web": 626
     },
-    "unmapped_artifacts": 3912,
+    "unmapped_artifacts": 3910,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4530,
-      "raw": 3690
+      "python_functional": 4528,
+      "raw": 3689
     },
-    "test_dependency_files": 2323,
-    "test_dependency_edges": 7308,
+    "test_dependency_files": 2322,
+    "test_dependency_edges": 7309,
     "test_dependency_bounded_files": 1356,
     "test_dependency_unresolved_relations": 22
   },
@@ -23105,6 +23105,10 @@
           "score": 8
         },
         {
+          "value": "/v1/fvc/compute @ tests_v9/test_fvc.py:80",
+          "score": 8
+        },
+        {
           "value": "/v1/indicators/registry @ services/vegetation-analysis-service/routers/analysis.py:204",
           "score": 8
         },
@@ -24540,6 +24544,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_fvc.py",
+          "score": 8,
+          "signals": [
+            "content:NDVI",
+            "dedup:NDVI=ndvi"
+          ]
+        },
+        {
           "path": "tests_v9/test_imagery_batch_wait_before_read.py",
           "score": 8,
           "signals": [
@@ -24973,12 +24985,12 @@
       "production_certified": false,
       "evidence_counts": {
         "backend": 63,
-        "routes": 42,
+        "routes": 43,
         "database": 5,
         "events": 82,
         "web": 39,
         "mobile": 5,
-        "tests": 96,
+        "tests": 97,
         "governance": 0,
         "other_evidence": 36
       },
@@ -48716,10 +48728,6 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_fvc.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_gap_closure_v6.py",
       "kind": "tests"
     },
@@ -50505,10 +50513,6 @@
     },
     {
       "path": "tests_v9/test_snapshot_eligibility_separation_guard.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_soil_clay_preflight.py",
       "kind": "tests"
     },
     {
@@ -90662,12 +90666,12 @@
         {
           "source": "services/sahool-platform/api/boundary_confidence.py",
           "kind": "source_read",
-          "line": 57
+          "line": 56
         },
         {
           "source": "services/sahool-platform/api/routers/market.py",
           "kind": "source_read",
-          "line": 56
+          "line": 55
         }
       ],
       "unresolved": []
@@ -96168,6 +96172,8 @@
       "test": "tests_v9/test_fvc.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
+        "dynamic_loader",
         "shared_test_helper"
       ],
       "edges": [
@@ -96180,6 +96186,21 @@
           "source": "services/raster-service/fvc.py",
           "kind": "source_read",
           "line": 20
+        },
+        {
+          "source": "services/raster-service/routers/analysis.py",
+          "kind": "loader",
+          "line": 134
+        },
+        {
+          "source": "services/sahool-platform/core/alert_engine.py",
+          "kind": "loader",
+          "line": 99
+        },
+        {
+          "source": "services/sahool-platform/core/alert_engine.py",
+          "kind": "source_read",
+          "line": 100
         },
         {
           "source": "tests_v9/raster_route_source.py",
@@ -110024,20 +110045,14 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
       ],
       "edges": [
         {
-          "source": "conftest.py",
-          "kind": "source_read",
-          "line": 615
-        },
-        {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 2792
+          "line": 631
         }
       ],
       "unresolved": []
@@ -110350,21 +110365,6 @@
           "source": "scripts/ci/snapshot_eligibility_separation_guard.py",
           "kind": "source_read",
           "line": 17
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "tests_v9/test_soil_clay_preflight.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "directory_reference"
-      ],
-      "edges": [
-        {
-          "source": "scripts/soil/clay_preflight.py",
-          "kind": "import",
-          "line": 10
         }
       ],
       "unresolved": []
