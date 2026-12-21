@@ -87,15 +87,18 @@ def two_holdouts():
     """Two holdout fields about 111 km apart; ``test-a`` sorts first, ``test-b`` second.
 
     ``hist-a`` and ``hist-b`` lie hundreds of kilometres from both test points, so only
-    the field reservation can exclude them. ``near-b`` is about 220 m from ``test-b``
-    and about 111 km from ``test-a``, so only the buffer around ``test-b`` excludes it.
+    the field reservation can exclude them. ``near-a`` is about 220 m from ``test-a``
+    and about 111 km from ``test-b``; ``near-b`` is the mirror. Only the buffer around
+    the first test sample excludes ``near-a``, and only the one around the last
+    excludes ``near-b``.
     """
     return [
         _sample("test-a", "field-a", "autumn", 15.0),
         _sample("test-b", "field-b", "autumn", 16.0),
         _sample("hist-a", "field-a", "spring", 12.0),
         _sample("hist-b", "field-b", "spring", 12.5),
-        _sample("near-b", "field-near", "spring", 16.002),
+        _sample("near-a", "field-near-a", "spring", 15.002),
+        _sample("near-b", "field-near-b", "spring", 16.002),
         _sample("keep", "field-keep", "spring", 13.0),
     ]
 
@@ -112,27 +115,38 @@ def test_every_holdout_field_is_reserved_not_only_the_first(two_holdouts):
 
 
 def test_spatial_buffer_applies_around_every_test_sample_not_only_the_first(two_holdouts):
-    """G36: a training point near the second test sample is excluded by the buffer."""
+    """G36: training points near the first AND the last test sample are both excluded."""
     result = build_geo_training_dataset(two_holdouts, **OPTIONS)
     split = result["manifest"]["split"]
+    assert split["excluded"]["near-a"] == "spatial_buffer"
     assert split["excluded"]["near-b"] == "spatial_buffer"
     assert split["train"] == ["keep"]
     assert split["excluded"] == {
         "hist-a": "held_out_field",
         "hist-b": "held_out_field",
+        "near-a": "spatial_buffer",
         "near-b": "spatial_buffer",
     }
-    # Control: with the second test sample moved far away, the same point trains.
-    moved = [replace(s, latitude=10.0) if s.sample_id == "test-b" else s for s in two_holdouts]
-    control = build_geo_training_dataset(moved, **OPTIONS)
-    assert control["manifest"]["split"]["train"] == ["keep", "near-b"]
+
+
+@pytest.mark.parametrize(("moved_id", "freed_id"), [("test-a", "near-a"), ("test-b", "near-b")])
+def test_spatial_buffer_releases_a_point_once_its_test_sample_moves_away(
+    two_holdouts, moved_id, freed_id
+):
+    """Control for G36: each near point is excluded only because of its own test sample."""
+    moved = [replace(s, latitude=10.0) if s.sample_id == moved_id else s for s in two_holdouts]
+    split = build_geo_training_dataset(moved, **OPTIONS)["manifest"]["split"]
+    assert split["train"] == sorted(["keep", freed_id])
+    other = ({"near-a", "near-b"} - {freed_id}).pop()
+    assert split["excluded"][other] == "spatial_buffer"
 
 
 # --- feature source scope ------------------------------------------------------------
 
 
-@pytest.mark.parametrize("entity_type", ["pixel", "zone"])
+@pytest.mark.parametrize("entity_type", ["pixel", "zone", "Field", "FIELD", " field"])
 def test_feature_source_of_a_non_field_entity_type_is_refused(pair, entity_type):
+    """Only the exact entity type ``field`` is in scope; no case folding or trimming."""
     one = pair[0]
     scoped = one.feature_rows[0] | {"entity_type": entity_type}
     pair[0] = replace(one, feature_rows=(scoped, *one.feature_rows[1:]))
