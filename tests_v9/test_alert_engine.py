@@ -214,7 +214,9 @@ def test_fvc_desertification_share_boundaries(share, alerts):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("result", [[1], "assessed", 1, 0.5, ("coverage_pct", 95), True])
+@pytest.mark.parametrize(
+    "result", [[1], [], ["x"], "assessed", "text", 1, 0.5, ("coverage_pct", 95), True]
+)
 def test_fvc_result_that_is_not_a_mapping_is_ignored(result):
     # A8: a truthy value that is not a mapping carries no evidence and must not raise.
     assert _ae().evaluate_alerts(None, fvc_result=result) == []
@@ -326,3 +328,28 @@ def test_fvc_percentage_of_another_numeric_type_is_withheld(field):
     else:
         result["areas"][field] = _Percent(100)
     assert _ae().evaluate_alerts(None, fvc_result=result) == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("field", ["note", "assessment_reason"])
+def test_fvc_empty_string_quality_field_still_withholds_the_alert(field):
+    # A12/A13: the guards ask whether the field is present (``is None``), not whether it is
+    # truthy. An empty reason or note is still a reason, so the alert stays withheld.
+    ae = _ae()
+    assert [a["code"] for a in ae.evaluate_alerts(None, fvc_result=_FVC_ALERTING)] == [
+        "desertification"
+    ]
+    assert ae.evaluate_alerts(None, fvc_result={**_FVC_ALERTING, field: ""}) == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("withheld", [1, "yes", [1], 0.5])
+def test_fvc_truthy_verdict_withheld_that_is_not_true_withholds_the_alert(withheld):
+    # G22: any truthy verdict_withheld withholds, not only the literal True.
+    ae = _ae()
+    assert [a["code"] for a in ae.evaluate_alerts(None, fvc_result=_FVC_ALERTING)] == [
+        "desertification"
+    ]
+    assert (
+        ae.evaluate_alerts(None, fvc_result={**_FVC_ALERTING, "verdict_withheld": withheld}) == []
+    )

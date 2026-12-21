@@ -15,13 +15,13 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8243,
+    "files_scanned": 8242,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2346,
+      "other": 2345,
       "tests": 3001,
       "web": 626
     },
@@ -29,10 +29,10 @@
     "ambiguous_artifacts": 294,
     "files_by_reading": {
       "python_functional": 4550,
-      "raw": 3693
+      "raw": 3692
     },
-    "test_dependency_files": 2334,
-    "test_dependency_edges": 7355,
+    "test_dependency_files": 2335,
+    "test_dependency_edges": 7356,
     "test_dependency_bounded_files": 1366,
     "test_dependency_unresolved_relations": 22
   },
@@ -47212,6 +47212,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests/phase6/test_geo_training_coverage.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests/phase6/test_geo_training_inputs.py",
       "kind": "tests"
     },
@@ -49353,10 +49357,6 @@
     },
     {
       "path": "tests_v9/test_local_ai_rag_upload_filename_conflict.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_local_dependency_cache_contract.py",
       "kind": "tests"
     },
     {
@@ -82822,6 +82822,21 @@
           "source": "shared/feature_store/geo_training.py",
           "kind": "import",
           "line": 7
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests/phase6/test_geo_training_coverage.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "shared/feature_store/geo_training.py",
+          "kind": "import",
+          "line": 19
         }
       ],
       "unresolved": []
