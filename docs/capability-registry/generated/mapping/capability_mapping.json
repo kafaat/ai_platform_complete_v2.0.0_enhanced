@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8244,
+    "files_scanned": 8242,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2347,
+      "other": 2345,
       "tests": 3001,
       "web": 626
     },
     "unmapped_artifacts": 3926,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4552,
+      "python_functional": 4550,
       "raw": 3692
     },
     "test_dependency_files": 2335,
-    "test_dependency_edges": 7362,
+    "test_dependency_edges": 7356,
     "test_dependency_bounded_files": 1366,
     "test_dependency_unresolved_relations": 22
   },
@@ -47212,6 +47212,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests/phase6/test_geo_training_coverage.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests/phase6/test_geo_training_inputs.py",
       "kind": "tests"
     },
@@ -49869,10 +49873,6 @@
     },
     {
       "path": "tests_v9/test_provision_pg_client.py",
-      "kind": "tests"
-    },
-    {
-      "path": "tests_v9/test_pytest_failure_canary.py",
       "kind": "tests"
     },
     {
@@ -82827,6 +82827,21 @@
       "unresolved": []
     },
     {
+      "test": "tests/phase6/test_geo_training_coverage.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "subprocess"
+      ],
+      "edges": [
+        {
+          "source": "shared/feature_store/geo_training.py",
+          "kind": "import",
+          "line": 19
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests/phase6/test_geo_training_inputs.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -104737,54 +104752,6 @@
       "unresolved": []
     },
     {
-      "test": "tests_v9/test_pytest_failure_canary.py",
-      "bounded": false,
-      "unbounded_reasons": [
-        "directory_reference",
-        "reads_repository_data_file",
-        "subprocess",
-        "tree_wide_scan"
-      ],
-      "edges": [
-        {
-          "source": "conftest.py",
-          "kind": "source_read",
-          "line": 46
-        },
-        {
-          "source": "scripts/ci/pytest_failure_canary_guard.py",
-          "kind": "import",
-          "line": 55
-        },
-        {
-          "source": "scripts/ci/pytest_failure_canary_guard.py",
-          "kind": "source_read",
-          "line": 36
-        },
-        {
-          "source": "tests_v9/conftest.py",
-          "kind": "source_read",
-          "line": 46
-        },
-        {
-          "source": "tests_v9/fixtures/known_failure_canary.py",
-          "kind": "source_read",
-          "line": 37
-        },
-        {
-          "source": "tests_v9/test_service_local_tests_are_wired.py",
-          "kind": "loader",
-          "line": 464
-        },
-        {
-          "source": "tests_v9/test_service_local_tests_are_wired.py",
-          "kind": "source_read",
-          "line": 465
-        }
-      ],
-      "unresolved": []
-    },
-    {
       "test": "tests_v9/test_python_jose_removed.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -110494,12 +110461,12 @@
         {
           "source": "conftest.py",
           "kind": "source_read",
-          "line": 726
+          "line": 705
         },
         {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 3217
+          "line": 3128
         }
       ],
       "unresolved": []
