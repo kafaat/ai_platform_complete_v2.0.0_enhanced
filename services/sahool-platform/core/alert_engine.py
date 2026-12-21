@@ -37,6 +37,23 @@ _DESERT_PCT = 40.0
 _MIN_COVERAGE = 50.0  # تغطية صالحة دونها تُكبَح تنبيهات التدهور/التصحّر
 
 
+def _pct(value: Any) -> float | None:
+    if type(value) in (int, float) and 0 <= value <= 100:
+        return float(value)
+    return None
+
+
+def _observed(result):
+    if (
+        not isinstance(result, dict)
+        or result.get("verdict_withheld")
+        or result.get("status", "assessed") != "assessed"
+    ):
+        return None, {}
+    areas = result.get("areas")
+    return _pct(result.get("coverage_pct")), areas if isinstance(areas, dict) else {}
+
+
 def evaluate_alerts(
     state: Any,
     change_result: dict | None = None,
@@ -133,24 +150,18 @@ def evaluate_alerts(
                 percentage_denominator="common_valid_pixels",
             )
 
-    # ── تصحّر / تغطية منخفضة (ربط FVC) — مكبوح على تغطية منخفضة ──
-    if isinstance(fvc_result, dict):
-        cov = fvc_result.get("coverage_pct")
-        areas = fvc_result.get("areas")
-        desert = areas.get("desertification_pct") if isinstance(areas, dict) else None
-        if (
-            type(cov) in (float, int)
-            and _MIN_COVERAGE <= cov <= 100
-            and type(desert) in (float, int)
-            and _DESERT_PCT <= desert <= 100
-        ):
-            add(
-                WARNING,
-                "desertification",
-                f"تغطية نباتيّة منخفضة على {desert}% من الحقل — تصحّر محتمل.",
-                desertification_pct=desert,
-                coverage_pct=cov,
-            )
+    cov, areas = _observed(fvc_result)
+    desert = _pct(areas.get("desertification_pct"))
+    if cov is not None and cov >= _MIN_COVERAGE and desert is not None and desert >= _DESERT_PCT:
+        add(
+            WARNING,
+            "desertification",
+            f"انخفاض الغطاء النباتي في {desert:g}% من البكسلات المرصودة. "
+            f"تغطية الرصد {cov:g}% من الشبكة. تصحّر محتمل.",
+            desertification_pct=desert,
+            coverage_pct=cov,
+            percentage_denominator="valid_pixels",
+        )
 
     # ── تناقضات الحالة (شفافيّة، لا قرار) ──
     for c in contradictions:

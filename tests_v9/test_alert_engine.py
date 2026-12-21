@@ -196,3 +196,5 @@ def test_fvc_coverage_boundary_and_evidence(coverage):
     assert bool(alerts) == (coverage >= 50)
     if alerts:
         assert alerts[0]["coverage_pct"] == coverage
+        assert alerts[0]["percentage_denominator"] == "valid_pixels"
+        assert "من الحقل" not in alerts[0]["message_ar"]
