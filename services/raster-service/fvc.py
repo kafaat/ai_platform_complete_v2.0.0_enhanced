@@ -60,6 +60,8 @@ def _interpret_ar(mean_fvc, desert_pct, high_pct, cloud_warning, coverage, note)
     """تفسير عربي موجز لنسبة التغطية وتصنيفها."""
     if coverage <= 0.0:
         return "لا بكسلات صالحة لحساب التغطية (تغطية صفر — غيوم/فجوات)."
+    if note:
+        return f"تعذّر تقييم التغطية النباتيّة بثقة. {note}."
     pct = round(mean_fvc * 100)
     if mean_fvc < _DESERT_BELOW:
         head = f"تغطية نباتيّة منخفضة (وسطى {pct}%) — مؤشّر تصحّر/أرض شبه عارية"
@@ -69,10 +71,8 @@ def _interpret_ar(mean_fvc, desert_pct, high_pct, cloud_warning, coverage, note)
         head = f"تغطية نباتيّة متوسّطة (وسطى {pct}%)"
     parts = [head]
     if desert_pct >= 5.0:
-        parts.append(f"{desert_pct}% من الحقل تغطيته منخفضة (تصحّر محتمل)")
+        parts.append(f"{desert_pct}% من البكسلات الصالحة للرصد تغطيتها منخفضة (تصحّر محتمل)")
     msg = "؛ ".join(parts) + "."
-    if note:
-        msg += f" ⚠️ {note}."
     if cloud_warning:
         msg += f" ⚠️ التغطية {round(coverage * 100, 1)}% فقط — نتيجة جزئيّة."
     return msg
@@ -101,6 +101,8 @@ def compute_fvc(
     -------
     dict
         fvc_grid + إحصاءات + نسب التصحّر/التغطية العالية + تصنيف + تفسير عربي.
+        percentage_denominator يصف نسب areas فقط؛ coverage_pct = valid_pixels / total_pixels × 100.
+        assessment_status يمنع استخدام القيم التشخيصيّة عند غياب البكسلات أو ضعف التباين.
         يرفع ValueError لطريقة غير معروفة أو dynamic_range بلا قيم.
     """
     import numpy as np
@@ -153,8 +155,17 @@ def compute_fvc(
     else:
         classification = "moderate_cover"
     cloud_warning = coverage < _COVERAGE_WARN_BELOW
+    # Keep diagnostic values for existing readers, but do not treat an unobservable
+    # or uncalibrated scene as an assessed agronomic signal.
+    assessment_reason = None
+    if valid == 0:
+        assessment_reason = "no_valid_pixels"
+    elif note is not None:
+        assessment_reason = "insufficient_ndvi_contrast"
 
     return {
+        "assessment_status": "not_assessable" if assessment_reason else "assessed",
+        "assessment_reason": assessment_reason,
         "method": method,
         "ndvi_soil": round(soil_v, 4),
         "ndvi_veg": round(veg_v, 4),
@@ -165,6 +176,7 @@ def compute_fvc(
         "coverage_pct": round(coverage * 100, 2),
         "valid_pixels": valid,
         "total_pixels": total,
+        "percentage_denominator": "valid_pixels",
         "areas": {"desertification_pct": desert_pct, "high_cover_pct": high_pct},
         "classification": classification,
         "cloud_warning": cloud_warning,

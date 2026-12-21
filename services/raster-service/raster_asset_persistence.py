@@ -342,6 +342,8 @@ def persist_raster_asset(
             }
 
         async def _queue_observation() -> None:
+            if db_persist.ATOMIC_OUTBOX:
+                return
             # W1-11 (owner decision 2026-11-16, pull form): every published asset is written to
             # raster_observation_outbox; indicators-service drains it over this service's
             # internal feed (routers/observation_feed.py). raster-service calls no other

@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 624
   },
-  "inventory_sha256": "d6fedf66a9f53e814533a988894ffcae5737a0a923f572ae1e232ae04fe80f71",
+  "inventory_sha256": "c40cab8307290cb007c05e92d3de74eb84fa1615e69b906d5b81cad861e1c19d",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "dcbb054ea56abf7abefec753841ba3bad5a4c1e6a8bb76db208662e5b49df285"
+    "policy_sha256": "f480a808cee8254435963e166532c6e3917d003d3f2b13219d46d5d2fd0515a3"
   },
   "routes": [
     {
@@ -802,7 +802,7 @@
     {
       "classification": "domain",
       "function": "economics_break_even_endpoint",
-      "line": 285,
+      "line": 312,
       "method": "GET",
       "path": "/api/v1/economics/break-even",
       "source": "api/routers/economics.py"
@@ -810,7 +810,7 @@
     {
       "classification": "domain",
       "function": "economics_categories_endpoint",
-      "line": 161,
+      "line": 188,
       "method": "GET",
       "path": "/api/v1/economics/cost-categories",
       "source": "api/routers/economics.py"
@@ -874,7 +874,7 @@
     {
       "classification": "domain",
       "function": "book_balances",
-      "line": 704,
+      "line": 702,
       "method": "GET",
       "path": "/api/v1/farm-book/balances",
       "source": "api/routers/simple_farm_book.py"
@@ -882,7 +882,7 @@
     {
       "classification": "domain",
       "function": "list_entries",
-      "line": 629,
+      "line": 627,
       "method": "GET",
       "path": "/api/v1/farm-book/entries",
       "source": "api/routers/simple_farm_book.py"
@@ -890,7 +890,7 @@
     {
       "classification": "domain",
       "function": "export_book",
-      "line": 730,
+      "line": 728,
       "method": "GET",
       "path": "/api/v1/farm-book/export",
       "source": "api/routers/simple_farm_book.py"
@@ -898,7 +898,7 @@
     {
       "classification": "domain",
       "function": "monthly_report",
-      "line": 664,
+      "line": 662,
       "method": "GET",
       "path": "/api/v1/farm-book/monthly",
       "source": "api/routers/simple_farm_book.py"
@@ -906,7 +906,7 @@
     {
       "classification": "domain",
       "function": "list_parties",
-      "line": 254,
+      "line": 252,
       "method": "GET",
       "path": "/api/v1/farm-book/parties",
       "source": "api/routers/simple_farm_book.py"
@@ -1274,7 +1274,7 @@
     {
       "classification": "domain",
       "function": "field_season_state_endpoint",
-      "line": 586,
+      "line": 592,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/seasons/{season_id}/state",
       "source": "api/routers/seasons.py"
@@ -1434,7 +1434,7 @@
     {
       "classification": "domain",
       "function": "query_yield_map_records",
-      "line": 291,
+      "line": 321,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/yield-map-records",
       "source": "api/routers/yield_map_ingestion.py"
@@ -1442,7 +1442,7 @@
     {
       "classification": "domain",
       "function": "list_yield_map_ingestions",
-      "line": 254,
+      "line": 284,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/yield-maps/ingestions",
       "source": "api/routers/yield_map_ingestion.py"
@@ -3298,7 +3298,7 @@
     {
       "classification": "domain",
       "function": "economics_feasibility_endpoint",
-      "line": 167,
+      "line": 194,
       "method": "POST",
       "path": "/api/v1/economics/feasibility",
       "source": "api/routers/economics.py"
@@ -3378,7 +3378,7 @@
     {
       "classification": "domain",
       "function": "create_entry",
-      "line": 430,
+      "line": 428,
       "method": "POST",
       "path": "/api/v1/farm-book/entries",
       "source": "api/routers/simple_farm_book.py"
@@ -3386,7 +3386,7 @@
     {
       "classification": "domain",
       "function": "create_party",
-      "line": 222,
+      "line": 220,
       "method": "POST",
       "path": "/api/v1/farm-book/parties",
       "source": "api/routers/simple_farm_book.py"
@@ -3762,7 +3762,7 @@
     {
       "classification": "domain",
       "function": "ingest_yield_map",
-      "line": 80,
+      "line": 82,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/yield-maps/ingestions",
       "source": "api/routers/yield_map_ingestion.py"

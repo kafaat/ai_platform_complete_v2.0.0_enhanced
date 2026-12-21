@@ -101,3 +101,52 @@ def test_evaluation_consumes_owner_artifact(monkeypatch, case, status):
         assert response.json() == expected.model_dump(mode="json")
         assert response.json()["promotable"] is False
         assert "calibration_not_candidate" in response.json()["reasons"]
+
+
+def test_http_training_list_cannot_certify_independence(monkeypatch):
+    record = {
+        "validation_id": "v",
+        "tenant_id": TENANT,
+        "field_id": "f",
+        "campaign_id": "c",
+        "accepted": True,
+        "governorate": "Al Jawf",
+        "created_at": "2026-01-01T00:00:00Z",
+        "measurements": [
+            {
+                "property_name": "ec_ds_m",
+                "measured_value": 2,
+                "predicted_value": 2,
+                "unit": "dS/m",
+                "method": "lab",
+                "observed_at": "2026-01-01T00:00:00Z",
+                "evidence_id": "e",
+            }
+        ],
+    }
+    monkeypatch.delenv("SAHOOL_SOIL_CV_DIR", raising=False)
+    monkeypatch.setattr(main, "AGENT_TOKEN", TOKEN)
+    monkeypatch.setattr(main, "_pool", object())
+    monkeypatch.setattr(main, "_require_field_tenant", AsyncMock(return_value=TENANT))
+    monkeypatch.setattr(p4_store, "get_field_validation", AsyncMock(return_value=record))
+    monkeypatch.setattr(p4_store, "save", AsyncMock(side_effect=lambda *a, **kw: kw["payload"]))
+    client = TestClient(main.app)
+    try:
+        for fields, expected in [(["outside"], "not_evaluated"), (["f"], "failed")]:
+            response = client.post(
+                "/v1/soil/calibrations/build",
+                headers={"X-Tenant-Id": TENANT, "X-Agent-Token": TOKEN},
+                json={
+                    "validations": [record],
+                    "governorate": "Al Jawf",
+                    "dataset_version": "ds",
+                    "model_version": "v1",
+                    "product_type": "salinity",
+                    "training_field_ids": fields,
+                },
+            )
+            assert response.status_code == 201, response.text
+            assert response.json()["leakage_status"] == expected
+            assert not response.json()["leakage_checks_passed"]
+    finally:
+        client.close()

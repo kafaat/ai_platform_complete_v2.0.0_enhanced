@@ -48,13 +48,17 @@ Queueing never changes whether the asset counts as published; it runs after publ
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import math
 import os
 from datetime import UTC, datetime
 from typing import Any
+
+from observation_transaction import PROVENANCE_DIGEST_KEY as PROVENANCE_DIGEST_KEY
+from observation_transaction import PROVENANCE_PAYLOAD_KEY as PROVENANCE_PAYLOAD_KEY
+from observation_transaction import enqueue_in_transaction
+from observation_transaction import payload_sha256 as payload_sha256
 
 logger = logging.getLogger("raster-service.observation_outbox")
 
@@ -73,8 +77,6 @@ UNQUEUED_LIMIT = int(os.getenv("OBSERVATION_UNQUEUED_LIMIT", "1000"))
 FEED_LIMIT_DEFAULT = 50
 FEED_LIMIT_MAX = 200
 #: Where the publish path stores the payload in ``raster_assets.provenance`` (sweep source).
-PROVENANCE_PAYLOAD_KEY = "observation_payload"
-PROVENANCE_DIGEST_KEY = "observation_payload_sha256"
 #: Statuses the feed can list; only ``pending`` is what the drain reads.
 FEED_STATUSES = frozenset({PENDING, DELIVERED, CONFLICT, REJECTED})
 #: What an operator may move back to ``pending``.
@@ -170,24 +172,6 @@ def build_payload(
     }
 
 
-def payload_sha256(payload: dict[str, Any]) -> str:
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    return hashlib.sha256(encoded.encode()).hexdigest()
-
-
-_ENQUEUE = """
-    INSERT INTO raster_observation_outbox (
-        tenant_id, field_id, indicator_code, product_identity_key, payload, payload_sha256
-    ) VALUES ($1::uuid, $2, $3, $4, $5::jsonb, $6)
-    ON CONFLICT ON CONSTRAINT raster_observation_outbox_once DO NOTHING
-    RETURNING id, status
-"""
-_EXISTING = """
-    SELECT id, status FROM raster_observation_outbox
-    WHERE tenant_id = $1::uuid AND product_identity_key = $2 AND payload_sha256 = $3
-"""
-
-
 async def enqueue(payload: dict[str, Any]) -> tuple[int, str] | None:
     """Write the outbox row for this exact content (once); return ``(id, status)``.
 
@@ -195,25 +179,13 @@ async def enqueue(payload: dict[str, Any]) -> tuple[int, str] | None:
     import db_persist
 
     tenant = str(payload["tenant_id"])
-    digest = payload_sha256(payload)
-    identity = payload.get("product_identity_key") or digest
     conn = await db_persist._connect()
     if conn is None:
         return None
     try:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
-            row = await conn.fetchrow(
-                _ENQUEUE,
-                tenant,
-                payload["field_id"],
-                payload["indicator"],
-                identity,
-                json.dumps(payload, sort_keys=True, allow_nan=False),
-                digest,
-            )
-            if row is None:
-                row = await conn.fetchrow(_EXISTING, tenant, identity, digest)
+            row = await enqueue_in_transaction(conn, payload)
         return (int(row["id"]), str(row["status"])) if row is not None else None
     except Exception as exc:  # noqa: BLE001 — the caller holds the payload as unqueued
         logger.error("raster_observation_outbox write failed: %s", type(exc).__name__)

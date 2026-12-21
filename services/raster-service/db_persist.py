@@ -22,6 +22,36 @@ from datetime import datetime as _datetime
 logger = logging.getLogger("raster-service.db")
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
+ATOMIC_OUTBOX = os.getenv("RASTER_ATOMIC_OBSERVATION_OUTBOX", "").strip().lower() in {
+    "1",
+    "true",
+    "on",
+}
+
+
+async def _queue_ready(conn, tenant, field, key, uri, provenance, indicator):
+    import observation_transaction as outbox
+
+    if isinstance(provenance, str):
+        provenance = json.loads(provenance)
+    provenance = provenance or {}
+    payload = provenance.get(outbox.PROVENANCE_PAYLOAD_KEY)
+    if (
+        not isinstance(payload, dict)
+        or not str(key or "").strip()
+        or not str(uri or "").strip()
+        or not str(indicator or "").strip()
+        or payload.get("indicator") != str(indicator or "").strip().lower()
+        or not tenant
+        or payload.get("field_id") != field
+        or payload.get("tenant_id") != str(tenant)
+        or payload.get("product_identity_key") != key
+        or payload.get("cog_uri") != uri
+        or outbox.payload_sha256(payload) != provenance.get(outbox.PROVENANCE_DIGEST_KEY)
+    ):
+        raise ValueError("unbound raster observation")
+    if await outbox.enqueue_in_transaction(conn, payload) is None:
+        raise RuntimeError("observation not queued")
 
 
 def _iso_date_or_none(value: object) -> _date | None:
@@ -245,6 +275,7 @@ async def insert_raster_asset(
             qa_mask_version = EXCLUDED.qa_mask_version,
             field_geometry_hash = EXCLUDED.field_geometry_hash
         WHERE raster_assets.field_id = EXCLUDED.field_id
+          AND lower(btrim(raster_assets.index_name)) = lower(btrim(EXCLUDED.index_name))
           AND raster_assets.tenant_id IS NOT DISTINCT FROM EXCLUDED.tenant_id
     """
     try:
@@ -315,6 +346,16 @@ async def insert_raster_asset(
                 qa_mask_version,
                 field_geometry_hash,
             )
+            if ATOMIC_OUTBOX and asset_status == "ready" and result == "INSERT 0 1":
+                await _queue_ready(
+                    conn,
+                    tenant_id,
+                    field_id,
+                    product_identity_key,
+                    cog_uri,
+                    provenance_json,
+                    index_name,
+                )
         return result == "INSERT 0 1"
     except Exception as e:  # noqa: BLE001 — صدق: لا نُفشل المعالجة لغياب القاعدة
         logger.warning("raster_assets insert skipped: %s", e)
@@ -348,13 +389,32 @@ async def set_raster_asset_status(
             "SELECT set_config('app.current_tenant', $1, false)",
             str(tenant_id) if tenant_id else "",
         )
-        result = await conn.execute(
+        update = (
             "UPDATE raster_assets SET asset_status = $1 "
-            "WHERE product_identity_key = $2 AND cog_uri = $3 AND asset_status = 'pending'",
-            status,
-            product_identity_key,
-            cog_uri,
+            "WHERE product_identity_key = $2 AND cog_uri = $3 AND asset_status = 'pending'"
         )
+        if ATOMIC_OUTBOX and status == "ready":
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    update + " AND tenant_id = $4::uuid RETURNING field_id, provenance, index_name",
+                    status,
+                    product_identity_key,
+                    cog_uri,
+                    tenant_id,
+                )
+                if row is None:
+                    return False
+                await _queue_ready(
+                    conn,
+                    tenant_id,
+                    row["field_id"],
+                    product_identity_key,
+                    cog_uri,
+                    row["provenance"],
+                    row["index_name"],
+                )
+            return True
+        result = await conn.execute(update, status, product_identity_key, cog_uri)
         return str(result or "").rsplit(" ", 1)[-1] not in ("", "0")
     except Exception as e:  # noqa: BLE001 — صدق: الفشل يُبلَّغ False لا يرمي
         logger.warning("raster_assets status %s skipped: %s", status, e)

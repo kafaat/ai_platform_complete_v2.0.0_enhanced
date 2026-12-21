@@ -611,7 +611,6 @@ medium,sahool-platform,class,TestPending,services/sahool-platform/tests/test_yie
 medium,sahool-platform,class,TestCoverageMonotonicity,services/sahool-platform/tests/test_yield_interval_service.py,61,0,review_before_delete,False,False,False
 medium,soil-service,function,save_spatial,services/soil-service/p1_store.py,65,0,review_before_delete,False,False,False
 medium,soil-service,function,contract_records,services/soil-service/soil_science.py,94,0,review_before_delete,False,False,False
-medium,soil-service,function,persist_snapshot,services/soil-service/soil_store.py,292,0,review_before_delete,False,False,False
 medium,soil-service,function,fetch_soil_properties,services/soil-service/soilgrids_client.py,179,0,review_before_delete,False,False,False
 medium,tts-service,function,policy_mode_from_me,services/tts-service/tts_tenant_policy.py,124,0,review_before_delete,False,False,False
 medium,tts-service,function,resolve_policy_mode,services/tts-service/tts_tenant_policy.py,193,0,review_before_delete,False,False,False

@@ -4,10 +4,11 @@ import json
 
 import pytest
 from p4_governance import build_learning
+from p4_measurement_fixtures import verified_pair
 from profile_composer import compose_snapshot
 from test_canonical_soil_profile import NOW, TENANT, row
 
-from shared.contracts.soil.p4 import SoilExecutionRecord, SoilOutcomeRecord
+from shared.contracts.soil.p4 import SoilExecutionRecord, SoilOutcomeRecord, SoilVerificationRecord
 
 REASON = "synthetic_selected_evidence"
 
@@ -19,21 +20,39 @@ def snapshot(*observations):
 
 
 def learn(profile):
+    ek, vk, ok, obs = verified_pair(TENANT, "f1")
     execution = SoilExecutionRecord(
+        **ek,
         tenant_id=TENANT,
         field_id="f1",
         decision_id="decision",
-        action_type="sampling_plan",
+        action_type="gypsum_rate",
         profile_hash=profile.profile_hash,
     )
     outcome = SoilOutcomeRecord(
+        **ok,
         tenant_id=TENANT,
         field_id="f1",
         execution_id=execution.execution_id,
         verification_id="verification",
         effectiveness_score=0.5,
     )
-    return build_learning(outcome, execution, profile.model_dump(mode="json"))
+    verification = SoilVerificationRecord(
+        tenant_id=execution.tenant_id,
+        field_id=execution.field_id,
+        execution_id=execution.execution_id,
+        verification_id=outcome.verification_id,
+        before={"ec": 5},
+        after={"ec": 4},
+        **vk,
+    )
+    return build_learning(
+        outcome,
+        execution,
+        profile.model_dump(mode="json"),
+        verification=verification,
+        observations=obs,
+    )
 
 
 def ph():

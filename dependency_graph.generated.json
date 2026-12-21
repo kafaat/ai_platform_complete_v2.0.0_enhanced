@@ -1,5 +1,5 @@
 {
-  "edge_count": 1320,
+  "edge_count": 1355,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2222,6 +2222,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/raster-service/observation_transaction.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://raster_observation_outbox",
+      "to": "db://raster_observation_outbox",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/raster-service/db_persist.py",
       "from": "raster-service",
       "from_kind": "component",
@@ -3322,7 +3332,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -3903,6 +3913,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/canonical_water_state.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -6132,6 +6152,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://seasons",
+      "to": "db://seasons",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/field_aggregate_ports.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -7802,6 +7832,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/test_p4_owner_measurement_pg.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_learning_attributions",
+      "to": "db://soil_learning_attributions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/test_soil_p4_learning_owner.py",
       "from": "soil-service",
       "from_kind": "component",
@@ -7809,6 +7849,56 @@
       "relation": "READS",
       "resource": "db://soil_learning_attributions",
       "to": "db://soil_learning_attributions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_dataset_readback.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_learning_attributions",
+      "to": "db://soil_learning_attributions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/p5_history.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_learning_datasets",
+      "to": "db://soil_learning_datasets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_dataset_readback.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_learning_datasets",
+      "to": "db://soil_learning_datasets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_history.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_learning_datasets",
+      "to": "db://soil_learning_datasets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/p4_measurements.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observation_supersessions",
+      "to": "db://soil_observation_supersessions",
       "to_kind": "resource"
     },
     {
@@ -7822,7 +7912,37 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/test_p4_owner_measurement_pg.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observation_supersessions",
+      "to": "db://soil_observation_supersessions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_history.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observation_supersessions",
+      "to": "db://soil_observation_supersessions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/p1_store.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observations",
+      "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/p4_measurements.py",
       "from": "soil-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -7863,6 +7983,16 @@
     },
     {
       "evidence": "services/soil-service/p1_store.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_profile_current",
+      "to": "db://soil_profile_current",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/p4_store.py",
       "from": "soil-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -9202,6 +9332,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/decision-service/tests/test_soil_execution_approval.py",
+      "from": "decision-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://decision_record",
+      "to": "db://decision_record",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/decision-service/tests/test_wx10_10_dispatch_authorization.py",
       "from": "decision-service",
       "from_kind": "component",
@@ -10063,6 +10203,16 @@
     },
     {
       "evidence": "services/raster-service/observation_outbox.py",
+      "from": "raster-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://raster_observation_outbox",
+      "to": "db://raster_observation_outbox",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/raster-service/observation_transaction.py",
       "from": "raster-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -12982,6 +13132,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/test_p4_owner_measurement_pg.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_execution_records",
+      "to": "db://soil_execution_records",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/test_soil_p4_learning_owner.py",
       "from": "soil-service",
       "from_kind": "component",
@@ -12993,6 +13153,26 @@
     },
     {
       "evidence": "services/soil-service/test_soil_p4_parent_scope.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_execution_records",
+      "to": "db://soil_execution_records",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_dataset_readback.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_execution_records",
+      "to": "db://soil_execution_records",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_history.py",
       "from": "soil-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13042,7 +13222,67 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/test_soil_p5_dataset_readback.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_learning_attributions",
+      "to": "db://soil_learning_attributions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_history.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_learning_attributions",
+      "to": "db://soil_learning_attributions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_dataset_readback.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_learning_datasets",
+      "to": "db://soil_learning_datasets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_history.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_learning_datasets",
+      "to": "db://soil_learning_datasets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/soil_store.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_observation_supersessions",
+      "to": "db://soil_observation_supersessions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_p4_owner_measurement_pg.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_observation_supersessions",
+      "to": "db://soil_observation_supersessions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_history.py",
       "from": "soil-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13062,6 +13302,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/test_p4_owner_measurement_pg.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_observations",
+      "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/test_soil_p1_spatial_ingest.py",
       "from": "soil-service",
       "from_kind": "component",
@@ -13069,6 +13319,26 @@
       "relation": "WRITES",
       "resource": "db://soil_observations",
       "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_history.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_observations",
+      "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_p4_owner_measurement_pg.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_outcome_records",
+      "to": "db://soil_outcome_records",
       "to_kind": "resource"
     },
     {
@@ -13082,7 +13352,37 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/soil-service/test_soil_p5_dataset_readback.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_outcome_records",
+      "to": "db://soil_outcome_records",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_history.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_outcome_records",
+      "to": "db://soil_outcome_records",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/soil-service/soil_store.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_profile_current",
+      "to": "db://soil_profile_current",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p4_evidence_snapshot.py",
       "from": "soil-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13103,6 +13403,36 @@
     },
     {
       "evidence": "services/soil-service/soil_store.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_profile_snapshots",
+      "to": "db://soil_profile_snapshots",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_p4_owner_measurement_pg.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_profile_snapshots",
+      "to": "db://soil_profile_snapshots",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_dataset_readback.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_profile_snapshots",
+      "to": "db://soil_profile_snapshots",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_history.py",
       "from": "soil-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13159,6 +13489,26 @@
       "relation": "WRITES",
       "resource": "db://soil_spatial_products",
       "to": "db://soil_spatial_products",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_p4_owner_measurement_pg.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_verification_records",
+      "to": "db://soil_verification_records",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_p5_history.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://soil_verification_records",
+      "to": "db://soil_verification_records",
       "to_kind": "resource"
     },
     {
@@ -13220,9 +13570,9 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 729,
+    "READS": 742,
     "ROUTES_TO": 87,
-    "WRITES": 432
+    "WRITES": 454
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -13237,8 +13587,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1162,
-      "resolved": 1161,
+      "observed": 1197,
+      "resolved": 1196,
       "unresolved_component_paths": 0
     }
   }

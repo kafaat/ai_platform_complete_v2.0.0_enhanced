@@ -19,8 +19,7 @@ def split():
 
 
 def test_seasonal_cost_reconciles_to_annual_service():
-    scenario = model(comparison())
-    report = SeasonalAllocation(**split()).evaluate(scenario.options, scenario.currency)
+    report = model({**comparison(), "seasonal_allocation": split()}).evaluate()["seasonal_energy"]
     assert report["currency"] == "YER"
     assert report["booked"] is False
     grid, diesel, solar = report["options"]

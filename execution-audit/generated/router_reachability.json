@@ -1054,7 +1054,7 @@
     },
     {
       "kind": "router",
-      "line": 38,
+      "line": 65,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -1954,7 +1954,7 @@
     },
     {
       "kind": "router",
-      "line": 29,
+      "line": 27,
       "module": "services.sahool-platform.api.routers.simple_farm_book",
       "node_id": "services.sahool-platform.api.routers.simple_farm_book:router",
       "route_count": 7,
@@ -2125,7 +2125,7 @@
     },
     {
       "kind": "router",
-      "line": 37,
+      "line": 39,
       "module": "services.sahool-platform.api.routers.yield_map_ingestion",
       "node_id": "services.sahool-platform.api.routers.yield_map_ingestion:router",
       "route_count": 3,
@@ -2314,7 +2314,7 @@
     },
     {
       "kind": "router",
-      "line": 15,
+      "line": 17,
       "module": "services.soil-service.routers.p4_workflow",
       "node_id": "services.soil-service.routers.p4_workflow:router",
       "route_count": 7,
@@ -2538,7 +2538,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 93,
+  "include_edge_count": 94,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -3315,6 +3315,15 @@
       "target": "services.soil-service.routers.p4_workflow:router"
     },
     {
+      "expression": "p4_workflow.router",
+      "line": 266,
+      "module": "services/soil-service/test_soil_p4_learning_owner.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.soil-service.test_soil_p4_learning_owner:<dynamic-source>",
+      "target": null
+    },
+    {
       "expression": "_tmp",
       "line": 145,
       "module": "services/supervisor-agent/router_registry.py",
@@ -3378,7 +3387,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "14fd33bc6251a92c284905ed8259e1bdb20de739616813dc3ed9a8a6d77ffb80",
+  "inventory_sha256": "ebfb19033378ef8d265c5e6a564106b1dd378930a8ced280ca132cbc6a8b93aa",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4244,7 +4253,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 38,
+      "line": 65,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -5244,7 +5253,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 29,
+      "line": 27,
       "module": "services.sahool-platform.api.routers.simple_farm_book",
       "node_id": "services.sahool-platform.api.routers.simple_farm_book:router",
       "route_count": 7,
@@ -5434,7 +5443,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 37,
+      "line": 39,
       "module": "services.sahool-platform.api.routers.yield_map_ingestion",
       "node_id": "services.sahool-platform.api.routers.yield_map_ingestion:router",
       "route_count": 3,
@@ -5574,7 +5583,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 15,
+      "line": 17,
       "module": "services.soil-service.routers.p4_workflow",
       "node_id": "services.soil-service.routers.p4_workflow:router",
       "route_count": 7,
@@ -5779,7 +5788,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 84,
+  "unresolved_include_count": 85,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6396,6 +6405,14 @@
       "module": "services.soil-service.test_soil_p4_action_owner",
       "source": null,
       "target_expression": "router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/soil-service/test_soil_p4_learning_owner.py",
+      "line": 266,
+      "module": "services.soil-service.test_soil_p4_learning_owner",
+      "source": null,
+      "target_expression": "p4_workflow.router"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
