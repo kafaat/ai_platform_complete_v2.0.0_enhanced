@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8232,
+    "files_scanned": 8235,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2340,
-      "tests": 2996,
+      "other": 2342,
+      "tests": 2997,
       "web": 626
     },
-    "unmapped_artifacts": 3921,
+    "unmapped_artifacts": 3922,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4542,
-      "raw": 3690
+      "python_functional": 4544,
+      "raw": 3691
     },
-    "test_dependency_files": 2330,
-    "test_dependency_edges": 7349,
+    "test_dependency_files": 2331,
+    "test_dependency_edges": 7351,
     "test_dependency_bounded_files": 1364,
     "test_dependency_unresolved_relations": 22
   },
@@ -50584,6 +50584,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_soil_clay_preflight.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_soil_ingest_atomic.py",
       "kind": "tests"
     },
@@ -90965,12 +90969,12 @@
         {
           "source": "services/sahool-platform/api/boundary_confidence.py",
           "kind": "source_read",
-          "line": 56
+          "line": 57
         },
         {
           "source": "services/sahool-platform/api/routers/market.py",
           "kind": "source_read",
-          "line": 55
+          "line": 56
         }
       ],
       "unresolved": []
@@ -110372,14 +110376,20 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
+        "reads_repository_data_file",
         "subprocess",
         "tree_wide_scan"
       ],
       "edges": [
         {
+          "source": "conftest.py",
+          "kind": "source_read",
+          "line": 696
+        },
+        {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 631
+          "line": 3119
         }
       ],
       "unresolved": []
@@ -110692,6 +110702,21 @@
           "source": "scripts/ci/snapshot_eligibility_separation_guard.py",
           "kind": "source_read",
           "line": 17
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_soil_clay_preflight.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference"
+      ],
+      "edges": [
+        {
+          "source": "scripts/soil/clay_preflight.py",
+          "kind": "import",
+          "line": 10
         }
       ],
       "unresolved": []
