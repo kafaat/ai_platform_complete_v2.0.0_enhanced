@@ -160,7 +160,16 @@ hide this file's own failure with the rest. Code python runs outside pytest's ow
 not read either: an ``__init__.py`` beside the tests or any module they import can end the
 process with status 0 at import (N06), and so can a plugin of another tool that pytest
 loads, such as a coverage plugin named in ``.coveragerc`` or in a file ``--cov-config``
-points to (N16, R18). The values of the ini keys
+points to (N16, R18). The same holds for whatever python loads in place of pytest or
+before it. A module at the repository root, or in any directory on ``sys.path``, that has
+the name of a module pytest or one of its plugins imports (``pytest.py``, ``pluggy.py``,
+a standard-library name) is taken instead of the real one and can end the run with status
+0 before any test; CI runs ``python -m pytest`` from the root, so the root is on that
+path, and this file run the same way would import the planted module too. So can
+``sitecustomize``, ``usercustomize`` or a ``.pth`` file (lab receipt 1976-v6, X01 and
+X07). No reading of the workflows and of ``conftest.py`` files sees this class, and naming
+it here does not close it; only a step in the same job that runs a test known to fail by
+the same command and requires it to fail would. The values of the ini keys
 other than ``addopts`` are not read. A step that reaches the environment file or the PATH
 file without naming it, what the directory of the one allowed PATH line holds, and an
 action (``uses:``) that sets the environment are not seen. A body of ``run_group`` that tells the test's
