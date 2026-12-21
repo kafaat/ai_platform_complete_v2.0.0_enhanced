@@ -79,8 +79,9 @@ hands a command.
 one pytest line of its body, the line that takes ``"$@"``. Those options are read in front
 of every call; a text with no such function, more than one, or more than one such line is
 not read at all. What else the body does, and whether it passes pytest's failure on, is not
-read from its text: one test runs each body under ``bash -e`` with a stand-in for python and
-requires the step to stop on a failure, on a skip and on an empty run.
+read from its text: one test runs each body under ``bash -e``, once for every call with that
+call's own paths and with a file named ``python`` first on PATH, and requires the step to
+stop on a failure, on a skip and on an empty run.
 
 Which steps. A step counts when it has no ``if:`` or one that holds on every pull_request
 run that reaches it (``always()``, ``success()``, ``!cancelled()``, ``true``), no
@@ -130,15 +131,21 @@ skips the jobs that need it; ``always()`` and ``!cancelled()`` on the job itself
 regardless (probe P11).
 
 Still not seen. Other shell conditions (``if python -m pytest --version``) are not
-evaluated and both their branches count as reachable. What a known command does to the
+evaluated and both their branches count as reachable. A condition is read as never holding
+only when a literal ``false`` stands in an ``&&`` chain with no ``||`` in it, so
+``if false || false`` hides a command the guard still counts (hospital verdict on PR 1976
+at ba8bd27f, N12). What a known command does to the
 files is not read: a ``pip install`` that brings a pytest plugin, a python script that
 writes a ``pytest.ini`` or a ``conftest.py``; nor is what an earlier step whose text is not
 read leaves in the tree. In a ``conftest.py`` only the spelling of a
 hook is looked for: a fixture, code at module level and a hook name put together at run
 time are not read, and a hook in the root ``conftest.py`` that rewrites every result would
-hide this file's own failure with the rest. The values of the ini keys other than
-``addopts`` are not read. A step that reaches the environment file or the PATH file without
-naming it, what the directory of the one allowed PATH line holds, and an action (``uses:``)
+hide this file's own failure with the rest. Code python runs outside pytest's own files is
+not read either: an ``__init__.py`` beside the tests or any module they import can end the
+process with status 0 at import (N06), and so can a plugin of another tool that pytest
+loads, such as a coverage plugin named in ``.coveragerc`` (N16). The values of the ini keys
+other than ``addopts`` are not read. A step that reaches the environment file or the PATH
+file without naming it, what the directory of the one allowed PATH line holds, and an action (``uses:``)
 that sets the environment are not seen. No job runs here: this reads what the workflows
 say, and the proof that a file ran is its job's own log.
 
@@ -2830,15 +2837,21 @@ def test_a_step_that_starts_in_another_directory_does_not_count(tmp_path) -> Non
     assert _covered(_FILE, _tree(tmp_path / "other", {**_workflow(job=other), **other}))
 
 
-def _group_bodies() -> list[str]:
-    """Body of every ``run_group`` a workflow step defines."""
-    bodies = []
+def _group_steps() -> list[tuple[str, list[list[str]]]]:
+    """Body of every ``run_group`` a workflow step defines, with the paths of each call."""
+    found = []
     for path in sorted(WORKFLOWS.glob("*.yml")):
         workflow = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         for job in (workflow.get("jobs") or {}).values():
             for step in job.get("steps", []):
-                bodies += WRAPPER.findall(step.get("run") or "")
-    return bodies
+                run = step.get("run") or ""
+                calls = [
+                    shlex.split(line)[1:]
+                    for line in run.splitlines()
+                    if line.split()[:1] == ["run_group"]
+                ]
+                found += [(body, calls) for body in WRAPPER.findall(run)]
+    return found
 
 
 @pytest.mark.parametrize(
@@ -2851,28 +2864,46 @@ def _group_bodies() -> list[str]:
     ],
 )
 def test_the_group_function_itself_stops_the_step_when_pytest_does_not_pass(
-    summary, status, passes
+    summary, status, passes, tmp_path
 ) -> None:
     """The guard reads the options of ``run_group`` and takes on trust that its body passes a
-    failure on. This runs the body under ``bash -e`` with a stand-in for python that prints a
-    pytest summary and returns its status: the step must go on only after a clean pass.
+    failure on. This runs the body under ``bash -e`` once for every call the step makes, with
+    that call's own paths, and with a file named ``python`` first on PATH that prints a pytest
+    summary and exits with its status: the step must go on only after a clean pass.
+
+    Hospital verdict on PR 1976 at ba8bd27f. With one made-up path a body that returned early
+    for one service's paths passed (N09), and with a shell function for python a body that
+    asked what kind of command ``python`` is passed too (N10).
     """
-    bodies = _group_bodies()
-    assert bodies, "no workflow step defines run_group"
-    for body in bodies:
-        text = (
-            f"python() {{ printf '%s\\n' '{summary}'; return {status}; }}\n"
-            f"run_group() {{\n{body}\n}}\n"
-            "run_group services/x/tests\necho went-on\n"
-        )
-        done = subprocess.run(  # noqa: S603
-            ["bash", "-e", "-c", text],  # noqa: S607
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=60,
-            check=False,
-        )
-        assert summary in done.stdout, done.stderr
-        assert (done.returncode == 0) is passes, done.stdout + done.stderr
-        assert ("went-on" in done.stdout) is passes
+    steps = _group_steps()
+    assert steps, "no workflow step defines run_group"
+    seen = tmp_path / "argv"
+    stand_in = tmp_path / "bin" / "python"
+    stand_in.parent.mkdir()
+    stand_in.write_text(
+        f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{seen}'\nprintf '%s\\n' '{summary}'\nexit {status}\n",
+        encoding="utf-8",
+    )
+    stand_in.chmod(0o755)
+    env = {**os.environ, "PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}"}
+    for body, calls in steps:
+        assert calls, "the step defines run_group and never calls it"
+        text = f'run_group() {{\n{body}\n}}\nrun_group "$@"\necho went-on\n'
+        for paths in [["services/x/tests"], *calls]:
+            seen.unlink(missing_ok=True)
+            done = subprocess.run(  # noqa: S603
+                ["bash", "-e", "-c", text, "bash", *paths],  # noqa: S607
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=60,
+                check=False,
+                env=env,
+            )
+            where = f"{paths[0]}: {done.stdout}{done.stderr}"
+            assert summary in done.stdout, where
+            assert (done.returncode == 0) is passes, where
+            assert ("went-on" in done.stdout) is passes, where
+            # pytest was given every path of the call.
+            given = seen.read_text(encoding="utf-8").splitlines()
+            assert set(paths) <= set(given), where

@@ -442,6 +442,42 @@ def test_texture_map_leaves_out_a_zone_with_one_fraction_alone(alone):
     assert product.provenance["zones_without_usable_inputs"] == ["alone"]
 
 
+def _three_fractions(silt):
+    request = TextureProbabilityRequest(
+        tenant_id="test",
+        field_id="field",
+        geometry_hash="hash",
+        features=[
+            TextureFeatureVector(
+                zone_id="three",
+                bare_bands={},
+                soilgrids={"clay_pct": 30, "sand_pct": 40, "silt_pct": silt},
+            )
+        ],
+    )
+    return build_texture_probability(request)
+
+
+@pytest.mark.parametrize("silt", [32, 28])
+def test_texture_map_leaves_out_three_fractions_that_do_not_close(silt):
+    # Hospital verdict on PR 1976 at ba8bd27f: three fractions summing to 102 or 98 are
+    # not one soil. Without the closure check they were rescaled and mapped.
+    product = _three_fractions(silt)
+    assert product.zones == []
+    assert product.provenance["zones_without_usable_inputs"] == ["three"]
+
+
+@pytest.mark.parametrize("silt", [31, 29])
+def test_texture_map_rescales_three_fractions_within_one_point_of_closing(silt):
+    # The check allows a total within one point of 100 and rescales it to 100.
+    product = _three_fractions(silt)
+    (zone,) = product.zones
+    total = 70 + silt
+    assert zone.estimated_clay_pct == pytest.approx(3000 / total, abs=1e-3)
+    assert zone.estimated_silt_pct == pytest.approx(silt * 100 / total, abs=1e-3)
+    assert product.provenance["zones_without_usable_inputs"] == []
+
+
 def test_clay_fit_reports_root_mean_square_error_apart_from_the_mean_error():
     # Hospital verdict on PR 1976. Estimate 20 everywhere; observed 20, 20 and 26. Holding
     # out either of the first two blocks trains a correction of +3 and misses by 3; holding
