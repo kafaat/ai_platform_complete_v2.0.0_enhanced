@@ -423,6 +423,21 @@ def build_canonical_nutrient_ledger(
     )
 
 
+def nutrient_requirement_changes(
+    balances: Iterable[NutrientBalance], previous: dict[str, NutrientBalance]
+) -> dict[str, float | None]:
+    """Compare actionable remaining requirements by nutrient."""
+    changes = {}
+    for balance in balances:
+        old = previous.get(balance.nutrient)
+        changes[balance.nutrient] = (
+            round(balance.remaining_requirement_kg_ha - old.remaining_requirement_kg_ha, 6)
+            if old and old.actionable and balance.actionable
+            else None
+        )
+    return changes
+
+
 # Read-only comparison of field budgets from owner-resolved seasonal evidence.
 @dataclass(frozen=True)
 class SeasonEvidence:
@@ -498,14 +513,6 @@ def compare_nutrient_seasons(seasons: list[SeasonEvidence]) -> dict:
         complete = bool(credited) and all(
             op.operation_id in credited and op.cost_amount is not None for op in season.applications
         )
-        deltas = {}
-        for balance in ledger.balances:
-            old = previous_balances.get(balance.nutrient)
-            deltas[balance.nutrient] = (
-                round(balance.remaining_requirement_kg_ha - old.remaining_requirement_kg_ha, 6)
-                if old and old.actionable and balance.actionable
-                else None
-            )
         rows.append(
             {
                 "season_id": season.season_id,
@@ -516,7 +523,9 @@ def compare_nutrient_seasons(seasons: list[SeasonEvidence]) -> dict:
                 "status": ledger.status,
                 "limitations": list(ledger.limitations),
                 "balances": [asdict(b) for b in ledger.balances],
-                "remaining_change_kg_ha": deltas,
+                "remaining_change_kg_ha": nutrient_requirement_changes(
+                    ledger.balances, previous_balances
+                ),
                 "submitted_operations_cost": ledger.total_verified_cost if complete else None,
                 "currency": ledger.currency if complete else None,
             }

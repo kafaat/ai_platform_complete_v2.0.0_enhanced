@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-import math
+from decimal import Decimal, localcontext
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from shared.farmland.lifecycle_finance import _irr
+from shared.farmland.lifecycle_finance import (
+    _COST_CONTEXT,
+    _costs,
+    _decimal,
+    _flow_irr,
+    _present_value,
+    _sensitivity,
+    _sustained_payback,
+)
 
 Amount = Annotated[float, Field(ge=0, le=1e15)]
 Source = Literal["grid", "diesel", "solar"]
@@ -43,72 +51,13 @@ class ProjectCashflows(BaseModel):
                 raise ValueError("provide each project year once, in chronological order")
 
     def evaluate(self, report: dict) -> dict:
-        self.check_scope(report["currency"], report["horizon_years"])
-        rate = report["discount_rate"]
+        horizon = report["horizon_years"]
+        self.check_scope(report["currency"], horizon)
         results = []
-        for option in report["options"]:
-            source = option["source"]
-            assumptions = option["assumptions"]
-            volume = assumptions["annual_delivered_m3"]
-            energy = assumptions["annual_energy_kwh"] * assumptions["energy_price_per_kwh"]
-            flows = [-math.fsum([self.initial_cost_excluding_boq, option["capex"]])]
-            impacts = {"crop_price": [], "crop_inputs": [], "water_tariff": [], "energy_price": []}
-            water_fees = []
-            recovery = None
-            for entry, annual_cost in zip(
-                self.years_by_source[source], option["annual_costs"], strict=True
-            ):
-                water = entry.water_tariff_per_delivered_m3_excluding_pumping * volume
-                water_fees.append(water)
-                flows.append(
-                    math.fsum(
-                        [
-                            entry.crop_sales_revenue,
-                            -entry.crop_input_cost,
-                            -entry.other_operating_cost,
-                            -water,
-                            -annual_cost,
-                        ]
-                    )
-                )
-                factor = (1 + rate) ** -entry.year
-                impacts["crop_price"].append(entry.crop_sales_revenue * factor)
-                impacts["crop_inputs"].append(-entry.crop_input_cost * factor)
-                impacts["water_tariff"].append(-water * factor)
-                impacts["energy_price"].append(-energy * factor)
-                if flows[0] < 0:
-                    if math.fsum(flows) < 0:
-                        recovery = None
-                    elif recovery is None:
-                        recovery = entry.year
-            npv = math.fsum(amount / (1 + rate) ** t for t, amount in enumerate(flows))
-            # For fixed delivered quantities all four prices enter NPV linearly.
-            # Shock revenue and costs in opposite directions, leaving capital,
-            # renewals, maintenance and other operating costs unchanged.
-            stress = math.fsum(abs(math.fsum(values)) for values in impacts.values()) * 0.1
-            irr, status = _irr(flows)
-            results.append(
-                {
-                    "source": source,
-                    "water_fee_by_year": water_fees,
-                    "cash_flows_from_year_zero": flows,
-                    "npv": npv,
-                    "irr_fraction": irr,
-                    "irr_status": "no_initial_investment" if flows[0] == 0 else status,
-                    "sustained_simple_payback_year": recovery,
-                    "combined_sensitivity_npv": {
-                        "adverse": npv - stress,
-                        "favorable": npv + stress,
-                    },
-                    "sensitivity_npv": {
-                        key: {
-                            "minus_10_pct": npv - math.fsum(values) * 0.1,
-                            "plus_10_pct": npv + math.fsum(values) * 0.1,
-                        }
-                        for key, values in impacts.items()
-                    },
-                }
-            )
+        with localcontext(_COST_CONTEXT):
+            rate = _decimal(report["discount_rate"])
+            for option in report["options"]:
+                results.append(self._evaluate_option(option, rate, horizon))
         return {
             "basis": "declared_pre_tax_unlevered_end_of_year_no_salvage",
             "booked": False,
@@ -122,4 +71,44 @@ class ProjectCashflows(BaseModel):
                 "quantities": "fixed",
             },
             "options": results,
+        }
+
+    def _evaluate_option(self, option: dict, rate: Decimal, horizon: int) -> dict:
+        source = option["source"]
+        volume = _decimal(option["assumptions"]["annual_delivered_m3"])
+        costs, energy, _ = _costs(option, horizon)
+        flows = [-_decimal(self.initial_cost_excluding_boq) - costs[0]]
+        impacts = dict.fromkeys(
+            ("crop_price", "crop_inputs", "water_tariff", "energy_price"), Decimal(0)
+        )
+        water_fees = []
+        for entry, annual_cost in zip(self.years_by_source[source], costs[1:], strict=True):
+            revenue = _decimal(entry.crop_sales_revenue)
+            inputs = _decimal(entry.crop_input_cost)
+            water = _decimal(entry.water_tariff_per_delivered_m3_excluding_pumping) * volume
+            water_fees.append(float(water))
+            flows.append(
+                revenue - inputs - _decimal(entry.other_operating_cost) - water - annual_cost
+            )
+            factor = (1 + rate) ** -entry.year
+            impacts["crop_price"] += revenue * factor
+            impacts["crop_inputs"] -= inputs * factor
+            impacts["water_tariff"] -= water * factor
+            impacts["energy_price"] -= energy * factor
+        npv = _present_value(flows, rate)
+        irr, reason = _flow_irr(flows)
+        stress = sum(map(abs, impacts.values())) * Decimal("0.1")
+        return {
+            "source": source,
+            "water_fee_by_year": water_fees,
+            "cash_flows_from_year_zero": list(map(float, flows)),
+            "npv": float(npv),
+            "irr_fraction": irr,
+            "irr_status": "no_initial_investment" if flows[0] == 0 else reason,
+            "sustained_simple_payback_year": _sustained_payback(flows),
+            "sensitivity_npv": _sensitivity(npv, impacts),
+            "combined_sensitivity_npv": {
+                "adverse": float(npv - stress),
+                "favorable": float(npv + stress),
+            },
         }

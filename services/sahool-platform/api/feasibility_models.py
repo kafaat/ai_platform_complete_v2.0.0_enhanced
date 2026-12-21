@@ -155,6 +155,8 @@ from shared.farmland.lifecycle_finance import add_incremental_finance
 from shared.farmland.project_cashflows import ProjectCashflows
 from shared.farmland.seasonal_energy import SeasonalAllocation
 
+EnergySource = Literal["grid", "diesel", "solar"]
+
 # ─── ٤١. دراسة الجدوى الاقتصاديّة (هل سأربح؟) ─────────────────────
 
 
@@ -204,7 +206,6 @@ class WaterCostScenario(BaseModel):
         return self
 
 
-EnergySource = Literal["grid", "diesel", "solar"]
 Money = Annotated[float, Field(ge=0, le=1e15)]
 Description = Annotated[str, Field(min_length=1, max_length=512, pattern=r"\S")]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -1262,43 +1263,67 @@ class EarthworksCostScenario(BaseModel):
     unit_rates: list[UnitRate] = Field(max_length=2)
 
 
+def resolve_budget(costs: dict[str, float] | None, total_cost: float | None) -> float | None:
+    """Validate the net budget and reconcile redundant totals within one float ULP."""
+    if total_cost is not None and (not math.isfinite(total_cost) or total_cost < 0):
+        raise ValueError("total cost must be finite and nonnegative")
+    if not costs:
+        return total_cost
+    if not all(math.isfinite(value) for value in costs.values()):
+        raise ValueError("budget lines must be finite")
+    try:
+        detailed_total = math.fsum(costs.values())
+    except OverflowError as exc:
+        raise ValueError("budget total is outside the numeric range") from exc
+    if detailed_total < 0:
+        raise ValueError("net detailed budget must be nonnegative")
+    if total_cost is not None and abs(detailed_total - total_cost) > max(
+        math.ulp(detailed_total), math.ulp(total_cost)
+    ):
+        raise ValueError("total cost must match the sum of the detailed costs")
+    return detailed_total
+
+
 def validate_budget(area, yield_rate, price, costs, total):
     """Use one expense basis and check intermediate values before rounding."""
-    if costs is not None and total is not None:
-        raise ValueError("specify either costs or total_cost")
     try:
         hectares = _finite_nonnegative(area, "area_ha")
         if not hectares:
             raise ValueError("positive area required")
         harvest = hectares * _finite_nonnegative(yield_rate, "yield_t_per_ha")
         revenue = _finite_nonnegative(harvest * _finite_nonnegative(price, "price"), "revenue")
-        if costs is not None:
-            if not isinstance(costs, dict):
-                raise ValueError("invalid cost breakdown")
-            total = sum(_finite_nonnegative(v, "expense") for v in costs.values())
-        if total is not None:
-            cost = _finite_nonnegative(total, "total_cost")
-            if revenue and not math.isfinite((revenue - cost) / revenue * 100):
-                raise ValueError("nonfinite margin")
+        if costs is not None and not isinstance(costs, dict):
+            raise ValueError("invalid cost breakdown")
+        cost = resolve_budget(costs, total)
+        if cost is not None and revenue and not math.isfinite((revenue - cost) / revenue * 100):
+            raise ValueError("nonfinite margin")
+        return cost
     except OverflowError as exc:
         raise ValueError("budget overflow") from exc
 
 
 class FeasibilityRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     area_ha: float
     yield_t_per_ha: float
     price_per_t: float
-    costs: dict[str, float] | None = None
-    total_cost: float | None = None
+    costs: dict[str, float] | None = Field(
+        default=None, description="Finite signed budget lines with a nonnegative net total."
+    )
+    total_cost: float | None = Field(
+        default=None,
+        description="Nonnegative budget total. If detailed costs are also supplied, it must match their sum.",
+    )
     water_cost_scenario: WaterCostScenario | None = None
     lifecycle_scenario: LifecycleScenario | None = None
-    fertilizer_cost_scenario: FertilizerCostScenario | None = None
-    earthworks_cost_scenario: EarthworksCostScenario | None = None
-    include_feasibility_digest: bool = Field(default=False, strict=True)
     expected_lifecycle_digest: Digest | None = None
     expected_feasibility_digest: Digest | None = None
+    include_feasibility_digest: bool = Field(default=False, strict=True)
     expense_scope: ExpenseScope | None = None
     nutrient_scope: NutrientScope | None = None
+    fertilizer_cost_scenario: FertilizerCostScenario | None = None
+    earthworks_cost_scenario: EarthworksCostScenario | None = None
 
     @model_validator(mode="after")
     def require_comparable_inputs(self):
