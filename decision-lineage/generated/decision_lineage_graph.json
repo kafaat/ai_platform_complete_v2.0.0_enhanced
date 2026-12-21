@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 971,
+      "evidence_count": 972,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -852,6 +852,7 @@
         "services/soil-service/test_soil_p4_learning_owner.py",
         "services/soil-service/test_soil_p4_parent_scope.py",
         "services/soil-service/test_soil_p4_write_targets.py",
+        "services/soil-service/test_soil_p5_calibration_evaluation_owner.py",
         "services/soil-service/test_soil_p5_calibration_owner_readback.py",
         "services/soil-service/test_soil_p5_certification.py",
         "services/soil-service/test_soil_p5_leakage_and_dedup.py",
@@ -1951,7 +1952,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 495,
+      "evidence_count": 496,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2398,6 +2399,7 @@
         "services/soil-service/p5_certification.py",
         "services/soil-service/routers/p4_workflow.py",
         "services/soil-service/routers/plan_copies.py",
+        "services/soil-service/spatial_validation.py",
         "services/soil-service/test_reclamation_economics_drainage_identity_witness.py",
         "services/soil-service/test_reclamation_economics_owner_link.py",
         "services/soil-service/test_soil_canonical_duplicate_identity.py",
@@ -3789,7 +3791,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 971,
+      "source_evidence_count": 972,
       "target_evidence_count": 640,
       "static_supported": true,
       "runtime_verified": false
@@ -4014,7 +4016,7 @@
         "shared/ai/recommendation_runtime/human_review_repository.py"
       ],
       "source_evidence_count": 231,
-      "target_evidence_count": 495,
+      "target_evidence_count": 496,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4064,7 +4066,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 495,
+      "source_evidence_count": 496,
       "target_evidence_count": 56,
       "static_supported": true,
       "runtime_verified": false
@@ -4288,5 +4290,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "ae43e4ee3bdfd7a84b52a6807f790046fe62b00c6e3184a858c069fa4252db52"
+  "content_sha256": "7facb8d9036fdd2f7333ea69e8af77303f6dba5b51bd3517a157a3063a9acc48"
 }

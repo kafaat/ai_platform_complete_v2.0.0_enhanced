@@ -100,6 +100,7 @@ async def create_calibration(payload: dict, x_agent_token: str = Header(None)):
                 if isinstance(payload.get("training_field_ids"), list)
                 else None
             ),
+            training_ids_trusted=False,
         )
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise HTTPException(422, "invalid calibration inputs or spatial evidence") from exc
@@ -256,7 +257,7 @@ def _validation_references(payload):
 async def _evaluate_owner_calibration(artifact, t):
     from spatial_validation import MAX_SAMPLES, MODEL
 
-    if artifact.model_version != MODEL:
+    if artifact.model_version != MODEL and not artifact.spatial_run_sha256:
         return evaluate_promotion(artifact).model_dump(mode="json")
 
     if len(artifact.source_validation_ids) > MAX_SAMPLES:
@@ -275,4 +276,6 @@ async def _evaluate_owner_calibration(artifact, t):
         if await main._require_field_tenant(row.field_id) != t:
             raise HTTPException(403, "field ownership unverified")
         rows.append(row)
-    return evaluate_promotion(artifact, source_records=rows).model_dump(mode="json")
+    return evaluate_promotion(artifact, source_records=rows, owner_records=rows).model_dump(
+        mode="json"
+    )

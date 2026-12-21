@@ -16,7 +16,7 @@ def test_incremental_cashflows():
     assert data["sustained_simple_payback_year"] == 2
     sensitivity = data["common_price_sensitivity_npv"]
     assert sensitivity["energy"]["plus_10_pct"] == 140
-    assert sensitivity["equipment_and_replacements"]["minus_10_pct"] == 130
+    assert sensitivity["capital_and_replacements"]["minus_10_pct"] == 130
 
 
 def test_renewals_are_counted_year_by_year():

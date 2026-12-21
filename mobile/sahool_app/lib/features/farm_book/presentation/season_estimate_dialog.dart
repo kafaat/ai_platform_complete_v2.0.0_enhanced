@@ -75,12 +75,13 @@ class _SeasonEstimateDialogState extends State<SeasonEstimateDialog> {
       );
       if (mounted) setState(() => result = value);
     } on Object {
-      if (mounted)
+      if (mounted) {
         setState(
           () => error = previous == null
               ? 'تعذّر تحميل التقدير. تحقّق من الاتصال والبيانات.'
               : 'تعذّر تأكيد التقدير السابق. أعد الحساب.',
         );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }

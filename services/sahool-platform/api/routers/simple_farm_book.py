@@ -16,9 +16,7 @@ from core.simple_farm_book import entries_csv, monthly_pdf, summarize_entries
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
-from api.farm_ledger_amounts import BOOK_ENTRY_FIELD as _EFFECTIVE_FIELD
-from api.farm_ledger_amounts import BOOK_ENTRY_LINK_JOIN as _LINK_JOIN
-from api.farm_ledger_amounts import BOOK_ENTRY_TASK as _EFFECTIVE_TASK
+from api.farm_ledger_amounts import BOOK_ENTRY_FIELD, BOOK_ENTRY_LINK_JOIN, BOOK_ENTRY_TASK
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
@@ -422,8 +420,8 @@ async def _assert_reversal(conn, tenant_id: str, req: SimpleEntryIn) -> None:
 
 
 _REPLAY_ENTRY = f"""SELECT e.entry_id, e.client_operation_id, e.request_digest, e.sync_status,
-                           {_EFFECTIVE_TASK} AS task_id
-                    FROM farm_ledger_entries e {_LINK_JOIN}
+                           {BOOK_ENTRY_TASK} AS task_id
+                    FROM farm_ledger_entries e {BOOK_ENTRY_LINK_JOIN}
                     WHERE e.tenant_id=$1::uuid AND e.client_operation_id=$2"""
 
 
@@ -578,7 +576,7 @@ def _entry_filters(
             args.append(value)
             own, from_original = f"e.{column}", f"orig.{column}"
             if column in ("field_id", "task_id"):  # a v276 link carries an old expense's task
-                own = _EFFECTIVE_FIELD if column == "field_id" else _EFFECTIVE_TASK
+                own = BOOK_ENTRY_FIELD if column == "field_id" else BOOK_ENTRY_TASK
                 from_original = f"COALESCE(orig.{column}, link.{column})"
             clauses.append(
                 f"(CASE WHEN orig.entry_id IS NULL THEN {own} ELSE {from_original} END)"
@@ -600,10 +598,10 @@ async def _fetch_entries(conn, where: str, args: list, *, limit: int | None = No
         query_args.append(limit)
         limit_sql = f" LIMIT ${len(query_args)}"
     rows = await conn.fetch(
-        f"""SELECT e.*, {_EFFECTIVE_TASK} AS task_id, {_EFFECTIVE_FIELD} AS field_id,
+        f"""SELECT e.*, {BOOK_ENTRY_TASK} AS task_id, {BOOK_ENTRY_FIELD} AS field_id,
                    p.name AS party_name, settled.entry_type AS settled_entry_type,
                    orig.category AS original_category
-            FROM farm_ledger_entries e {_LINK_JOIN}
+            FROM farm_ledger_entries e {BOOK_ENTRY_LINK_JOIN}
             LEFT JOIN farm_ledger_parties p
               ON p.tenant_id=e.tenant_id AND p.party_id=e.party_id
             LEFT JOIN farm_ledger_entries settled

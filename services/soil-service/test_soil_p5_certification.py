@@ -48,6 +48,7 @@ def test_calibration_and_promotion():
         model_version="m1",
         records=rows,
         minimum_samples=25,
+        training_field_ids=["outside"],
     )
     d = evaluate_promotion(a)
     assert a.status == "candidate"
