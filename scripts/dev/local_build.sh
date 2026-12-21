@@ -50,6 +50,16 @@ if [ "$mode" != probe ] && [ -z "$service" ]; then
   echo "usage: $0 [--probe-only | --direct] <service>" >&2
   exit 2
 fi
+# Their Dockerfiles cannot use the plain-HTTP devpi: knowledge-graph and rag-retrieval declare no
+# PIP_TRUSTED_HOST, model-registry-adapter declares no pip build argument at all.
+if [ "$mode" = cache ]; then
+  case "$service" in
+    *knowledge-graph*|*rag-retrieval*|*model-registry-adapter*)
+      echo "$service cannot use the local cache (its Dockerfile cannot trust the plain-HTTP devpi)." >&2
+      echo "build it without the cache: $0 --direct $service" >&2
+      exit 4 ;;
+  esac
+fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -80,6 +90,13 @@ ensure_builder() {
     echo "remove it with 'docker buildx rm $BUILDER' and run this script again." >&2
     exit 3
   fi
+  # Not every buildx version prints the daemon flags; when it does, they must carry
+  # --oci-worker-net=host. When it does not, a wrong builder shows up as a probe failure.
+  if grep -q '^BuildKit daemon flags:' <<<"$info" && ! grep -q -- '--oci-worker-net=host' <<<"$info"; then
+    echo "builder $BUILDER lacks --oci-worker-net=host, so RUN steps cannot resolve devpi." >&2
+    echo "remove it with 'docker buildx rm $BUILDER' and run this script again." >&2
+    exit 3
+  fi
 }
 
 probe() {
@@ -102,7 +119,12 @@ EOF
     --build-arg "DEBIAN_MIRROR=$PROBE_APT_URL" \
     --build-arg "PIP_INDEX_URL=$PIP_URL" \
     --build-arg "PIP_TRUSTED_HOST=$PIP_HOST" \
-    "$tmp/probe"
+    "$tmp/probe" || {
+    rc=$?
+    echo "probe: FAILED (exit $rc): RUN steps did not reach the caches through builder $BUILDER." >&2
+    echo "check the caches, then recreate the builder: docker buildx rm $BUILDER" >&2
+    exit "$rc"
+  }
   echo "probe: OK"
 }
 

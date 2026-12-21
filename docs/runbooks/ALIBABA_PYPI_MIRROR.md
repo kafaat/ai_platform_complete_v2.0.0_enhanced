@@ -123,7 +123,8 @@ Dockerfile `ARG`s. Use build arguments:
 
 `services/knowledge-graph` and `services/rag-retrieval` accept `PIP_INDEX_URL` but not
 `PIP_TRUSTED_HOST`, so pip there refuses the plain-HTTP devpi: build them with `--direct`.
-`services/model-registry-adapter` declares neither pip argument.
+`services/model-registry-adapter` declares neither pip argument. The helpers refuse these three
+in cache mode and point to `--direct`.
 
 `PIP_TRUSTED_HOST=devpi` is needed only because the local devpi endpoint is plain HTTP inside
 the build network. Do not set `PIP_TRUSTED_HOST` for an HTTPS mirror with a valid certificate
@@ -173,7 +174,11 @@ namespace (`--oci-worker-net=host` means the builder container's network, not th
 so Docker's DNS resolves `devpi` and `apt-cacher-ng` by name. The helper selects the builder
 per command with `--builder sahool-lcache` (`docker compose build --builder`, `docker buildx
 build --builder`) and never runs `docker buildx use`, so the machine's default builder is left
-alone. This is the same path on Linux Engine, WSL2 and Docker Desktop (Windows/macOS). Builds
+alone. An existing builder is checked for the docker-container driver and the network option.
+`--oci-worker-net=host` is checked only when `docker buildx inspect` prints a `BuildKit daemon
+flags:` line, which not every buildx version does. Otherwise a builder without it shows up as a
+failed probe, and the message says to recreate it (`docker buildx rm sahool-lcache`). This is
+the same path on Linux Engine, WSL2 and Docker Desktop (Windows/macOS). Builds
 need no host port. The 127.0.0.1 ports (3141, 3142; change them with
 `LCACHE_DEVPI_PORT`/`LCACHE_APT_PORT`) are for the operator's own checks only. Never publish
 them on `0.0.0.0`. Remove the builder with `docker buildx rm sahool-lcache`.

@@ -101,7 +101,9 @@ docker() {
   case "$*" in
     "buildx inspect"*)
       printf 'Name: sahool-lcache\nDriver: %s\nDriver Options: network="sahool-lcache"\n' \
-        "${STUB_DRIVER:-docker-container}"; return 0 ;;
+        "${STUB_DRIVER:-docker-container}"
+      [ -n "${STUB_FLAGS:-}" ] && printf 'BuildKit daemon flags: %s\n' "$STUB_FLAGS"
+      return 0 ;;
     "buildx build"*) return "${STUB_PROBE_RC:-0}" ;;
     *docker-compose.v9.yml*) return "${STUB_BUILD_RC:-0}" ;;
   esac
@@ -199,3 +201,45 @@ def test_wrong_builder_driver_stops_before_any_build(tmp_path):
 def test_probe_only_and_direct_exclude_each_other(tmp_path):
     rc, lines, _ = _run(tmp_path, "--probe-only", "--direct", "x")
     assert rc == 2 and lines == []
+
+
+@pytest.mark.parametrize("helper", [SH, PS1], ids=lambda p: p.name)
+def test_builder_is_created_with_the_worker_on_the_builder_network(helper):
+    text = helper.read_text(encoding="utf-8")
+    start = text.index('"buildx", "create"' if helper is PS1 else "docker buildx create")
+    create = text[start : start + 400]
+    assert "--oci-worker-net=host" in create, helper.name
+    assert "BuildKit daemon flags:" in text and "docker buildx rm" in text, helper.name
+
+
+def test_printed_daemon_flags_without_worker_net_host_stop_the_run(tmp_path):
+    rc, lines, out = _run(tmp_path, "raster-tiler-service", STUB_FLAGS="--debug")
+    assert rc == 3 and "--oci-worker-net=host" in out
+    assert not any(line.startswith("buildx build") for line in lines)
+
+
+def test_printed_daemon_flags_with_worker_net_host_pass(tmp_path):
+    rc, _, out = _run(tmp_path, "--probe-only", STUB_FLAGS="--oci-worker-net=host --debug")
+    assert rc == 0, out
+
+
+def test_failed_probe_says_to_recreate_the_builder(tmp_path):
+    rc, _, out = _run(tmp_path, "--probe-only", STUB_PROBE_RC="9")
+    assert rc == 9
+    assert "docker buildx rm sahool-lcache" in out
+
+
+@pytest.mark.parametrize(
+    "service", ["sahool-knowledge-graph", "sahool-rag-retrieval", "model-registry-adapter"]
+)
+def test_services_that_cannot_trust_devpi_are_refused_in_cache_mode(tmp_path, service):
+    rc, lines, out = _run(tmp_path, service)
+    assert rc == 4 and lines == [] and "--direct" in out
+    rc, lines, out = _run(tmp_path, "--direct", service)
+    assert rc == 0, out
+    assert _v9_builds(lines)
+
+
+def test_powershell_refuses_the_same_services():
+    text = PS1.read_text(encoding="utf-8")
+    assert "knowledge-graph|rag-retrieval|model-registry-adapter" in text

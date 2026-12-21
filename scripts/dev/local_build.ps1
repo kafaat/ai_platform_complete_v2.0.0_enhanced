@@ -19,6 +19,11 @@ $ErrorActionPreference = "Stop"
 
 if ($ProbeOnly -and $Direct) { throw "-ProbeOnly and -Direct exclude each other" }
 if (-not $ProbeOnly -and -not $Service) { throw "usage: local_build.ps1 [-ProbeOnly | -Direct] <service>" }
+# Their Dockerfiles cannot use the plain-HTTP devpi: knowledge-graph and rag-retrieval declare no
+# PIP_TRUSTED_HOST, model-registry-adapter declares no pip build argument at all.
+if (-not $Direct -and $Service -match 'knowledge-graph|rag-retrieval|model-registry-adapter') {
+    throw "$Service cannot use the local cache (its Dockerfile cannot trust the plain-HTTP devpi); build it without the cache: local_build.ps1 -Direct $Service"
+}
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $CacheCompose = Join-Path $Root "scripts\dev\compose.local-cache.yml"
@@ -80,6 +85,11 @@ try {
         if ($text -notmatch '(?m)^Driver:\s+docker-container' -or $text -notmatch "network=`"?$Network") {
             throw "builder $Builder is not a docker-container builder on network $Network; remove it with 'docker buildx rm $Builder' and run again."
         }
+        # Not every buildx version prints the daemon flags; when it does, they must carry
+        # --oci-worker-net=host. When it does not, a wrong builder shows up as a probe failure.
+        if ($text -match '(?m)^BuildKit daemon flags:' -and $text -notmatch '--oci-worker-net=host') {
+            throw "builder $Builder lacks --oci-worker-net=host, so RUN steps cannot resolve devpi; remove it with 'docker buildx rm $Builder' and run again."
+        }
 
         New-Item -ItemType Directory -Path (Join-Path $Tmp "probe") | Out-Null
         Write-Lf (Join-Path $Tmp "probe\Dockerfile") @"
@@ -95,9 +105,12 @@ RUN pip download --no-deps --dest /tmp/w --index-url "`$PIP_INDEX_URL" \
       --trusted-host "`$PIP_TRUSTED_HOST" "$ProbeWheel" && ls -l /tmp/w
 "@
         Write-Host "probe: RUN steps via builder $Builder -> $ProbeAptUrl and $PipUrl ($ProbeWheel)"
-        Invoke-Checked @("buildx", "build", "--builder", $Builder, "--no-cache", "--progress", "plain",
-            "--build-arg", "DEBIAN_MIRROR=$ProbeAptUrl", "--build-arg", "PIP_INDEX_URL=$PipUrl",
-            "--build-arg", "PIP_TRUSTED_HOST=$PipHost", (Join-Path $Tmp "probe"))
+        & docker buildx build --builder $Builder --no-cache --progress plain `
+            --build-arg "DEBIAN_MIRROR=$ProbeAptUrl" --build-arg "PIP_INDEX_URL=$PipUrl" `
+            --build-arg "PIP_TRUSTED_HOST=$PipHost" (Join-Path $Tmp "probe")
+        if ($LASTEXITCODE -ne 0) {
+            throw "probe: FAILED (exit $LASTEXITCODE): RUN steps did not reach the caches through builder $Builder. Check the caches, then recreate the builder: docker buildx rm $Builder"
+        }
         Write-Host "probe: OK"
     }
 
