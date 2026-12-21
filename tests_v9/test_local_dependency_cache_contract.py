@@ -39,10 +39,15 @@ def _services() -> dict:
 
 def test_cache_ports_bind_loopback_only_and_no_host_network():
     text = COMPOSE.read_text(encoding="utf-8")
-    assert "network_mode" not in text
+    assert "network_mode" not in text, (
+        "no network_mode in the cache stack: BuildKit cannot use it for builds, and the "
+        "cache network is reached through the docker-container builder"
+    )
     assert not re.search(r"^\s*network:\s*host\b", text, re.MULTILINE)
     for name, svc in _services().items():
-        assert "network_mode" not in svc, name
+        assert "network_mode" not in svc, (
+            f"{name}: the caches join the sahool-lcache network, never host or another container's"
+        )
         assert (svc.get("build") or {}).get("network") in (None,), name
         for port in svc.get("ports") or []:
             assert isinstance(port, str) and port.startswith("127.0.0.1:"), (
