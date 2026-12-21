@@ -1131,6 +1131,24 @@ jobs:
             run_group services/vegetation-analysis-service/test_anomaly_engine.py services/vegetation-analysis-service/test_anomaly_store.py services/vegetation-analysis-service/test_baseline_engine.py services/vegetation-analysis-service/test_decision_bridge_candidate.py services/vegetation-analysis-service/test_diagnosis_engine.py services/vegetation-analysis-service/test_ground_verification_bridge.py services/vegetation-analysis-service/test_platform_field_catalog_boundary.py services/vegetation-analysis-service/test_raster_bundle_boundary.py services/vegetation-analysis-service/test_rs_final_hardening.py services/vegetation-analysis-service/test_rs_review_hardening.py services/vegetation-analysis-service/test_verification_delivery.py services/vegetation-analysis-service/test_vegetation_event_admission.py services/vegetation-analysis-service/test_vegetation_logic.py services/vegetation-analysis-service/test_vegetation_router_decomposition_guard.py
             run_group services/video-processor/test_video_processor_router_decomposition_guard.py
             run_group shared/enterprise_gis/test_phase7_enterprise.py shared/enterprise_gis/test_phase8_global_scale.py shared/gis/test_cloud_native_gis.py shared/gis/test_cloud_native_runtime.py shared/gis/test_phase5_runtime.py shared/precision_agriculture/test_phase6_intelligence.py shared/test_autonomous_farm_os_phase9.py shared/test_continuous_learning_phase10.py shared/test_federated_agent_runtime.py shared/test_federated_agents_phase11.py shared/test_field_runtime_cohesion.py shared/test_marketplace_ecosystem_phase12.py shared/test_marketplace_plugin_runtime.py
+      # Lab receipt 1976-v6 on PR 1976, X01 and X07: a `pytest.py` or `pluggy.py` at the
+      # repository root, one line `raise SystemExit(0)`,
+      # ends every `python -m pytest` above with status 0 before a test runs, and the guard
+      # that reads these workflows goes green through it too. No reading of this file sees
+      # that. So one test that always fails is run by both spellings used above, bare and
+      # with the options above that make pytest load more (`--cov`, `-n auto`: a
+      # `coverage.py` or `psutil.py` at the root hides failures only under those; lab
+      # receipt 1989-v1, T15, T16 and T20), and has to fail each time. Last among the test steps: it speaks for the tree and the interpreter as the
+      # steps above left them. `-I -S` keeps the script's own process clear of what it looks
+      # for (a module beside it, sitecustomize, a .pth file), and status 0 is not enough: the
+      # last line it prints has to be the one it prints only when all four commands reported
+      # the failure (hospital verdict on PR 1989 at 16618e86, S1 and S2).
+      - name: Failure canary (a test that fails has to fail this job's pytest)
+        run: |
+          if out="$(python -I -S scripts/ci/pytest_failure_canary_guard.py)"; then status=0; else status=$?; fi
+          printf '%s\n' "$out"
+          [ "$status" -eq 0 ]
+          [ "${out##*$'\n'}" = "CANARY_OK 4" ]
       # Service-local groups append their coverage to the unit data file (--cov-append above),
       # so the one unit-tests upload counts every test CI runs, not only tests_v9 (codecov/patch
       # on #1504 read the supervisor-agent tests and the code they cover as unmeasured).

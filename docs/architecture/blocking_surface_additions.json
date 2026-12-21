@@ -317,6 +317,22 @@
       "positive_witness": "test_valid_canonical_bundle_extracts_exact_bytes_without_archive_permissions: الحزمة القانونيّة تُستخرَج بايتاتها كما هي دون صلاحيّات الأرشيف، فالدليل السليم يمرّ.",
       "impact": "release",
       "$impact_ar": "يحجب تقييم الدليل الموقَّع في verify-and-evaluate بالقاعدة نفسها قبل قراءة أيّ عضو. لا يمسّ الدمج."
+    },
+    "scripts/ci/pytest_failure_canary_guard.py::ci.yml::unit-tests": {
+      "counterexample": "Lab receipt 1976-v6 on PR 1976 at 5544b5e4eb7f2d50ea708f0d55ec1b39b7c92cea, mutants X01 and X07: a `pytest.py` or a `pluggy.py` at the repository root, one line `raise SystemExit(0)`, ended every `python -m pytest` step with status 0 before a test ran, and tests_v9/test_service_local_tests_are_wired.py stayed green because it ran through the planted module too. Reproduced by tests_v9/test_pytest_failure_canary.py against real python before the canary is asked.",
+      "mutation": "test_a_module_at_the_root_that_takes_pytests_place_fails_the_canary",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت pytest_failure_canary_guard.py: إسقاط صيغة `python -m pytest` من COMMANDS يُسقط الاختبار المسمّى، ومعها أربع طفرات أخرى لرمز الخروج وسطر الملخّص والصيغة المجرّدة ورمز خروج الكاشف نفسه.",
+      "positive_witness": "test_the_canary_passes_on_this_repository and test_the_canary_passes_on_a_clean_copy: on a tree where pytest is pytest the step exits 0, so the legitimate state passes.",
+      "impact": "merge",
+      "$scope_limit_ar": "يحجب الدمج في Unit Tests بعد آخر خطوة pytest فيها. يُثبت أنّ الفشل ممكن في هذه الوظيفة عند تلك النقطة، لا أنّ كلّ فشل يُبلَّغ، ولا يقول شيئاً عن الوظائف التي لا تستدعيه."
+    },
+    "scripts/ci/pytest_failure_canary_guard.py::runtime-real-smoke.yml::runtime-real-smoke": {
+      "counterexample": "Lab receipt 1976-v6 on PR 1976 at 5544b5e4eb7f2d50ea708f0d55ec1b39b7c92cea, mutants X01 and X07: a `pytest.py` or a `pluggy.py` at the repository root, one line `raise SystemExit(0)`, ended every `python -m pytest` step with status 0 before a test ran, and tests_v9/test_service_local_tests_are_wired.py stayed green because it ran through the planted module too. Reproduced by tests_v9/test_pytest_failure_canary.py against real python before the canary is asked.",
+      "mutation": "test_a_module_at_the_root_that_takes_pytests_place_fails_the_canary",
+      "$mutation_ar": "مسجَّلة في guard_mutation_registry.json تحت pytest_failure_canary_guard.py: إسقاط صيغة `python -m pytest` من COMMANDS يُسقط الاختبار المسمّى، ومعها أربع طفرات أخرى لرمز الخروج وسطر الملخّص والصيغة المجرّدة ورمز خروج الكاشف نفسه.",
+      "positive_witness": "test_the_canary_passes_on_this_repository and test_the_canary_passes_on_a_clean_copy: on a tree where pytest is pytest the step exits 0, so the legitimate state passes.",
+      "impact": "merge",
+      "$scope_limit_ar": "يحجب الدمج في Runtime Real Smoke بعد سكربتها الذي يشغّل `python -m pytest`. الحدّ نفسه: شاهد على أنّ الفشل ممكن هناك، لا على كلّ فشل."
     }
   }
 }

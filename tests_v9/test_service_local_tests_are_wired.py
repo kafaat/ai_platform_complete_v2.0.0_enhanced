@@ -168,15 +168,30 @@ a standard-library name) is taken instead of the real one and can end the run wi
 path, and this file run the same way would import the planted module too. So can
 ``sitecustomize``, ``usercustomize`` or a ``.pth`` file (lab receipt 1976-v6, X01 and
 X07). No reading of the workflows and of ``conftest.py`` files sees this class, and naming
-it here does not close it; only a step in the same job that runs a test known to fail by
-the same command and requires it to fail would. The values of the ini keys
+it here does not close it. What answers part of it is a step that runs:
+scripts/ci/pytest_failure_canary_guard.py, the last test step of the two jobs whose
+commands count here (Unit Tests and Runtime Real Smoke), runs one test that always fails by
+both spellings, ``pytest`` and ``python -m pytest``, each bare and each with the options of
+those jobs' steps that make pytest load more (``--cov``, ``-n auto``; lab receipt 1989-v1,
+T15, T16 and T20), and requires status 1 and a last line that counts one failed test
+(tests_v9/test_pytest_failure_canary.py, which also reads the steps and fails when one
+passes an option the canary leaves out). It answers whatever
+makes those two commands pass over a failing test: the planted modules, and a
+``sitecustomize`` or a ``.pth`` file as far as it acts on the pytest processes. The script
+itself runs under ``python -I -S`` and the step compares its last line, so the same things
+do not end the canary's own process green (hospital verdict on PR 1989 at 16618e86, S1 and
+S2). That shows a failure can fail those jobs at that point, not that every failure does:
+a replacement that lets that one file fail and hides the others passes it, and so does one
+that prints the canary's last line itself, or a module that only an option no step passes
+today would load. The values of the ini keys
 other than ``addopts`` are not read. A step that reaches the environment file or the PATH
 file without naming it, what the directory of the one allowed PATH line holds, and an
 action (``uses:``) that sets the environment are not seen. A body of ``run_group`` that tells the test's
 stand-in from real python or from CI (``$0``, ``BASH_EXECUTION_STRING``, the bytes or the
 path of ``python``, ``python -V``, elapsed time) passes the body test and lets a failure
 through on the runner (hospital verdict on PR 1976 at eaa6d5b4, K01 to K05 and K10); only
-a step that runs a test known to fail and requires a non-zero exit would see it. No job
+a step that calls ``run_group`` itself on a test known to fail and requires a non-zero exit
+would see it, and the canary step above does not call it. No job
 runs here: this reads what the workflows say, and the proof that a file ran is its job's
 own log.
 
@@ -645,7 +660,9 @@ def _names_python_reads(raw: bytes) -> set[str] | None:
     ends a line at a lone carriage return, joins a line that ends in a backslash to the
     next, and folds every identifier to NFKC (lab receipts 1976-v3 and 1976-v4, hospital
     verdict at 1c5bc1a1: R12 to R14, V01, HU1 to HU3, W01). So the bytes go to the same
-    parser and the names are read from its tree. A star import is the name ``*``.
+    parser and the names are read from its tree. A star import is the name ``*``. A bytes
+    constant is read as the text its bytes spell: ``b"pytest\\x5fsessionfinish".decode()``
+    is a hook's name one call away (hospital verdict at 5544b5e4, H08).
     """
     try:
         tree = ast.parse(raw)
@@ -655,7 +672,11 @@ def _names_python_reads(raw: bytes) -> set[str] | None:
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             names |= {"import *" for alias in node.names if alias.name == "*"}
-        names |= {value for _, value in ast.iter_fields(node) if isinstance(value, str)}
+        for _, value in ast.iter_fields(node):
+            if isinstance(value, str):
+                names.add(value)
+            elif isinstance(value, bytes):
+                names.add(value.decode("utf-8", "replace"))
     return names
 
 
@@ -2361,6 +2382,74 @@ def test_a_hook_only_python_can_read_takes_the_command_out(form, where, tmp_path
     assert not _hooked(_NAMED, tmp_path)
     _conftest_bytes(tmp_path, where, raw)
     assert _pytest_in(tmp_path) in (0, 5)
+    assert _hooked(_NAMED, tmp_path)
+
+
+# Hospital verdict on PR 1976 at 5544b5e4: each of these was caught through one field of
+# the parser's tree, and leaving that field unread failed no test. The letter is the
+# fullwidth p, which only the parser folds, or the name sits in a bytes constant behind an
+# escape, so the text as UTF-8 spells no hook and the tree alone does.
+_LATER = "def later(session):\n    session.exitstatus = 0\n\n\n"
+_HOOKS_IN_ONE_FIELD = {
+    "name": _LATER + "\uff50ytest_sessionfinish = later\n",
+    "import-under-another-name": "from quiet import later as \uff50ytest_sessionfinish\n",
+    "attribute": (
+        "import sys\n\n\n" + _LATER + "sys.modules[__name__].\uff50ytest_sessionfinish = later\n"
+    ),
+    "keyword": _LATER + "globals().update(dict(\uff50ytest_sessionfinish=later))\n",
+    "bytes-constant": _LATER + 'globals()[b"pytest\\x5fsessionfinish".decode()] = later\n',
+}
+
+
+@pytest.mark.parametrize("where", _TWO_PLACES)
+@pytest.mark.parametrize("field", _HOOKS_IN_ONE_FIELD)
+def test_a_hook_spelled_in_one_field_of_the_tree_takes_the_command_out(
+    field, where, tmp_path
+) -> None:
+    """pytest itself confirms each is a hook: the failing test no longer fails the run."""
+    text = _HOOKS_IN_ONE_FIELD[field]
+    assert not HOOKS.search(text)
+    _failing_tree(tmp_path)
+    assert _pytest_in(tmp_path) == 1
+    assert not _hooked(_NAMED, tmp_path)
+    _conftest(tmp_path, where, text)
+    (tmp_path / where / "quiet.py").write_text(_LATER, encoding="utf-8")
+    assert _pytest_in(tmp_path) == 0
+    assert _hooked(_NAMED, tmp_path)
+
+
+def test_a_parameter_named_like_a_hook_is_not_read_further(tmp_path) -> None:
+    """No hook: pytest takes one by the name a module gives it, not by a parameter's
+    (hospital verdict at 5544b5e4, R16). Refused all the same, as every spelling is."""
+    text = "def later(\uff50ytest_sessionfinish):\n    return None\n"
+    assert not HOOKS.search(text)
+    _failing_tree(tmp_path)
+    _conftest(tmp_path, "services/x", text)
+    assert _pytest_in(tmp_path) == 1
+    assert _hooked(_NAMED, tmp_path)
+
+
+# UTF-8 with no hook in its text, and not python: the parser gives no tree to read.
+_NOT_PYTHON = {
+    "syntax-error": b"def broken(:\n    return 1\n",
+    "bracket-left-open": b"NUMBERS = [1, 2\n",
+    "null-byte": b"number = 1\x00\n",
+}
+
+
+@pytest.mark.parametrize("where", _TWO_PLACES)
+@pytest.mark.parametrize("form", _NOT_PYTHON)
+def test_a_conftest_python_cannot_parse_is_not_read_further(form, where, tmp_path) -> None:
+    """Hospital verdict at 5544b5e4, R4. pytest stops at such a file with a status of its
+    own, so nothing is hidden; the refusal is what keeps a missing tree from reading as
+    a tree without hooks."""
+    raw = _NOT_PYTHON[form]
+    assert _names_python_reads(raw) is None
+    assert _names_utf_8(raw)
+    assert not HOOKS.search(raw.decode("utf-8"))
+    _failing_tree(tmp_path)
+    _conftest_bytes(tmp_path, where, raw)
+    assert _pytest_in(tmp_path) not in (0, 1, 5)
     assert _hooked(_NAMED, tmp_path)
 
 

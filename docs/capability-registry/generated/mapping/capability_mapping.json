@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8244,
+    "files_scanned": 8245,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2346,
+      "other": 2347,
       "tests": 3002,
       "web": 626
     },
     "unmapped_artifacts": 3927,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4551,
-      "raw": 3693
+      "python_functional": 4553,
+      "raw": 3692
     },
-    "test_dependency_files": 2335,
-    "test_dependency_edges": 7356,
+    "test_dependency_files": 2336,
+    "test_dependency_edges": 7363,
     "test_dependency_bounded_files": 1366,
     "test_dependency_unresolved_relations": 22
   },
@@ -49360,10 +49360,6 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_local_dependency_cache_contract.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_local_preflight_contract.py",
       "kind": "tests"
     },
@@ -49877,6 +49873,10 @@
     },
     {
       "path": "tests_v9/test_provision_pg_client.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_pytest_failure_canary.py",
       "kind": "tests"
     },
     {
@@ -104756,6 +104756,54 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_pytest_failure_canary.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "reads_repository_data_file",
+        "subprocess",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "source_read",
+          "line": 46
+        },
+        {
+          "source": "scripts/ci/pytest_failure_canary_guard.py",
+          "kind": "import",
+          "line": 55
+        },
+        {
+          "source": "scripts/ci/pytest_failure_canary_guard.py",
+          "kind": "source_read",
+          "line": 36
+        },
+        {
+          "source": "tests_v9/conftest.py",
+          "kind": "source_read",
+          "line": 46
+        },
+        {
+          "source": "tests_v9/fixtures/known_failure_canary.py",
+          "kind": "source_read",
+          "line": 37
+        },
+        {
+          "source": "tests_v9/test_service_local_tests_are_wired.py",
+          "kind": "loader",
+          "line": 464
+        },
+        {
+          "source": "tests_v9/test_service_local_tests_are_wired.py",
+          "kind": "source_read",
+          "line": 465
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_python_jose_removed.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -110465,12 +110513,12 @@
         {
           "source": "conftest.py",
           "kind": "source_read",
-          "line": 705
+          "line": 726
         },
         {
           "source": "tests_v9/test_crop_sample_query_live_pg.py",
           "kind": "source_read",
-          "line": 3128
+          "line": 3217
         }
       ],
       "unresolved": []

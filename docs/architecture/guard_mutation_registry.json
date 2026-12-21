@@ -5878,6 +5878,41 @@
       ],
       "test": "tests_v9/test_prohibition_reason_guard.py"
     },
+    "pytest_failure_canary_guard.py": {
+      "mutations": [
+        {
+          "expect": "test_a_hook_that_hides_the_failure_fails_the_canary",
+          "find": "    if status != 1:",
+          "replace": "    if status not in (0, 1):",
+          "why": "قبول رمز الخروج 0: خطّاف في conftest.py يعيد كتابة رمز الجلسة يترك سطر «1 failed» ويخرج بـ0، فيمرّ الكاشف على فشل مخفيّ — وهو بالضبط ما وُجد ليمنعه (إيصال المختبر 1976-v6)."
+        },
+        {
+          "expect": "test_a_module_that_leaves_with_status_1_before_any_test_fails_the_canary",
+          "find": "    if not SUMMARY.fullmatch(last):",
+          "replace": "    if False:",
+          "why": "الاكتفاء برمز الخروج 1: وحدة تأخذ مكان pytest وتخرج بـ1 قبل أيّ اختبار تُقرأ «أبلغ عن الفشل» ولم يعمل اختبار واحد."
+        },
+        {
+          "expect": "test_a_module_at_the_root_that_takes_pytests_place_fails_the_canary",
+          "find": "    (\"python\", \"-m\", \"pytest\"),\n    (\"python\", \"-m\", \"pytest\", *COVERED),\n",
+          "replace": "",
+          "why": "إسقاط صيغة `python -m pytest`: هي الصيغة التي يأخذ فيها `pytest.py` أو `pluggy.py` في الجذر مكان الوحدة الحقيقيّة (X01 وX07)، وسكربت الكونسول لا يتأثّر بهما، فيمرّ الكاشف والخطوات مخطوفة."
+        },
+        {
+          "expect": "test_another_program_first_on_path_fails_the_canary",
+          "find": "    (\"pytest\",),\n    (\"pytest\", *PARALLEL, *COVERED),\n",
+          "replace": "",
+          "why": "إسقاط صيغة `pytest` المجرّدة: برنامج آخر بهذا الاسم أوّل PATH يُخفي فشل الخطوات التي تكتبها هكذا، والصيغة الأخرى لا تراه."
+        },
+        {
+          "expect": "test_a_hook_that_hides_the_failure_fails_the_canary",
+          "find": "    if wrong:\n        return 1",
+          "replace": "    if False:\n        return 1",
+          "why": "كاشف يطبع الخطأ ثمّ يطبع سطره الأخير ويخرج بـ0 لا يوقف الخطوة: الرسالة تظهر في السجلّ والوظيفة خضراء."
+        }
+      ],
+      "test": "tests_v9/test_pytest_failure_canary.py"
+    },
     "rag_operational_boundary_guard.py": {
       "mutations": [
         {
