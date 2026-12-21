@@ -21,6 +21,9 @@ from core import authorization
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 
 from api import platform_runtime
 from api.farm_economics import (
@@ -35,7 +38,31 @@ from api.feasibility_models import FeasibilityRequest, canonical_digest
 from api.persisted_canonical_repositories import booked_expenses, stored_nutrient_seasons
 from api.platform_runtime import get_current_user
 
-router = APIRouter()
+
+class _EconomicsValidationRoute(APIRoute):
+    def get_route_handler(self):
+        original = super().get_route_handler()
+
+        async def handler(request: Request):
+            try:
+                return await original(request)
+            except RequestValidationError as exc:
+                try:
+                    return await request_validation_exception_handler(request, exc)
+                except ValueError:
+                    # Pydantic can retain a nonfinite JSON number in input or ctx.
+                    details = [
+                        {key: error[key] for key in ("type", "loc", "msg")}
+                        for error in exc.errors()
+                    ]
+                    return await request_validation_exception_handler(
+                        request, RequestValidationError(details)
+                    )
+
+        return handler
+
+
+router = APIRouter(route_class=_EconomicsValidationRoute)
 
 # Stored recommendation-only MPC schedules (v179) referenced by ``derived_from`` periods.
 # SELECT only; the tenant is bound by RLS (tenant_connection) AND by this predicate.

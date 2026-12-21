@@ -1,6 +1,6 @@
 """Owner season transitions must invalidate a prior feasibility snapshot."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -65,8 +65,18 @@ async def test_same_nutrient_ledger_updates_season_dependency(monkeypatch):
     reports = []
     for status in ("active", "closed"):
         conn.fetch.return_value = [
-            dict(season_id="one", season_status="closed"),
-            dict(season_id="two", season_status=status),
+            dict(
+                season_id="one",
+                season_status="closed",
+                season_sowing_date=date(2024, 1, 1),
+                season_calendar_end=date(2024, 6, 1),
+            ),
+            dict(
+                season_id="two",
+                season_status=status,
+                season_sowing_date=date(2024, 7, 1),
+                season_calendar_end=None,
+            ),
         ]
         reports.append(await nutrients.stored_nutrient_seasons(conn, tenant, scope))
     assert reports[0]["comparison_digest"] != reports[1]["comparison_digest"]
