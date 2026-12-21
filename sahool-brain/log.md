@@ -12642,3 +12642,8 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 **إيصالات ما بعد الدمج (رسائل جلسة المختبر).** `main-e5a71b8d-post-v1` (بعد [#1982](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1982)): PASS، خطر منخفض. `main-7eaf9ec9-post-v1` (بعد [#1991](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1991)): PASS، خطر منخفض؛ سطر `.env.example` لـ`SAHOOL_SOIL_CV_DIR` غير محروس. `main-8d28bb7a-post-v1` (بعد [#1993](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1993)): PASS، خطر منخفض. `main-242d6950-post-v1` (بعد [#1992](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1992)): PASS، خطر منخفض.
 
 **ما ليس مسجَّلاً فجوةً.** ملاحظتا المستشفى على [#1989](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1989)، وT24، وسطر `.env.example` غير المحروس: لم تُسجَّل في `gaps/registry.md` لأنّ المالك لم يقرّر تسجيلها. لا تغيير في حالة أيّ فجوة.
+
+
+## 2026-12-21 — قاعدة استمرار صلاحية الإيصالات، وتطبيقها على [#1989](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1989) و[#1992](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1992)
+
+قرّر المالك (20:12:33Z) قاعدة استمرار صلاحية الإيصالات مع شرط: الدمج من `main` لا يُعدّ تلقائيّاً غير مؤثّر. نصّها وجدولها وشروطها، وشهادتا الاستمرار للطلبين، في [دفتر القرارات](decisions/ledger.md). خلاصة القياس: على [#1989](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1989) لا تغيّر في مدخلات القياس بين `c75c0e5b` و`907004b6`؛ وعلى [#1992](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1992) الملفّات المقاسة مطابقة بايتاً بين `505a8fde` و`66fb826f`. والقاعدة لا تنقل إيصالاً راسباً ولا تفويض دمج.
