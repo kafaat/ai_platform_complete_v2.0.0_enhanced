@@ -31,3 +31,13 @@ jobs:
           -r services/weather-service/requirements.txt
           -r services/edge-inference/requirements.txt
       - run: scripts/ci/runtime_real_smoke.sh
+      # The script above runs `python -m pytest`; a module that takes pytest's place, or a
+      # hook that hides failures, would end it with status 0 (lab receipt 1976-v6, X01 and
+      # X07). One test that always fails has to fail here too. The step is the same text as
+      # in ci.yml: `-I -S` for the script's own process, and its last line compared here.
+      - name: Failure canary (a test that fails has to fail this job's pytest)
+        run: |
+          if out="$(python -I -S scripts/ci/pytest_failure_canary_guard.py)"; then status=0; else status=$?; fi
+          printf '%s\n' "$out"
+          [ "$status" -eq 0 ]
+          [ "${out##*$'\n'}" = "CANARY_OK 4" ]

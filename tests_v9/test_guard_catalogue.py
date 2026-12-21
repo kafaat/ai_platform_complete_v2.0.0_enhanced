@@ -199,3 +199,38 @@ def test_an_advisory_site_does_not_hide_a_blocking_site_for_the_same_tool(
     monkeypatch.setattr(tool, "WORKFLOWS", tmp_path)
     assert len(tool.discover_invocation_sites()) == 2
     assert tool.discover_invocations() == {"scripts/ci/probe.py": {("mixed.yml", "blocking")}}
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "python -I -S scripts/ci/probe.py",
+        "python3 -I scripts/ci/probe.py --check",
+        "python -IS scripts/ci/probe.py",
+        'if out="$(python -I -S scripts/ci/probe.py)"; then status=0; else status=$?; fi',
+    ],
+)
+def test_a_guard_run_with_interpreter_switches_still_blocks(tool, tmp_path, monkeypatch, run):
+    """Found on PR 1989: the failure canary's step took ``-I -S`` and the guard left the
+    catalogue and the blocking surface, while the step went on failing merges."""
+    workflow = {"jobs": {"gate": {"steps": [{"run": run}]}}}
+    (tmp_path / "gate.yml").write_text(yaml.safe_dump(workflow), encoding="utf-8")
+    monkeypatch.setattr(tool, "WORKFLOWS", tmp_path)
+    assert tool.discover_invocations() == {"scripts/ci/probe.py": {("gate.yml", "gate")}}
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "python -m py_compile scripts/ci/probe.py",
+        "python -c pass scripts/ci/probe.py",
+        "python -X utf8 -m compileall scripts/ci/probe.py",
+    ],
+)
+def test_a_script_handed_to_a_module_or_a_program_is_not_a_guard_run(
+    tool, tmp_path, monkeypatch, run
+):
+    workflow = {"jobs": {"gate": {"steps": [{"run": run}]}}}
+    (tmp_path / "gate.yml").write_text(yaml.safe_dump(workflow), encoding="utf-8")
+    monkeypatch.setattr(tool, "WORKFLOWS", tmp_path)
+    assert tool.discover_invocations() == {}

@@ -43,7 +43,15 @@ WORKFLOWS = ROOT / ".github/workflows"
 REGISTRY = ROOT / "docs/architecture/guard_mutation_registry.json"
 OUTPUT = ROOT / "docs/runbooks/GUARD_CATALOGUE.md"
 
-_INVOCATION = re.compile(r"python3?\s+(scripts/ci/[\w./-]+\.py)([^\n|&;]*)")
+# Interpreter switches that take no value may stand between ``python`` and the script
+# (``python -I -S scripts/ci/x.py``): a guard run that way still blocks, and read without
+# them it dropped out of this catalogue and of the blocking surface while its step kept
+# failing merges (found on PR 1989, when the failure canary's step took ``-I -S``). ``-m``
+# and ``-c`` are not among them: what follows those is a module's or a program's argument,
+# so ``python -m py_compile scripts/ci/x.py`` runs no guard.
+_INVOCATION = re.compile(
+    r"python3?(?:\s+-[BEIOPRSbdiqsuv]+)*\s+(scripts/ci/[\w./-]+\.py)([^\n|&;]*)"
+)
 
 
 def _first_docstring_line(path: Path) -> str:
