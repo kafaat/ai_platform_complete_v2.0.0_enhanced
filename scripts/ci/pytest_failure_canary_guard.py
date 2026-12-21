@@ -13,9 +13,20 @@ workflows and names this class as one it cannot see: planted in the tree, it wou
 that guard green with everything else.
 
 So this runs tests_v9/fixtures/known_failure_canary.py, one test that always fails, from
-the repository root by each command the test steps use (COMMANDS), and requires what
-pytest gives for it: exit status 1, and a last line that counts exactly one failed test
-and nothing else. Anything else fails the step: status 0 (the failure was hidden), another
+the repository root by each command in COMMANDS, and requires what pytest gives for it:
+exit status 1, and a last line that counts exactly one failed test and nothing else.
+
+Which commands. Both spellings the test steps use, ``pytest`` and ``python -m pytest``,
+each bare and each with the options of those steps that make pytest load more modules:
+``--cov`` brings in coverage, and ``-n auto`` brings in xdist, which loads ``psutil`` to
+count processors. A ``coverage.py`` or a ``psutil.py`` at the root ended the steps that
+pass those options with status 0 and left a canary without them green (lab receipt
+1989-v1, T15, T16 and T20). The steps' other options are left out on purpose: they choose
+tests (``-m``), write files a later step reads (``--junitxml``, ``--cov-report=xml``) or
+fail for another reason (``--cov-fail-under``). tests_v9/test_pytest_failure_canary.py
+reads the steps and fails when one of them carries an option that is neither here nor
+among those. Coverage data goes to a directory of its own, so the job's ``.coverage`` is
+not touched. Anything else fails the step: status 0 (the failure was hidden), another
 status (pytest did not get as far as the test), a last line that counts no failure or
 counts other tests too.
 
@@ -30,6 +41,8 @@ commands, is printed only when every command reported the failure. The step comp
 line in the shell, so status 0 alone does not pass it.
 
 What this does not see. It runs where a job calls it and says nothing of jobs that do not.
+A module that only an option outside COMMANDS would load is not looked for, and a pytest
+option that turns a warning into an error (``-W error``) fails this on a sound tree.
 It sees the tree and the interpreter as they are when its step runs, so it belongs after
 the test steps it speaks for. And a replacement that lets this one file fail and hides the
 others, or that tells this process from a step's own, passes: a canary shows that failing
@@ -38,16 +51,29 @@ is possible, not that every failure is reported.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CASE = "tests_v9/fixtures/known_failure_canary.py"
-# The two spellings the test steps use; found on PATH, as a step finds them.
-COMMANDS = (("pytest",), ("python", "-m", "pytest"))
-OPTIONS = ("-q", "-p", "no:cacheprovider")
+# Given to every command. The colour is switched off so that FORCE_COLOR or PY_COLORS in a
+# job does not put escape codes in the last line.
+OPTIONS = ("-q", "-p", "no:cacheprovider", "--color=no")
+# What the test steps pass that makes pytest load more modules.
+PARALLEL = ("-n", "auto", "--maxprocesses=4")
+COVERED = ("--cov=services", "--cov-append", "--cov-report=")
+# The two spellings the test steps use, found on PATH as a step finds them; each bare, and
+# each with what the steps of that spelling add.
+COMMANDS = (
+    ("pytest",),
+    ("pytest", *PARALLEL, *COVERED),
+    ("python", "-m", "pytest"),
+    ("python", "-m", "pytest", *COVERED),
+)
 # pytest's last line for one failed test: bare under -q, between rules otherwise.
 # Printed last, with the number of commands, when each of them reported the failure.
 SENTINEL = "CANARY_OK"
@@ -66,6 +92,11 @@ def verdict(status: int, output: str) -> str | None:
 
 
 def main() -> int:
+    with tempfile.TemporaryDirectory() as scratch:
+        return run(os.environ | {"COVERAGE_FILE": str(Path(scratch) / ".coverage")})
+
+
+def run(environment: dict[str, str]) -> int:
     wrong = 0
     for command in COMMANDS:
         line = [*command, *OPTIONS, CASE]
@@ -74,6 +105,7 @@ def main() -> int:
             done = subprocess.run(
                 line,
                 cwd=ROOT,
+                env=environment,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,

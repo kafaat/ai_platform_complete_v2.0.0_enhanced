@@ -40,4 +40,4 @@ jobs:
           if out="$(python -I -S scripts/ci/pytest_failure_canary_guard.py)"; then status=0; else status=$?; fi
           printf '%s\n' "$out"
           [ "$status" -eq 0 ]
-          [ "${out##*$'\n'}" = "CANARY_OK 2" ]
+          [ "${out##*$'\n'}" = "CANARY_OK 4" ]

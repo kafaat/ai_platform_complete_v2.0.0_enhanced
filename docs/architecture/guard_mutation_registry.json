@@ -5894,14 +5894,14 @@
         },
         {
           "expect": "test_a_module_at_the_root_that_takes_pytests_place_fails_the_canary",
-          "find": "COMMANDS = ((\"pytest\",), (\"python\", \"-m\", \"pytest\"))",
-          "replace": "COMMANDS = ((\"pytest\",),)",
+          "find": "    (\"python\", \"-m\", \"pytest\"),\n    (\"python\", \"-m\", \"pytest\", *COVERED),\n",
+          "replace": "",
           "why": "إسقاط صيغة `python -m pytest`: هي الصيغة التي يأخذ فيها `pytest.py` أو `pluggy.py` في الجذر مكان الوحدة الحقيقيّة (X01 وX07)، وسكربت الكونسول لا يتأثّر بهما، فيمرّ الكاشف والخطوات مخطوفة."
         },
         {
           "expect": "test_another_program_first_on_path_fails_the_canary",
-          "find": "COMMANDS = ((\"pytest\",), (\"python\", \"-m\", \"pytest\"))",
-          "replace": "COMMANDS = ((\"python\", \"-m\", \"pytest\"),)",
+          "find": "    (\"pytest\",),\n    (\"pytest\", *PARALLEL, *COVERED),\n",
+          "replace": "",
           "why": "إسقاط صيغة `pytest` المجرّدة: برنامج آخر بهذا الاسم أوّل PATH يُخفي فشل الخطوات التي تكتبها هكذا، والصيغة الأخرى لا تراه."
         },
         {

@@ -9,13 +9,17 @@ fails the command, and requires the canary to say so.
 
 The hospital's verdict on PR 1989 at 16618e86 then found two ways to end the canary's own
 process green (S1, S2). The tests of the step run the text the workflows hold, under
-``bash -e`` as the runner does.
+``bash -e`` as the runner does. And lab receipt 1989-v1 found modules that only an option
+of the test steps loads (T15, T16, T20), so the canary passes those options and one test
+reads the steps to see that it passes all of them.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -36,7 +40,7 @@ STEP = (
     f'if out="$(python -I -S {GUARD})"; then status=0; else status=$?; fi\n'
     "printf '%s\\n' \"$out\"\n"
     '[ "$status" -eq 0 ]\n'
-    '[ "${out##*$\'\\n\'}" = "CANARY_OK 2" ]\n'
+    '[ "${out##*$\'\\n\'}" = "CANARY_OK 4" ]\n'
 )
 # What pytest reads on its way to the failing test, and the canary itself.
 NEEDED = (GUARD, CASE, "pytest.ini", "conftest.py", "tests_v9/conftest.py")
@@ -101,13 +105,13 @@ def test_the_canary_passes_on_this_repository() -> None:
     done = _canary(ROOT)
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.count("reported the failing test (status 1)") == len(canary.COMMANDS)
-    assert _last_line(done.stdout) == "CANARY_OK 2"
+    assert _last_line(done.stdout) == "CANARY_OK 4"
 
 
 def test_the_canary_passes_on_a_clean_copy(tmp_path) -> None:
     done = _canary(_copy(tmp_path))
     assert done.returncode == 0, done.stdout + done.stderr
-    assert _last_line(done.stdout) == "CANARY_OK 2"
+    assert _last_line(done.stdout) == "CANARY_OK 4"
 
 
 def test_the_canary_runs_from_the_repository_root_wherever_it_is_started(tmp_path) -> None:
@@ -161,8 +165,10 @@ _HOOKS = {
 }
 
 
-@pytest.mark.parametrize("conftest", ["conftest.py", "tests_v9/conftest.py"])
-@pytest.mark.parametrize("hook", _HOOKS)
+@pytest.mark.parametrize(
+    ("hook", "conftest"),
+    [(hook, "conftest.py") for hook in _HOOKS] + [("status-rewritten", "tests_v9/conftest.py")],
+)
 def test_a_hook_that_hides_the_failure_fails_the_canary(hook, conftest, tmp_path) -> None:
     root = _copy(tmp_path)
     with (root / conftest).open("a", encoding="utf-8") as file:
@@ -170,14 +176,14 @@ def test_a_hook_that_hides_the_failure_fails_the_canary(hook, conftest, tmp_path
     assert _module_pytest(root) != 1
     done = _canary(root)
     assert done.returncode == 1
-    # Both spellings load the conftest.py, so both are named.
+    # Every command loads the conftest.py, so every one is named.
     assert done.stdout.count("::error::failure canary") == len(canary.COMMANDS)
     assert "CANARY_OK" not in done.stdout
 
 
 @pytest.mark.parametrize("program", ["pytest", "python"])
 def test_another_program_first_on_path_fails_the_canary(program, tmp_path) -> None:
-    """One plant for each spelling: the other spelling still reports the failure."""
+    """One plant for each spelling: the commands of the other still report the failure."""
     root = _copy(tmp_path / "tree")
     front = tmp_path / "front"
     front.mkdir()
@@ -185,10 +191,73 @@ def test_another_program_first_on_path_fails_the_canary(program, tmp_path) -> No
     (front / program).chmod(0o755)
     done = _canary(root, first_on_path=front)
     assert done.returncode == 1
-    assert done.stdout.count("::error::failure canary") == 1
-    assert done.stdout.count("reported the failing test (status 1)") == 1
-    hidden = "`pytest -q" if program == "pytest" else "`python -m pytest"
-    assert hidden in done.stdout.split("::error::failure canary: ")[1]
+    half = len(canary.COMMANDS) // 2
+    assert done.stdout.count("::error::failure canary") == half
+    assert done.stdout.count("reported the failing test (status 1)") == half
+    hidden = "`pytest -" if program == "pytest" else "`python -m pytest"
+    for refusal in done.stdout.split("::error::failure canary: ")[1:]:
+        assert refusal.startswith(hidden)
+
+
+# Lab receipt 1989-v1: a module only an option of the test steps makes pytest load. The
+# line beside each is a step's own way of reaching it.
+_LOADED_BY_AN_OPTION = {
+    "coverage.py": ["pytest", "--cov=services", "--cov-report="],
+    "coverage/__init__.py": ["python", "-m", "pytest", "--cov=services", "--cov-report="],
+    "psutil.py": ["pytest", "-n", "auto"],
+}
+
+
+@pytest.mark.parametrize("module", _LOADED_BY_AN_OPTION)
+def test_a_module_only_an_option_of_the_steps_loads_fails_the_canary(module, tmp_path) -> None:
+    """T15, T20 and T16. Real pytest confirms it both ways: without the option the failing
+    test still fails, and with it the command leaves with status 0."""
+    root = _copy(tmp_path / "tree")
+    (root / module).parent.mkdir(parents=True, exist_ok=True)
+    (root / module).write_text("raise SystemExit(0)\n", encoding="utf-8")
+    scratch = {"COVERAGE_FILE": str(tmp_path / ".coverage")}
+    tail = ["-q", "-p", "no:cacheprovider", CASE]
+    assert _run(["pytest", *tail], root).returncode == 1
+    assert _run([*_LOADED_BY_AN_OPTION[module], *tail], root, **scratch).returncode == 0
+    done = _canary(root)
+    assert done.returncode == 1
+    assert "exit status 0" in done.stdout
+    assert "CANARY_OK" not in done.stdout
+
+
+def test_a_plugin_the_ini_names_that_hides_the_failure_fails_the_canary(tmp_path) -> None:
+    """Lab receipt 1989-v1, S15: the canary reads the ini the steps read. One that ran
+    pytest past it (``-c /dev/null``) would pass here."""
+    root = _copy(tmp_path)
+    ini = (root / "pytest.ini").read_text(encoding="utf-8")
+    assert "\naddopts =\n" in ini
+    ini = ini.replace("\naddopts =\n", "\naddopts =\n    -p quiet_plugin\n")
+    (root / "pytest.ini").write_text(ini, encoding="utf-8")
+    (root / "quiet_plugin.py").write_text(
+        "def pytest_sessionfinish(session):\n    session.exitstatus = 0\n", encoding="utf-8"
+    )
+    assert _module_pytest(root) == 0
+    done = _canary(root)
+    assert done.returncode == 1
+    assert done.stdout.count("::error::failure canary") == len(canary.COMMANDS)
+
+
+def test_colour_forced_on_in_the_job_does_not_fail_the_canary(tmp_path) -> None:
+    """Escape codes in pytest's last line would read as no report on a sound tree."""
+    root = _copy(tmp_path)
+    done = _run([sys.executable, str(root / GUARD)], root, FORCE_COLOR="1", PY_COLORS="1")
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_the_canary_leaves_the_jobs_coverage_data_alone(tmp_path) -> None:
+    """The step after it in Unit Tests exports ``.coverage``; a run with ``--cov`` would
+    empty that file, and one with ``--cov-append`` would add to it."""
+    root = _copy(tmp_path)
+    (root / ".coverage").write_bytes(b"the job's coverage data")
+    done = _canary(root)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (root / ".coverage").read_bytes() == b"the job's coverage data"
+    assert [path.name for path in root.glob(".coverage*")] == [".coverage"]
 
 
 def test_a_command_that_is_not_there_fails_the_canary(tmp_path, monkeypatch) -> None:
@@ -239,8 +308,15 @@ def test_the_line_that_counts_is_the_last_one() -> None:
     assert canary.verdict(1, "1 failed in 0.32s\n1 passed in 0.10s\n") is not None
 
 
-def test_the_canary_runs_both_spellings_the_test_steps_use() -> None:
-    assert canary.COMMANDS == (("pytest",), ("python", "-m", "pytest"))
+def test_the_canary_runs_both_spellings_bare_and_with_what_the_steps_add() -> None:
+    assert canary.COMMANDS == (
+        ("pytest",),
+        ("pytest", "-n", "auto", "--maxprocesses=4", *canary.COVERED),
+        ("python", "-m", "pytest"),
+        ("python", "-m", "pytest", *canary.COVERED),
+    )
+    assert canary.COVERED == ("--cov=services", "--cov-append", "--cov-report=")
+    assert canary.OPTIONS == ("-q", "-p", "no:cacheprovider", "--color=no")
     assert canary.CASE == CASE
 
 
@@ -307,30 +383,24 @@ def test_both_jobs_hold_the_same_step(workflow, job) -> None:
     assert _step_text(workflow, job) == STEP
 
 
-@pytest.mark.parametrize(("workflow", "job"), JOBS)
-def test_the_step_passes_on_a_clean_copy(workflow, job, tmp_path) -> None:
-    done = _step(_copy(tmp_path / "tree"), _step_text(workflow, job))
+# What the step does is asked once, of the text both jobs hold (the test above).
+def test_the_step_passes_on_a_clean_copy(tmp_path) -> None:
+    done = _step(_copy(tmp_path / "tree"), STEP)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert _last_line(done.stdout) == "CANARY_OK 2"
+    assert _last_line(done.stdout) == "CANARY_OK 4"
 
 
-@pytest.mark.parametrize(("workflow", "job"), JOBS)
 @pytest.mark.parametrize("module", ["pytest.py", "pluggy.py"])
-def test_the_step_fails_on_a_module_that_takes_pytests_place(
-    module, workflow, job, tmp_path
-) -> None:
+def test_the_step_fails_on_a_module_that_takes_pytests_place(module, tmp_path) -> None:
     root = _copy(tmp_path / "tree")
     (root / module).write_text("raise SystemExit(0)\n", encoding="utf-8")
-    done = _step(root, _step_text(workflow, job))
+    done = _step(root, STEP)
     assert done.returncode != 0
     assert "::error::failure canary" in done.stdout
 
 
-@pytest.mark.parametrize(("workflow", "job"), JOBS)
 @pytest.mark.parametrize("module", ["re.py", "subprocess.py", "pathlib.py"])
-def test_a_module_beside_the_script_does_not_end_the_step_green(
-    module, workflow, job, tmp_path
-) -> None:
+def test_a_module_beside_the_script_does_not_end_the_step_green(module, tmp_path) -> None:
     """S2. Run as ``python x.py``, the script takes a module beside it for the standard
     one and leaves with status 0 before it looked at anything; the step does not."""
     root = _copy(tmp_path / "tree")
@@ -338,7 +408,7 @@ def test_a_module_beside_the_script_does_not_end_the_step_green(
     (root / "scripts" / "ci" / module).write_text("raise SystemExit(0)\n", encoding="utf-8")
     # Real python confirms it: the canary alone is silenced.
     assert _run(["python", GUARD], root).returncode == 0
-    done = _step(root, _step_text(workflow, job))
+    done = _step(root, STEP)
     assert done.returncode != 0
     assert "::error::failure canary" in done.stdout
 
@@ -346,8 +416,7 @@ def test_a_module_beside_the_script_does_not_end_the_step_green(
 _EXIT_HOOK = "import atexit\nimport os\n\natexit.register(lambda: os._exit(0))\n"
 
 
-@pytest.mark.parametrize(("workflow", "job"), JOBS)
-def test_an_exit_hook_in_every_python_does_not_end_the_step_green(workflow, job, tmp_path) -> None:
+def test_an_exit_hook_in_every_python_does_not_end_the_step_green(tmp_path) -> None:
     """S1. A ``sitecustomize`` that ends every python process with status 0 hides the
     failing test and the canary's own refusal alike; ``-I -S`` keeps it out of the
     canary's process, so the refusal stands."""
@@ -360,15 +429,14 @@ def test_an_exit_hook_in_every_python_does_not_end_the_step_green(workflow, job,
     line = ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", CASE]
     assert _run(line, root, **everywhere).returncode == 0
     assert _run(["python", GUARD], root, **everywhere).returncode == 0
-    done = _step(root, _step_text(workflow, job), **everywhere)
+    done = _step(root, STEP, **everywhere)
     assert done.returncode != 0
     assert "::error::failure canary" in done.stdout
 
 
-@pytest.mark.parametrize(("workflow", "job"), JOBS)
-@pytest.mark.parametrize("says", ["", "echo done", "echo CANARY_OK", "echo CANARY_OK 1"])
+@pytest.mark.parametrize("says", ["", "echo done", "echo CANARY_OK", "echo CANARY_OK 2"])
 def test_a_program_under_pythons_name_that_does_not_say_the_last_line_fails_the_step(
-    says, workflow, job, tmp_path
+    says, tmp_path
 ) -> None:
     """Status 0 is not enough: the step asks for the line the script prints only when
     both spellings reported the failure."""
@@ -377,22 +445,19 @@ def test_a_program_under_pythons_name_that_does_not_say_the_last_line_fails_the_
     front.mkdir()
     (front / "python").write_text(f"#!/bin/sh\n{says}\nexit 0\n", encoding="utf-8")
     (front / "python").chmod(0o755)
-    done = _step(root, _step_text(workflow, job), first_on_path=front)
+    done = _step(root, STEP, first_on_path=front)
     assert done.returncode != 0
 
 
-@pytest.mark.parametrize(("workflow", "job"), JOBS)
-def test_a_canary_that_says_the_last_line_and_fails_still_fails_the_step(
-    workflow, job, tmp_path
-) -> None:
+def test_a_canary_that_says_the_last_line_and_fails_still_fails_the_step(tmp_path) -> None:
     root = _copy(tmp_path / "tree")
     front = tmp_path / "front"
     front.mkdir()
-    (front / "python").write_text("#!/bin/sh\necho CANARY_OK 2\nexit 3\n", encoding="utf-8")
+    (front / "python").write_text("#!/bin/sh\necho CANARY_OK 4\nexit 3\n", encoding="utf-8")
     (front / "python").chmod(0o755)
-    done = _step(root, _step_text(workflow, job), first_on_path=front)
+    done = _step(root, STEP, first_on_path=front)
     assert done.returncode != 0
-    assert "CANARY_OK 2" in done.stdout
+    assert "CANARY_OK 4" in done.stdout
 
 
 def _wiring_guard() -> ModuleType:
@@ -435,6 +500,94 @@ def test_every_job_whose_commands_count_for_a_listed_service_carries_the_step(tm
             if any(guard._covered(file, commands) for file in files):
                 counted.add((f".github/workflows/{path.name}", name))
     assert counted == set(JOBS)
+
+
+# Options of the steps' pytest commands that make pytest load nothing more: they choose
+# tests, shape the report or set a threshold. An option of a step has to be here or among
+# the canary's own; a new one fails the test below until it is put in one of the two.
+_LOADS_NOTHING = frozenset({"-v", "-q", "-m", "-rs", "--junitxml", "--cov-fail-under", "--version"})
+# Compared by name alone: the steps write reports to files the canary must not write.
+_VALUE_NOT_COMPARED = frozenset({"--cov-report"})
+_PYTEST = re.compile(
+    r"(?:(?P<python>python3?|\"?\$\{?\w+\}?\"?)\s+-m\s+)?(?<![\w./=-])pytest(?![\w.-])"
+    r"(?P<rest>[^\n;|&)]*)"
+)
+
+
+def _pytest_commands(text: str) -> list[tuple[str, list[str]]]:
+    """Each pytest command of a shell text: its spelling and the option words it passes."""
+    lines = [
+        line for line in text.replace("\\\n", " ").splitlines() if not line.lstrip().startswith("#")
+    ]
+    commands = []
+    for found in _PYTEST.finditer("\n".join(lines)):
+        try:
+            words = shlex.split(found["rest"])
+        except ValueError:
+            words = found["rest"].split()
+        spelling = "python -m pytest" if found["python"] else "pytest"
+        commands.append((spelling, [word for word in words if word.startswith("-")]))
+    return commands
+
+
+def _texts(workflow: str, job: str) -> list[str]:
+    """The texts of the job's steps but the canary's, and of the scripts they name."""
+    texts = [
+        str(step.get("run") or "")
+        for step in _steps(workflow, job)
+        if not str(step.get("name") or "").startswith("Failure canary")
+    ]
+    scripts = {name for text in texts for name in re.findall(r"scripts/ci/[\w.-]+\.sh", text)}
+    return texts + [(ROOT / name).read_text(encoding="utf-8") for name in sorted(scripts)]
+
+
+def _name(option: str) -> str:
+    return option.split("=", 1)[0]
+
+
+def _spelling(command: tuple[str, ...]) -> str:
+    return "pytest" if command[0] == "pytest" else "python -m pytest"
+
+
+def test_the_commands_of_a_shell_text_are_read_with_their_options() -> None:
+    text = (
+        'pytest -v -m "unit and not tree_writer" -n auto --cov=services\n'
+        "# pytest --not-this\n"
+        'if out=$(python -m pytest -q -rs --cov-report= "$@" 2>&1); then\n'
+        '"$PYTHON_BIN" -m pytest -q \\\n    services/x --tb=short\n'
+        "python scripts/ci/pytest_failure_canary_guard.py --nor-this\n"
+    )
+    assert _pytest_commands(text) == [
+        ("pytest", ["-v", "-m", "-n", "--cov=services"]),
+        ("python -m pytest", ["-q", "-rs", "--cov-report="]),
+        ("python -m pytest", ["-q", "--tb=short"]),
+    ]
+
+
+@pytest.mark.parametrize(("workflow", "job"), JOBS)
+def test_no_test_step_passes_an_option_the_canary_leaves_out(workflow, job) -> None:
+    """Lab receipt 1989-v1: ``--cov`` and ``-n auto`` each make pytest load a module the
+    bare command does not, and a planted module of that name ended the steps green while
+    the canary, run without them, reported its failure."""
+    commands = [command for text in _texts(workflow, job) for command in _pytest_commands(text)]
+    assert commands
+    for spelling in ("pytest", "python -m pytest"):
+        passed = {option for name, options in commands if name == spelling for option in options}
+        carried = {
+            word
+            for command in canary.COMMANDS
+            if _spelling(command) == spelling
+            for word in (*command[len(spelling.split()) :], *canary.OPTIONS)
+            if word.startswith("-")
+        }
+        names = {_name(option) for option in passed}
+        assert names - _LOADS_NOTHING <= {_name(word) for word in carried}, (spelling, names)
+        valued = {
+            option
+            for option in passed
+            if "=" in option and _name(option) not in _LOADS_NOTHING | _VALUE_NOT_COMPARED
+        }
+        assert valued <= carried, (spelling, valued)
 
 
 @pytest.mark.parametrize(("workflow", "job"), JOBS)
