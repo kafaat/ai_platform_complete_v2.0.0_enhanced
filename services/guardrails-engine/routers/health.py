@@ -40,7 +40,10 @@ async def readyz():
                     await conn.fetchval("SELECT 1")
         except Exception as e:
             raise HTTPException(503, {"status": "not_ready", "reason": "db"}) from e
-    return {"status": "ready"}
+        return {"status": "ready", "human_review": "durable"}
+    # ADV-09: the declared staged mode is ready, but it must not read as durable human review:
+    # creating a HIL workflow needs PostgreSQL and is refused (WorkflowUnavailable) without it.
+    return {"status": "ready", "human_review": "not_durable", "reason": "database_not_configured"}
 
 
 @router.get("/metrics")

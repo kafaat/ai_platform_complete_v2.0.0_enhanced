@@ -204,7 +204,12 @@ class TestReadiness:
         monkeypatch.setattr(gr_mod, "_GR_AGENT_TOKEN", "service-token")
         response = TestClient(gr_mod.app).get("/readyz")
         assert response.status_code == 200
-        assert response.json() == {"status": "ready"}
+        # ADV-09: without a database the readiness says human review is not durable.
+        assert response.json() == {
+            "status": "ready",
+            "human_review": "not_durable",
+            "reason": "database_not_configured",
+        }
 
 
 class TestGuardrailsEndpoints:
