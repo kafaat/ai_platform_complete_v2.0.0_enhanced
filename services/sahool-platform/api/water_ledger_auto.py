@@ -328,6 +328,7 @@ def compute_daily_ledger_entry(
     missing_days_irrigation_mm: float | Sequence[float] = 0.0,
     missing_days_irrigation_unobserved: bool = False,
     missing_days_irrigation_untracked: bool = False,
+    prior_from_calibrated_sensor: bool = False,
 ) -> dict:
     """قيد اليوم من قيد الأمس + مدخلات اليوم — نقيّ، مع افتراضات مُعلَنة لا صامتة.
 
@@ -411,6 +412,9 @@ def compute_daily_ledger_entry(
         raise ValueError(f"RAW ({raw_mm}) يتجاوز TAW ({taw_mm}) — علاقةُ سعاتٍ مقلوبة")
 
     notes: list[str] = []
+    if prior_from_calibrated_sensor:
+        # SM-05: yesterday's depletion is a calibrated sensor measurement, not the carried chain.
+        notes.append("prior_depletion_from_calibrated_sensor")
     if rain_assumed_zero:
         # الطقس لم يُرجِع هطولاً لهذا اليوم ⇒ يُفترَض 0mm **صراحةً** (تقدير محافِظ: أعلى
         # استنزاف) لا تعبئة صامتة. p_eff=0 عندئذٍ. القيد يبقى أدنى تقدير للماء المتاح.

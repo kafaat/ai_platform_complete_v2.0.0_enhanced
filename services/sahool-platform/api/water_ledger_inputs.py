@@ -549,6 +549,9 @@ async def ledger_root_zone(
                 "taw_mm": float(profile.taw_mm),
                 "raw_mm": float(profile.raw_mm),
                 "root_depth_m": float(profile.root_depth_m),
+                # Measured hydraulics: what a calibrated sensor reading needs to become depletion.
+                "field_capacity": float(profile.field_capacity_weighted),
+                "wilting_point": float(profile.wilting_point_weighted),
                 "source": "canonical_root_zone",
                 "root_zone_texture_fallback": False,
                 "depletion_fraction": p,
@@ -560,6 +563,8 @@ async def ledger_root_zone(
         "taw_mm": float(sw["taw_mm"]),
         "raw_mm": float(sw["raw_mm"]),
         "root_depth_m": None,
+        "field_capacity": None,
+        "wilting_point": None,
         "source": f"texture_table_fallback:{blocked_reason}",
         "root_zone_texture_fallback": True,
         "depletion_fraction": p,

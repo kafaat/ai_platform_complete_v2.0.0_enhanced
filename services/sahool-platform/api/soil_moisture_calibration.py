@@ -206,3 +206,54 @@ def calibrated_prior_depletion(
         "uncertainty_mm": dr["uncertainty_mm"],
         "notes": dr["notes"],
     }
+
+
+# ─── I/O for the water-balance worker (the only impure part) ────────────────────────────────
+
+#: The newest sensor soil-moisture reading taken during the local day before the ledger date.
+LATEST_SENSOR_READING_SQL = (
+    "SELECT observation_id, source_id, (value_json #>> '{}')::numeric AS value, unit,"
+    " depth_from_cm, depth_to_cm, observed_at"
+    " FROM soil_observations"
+    " WHERE tenant_id = $1::uuid AND field_id = $2 AND property = 'soil_moisture'"
+    " AND source_type = 'sensor'"
+    " AND observed_at >= (($3::date - 1)::timestamp AT TIME ZONE $4)"
+    " AND observed_at < ($3::date::timestamp AT TIME ZONE $4)"
+    " AND jsonb_typeof(value_json) = 'number'"
+    " ORDER BY observed_at DESC LIMIT 1"
+)
+
+#: Approved sensor calibrations stored by the soil service for this field (v165).
+SENSOR_CALIBRATIONS_SQL = (
+    "SELECT calibration_id, product_type, status, payload FROM soil_regional_calibrations"
+    " WHERE tenant_id = $1 AND field_id = $2 AND product_type = $3"
+)
+
+
+async def calibrated_sensor_prior(conn, *, tenant_id, field_id, ledger_date, ledger_tz, zone):
+    """Read the reading and calibrations, then defer to :func:`calibrated_prior_depletion`."""
+    import json
+
+    reading = await conn.fetchrow(
+        LATEST_SENSOR_READING_SQL, tenant_id, field_id, ledger_date, ledger_tz
+    )
+    if reading is None:
+        return None, {"used": False, "reason": "no_sensor_reading"}
+    rows = await conn.fetch(SENSOR_CALIBRATIONS_SQL, tenant_id, field_id, PRODUCT_TYPE)
+    records = [
+        {
+            **dict(r),
+            "payload": json.loads(r["payload"]) if isinstance(r["payload"], str) else r["payload"],
+        }
+        for r in rows
+    ]
+    reading = dict(reading)
+    reading["value"] = float(reading["value"]) if reading["value"] is not None else None
+    for key in ("depth_from_cm", "depth_to_cm"):
+        reading[key] = float(reading[key]) if reading[key] is not None else None
+    for record in records:
+        payload = record["payload"]
+        for key in ("depth_from_cm", "depth_to_cm"):
+            if isinstance(payload.get(key), (int, float)) and not isinstance(payload[key], bool):
+                payload[key] = float(payload[key])
+    return calibrated_prior_depletion(reading, records, zone)
