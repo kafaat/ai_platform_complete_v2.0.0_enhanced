@@ -3919,6 +3919,16 @@
       "route_key": "api/routers/irrigation.py::DELETE /api/v1/irrigation/schedules/{schedule_id}::delete_schedule"
     },
     {
+      "file": "api/routers/water_quality.py",
+      "function": "record_water_quality_sample",
+      "method": "POST",
+      "path": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
+      "line": 27,
+      "target_owner": "sahool-platform",
+      "owner_type": "bff-orchestrator",
+      "route_key": "api/routers/water_quality.py::POST /api/v1/irrigation/water-sources/{source_id}/quality-samples::record_water_quality_sample"
+    },
+    {
       "file": "api/routers/irrigation.py",
       "function": "irrigation_moisture_decision_endpoint",
       "method": "GET",
