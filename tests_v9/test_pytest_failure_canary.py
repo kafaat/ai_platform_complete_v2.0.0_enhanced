@@ -513,7 +513,7 @@ _VALUE_NOT_COMPARED = frozenset({"--cov-report"})
 # with the variables the command line sets for it, bare or after ``env`` (lab receipt
 # 1996-v1, Y10: ``PYTEST_ADDOPTS=-plab_quiet pytest`` loads a plugin no option names).
 _PYTEST = re.compile(
-    r"(?P<env>(?:[A-Za-z_]\w*=\S*\s+)*)"
+    r"(?P<env>(?:[A-Za-z_]\w*=(?:\"[^\"\n]*\"|'[^'\n]*'|\S)*\s+)*)"
     r"(?:(?P<python>python3?|\"?\$\{?\w+\}?\"?)\s+-m\s+)?"
     r"(?<![\w=-])(?P<program>(?:[\w.-]*/)*pytest)(?![\w.-])"
     r"(?P<rest>[^\n;|&)]*)"
@@ -556,7 +556,10 @@ def _pytest_commands(text: str) -> list[tuple[str, list[str]]]:
         except ValueError:
             words = found["rest"].split()
         spelling = "python -m pytest" if found["python"] else found["program"]
-        settings = [f"env:{setting}" for setting in found["env"].split()]
+        try:
+            settings = [f"env:{setting}" for setting in shlex.split(found["env"])]
+        except ValueError:
+            settings = [f"env:{setting}" for setting in found["env"].split()]
         commands.append((spelling, settings + _options(words)))
     return commands
 
@@ -610,6 +613,14 @@ def test_the_commands_of_a_shell_text_are_read_with_their_options() -> None:
             [("pytest", ["env:PYTEST_ADDOPTS=-plab_quiet", "-m"])],
         ),
         ("env PYTEST_PLUGINS=lab_quiet pytest\n", [("pytest", ["env:PYTEST_PLUGINS=lab_quiet"])]),
+        (
+            'PYTEST_ADDOPTS="-p lab_quiet" pytest\n',
+            [("pytest", ["env:PYTEST_ADDOPTS=-p lab_quiet"])],
+        ),
+        (
+            "PYTEST_ADDOPTS='-p lab_quiet' pytest\n",
+            [("pytest", ["env:PYTEST_ADDOPTS=-p lab_quiet"])],
+        ),
         ('if out=$(python -m pytest -q "$@"); then\n', [("python -m pytest", ["-q"])]),
         ("python scripts/ci/pytest_failure_canary_guard.py\n", []),
         ("python -m pytest tests_v9/test_pytest_failure_canary.py\n", [("python -m pytest", [])]),
@@ -670,6 +681,7 @@ def test_no_test_step_passes_an_option_the_canary_leaves_out(workflow, job) -> N
         "pytest --cov=shared -m unit\n",
         "pytest --runxfail -m unit\n",
         "PYTEST_ADDOPTS=-plab_quiet pytest -m unit\n",
+        'PYTEST_ADDOPTS="-p lab_quiet" pytest -m unit\n',
     ],
 )
 def test_a_step_the_canary_does_not_mirror_is_reported(step) -> None:
