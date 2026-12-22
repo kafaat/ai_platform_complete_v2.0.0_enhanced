@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from collections import Counter
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from math import atan, degrees, pi, sinh
 from time import monotonic
 from typing import Literal
@@ -2664,9 +2665,7 @@ async def weather_create_task_from_operation_plan(
 
     try:
         from api.platform_runtime import (
-            _TASK_COLS,
             _db_unavailable,
-            _emit_domain_event,
             _row_to_task,
             tenant_connection,
         )
@@ -2674,38 +2673,39 @@ async def weather_create_task_from_operation_plan(
         async with tenant_connection(user) as conn:
             # G1: the point comes from the map click; the field must contain it.
             await _refuse_point_outside_field(conn, user, req.field_id, req.lat, req.lon)
-            row = await conn.fetchrow(
-                f"""INSERT INTO field_tasks
-                       (tenant_id, field_id, task_type, priority, status, recommended_date,
-                        estimated_duration_min, estimated_cost_usd, assigned_to, notes,
-                        source_event_type, source_agent)
-                   VALUES ($1::uuid, $2, $3, $4, 'pending', $5::date, $6, $7, $8, $9, $10, $11)
-                   RETURNING {_TASK_COLS}""",
-                str(user.tenant_id),
-                draft["field_id"],
-                draft["task_type"],
-                draft["priority"],
-                date.fromisoformat(draft["recommended_date"]),  # asyncpg binds ::date from a date
-                draft["estimated_duration_min"],
-                draft["estimated_cost_usd"],
-                draft["assigned_to"],
-                draft["notes"],
-                draft["source_event_type"],
-                draft["source_agent"],
-            )
-            task = _row_to_task(row).model_dump()
-            await _emit_domain_event(
-                conn,
-                user,
-                "TASK_CREATED",
-                "task",
-                task["task_id"],
-                {
-                    "field_id": req.field_id,
-                    "source": "weather_operation_plan",
-                    "operation": req.operation,
-                },
-            )
+            # DATA-01 PR-2: the owner (field-management-service) writes the task and its
+            # TASK_CREATED event (its outbox, relayed into events); the point is checked there
+            # too. The platform keeps the weather decision record, its own table.
+            from api import field_task_owner
+
+            try:
+                created = await field_task_owner.create_task(
+                    str(user.tenant_id),
+                    {
+                        "field_id": draft["field_id"],
+                        "task_type": draft["task_type"],
+                        "priority": draft["priority"],
+                        "recommended_date": draft["recommended_date"],
+                        "estimated_duration_min": draft["estimated_duration_min"],
+                        "estimated_cost_usd": draft["estimated_cost_usd"],
+                        "assigned_to": draft["assigned_to"],
+                        "notes": draft["notes"],
+                        "source_event_type": draft["source_event_type"],
+                        "source_agent": draft["source_agent"],
+                        "lat": req.lat,
+                        "lon": req.lon,
+                        "event_payload": {
+                            "source": "weather_operation_plan",
+                            "operation": req.operation,
+                        },
+                    },
+                    idempotency_key="weather-plan:" + uuid.uuid4().hex,
+                )
+            except field_task_owner.TaskOwnerRefused as refused:
+                raise HTTPException(status_code=refused.status, detail=refused.detail) from None
+            except field_task_owner.TaskOwnerUnavailable as unavailable:
+                raise HTTPException(status_code=503, detail=str(unavailable)) from None
+            task = _row_to_task(field_task_owner.task_row(created["task"])).model_dump()
             # رابط الخطّ الزمني: نُدِيم سبب الطقس (نافذة + درجة + مصدر) في decision_record
             # ضمن **نفس** المعاملة (RLS) ليظهر «لماذا أُنشئت المهمّة» في خطّ الحقل الزمني.
             decision_record = _build_weather_decision_record(

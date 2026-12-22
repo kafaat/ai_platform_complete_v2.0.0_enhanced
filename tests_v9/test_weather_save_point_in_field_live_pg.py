@@ -117,6 +117,10 @@ async def _journey(monkeypatch) -> dict:
 
     pool = await asyncpg.create_pool(DSN, min_size=1, max_size=4, setup=setup)
     monkeypatch.setattr(main, "_DB_POOL", pool)
+    # DATA-01 PR-2: the task is written by its owner, field-management-service.
+    from tests_v9.field_task_owner_inprocess import install as _owner_in_process
+
+    _owner_in_process(monkeypatch, DSN, role)
     # The per-client minute window is shared by every test in the process; this journey
     # must not spend it for the live tests that follow (as test_farm_access_scope_live_pg).
     monkeypatch.setattr(main, "_RATE_LIMIT_PER_MIN", 0, raising=False)

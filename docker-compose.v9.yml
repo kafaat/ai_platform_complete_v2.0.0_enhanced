@@ -979,6 +979,10 @@ services:
       # platform refuses to boot with AC-1 required and this off (agronomic_context_startup_error).
       AGRONOMIC_CONTEXT_COMPOSE_ENABLED: ${AGRONOMIC_CONTEXT_COMPOSE_ENABLED:-true}
       SAHOOL_AGENT_TOKEN: ${SAHOOL_AGENT_TOKEN:?SAHOOL_AGENT_TOKEN required}
+      # DATA-01 PR-2: task writes go to their owner, field-management-service.
+      FIELD_SERVICE_URL: ${FIELD_SERVICE_URL:-http://sahool-field-management:8000}
+      FIELD_SERVICE_TENANT_ASSERTION_KEY: ${FIELD_SERVICE_TENANT_ASSERTION_KEY:?FIELD_SERVICE_TENANT_ASSERTION_KEY required}
+      FIELD_SERVICE_TENANT_ASSERTION_KEY_ID: ${FIELD_SERVICE_TENANT_ASSERTION_KEY_ID:-current}
       # W0-05/W0-07: tenant assertions on the internal routes and on /v1/edge/sync (service mode).
       PLATFORM_TENANT_ASSERTION_KEY: ${PLATFORM_TENANT_ASSERTION_KEY:?PLATFORM_TENANT_ASSERTION_KEY required}
       PLATFORM_TENANT_ASSERTION_KEY_ID: ${PLATFORM_TENANT_ASSERTION_KEY_ID:-current}
@@ -1447,7 +1451,7 @@ services:
       # Service-token only — a user Bearer JWT is never accepted on this service.
       SAHOOL_AGENT_TOKEN: ${SAHOOL_AGENT_TOKEN:?SAHOOL_AGENT_TOKEN required}
       SAHOOL_ENV: ${SAHOOL_ENV:-production}
-      FIELD_SERVICE_ALLOWED_CALLERS: ${FIELD_SERVICE_ALLOWED_CALLERS:-vegetation-analysis-service,video-processor,remote-sensing-workspace-bff,local-ai-rag}
+      FIELD_SERVICE_ALLOWED_CALLERS: ${FIELD_SERVICE_ALLOWED_CALLERS:-vegetation-analysis-service,video-processor,remote-sensing-workspace-bff,local-ai-rag,sahool-platform}
       FIELD_SERVICE_TENANT_ASSERTION_KEY: ${FIELD_SERVICE_TENANT_ASSERTION_KEY:?FIELD_SERVICE_TENANT_ASSERTION_KEY required}
       FIELD_SERVICE_TENANT_ASSERTION_KEY_ID: ${FIELD_SERVICE_TENANT_ASSERTION_KEY_ID:-current}
       FIELD_SERVICE_TENANT_ASSERTION_PREVIOUS_KEY: ${FIELD_SERVICE_TENANT_ASSERTION_PREVIOUS_KEY:-}
