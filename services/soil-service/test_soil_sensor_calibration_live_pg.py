@@ -1,0 +1,112 @@
+"""SM-03 live: build a candidate, approve it, and read the approved row as the water balance does.
+
+Runs the soil service's real routes on a migrated PostgreSQL as the restricted NOBYPASSRLS role
+(``TEST_DATABASE_URL``); field ownership is stubbed (its own tests cover it).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import main
+import pytest
+from fastapi.testclient import TestClient
+
+pytestmark = [pytest.mark.integration]
+asyncpg = pytest.importorskip("asyncpg")
+APP_DSN = os.getenv("TEST_DATABASE_URL") or ""
+pytestmark.append(pytest.mark.skipif(not APP_DSN, reason="declared skip (not a pass): no database"))
+TOKEN = "synthetic-sensor-calibration"
+SAMPLES = [
+    {"probe_value": 20, "gravimetric_g_g": 0.10, "bulk_density_g_cm3": 1.4},
+    {"probe_value": 40, "gravimetric_g_g": 0.15, "bulk_density_g_cm3": 1.4},
+    {"probe_value": 60, "gravimetric_g_g": 0.20, "bulk_density_g_cm3": 1.4},
+]
+
+
+class _Pool:
+    """One real connection per acquire, opened in the loop the app runs in."""
+
+    @asynccontextmanager
+    async def _acquire(self):
+        conn = await asyncpg.connect(APP_DSN)
+        try:
+            yield conn
+        finally:
+            await conn.close()
+
+    def acquire(self):
+        return self._acquire()
+
+
+def test_a_candidate_is_built_approved_as_a_new_row_and_read_by_the_water_balance(monkeypatch):
+    tenant, field = str(uuid.uuid4()), f"f-{uuid.uuid4().hex[:10]}"
+
+    async def owner(_field_id):
+        return tenant
+
+    monkeypatch.setattr(main, "AGENT_TOKEN", TOKEN)
+    monkeypatch.setattr(main, "_pool", _Pool())
+    monkeypatch.setattr(main, "_field_owner", owner)
+    headers = {"X-Agent-Token": TOKEN, "X-Tenant-Id": tenant}
+    client = TestClient(main.app)
+    built = client.post(
+        f"/v1/soil/fields/{field}/sensor-calibrations",
+        json={"source_id": "probe-7", "depth_from_cm": 10, "depth_to_cm": 30, "samples": SAMPLES},
+        headers=headers,
+    )
+    assert built.status_code == 201, built.text
+    cand = built.json()
+    assert cand["status"] == "candidate" and cand["slope"] == pytest.approx(0.35)
+    approved = client.post(
+        f"/v1/soil/fields/{field}/sensor-calibrations/{cand['calibration_id']}/approve",
+        json={
+            "approved_by": "agronomist-1",
+            "valid_from": "2026-12-01T00:00:00+03:00",
+            "valid_until": "2027-03-01T00:00:00+03:00",
+        },
+        headers=headers,
+    )
+    assert approved.status_code == 201, approved.text
+    again = client.post(
+        f"/v1/soil/fields/{field}/sensor-calibrations/{approved.json()['calibration_id']}/approve",
+        json={
+            "approved_by": "x",
+            "valid_from": "2026-12-01T00:00:00+03:00",
+            "valid_until": "2027-01-01T00:00:00+03:00",
+        },
+        headers=headers,
+    )
+    assert again.status_code == 422 and "only_a_candidate" in again.text
+
+    async def read_back():
+        conn = await asyncpg.connect(APP_DSN)
+        try:
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+                rows = await conn.fetch(
+                    "SELECT status FROM soil_regional_calibrations WHERE tenant_id=$1 AND field_id=$2"
+                    " ORDER BY status",
+                    tenant,
+                    field,
+                )
+                platform = Path(__file__).resolve().parents[2] / "sahool-platform"
+                sys.path.insert(0, str(platform))
+                from api.soil_moisture_calibration import PRODUCT_TYPE, SENSOR_CALIBRATIONS_SQL
+
+                seen = await conn.fetch(SENSOR_CALIBRATIONS_SQL, tenant, field, PRODUCT_TYPE)
+                return [r["status"] for r in rows], sorted(r["status"] for r in seen)
+        finally:
+            await conn.close()
+
+    rows, seen = asyncio.run(read_back())
+    assert rows == ["approved", "candidate"]  # the candidate stays; approval is a new row
+    assert seen == [
+        "approved",
+        "candidate",
+    ]  # the water balance reads both and applies only approved
