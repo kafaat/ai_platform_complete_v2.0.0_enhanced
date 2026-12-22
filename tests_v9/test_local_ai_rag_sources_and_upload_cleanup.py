@@ -69,7 +69,8 @@ def _query(monkeypatch, metas, answer, *, trace=None, **scope):
             )
 
     class _LLM:
-        def invoke(self, _prompt):
+        # ADV-06: generation is the model's async call under the service deadline.
+        async def ainvoke(self, _prompt):
             if trace is not None:
                 trace["prompts"].append(_prompt)
             return types.SimpleNamespace(content=answer)
@@ -99,15 +100,17 @@ def _query(monkeypatch, metas, answer, *, trace=None, **scope):
         "_NO_KNOWLEDGE_AR": REFUSAL,
         "_GROUNDED_PROMPT": "{context}\n{question}",
         "LLM_MODEL": "m",
+        "GENERATION_TIMEOUT_S": 5.0,
         "COLLECTION_NAME": "sahool_agri_kb",
         "datetime": dt.datetime,
         "UTC": dt.UTC,
         "logger": logging.getLogger("test-local-ai-rag-sources"),
         "Document": object,
     }
-    query_rag = _functions({"query_rag", "_is_refusal_answer", "_source_citation"}, namespace)[
-        "query_rag"
-    ]
+    query_rag = _functions(
+        {"query_rag", "_is_refusal_answer", "_source_citation", "_generate_with_deadline"},
+        namespace,
+    )["query_rag"]
     return asyncio.run(query_rag("كيف أسمّد القمح؟", "t1", **scope))
 
 
