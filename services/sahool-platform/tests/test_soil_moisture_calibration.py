@@ -85,6 +85,7 @@ def test_readings_beyond_the_hydraulic_limits_are_clipped_and_said():
         (_cal(payload={"sample_count": 2}), "calibration_reference_samples_insufficient"),
         (_cal(payload={"approved_by": ""}), "calibration_approver_missing"),
         (_cal(payload={"slope": 3.0}), "calibration_slope_out_of_range"),
+        (_cal(payload={"slope": 0.05}), "calibration_slope_out_of_range"),
         (
             _cal(payload={"valid_until": "2026-12-10T00:00:00+03:00"}),
             "calibration_expired_or_not_yet_valid",
@@ -150,3 +151,9 @@ def test_changing_the_approved_coefficients_changes_the_balance_and_the_decision
     # RAW is 45 mm: the drier calibration crosses the irrigation threshold, the wetter does not.
     assert dry_day["depletion_mm"] > ZONE["raw_mm"] > wet_day["depletion_mm"]
     assert dry_day["deficit_mm"] != wet_day["deficit_mm"]
+
+
+def test_a_device_index_maps_to_volumetric_content_through_its_field_calibration():
+    """The gateway sends a dry/wet index (0-100), not theta: index 60 -> theta 26 %."""
+    out = apply_calibration(60.0, _cal(slope=0.35, intercept=5.0))
+    assert out["corrected_vwc_pct"] == 26.0

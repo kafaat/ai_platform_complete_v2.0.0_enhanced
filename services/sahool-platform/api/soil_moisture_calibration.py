@@ -32,8 +32,11 @@ from datetime import datetime
 PRODUCT_TYPE = "soil_moisture_sensor_linear"
 APPROVED = "approved"
 MIN_REFERENCE_SAMPLES = 3
-# A slope outside this range is not a calibration of the same quantity.
-SLOPE_RANGE = (0.5, 1.5)
+# The gateway firmware's "soil_moisture_pct" is a two-point dry/wet index of the raw ADC
+# (esp32_mesh_gateway.ino), not volumetric water content: the field calibration against oven-dry
+# samples maps that index to theta, so its slope is often well below 1 (index 0-100 -> theta
+# 5-40 % is about 0.35). Outside this range it is not a calibration of the same quantity.
+SLOPE_RANGE = (0.1, 2.0)
 
 
 def _num(value) -> float | None:
