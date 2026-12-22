@@ -1,5 +1,5 @@
 {
-  "edge_count": 1355,
+  "edge_count": 1354,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -298,6 +298,16 @@
       "protocol": "http",
       "relation": "CALLS",
       "resource": "compose-env-url",
+      "to": "sahool-platform",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "mcp_servers",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
       "to": "weather-service",
       "to_kind": "component"
     },
@@ -319,6 +329,16 @@
       "relation": "CALLS",
       "resource": "compose-env-url",
       "to": "decision-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "notification-agent",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "sahool-platform",
       "to_kind": "component"
     },
     {
@@ -1649,26 +1669,6 @@
       "relation": "READS",
       "resource": "db://raster_assets",
       "to": "db://raster_assets",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/mcp_servers/market_server.py",
-      "from": "mcp_servers",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://custody_chain_events",
-      "to": "db://custody_chain_events",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/mcp_servers/market_server.py",
-      "from": "mcp_servers",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://harvest_lots",
-      "to": "db://harvest_lots",
       "to_kind": "resource"
     },
     {
@@ -9067,8 +9067,8 @@
       "from_kind": "component",
       "protocol": "postgres",
       "relation": "WRITES",
-      "resource": "db://audit_log",
-      "to": "db://audit_log",
+      "resource": "db://auth_audit_log",
+      "to": "db://auth_audit_log",
       "to_kind": "resource"
     },
     {
@@ -9769,16 +9769,6 @@
       "relation": "WRITES",
       "resource": "db://market_procurement_orders",
       "to": "db://market_procurement_orders",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/mcp_servers/market_server.py",
-      "from": "mcp_servers",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://market_sales_listings",
-      "to": "db://market_sales_listings",
       "to_kind": "resource"
     },
     {
@@ -13567,12 +13557,12 @@
     "DB ownership alone is not treated as a READS/WRITES access edge"
   ],
   "relation_counts": {
-    "CALLS": 65,
+    "CALLS": 67,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 742,
+    "READS": 740,
     "ROUTES_TO": 87,
-    "WRITES": 454
+    "WRITES": 453
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -13587,8 +13577,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1197,
-      "resolved": 1196,
+      "observed": 1194,
+      "resolved": 1193,
       "unresolved_component_paths": 0
     }
   }

@@ -3,10 +3,10 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `44ef4dbaadde6bafc877710baca76fd1426c8afbe36ac320b814b0387b779512`
+- fingerprint: `316619bbb3d38390005db641acf7915e8116715d011a4b0541ba4b2ae262c3ed`
 - components: **37** (backend: 33)
-- route rows: **1185** → unique method/path: **1062**
-- capabilities (derived, uncurated): **849**
+- route rows: **1187** → unique method/path: **1064**
+- capabilities (derived, uncurated): **851**
 - cross-service duplicate method/paths: **12**
 - ownership conflicts (incl. TBD/alias): **0**
 - UI waivers pending U4 classification: **54**
@@ -18,7 +18,7 @@
 | actuator-service | service | execution | sahool-actuator-service | 7 | True |
 | agriai-engine | service | simulation-experimental | sahool-agriai-engine | 21 | False |
 | ai_agronomist | service | agents | sahool-ai-agronomist | 0 | True |
-| auth | service | identity | sahool-auth | 0 | True |
+| auth | service | identity | sahool-auth | 1 | True |
 | decision-service | service | decision-governance | sahool-decision-service | 44 | True |
 | edge-inference | service | edge | sahool-edge | 0 | True |
 | erp-bridge | service | erp-projection | odoo-bridge, sahool-erp-bridge | 15 | True |
@@ -56,8 +56,8 @@
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1355**
-- S2 relations: CALLS=65, CONSUMES=4, EMITS=3, READS=742, ROUTES_TO=87, WRITES=454
+- ARCH-S2 dependency truth: `PASS` — edges **1354**
+- S2 relations: CALLS=67, CONSUMES=4, EMITS=3, READS=740, ROUTES_TO=87, WRITES=453
 
 ## Governance gates (U3/U4)
 

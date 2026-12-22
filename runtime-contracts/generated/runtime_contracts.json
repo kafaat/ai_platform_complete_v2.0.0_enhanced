@@ -1192,6 +1192,8 @@
         "OPEN_METEO_COMMERCIAL_MODE",
         "OPEN_METEO_FORECAST_URL",
         "PLATFORM_API_URL",
+        "PLATFORM_TENANT_ASSERTION_KEY_ID",
+        "PLATFORM_URL",
         "RASTER_SERVICE_URL",
         "SAHOOL_ALLOW_HS256_IN_PROD",
         "SAHOOL_API_URL",
@@ -1253,6 +1255,7 @@
       "secrets": [
         "JWT_SECRET",
         "OPEN_METEO_API_KEY",
+        "PLATFORM_TENANT_ASSERTION_KEY",
         "SAHOOL_AGENT_TOKEN",
         "SH_CLIENT_SECRET"
       ],

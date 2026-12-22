@@ -391,7 +391,7 @@ async def test_logical_event_republication_sends_once_across_stream_sequences(ag
 @pytest.mark.asyncio
 async def test_broker_redelivery_without_event_identity_sends_once(agent, monkeypatch):
     """Legacy messages still deduplicate by their stable stream identity."""
-    conn = _install(agent, monkeypatch)
+    _install(agent, monkeypatch)
     sender = AsyncMock(return_value=True)
     event = {"tenant_id": TENANT, "user_id": "7", "_delivery_id": "sahool:12"}
     await agent._deliver_channel(event, "email", sender)
@@ -477,7 +477,7 @@ def test_email_html_escapes_event_supplied_text(agent):
 
 @pytest.mark.asyncio
 async def test_telegram_html_escapes_event_supplied_text(agent, monkeypatch):
-    conn = _install(agent, monkeypatch)
+    _install(agent, monkeypatch)
     monkeypatch.setattr(agent.manager, "send_to_user", AsyncMock())
     monkeypatch.setattr(
         agent,

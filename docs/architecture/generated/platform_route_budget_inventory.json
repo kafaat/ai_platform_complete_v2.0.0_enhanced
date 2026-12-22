@@ -1,12 +1,12 @@
 {
   "counts": {
-    "domain_budget_headroom": 3,
-    "domain_budget_routes": 620,
+    "domain_budget_headroom": 1,
+    "domain_budget_routes": 622,
     "domain_route_budget": 623,
     "infrastructure_routes": 4,
-    "raw_routes": 624
+    "raw_routes": 626
   },
-  "inventory_sha256": "c40cab8307290cb007c05e92d3de74eb84fa1615e69b906d5b81cad861e1c19d",
+  "inventory_sha256": "86cf104fe440cacc28d7118326242961db371e5c2592399985398fb3b095a463",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "f480a808cee8254435963e166532c6e3917d003d3f2b13219d46d5d2fd0515a3"
+    "policy_sha256": "e4d469c3ef2d41dee4ec92ab8419adde9dcdfd633b0c86d94e9d7ad4a0f85bc0"
   },
   "routes": [
     {
@@ -1482,7 +1482,7 @@
     {
       "classification": "domain",
       "function": "list_harvest_lots",
-      "line": 203,
+      "line": 333,
       "method": "GET",
       "path": "/api/v1/harvest-lots",
       "source": "api/routers/harvest_traceability.py"
@@ -1490,7 +1490,7 @@
     {
       "classification": "domain",
       "function": "get_harvest_lot",
-      "line": 243,
+      "line": 373,
       "method": "GET",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}",
       "source": "api/routers/harvest_traceability.py"
@@ -1498,7 +1498,7 @@
     {
       "classification": "domain",
       "function": "get_traceability",
-      "line": 430,
+      "line": 560,
       "method": "GET",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}/traceability",
       "source": "api/routers/harvest_traceability.py"
@@ -1778,7 +1778,7 @@
     {
       "classification": "domain",
       "function": "get_notification_preferences",
-      "line": 75,
+      "line": 77,
       "method": "GET",
       "path": "/api/v1/notifications/preferences",
       "source": "api/routers/notifications.py"
@@ -3826,7 +3826,7 @@
     {
       "classification": "domain",
       "function": "create_harvest_lot",
-      "line": 119,
+      "line": 249,
       "method": "POST",
       "path": "/api/v1/harvest-lots",
       "source": "api/routers/harvest_traceability.py"
@@ -3834,7 +3834,7 @@
     {
       "classification": "domain",
       "function": "add_custody_event",
-      "line": 272,
+      "line": 402,
       "method": "POST",
       "path": "/api/v1/harvest-lots/{harvest_lot_id}/custody-events",
       "source": "api/routers/harvest_traceability.py"
@@ -4098,7 +4098,7 @@
     {
       "classification": "domain",
       "function": "upsert_notification_delivery",
-      "line": 200,
+      "line": 202,
       "method": "POST",
       "path": "/api/v1/notifications/delivery",
       "source": "api/routers/notifications.py"
@@ -4633,6 +4633,22 @@
     },
     {
       "classification": "domain",
+      "function": "internal_create_market_listing",
+      "line": 203,
+      "method": "POST",
+      "path": "/internal/market/sales-listings",
+      "source": "api/routers/harvest_traceability.py"
+    },
+    {
+      "classification": "domain",
+      "function": "notification_delivery_attempt",
+      "line": 465,
+      "method": "POST",
+      "path": "/internal/notifications/delivery/attempts",
+      "source": "api/routers/notifications.py"
+    },
+    {
+      "classification": "domain",
       "function": "preview_iot_dispatch",
       "line": 216,
       "method": "POST",
@@ -5010,7 +5026,7 @@
     {
       "classification": "domain",
       "function": "update_notification_preferences",
-      "line": 105,
+      "line": 107,
       "method": "PUT",
       "path": "/api/v1/notifications/preferences",
       "source": "api/routers/notifications.py"

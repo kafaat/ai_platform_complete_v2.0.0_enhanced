@@ -242,7 +242,7 @@
       ],
       "kind": "service",
       "incoming": 0,
-      "outgoing": 3,
+      "outgoing": 4,
       "orphan": false
     },
     {
@@ -261,7 +261,7 @@
         "services/sahool-platform"
       ],
       "kind": "service",
-      "incoming": 8,
+      "incoming": 9,
       "outgoing": 30,
       "orphan": false
     },
@@ -1126,6 +1126,12 @@
     {
       "source": "mcp-servers",
       "target": "erp-bridge",
+      "kind": "code-reference",
+      "evidence": "services/mcp_servers/market_server.py"
+    },
+    {
+      "source": "mcp-servers",
+      "target": "platform",
       "kind": "code-reference",
       "evidence": "services/mcp_servers/market_server.py"
     },
@@ -2225,12 +2231,12 @@
   "cycles": [],
   "summary": {
     "nodes": 114,
-    "edges": 207,
+    "edges": 208,
     "orphans": 8,
     "cycles": 0,
-    "code_edges": 57,
+    "code_edges": 58,
     "contract_edges": 12,
     "compose_edges": 138
   },
-  "content_sha256": "aaaed72bbf769ee6af6391a134ee2144d43c3bd8cf700ee9afd86a88e655d116"
+  "content_sha256": "e19a4f4d21b8c05517cd0b681b690c43297fbb652b27e668d596dbf6cad1ea53"
 }

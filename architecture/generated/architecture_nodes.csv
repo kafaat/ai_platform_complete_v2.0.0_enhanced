@@ -25,9 +25,9 @@ guardrails-engine,service,0,0,True,services/guardrails-engine
 indicators-service,service,6,3,False,services/indicators-service
 knowledge-graph,service,2,0,False,services/knowledge-graph
 local-ai-rag,service,1,1,False,services/local-ai-rag
-mcp-servers,service,0,3,False,services/mcp_servers
+mcp-servers,service,0,4,False,services/mcp_servers
 model-registry-adapter,service,0,2,False,services/model-registry-adapter
-platform,service,8,30,False,services/sahool-platform
+platform,service,9,30,False,services/sahool-platform
 production-preflight,compose-service,3,0,False,
 qdrant-seed,service,0,0,True,services/qdrant-seed
 rag-retrieval,service,1,0,False,services/rag-retrieval

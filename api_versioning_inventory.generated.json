@@ -1883,7 +1883,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 791,
+    "line": 762,
     "method": "GET",
     "path": "/v1/mcp/tools",
     "handler": "mcp_tools_list",
@@ -1892,7 +1892,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 791,
+    "line": 762,
     "method": "GET",
     "path": "/v1/mcp/tools/list",
     "handler": "mcp_tools_list",
@@ -1901,7 +1901,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 845,
+    "line": 816,
     "method": "POST",
     "path": "/v1/mcp/tools/call",
     "handler": "mcp_tools_call",
@@ -1910,7 +1910,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 898,
+    "line": 869,
     "method": "GET",
     "path": "/v1/products",
     "handler": "api_search_products",
@@ -1919,7 +1919,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 910,
+    "line": 881,
     "method": "GET",
     "path": "/v1/suppliers/{supplier_id}",
     "handler": "api_get_supplier",
@@ -1928,7 +1928,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 915,
+    "line": 886,
     "method": "POST",
     "path": "/v1/procurement",
     "handler": "api_create_procurement",
@@ -1937,7 +1937,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 923,
+    "line": 894,
     "method": "GET",
     "path": "/v1/procurement/{order_id}",
     "handler": "api_get_procurement",
@@ -1946,7 +1946,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 930,
+    "line": 901,
     "method": "POST",
     "path": "/v1/sales",
     "handler": "api_create_sales",
@@ -1955,7 +1955,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 936,
+    "line": 907,
     "method": "GET",
     "path": "/v1/sales",
     "handler": "api_search_sales",
@@ -1964,7 +1964,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 953,
+    "line": 924,
     "method": "GET",
     "path": "/v1/price-history/{category}",
     "handler": "api_price_history",
@@ -1973,7 +1973,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 960,
+    "line": 931,
     "method": "GET",
     "path": "/v1/analytics/{tenant_id}",
     "handler": "api_analytics",
@@ -1982,7 +1982,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 967,
+    "line": 938,
     "method": "GET",
     "path": "/healthz",
     "handler": "health",
@@ -1991,7 +1991,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 967,
+    "line": 938,
     "method": "GET",
     "path": "/health",
     "handler": "health",
@@ -2000,7 +2000,7 @@
   {
     "service": "mcp_servers",
     "file": "services/mcp_servers/market_server.py",
-    "line": 980,
+    "line": 951,
     "method": "GET",
     "path": "/readyz",
     "handler": "readyz",
@@ -6509,7 +6509,16 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/harvest_traceability.py",
-    "line": 120,
+    "line": 204,
+    "method": "POST",
+    "path": "/internal/market/sales-listings",
+    "handler": "internal_create_market_listing",
+    "classification": "internal_s2s"
+  },
+  {
+    "service": "sahool-platform",
+    "file": "services/sahool-platform/api/routers/harvest_traceability.py",
+    "line": 250,
     "method": "POST",
     "path": "/api/v1/harvest-lots",
     "handler": "create_harvest_lot",
@@ -6518,7 +6527,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/harvest_traceability.py",
-    "line": 204,
+    "line": 334,
     "method": "GET",
     "path": "/api/v1/harvest-lots",
     "handler": "list_harvest_lots",
@@ -6527,7 +6536,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/harvest_traceability.py",
-    "line": 244,
+    "line": 374,
     "method": "GET",
     "path": "/api/v1/harvest-lots/{harvest_lot_id}",
     "handler": "get_harvest_lot",
@@ -6536,7 +6545,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/harvest_traceability.py",
-    "line": 277,
+    "line": 407,
     "method": "POST",
     "path": "/api/v1/harvest-lots/{harvest_lot_id}/custody-events",
     "handler": "add_custody_event",
@@ -6545,7 +6554,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/harvest_traceability.py",
-    "line": 431,
+    "line": 561,
     "method": "GET",
     "path": "/api/v1/harvest-lots/{harvest_lot_id}/traceability",
     "handler": "get_traceability",
@@ -7229,7 +7238,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/notifications.py",
-    "line": 79,
+    "line": 81,
     "method": "GET",
     "path": "/api/v1/notifications/preferences",
     "handler": "get_notification_preferences",
@@ -7238,7 +7247,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/notifications.py",
-    "line": 109,
+    "line": 111,
     "method": "PUT",
     "path": "/api/v1/notifications/preferences",
     "handler": "update_notification_preferences",
@@ -7247,11 +7256,20 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/notifications.py",
-    "line": 204,
+    "line": 206,
     "method": "POST",
     "path": "/api/v1/notifications/delivery",
     "handler": "upsert_notification_delivery",
     "classification": "versioned"
+  },
+  {
+    "service": "sahool-platform",
+    "file": "services/sahool-platform/api/routers/notifications.py",
+    "line": 466,
+    "method": "POST",
+    "path": "/internal/notifications/delivery/attempts",
+    "handler": "notification_delivery_attempt",
+    "classification": "internal_s2s"
   },
   {
     "service": "sahool-platform",

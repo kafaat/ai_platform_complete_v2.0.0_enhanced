@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6fbae735df1febc5d45f23b1722de021bc5c4bff8a7e46bf022a61b0e735111f"
+          "content": "150f64a13a20b1f991c83b255b4b282b1164c96291a2507125f1e3455322c511"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05bfe4619777ac9c3de31c55718524124cd217cb1faa93a5a639b6bbffb2aebf"
+          "content": "ee704b4554d4533ee127d8717555c00722739cc5d3599c1700da54fed3e182fa"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -9135,7 +9135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "89760215c1f4b87fe45feb9e7d9e995d06265dbc142df9b2abcc4b1383d7def8"
+          "content": "b32e5725776284c00e3b4af0e4d912ea9edfe4d11e3195b243645d96e5a90afe"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -11769,6 +11769,26 @@
         }
       ],
       "name": "migrations/v312_water_quality_sample_ions.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6e7f7db32b66fe8250492f9a853345477dcd1a7d987de307994e5b4224d6da0f"
+        }
+      ],
+      "name": "migrations/v313_notification_delivery_claims.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d6f3c35776bb2f9f0d70645c0118056f373a00e073a1b0d6f7a57212b19c5b1a"
+        }
+      ],
+      "name": "migrations/v314_auth_audit_log.sql",
       "type": "file"
     },
     {
@@ -20365,7 +20385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5a10b6ee0dc8db5222c04481791bda0404b51bd97c4d728bbd8b42b23a522d08"
+          "content": "c3c1093b412db75176cff13c60b1c3c4ce998409784da7fb91ec5b746e53784c"
         }
       ],
       "name": "services/auth/main.py",
@@ -23305,7 +23325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b73b5feb111c9d12d26607e56827f35d885a3b7bef0715b9e7a446bebdaeca38"
+          "content": "35a08ae0c5b6526ac30c868af5ab9ee773a95cda6dad38f44a78f684f060a9bc"
         }
       ],
       "name": "services/mcp_servers/market_server.py",
@@ -30345,7 +30365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1c6f024d32d8a1426865b443f1f4f56930e2da34e7738753ceed8250ff9eddef"
+          "content": "3aeee1d83b2d4d915243e611c2a98246e2475255fe518f842be97aa2643f52cb"
         }
       ],
       "name": "services/sahool-platform/api/routers/harvest_traceability.py",
@@ -30615,7 +30635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9032602823deb3f550372f19cd0016f18f7cf9e1b26d6783ea2cf5889799ad08"
+          "content": "62cd5ea91b9e1f0d91d1ade423849f537e88b819f66c3c3a7598ff00bebfa280"
         }
       ],
       "name": "services/sahool-platform/api/routers/notifications.py",
@@ -31345,7 +31365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d6491fa55041093e245a7009377801e0cff3e57b1aebc2783837a239f83f1733"
+          "content": "abcb42566a16f57fe1acbfe486dcfa67256a12f15332058d63a23b8cde658551"
         }
       ],
       "name": "services/sahool-platform/api/service_token_auth.py",
