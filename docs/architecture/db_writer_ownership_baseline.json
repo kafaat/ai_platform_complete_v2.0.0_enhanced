@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "3560604d31ac73cb956c5da22a991e3d8dec2d1c",
+  "measured_on": "699127751e112c645eb74e1c50053f778438905c",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -818,6 +818,12 @@
         ],
         "table_name_value_sites": []
       },
+      "auth_audit_log": {
+        "measured_writers": [
+          "auth"
+        ],
+        "table_name_value_sites": []
+      },
       "autonomous_execution_plan": {
         "measured_writers": [
           "sahool-platform"
@@ -1077,13 +1083,10 @@
       }
     }
   },
-  "violation_count": 63,
+  "violation_count": 62,
   "violations": {
     "actuator_command_outbox::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"
-    ],
-    "audit_log::auth": [
-      "services/auth/main.py"
     ],
     "automation_rules::actuator-service": [
       "services/actuator-service/actuator_runtime.py"

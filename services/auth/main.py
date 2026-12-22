@@ -791,7 +791,9 @@ AUDIT_WRITE_FAILURES = _safe_counter("sahool_auth_audit_write_failures_total", "
 
 
 async def audit_log(action, user_id, ip, details=None, tenant_id=None) -> bool:
-    """R-H3: صفّ ``audit_log`` بعنوانٍ صالح أو NULL، ومستأجِره (المُمرَّر أو مستأجِر
+    """DW-03: auth appends to its own ``auth_audit_log`` (v314; ``audit_log`` is the platform's).
+
+    R-H3: صفّ التدقيق بعنوانٍ صالح أو NULL، ومستأجِره (المُمرَّر أو مستأجِر
     ``user_id``) مربوطٌ بـ``set_config(…, true)`` في معاملة الإدراج نفسها (WITH CHECK v237).
     يُعيد النجاح؛ الفشل لا يكسر المصادقة لكنّه مرئيّ دائماً (error + عدّاد)."""
     try:
@@ -803,7 +805,7 @@ async def audit_log(action, user_id, ip, details=None, tenant_id=None) -> bool:
                 user_id,
             )
             await conn.execute(
-                "INSERT INTO audit_log (action, user_id, ip_address, details, tenant_id, created_at)"
+                "INSERT INTO auth_audit_log (action, user_id, ip_address, details, tenant_id, created_at)"
                 " VALUES ($1, $2, $3::inet, $4,"
                 " NULLIF(current_setting('app.current_tenant', true), '')::uuid, NOW())",
                 action,

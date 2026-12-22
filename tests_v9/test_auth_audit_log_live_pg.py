@@ -1,4 +1,4 @@
-"""R-H3: سجلّ التدقيق الأمنيّ لـauth يصل فعلاً إلى ``audit_log`` — على القاعدة الحقيقيّة.
+"""R-H3: سجلّ التدقيق الأمنيّ لـauth يصل فعلاً إلى ``auth_audit_log`` (DW-03، v314) — على القاعدة الحقيقيّة.
 
 **العطل المقيس:** من كلّ أحداث auth كانت أربعة أنواعٍ فقط تصل؛ الدخول والتسجيل
 والأدوار وكلمات المرور وMFA تضيع صامتةً لثلاثة أسباب مجتمعة:
@@ -74,9 +74,16 @@ async def _scenario(main):
         }
         rows = await admin.fetch(
             "SELECT action, host(ip_address) AS ip, tenant_id::text AS tenant "
-            "FROM audit_log WHERE details=$1 ORDER BY id",
+            "FROM auth_audit_log WHERE details=$1 ORDER BY id",
             marker,
         )
+        # DW-03: nothing reaches the platform's table, and the read view sees auth's rows.
+        leaked = await admin.fetchval("SELECT count(*) FROM audit_log WHERE details=$1", marker)
+        seen = await admin.fetchval(
+            "SELECT count(*) FROM audit_log_all WHERE details=$1 AND source='auth_audit_log'",
+            marker,
+        )
+        assert (leaked, seen) == (0, len(rows)), (leaked, seen)
         return results, [dict(r) for r in rows], tenant
     finally:
         main._pool = saved
@@ -114,3 +121,36 @@ def test_a_failed_audit_write_is_reported_not_swallowed(caplog):
         ok = asyncio.run(run())
     assert ok is False
     assert any("audit_log row LOST" in r.getMessage() for r in caplog.records)
+
+
+def test_auth_audit_rows_are_append_only_and_tenant_scoped():
+    """v314 keeps audit_log's guarantees on the new table: no UPDATE/DELETE, RLS by tenant."""
+
+    async def run():
+        admin = await asyncpg.connect(_ADMIN_DSN)
+        app = await asyncpg.connect(_APP_DSN)
+        try:
+            mine, other = str(uuid.uuid4()), str(uuid.uuid4())
+            marker = f"dw03-{uuid.uuid4().hex[:8]}"
+            for tenant in (mine, other):
+                await admin.execute(
+                    "INSERT INTO auth_audit_log (action, details, tenant_id) "
+                    "VALUES ('login', $1, $2::uuid)",
+                    marker,
+                    tenant,
+                )
+            with pytest.raises(asyncpg.PostgresError):
+                await admin.execute("UPDATE auth_audit_log SET action='x' WHERE details=$1", marker)
+            with pytest.raises(asyncpg.PostgresError):
+                await admin.execute("DELETE FROM auth_audit_log WHERE details=$1", marker)
+            await app.execute("SELECT set_config('app.current_tenant', $1, false)", mine)
+            visible = await app.fetch(
+                "SELECT tenant_id::text AS t FROM auth_audit_log WHERE details=$1", marker
+            )
+            return [r["t"] for r in visible], mine
+        finally:
+            await app.close()
+            await admin.close()
+
+    visible, mine = asyncio.run(run())
+    assert visible == [mine], visible
