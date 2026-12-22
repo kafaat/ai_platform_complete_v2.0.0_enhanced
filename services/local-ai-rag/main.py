@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import math
 import os
 import re
 import tempfile
@@ -66,8 +67,24 @@ except ImportError:
 # ── Config ────────────────────────────────────────────────────
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://sahool-ollama:11434")
 LLM_MODEL = os.getenv("LLM_MODEL", "llama3.2:3b")
+
+
+def _generation_timeout_from_env(raw: str | None) -> float:
+    """ADV-06 / A9-03: a positive, finite number of seconds, or the service refuses to start."""
+    value = "120" if raw is None or raw.strip() == "" else raw.strip()
+    try:
+        seconds = float(value)
+    except ValueError:
+        raise RuntimeError(
+            f"RAG_GENERATION_TIMEOUT_S must be a number of seconds, got {value!r}"
+        ) from None
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise RuntimeError(f"RAG_GENERATION_TIMEOUT_S must be positive and finite, got {value!r}")
+    return seconds
+
+
 # ADV-06: one deadline for a whole generation call, owned by this service (seconds).
-GENERATION_TIMEOUT_S = float(os.getenv("RAG_GENERATION_TIMEOUT_S", "120"))
+GENERATION_TIMEOUT_S = _generation_timeout_from_env(os.getenv("RAG_GENERATION_TIMEOUT_S"))
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
 QDRANT_URL = os.getenv("QDRANT_URL", "http://sahool-qdrant:6333")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
@@ -256,8 +273,9 @@ def init_llm() -> ChatOllama:
         base_url=OLLAMA_BASE_URL,
         temperature=0.2,
         num_ctx=NUM_CTX,
-        # ADV-06: the HTTP call to Ollama ends at the same deadline as the request, so a
-        # stalled model cannot keep a worker thread busy after the caller got its 504.
+        # ADV-06: a backstop on the HTTP client. It bounds each phase of the call (connect,
+        # read between chunks), not the whole generation; the whole-call deadline is
+        # _generate_with_deadline.
         client_kwargs={"timeout": GENERATION_TIMEOUT_S},
     )
     logger.info(f"LLM initialized: {LLM_MODEL} (ctx={NUM_CTX})")
@@ -723,15 +741,17 @@ def _owner_selection_prompt(selection: dict, *, field_id: str | None) -> str:
 
 
 async def _generate_with_deadline(llm, prompt: str, timeout_s: float):
-    """Run one blocking model call under a service-owned deadline (ADV-06).
+    """Run one model call under a service-owned deadline (ADV-06).
 
-    A model that does not answer within ``timeout_s`` is a 504, and any other provider
-    failure is a 503; neither is turned into an answer. The HTTP client of the model has
-    the same timeout (``init_llm``), so the worker thread is released by the client too:
-    cancelling the await alone would not stop a synchronous call.
+    The call is the model's async API (``ainvoke``), so when ``timeout_s`` passes,
+    ``asyncio.wait_for`` cancels it: the coroutine stops and its HTTP request to Ollama is
+    closed, with no worker thread left running. Whether Ollama itself stops generating once
+    the connection closes is the provider's behaviour and is not proved here (A9-01).
+    A missed deadline is a 504 and any other provider failure is a 503; neither becomes
+    an answer.
     """
     try:
-        return await asyncio.wait_for(asyncio.to_thread(llm.invoke, prompt), timeout=timeout_s)
+        return await asyncio.wait_for(llm.ainvoke(prompt), timeout=timeout_s)
     except TimeoutError as e:
         logger.warning("انتهت مهلة توليد الإجابة بعد %.0f ث", timeout_s)
         raise HTTPException(504, "انتهت مهلة توليد الإجابة؛ لم تُعطَ إجابة") from e
