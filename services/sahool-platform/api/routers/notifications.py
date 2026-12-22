@@ -350,12 +350,7 @@ def _agent_actor(tenant_id: str) -> UserSchema:
     )
 
 
-@router.post("/internal/notifications/delivery/claim")
-async def claim_notification_delivery(
-    req: DeliveryClaimRequest,
-    request: Request,
-    _: None = Depends(_require_service_token),
-):
+async def claim_notification_delivery(req: DeliveryClaimRequest, request: Request | None):
     """Make sure the queued row exists, then claim it unless it is done or claimed already.
 
     ``claimed`` is false with ``status`` sent/delivered (nothing to send) or with
@@ -400,12 +395,7 @@ async def claim_notification_delivery(
     return {"claimed": False, "status": row["status"], "held": bool(row["held"])}
 
 
-@router.post("/internal/notifications/delivery/report")
-async def report_notification_delivery(
-    req: DeliveryReportRequest,
-    request: Request,
-    _: None = Depends(_require_service_token),
-):
+async def report_notification_delivery(req: DeliveryReportRequest, request: Request | None):
     """Write the outcome of a claimed attempt under the shared transition rule.
 
     Only the holder of the claim can report. A refused transition (the row moved on, for
@@ -465,6 +455,27 @@ async def report_notification_delivery(
     if refused:
         raise HTTPException(status_code=409, detail="notification_receipt_transition_refused")
     return {"written": written, "status": row["status"] if written else current["status"]}
+
+
+class DeliveryAttemptRequest(BaseModel):
+    action: str = Field(..., pattern="^(claim|report)$")
+    payload: dict
+
+
+@router.post("/internal/notifications/delivery/attempts")
+async def notification_delivery_attempt(
+    req: DeliveryAttemptRequest,
+    request: Request,
+    _: None = Depends(_require_service_token),
+):
+    """The agent's one entry point: ``claim`` before sending, ``report`` after.
+
+    One route for both steps, so the agent's write path costs a single entry in the
+    platform route budget.
+    """
+    if req.action == "claim":
+        return await claim_notification_delivery(DeliveryClaimRequest(**req.payload), request)
+    return await report_notification_delivery(DeliveryReportRequest(**req.payload), request)
 
 
 # ─── بثّ حيّ (WebSocket) — اشتراك مستأجِر + مصادقة داخل القناة (fail-closed) ───────

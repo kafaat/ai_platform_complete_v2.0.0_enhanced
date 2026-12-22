@@ -363,16 +363,15 @@ def _delivery_key(data: dict) -> str:
 
 
 # DW-01: the platform owns notification_delivery. The agent no longer writes it: it claims a
-# row through the platform, sends, and reports the outcome (routes in
+# row through the platform, sends, and reports the outcome (one route in
 # services/sahool-platform/api/routers/notifications.py, claim columns in v313). The claim
 # replaces the row lock this function used to hold across the provider call.
 PLATFORM_URL = os.getenv("PLATFORM_URL", "http://sahool-platform:8000")
 PLATFORM_ASSERTION_SERVICE = "notification-agent"
-_CLAIM_PATH = "/internal/notifications/delivery/claim"
-_REPORT_PATH = "/internal/notifications/delivery/report"
+_ATTEMPTS_PATH = "/internal/notifications/delivery/attempts"
 
 
-async def _platform_delivery_call(tenant: str, path: str, body: dict) -> dict:
+async def _platform_delivery_call(tenant: str, action: str, body: dict) -> dict:
     """One signed call to the platform's delivery routes. Any failure keeps the message owed."""
     key = os.getenv("PLATFORM_TENANT_ASSERTION_KEY", "")
     token = os.getenv("SAHOOL_AGENT_TOKEN", "")
@@ -385,14 +384,18 @@ async def _platform_delivery_call(tenant: str, path: str, body: dict) -> dict:
             service=PLATFORM_ASSERTION_SERVICE,
             tenant_id=tenant,
             method="POST",
-            path=path,
+            path=_ATTEMPTS_PATH,
         )
     except TenantAssertionError as exc:
         raise DeliveryUnavailable("notification_platform_assertion_failed") from exc
     headers["X-Agent-Token"] = token
     try:
         async with httpx.AsyncClient(timeout=10.0, trust_env=False) as client:
-            resp = await client.post(PLATFORM_URL.rstrip("/") + path, json=body, headers=headers)
+            resp = await client.post(
+                PLATFORM_URL.rstrip("/") + _ATTEMPTS_PATH,
+                json={"action": action, "payload": body},
+                headers=headers,
+            )
     except httpx.HTTPError as exc:
         raise DeliveryUnavailable("notification_platform_unreachable") from exc
     if resp.status_code == 409:
@@ -415,7 +418,7 @@ async def _deliver_channel(data: dict, channel: str, send=None, reason: str | No
     tenant = str(tenant)
     scope = {"tenant_id": tenant, "alert_key": _delivery_key(data), "channel": channel}
     claim = await _platform_delivery_call(
-        tenant, _CLAIM_PATH, {**scope, "reason": reason, "record_only": send is None}
+        tenant, "claim", {**scope, "reason": reason, "record_only": send is None}
     )
     if send is None or claim.get("status") in {"sent", "delivered"}:
         return
@@ -427,7 +430,7 @@ async def _deliver_channel(data: dict, channel: str, send=None, reason: str | No
         sent = False
     await _platform_delivery_call(
         tenant,
-        _REPORT_PATH,
+        "report",
         {
             **scope,
             "claim_token": claim["claim_token"],

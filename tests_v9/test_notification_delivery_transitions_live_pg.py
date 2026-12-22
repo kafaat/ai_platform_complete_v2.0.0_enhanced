@@ -14,8 +14,8 @@ on a stand-in connection; this module runs the real statement and is that file's
 - a late ``sent`` racing a ``delivered`` never leaves the row behind ``delivered``.
 
 The notification agent (``agents/notification/agent.py``) no longer writes the table (DW-01): it
-claims a row through ``/internal/notifications/delivery/claim``, sends, and reports through
-``/report`` (claim columns: v313). Its cases run the report SQL for every pair the agent can
+claims a row through ``/internal/notifications/delivery/attempts``, sends, and reports through
+the same route (claim columns: v313). Its cases run the report SQL for every pair the agent can
 report, the claim's exclusion, lapse, holder and tenant checks, and the agent's real
 ``_deliver_channel`` wired to those routes as the restricted role.
 
@@ -318,7 +318,7 @@ def test_a_repeated_status_after_a_round_trip_is_still_its_own_event(monkeypatch
 # ── DW-01: the agent no longer writes the table; the platform claims and reports for it ──
 #
 # Lab follow-up on #1468 left two writers obeying one rule. DW-01 leaves one writer: the agent
-# calls POST /internal/notifications/delivery/claim and /report, and the claim columns (v313)
+# calls POST /internal/notifications/delivery/attempts (claim, then report), and the claim columns (v313)
 # replace the row lock it held across the provider call. These cases run the routes' real SQL
 # as the restricted role, and the agent's real `_deliver_channel` wired to those routes.
 
@@ -343,9 +343,9 @@ def _wire(agent, notifications, monkeypatch):
 
     monkeypatch.setattr(notifications, "verify_platform_internal_tenant", lambda _r, t: t)
 
-    async def call(tenant, path, body):
+    async def call(tenant, action, body):
         try:
-            if path.endswith("/claim"):
+            if action == "claim":
                 req = notifications.DeliveryClaimRequest(**body)
                 return await notifications.claim_notification_delivery(req, None)
             req = notifications.DeliveryReportRequest(**body)
@@ -591,3 +591,16 @@ def test_a_queued_replay_of_an_agent_fallback_row_is_a_replay_not_409(monkeypatc
         assert await live.events(after["delivery_id"]) == []
 
     _run(case, monkeypatch)
+
+
+def test_the_attempt_route_needs_the_service_token_and_a_signed_tenant():
+    """The one route the agent writes through is closed without both credentials."""
+    from fastapi.testclient import TestClient
+
+    main, _notifications = _platform()
+    client = TestClient(main.app)
+    body = {
+        "action": "claim",
+        "payload": {"tenant_id": str(uuid.uuid4()), "alert_key": "k", "channel": "push"},
+    }
+    assert client.post("/internal/notifications/delivery/attempts", json=body).status_code == 403

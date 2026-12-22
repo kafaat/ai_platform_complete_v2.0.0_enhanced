@@ -171,9 +171,9 @@ class Connection:
 
 
 class Platform:
-    """Stand-in for the platform's claim/report routes (DW-01: the platform alone writes
+    """Stand-in for the platform's delivery-attempt route (DW-01: the platform alone writes
     ``notification_delivery``). Report is answered with the shared rule (``is_written``); the
-    live module ``test_notification_delivery_claims_live_pg.py`` runs the routes' SQL on
+    live module ``test_notification_delivery_transitions_live_pg.py`` runs the route's SQL on
     PostgreSQL."""
 
     def __init__(self):
@@ -183,14 +183,14 @@ class Platform:
         self.tenants = []
         self.calls = []
 
-    async def call(self, tenant, path, body):
+    async def call(self, tenant, action, body):
         from shared.notification_delivery_state import is_written
 
         self.tenants.append(tenant)
-        self.calls.append(path)
+        self.calls.append(action)
         key = (body["tenant_id"], body["alert_key"], body["channel"])
         assert body["tenant_id"] == tenant
-        if path.endswith("/claim"):
+        if action == "claim":
             if key not in self.statuses:
                 self.statuses[key], self.errors[key] = "queued", body.get("reason")
             status = self.statuses[key]
@@ -198,7 +198,7 @@ class Platform:
                 return {"claimed": False, "status": status, "held": key in self.claims}
             self.claims[key] = f"claim-{len(self.calls)}"
             return {"claimed": True, "status": status, "claim_token": self.claims[key]}
-        assert path.endswith("/report") and self.claims.pop(key) == body["claim_token"]
+        assert action == "report" and self.claims.pop(key) == body["claim_token"]
         if is_written(self.statuses[key], body["status"], self.errors[key], body["error"]):
             self.statuses[key], self.errors[key] = body["status"], body["error"]
         return {"written": True, "status": self.statuses[key]}
