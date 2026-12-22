@@ -9,6 +9,7 @@ breaking the chat UI.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -391,11 +392,20 @@ async def _optional_outcomes(field_id: str, tenant_id: str) -> tuple[dict[str, A
         return {**unavailable, "unavailable_reason": "outcome_store_unavailable"}, None
     summary = {k: recon.get(k) for k in _OUTCOME_SUMMARY_KEYS}
     total = int(recon.get("sample_count") or 0)
+    # CL-04: a fingerprint of exactly what the owner returned, so an answer can be traced to this
+    # outcome set and not just to "n outcomes" (two different sets can share a count).
+    canonical = json.dumps(
+        {"field_id": field_id, "summary": summary, "by_source": recon.get("by_source")},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
     return {
         **unavailable,
         "available": True,
         "summary": summary,
         "total": total,
+        "evidence_fingerprint": hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16],
         "provenance": [
             _source_provenance(
                 "reconciled_outcomes", "available", service="decision-service", total=total

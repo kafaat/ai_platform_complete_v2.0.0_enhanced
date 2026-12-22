@@ -106,3 +106,23 @@ def test_the_pack_model_and_payload_carry_the_outcomes_block():
     src = inspect.getsource(ctx.field_ai_context_pack)
     assert '"outcomes_context": outcomes' in src
     assert "await _optional_outcomes(field_id, str(user.tenant_id))" in src
+
+
+def test_the_outcome_set_has_a_fingerprint_that_changes_with_its_content(monkeypatch):
+    def block(by_kind):
+        recon = {**RECON, "by_kind": by_kind}
+        _install(
+            monkeypatch, {"tenant_id": "t1", "field_id": "f1", "outcome_reconciliation": recon}
+        )
+        return _run()[0]
+
+    a = block({"success": 2, "failure": 1, "unknown": 1})
+    b = block({"success": 1, "failure": 2, "unknown": 1})
+    assert a["total"] == b["total"], "same count"
+    assert a["evidence_fingerprint"] != b["evidence_fingerprint"], (
+        "different sets, different fingerprints"
+    )
+    assert (
+        a["evidence_fingerprint"]
+        == block({"success": 2, "failure": 1, "unknown": 1})["evidence_fingerprint"]
+    )

@@ -1031,7 +1031,11 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
     ):
         source = pack.get(key) or {}
         if isinstance(source, dict) and _source_count(source.get("total")) > 0:
-            ids.append(f"field-memory:{field_id}:{label}:{_source_count(source.get('total'))}")
+            ref = f"field-memory:{field_id}:{label}:{_source_count(source.get('total'))}"
+            fingerprint = source.get("evidence_fingerprint")
+            if isinstance(fingerprint, str) and fingerprint.isalnum():
+                ref += f":{fingerprint[:16]}"  # CL-04: which outcome set, not only how many
+            ids.append(ref)
     return ids[:20]
 
 

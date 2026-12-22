@@ -88,6 +88,10 @@ def test_a_pack_without_the_block_says_unavailable_not_success():
 def test_the_answer_is_traceable_to_the_outcome_evidence():
     ids = _field_memory_evidence_ids(_pack(_outcomes(2, 1, 1, 0.667)))
     assert "field-memory:field-1:outcomes:4" in ids
+    fingerprinted = {**_outcomes(2, 1, 1, 0.667), "evidence_fingerprint": "abc123def4567890"}
+    assert "field-memory:field-1:outcomes:4:abc123def4567890" in _field_memory_evidence_ids(
+        _pack(fingerprinted)
+    )
     assert not any(
         ":outcomes:" in i
         for i in _field_memory_evidence_ids(_pack({"available": False, "total": 0}))
