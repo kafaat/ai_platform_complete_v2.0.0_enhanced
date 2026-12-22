@@ -71,7 +71,9 @@ def install(monkeypatch, dsn: str, role: str | None = None):
                 raise AssertionError(f"unexpected owner call {method} {path}")
         except fa.TaskConflict as exc:
             status = 422 if exc.code in {"unknown_task_status", "nothing_to_update"} else 409
-            raise client.TaskOwnerRefused(status, {"code": exc.code}) from None
+            raise client.TaskOwnerRefused(
+                status, {"code": exc.code, **{k: str(v) for k, v in exc.detail.items()}}
+            ) from None
         except fa.TaskNotFound:
             raise client.TaskOwnerRefused(404, "not found for this tenant") from None
         finally:

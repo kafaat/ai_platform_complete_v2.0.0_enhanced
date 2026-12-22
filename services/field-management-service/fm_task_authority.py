@@ -43,6 +43,10 @@ COLUMNS = (
     "source_event_type, source_agent, created_at, updated_at"
 )
 COMPLETED_AT_SKEW = timedelta(minutes=5)
+#: Refusals by this service's own triggers on field_tasks (v275-v277: inspection close, evidence,
+#: hand-off revisions, cost history) and 23505 (two writers taking one hand-off revision). They
+#: are conflicts with the stored state, answered 409 with the SQLSTATE so a caller can name them.
+TRIGGER_REFUSALS = frozenset({f"SH00{i}" for i in range(1, 9)} | {"23505"})
 
 
 class TaskCreateRequest(BaseModel):
@@ -69,6 +73,9 @@ class TaskUpdateRequest(BaseModel):
     photo_url: str | None = Field(None, max_length=2000)
     notes: str | None = Field(None, max_length=4000)
     expected_updated_at: AwareDatetime | None = None
+    #: The person the calling service acts for. This service's triggers read it as
+    #: ``app.current_user_id`` (the cost history's changed_by, the inspection reopen record).
+    acting_user_id: str | None = Field(None, max_length=200)
 
 
 class TaskConflict(Exception):
@@ -242,12 +249,20 @@ async def store_update(conn, tenant, task_id: str, req: TaskUpdateRequest, actor
     """Apply the change under the transition rule; write TASK_UPDATED only if a row changed."""
     now = now or datetime.now(UTC)
     update, vals, changed, differs, where = _update_sql(req, task_id, now)
+    if req.acting_user_id:
+        await conn.execute("SELECT set_config('app.current_user_id', $1, true)", req.acting_user_id)
     current = await conn.fetchrow(
         f"SELECT {COLUMNS} FROM field_tasks WHERE task_id = $1::uuid FOR UPDATE", task_id
     )
     if current is None:
         raise TaskNotFound(task_id)
-    row = await conn.fetchrow(update, *vals)
+    try:
+        row = await conn.fetchrow(update, *vals)
+    except Exception as exc:
+        state = getattr(exc, "sqlstate", None)
+        if state in TRIGGER_REFUSALS:
+            raise TaskConflict("trigger_refused", {"sqlstate": state}) from exc
+        raise
     if row is not None:
         task = view(row)
         await _outbox(
@@ -255,7 +270,14 @@ async def store_update(conn, tenant, task_id: str, req: TaskUpdateRequest, actor
             tenant,
             row,
             "TASK_UPDATED",
-            {"field_id": task["field_id"], "status": task["status"], "changed": changed},
+            # The platform's TASK_UPDATED payload, unchanged (its former _task_updated_payload):
+            # updated_at, the row version, tells two real same-day edits apart for the dedup key.
+            {
+                "status": task["status"],
+                "field_id": task["field_id"],
+                "changed_fields": changed,
+                "updated_at": row["updated_at"].isoformat(),
+            },
             actor,
         )
         return task, True

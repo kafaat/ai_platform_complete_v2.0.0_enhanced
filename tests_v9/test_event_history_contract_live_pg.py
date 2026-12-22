@@ -149,6 +149,9 @@ def _run(monkeypatch, case):
     async def body():
         async with Live() as live:
             monkeypatch.setattr(main, "_DB_POOL", live.pool)
+            from tests_v9.field_task_owner_inprocess import install as _owner_in_process
+
+            _owner_in_process(monkeypatch, DSN, live.role)
             await case(live, main)
 
     asyncio.run(body())
@@ -327,6 +330,14 @@ def test_two_same_day_task_note_edits_are_two_events_and_a_retry_is_one(monkeypa
             return await tasks.update_task(task_id, req, idem=None, user=user)
 
         async def task_events():
+            # DATA-01 PR-2: the owner's outbox reaches events through the platform's relay.
+            from api import field_task_owner
+
+            async with live.pool.acquire() as conn, conn.transaction():
+                await conn.execute(
+                    "SELECT set_config('app.current_tenant', $1, true)", str(live.tenant)
+                )
+                await field_task_owner.relay_task_events(conn, str(live.tenant))
             return await live.owner.fetch(
                 "SELECT payload FROM events WHERE entity_type = 'task' AND entity_id = $1"
                 " ORDER BY seq",

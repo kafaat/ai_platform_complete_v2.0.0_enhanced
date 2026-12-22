@@ -20,14 +20,13 @@ from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.api_models import TaskListResponse, TaskSummary, TaskUpdateRequest, task_allowed_sources
+from api.api_models import TaskListResponse, TaskSummary, TaskUpdateRequest
 from api.command_store import CommandStore
 from api.idempotency import _idem_key, _idempotent
 from api.platform_runtime import (
     _TASK_COLS,
     _TASK_STATUSES,
     _db_unavailable,
-    _emit_domain_event,
     _row_to_task,
     get_pool,
     require_permission,
@@ -158,59 +157,13 @@ async def update_task(
     فتح مهمّةٍ منجَزة تمسحه."""
     if req.status is not None and req.status not in _TASK_STATUSES:
         raise HTTPException(status_code=422, detail="حالة مهمّة غير معروفة")
-    sets: list[str] = []
-    vals: list[object] = []
-    # الأعمدة المُرسَلة وقيمها المربوطة: تُسمّى في الحدث، ويُقارَن بها الصفّ كي لا تُكتب
-    # إعادةٌ لا تغيّر شيئاً (trigger يرفع updated_at على كلّ UPDATE، وهو هويّة الطفرة، C-14).
-    changed: dict[str, int] = {}
-    stamp_differs: list[str] = []
-    if req.status is not None:
-        vals.append(req.status)
-        sets.append(f"status = ${len(vals)}")
-        changed["status"] = len(vals)
-        if req.status == "completed" and req.completed_at is not None:
-            vals.append(req.completed_at)
-            sets.append(f"completed_at = ${len(vals)}")
-            changed["completed_at"] = len(vals)
-        elif req.status == "completed":
-            # SET يقرأ القيمَ القديمة: إنجازٌ مكرَّر يُبقي الختمَ الأوّل.
-            sets.append(
-                "completed_at = CASE WHEN status = 'completed' AND completed_at IS NOT NULL "
-                "THEN completed_at ELSE NOW() END"
-            )
-            stamp_differs.append("completed_at IS NULL")
-        elif req.status in ("pending", "in_progress"):
-            sets.append("completed_at = NULL")
-            stamp_differs.append("completed_at IS NOT NULL")
-        if req.actual_cost_usd is not None:
-            vals.append(req.actual_cost_usd)
-            sets.append(f"actual_cost_usd = ${len(vals)}")
-            changed["actual_cost_usd"] = len(vals)
-    if req.photo_url is not None:
-        vals.append(req.photo_url)
-        sets.append(f"photo_url = ${len(vals)}")
-        changed["photo_url"] = len(vals)
-    if req.notes is not None:
-        vals.append(req.notes)
-        sets.append(f"notes = ${len(vals)}")
-        changed["notes"] = len(vals)
-    if not sets:
+    if (
+        req.status is None
+        and req.photo_url is None
+        and req.notes is None
+        and req.actual_cost_usd is None
+    ):
         raise HTTPException(status_code=422, detail="لا حقول للتحديث")
-    sets.append("updated_at = NOW()")
-    differs = " OR ".join(
-        [f"{col} IS DISTINCT FROM ${i}" for col, i in changed.items()] + stamp_differs
-    )
-    vals.append(task_id)
-    where = f"task_id::TEXT = ${len(vals)}"
-    if req.status is not None:
-        vals.append(task_allowed_sources(req.status))
-        where += f" AND COALESCE(status, 'pending') = ANY(${len(vals)}::text[])"
-    query = (
-        f"UPDATE field_tasks SET {', '.join(sets)} WHERE {where} AND ({differs}) "
-        f"RETURNING {_TASK_COLS}, updated_at"
-    )
-    # إعادةٌ لا تغيّر الصفّ: لا كتابة ولا حدث، والنتيجة هي الصفّ كما هو.
-    unchanged_query = f"SELECT {_TASK_COLS} FROM field_tasks WHERE {where} AND NOT ({differs})"
     try:
         async with tenant_connection(user) as conn:
 
@@ -222,42 +175,52 @@ async def update_task(
                 return task
 
             async def _apply():
-                row = await conn.fetchrow(query, *vals)
-                # حدث تحديث المهمّة (تفاعليّ): يبثّه وكيل الإشعارات للواجهة حيّاً. داخل
-                # المعاملة وفقط عند وجود الصفّ (مرشَّح بالمستأجِر عبر RLS).
-                if row is not None:
-                    await _emit_domain_event(
-                        conn,
-                        user,
-                        "TASK_UPDATED",
-                        "task",
-                        task_id,
-                        # القيم الفعليّة من الصفّ المُحدَّث (RETURNING) لا من req — req.status
-                        # قد تكون None عند تحديث photo/notes فقط (ملاحظة Copilot). updated_at
-                        # بعد التحديث يميّز طفرتين حقيقيّتين في اليوم نفسه عن مفتاح الـdedup
-                        # اليوميّ (C-14).
-                        _task_updated_payload(row, sorted(changed)),
+                # DATA-01 PR-2: the owner (field-management-service) writes the change under the
+                # shared transition rule and records TASK_UPDATED in its outbox. The platform
+                # first checks, as the caller, that the task is visible and, under a farm scope,
+                # writable: the owner writes as a service and does not know the user's scope.
+                from api import field_task_owner
+
+                visible = "SELECT 1 FROM field_tasks WHERE task_id::TEXT = $1"
+                if user.farm_scope_loaded:
+                    visible += " AND public.sc_field_writable(field_id::text)"
+                if not await conn.fetchval(visible, task_id):
+                    raise HTTPException(status_code=404, detail=_TASK_NOT_FOUND)
+                body = {
+                    key: value
+                    for key, value in req.model_dump(
+                        mode="json",
+                        include={"status", "completed_at", "actual_cost_usd", "photo_url", "notes"},
+                    ).items()
+                    if value is not None
+                }
+                try:
+                    out = await field_task_owner.update_task(
+                        str(user.tenant_id), task_id, {**body, "acting_user_id": str(user.user_id)}
                     )
-                    return _row_to_task(row, user).model_dump(mode="json")
-                unchanged = await conn.fetchrow(unchanged_query, *vals)
-                if unchanged is not None:
-                    return _row_to_task(unchanged, user).model_dump(mode="json")
-                # داخل المعاملة ⇒ لا يُسجَّل أمرٌ لمهمّةٍ غير موجودة ولا لانتقالٍ مرفوض.
-                current = None
-                if req.status is not None:
-                    current = await conn.fetchrow(
-                        "SELECT status FROM field_tasks WHERE task_id::TEXT = $1", task_id
-                    )
-                if current is not None:
-                    raise HTTPException(
-                        status_code=409,
-                        detail={
-                            "error": "illegal_task_transition",
-                            "from": current["status"] or "pending",
-                            "to": req.status,
-                        },
-                    )
-                raise HTTPException(status_code=404, detail=_TASK_NOT_FOUND)
+                except field_task_owner.TaskOwnerRefused as refused:
+                    detail = refused.detail if isinstance(refused.detail, dict) else {}
+                    if refused.status == 404:
+                        raise HTTPException(status_code=404, detail=_TASK_NOT_FOUND) from None
+                    if detail.get("code") == "trigger_refused":
+                        refusal = _INSPECTION_CLOSE_REFUSALS.get(detail.get("sqlstate"))
+                        if refusal is not None:
+                            raise HTTPException(status_code=409, detail=refusal) from None
+                    if detail.get("code") == "illegal_task_transition":
+                        raise HTTPException(
+                            status_code=409,
+                            detail={
+                                "error": "illegal_task_transition",
+                                "from": detail.get("from"),
+                                "to": req.status,
+                            },
+                        ) from None
+                    raise HTTPException(status_code=refused.status, detail=detail) from None
+                except field_task_owner.TaskOwnerUnavailable as unavailable:
+                    raise HTTPException(status_code=503, detail=str(unavailable)) from None
+                return _row_to_task(field_task_owner.task_row(out["task"]), user).model_dump(
+                    mode="json"
+                )
 
             if idem:
 
@@ -354,16 +317,6 @@ _INSPECTION_CLOSE_REFUSALS = {
         "message": "تغيّر سجل التكليف بالتزامن. حدّث البيانات",
     },
 }
-
-
-def _task_updated_payload(row, changed_fields: list[str]) -> dict:
-    updated_at = row.get("updated_at")
-    return {
-        "status": row.get("status"),
-        "field_id": row.get("field_id"),
-        "changed_fields": changed_fields,
-        "updated_at": updated_at.isoformat() if updated_at is not None else None,
-    }
 
 
 # ── G3: أمر العمل ⇐ مهمّة الحقل ⇐ نتيجة منسوبة ──────────────────────────────────────

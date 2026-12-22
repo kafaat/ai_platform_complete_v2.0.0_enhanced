@@ -59,11 +59,16 @@ def test_writeop_event_types_defined(core_on_path):
 
 
 def test_update_task_emits_task_updated():
+    """DATA-01 PR-2: the platform delegates the update to the owner of field_tasks, and the owner
+    writes TASK_UPDATED in its outbox only when a row changed (relayed into events)."""
     body = _func_src("update_task")
-    assert "TASK_UPDATED" in body, "تحديث المهمّة لا يُصدِر TASK_UPDATED"
-    # محروس بوجود الصفّ (لا إصدار لمهمّة غير موجودة/خارج المستأجِر)
-    lines = body.splitlines()
-    ev = next(i for i, ln in enumerate(lines) if "TASK_UPDATED" in ln)
+    assert "field_task_owner.update_task(" in body and '"TASK_UPDATED"' not in body
+    path = os.path.join(ROOT, "services", "field-management-service", "fm_task_authority.py")
+    with open(path, encoding="utf-8") as handle:
+        owner = handle.read()
+    store = owner.split("async def store_update(", 1)[1].split("\nasync def ", 1)[0]
+    lines = store.splitlines()
+    ev = next(i for i, ln in enumerate(lines) if '"TASK_UPDATED"' in ln)
     assert any(
         ln.strip() == "if row is not None:"
         and (len(ln) - len(ln.lstrip())) < (len(lines[ev]) - len(lines[ev].lstrip()))

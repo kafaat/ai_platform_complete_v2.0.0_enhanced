@@ -1,7 +1,7 @@
 {
  "$comment": "فرزُ مخالفات ملكيّة الكتابة: كلُّ صفٍّ مقيسٌ بمحرّك db_writer_ownership_guard نفسِه (write_sites + العقد + الأساس)، والصنفُ مشتقٌّ بقاعدةٍ صريحة (derive_category في الحارس) لا مختار، وعددُ الكُتّاب بُعدٌ مستقلٌّ عن الصنف. المصنوعةُ تصنّف ولا تحكم ولا تحلّ: status=triaged لكلّ صفّ. تُولَّد مع الأساس بـ--generate ويُقاس بياتُها صفّاً صفّاً في --check. 'owner_writes_table: false' تعني «لم يُرصد موضع» بحدّ الماسح (حرفيّاتُ SQL في بايثون؛ ملفّاتُ SQLite-only خارج النطاق وتُرى في excluded_write_sites) لا «لا يكتب». 'deployment_evidence' لقطةٌ مؤرَّخة من مراجعةٍ خارجيّة لا حالةٌ حيّة، وcutover_ready فيها false دائماً.",
  "baseline": "docs/architecture/db_writer_ownership_baseline.json",
- "measured_on": "7ad2d3efbdf392ec63861cd3949dc8500b444a06",
+ "measured_on": "bd9c46020cf90483319785102942258bdd1abfd1",
  "category_vocabulary": [
   "owner-name-not-in-tree",
   "tooling-writer",
@@ -9,10 +9,10 @@
   "owner-never-writes"
  ],
  "counts": {
-  "total": 65,
+  "total": 64,
   "by_category": {
    "owner-never-writes": 56,
-   "dual-writer": 4,
+   "dual-writer": 3,
    "tooling-writer": 5
   },
   "multiple_non_owner_writers": 0,
@@ -1048,86 +1048,6 @@
     "writer_deployed": true,
     "cutover_ready": false,
     "freshness": "historical_snapshot"
-   }
-  },
-  "field_tasks::sahool-platform": {
-   "table": "field_tasks",
-   "writer": "sahool-platform",
-   "files": [
-    "services/sahool-platform/api/routers/tasks.py",
-    "services/sahool-platform/api/routers/weather.py"
-   ],
-   "declared_owner": "field-management-service",
-   "declared_writers": [
-    "field-management-service"
-   ],
-   "owner_dir_in_tree": true,
-   "measured_writers_of_table": [
-    "field-management-service",
-    "sahool-platform"
-   ],
-   "measured_writer_count": 2,
-   "non_owner_writers": [
-    "sahool-platform"
-   ],
-   "multiple_non_owner_writers": false,
-   "owner_writes_table": true,
-   "writer_kind": "service-router",
-   "category": "dual-writer",
-   "remedy": "رُصد المالكُ بين الكُتّاب ومعه 1 كاتبٌ غيرُه — تعارضُ كتابةٍ حقيقيّ. العلاج: توجيهُ كتابة غيرِ المالك عبر واجهةٍ يملكها المالك (نمطُ البند ٣) أو جسرٌ انتقاليٌّ موثَّق (`mirror` + `status: interim-bridge`) بسقفٍ نازل. وتشغيلُ الكاتب بدور مالك الجدول في PostgreSQL ليس حلّاً: ملكيّةُ الخدمة في العقد غيرُ ملكيّة الجدول وصلاحيّاتِ الدور وسياساتِ RLS.",
-   "decision_owner": "engineering",
-   "status": "triaged",
-   "deployment_evidence": {
-    "observed_on": "2026-09-20",
-    "source": "docs/evidence/railway_audit_review_20260920.md",
-    "owner_deployed": true,
-    "writer_deployed": true,
-    "cutover_ready": false,
-    "freshness": "historical_snapshot"
-   },
-   "legacy_write_scope": {
-    "status": "pending_owner_cutover",
-    "authorizes_writes": false,
-    "evidence_scope": "python_sql_literals",
-    "finding_ids": [
-     "DATA-01"
-    ],
-    "observed_writer_sites": {
-     "field-management-service": [
-      "services/field-management-service/fm_scouting_tasks.py",
-      "services/field-management-service/fm_task_authority.py",
-      "services/field-management-service/fm_task_inspection.py"
-     ],
-     "sahool-platform": [
-      "services/sahool-platform/api/routers/tasks.py",
-      "services/sahool-platform/api/routers/weather.py"
-     ]
-    },
-    "observed_operations": {
-     "services/field-management-service/fm_scouting_tasks.py": {
-      "INSERT": 1
-     },
-     "services/field-management-service/fm_task_authority.py": {
-      "INSERT": 1,
-      "UPDATE": 1
-     },
-     "services/field-management-service/fm_task_inspection.py": {
-      "INSERT": 1,
-      "UPDATE": 1
-     },
-     "services/sahool-platform/api/routers/tasks.py": {
-      "INSERT": 1,
-      "UPDATE": 1
-     },
-     "services/sahool-platform/api/routers/weather.py": {
-      "INSERT": 1
-     }
-    },
-    "closure_criteria": [
-     "Route platform task updates, weather-plan task creation and optional work-order task creation through owner APIs.",
-     "Prove tenant and field isolation, retry identity, row-version conflicts and one atomic TASK_UPDATED event per committed update.",
-     "Remove platform SQL writes and verify the owner is the only permitted live writer under application database roles."
-    ]
    }
   },
   "fields::sahool-platform": {

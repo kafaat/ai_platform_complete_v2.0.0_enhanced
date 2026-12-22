@@ -624,9 +624,6 @@ tables:
         - services/field-management-service/fm_scouting_tasks.py
         - services/field-management-service/fm_task_authority.py
         - services/field-management-service/fm_task_inspection.py
-        sahool-platform:
-        - services/sahool-platform/api/routers/tasks.py
-        - services/sahool-platform/api/routers/weather.py
       observed_operations:
         services/field-management-service/fm_scouting_tasks.py:
           INSERT: 1
@@ -636,11 +633,6 @@ tables:
         services/field-management-service/fm_task_inspection.py:
           INSERT: 1
           UPDATE: 1
-        services/sahool-platform/api/routers/tasks.py:
-          INSERT: 1
-          UPDATE: 1
-        services/sahool-platform/api/routers/weather.py:
-          INSERT: 1
       closure_criteria:
       - Route platform task updates, weather-plan task creation and optional work-order task creation through owner
         APIs.

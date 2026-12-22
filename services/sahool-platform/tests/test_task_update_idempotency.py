@@ -42,46 +42,18 @@ def _harness(
     class FakeConn:
         async def fetchval(self, query, task_id):
             assert task_id == "t-1"
-            assert query.startswith("SELECT 1 FROM field_tasks WHERE task_id = $1::uuid")
+            assert query.startswith("SELECT 1 FROM field_tasks WHERE task_id")
             if visible_for_replay is not None:
                 return visible_for_replay(query)
             return 1 if row_exists else None
-
-        async def fetchrow(self, query, *vals):
-            if queries is not None:
-                queries.append((query, vals))
-            if query.startswith("SELECT status"):  # 409/404 disambiguation after a refused guard
-                return {"status": current_status} if row_exists else None
-            updates.append(vals)
-            if not row_exists:
-                return None
-            # The atomic transition guard binds the allowed source states as the last array.
-            allowed = next((v for v in reversed(vals) if isinstance(v, list)), None)
-            if current_status is not None and allowed is not None and current_status not in allowed:
-                return None
-            return {
-                "task_id": "t-1",
-                "field_id": "field-a",
-                "task_type": "irrigation",
-                "priority": 2,
-                "status": vals[0],
-                "recommended_date": None,
-                "estimated_duration_min": None,
-                "estimated_cost_usd": None,
-                "actual_cost_usd": 12.5,
-                "assigned_to": None,
-                "notes": None,
-                "photo_url": None,
-                "completed_at": datetime(2026, 10, 26, tzinfo=UTC),
-                "created_at": datetime(2026, 10, 1, tzinfo=UTC),
-            }
 
     @asynccontextmanager
     async def fake_tenant_connection(user):
         yield FakeConn()
 
     async def emit(conn, user, event_type, *args, **kwargs):
-        events.append(event_type)
+        # The platform no longer emits task events (DATA-01 PR-2): one would show up here.
+        events.append(f"platform:{event_type}")
 
     class FakeCommandStore:
         def __init__(self, pool, conn=None):
@@ -102,8 +74,52 @@ def _harness(
             commands[command_id].status = CommandStatus.SUCCEEDED
             commands[command_id].result = result
 
+    # DATA-01 PR-2: the owner writes the change and records TASK_UPDATED; this fake applies the
+    # same shared transition rule and records what the platform sent it.
+    from api import field_task_owner
+
+    from shared.field_task_rules import task_transition_allowed
+
+    async def owner_update(tenant_id, task_id, body):
+        assert task_id == "t-1"
+        if not row_exists:
+            raise field_task_owner.TaskOwnerRefused(404, "task not found for this tenant")
+        target = body.get("status")
+        if (
+            current_status is not None
+            and target
+            and not task_transition_allowed(current_status, target)
+        ):
+            raise field_task_owner.TaskOwnerRefused(
+                409, {"code": "illegal_task_transition", "from": current_status, "to": target}
+            )
+        updates.append(body)
+        if queries is not None:
+            queries.append(body)
+        events.append("TASK_UPDATED")
+        return {
+            "written": True,
+            "task": {
+                "task_id": "t-1",
+                "field_id": "field-a",
+                "task_type": "irrigation",
+                "priority": 2,
+                "status": target,
+                "recommended_date": None,
+                "estimated_duration_min": None,
+                "estimated_cost_usd": None,
+                "actual_cost_usd": "12.5",
+                "assigned_to": None,
+                "notes": None,
+                "photo_url": None,
+                "completed_at": "2026-10-26T00:00:00+00:00",
+                "created_at": "2026-10-01T00:00:00+00:00",
+            },
+        }
+
+    monkeypatch.setattr(field_task_owner, "update_task", owner_update)
     monkeypatch.setattr(mod, "tenant_connection", fake_tenant_connection)
-    monkeypatch.setattr(mod, "_emit_domain_event", emit)
+    monkeypatch.setattr(mod, "_emit_domain_event", emit, raising=False)
     # raising=False: على كودٍ لا يستورد الاسمين يُقاس السلوك (تنفيذٌ مكرَّر) لا خطأ التجهيز.
     monkeypatch.setattr(mod, "CommandStore", FakeCommandStore, raising=False)
     monkeypatch.setattr(mod, "get_pool", lambda: None, raising=False)
@@ -210,9 +226,11 @@ def test_cancelled_task_cannot_be_completed(monkeypatch):
     assert events == []
 
 
-def test_client_completed_at_is_stored_instead_of_server_now(monkeypatch):
-    queries = []
-    c, _, events = _harness(monkeypatch, current_status="in_progress", queries=queries)
+def test_client_completed_at_and_cost_are_sent_to_the_owner(monkeypatch):
+    """The owner stores the client's completion time (its SQL is measured live in
+    services/field-management-service/test_fm_task_authority_live_pg.py)."""
+    sent = []
+    c, _, events = _harness(monkeypatch, current_status="in_progress", queries=sent)
     resp = c.patch(
         "/api/v1/tasks/t-1",
         json={
@@ -222,19 +240,18 @@ def test_client_completed_at_is_stored_instead_of_server_now(monkeypatch):
         },
     )
     assert resp.status_code == 200 and events == ["TASK_UPDATED"]
-    sql, vals = queries[-1]
-    assert "NOW()" not in sql.split("updated_at")[0]  # the completion stamp is the client's
-    assert datetime(2026, 10, 20, 6, 30, tzinfo=UTC) in vals and 12.5 in vals
-    assert "actual_cost_usd = $" in sql and "= ANY(" in sql
+    assert sent[-1]["completed_at"].startswith("2026-10-20T06:30:00")
+    assert float(sent[-1]["actual_cost_usd"]) == 12.5 and sent[-1]["status"] == "completed"
 
 
-def test_server_stamp_is_kept_on_repeat_completion_and_cleared_on_reopen(monkeypatch):
-    queries = []
-    c, _, _ = _harness(monkeypatch, current_status="completed", queries=queries)
+def test_a_repeat_completion_and_a_reopen_send_only_the_status(monkeypatch):
+    sent = []
+    c, _, _ = _harness(monkeypatch, current_status="completed", queries=sent)
     assert c.patch("/api/v1/tasks/t-1", json={"status": "completed"}).status_code == 200
-    assert "THEN completed_at ELSE NOW()" in queries[-1][0]
+    # The owner keeps the first stamp; the acting user is passed for its triggers.
+    assert sent[-1] == {"status": "completed", "acting_user_id": "u1"}
     assert c.patch("/api/v1/tasks/t-1", json={"status": "pending"}).status_code == 200
-    assert "completed_at = NULL" in queries[-1][0]
+    assert sent[-1] == {"status": "pending", "acting_user_id": "u1"}  # completed_at cleared
 
 
 def test_future_completed_at_is_rejected_before_any_update(monkeypatch):
