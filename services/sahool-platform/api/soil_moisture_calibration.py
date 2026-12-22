@@ -174,6 +174,25 @@ def depletion_from_vwc(corrected_vwc_pct, *, field_capacity, wilting_point, taw_
     }
 
 
+#: Below this many mm the two estimates are taken to agree whatever the sensor's sigma.
+DRIFT_FLOOR_MM = 5.0
+
+
+def balance_disagreement(chain_mm, sensor_mm, sensor_uncertainty_mm) -> dict:
+    """SM-08: does the carried balance disagree with the calibrated sensor beyond 2 sigma?
+
+    A disagreement flags the probe (drift, salt, contact, displacement) or the balance (missed
+    irrigation, rain) for a field check. It never changes the calibration: that needs new
+    reference samples and a specialist's approval.
+    """
+    chain, sensor, sigma = _num(chain_mm), _num(sensor_mm), _num(sensor_uncertainty_mm)
+    if chain is None or sensor is None or sigma is None:
+        return {"compared": False}
+    gap = round(chain - sensor, 2)
+    limit = round(max(2.0 * sigma, DRIFT_FLOOR_MM), 2)
+    return {"compared": True, "gap_mm": gap, "limit_mm": limit, "disagrees": abs(gap) > limit}
+
+
 def calibrated_prior_depletion(
     reading: dict | None, records: list[dict], zone: dict
 ) -> tuple[float | None, dict]:

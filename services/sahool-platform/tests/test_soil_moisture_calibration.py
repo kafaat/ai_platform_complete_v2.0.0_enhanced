@@ -6,6 +6,7 @@ import pytest
 from api.soil_moisture_calibration import (
     PRODUCT_TYPE,
     apply_calibration,
+    balance_disagreement,
     calibrated_prior_depletion,
     depletion_from_vwc,
     select_calibration,
@@ -157,3 +158,23 @@ def test_a_device_index_maps_to_volumetric_content_through_its_field_calibration
     """The gateway sends a dry/wet index (0-100), not theta: index 60 -> theta 26 %."""
     out = apply_calibration(60.0, _cal(slope=0.35, intercept=5.0))
     assert out["corrected_vwc_pct"] == 26.0
+
+
+def test_a_balance_far_from_the_calibrated_probe_is_flagged_not_recalibrated():
+    near = balance_disagreement(60.0, 57.0, 10.2)
+    far = balance_disagreement(85.0, 57.0, 10.2)
+    assert near["disagrees"] is False and far["disagrees"] is True and far["limit_mm"] == 20.4
+    assert balance_disagreement(None, 57.0, 10.2) == {"compared": False}
+    entry = compute_daily_ledger_entry(
+        prev_depletion_mm=57.0,
+        taw_mm=90.0,
+        raw_mm=45.0,
+        et0_mm=6.0,
+        kc=1.0,
+        rain_mm=0.0,
+        irrigation_mm=0.0,
+        prior_from_calibrated_sensor=True,
+        calibrated_sensor_disagrees=True,
+    )
+    assert "calibrated_sensor_disagrees_with_balance" in entry["notes"]
+    assert entry["decision"].startswith("auto:prior_depletion_from_calibrated_sensor;")

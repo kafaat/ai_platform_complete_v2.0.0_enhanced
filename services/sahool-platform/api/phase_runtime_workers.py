@@ -619,7 +619,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
     from zoneinfo import ZoneInfo
 
     from api.soil_enrichment import extract_texture, latest_lab_texture_row
-    from api.soil_moisture_calibration import calibrated_sensor_prior
+    from api.soil_moisture_calibration import balance_disagreement, calibrated_sensor_prior
     from api.water_ledger_auto import (
         AUTO_CREATED_BY,
         compute_daily_ledger_entry,
@@ -972,7 +972,12 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             ledger_tz=ledger_tz,
                             zone=zone,
                         )
+                        drift = {"disagrees": False}
                         if sensor_prior is not None:
+                            # Yesterday's carried value, before the sensor replaces it.
+                            drift = balance_disagreement(
+                                prev_depletion, sensor_prior, sensor_trace.get("uncertainty_mm")
+                            )
                             logging.getLogger(__name__).info(
                                 "water ledger %s %s: prior depletion %.2f mm from %s under %s",
                                 field_id,
@@ -986,6 +991,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             gap_unobserved = gap_untracked = False
                         entry = compute_daily_ledger_entry(
                             prior_from_calibrated_sensor=sensor_prior is not None,
+                            calibrated_sensor_disagrees=bool(drift.get("disagrees")),
                             prev_depletion_mm=prev_depletion,
                             taw_mm=zone["taw_mm"],
                             raw_mm=zone["raw_mm"],
