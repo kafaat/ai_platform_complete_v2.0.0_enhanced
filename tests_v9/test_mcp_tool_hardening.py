@@ -347,32 +347,16 @@ def market(mcp_env, monkeypatch):
         yield conn
 
     monkeypatch.setattr(module, "tenant_connection", fake_tenant_connection)
-    # The module is shared across tests; its v278 column-presence cache must not leak between them.
-    monkeypatch.setattr(module, "_listing_lot_column_present", False)
-    return module, conns
+    # DW-02: listings are created by the platform; record what the server sends its owner.
+    posted: list[dict] = []
 
+    async def fake_platform_create_listing(body):
+        posted.append(body)
+        return {"listing_id": "00000000-0000-0000-0000-0000000000aa", "status": "active"}
 
-class _PreV278Conn(_FakeConn):
-    """A database where migration v278 has not run: no market_sales_listings.harvest_lot_id."""
-
-    async def fetchval(self, sql, *params):
-        self.statements.append((sql, params))
-        if "pg_attribute" in sql:
-            return False
-        return "00000000-0000-0000-0000-0000000000aa"
-
-
-@pytest.fixture
-def market_pre_v278(market, monkeypatch):
-    module, conns = market
-
-    @asynccontextmanager
-    async def fake_tenant_connection(tenant_id):
-        conn = _PreV278Conn()
-        conns.append(conn)
-        yield conn
-
-    monkeypatch.setattr(module, "tenant_connection", fake_tenant_connection)
+    module._test_real_owner_call = module._platform_create_listing
+    monkeypatch.setattr(module, "_platform_create_listing", fake_platform_create_listing)
+    module._test_posted = posted
     return module, conns
 
 
@@ -468,34 +452,44 @@ async def test_market_sales_listing_refuses_non_positive_or_non_finite(market, f
 async def test_market_sales_listing_persists_validated_numbers(market):
     module, conns = market
     await _list_for_sale(module, quantity_kg="250.5", price_per_kg_usd="1.25")
-    [(_sql, params)] = _listing_inserts(conns[-1])
-    assert params[3:5] == (250.5, 1.25)
+    [body] = module._test_posted
+    assert (body["quantity_kg"], body["price_per_kg_usd"]) == (250.5, 1.25)
 
 
-async def test_market_listing_after_v278_writes_the_lot_column(market):
+async def test_market_listing_is_written_by_the_platform_not_this_server(market):
+    """DW-02: no INSERT into market_sales_listings from the MCP server; the lot goes to the owner."""
     module, conns = market
-    await _list_for_sale(module)
-    [(sql, params)] = _listing_inserts(conns[-1])
-    assert "harvest_lot_id" in sql and len(params) == 13 and params[-1] is None
+    out = await _list_for_sale(module, harvest_lot_id="hl_0123456789abcdef")
+    assert all(_listing_inserts(c) == [] for c in conns)
+    [body] = module._test_posted
+    assert body["harvest_lot_id"] == "hl_0123456789abcdef" and body["tenant_id"] == "tenant-a"
+    assert out["status"] == "active" and out["harvest_lot_id"] == "hl_0123456789abcdef"
 
 
-async def test_market_listing_before_v278_is_stored_without_the_lot_column(market_pre_v278):
-    """Code ships before the migration: a listing that names no lot must keep working."""
-    module, conns = market_pre_v278
-    out = await _list_for_sale(module)
-    [(sql, params)] = _listing_inserts(conns[-1])
-    assert "harvest_lot_id" not in sql and len(params) == 12
-    assert out["harvest_lot_id"] is None and out["status"] == "active"
-
-
-async def test_market_listing_naming_a_lot_before_v278_is_refused_not_dropped(market_pre_v278):
+async def test_market_listing_passes_the_owners_refusal_through(market, monkeypatch):
     from fastapi import HTTPException
 
-    module, conns = market_pre_v278
+    module, _conns = market
+
+    async def refuse(body):
+        raise HTTPException(409, "over the lot's remainder")
+
+    monkeypatch.setattr(module, "_platform_create_listing", refuse)
     with pytest.raises(HTTPException) as caught:
         await _list_for_sale(module, harvest_lot_id="hl_0123456789abcdef")
-    assert caught.value.status_code == 503 and "v278" in caught.value.detail
-    assert _listing_inserts(conns[-1]) == []
+    assert caught.value.status_code == 409
+
+
+async def test_market_listing_without_owner_credentials_is_503(market, monkeypatch):
+    """The real owner call, with no token or key configured: refused before any request."""
+    from fastapi import HTTPException
+
+    module, _conns = market
+    monkeypatch.delenv("PLATFORM_TENANT_ASSERTION_KEY", raising=False)
+    with pytest.raises(HTTPException) as caught:
+        await module._test_real_owner_call({"tenant_id": "tenant-a"})
+    assert caught.value.status_code == 503
+    assert caught.value.detail == "market_listing_owner_credentials_missing"
 
 
 @pytest.mark.parametrize("value", _NOT_POSITIVE_FINITE, ids=repr)
@@ -531,7 +525,8 @@ def test_market_rest_writes_require_market_write(market, path, body):
     assert conns == []
     allowed = client.post(path, json=body, headers=_auth(scope="market:read market:write"))
     assert allowed.status_code not in (401, 403), allowed.text
-    assert conns, "market:write caller should reach the write path"
+    reached = module._test_posted if path == "/v1/sales" else conns
+    assert reached, "market:write caller should reach the write path"
 
 
 # ── generic_context_server: echoed values ───────────────────────────────────

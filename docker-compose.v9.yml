@@ -1331,6 +1331,11 @@ services:
       ERP_BRIDGE_URL: http://sahool-erp-bridge:8126
       ODOO_BRIDGE_URL: http://sahool-erp-bridge:8126
       SAHOOL_API_URL: http://sahool-auth:8000
+      # DW-02: listings are created by the platform (POST /internal/market/sales-listings).
+      PLATFORM_URL: http://sahool-platform:8000
+      PLATFORM_TENANT_ASSERTION_KEY: ${PLATFORM_TENANT_ASSERTION_KEY:?PLATFORM_TENANT_ASSERTION_KEY required}
+      PLATFORM_TENANT_ASSERTION_KEY_ID: ${PLATFORM_TENANT_ASSERTION_KEY_ID:-current}
+      SAHOOL_AGENT_TOKEN: ${SAHOOL_AGENT_TOKEN:?SAHOOL_AGENT_TOKEN required}
     depends_on:
       sahool-postgres:
         condition: service_healthy
