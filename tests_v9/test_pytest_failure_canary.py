@@ -509,8 +509,11 @@ _LOADS_NOTHING = frozenset({"-v", "-q", "-m", "-rs", "--junitxml", "--cov-fail-u
 # Compared by name alone: the steps write reports to files the canary must not write.
 _VALUE_NOT_COMPARED = frozenset({"--cov-report"})
 # A pytest command, its program as written: ``pytest``, a path to one (``.venv/bin/pytest``),
-# or an interpreter with ``-m`` (hospital verdict on PR 1989 at c75c0e5b: a path was missed).
+# or an interpreter with ``-m`` (hospital verdict on PR 1989 at c75c0e5b: a path was missed),
+# with the variables the command line sets for it, bare or after ``env`` (lab receipt
+# 1996-v1, Y10: ``PYTEST_ADDOPTS=-plab_quiet pytest`` loads a plugin no option names).
 _PYTEST = re.compile(
+    r"(?P<env>(?:[A-Za-z_]\w*=\S*\s+)*)"
     r"(?:(?P<python>python3?|\"?\$\{?\w+\}?\"?)\s+-m\s+)?"
     r"(?<![\w=-])(?P<program>(?:[\w.-]*/)*pytest)(?![\w.-])"
     r"(?P<rest>[^\n;|&)]*)"
@@ -540,7 +543,9 @@ def _pytest_commands(text: str) -> list[tuple[str, list[str]]]:
     """Each pytest command of a shell text: its spelling and the option words it passes.
 
     The spelling is ``python -m pytest`` for an interpreter's ``-m``, else the program as
-    written, so a path to another pytest is not taken for the one on PATH."""
+    written, so a path to another pytest is not taken for the one on PATH. A variable the
+    command line sets is read as an option ``env:NAME=value``: the canary sets none, so
+    each is reported."""
     lines = [
         line for line in text.replace("\\\n", " ").splitlines() if not line.lstrip().startswith("#")
     ]
@@ -551,7 +556,8 @@ def _pytest_commands(text: str) -> list[tuple[str, list[str]]]:
         except ValueError:
             words = found["rest"].split()
         spelling = "python -m pytest" if found["python"] else found["program"]
-        commands.append((spelling, _options(words)))
+        settings = [f"env:{setting}" for setting in found["env"].split()]
+        commands.append((spelling, settings + _options(words)))
     return commands
 
 
@@ -599,6 +605,12 @@ def test_the_commands_of_a_shell_text_are_read_with_their_options() -> None:
             [("pytest", ["-p=no:cacheprovider", "-p=lab_quiet"])],
         ),
         ("pytest -n 4 t\n", [("pytest", ["-n=4"])]),
+        (
+            "PYTEST_ADDOPTS=-plab_quiet pytest -m unit\n",
+            [("pytest", ["env:PYTEST_ADDOPTS=-plab_quiet", "-m"])],
+        ),
+        ("env PYTEST_PLUGINS=lab_quiet pytest\n", [("pytest", ["env:PYTEST_PLUGINS=lab_quiet"])]),
+        ('if out=$(python -m pytest -q "$@"); then\n', [("python -m pytest", ["-q"])]),
         ("python scripts/ci/pytest_failure_canary_guard.py\n", []),
         ("python -m pytest tests_v9/test_pytest_failure_canary.py\n", [("python -m pytest", [])]),
     ],
@@ -657,11 +669,12 @@ def test_no_test_step_passes_an_option_the_canary_leaves_out(workflow, job) -> N
         ".venv/bin/pytest -q services/x\n",
         "pytest --cov=shared -m unit\n",
         "pytest --runxfail -m unit\n",
+        "PYTEST_ADDOPTS=-plab_quiet pytest -m unit\n",
     ],
 )
 def test_a_step_the_canary_does_not_mirror_is_reported(step) -> None:
-    """W20 of lab receipt 1989-v3 and the hospital's two notes on c75c0e5b, each planted
-    beside the real steps of Unit Tests."""
+    """W20 of lab receipt 1989-v3, the hospital's two notes on c75c0e5b and Y10 of lab
+    receipt 1996-v1, each planted beside the real steps of Unit Tests."""
     commands = [
         command
         for text in _texts(".github/workflows/ci.yml", "unit-tests")
