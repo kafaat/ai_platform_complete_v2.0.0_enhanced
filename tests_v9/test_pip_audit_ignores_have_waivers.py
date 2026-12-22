@@ -23,12 +23,15 @@ ROOT = Path(__file__).resolve().parents[1]
 # YAML scalar), a bash line continuation, or the quotes and comma of an argv list in Python.
 _IGNORE = re.compile(r"--ignore-vuln(?:[\s=\"',\\])*([A-Za-z0-9][A-Za-z0-9._-]*)")
 _FLAG = re.compile(r"--ignore-vuln\b")
-# Every place a CI command or script can call pip-audit (lab receipt 1997-v1: .yaml workflows,
-# composite actions, .bash and Python scripts were not read).
+# Every place a CI command or script can call pip-audit (lab receipts 1997-v1/v2: .yaml workflows,
+# composite actions, scripts under .github/ and tools/, .bash and Python were not read).
 _SCANNED = (
-    (".github", ("*.yml", "*.yaml")),
+    (".github", ("*.yml", "*.yaml", "*.sh", "*.bash", "*.py")),
     ("scripts", ("*.sh", "*.bash", "*.py")),
+    ("tools", ("*.sh", "*.bash", "*.py")),
 )
+# Not read (lab receipt 1997-v2, stated limits): Makefile and Dockerfile commands, and a flag or
+# id assembled at run time.
 
 
 def _scanned_files() -> list[Path]:

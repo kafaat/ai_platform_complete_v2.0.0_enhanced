@@ -2,8 +2,10 @@
 
 The advisory is in ``PIL.ImageMath`` (expression evaluation). The waiver in
 ``config/security_exceptions.json`` is acceptable because nothing in this tree imports it. This
-test fails the day any Python file reaches ImageMath (import, attribute or dynamic import by
-name), so the waiver cannot silently outlive its reason.
+test fails the day any Python file in the tree (frontend/ and mobile/ included; installed packages
+excluded) reaches ImageMath (import, attribute, dynamic import by name), so the waiver cannot
+silently outlive its reason. A name assembled at run time ('Image' + 'Math') is not seen (lab
+receipt 1997-v2, stated limit).
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
-SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "frontend", "mobile"}
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__"}
 WAIVER = "CVE-2026-137940"
 
 
