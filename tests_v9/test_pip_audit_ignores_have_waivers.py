@@ -40,7 +40,9 @@ def _scanned_files() -> list[Path]:
         if path.suffix not in _SCRIPT_SUFFIXES or not path.is_file():
             continue
         parts = path.relative_to(ROOT).parts
-        if _SKIP_DIRS.intersection(parts) or path.name.startswith("test_"):
+        if _SKIP_DIRS.intersection(parts) or (
+            path.suffix == ".py" and path.name.startswith("test_")
+        ):
             continue
         files.append(path)
     return sorted(set(files))
