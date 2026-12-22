@@ -24,6 +24,7 @@ from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
+    Request,
     WebSocket,
     WebSocketDisconnect,
 )
@@ -41,6 +42,7 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
+from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
 from shared.notification_delivery_state import STATUSES, transition_guard_sql
 
 logger = logging.getLogger(__name__)
@@ -291,6 +293,178 @@ async def upsert_notification_delivery(
         status=row["status"],
         error=row["error"],
     )
+
+
+# ─── The notification agent's delivery attempts (DW-01: one writer for the table) ──────
+#
+# The agent used to write ``notification_delivery`` itself and hold the row lock across the
+# provider call. The platform owns the table, so the agent now claims a row here, sends, and
+# reports. The claim (token + expiry, v313) does what the row lock did: a second redelivery
+# finds the row claimed and is retried later, and a crash between send and report frees the
+# row when the claim lapses. Delivery stays at-least-once, as it was.
+
+_CLAIM_SECONDS_DEFAULT = 120
+_CLAIM_SECONDS_MAX = 600
+_AGENT_SERVICE_USER = "service:notification-agent"
+
+
+class DeliveryClaimRequest(BaseModel):
+    tenant_id: str = Field(..., min_length=1, max_length=64)
+    alert_key: str = Field(..., min_length=1, max_length=300)
+    channel: str = Field(..., min_length=1, max_length=40)
+    reason: str | None = Field(default=None, max_length=300)
+    # record_only: make sure the queued row exists and say its status; take no claim.
+    record_only: bool = False
+    claim_seconds: int = Field(default=_CLAIM_SECONDS_DEFAULT, ge=5, le=_CLAIM_SECONDS_MAX)
+
+
+class DeliveryReportRequest(BaseModel):
+    tenant_id: str = Field(..., min_length=1, max_length=64)
+    alert_key: str = Field(..., min_length=1, max_length=300)
+    channel: str = Field(..., min_length=1, max_length=40)
+    claim_token: str = Field(..., min_length=1, max_length=64)
+    status: str
+    error: str | None = Field(default=None, max_length=300)
+
+
+_CLAIM_SQL = """UPDATE notification_delivery
+    SET claim_token = gen_random_uuid(),
+        claimed_until = now() + make_interval(secs => $4)
+  WHERE tenant_id = $1::uuid AND alert_key = $2 AND channel = $3
+    AND status NOT IN ('sent', 'delivered')
+    AND (claimed_until IS NULL OR claimed_until < now())
+  RETURNING status, claim_token"""
+
+_REPORT_SQL = f"""UPDATE notification_delivery
+    SET status = $5, error = $6, updated_at = now(), claim_token = NULL, claimed_until = NULL
+  WHERE tenant_id = $1::uuid AND alert_key = $2 AND channel = $3 AND claim_token = $4::uuid
+    AND {transition_guard_sql("status", "$5", "error", "$6")}
+  RETURNING delivery_id, status, updated_at"""
+
+
+def _agent_actor(tenant_id: str) -> UserSchema:
+    from core.canonical_schemas import UserRole
+
+    return UserSchema(
+        tenant_id=tenant_id, user_id=_AGENT_SERVICE_USER, role=UserRole.VIEWER, name_ar=""
+    )
+
+
+@router.post("/internal/notifications/delivery/claim")
+async def claim_notification_delivery(
+    req: DeliveryClaimRequest,
+    request: Request,
+    _: None = Depends(_require_service_token),
+):
+    """Make sure the queued row exists, then claim it unless it is done or claimed already.
+
+    ``claimed`` is false with ``status`` sent/delivered (nothing to send) or with
+    ``held: true`` (another attempt holds an unexpired claim; retry later).
+    """
+    await asyncio.to_thread(verify_platform_internal_tenant, request, req.tenant_id)
+    actor = _agent_actor(req.tenant_id)
+    try:
+        async with tenant_connection(actor) as conn:
+            await conn.execute(
+                "INSERT INTO notification_delivery (tenant_id, alert_key, channel, status, error) "
+                "VALUES ($1::uuid, $2, $3, 'queued', $4) "
+                "ON CONFLICT (tenant_id, alert_key, channel) DO NOTHING",
+                req.tenant_id,
+                req.alert_key,
+                req.channel,
+                req.reason,
+            )
+            if not req.record_only:
+                row = await conn.fetchrow(
+                    _CLAIM_SQL, req.tenant_id, req.alert_key, req.channel, req.claim_seconds
+                )
+                if row is not None:
+                    return {
+                        "claimed": True,
+                        "status": row["status"],
+                        "claim_token": str(row["claim_token"]),
+                    }
+            row = await conn.fetchrow(
+                "SELECT status, claimed_until > now() AS held FROM notification_delivery "
+                "WHERE tenant_id = $1::uuid AND alert_key = $2 AND channel = $3",
+                req.tenant_id,
+                req.alert_key,
+                req.channel,
+            )
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001 — DB error is a documented 503
+        raise _db_unavailable("حجز تسليم الإشعار", e) from e
+    if row is None:
+        raise HTTPException(status_code=503, detail="notification_receipt_unavailable")
+    return {"claimed": False, "status": row["status"], "held": bool(row["held"])}
+
+
+@router.post("/internal/notifications/delivery/report")
+async def report_notification_delivery(
+    req: DeliveryReportRequest,
+    request: Request,
+    _: None = Depends(_require_service_token),
+):
+    """Write the outcome of a claimed attempt under the shared transition rule.
+
+    Only the holder of the claim can report. A refused transition (the row moved on, for
+    example a ``delivered`` receipt arrived meanwhile) is 409; a ``failed`` replay with the
+    same reason writes nothing. Either way the claim is released.
+    """
+    if req.status not in {"sent", "failed"}:
+        raise HTTPException(status_code=422, detail="agent_reports_sent_or_failed_only")
+    if req.status != "failed" and req.error is not None:
+        raise HTTPException(status_code=422, detail="لا سبب فشل مع حالة تسليم ناجحة")
+    await asyncio.to_thread(verify_platform_internal_tenant, request, req.tenant_id)
+    actor = _agent_actor(req.tenant_id)
+    scope = (req.tenant_id, req.alert_key, req.channel)
+    try:
+        async with tenant_connection(actor) as conn:
+            current = await conn.fetchrow(
+                "SELECT status, error, claim_token::text AS claim_token FROM notification_delivery "
+                "WHERE tenant_id = $1::uuid AND alert_key = $2 AND channel = $3 FOR UPDATE",
+                *scope,
+            )
+            if current is None or current["claim_token"] != req.claim_token:
+                raise HTTPException(status_code=409, detail="notification_delivery_claim_lost")
+            row = await conn.fetchrow(_REPORT_SQL, *scope, req.claim_token, req.status, req.error)
+            if row is None:
+                await conn.execute(
+                    "UPDATE notification_delivery SET claim_token = NULL, claimed_until = NULL "
+                    "WHERE tenant_id = $1::uuid AND alert_key = $2 AND channel = $3",
+                    *scope,
+                )
+                replay = (
+                    current["status"] == req.status == "failed" and current["error"] == req.error
+                )
+                # Not raised here: raising would roll back the release above and leave the
+                # row claimed until it lapses.
+                refused = not replay
+                written = False
+            else:
+                refused, written = False, True
+            if written:
+                await _emit_domain_event(
+                    conn,
+                    actor,
+                    "NOTIFICATION_DELIVERED",
+                    "notification_delivery",
+                    str(row["delivery_id"]),
+                    {
+                        "alert_key": req.alert_key,
+                        "channel": req.channel,
+                        "status": req.status,
+                        "updated_at": row["updated_at"].isoformat(),
+                    },
+                )
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001 — DB error is a documented 503
+        raise _db_unavailable("حفظ نتيجة تسليم الإشعار", e) from e
+    if refused:
+        raise HTTPException(status_code=409, detail="notification_receipt_transition_refused")
+    return {"written": written, "status": row["status"] if written else current["status"]}
 
 
 # ─── بثّ حيّ (WebSocket) — اشتراك مستأجِر + مصادقة داخل القناة (fail-closed) ───────

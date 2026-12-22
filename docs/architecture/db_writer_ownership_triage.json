@@ -1,7 +1,7 @@
 {
  "$comment": "فرزُ مخالفات ملكيّة الكتابة: كلُّ صفٍّ مقيسٌ بمحرّك db_writer_ownership_guard نفسِه (write_sites + العقد + الأساس)، والصنفُ مشتقٌّ بقاعدةٍ صريحة (derive_category في الحارس) لا مختار، وعددُ الكُتّاب بُعدٌ مستقلٌّ عن الصنف. المصنوعةُ تصنّف ولا تحكم ولا تحلّ: status=triaged لكلّ صفّ. تُولَّد مع الأساس بـ--generate ويُقاس بياتُها صفّاً صفّاً في --check. 'owner_writes_table: false' تعني «لم يُرصد موضع» بحدّ الماسح (حرفيّاتُ SQL في بايثون؛ ملفّاتُ SQLite-only خارج النطاق وتُرى في excluded_write_sites) لا «لا يكتب». 'deployment_evidence' لقطةٌ مؤرَّخة من مراجعةٍ خارجيّة لا حالةٌ حيّة، وcutover_ready فيها false دائماً.",
  "baseline": "docs/architecture/db_writer_ownership_baseline.json",
- "measured_on": "3f7ce6dd116ebce5cb3f086726d5d2b2c6487e3c",
+ "measured_on": "7ad2d3efbdf392ec63861cd3949dc8500b444a06",
  "category_vocabulary": [
   "owner-name-not-in-tree",
   "tooling-writer",
@@ -9,10 +9,10 @@
   "owner-never-writes"
  ],
  "counts": {
-  "total": 65,
+  "total": 64,
   "by_category": {
    "owner-never-writes": 56,
-   "dual-writer": 4,
+   "dual-writer": 3,
    "tooling-writer": 5
   },
   "multiple_non_owner_writers": 0,
@@ -1736,41 +1736,6 @@
     "source": "docs/evidence/railway_audit_review_20260920.md",
     "owner_deployed": false,
     "writer_deployed": true,
-    "cutover_ready": false,
-    "freshness": "historical_snapshot"
-   }
-  },
-  "notification_delivery::agents": {
-   "table": "notification_delivery",
-   "writer": "agents",
-   "files": [
-    "agents/notification/agent.py"
-   ],
-   "declared_owner": "sahool-platform",
-   "declared_writers": [
-    "sahool-platform"
-   ],
-   "owner_dir_in_tree": true,
-   "measured_writers_of_table": [
-    "agents",
-    "sahool-platform"
-   ],
-   "measured_writer_count": 2,
-   "non_owner_writers": [
-    "agents"
-   ],
-   "multiple_non_owner_writers": false,
-   "owner_writes_table": true,
-   "writer_kind": "agent",
-   "category": "dual-writer",
-   "remedy": "رُصد المالكُ بين الكُتّاب ومعه 1 كاتبٌ غيرُه — تعارضُ كتابةٍ حقيقيّ. العلاج: توجيهُ كتابة غيرِ المالك عبر واجهةٍ يملكها المالك (نمطُ البند ٣) أو جسرٌ انتقاليٌّ موثَّق (`mirror` + `status: interim-bridge`) بسقفٍ نازل. وتشغيلُ الكاتب بدور مالك الجدول في PostgreSQL ليس حلّاً: ملكيّةُ الخدمة في العقد غيرُ ملكيّة الجدول وصلاحيّاتِ الدور وسياساتِ RLS.",
-   "decision_owner": "engineering",
-   "status": "triaged",
-   "deployment_evidence": {
-    "observed_on": "2026-09-20",
-    "source": "docs/evidence/railway_audit_review_20260920.md",
-    "owner_deployed": true,
-    "writer_deployed": false,
     "cutover_ready": false,
     "freshness": "historical_snapshot"
    }

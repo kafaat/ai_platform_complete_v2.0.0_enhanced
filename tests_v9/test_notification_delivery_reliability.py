@@ -151,13 +151,9 @@ async def test_poison_message_retained_before_termination(agent, monkeypatch):
 
 
 class Connection:
-    """Stand-in for the receipt table. The guarded UPDATE is answered with the shared rule
-    (``is_written``), the Python mirror of the SQL the agent sends; the live module
-    ``test_notification_delivery_transitions_live_pg.py`` runs that SQL on PostgreSQL."""
+    """A read-only connection for the preferences query; the agent writes no receipts."""
 
     def __init__(self):
-        self.statuses = {}
-        self.errors = {}
         self.contexts = []
 
     async def __aenter__(self):
@@ -170,34 +166,53 @@ class Connection:
         return self
 
     async def execute(self, sql, *args):
-        if sql.startswith("SELECT set_config"):
-            self.contexts.append(args)
-        elif sql.startswith("INSERT"):
-            if args[:3] not in self.statuses:
-                self.statuses[args[:3]] = "queued"
-                self.errors[args[:3]] = args[3]
-        elif sql.startswith("UPDATE"):
-            raise AssertionError("the outcome write must be the guarded UPDATE … RETURNING")
+        assert sql.startswith("SELECT set_config"), "the agent must not write through its pool"
+        self.contexts.append(args)
 
-    async def fetchval(self, sql, *args):
-        if sql.startswith("UPDATE"):
-            from shared.notification_delivery_state import is_written
 
-            assert "RETURNING status" in sql and "IS DISTINCT FROM $5" in sql
-            key, wanted, error = args[:3], args[3], args[4]
-            if not is_written(self.statuses[key], wanted, self.errors[key], error):
-                return None
-            self.statuses[key], self.errors[key] = wanted, error
-            return wanted
-        return self.statuses.get(args)
+class Platform:
+    """Stand-in for the platform's claim/report routes (DW-01: the platform alone writes
+    ``notification_delivery``). Report is answered with the shared rule (``is_written``); the
+    live module ``test_notification_delivery_claims_live_pg.py`` runs the routes' SQL on
+    PostgreSQL."""
+
+    def __init__(self):
+        self.statuses = {}
+        self.errors = {}
+        self.claims = {}
+        self.tenants = []
+        self.calls = []
+
+    async def call(self, tenant, path, body):
+        from shared.notification_delivery_state import is_written
+
+        self.tenants.append(tenant)
+        self.calls.append(path)
+        key = (body["tenant_id"], body["alert_key"], body["channel"])
+        assert body["tenant_id"] == tenant
+        if path.endswith("/claim"):
+            if key not in self.statuses:
+                self.statuses[key], self.errors[key] = "queued", body.get("reason")
+            status = self.statuses[key]
+            if body["record_only"] or status in {"sent", "delivered"} or key in self.claims:
+                return {"claimed": False, "status": status, "held": key in self.claims}
+            self.claims[key] = f"claim-{len(self.calls)}"
+            return {"claimed": True, "status": status, "claim_token": self.claims[key]}
+        assert path.endswith("/report") and self.claims.pop(key) == body["claim_token"]
+        if is_written(self.statuses[key], body["status"], self.errors[key], body["error"]):
+            self.statuses[key], self.errors[key] = body["status"], body["error"]
+        return {"written": True, "status": self.statuses[key]}
+
+
+def _install(agent, monkeypatch):
+    platform = Platform()
+    monkeypatch.setattr(agent, "_platform_delivery_call", platform.call)
+    return platform
 
 
 @pytest.mark.asyncio
 async def test_partial_channel_failure_retries_only_failed_receipt(agent, monkeypatch):
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    conn = _install(agent, monkeypatch)
     data = {"tenant_id": TENANT, "user_id": 7, "event_id": "event-1"}
     email, push = AsyncMock(return_value=True), AsyncMock(return_value=False)
     await agent._deliver_channel(data, "email", email)
@@ -209,12 +224,13 @@ async def test_partial_channel_failure_retries_only_failed_receipt(agent, monkey
     email.assert_awaited_once()
     assert push.await_count == 2
     assert set(conn.statuses.values()) == {"sent"}
-    assert all(context == (TENANT, "7") for context in conn.contexts)
+    assert set(conn.tenants) == {TENANT}
+    assert not conn.claims, "every claim was reported"
 
 
 @pytest.mark.asyncio
-async def test_no_database_cannot_claim_record_or_provider_success(agent, monkeypatch):
-    monkeypatch.setattr(agent, "get_pool", AsyncMock(return_value=None))
+async def test_no_platform_credentials_cannot_claim_record_or_provider_success(agent, monkeypatch):
+    monkeypatch.delenv("PLATFORM_TENANT_ASSERTION_KEY", raising=False)
     sender = AsyncMock(return_value=True)
     with pytest.raises(agent.DeliveryUnavailable):
         await agent._deliver_channel({"tenant_id": TENANT}, "push", sender)
@@ -317,10 +333,7 @@ async def test_one_failing_channel_does_not_block_the_healthy_ones(agent, monkey
     planned channel is attempted, the failures are raised together afterwards (so
     JetStream redelivers), and the receipts already ``sent`` are skipped on retry.
     """
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    conn = _install(agent, monkeypatch)
     monkeypatch.setattr(agent.manager, "send_to_user", AsyncMock())
     monkeypatch.setattr(
         agent,
@@ -366,10 +379,7 @@ async def test_one_failing_channel_does_not_block_the_healthy_ones(agent, monkey
 @pytest.mark.asyncio
 async def test_logical_event_republication_sends_once_across_stream_sequences(agent, monkeypatch):
     """C03: distinct broker messages for one logical event share the durable receipt."""
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    conn = _install(agent, monkeypatch)
     sender = AsyncMock(return_value=True)
     event = {"tenant_id": TENANT, "user_id": "7", "event_id": "logical-1"}
     await agent._deliver_channel({**event, "_delivery_id": "sahool:12"}, "email", sender)
@@ -381,10 +391,7 @@ async def test_logical_event_republication_sends_once_across_stream_sequences(ag
 @pytest.mark.asyncio
 async def test_broker_redelivery_without_event_identity_sends_once(agent, monkeypatch):
     """Legacy messages still deduplicate by their stable stream identity."""
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    conn = _install(agent, monkeypatch)
     sender = AsyncMock(return_value=True)
     event = {"tenant_id": TENANT, "user_id": "7", "_delivery_id": "sahool:12"}
     await agent._deliver_channel(event, "email", sender)
@@ -397,10 +404,7 @@ async def test_broker_redelivery_without_event_identity_sends_once(agent, monkey
 @pytest.mark.asyncio
 async def test_logical_event_receipts_isolate_tenant_user_and_channel(agent, monkeypatch):
     """A sent receipt never suppresses a different tenant, recipient, or channel."""
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    conn = _install(agent, monkeypatch)
     sender = AsyncMock(return_value=True)
     event = {"tenant_id": TENANT, "user_id": "7", "event_id": "logical-1", "_delivery_id": "s:1"}
     await agent._deliver_channel(event, "email", sender)
@@ -473,10 +477,7 @@ def test_email_html_escapes_event_supplied_text(agent):
 
 @pytest.mark.asyncio
 async def test_telegram_html_escapes_event_supplied_text(agent, monkeypatch):
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    conn = _install(agent, monkeypatch)
     monkeypatch.setattr(agent.manager, "send_to_user", AsyncMock())
     monkeypatch.setattr(
         agent,

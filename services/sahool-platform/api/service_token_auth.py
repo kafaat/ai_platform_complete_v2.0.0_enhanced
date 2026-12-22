@@ -88,7 +88,7 @@ PLATFORM_INTERNAL = AssertionChannel(
     name="platform-internal",
     key_env="PLATFORM_TENANT_ASSERTION_KEY",
     allowed_env="PLATFORM_INTERNAL_ALLOWED_CALLERS",
-    default_allowed=("ai_agronomist", "supervisor-agent"),
+    default_allowed=("ai_agronomist", "supervisor-agent", "notification-agent"),
 )
 
 EDGE_SYNC = AssertionChannel(
