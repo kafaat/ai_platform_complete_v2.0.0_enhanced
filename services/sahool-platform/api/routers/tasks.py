@@ -421,38 +421,40 @@ async def create_field_task_from_work_order(user: UserSchema, work_order_id: str
                 status_code=409, detail={"error": "work_order_closed", "status": wo["status"]}
             )
         await _assert_field_in_tenant(conn, draft["field_id"])
-        task_id = await conn.fetchval(
-            """INSERT INTO field_tasks
-                   (tenant_id, field_id, task_type, status, source_event_type, source_agent)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6)
-               RETURNING task_id::text""",
-            str(user.tenant_id),
-            draft["field_id"],
-            draft["task_type"],
-            draft["status"],
-            draft["source_event_type"],
-            draft["source_agent"],
-        )
+        # DATA-01 PR-2: the owner (field-management-service) writes the task and its
+        # TASK_CREATED event. One key per work order, so a retry or a concurrent request gets
+        # the same task back; the work order's row lock (above) still serializes the link.
+        from api import field_task_owner
+
+        try:
+            created = await field_task_owner.create_task(
+                str(user.tenant_id),
+                {
+                    "field_id": draft["field_id"],
+                    "task_type": draft["task_type"],
+                    "status": draft["status"],
+                    "source_event_type": draft["source_event_type"],
+                    "source_agent": draft["source_agent"],
+                    "event_payload": {
+                        "source": "work_order",
+                        "work_order_id": wo["work_order_id"],
+                        "recommendation_id": wo["recommendation_id"],
+                        "decision_id": wo["payload"].get("decision_id"),
+                    },
+                },
+                idempotency_key=f"work-order:{wo['work_order_id']}",
+            )
+        except field_task_owner.TaskOwnerRefused as refused:
+            raise HTTPException(status_code=refused.status, detail=refused.detail) from None
+        except field_task_owner.TaskOwnerUnavailable as unavailable:
+            raise HTTPException(status_code=503, detail=str(unavailable)) from None
+        task_id = created["task"]["task_id"]
         await conn.execute(
             "UPDATE work_orders SET payload = COALESCE(payload, '{}'::jsonb) "
             "|| jsonb_build_object('field_task_id', $2::text), updated_at = NOW() "
             "WHERE work_order_id::text = $1",
             wo["work_order_id"],
             task_id,
-        )
-        await _emit_domain_event(
-            conn,
-            user,
-            "TASK_CREATED",
-            "task",
-            task_id,
-            {
-                "field_id": draft["field_id"],
-                "source": "work_order",
-                "work_order_id": wo["work_order_id"],
-                "recommendation_id": wo["recommendation_id"],
-                "decision_id": wo["payload"].get("decision_id"),
-            },
         )
     return {**answer, "created": True, "task_id": task_id, "reason": "created"}
 
