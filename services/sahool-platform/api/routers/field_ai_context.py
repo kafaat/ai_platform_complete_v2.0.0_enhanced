@@ -52,6 +52,9 @@ class FieldAiContextPack(BaseModel):
     drawing_context: dict[str, Any] = Field(default_factory=dict)
     alerts_context: dict[str, Any] = Field(default_factory=dict)
     recommendations_context: dict[str, Any] = Field(default_factory=dict)
+    # CLOSED-LOOP: reconciled outcomes of this field's past decisions, read from decision-service
+    # (the outcome authority). Historical evidence only: no causal claim, no automatic adjustment.
+    outcomes_context: dict[str, Any] = Field(default_factory=dict)
     ai_context_summary_ar: str
     readiness: dict[str, Any] = Field(default_factory=dict)
     # V52 — trusted, tenant-scoped AI policy envelope (platform is the policy authority).
@@ -335,6 +338,70 @@ async def _optional_recommendations(
         }, None
     except Exception as exc:  # noqa: BLE001
         return {"available": False, "items": [], "total": 0}, f"تعذّر جلب التوصيات: {exc}"
+
+
+_OUTCOME_SUMMARY_KEYS = (
+    "sample_count",
+    "unique_decisions",
+    "evaluated_count",
+    "success_count",
+    "success_rate",
+    "by_kind",
+)
+
+
+async def _optional_outcomes(field_id: str, tenant_id: str) -> tuple[dict[str, Any], str | None]:
+    """Close the loop: what happened after this field's past recommendations (CL-01).
+
+    Read through decision-service's /v1/outcomes/reconciled, the same owner path the season
+    projection uses (routers/seasons.py); the platform reads no outcome table and recomputes no
+    rate. The payload must be bound to this tenant and field, or it is not used. Absence is said
+    as absence: an unreachable owner or an owner without a store is ``available: False`` with the
+    reason, never an empty success.
+    """
+    from api.decision_service_client import decision_get_json
+
+    unavailable = {
+        "available": False,
+        "total": 0,
+        "source_authority": "decision-service",
+        "causal_claim_permitted": False,
+        "learning_auto_adjust_permitted": False,
+    }
+    try:
+        payload = await decision_get_json(
+            "/v1/outcomes/reconciled", tenant_id=tenant_id, params={"field_id": field_id}
+        )
+    except Exception as exc:  # noqa: BLE001 — the owner is optional for the pack
+        reason = getattr(exc, "detail", None) or type(exc).__name__
+        return {**unavailable, "unavailable_reason": "outcome_owner_unreachable"}, (
+            f"تعذّر جلب نتائج التوصيات السابقة: {reason}"
+        )
+    if not (
+        isinstance(payload, dict)
+        and str(payload.get("tenant_id")) == tenant_id
+        and str(payload.get("field_id")) == field_id
+        and isinstance(payload.get("outcome_reconciliation"), dict)
+    ):
+        return {**unavailable, "unavailable_reason": "outcome_payload_not_bound"}, (
+            "نتائج التوصيات السابقة غير مرتبطة بهذا الحقل والمستأجر؛ لم تُستخدم"
+        )
+    recon = payload["outcome_reconciliation"]
+    if recon.get("source") != "store":
+        return {**unavailable, "unavailable_reason": "outcome_store_unavailable"}, None
+    summary = {k: recon.get(k) for k in _OUTCOME_SUMMARY_KEYS}
+    total = int(recon.get("sample_count") or 0)
+    return {
+        **unavailable,
+        "available": True,
+        "summary": summary,
+        "total": total,
+        "provenance": [
+            _source_provenance(
+                "reconciled_outcomes", "available", service="decision-service", total=total
+            )
+        ],
+    }, None
 
 
 async def _optional_index_grid(field_id: str, tenant_id: str, index: str, acquisition: str):
@@ -638,8 +705,12 @@ async def field_ai_context_pack(
         if warn:
             warnings.append(warn)
 
+    outcomes, warn = await _optional_outcomes(field_id, str(user.tenant_id))
+    if warn:
+        warnings.append(warn)
+
     evidence_provenance: list[dict[str, Any]] = []
-    for block in (imagery, weather, operations, drawings, alerts, recommendations):
+    for block in (imagery, weather, operations, drawings, alerts, recommendations, outcomes):
         if isinstance(block, dict):
             evidence_provenance.extend(block.get("provenance") or [])
 
@@ -658,6 +729,7 @@ async def field_ai_context_pack(
         "drawing_context": drawings,
         "alerts_context": alerts,
         "recommendations_context": recommendations,
+        "outcomes_context": outcomes,
         "approved_soil_lab": approved_soil_lab,
         "readiness": {
             "complete": not warnings,
