@@ -23,22 +23,26 @@ ROOT = Path(__file__).resolve().parents[1]
 # YAML scalar), a bash line continuation, or the quotes and comma of an argv list in Python.
 _IGNORE = re.compile(r"--ignore-vuln(?:[\s=\"',\\])*([A-Za-z0-9][A-Za-z0-9._-]*)")
 _FLAG = re.compile(r"--ignore-vuln\b")
-# Every place a CI command or script can call pip-audit (lab receipts 1997-v1/v2: .yaml workflows,
-# composite actions, scripts under .github/ and tools/, .bash and Python were not read).
-_SCANNED = (
-    (".github", ("*.yml", "*.yaml", "*.sh", "*.bash", "*.py")),
-    ("scripts", ("*.sh", "*.bash", "*.py")),
-    ("tools", ("*.sh", "*.bash", "*.py")),
-)
-# Not read (lab receipt 1997-v2, stated limits): Makefile and Dockerfile commands, and a flag or
-# id assembled at run time.
+# Every place a CI command or script can call pip-audit: workflow and composite-action YAML under
+# .github/, and every .sh, .bash or .py file anywhere in the tree (lab receipts 1997-v1/v2/v3
+# found the narrower lists incomplete each time). Excluded, and stated: installed packages and
+# caches (_SKIP_DIRS), pytest modules (test_*.py hold planted examples, never CI commands),
+# Makefile and Dockerfile commands, and a flag or id assembled at run time.
+_SCRIPT_SUFFIXES = {".sh", ".bash", ".py"}
+_SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".ruff_cache"}
 
 
 def _scanned_files() -> list[Path]:
     files: list[Path] = []
-    for folder, patterns in _SCANNED:
-        for pattern in patterns:
-            files.extend((ROOT / folder).rglob(pattern))
+    for pattern in ("*.yml", "*.yaml"):
+        files.extend((ROOT / ".github").rglob(pattern))
+    for path in ROOT.rglob("*"):
+        if path.suffix not in _SCRIPT_SUFFIXES or not path.is_file():
+            continue
+        parts = path.relative_to(ROOT).parts
+        if _SKIP_DIRS.intersection(parts) or path.name.startswith("test_"):
+            continue
+        files.append(path)
     return sorted(set(files))
 
 
