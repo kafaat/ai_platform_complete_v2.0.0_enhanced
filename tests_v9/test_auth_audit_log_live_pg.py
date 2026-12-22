@@ -154,3 +154,39 @@ def test_auth_audit_rows_are_append_only_and_tenant_scoped():
 
     visible, mine = asyncio.run(run())
     assert visible == [mine], visible
+
+
+def test_the_read_view_applies_the_callers_rls_and_neither_loses_nor_doubles_rows():
+    """audit_log_all is security_invoker: a tenant sees its own rows from both tables, once each."""
+
+    async def run():
+        admin = await asyncpg.connect(_ADMIN_DSN)
+        app = await asyncpg.connect(_APP_DSN)
+        try:
+            mine, other = str(uuid.uuid4()), str(uuid.uuid4())
+            marker = f"dw03v-{uuid.uuid4().hex[:8]}"
+            for table in ("audit_log", "auth_audit_log"):
+                for tenant in (mine, other):
+                    await admin.execute(
+                        f"INSERT INTO {table} (action, details, tenant_id) "
+                        "VALUES ('login', $1, $2::uuid)",
+                        marker,
+                        tenant,
+                    )
+            await app.execute("SELECT set_config('app.current_tenant', $1, false)", mine)
+            rows = await app.fetch(
+                "SELECT source, tenant_id::text AS t FROM audit_log_all WHERE details=$1 "
+                "ORDER BY source",
+                marker,
+            )
+            total = await admin.fetchval(
+                "SELECT count(*) FROM audit_log_all WHERE details=$1", marker
+            )
+            return [(r["source"], r["t"]) for r in rows], total, mine
+        finally:
+            await app.close()
+            await admin.close()
+
+    rows, total, mine = asyncio.run(run())
+    assert rows == [("audit_log", mine), ("auth_audit_log", mine)], rows
+    assert total == 4  # two tables x two tenants: nothing lost, nothing doubled
