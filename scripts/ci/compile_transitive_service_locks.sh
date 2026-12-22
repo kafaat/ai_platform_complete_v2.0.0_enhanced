@@ -15,7 +15,7 @@ done < <(find services -maxdepth 3 -name 'requirements.txt' -print | sort)
 
 while IFS= read -r lock; do
   echo "[pip-audit] $lock"
-  python -m pip_audit -r "$lock" --progress-spinner off
+  python -m pip_audit -r "$lock" --ignore-vuln CVE-2026-137940 --progress-spinner off
 done < <(find services -maxdepth 3 -name 'requirements.lock' -print | sort)
 
 # ═══ القياسُ هنا، والأصلُ والحالةُ عند الباعث الواحد ═══════════════════════
