@@ -66,6 +66,8 @@ except ImportError:
 # ── Config ────────────────────────────────────────────────────
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://sahool-ollama:11434")
 LLM_MODEL = os.getenv("LLM_MODEL", "llama3.2:3b")
+# ADV-06: one deadline for a whole generation call, owned by this service (seconds).
+GENERATION_TIMEOUT_S = float(os.getenv("RAG_GENERATION_TIMEOUT_S", "120"))
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
 QDRANT_URL = os.getenv("QDRANT_URL", "http://sahool-qdrant:6333")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
@@ -254,6 +256,9 @@ def init_llm() -> ChatOllama:
         base_url=OLLAMA_BASE_URL,
         temperature=0.2,
         num_ctx=NUM_CTX,
+        # ADV-06: the HTTP call to Ollama ends at the same deadline as the request, so a
+        # stalled model cannot keep a worker thread busy after the caller got its 504.
+        client_kwargs={"timeout": GENERATION_TIMEOUT_S},
     )
     logger.info(f"LLM initialized: {LLM_MODEL} (ctx={NUM_CTX})")
     return _llm
@@ -717,6 +722,24 @@ def _owner_selection_prompt(selection: dict, *, field_id: str | None) -> str:
     )
 
 
+async def _generate_with_deadline(llm, prompt: str, timeout_s: float):
+    """Run one blocking model call under a service-owned deadline (ADV-06).
+
+    A model that does not answer within ``timeout_s`` is a 504, and any other provider
+    failure is a 503; neither is turned into an answer. The HTTP client of the model has
+    the same timeout (``init_llm``), so the worker thread is released by the client too:
+    cancelling the await alone would not stop a synchronous call.
+    """
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(llm.invoke, prompt), timeout=timeout_s)
+    except TimeoutError as e:
+        logger.warning("انتهت مهلة توليد الإجابة بعد %.0f ث", timeout_s)
+        raise HTTPException(504, "انتهت مهلة توليد الإجابة؛ لم تُعطَ إجابة") from e
+    except Exception as e:  # noqa: BLE001 — تعطّل Ollama ⇒ 503 صادق
+        logger.warning("فشل توليد الإجابة: %s", type(e).__name__)
+        raise HTTPException(503, "خدمة المعرفة غير متاحة حاليّاً (تعذّر التوليد)") from e
+
+
 def _is_refusal_answer(answer: str) -> bool:
     """Did the model return the grounded refusal (possibly quoted or without diacritics)?
 
@@ -929,11 +952,7 @@ async def query_rag(
         if selection_prompt is not None
         else _GROUNDED_PROMPT.format(context=context, question=question)
     )
-    try:
-        resp = await asyncio.to_thread(llm.invoke, prompt)
-    except Exception as e:  # noqa: BLE001 — تعطّل Ollama ⇒ 503 صادق
-        logger.warning("فشل توليد الإجابة: %s", type(e).__name__)
-        raise HTTPException(503, "خدمة المعرفة غير متاحة حاليّاً (تعذّر التوليد)") from e
+    resp = await _generate_with_deadline(llm, prompt, GENERATION_TIMEOUT_S)
 
     answer = getattr(resp, "content", None) or str(resp)
     # The refusal is not grounded in the retrieved chunks, so it cites none of them.
