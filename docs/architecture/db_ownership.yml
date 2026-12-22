@@ -607,6 +607,11 @@ tables:
     writers: [raster-service]
     readers: [sahool-platform]
     source: "migrations/v60_event_snapshots.sql"
+  field_task_event_outbox:
+    owner: field-management-service
+    writers: [field-management-service]
+    readers: []
+    source: "migrations/v315_field_task_event_outbox.sql"  # DATA-01 PR-1; relayed by PR-2
   field_tasks:
     legacy_write_scope:
       status: pending_owner_cutover
@@ -617,6 +622,7 @@ tables:
       observed_writer_sites:
         field-management-service:
         - services/field-management-service/fm_scouting_tasks.py
+        - services/field-management-service/fm_task_authority.py
         - services/field-management-service/fm_task_inspection.py
         sahool-platform:
         - services/sahool-platform/api/routers/tasks.py
@@ -624,6 +630,9 @@ tables:
       observed_operations:
         services/field-management-service/fm_scouting_tasks.py:
           INSERT: 1
+        services/field-management-service/fm_task_authority.py:  # DATA-01 PR-1: the owner API
+          INSERT: 1
+          UPDATE: 1
         services/field-management-service/fm_task_inspection.py:
           INSERT: 1
           UPDATE: 1

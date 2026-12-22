@@ -157,28 +157,16 @@ class TaskListResponse(BaseModel):
     status_counts: dict[str, int] | None = None
 
 
-# انتقالاتُ حالة المهمّة المسموحة (الحالةُ نفسُها مسموحةٌ دائماً — إعادةٌ صادقة). الإنجازُ
-# المباشر من pending مسموح (الجوّال يُرسِله)؛ إعادةُ فتح المنجَزة تمسح completed_at؛ المنجَزةُ
-# لا تُلغى والملغاةُ لا تُنجَز (تُعاد إلى pending أوّلاً). غيرُ ذلك ⇒ 409.
-TASK_TRANSITIONS: dict[str, frozenset[str]] = {
-    "pending": frozenset({"in_progress", "completed", "cancelled"}),
-    "in_progress": frozenset({"pending", "completed", "cancelled"}),
-    "completed": frozenset({"pending", "in_progress"}),
-    "cancelled": frozenset({"pending"}),
-}
+# Task status rules live in shared/field_task_rules.py (DATA-01): the platform and the
+# table's owner, field-management-service, apply the same table.
+from shared.field_task_rules import (  # noqa: E402,F401
+    TASK_TRANSITIONS,
+    task_allowed_sources,
+    task_transition_allowed,
+)
+
 #: انحرافُ ساعة الجهاز المقبول لـ``completed_at`` القادم من صندوق الإرسال دون اتّصال.
 TASK_COMPLETED_AT_SKEW = timedelta(minutes=5)
-
-
-def task_transition_allowed(current: str | None, target: str) -> bool:
-    """هل يُسمَح بالانتقال؟ الحالةُ الفارغة (صفوفٌ قديمة) تُعامَل ``pending``."""
-    current = current or "pending"
-    return current == target or target in TASK_TRANSITIONS.get(current, frozenset())
-
-
-def task_allowed_sources(target: str) -> list[str]:
-    """الحالاتُ التي يجوز منها الانتقالُ إلى ``target`` (لشرط ``UPDATE`` الذرّيّ)."""
-    return sorted(s for s in TASK_TRANSITIONS if task_transition_allowed(s, target))
 
 
 _TASK_COST = TypeAdapter(Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)])
