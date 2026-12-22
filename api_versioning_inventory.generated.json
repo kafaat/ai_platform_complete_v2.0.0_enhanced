@@ -1802,7 +1802,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1142,
+    "line": 1162,
     "method": "POST",
     "path": "/v1/query",
     "handler": "query_endpoint",
@@ -1811,7 +1811,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1159,
+    "line": 1179,
     "method": "POST",
     "path": "/v1/ingest",
     "handler": "ingest_endpoint",
@@ -1820,7 +1820,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1220,
+    "line": 1240,
     "method": "GET",
     "path": "/healthz",
     "handler": "healthz",
@@ -1829,7 +1829,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1238,
+    "line": 1258,
     "method": "GET",
     "path": "/health",
     "handler": "legacy_health",
@@ -1838,7 +1838,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1243,
+    "line": 1263,
     "method": "GET",
     "path": "/readyz",
     "handler": "readyz",
@@ -5501,7 +5501,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_ai_context.py",
-    "line": 578,
+    "line": 655,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/ai-context-pack",
     "handler": "field_ai_context_pack",

@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8248,
+    "files_scanned": 8252,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
       "other": 2348,
-      "tests": 3004,
-      "web": 626
+      "tests": 3007,
+      "web": 627
     },
-    "unmapped_artifacts": 3929,
+    "unmapped_artifacts": 3933,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4555,
-      "raw": 3693
+      "python_functional": 4557,
+      "raw": 3695
     },
-    "test_dependency_files": 2337,
-    "test_dependency_edges": 7364,
-    "test_dependency_bounded_files": 1367,
+    "test_dependency_files": 2339,
+    "test_dependency_edges": 7368,
+    "test_dependency_bounded_files": 1369,
     "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
@@ -29563,7 +29563,7 @@
           "score": 9
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1372",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1410",
           "score": 9
         }
       ],
@@ -32722,7 +32722,7 @@
           "score": 12
         },
         {
-          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1372",
+          "value": "sahool.ai_policy_envelope @ services/ai_agronomist/ai_evidence_runtime.py:1410",
           "score": 12
         },
         {
@@ -34373,7 +34373,7 @@
           "score": 11
         },
         {
-          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:577",
+          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:654",
           "score": 9
         }
       ],
@@ -35133,7 +35133,7 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:577",
+          "value": "/api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:654",
           "score": 12
         },
         {
@@ -37670,6 +37670,14 @@
     {
       "path": "frontend/src/sections/CalibrationWorkbenchPage.tsx",
       "kind": "web"
+    },
+    {
+      "path": "frontend/src/sections/ChatbotAccessibility.behavior.test.tsx",
+      "kind": "web"
+    },
+    {
+      "path": "frontend/src/sections/ChatbotAccessibility.static.test.ts",
+      "kind": "tests"
     },
     {
       "path": "frontend/src/sections/ChatbotAdvisorReach.static.test.ts",
@@ -40697,6 +40705,10 @@
     },
     {
       "path": "services/ai_agronomist/test_ai_field_memory_v49.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/ai_agronomist/test_ai_outcome_loop.py",
       "kind": "tests"
     },
     {
@@ -45081,6 +45093,10 @@
     },
     {
       "path": "services/sahool-platform/tests/test_field_aggregate_ports.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/sahool-platform/tests/test_field_ai_context_outcomes_loop.py",
       "kind": "tests"
     },
     {
@@ -59147,6 +59163,19 @@
       "unresolved": []
     },
     {
+      "test": "services/ai_agronomist/test_ai_outcome_loop.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/ai_agronomist/main.py",
+          "kind": "import",
+          "line": 12
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/auth/tests/test_router_decomposition_guard.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -70240,6 +70269,29 @@
           "source": "services/sahool-platform/api/field_aggregate_ports.py",
           "kind": "import",
           "line": 13
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/sahool-platform/tests/test_field_ai_context_outcomes_loop.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/decision_service_client.py",
+          "kind": "import",
+          "line": 31
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 12
+        },
+        {
+          "source": "services/sahool-platform/api/routers/field_ai_context.py",
+          "kind": "import",
+          "line": 12
         }
       ],
       "unresolved": []
@@ -100643,7 +100695,7 @@
         {
           "source": "services/local-ai-rag/main.py",
           "kind": "source_read",
-          "line": 22
+          "line": 28
         }
       ],
       "unresolved": []
@@ -111604,7 +111656,7 @@
         {
           "source": "services/local-ai-rag/main.py",
           "kind": "source_read",
-          "line": 412
+          "line": 419
         },
         {
           "source": "services/sahool-platform/api/disease_diagnosis.py",
@@ -111619,7 +111671,7 @@
         {
           "source": "services/supervisor-agent/server_facts.py",
           "kind": "import",
-          "line": 494
+          "line": 504
         },
         {
           "source": "services/supervisor-agent/skills/__init__.py",
@@ -111639,7 +111691,7 @@
         {
           "source": "shared/security/tenant_assertion_headers.py",
           "kind": "import",
-          "line": 496
+          "line": 506
         }
       ],
       "unresolved": []

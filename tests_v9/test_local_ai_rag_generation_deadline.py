@@ -137,7 +137,9 @@ def test_query_rag_generates_only_through_the_deadline_helper():
     )
     body = ast.get_source_segment(src, query) or ""
     assert "_generate_with_deadline(llm, prompt, GENERATION_TIMEOUT_S)" in body
-    assert "llm.invoke" not in body and "to_thread(llm" not in body, "a bare model call has no deadline"
+    assert "llm.invoke" not in body and "to_thread(llm" not in body, (
+        "a bare model call has no deadline"
+    )
 
 
 def test_the_model_client_carries_a_backstop_timeout():

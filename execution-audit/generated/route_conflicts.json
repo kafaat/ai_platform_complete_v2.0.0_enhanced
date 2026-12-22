@@ -142,7 +142,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 1238,
+          "line": 1258,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/health",
@@ -333,7 +333,7 @@
         },
         {
           "function": "healthz",
-          "line": 1220,
+          "line": 1240,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/healthz",
@@ -715,7 +715,7 @@
         },
         {
           "function": "readyz",
-          "line": 1243,
+          "line": 1263,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/readyz",
@@ -1101,7 +1101,7 @@
       "registrations": [
         {
           "function": "ingest_endpoint",
-          "line": 1159,
+          "line": 1179,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/ingest",
@@ -1179,7 +1179,7 @@
         },
         {
           "function": "query_endpoint",
-          "line": 1142,
+          "line": 1162,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/query",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1167,
-  "route_inventory_sha256": "ef5baafbbeabf4e9fb7ebd684408904037dd660134a74f037b85043079749389",
+  "route_inventory_sha256": "2a679272b17759d0dbd3dc9420835f57bee23307bd19bd6bb1f657cf35959750",
   "runtime_verified": false,
   "schema_version": 1
 }
