@@ -9,6 +9,7 @@ from api.soil_moisture_calibration import (
     balance_disagreement,
     calibrated_prior_depletion,
     depletion_from_vwc,
+    irrigation_response,
     select_calibration,
 )
 from api.water_ledger_auto import compute_daily_ledger_entry
@@ -178,3 +179,51 @@ def test_a_balance_far_from_the_calibrated_probe_is_flagged_not_recalibrated():
     )
     assert "calibrated_sensor_disagrees_with_balance" in entry["notes"]
     assert entry["decision"].startswith("auto:prior_depletion_from_calibrated_sensor;")
+
+
+@pytest.mark.parametrize(
+    "balance_mm,probe_mm,verdict",
+    [
+        # The balance booked 30 mm yesterday and ended at 20 mm depletion.
+        (20.0, 24.0, "irrigation_response_as_expected"),
+        (20.0, 50.0, "irrigation_response_less_than_booked"),  # probe still dry: water lost
+        (20.0, 0.0, "irrigation_response_more_than_booked"),  # wetter than booked
+    ],
+)
+def test_the_soil_response_to_yesterdays_irrigation_is_named(balance_mm, probe_mm, verdict):
+    """SM-07: the calibrated probe's next-morning reading against the balance after watering."""
+    out = irrigation_response(30.0, balance_disagreement(balance_mm, probe_mm, 5.0))
+    assert out["checked"] and out["verdict"] == verdict
+    entry = compute_daily_ledger_entry(
+        prev_depletion_mm=probe_mm,
+        taw_mm=90.0,
+        raw_mm=45.0,
+        et0_mm=6.0,
+        kc=1.0,
+        rain_mm=0.0,
+        irrigation_mm=0.0,
+        prior_from_calibrated_sensor=True,
+        irrigation_response=out["verdict"],
+    )
+    assert verdict in entry["notes"]
+
+
+def test_no_response_check_without_irrigation_or_without_a_comparison():
+    compared = balance_disagreement(20.0, 50.0, 5.0)
+    assert irrigation_response(0.0, compared) == {"checked": False}
+    assert irrigation_response(None, compared) == {"checked": False}
+    assert irrigation_response(30.0, {"compared": False}) == {"checked": False}
+
+
+def test_an_unknown_verdict_is_not_written_into_the_ledger():
+    entry = compute_daily_ledger_entry(
+        prev_depletion_mm=20.0,
+        taw_mm=90.0,
+        raw_mm=45.0,
+        et0_mm=6.0,
+        kc=1.0,
+        rain_mm=0.0,
+        irrigation_mm=0.0,
+        irrigation_response="anything_else",
+    )
+    assert not [n for n in entry["notes"] if n.startswith("irrigation_response")]

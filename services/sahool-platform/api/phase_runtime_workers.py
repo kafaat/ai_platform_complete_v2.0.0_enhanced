@@ -619,7 +619,11 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
     from zoneinfo import ZoneInfo
 
     from api.soil_enrichment import extract_texture, latest_lab_texture_row
-    from api.soil_moisture_calibration import balance_disagreement, calibrated_sensor_prior
+    from api.soil_moisture_calibration import (
+        balance_disagreement,
+        calibrated_sensor_prior,
+        irrigation_response,
+    )
     from api.water_ledger_auto import (
         AUTO_CREATED_BY,
         compute_daily_ledger_entry,
@@ -716,7 +720,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         # the chain from field capacity. The prior balance is the latest row that
                         # has one; an uncomputed worker row in between is a skipped day.
                         prev = await conn.fetchrow(
-                            "SELECT depletion_mm, ledger_date FROM water_ledger"
+                            "SELECT depletion_mm, ledger_date, irrigation_mm FROM water_ledger"
                             " WHERE field_id=$1 AND ledger_date < $2"
                             " AND NOT (created_by IS NOT DISTINCT FROM $3 AND decision IS NULL)"
                             " ORDER BY ledger_date DESC LIMIT 1",
@@ -973,10 +977,19 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             zone=zone,
                         )
                         drift = {"disagrees": False}
+                        response = {"checked": False}
                         if sensor_prior is not None:
                             # Yesterday's carried value, before the sensor replaces it.
                             drift = balance_disagreement(
                                 prev_depletion, sensor_prior, sensor_trace.get("uncertainty_mm")
+                            )
+                            # SM-07: yesterday was irrigated, so the same comparison is the
+                            # soil's response to that water.
+                            response = irrigation_response(
+                                prev["irrigation_mm"]
+                                if prev and prev["ledger_date"] == today - _dt.timedelta(days=1)
+                                else None,
+                                drift,
                             )
                             logging.getLogger(__name__).info(
                                 "water ledger %s %s: prior depletion %.2f mm from %s under %s",
@@ -992,6 +1005,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         entry = compute_daily_ledger_entry(
                             prior_from_calibrated_sensor=sensor_prior is not None,
                             calibrated_sensor_disagrees=bool(drift.get("disagrees")),
+                            irrigation_response=response.get("verdict"),
                             prev_depletion_mm=prev_depletion,
                             taw_mm=zone["taw_mm"],
                             raw_mm=zone["raw_mm"],

@@ -330,6 +330,7 @@ def compute_daily_ledger_entry(
     missing_days_irrigation_untracked: bool = False,
     prior_from_calibrated_sensor: bool = False,
     calibrated_sensor_disagrees: bool = False,
+    irrigation_response: str | None = None,
 ) -> dict:
     """قيد اليوم من قيد الأمس + مدخلات اليوم — نقيّ، مع افتراضات مُعلَنة لا صامتة.
 
@@ -420,6 +421,13 @@ def compute_daily_ledger_entry(
         # SM-08: the carried balance and the calibrated probe disagree beyond 2 sigma: a field
         # check of the probe or of the recorded water is due. The calibration is not changed.
         notes.append("calibrated_sensor_disagrees_with_balance")
+    if irrigation_response in {
+        "irrigation_response_as_expected",
+        "irrigation_response_less_than_booked",
+        "irrigation_response_more_than_booked",
+    }:
+        # SM-07: how the soil answered yesterday's irrigation, as the calibrated probe saw it.
+        notes.append(irrigation_response)
     if rain_assumed_zero:
         # الطقس لم يُرجِع هطولاً لهذا اليوم ⇒ يُفترَض 0mm **صراحةً** (تقدير محافِظ: أعلى
         # استنزاف) لا تعبئة صامتة. p_eff=0 عندئذٍ. القيد يبقى أدنى تقدير للماء المتاح.

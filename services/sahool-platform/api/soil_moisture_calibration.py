@@ -193,6 +193,29 @@ def balance_disagreement(chain_mm, sensor_mm, sensor_uncertainty_mm) -> dict:
     return {"compared": True, "gap_mm": gap, "limit_mm": limit, "disagrees": abs(gap) > limit}
 
 
+def irrigation_response(applied_mm, disagreement: dict) -> dict:
+    """SM-07: after an irrigated day, did the calibrated probe see the water the balance booked?
+
+    ``disagreement`` is :func:`balance_disagreement` of the balance's end-of-day depletion (which
+    already subtracts the applied water) against the probe's reading the next morning. Within the
+    limit the soil responded as expected. A probe drier than the balance by more than the limit
+    means less water reached the root zone than was booked (runoff, a leak, a blocked emitter, deep
+    percolation, or the probe); wetter means more than booked. Each is a named finding for a field
+    check, not a correction of the balance or of the calibration.
+    """
+    applied = _num(applied_mm)
+    if applied is None or applied <= 0 or not disagreement.get("compared"):
+        return {"checked": False}
+    gap = disagreement["gap_mm"]  # balance minus probe: negative = probe drier than booked
+    if abs(gap) <= disagreement["limit_mm"]:
+        verdict = "irrigation_response_as_expected"
+    elif gap < 0:
+        verdict = "irrigation_response_less_than_booked"
+    else:
+        verdict = "irrigation_response_more_than_booked"
+    return {"checked": True, "applied_mm": applied, "gap_mm": gap, "verdict": verdict}
+
+
 def calibrated_prior_depletion(
     reading: dict | None, records: list[dict], zone: dict
 ) -> tuple[float | None, dict]:
