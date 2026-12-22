@@ -91,11 +91,12 @@ tables:
     writers: [sahool-platform]
     readers: []
     source: "migrations/v9_auth_improvements.sql"
+  # DW-03: auth's own append-only audit (v314).
   auth_audit_log:
     owner: auth
     writers: [auth]
     readers: []
-    source: "migrations/v314_auth_audit_log.sql"  # DW-03: auth's own append-only audit
+    source: "migrations/v314_auth_audit_log.sql"
   automation_rules:
     owner: sahool-platform
     writers: [sahool-platform]
