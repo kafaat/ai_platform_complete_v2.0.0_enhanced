@@ -19510,7 +19510,8 @@
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/notifications.py",
-        "services/sahool-platform/tests/test_notification_delivery_transitions.py"
+        "services/sahool-platform/tests/test_notification_delivery_transitions.py",
+        "shared/notification_delivery_state.py"
       ],
       "created_in": "v83_notification_delivery.sql",
       "has_tenant_id": true,

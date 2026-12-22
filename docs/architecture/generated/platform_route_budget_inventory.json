@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 626
   },
-  "inventory_sha256": "86cf104fe440cacc28d7118326242961db371e5c2592399985398fb3b095a463",
+  "inventory_sha256": "25ed49c6032fa13b724404d4c879e6edc30217f060692b8356ea352fcc2dc3ba",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "e4d469c3ef2d41dee4ec92ab8419adde9dcdfd633b0c86d94e9d7ad4a0f85bc0"
+    "policy_sha256": "cc557b33cd71281942e78e00cd0dff86a181c000385d6d6389c012ccfdeb1813"
   },
   "routes": [
     {
@@ -1778,7 +1778,7 @@
     {
       "classification": "domain",
       "function": "get_notification_preferences",
-      "line": 77,
+      "line": 83,
       "method": "GET",
       "path": "/api/v1/notifications/preferences",
       "source": "api/routers/notifications.py"
@@ -4098,7 +4098,7 @@
     {
       "classification": "domain",
       "function": "upsert_notification_delivery",
-      "line": 202,
+      "line": 208,
       "method": "POST",
       "path": "/api/v1/notifications/delivery",
       "source": "api/routers/notifications.py"
@@ -4642,7 +4642,7 @@
     {
       "classification": "domain",
       "function": "notification_delivery_attempt",
-      "line": 465,
+      "line": 458,
       "method": "POST",
       "path": "/internal/notifications/delivery/attempts",
       "source": "api/routers/notifications.py"
@@ -5026,7 +5026,7 @@
     {
       "classification": "domain",
       "function": "update_notification_preferences",
-      "line": 107,
+      "line": 113,
       "method": "PUT",
       "path": "/api/v1/notifications/preferences",
       "source": "api/routers/notifications.py"

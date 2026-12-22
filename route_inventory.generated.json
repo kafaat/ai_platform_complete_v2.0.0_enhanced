@@ -6466,7 +6466,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/notifications.py",
-    "line": 81,
+    "line": 87,
     "method": "GET",
     "path": "/api/v1/notifications/preferences",
     "function": "get_notification_preferences"
@@ -6474,7 +6474,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/notifications.py",
-    "line": 111,
+    "line": 117,
     "method": "PUT",
     "path": "/api/v1/notifications/preferences",
     "function": "update_notification_preferences"
@@ -6482,7 +6482,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/notifications.py",
-    "line": 206,
+    "line": 212,
     "method": "POST",
     "path": "/api/v1/notifications/delivery",
     "function": "upsert_notification_delivery"
@@ -6490,7 +6490,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/notifications.py",
-    "line": 466,
+    "line": 459,
     "method": "POST",
     "path": "/internal/notifications/delivery/attempts",
     "function": "notification_delivery_attempt"
@@ -6498,7 +6498,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/notifications.py",
-    "line": 571,
+    "line": 564,
     "method": "WEBSOCKET",
     "path": "/api/v1/notifications/ws",
     "function": "notifications_ws"

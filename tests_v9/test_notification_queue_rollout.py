@@ -289,9 +289,8 @@ async def test_ready_requires_all_provisioned_bindings_and_rejects_drift(broker)
 async def test_real_postgres_serializes_old_and_new_stream_receipts(broker):
     url = dependency(os.getenv("NOTIFICATION_TEST_DATABASE_URL"), "NOTIFICATION_TEST_DATABASE_URL")
     admin = await asyncpg.connect(url)
-    await admin.execute(
-        (ROOT / "migrations/v83_notification_delivery.sql").read_text(encoding="utf-8")
-    )
+    for migration in ("v83_notification_delivery.sql", "v313_notification_delivery_claims.sql"):
+        await admin.execute((ROOT / "migrations" / migration).read_text(encoding="utf-8"))
     # The receipt is written as a real restricted role, with FORCE RLS active.
     await admin.execute("CREATE ROLE notification_rollout_test NOLOGIN")
     await admin.execute("GRANT USAGE ON SCHEMA public TO notification_rollout_test")
@@ -313,9 +312,40 @@ async def test_real_postgres_serializes_old_and_new_stream_receipts(broker):
         await release.wait()
         return True
 
+    from shared.notification_delivery_state import CLAIM_SQL, ENSURE_ROW_SQL, REPORT_SQL
+
+    async def platform(tenant, action, body):
+        """DW-01: the platform owns the receipt. Its claim and report statements run here as
+        the restricted role, under the tenant's RLS (the route itself needs the platform's
+        dependencies, which this broker job does not install)."""
+        scope = (tenant, body["alert_key"], body["channel"])
+        async with pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+            if action == "claim":
+                await conn.execute(ENSURE_ROW_SQL, *scope, body.get("reason"))
+                row = await conn.fetchrow(CLAIM_SQL, *scope, 120)
+                if row is not None:
+                    return {
+                        "claimed": True,
+                        "status": row["status"],
+                        "claim_token": str(row["claim_token"]),
+                    }
+                held = await conn.fetchrow(
+                    "SELECT status, claimed_until > now() AS held FROM notification_delivery"
+                    " WHERE tenant_id = $1::uuid AND alert_key = $2 AND channel = $3",
+                    *scope,
+                )
+                return {"claimed": False, "status": held["status"], "held": bool(held["held"])}
+            row = await conn.fetchrow(
+                REPORT_SQL, *scope, body["claim_token"], body["status"], body["error"]
+            )
+            assert row is not None, "the holder of the claim reports its outcome"
+            return {"written": True, "status": row["status"]}
+
     async def handler(msg):
         agent = load_agent(f"notification_receipt_{msg.metadata.consumer}")
         agent.get_pool = AsyncMock(return_value=pool)
+        agent._platform_delivery_call = platform
 
         async def dispatch(data):
             await agent._deliver_channel(data, "email", provider)
@@ -341,19 +371,17 @@ async def test_real_postgres_serializes_old_and_new_stream_receipts(broker):
         await second.flush()
         await broker.js.publish(SUBJECT, json.dumps({"tenant_id": TENANT, "user_id": "7"}).encode())
         await asyncio.wait_for(started.wait(), 5)
-        for _ in range(100):
-            blocked = await admin.fetchval(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE datname=current_database() AND wait_event_type='Lock'"
-            )
-            if blocked:
-                break
-            await asyncio.sleep(0.02)
-        assert blocked, "The other generation must actually wait for the receipt transaction"
+        # While the first generation's send is in flight, the other one finds the receipt
+        # claimed (v313), does not call the provider, and leaves the message owed (nak).
+        early = await asyncio.wait_for(completions.get(), 5)
+        held = await admin.fetchrow(
+            "SELECT status, claim_token IS NOT NULL AS claimed FROM notification_delivery"
+        )
+        assert dict(held) == {"status": "queued", "claimed": True}
         assert calls == ["stub-provider"]
         release.set()
-        completed = [await asyncio.wait_for(completions.get(), 5) for _ in range(2)]
-        assert set(completed) == {LEGACY, consumers.queue_name(LEGACY)}
+        late = await asyncio.wait_for(completions.get(), 5)
+        assert {early, late} == {LEGACY, consumers.queue_name(LEGACY)}
         assert calls == ["stub-provider"]
         rows = await admin.fetch("SELECT alert_key, status FROM notification_delivery")
         assert [dict(row) for row in rows] == [

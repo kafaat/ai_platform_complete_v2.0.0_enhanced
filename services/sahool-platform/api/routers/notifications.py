@@ -43,7 +43,13 @@ from api.platform_runtime import (
     tenant_connection,
 )
 from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
-from shared.notification_delivery_state import STATUSES, transition_guard_sql
+from shared.notification_delivery_state import (
+    CLAIM_SQL,
+    ENSURE_ROW_SQL,
+    REPORT_SQL,
+    STATUSES,
+    transition_guard_sql,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -327,19 +333,8 @@ class DeliveryReportRequest(BaseModel):
     error: str | None = Field(default=None, max_length=300)
 
 
-_CLAIM_SQL = """UPDATE notification_delivery
-    SET claim_token = gen_random_uuid(),
-        claimed_until = now() + make_interval(secs => $4)
-  WHERE tenant_id = $1::uuid AND alert_key = $2 AND channel = $3
-    AND status NOT IN ('sent', 'delivered')
-    AND (claimed_until IS NULL OR claimed_until < now())
-  RETURNING status, claim_token"""
-
-_REPORT_SQL = f"""UPDATE notification_delivery
-    SET status = $5, error = $6, updated_at = now(), claim_token = NULL, claimed_until = NULL
-  WHERE tenant_id = $1::uuid AND alert_key = $2 AND channel = $3 AND claim_token = $4::uuid
-    AND {transition_guard_sql("status", "$5", "error", "$6")}
-  RETURNING delivery_id, status, updated_at"""
+_CLAIM_SQL = CLAIM_SQL
+_REPORT_SQL = REPORT_SQL
 
 
 def _agent_actor(tenant_id: str) -> UserSchema:
@@ -361,9 +356,7 @@ async def claim_notification_delivery(req: DeliveryClaimRequest, request: Reques
     try:
         async with tenant_connection(actor) as conn:
             await conn.execute(
-                "INSERT INTO notification_delivery (tenant_id, alert_key, channel, status, error) "
-                "VALUES ($1::uuid, $2, $3, 'queued', $4) "
-                "ON CONFLICT (tenant_id, alert_key, channel) DO NOTHING",
+                ENSURE_ROW_SQL,
                 req.tenant_id,
                 req.alert_key,
                 req.channel,

@@ -32,7 +32,7 @@
       "raw": 3696
     },
     "test_dependency_files": 2336,
-    "test_dependency_edges": 7363,
+    "test_dependency_edges": 7364,
     "test_dependency_bounded_files": 1365,
     "test_dependency_unresolved_relations": 22
   },
@@ -102539,7 +102539,6 @@
       "test": "tests_v9/test_notification_queue_rollout.py",
       "bounded": false,
       "unbounded_reasons": [
-        "reads_repository_data_file",
         "subprocess"
       ],
       "edges": [
@@ -102562,6 +102561,11 @@
           "source": "shared/notification_consumers.py",
           "kind": "import",
           "line": 26
+        },
+        {
+          "source": "shared/notification_delivery_state.py",
+          "kind": "import",
+          "line": 315
         }
       ],
       "unresolved": []
