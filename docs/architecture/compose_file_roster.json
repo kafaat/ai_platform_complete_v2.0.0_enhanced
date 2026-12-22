@@ -101,6 +101,15 @@
       ],
       "purpose": "قاعدةُ PostGIS زائلة لبوّابة IRR-F01 المحلّيّة."
     },
+    "scripts/dev/compose.local-cache.yml": {
+      "role": "test_stack",
+      "consumers": [
+        "scripts/dev/local_build.sh",
+        "scripts/dev/local_build.ps1",
+        "docs/runbooks/ALIBABA_PYPI_MIRROR.md"
+      ],
+      "purpose": "مكدّسُ أدوات تطوير محلّيّ مستقلّ (devpi وapt-cacher-ng) يخزّن اعتماديّات البناء مؤقّتاً على جهاز المطوّر؛ مستقلٌّ لا يُعيد اسم خدمةٍ من الأساس، ومنافذه على 127.0.0.1 فقط، ولا يقرؤه الإنتاج ولا CI ولا Railway. سُجّل بدور test_stack لأنّه أقرب الأدوار الثلاثة (مستقلّ، زائل، لا ينضمّ إلى شبكة الأساس)."
+    },
     "docker-compose.erpnext.yml": {
       "role": "companion",
       "consumers": [
