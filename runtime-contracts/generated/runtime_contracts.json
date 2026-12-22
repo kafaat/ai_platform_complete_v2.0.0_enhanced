@@ -1110,6 +1110,7 @@
         "NUM_CTX",
         "OLLAMA_BASE_URL",
         "QDRANT_URL",
+        "RAG_GENERATION_TIMEOUT_S",
         "RAG_INIT_BACKOFF_BASE_S",
         "RAG_INIT_BACKOFF_CAP_S",
         "RAG_INIT_MAX_ATTEMPTS",

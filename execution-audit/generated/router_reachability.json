@@ -325,7 +325,7 @@
     },
     {
       "kind": "app",
-      "line": 1079,
+      "line": 1098,
       "module": "services.local-ai-rag.main",
       "node_id": "services.local-ai-rag.main:app",
       "route_count": 5,
@@ -3387,7 +3387,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "ebfb19033378ef8d265c5e6a564106b1dd378930a8ced280ca132cbc6a8b93aa",
+  "inventory_sha256": "53f388b6fdf34b5a82c5bb118722b51573e4effc2d1da760f030ca26b5676415",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {

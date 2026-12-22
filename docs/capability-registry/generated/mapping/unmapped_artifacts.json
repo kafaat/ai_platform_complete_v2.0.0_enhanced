@@ -13724,6 +13724,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_local_ai_rag_generation_deadline.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_local_ai_rag_init_retry.py",
     "kind": "tests"
   },

@@ -174,8 +174,8 @@ field-segmentation,services/field-segmentation/main.py,602,POST,/v1/segment,segm
 guardrails-engine,services/guardrails-engine/routers/health.py,23,GET,/healthz,healthz
 guardrails-engine,services/guardrails-engine/routers/health.py,23,GET,/health,healthz
 guardrails-engine,services/guardrails-engine/routers/health.py,28,GET,/readyz,readyz
-guardrails-engine,services/guardrails-engine/routers/health.py,47,GET,/metrics,metrics_endpoint
-guardrails-engine,services/guardrails-engine/routers/health.py,55,GET,/runtime-identity,runtime_identity
+guardrails-engine,services/guardrails-engine/routers/health.py,50,GET,/metrics,metrics_endpoint
+guardrails-engine,services/guardrails-engine/routers/health.py,58,GET,/runtime-identity,runtime_identity
 guardrails-engine,services/guardrails-engine/routers/validation.py,28,POST,/v1/validate,validate_action
 guardrails-engine,services/guardrails-engine/routers/validation.py,42,POST,/v1/approve/{workflow_id},approve_workflow
 guardrails-engine,services/guardrails-engine/routers/validation.py,71,GET,/v1/workflow/{workflow_id},get_workflow
@@ -199,11 +199,11 @@ knowledge-graph,services/knowledge-graph/main.py,227,POST,/v1/nodes,upsert_node
 knowledge-graph,services/knowledge-graph/main.py,240,POST,/v1/edges,upsert_edge
 knowledge-graph,services/knowledge-graph/main.py,257,GET,/v1/edges,edges
 knowledge-graph,services/knowledge-graph/main.py,282,POST,/graphql,graphql
-local-ai-rag,services/local-ai-rag/main.py,1123,POST,/v1/query,query_endpoint
-local-ai-rag,services/local-ai-rag/main.py,1140,POST,/v1/ingest,ingest_endpoint
-local-ai-rag,services/local-ai-rag/main.py,1201,GET,/healthz,healthz
-local-ai-rag,services/local-ai-rag/main.py,1219,GET,/health,legacy_health
-local-ai-rag,services/local-ai-rag/main.py,1224,GET,/readyz,readyz
+local-ai-rag,services/local-ai-rag/main.py,1142,POST,/v1/query,query_endpoint
+local-ai-rag,services/local-ai-rag/main.py,1159,POST,/v1/ingest,ingest_endpoint
+local-ai-rag,services/local-ai-rag/main.py,1220,GET,/healthz,healthz
+local-ai-rag,services/local-ai-rag/main.py,1238,GET,/health,legacy_health
+local-ai-rag,services/local-ai-rag/main.py,1243,GET,/readyz,readyz
 mcp_servers,services/mcp_servers/generic_context_server.py,213,GET,/healthz,healthz
 mcp_servers,services/mcp_servers/generic_context_server.py,218,GET,/readyz,readyz
 mcp_servers,services/mcp_servers/generic_context_server.py,227,GET,/v1/mcp/tools,list_tools
