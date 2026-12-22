@@ -1,0 +1,152 @@
+"""Calibrated soil moisture reaches the water balance (SM-01..SM-09), and only when approved."""
+
+from __future__ import annotations
+
+import pytest
+from api.soil_moisture_calibration import (
+    PRODUCT_TYPE,
+    apply_calibration,
+    calibrated_prior_depletion,
+    depletion_from_vwc,
+    select_calibration,
+)
+from api.water_ledger_auto import compute_daily_ledger_entry
+
+pytestmark = pytest.mark.unit
+
+READING = {
+    "observation_id": "obs-1",
+    "source_id": "probe-7",
+    "value": 25.0,
+    "depth_from_cm": 10,
+    "depth_to_cm": 30,
+    "observed_at": "2026-12-20T06:00:00+03:00",
+}
+# Loam-like root zone: FC 0.30, WP 0.15, TAW 90 mm (0.15 x 600 mm).
+ZONE = {"field_capacity": 0.30, "wilting_point": 0.15, "taw_mm": 90.0, "raw_mm": 45.0}
+
+
+def _cal(slope=0.9, intercept=-2.0, **over):
+    payload = {
+        "slope": slope,
+        "intercept": intercept,
+        "unit": "vwc_pct",
+        "rmse_vwc_pct": 1.7,
+        "sample_count": 6,
+        "reference_method": "gravimetric_105C",
+        "source_ids": ["probe-7"],
+        "depth_from_cm": 10,
+        "depth_to_cm": 30,
+        "valid_from": "2026-12-01T00:00:00+03:00",
+        "valid_until": "2027-03-01T00:00:00+03:00",
+        "approved_by": "agronomist-1",
+    }
+    payload.update(over.pop("payload", {}))
+    return {
+        "calibration_id": over.pop("calibration_id", "cal-1"),
+        "product_type": PRODUCT_TYPE,
+        "status": over.pop("status", "approved"),
+        "payload": payload,
+        **over,
+    }
+
+
+def test_the_raw_reading_is_kept_beside_the_corrected_one():
+    out = apply_calibration(25.0, _cal())
+    assert out["raw_vwc_pct"] == 25.0 and out["corrected_vwc_pct"] == 20.5
+    assert out["uncertainty_vwc_pct"] == 1.7 and out["calibration_id"] == "cal-1"
+
+
+def test_depletion_from_the_corrected_reading_with_its_uncertainty():
+    out = depletion_from_vwc(
+        20.5, field_capacity=0.30, wilting_point=0.15, taw_mm=90.0, rmse_vwc_pct=1.7
+    )
+    # 90 * (0.30 - 0.205) / 0.15 = 57.0 mm; sigma 90 * 0.017 / 0.15 = 10.2 mm
+    assert (out["depletion_mm"], out["uncertainty_mm"]) == (57.0, 10.2)
+    assert "sensor_point_taken_as_root_zone_mean" in out["notes"]
+
+
+def test_readings_beyond_the_hydraulic_limits_are_clipped_and_said():
+    wet = depletion_from_vwc(
+        35.0, field_capacity=0.30, wilting_point=0.15, taw_mm=90.0, rmse_vwc_pct=1
+    )
+    dry = depletion_from_vwc(
+        10.0, field_capacity=0.30, wilting_point=0.15, taw_mm=90.0, rmse_vwc_pct=1
+    )
+    assert wet["depletion_mm"] == 0.0 and "reading_above_field_capacity" in wet["notes"]
+    assert dry["depletion_mm"] == 90.0 and "reading_below_wilting_point" in dry["notes"]
+
+
+@pytest.mark.parametrize(
+    "record,reason",
+    [
+        (_cal(status="draft"), "calibration_not_approved"),
+        (_cal(payload={"unit": "gwc_pct"}), "calibration_unit_not_volumetric"),
+        (_cal(payload={"sample_count": 2}), "calibration_reference_samples_insufficient"),
+        (_cal(payload={"approved_by": ""}), "calibration_approver_missing"),
+        (_cal(payload={"slope": 3.0}), "calibration_slope_out_of_range"),
+        (
+            _cal(payload={"valid_until": "2026-12-10T00:00:00+03:00"}),
+            "calibration_expired_or_not_yet_valid",
+        ),
+        (_cal(payload={"source_ids": ["probe-9"]}), "calibration_other_sensor"),
+        (_cal(payload={"depth_to_cm": 60}), "calibration_other_depth"),
+    ],
+)
+def test_no_unapproved_expired_or_out_of_scope_calibration_is_applied(record, reason):
+    assert select_calibration(READING, [record]) == (None, reason)
+    dr, why = calibrated_prior_depletion(READING, [record], ZONE)
+    assert dr is None and why == {"used": False, "reason": reason}
+
+
+def test_no_calibration_no_value_and_no_invented_coefficients():
+    assert calibrated_prior_depletion(READING, [], ZONE) == (
+        None,
+        {"used": False, "reason": "no_calibration"},
+    )
+    assert calibrated_prior_depletion(None, [_cal()], ZONE)[1]["reason"] == "no_sensor_reading"
+
+
+def test_an_out_of_range_reading_is_refused_not_clamped():
+    bad = {**READING, "value": 140.0}
+    assert calibrated_prior_depletion(bad, [_cal()], ZONE)[1]["reason"] == "raw_reading_invalid"
+
+
+def test_a_texture_fallback_zone_without_measured_hydraulics_is_not_anchored():
+    zone = {"taw_mm": 90.0, "raw_mm": 45.0}  # no field capacity / wilting point
+    assert (
+        calibrated_prior_depletion(READING, [_cal()], zone)[1]["reason"]
+        == "root_zone_hydraulics_unknown"
+    )
+
+
+def test_the_version_valid_at_the_readings_time_applies():
+    old = _cal(calibration_id="cal-old", slope=1.0, intercept=0.0)
+    new = _cal(calibration_id="cal-new", payload={"valid_from": "2026-12-15T00:00:00+03:00"})
+    before = {**READING, "observed_at": "2026-12-10T06:00:00+03:00"}
+    assert select_calibration(before, [old, new])[0]["calibration_id"] == "cal-old"
+    assert select_calibration(READING, [old, new])[0]["calibration_id"] == "cal-new"
+
+
+def _ledger(prior):
+    return compute_daily_ledger_entry(
+        prev_depletion_mm=prior,
+        taw_mm=ZONE["taw_mm"],
+        raw_mm=ZONE["raw_mm"],
+        et0_mm=6.0,
+        kc=1.0,
+        rain_mm=0.0,
+        irrigation_mm=0.0,
+    )
+
+
+def test_changing_the_approved_coefficients_changes_the_balance_and_the_decision():
+    """SM-06: the decisive behavioural check, through the real daily ledger function."""
+    dry, _ = calibrated_prior_depletion(READING, [_cal(slope=0.9, intercept=-2.0)], ZONE)
+    wet, _ = calibrated_prior_depletion(READING, [_cal(slope=1.0, intercept=0.0)], ZONE)
+    assert (dry, wet) == (57.0, 30.0)  # theta 20.5 % vs 25.0 %
+    dry_day, wet_day = _ledger(dry), _ledger(wet)
+    assert dry_day["depletion_mm"] == 63.0 and wet_day["depletion_mm"] == 36.0
+    # RAW is 45 mm: the drier calibration crosses the irrigation threshold, the wetter does not.
+    assert dry_day["depletion_mm"] > ZONE["raw_mm"] > wet_day["depletion_mm"]
+    assert dry_day["deficit_mm"] != wet_day["deficit_mm"]
