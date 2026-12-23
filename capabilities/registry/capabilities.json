@@ -322,7 +322,7 @@
         "ANY /api/field-forms/{path:path} @ services/sahool-platform/api/routers/service_proxy.py:350",
         "DELETE /api/v1/fields/{field_id} @ services/sahool-platform/api/routers/fields.py:1610",
         "DELETE /api/v1/gis/cloud-native/locks/{field_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:668",
-        "GET / @ services/field-management-service/main.py:308",
+        "GET / @ services/field-management-service/main.py:317",
         "GET /api/v1/admin/break-glass/{token}/fields @ services/sahool-platform/api/routers/break_glass.py:351",
         "GET /api/v1/agro/kc-timeseries/{field_id} @ services/sahool-platform/api/routers/kc_timeseries.py:136",
         "GET /api/v1/agro/kc-timeseries/{field_id}/compare @ services/sahool-platform/api/routers/kc_timeseries.py:152",
@@ -635,7 +635,7 @@
         "POST /api/v1/crop-twin/decision-candidate @ services/sahool-platform/api/routers/crop_twin.py:308",
         "POST /api/v1/crop-twin/decision/profit-aware @ services/sahool-platform/api/routers/crop_twin.py:618",
         "POST /api/v1/fields/{field_id}/rotations @ services/sahool-platform/api/routers/fields.py:3182",
-        "POST /api/v1/recommendations/candidates @ services/sahool-platform/api/routers/recommendations.py:481"
+        "POST /api/v1/recommendations/candidates @ services/sahool-platform/api/routers/recommendations.py:510"
       ],
       "ui_consumers": [],
       "mobile_consumers": [
@@ -2168,7 +2168,7 @@
         "GET /api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2147",
         "GET /api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2161",
         "GET /api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2252",
-        "GET /api/v1/weather/tile-series/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2841",
+        "GET /api/v1/weather/tile-series/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2857",
         "GET /healthz @ services/raster-service/routers/observability.py:35",
         "GET /internal/v1/observation-outbox @ services/raster-service/routers/observation_feed.py:99",
         "GET /metrics @ services/raster-service/routers/observability.py:40",
@@ -3365,15 +3365,15 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "GET /api/v1/recommendations/engines @ services/sahool-platform/api/routers/recommendations.py:408",
-        "GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:762",
+        "GET /api/v1/recommendations/engines @ services/sahool-platform/api/routers/recommendations.py:437",
+        "GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:791",
         "GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2400",
         "POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:201",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:699",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:433",
         "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:106",
-        "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:591",
-        "POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2740",
+        "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:620",
+        "POST /api/v1/weather/recommendations/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2756",
         "POST /api/v1/work-orders/from-recommendation @ services/sahool-platform/api/routers/agro_intelligence.py:380",
         "POST /v1/recommendation-outcomes @ services/decision-service/main.py:1253"
       ],
@@ -3925,7 +3925,7 @@
         "POST /api/v1/fields/{field_id}/prescriptions @ services/sahool-platform/api/routers/prescriptions.py:215",
         "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747",
         "POST /v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1068",
-        "POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:451"
+        "POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:413"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -5166,7 +5166,7 @@
         "POST /internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:302",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/human-review-events @ services/scout-ingest-service/human_review_api.py:169",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events @ services/scout-ingest-service/treatment_review_api.py:175",
-        "POST /v1/approvals/approve @ services/ai_agronomist/main.py:242",
+        "POST /v1/approvals/approve @ services/ai_agronomist/main.py:204",
         "POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42",
         "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:952",
         "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2617",
@@ -5510,7 +5510,7 @@
         "POST /api/v1/outcome/measure @ services/sahool-platform/api/routers/outcome.py:72",
         "POST /api/v1/outcome/record @ services/sahool-platform/api/routers/decision_record.py:508",
         "POST /api/v1/outcomes/{outcome_id}/learning-attribution @ services/sahool-platform/api/routers/decision_review.py:487",
-        "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:591",
+        "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:620",
         "POST /v1/execution-requests/{execution_request_id}/remote-sensing-outcome @ services/vegetation-analysis-service/routers/outcomes.py:66",
         "POST /v1/execution-requests/{execution_request_id}/verify-outcome @ services/decision-service/main.py:2343",
         "POST /v1/fields/{field_id}/soil/outcomes @ services/soil-service/routers/p4_workflow.py:131",

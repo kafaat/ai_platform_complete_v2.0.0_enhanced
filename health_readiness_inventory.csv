@@ -1,8 +1,8 @@
 file,function,path,line,has_status,has_service,has_ready_or_implemented,verdict
 services/agriai-engine/main.py,healthz,/healthz,58,True,True,True,ok
 services/agriai-engine/main.py,readyz,/readyz,68,True,True,True,ok
-services/ai_agronomist/main.py,healthz,/healthz,200,True,True,True,ok
-services/ai_agronomist/main.py,readyz,/readyz,529,True,True,True,ok
+services/ai_agronomist/main.py,healthz,/healthz,162,True,True,True,ok
+services/ai_agronomist/main.py,readyz,/readyz,491,True,True,True,ok
 services/decision-service/main.py,healthz,/healthz,573,True,True,True,ok
 services/decision-service/main.py,readyz,/readyz,578,True,True,True,ok
 services/edge-inference/main.py,health_check,/healthz,209,True,True,True,ok

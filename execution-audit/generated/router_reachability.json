@@ -82,7 +82,7 @@
     },
     {
       "kind": "app",
-      "line": 148,
+      "line": 110,
       "module": "services.ai_agronomist.main",
       "node_id": "services.ai_agronomist.main:app",
       "route_count": 13,
@@ -1783,7 +1783,7 @@
     },
     {
       "kind": "router",
-      "line": 68,
+      "line": 72,
       "module": "services.sahool-platform.api.routers.recommendations",
       "node_id": "services.sahool-platform.api.routers.recommendations:router",
       "route_count": 8,
@@ -2551,7 +2551,7 @@
     },
     {
       "expression": "scouting_drafts.router",
-      "line": 166,
+      "line": 128,
       "module": "services/ai_agronomist/main.py",
       "prefix": null,
       "resolved": true,
@@ -3414,7 +3414,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "abac541005d72419ae56f26a430640b9040f053600da04d1de37359a7136aa6c",
+  "inventory_sha256": "9f860f3bc6a19cac4e06cb2bb648ec087cd9fdc71c33d8e6b6537f5199fa3932",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5090,7 +5090,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 68,
+      "line": 72,
       "module": "services.sahool-platform.api.routers.recommendations",
       "node_id": "services.sahool-platform.api.routers.recommendations:router",
       "route_count": 8,

@@ -9,7 +9,7 @@
       "registrations": [
         {
           "function": "root",
-          "line": 308,
+          "line": 317,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/",
@@ -63,7 +63,7 @@
         },
         {
           "function": "contract",
-          "line": 284,
+          "line": 293,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/contract",
@@ -261,7 +261,7 @@
         },
         {
           "function": "healthz",
-          "line": 200,
+          "line": 162,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/healthz",
@@ -508,7 +508,7 @@
         },
         {
           "function": "metrics",
-          "line": 467,
+          "line": 429,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/metrics",
@@ -643,7 +643,7 @@
         },
         {
           "function": "readyz",
-          "line": 529,
+          "line": 491,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/readyz",
@@ -1171,7 +1171,7 @@
       "registrations": [
         {
           "function": "query",
-          "line": 598,
+          "line": 560,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/query",
@@ -1202,7 +1202,7 @@
         },
         {
           "function": "recommend",
-          "line": 658,
+          "line": 620,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/recommend",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1173,
-  "route_inventory_sha256": "6948321f294f4ed8cd1cc2e8ecee3a886a46ea7df0b61a3bba4dca21a545eb10",
+  "route_inventory_sha256": "be6652a14bf611b9b60bf54e1e446fa1a2e5b5743b6b7d453d2be4a3b55dd063",
   "runtime_verified": false,
   "schema_version": 1
 }

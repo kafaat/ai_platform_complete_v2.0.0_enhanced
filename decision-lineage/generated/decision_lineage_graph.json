@@ -3213,7 +3213,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 497,
+      "evidence_count": 498,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3471,6 +3471,7 @@
         "services/sahool-platform/api/routers/soil_sampling.py",
         "services/sahool-platform/api/routers/sync.py",
         "services/sahool-platform/api/routers/tasks.py",
+        "services/sahool-platform/api/routers/weather.py",
         "services/sahool-platform/api/routers/yield_interval.py",
         "services/sahool-platform/api/routers/yield_map_ingestion.py",
         "services/sahool-platform/api/season_models.py",
@@ -4339,7 +4340,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 77,
-      "target_evidence_count": 497,
+      "target_evidence_count": 498,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4349,5 +4350,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "4968f4082f9075c08cdd1e65bf5533cd805f5f3d614037cf089cadd7136b0c1b"
+  "content_sha256": "db252a62d8d1ebfd583d5f7eb20a3aa1e5dbbf86cf961456299b4d86860db87b"
 }

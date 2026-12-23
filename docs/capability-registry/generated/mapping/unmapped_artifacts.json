@@ -11780,6 +11780,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/fixtures/v318_event_identity_and_trace_threads.sql",
+    "kind": "database"
+  },
+  {
     "path": "tests_v9/golden_advisor/test_advisor_golden_eval.py",
     "kind": "tests"
   },

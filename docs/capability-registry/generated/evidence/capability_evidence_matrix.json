@@ -2014,6 +2014,7 @@
         "runtime_verified": "consistent_with_authority"
       },
       "integration_test_paths": [
+        "tests_v9/test_api_writes_persist_live_pg.py",
         "tests_v9/test_farm_access_scope_live_pg.py",
         "tests_v9/test_farm_book_receipt_scope_live_pg.py",
         "tests_v9/test_farm_book_settlement_guards_live_pg.py",
@@ -2309,6 +2310,11 @@
           "evidence_type": "unit",
           "path": "shared/test_autonomous_farm_os_phase9.py",
           "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_api_writes_persist_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -7411,7 +7417,6 @@
       "integration_test_paths": [
         "frontend/e2e/maphub-webgl.spec.ts",
         "services/scout-ingest-service/tests/test_media_live.py",
-        "tests_v9/test_api_writes_persist_live_pg.py",
         "tests_v9/test_field_task_scouting_anomaly_live_pg.py",
         "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
         "tests_v9/test_scouting_verification_bridge_counterexamples_live_pg.py",
@@ -7503,11 +7508,6 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_advisor_scouting_drafts.py",
           "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "integration",
-          "path": "tests_v9/test_api_writes_persist_live_pg.py",
-          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "unit",
@@ -11842,6 +11842,7 @@
         "tests_v9/test_dispatch_decisions_integration.py",
         "tests_v9/test_event_history_contract_live_pg.py",
         "tests_v9/test_field_aggregate_ports_integration.py",
+        "tests_v9/test_field_task_relay_live_pg.py",
         "tests_v9/test_fii_rls_write_fail_closed_postgres.py",
         "tests_v9/test_hourly_mpc_schedule_writer_live_pg.py",
         "tests_v9/test_imagery_automation_rls_live_pg.py",
@@ -12127,6 +12128,11 @@
         },
         {
           "evidence_type": "integration",
+          "path": "tests_v9/test_field_task_relay_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
           "path": "tests_v9/test_fii_rls_write_fail_closed_postgres.py",
           "signal": "pytest.mark.integration"
         },
@@ -12258,11 +12264,6 @@
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_rs_anomaly_postgres_store_static.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_scout_photo_evidence_contract.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -12427,7 +12428,6 @@
         "tests_v9/test_rls_tenant_coverage.py",
         "tests_v9/test_roadmap_phase23.py",
         "tests_v9/test_rs_anomaly_postgres_store_static.py",
-        "tests_v9/test_scout_photo_evidence_contract.py",
         "tests_v9/test_security_review_fixes.py",
         "tests_v9/test_tenant_guc_name_convergence_guard.py",
         "tests_v9/test_v197_external_submissions_static.py",

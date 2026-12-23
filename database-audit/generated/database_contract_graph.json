@@ -14603,6 +14603,7 @@
         "services/sahool-platform/api/routers/admin.py",
         "services/sahool-platform/api/routers/field_workspace_timeline.py",
         "services/sahool-platform/api/routers/fields.py",
+        "services/sahool-platform/api/routers/tasks.py",
         "services/sahool-platform/api/yield_heuristics.py"
       ],
       "code_writers": [
@@ -16317,6 +16318,7 @@
         "services/sahool-platform/api/routers/operational_truth.py",
         "services/sahool-platform/api/routers/operations.py",
         "services/sahool-platform/api/routers/phenology.py",
+        "services/sahool-platform/api/routers/recommendations.py",
         "services/sahool-platform/api/routers/regional_bulletin.py",
         "services/sahool-platform/api/routers/reports.py",
         "services/sahool-platform/api/routers/season_workspace.py",

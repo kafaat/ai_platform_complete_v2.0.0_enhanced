@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "94b1c3891d65ec08ec7592ce4f28a1916843c203de009b7498499ba0601565c5"
+          "content": "d7f9bc62b3b6e7efde4126404611fa1b87b3d8356f00815303b052f93d76de54"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "62ee82607fa2d4e89043938c830816fa97512d65f74237239a5ad66b1575174b"
+          "content": "d732e812ffa26a1aedb455083b43841fb70389575d6acc9092b8fa59882d8c0c"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -11815,7 +11815,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b7b32cbb28f43c6c341b6a857c298f5fda3959e14ebb2b9d441eec972c9caea8"
+          "content": "082fb9592f109266f3eeac9e939d0fc2170a10735c532f76ac06419d04072eac"
         }
       ],
       "name": "migrations/v317_user_specialty_grants.sql",
@@ -19995,7 +19995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "86d2c4ab0a59896a21b1dad9126a87856ab97f43f1fdf825edef3b86d4eb70b1"
+          "content": "950ad905f3f268d09cd34baee16736012f2aa3ea032f0af2a0a50a24175b676e"
         }
       ],
       "name": "services/ai_agronomist/approval_authz.py",
@@ -20115,7 +20115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "96b2a6daeb5f127207e70693c4cc9c5eca979a4ab87e3ca7de2ebe48a86e808e"
+          "content": "4e732681806bda33e96a9508d7737378be7bddf2bc0b9e59abea772a3bb44f5a"
         }
       ],
       "name": "services/ai_agronomist/main.py",
@@ -22515,7 +22515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "01a255f0bdce196bd969d145ae6f1e7566ca1e3bf23a89fff9fe3d46fe0f21bd"
+          "content": "e5d4803dd252bad62b63119edcd86849a3052813b74a6bff2c27e9545bc0decd"
         }
       ],
       "name": "services/field-management-service/main.py",
@@ -22555,7 +22555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2abfc20fde7147dc0a095150742b44b5ff0e7afeead08cae718f660d9363d698"
+          "content": "23cac5ad592f70f3fbf973ed9b7c9abb9dadf76ad9de61a80dcabda25be5312d"
         }
       ],
       "name": "services/field-management-service/tests/test_field_management_service_contract.py",
@@ -28275,7 +28275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05df259e317404f0d5c915712d68ece05dbc02e9236513c05ee17bff44ec305c"
+          "content": "c3498b87f96ae1c3f54eee5c8e111a99213860b8fd22b85ef662b1efeb444fd9"
         }
       ],
       "name": "services/sahool-platform/api/event_catalog.py",
@@ -30915,7 +30915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9ad1c65b0848487512e785f09d85ec36d94748f360af207fc6620b11f2d83907"
+          "content": "8d3320340f8861bab855cb78fd338e9cf14609a85de6c79b4bd2f604739596b8"
         }
       ],
       "name": "services/sahool-platform/api/routers/recommendations.py",
@@ -31145,7 +31145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "43b25b1a0342495d33eba81dd6703696d1d0bcd24c7ea171adb861cd688e3a29"
+          "content": "5f4949d06adc1a432ef66231d9da40dbcbec03f4d0b18ad250b39d6a90cd9c77"
         }
       ],
       "name": "services/sahool-platform/api/routers/tasks.py",
@@ -31245,7 +31245,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2d53970dc206e8feb5b7e56dc61255c2fb47df6a596f55df0330cf6e99af97df"
+          "content": "b67b573bd8f94ac49b0bc423b0802077bd075bdf1019b4a6532d605536c2d0da"
         }
       ],
       "name": "services/sahool-platform/api/routers/weather.py",
@@ -37305,7 +37305,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2d6645688d163654b662ba1fec1ce2260476678a6c5e14779f1d5fe389e05c8b"
+          "content": "258ef3738a89d0878539de089ebba60b79c205502e2e60a01e87a5e9ef19420f"
         }
       ],
       "name": "services/sahool-platform/tests/test_event_catalog_completeness.py",
