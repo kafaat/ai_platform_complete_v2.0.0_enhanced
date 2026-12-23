@@ -721,7 +721,7 @@ def test_the_block_reaches_the_daily_mpc_route_and_the_runtime_orchestrator():
         tenant = str(uuid.uuid4())
         now = datetime.now(UTC)
         cases = {}
-        for kind in ("pending", "unvalidated", "validated", "clear"):
+        for kind in ("pending", "unvalidated", "validated", "late", "clear"):
             source, field = await seed(tenant)
             await admin.execute(
                 "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2::uuid)",
@@ -738,10 +738,9 @@ def test_the_block_reaches_the_daily_mpc_route_and_the_runtime_orchestrator():
                     source,
                     {"sampled_at": (now - timedelta(days=1)).isoformat(), "ec_ds_m": "4.6"},
                 )
-            elif kind == "validated":
-                pending = (
-                    await _post(client, source, _certified(now - timedelta(days=1), "4.6"))
-                ).json()
+            elif kind in ("validated", "late"):
+                taken = now - timedelta(days=1 if kind == "validated" else 5)
+                pending = (await _post(client, source, _certified(taken, "4.6"))).json()
                 act(tenant)
                 await _post(client, source, {"approves_sample_id": pending["sample_id"]})
             cases[kind] = field
@@ -749,6 +748,7 @@ def test_the_block_reaches_the_daily_mpc_route_and_the_runtime_orchestrator():
             "pending": "WATER_QUALITY_HAZARD_PENDING_APPROVAL",
             "unvalidated": "WATER_QUALITY_UNVALIDATED_HAZARD",
             "validated": "WATER_SALINITY_LIMIT_EXCEEDED",
+            "late": "WATER_QUALITY_LATE_RESULT_UNRECONCILED",
         }
         for kind, field in cases.items():
             resp = await client.post(
@@ -767,11 +767,11 @@ def test_the_block_reaches_the_daily_mpc_route_and_the_runtime_orchestrator():
                 continue
             assert body["status"] == "blocked" and body["reason"] == "water_salinity_gate_blocked"
             [verdict] = body["source_verdicts"]
-            assert expected[kind] in verdict["blocking_reasons"], (kind, verdict)
+            assert verdict["blocking_reasons"] == [expected[kind]], (kind, verdict)
             assert "decision" not in body
             assert runtime._salinity_blocker(proof) is not None
             [proof_verdict] = proof["source_verdicts"]
-            assert expected[kind] in proof_verdict["blocking_reasons"], (kind, proof_verdict)
+            assert proof_verdict["blocking_reasons"] == [expected[kind]], (kind, proof_verdict)
 
     _run(case)
 
@@ -1158,16 +1158,9 @@ def test_m7_a_corrected_late_result_no_longer_blocks():
         act(tenant)
         approved = (await _post(client, source, {"approves_sample_id": lab["sample_id"]})).json()
         act(tenant)
-        corr = await _post(
-            client,
-            source,
-            {
-                **_certified(now - timedelta(days=3), "0"),
-                "ph": "7",
-                "corrects_sample_id": approved["sample_id"],
-            }
-            | {"ec_ds_m": None},
-        )
+        correction = _certified(now - timedelta(days=3), "1.9")
+        correction["corrects_sample_id"] = approved["sample_id"]
+        corr = await _post(client, source, correction)
         assert corr.status_code == 201, corr.text
         assert corr.json()["pending_second_approval"] is True
         [binding] = await read(tenant, field)
@@ -1903,8 +1896,8 @@ def test_a_chain_of_corrections_falls_back_to_the_last_result_nobody_rejected(re
 
 
 def test_every_spelling_of_the_source_id_takes_the_same_lock():
-    """B2: while one session holds an uncommitted above-limit result, an in-limit result sent
-    under any spelling of the same source waits, sees the block and needs two specialists."""
+    """B2: while one session holds an uncommitted approval of an above-limit result, an in-limit
+    result sent under any spelling of the same source waits and needs two specialists."""
     from urllib.parse import quote
 
     async def case(client, admin, act, seed, read):
@@ -1915,6 +1908,8 @@ def test_every_spelling_of_the_source_id_takes_the_same_lock():
         now = datetime.now(UTC)
         act(tenant)
         await _post(client, source, _certified(now - timedelta(days=1), "1.5"))
+        above = _certified(now - timedelta(minutes=2), "8")
+        above = await _record(tenant, source, str(uuid.uuid4()), above)
         holder = await asyncpg.connect(APP_URL)
         try:
             held = holder.transaction()
@@ -1922,7 +1917,7 @@ def test_every_spelling_of_the_source_id_takes_the_same_lock():
             await holder.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
             await record_water_quality(
                 holder,
-                WaterQualitySampleRequest(**_certified(now - timedelta(minutes=2), "8")),
+                WaterQualitySampleRequest(approves_sample_id=above["sample_id"]),
                 tenant_id=tenant,
                 source_id=source,
                 actor_id=str(uuid.uuid4()),
@@ -1985,12 +1980,16 @@ def test_a_specialist_needs_an_identity_and_one_person_is_one_in_any_spelling():
         [binding] = await read(tenant, field)
         assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_HAZARD_PENDING_APPROVAL"]
         # On another source: nobody's in-limit result does not become decision-grade, and the
-        # preventive stop is never refused.
-        other, field = await seed(tenant)
-        assert await _refusal(tenant, other, " ", _certified(now, "1")) == nobody
-        await _record(tenant, other, "", {"sampled_at": now, "ec_ds_m": "9"})
-        [binding] = await read(tenant, field)
-        assert binding["unvalidated_hazard_present"] is True
+        # preventive stop is never refused, certified or not.
+        for body, flag in (
+            ({"sampled_at": now, "ec_ds_m": "9"}, "unvalidated_hazard_present"),
+            (_certified(now, "9"), "pending_hazard_present"),
+        ):
+            other, field = await seed(tenant)
+            assert await _refusal(tenant, other, " ", _certified(now, "1")) == nobody
+            await _record(tenant, other, "", body)
+            [binding] = await read(tenant, field)
+            assert binding[flag] is True
 
     _run(case)
 
@@ -2074,16 +2073,17 @@ def test_a_rejected_result_clears_nothing_and_is_never_the_latest_evidence():
         await _reject_by_two(tenant, source, late)
         [binding] = await read(tenant, field)
         assert _gate(binding)["blocking_reasons"] == both
-        # Only the rejected result carries EC once the newer one is corrected to pH only.
+        # Only the rejected result carries EC once the EC of the newer one is withdrawn (a row
+        # the writer now refuses, F3).
         source, field = await seed(tenant)
         at = now - timedelta(hours=1)
         newer = await _by_two(tenant, source, _certified(at, "1.2"))
         late = await _by_two(tenant, source, _certified(now - timedelta(days=3), "5"))
         await _reject_by_two(tenant, source, late)
-        ph_only = _certified(at, "1", ph="7", corrects_sample_id=newer) | {"ec_ds_m": None}
-        ph_only = await _by_two(tenant, source, ph_only)
+        ev = {"recorded_by": "s", "corrects_sample_id": newer, "approves_sample_id": "p"}
+        await _insert_rows(admin, tenant, source, [(at, "certified", None, ev)])
         [binding] = await read(tenant, field)
-        assert binding["water_quality_sample_id"] == ph_only
+        assert binding["water_quality_sample_id"] not in (newer, late)
         assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_EC_REQUIRED"]
         fresh = await _record(tenant, source, str(uuid.uuid4()), _certified(now, "1"))
         assert fresh["risk_reasons"] == [] and fresh["decision_grade"] is True
@@ -2109,6 +2109,408 @@ def test_an_approved_result_dated_ahead_of_the_latest_evidence_is_not_late():
         at = now + timedelta(minutes=5)
         [binding] = await read(tenant, field, at=at)
         assert _gate(binding, at=at)["blocking_reasons"] == ["WATER_SALINITY_LIMIT_EXCEEDED"]
+
+    _run(case)
+
+
+# ── Review of #2003 at 402994ad: leftover approvals, stops dated ahead, missing EC ───────────
+
+PENDING = ["WATER_QUALITY_HAZARD_PENDING_APPROVAL"]
+UNVALIDATED = ["WATER_QUALITY_UNVALIDATED_HAZARD"]
+OUTDATED = {"error": "water_quality_certified_before_newer_hazard"}
+
+
+@pytest.mark.parametrize("hazard", ["late", "pending", "mixed"])
+def test_a_leftover_approval_never_clears_a_hazard_written_after_its_first_certification(hazard):
+    """F1: A certified an in-limit lift twice (a double post) and B approved one. A hazard
+    written since is not cleared by B alone approving the other: the answer is 409, and a new
+    result certified and approved after the hazard clears it."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        c, d = str(uuid.uuid4()), str(uuid.uuid4())
+
+        async def send(user, body):
+            act(tenant, user_id=user)
+            return await _post(client, source, body)
+
+        block = (await send(c, _certified(now - timedelta(days=4), "5"))).json()
+        await send(d, {"approves_sample_id": block["sample_id"]})
+        a, b = str(uuid.uuid4()), str(uuid.uuid4())
+        lift = _certified(now - timedelta(hours=1), "1")
+        p1, p2 = [(await send(a, lift)).json()["sample_id"] for _ in range(2)]
+        assert (await send(b, {"approves_sample_id": p1})).status_code == 201
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "clear"
+        if hazard == "late":
+            routine = (await send(None, _certified(now - timedelta(hours=2), "1.5"))).json()
+            assert routine["decision_grade"] is True
+            late = (await send(c, _certified(now - timedelta(days=2), "8"))).json()
+            await send(d, {"approves_sample_id": late["sample_id"]})
+            reasons = LATE
+        else:
+            await send(c, _certified(now - timedelta(hours=3), "9"))
+            reasons = PENDING
+        if hazard == "mixed":
+            reading = {"sampled_at": (now - timedelta(hours=3)).isoformat(), "ec_ds_m": "7"}
+            await send(d, reading)
+            reasons = PENDING + UNVALIDATED
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == reasons
+        refused = await send(b, {"approves_sample_id": p2})
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == reasons, refused.text
+        assert refused.status_code == 409 and refused.json()["detail"] == OUTDATED
+        # The first approval, repeated, still answers with its own row.
+        assert (await send(b, {"approves_sample_id": p1})).json()["already_approved"] is True
+        again = (await send(a, lift)).json()
+        assert again["risk_reasons"] == ["lifts_salinity_block"]
+        assert (await send(b, {"approves_sample_id": again["sample_id"]})).status_code == 201
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "clear"
+
+    _run(case)
+
+
+def test_an_approval_already_stored_clears_only_what_was_written_before_its_first_act():
+    """F1 in the reader: a row the previous writer let through (certified before the hazard,
+    approved after it) does not clear the hazard."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        now = datetime.now(UTC)
+        for kind, reasons in (("certified", LATE), ("pending", PENDING), ("reading", UNVALIDATED)):
+            source, field = await seed(tenant)
+            taken, first = now - timedelta(hours=1), now - timedelta(minutes=30)
+            pending_id = str(uuid.uuid4())
+            ev = {"recorded_by": "a", "recorded_at": first.isoformat()}
+            await admin.execute(
+                "INSERT INTO irrigation_water_quality_samples"
+                " (id, tenant_id, water_source_id, sampled_at, quality, ec_ds_m, evidence)"
+                " VALUES ($1::uuid, $2::uuid, $3::uuid, $4, 'measured', 1, $5::jsonb)",
+                *(pending_id, tenant, source, taken),
+                json.dumps({**ev, "pending_second_approval": True}),
+            )
+            hazard = {**ev, "recorded_at": (first + timedelta(minutes=5)).isoformat()}
+            if kind == "pending":
+                hazard["pending_second_approval"] = True
+            quality = "certified" if kind == "certified" else "measured"
+            second = {**ev, "recorded_at": (first + timedelta(minutes=9)).isoformat()}
+            second["approves_sample_id"] = pending_id
+            before = taken - timedelta(hours=1)
+            rows = [(before, quality, 8, hazard), (taken, "certified", 1, second)]
+            await _insert_rows(admin, tenant, source, rows)
+            [binding] = await read(tenant, field)
+            assert _gate(binding)["blocking_reasons"] == reasons, kind
+
+    _run(case)
+
+
+def test_a_leftover_correction_or_rejection_does_not_undo_what_two_people_decided_since():
+    """The same shape: C1 and C2 both correct O (EC 5). C1 is approved, then rejected by two, so
+    O stands again; B alone approving C2 is 409. And a first rejection of O from before that
+    does not count toward a rejection after it."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        await _by_two(tenant, source, _certified(now - timedelta(days=1), "1.2"))
+        at = now - timedelta(days=3)
+        old = await _by_two(tenant, source, _certified(at, "5"))
+        x, y, z = (str(uuid.uuid4()) for _ in range(3))
+        reject = {"rejects_sample_id": old, "reason": "wrong vial"}
+        await _record(tenant, source, x, reject)
+        lower = _certified(at, "1", corrects_sample_id=old)
+        c2 = await _record(tenant, source, str(uuid.uuid4()), lower)
+        c1 = await _by_two(tenant, source, _certified(at, "4", corrects_sample_id=old))
+        approve = {"approves_sample_id": c2["sample_id"]}
+        assert await _refusal(tenant, source, y, approve) == (
+            409,
+            "water_quality_sample_already_corrected",
+        )
+        await _reject_by_two(tenant, source, c1)
+        assert await _refusal(tenant, source, y, approve) == (409, OUTDATED["error"])
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == LATE
+        out = await _record(tenant, source, y, reject)
+        assert out["rejection_confirmed"] is False and out["first_rejecter"] == y
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == LATE
+        out = await _record(tenant, source, z, reject)
+        assert (out["first_rejecter"], out["second_rejecter"]) == (y, z)
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "clear"
+        # The same when the sample put back in force is within the limit and blocks nothing.
+        at = now - timedelta(days=2)
+        old = await _by_two(tenant, source, _certified(at, "1.5"))
+        lower = _certified(at, "1.1", corrects_sample_id=old)
+        c2 = await _record(tenant, source, x, lower)
+        c1 = await _by_two(tenant, source, _certified(at, "4", corrects_sample_id=old))
+        await _reject_by_two(tenant, source, c1)
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "clear"
+        approve = {"approves_sample_id": c2["sample_id"]}
+        assert await _refusal(tenant, source, y, approve) == (409, OUTDATED["error"])
+
+    _run(case)
+
+
+@pytest.mark.parametrize("kind", ["reading", "certified", "approved"])
+def test_a_stop_dated_ahead_or_read_by_a_slow_clock_blocks_when_it_is_written(kind):
+    """F2: a hazard dated up to 5 minutes ahead blocks now, one written now blocks a reader
+    whose clock is a minute behind, and one specialist's in-limit result is a lift."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        for ahead, behind in ((4, 0), (0, 1)):
+            source, field = await seed(tenant)
+            now = datetime.now(UTC)
+            act(tenant)
+            await _post(client, source, _certified(now - timedelta(days=1), "1.2"))
+            taken = now + timedelta(minutes=ahead)
+            if kind == "reading":
+                hazard = {"sampled_at": taken.isoformat(), "ec_ds_m": "9"}
+            else:
+                hazard = _certified(taken, "9")
+            act(tenant)
+            sent = await _post(client, source, hazard)
+            assert sent.status_code == 201, sent.text
+            if kind == "approved":
+                act(tenant)
+                await _post(client, source, {"approves_sample_id": sent.json()["sample_id"]})
+            reasons = {"reading": UNVALIDATED, "certified": PENDING, "approved": LATE}[kind]
+            at = now - timedelta(minutes=behind)
+            [binding] = await read(tenant, field, at=at)
+            assert _gate(binding, at=at)["blocking_reasons"] == reasons, (ahead, behind)
+            act(tenant)
+            routine = (await _post(client, source, _certified(now, "1"))).json()
+            lifts = [] if kind == "reading" else ["lifts_salinity_block"]
+            assert routine["risk_reasons"] == lifts
+
+    _run(case)
+
+
+def test_in_limit_evidence_dated_ahead_clears_nothing_before_its_time():
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        act(tenant)
+        await _post(client, source, _certified(now - timedelta(days=1), "1.2"))
+        await _post(client, source, {"sampled_at": now.isoformat(), "ec_ds_m": "9"})
+        ahead = now + timedelta(minutes=4)
+        out = (await _post(client, source, _certified(ahead, "1"))).json()
+        assert out["decision_grade"] is True
+        for at, reasons in ((now, UNVALIDATED), (ahead, [])):
+            [binding] = await read(tenant, field, at=at)
+            assert _gate(binding, at=at)["blocking_reasons"] == reasons
+
+    _run(case)
+
+
+def test_a_correction_cannot_remove_the_ec_of_a_sample():
+    """F3: a pH-only correction of a late EC 5 took the gate to clear. It is refused, and where
+    such a row exists the EC keeps blocking until it is corrected with an EC."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        now = datetime.now(UTC)
+        at = now - timedelta(days=3)
+        source, field = await seed(tenant)
+        newer = await _by_two(tenant, source, _certified(now - timedelta(days=1), "1.2"))
+        old = await _by_two(tenant, source, _certified(at, "5"))
+        for target, taken in ((old, at), (newer, now - timedelta(days=1))):
+            body = _certified(taken, "1", ph="7", corrects_sample_id=target) | {"ec_ds_m": None}
+            assert await _refusal(tenant, source, str(uuid.uuid4()), body) == (
+                422,
+                "water_quality_correction_needs_ec",
+            )
+        # A pending one from before is refused at its approval.
+        waiting = {
+            "recorded_by": "s1",
+            "first_approver": "s1",
+            "pending_second_approval": True,
+            "proposed_quality": "certified",
+            "corrects_sample_id": old,
+        }
+        await _insert_rows(admin, tenant, source, [(at, "measured", None, waiting)])
+        pending_id = await admin.fetchval(
+            "SELECT id FROM irrigation_water_quality_samples"
+            " WHERE water_source_id = $1 AND ec_ds_m IS NULL",
+            uuid.UUID(source),
+        )
+        approve = {"approves_sample_id": str(pending_id)}
+        assert await _refusal(tenant, source, "s2", approve) == (
+            422,
+            "water_quality_correction_needs_ec",
+        )
+        # One approved before: the EC still blocks, and can be corrected properly.
+        done = {"recorded_by": "s2", "corrects_sample_id": old}
+        done["approves_sample_id"] = str(pending_id)
+        await _insert_rows(admin, tenant, source, [(at, "certified", None, done)])
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == LATE
+        await _by_two(tenant, source, _certified(at, "1.9", corrects_sample_id=old))
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "clear"
+        # An in-limit EC withdrawn that way no longer validates the reading it had cleared.
+        source, field = await seed(tenant)
+        reading = {"sampled_at": now - timedelta(days=4), "ec_ds_m": "7"}
+        await _record(tenant, source, str(uuid.uuid4()), reading)
+        cleared = await _by_two(tenant, source, _certified(at, "1"))
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "clear"
+        done["corrects_sample_id"] = cleared
+        await _insert_rows(admin, tenant, source, [(at, "certified", None, done)])
+        [binding] = await read(tenant, field)
+        assert binding["unvalidated_hazard_present"] is True
+
+    _run(case)
+
+
+def test_evidence_stamped_by_a_clock_that_ran_ahead_does_not_clear_a_later_hazard():
+    """The clock was an hour ahead when in-limit evidence was written, then was set back: a
+    stop written since is stamped after it, and so is the evidence that clears the stop."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        for certified in (False, True):
+            source, field = await seed(tenant)
+            now = datetime.now(UTC)
+            fast = {"recorded_by": "s", "recorded_at": (now + timedelta(hours=1)).isoformat()}
+            fast["approves_sample_id"] = "p"
+            row = (now - timedelta(hours=1), "certified", 1, fast)
+            await _insert_rows(admin, tenant, source, [row])
+            taken = now - timedelta(hours=2)
+            stop = _certified(taken, "9") if certified else {"sampled_at": taken, "ec_ds_m": "9"}
+            await _record(tenant, source, str(uuid.uuid4()), stop)
+            [binding] = await read(tenant, field)
+            assert _gate(binding)["blocking_reasons"] == (PENDING if certified else UNVALIDATED)
+            await _by_two(tenant, source, _certified(now, "1.1"))
+            [binding] = await read(tenant, field)
+            assert _gate(binding)["status"] == "clear"
+
+    _run(case)
+
+
+def test_a_certified_stop_waits_for_no_lock_and_one_person_never_clears_it():
+    """A certified above-limit result is stored while another session holds the source lock, and
+    blocks at once. An in-limit result classified by one specialist before that stop was
+    committed, and written after it, does not clear it."""
+
+    async def case(client, admin, act, seed, read):
+        from api.canonical_well_capability import WaterQualitySampleRequest, record_water_quality
+
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        await _by_two(tenant, source, _certified(now - timedelta(days=1), "1.2"))
+        stopper, holder = await asyncpg.connect(APP_URL), await asyncpg.connect(APP_URL)
+
+        async def write(conn, body):
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+            return await record_water_quality(
+                conn,
+                WaterQualitySampleRequest(**body),
+                tenant_id=tenant,
+                source_id=source,
+                actor_id=str(uuid.uuid4()),
+                now=datetime.now(UTC),
+            )
+
+        try:
+            stopping, holding = stopper.transaction(), holder.transaction()
+            await stopping.start()
+            await holding.start()
+            stop = await write(stopper, _certified(now - timedelta(hours=2), "9"))
+            in_limit = write(holder, _certified(now - timedelta(hours=1), "1"))
+            unseen = await asyncio.wait_for(in_limit, 20)
+            assert unseen["decision_grade"] is True and stop["pending_second_approval"] is True
+            # The holder has the lock and idles; a second stop does not wait for it.
+            second = _record(tenant, source, str(uuid.uuid4()), _certified(now, "8"))
+            assert (await asyncio.wait_for(second, 20))["pending_second_approval"] is True
+            [binding] = await read(tenant, field)
+            assert _gate(binding)["blocking_reasons"] == PENDING
+            await stopping.commit()
+            await holding.commit()
+        finally:
+            await stopper.close()
+            await holder.close()
+        newer = _certified(now + timedelta(minutes=1), "1")
+        lift = await _record(tenant, source, str(uuid.uuid4()), newer)
+        assert lift["risk_reasons"] == ["lifts_salinity_block"]
+        await admin.execute(
+            "DELETE FROM irrigation_water_quality_samples WHERE water_source_id = $1"
+            " AND ec_ds_m = 8",
+            uuid.UUID(source),
+        )
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == PENDING
+
+    _run(case)
+
+
+def test_a_result_exactly_at_the_limit_is_no_stop_and_still_a_lift():
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        at_limit = _certified(now - timedelta(days=2), "3")
+        routine = await _record(tenant, source, str(uuid.uuid4()), at_limit)
+        assert routine["decision_grade"] is True and routine["risk_reasons"] == []
+        await _by_two(tenant, source, _certified(now - timedelta(days=1), "3.000001"))
+        lift = await _record(tenant, source, str(uuid.uuid4()), _certified(now, "3"))
+        assert lift["risk_reasons"] == ["lifts_salinity_block"]
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "blocked"
+
+    _run(case)
+
+
+def test_an_above_limit_correction_that_cannot_apply_is_stored_as_a_stop():
+    """The hazard is kept and the sender is told: a correction of a sample already corrected,
+    of an unknown sample or with another time is stored on its own; so is one whose target was
+    corrected before its approval."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        now = datetime.now(UTC)
+        at = now - timedelta(days=1)
+        source, field = await seed(tenant)
+        target = await _by_two(tenant, source, _certified(at, "1.5"))
+        act(tenant)
+        waiting = await _post(client, source, _certified(at, "7", corrects_sample_id=target))
+        assert "correction_not_applied" not in waiting.json()
+        await _by_two(tenant, source, _certified(at, "1.4", corrects_sample_id=target))
+        corrected = "water_quality_sample_already_corrected"
+        for ec, names, taken, why in (
+            ("9", target, at, corrected),
+            ("8", str(uuid.uuid4()), at, "water_quality_correction_target_not_found"),
+            ("6", target, at - timedelta(hours=1), corrected),
+        ):
+            act(tenant)
+            sent = await _post(client, source, _certified(taken, ec, corrects_sample_id=names))
+            assert sent.status_code == 201, sent.text
+            assert sent.json()["correction_not_applied"] == why
+            assert sent.json()["pending_second_approval"] is True
+            assert sent.json()["risk_reasons"] == ["result_outside_approved_limits"]
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == PENDING
+        act(tenant)
+        approval = {"approves_sample_id": waiting.json()["sample_id"]}
+        done = await _post(client, source, approval)
+        assert done.status_code == 201 and done.json()["correction_not_applied"] == corrected
+        [binding] = await read(tenant, field)
+        assert binding["water_quality"]["ec_ds_m"] == 7.0
+        stored = await admin.fetchval(
+            "SELECT count(*) FROM irrigation_water_quality_samples WHERE water_source_id = $1"
+            " AND evidence->>'corrects_sample_id' IS NOT NULL AND quality = 'certified'",
+            uuid.UUID(source),
+        )
+        assert stored == 1
 
     _run(case)
 
@@ -2140,11 +2542,17 @@ def _history(rnd, now, size):
             add(sampled, rnd.choice(["measured", "estimated"]), ec)
         elif kind == "certified":
             add(sampled, "certified", ec)
+        elif kind == "waiting" and approved and rnd.random() < 0.3:
+            target = rnd.choice(approved)
+            names = {"corrects_sample_id": target["id"], "pending_second_approval": True}
+            add(target["sampled"], "measured", ec, **names)
         elif kind == "waiting":
             add(sampled, "measured", ec, pending_second_approval=True)
         elif kind == "approve" and waiting:
             target = rnd.choice(waiting)
-            add(target["sampled"], "certified", target["ec"], approves_sample_id=target["id"])
+            names = {k: v for k, v in target["ev"].items() if k == "corrects_sample_id"}
+            names["approves_sample_id"] = target["id"]
+            add(target["sampled"], "certified", target["ec"], **names)
         elif kind == "correct" and approved:
             target = rnd.choice(approved)
             add(target["sampled"], "certified", ec, corrects_sample_id=target["id"])
@@ -2162,10 +2570,22 @@ def _rules(rows, at, limit):
             target = r["ev"]["rejects_sample_id"]
             rejected[target] = max(rejected.get(target, r["recorded"]), r["recorded"])
     approved = {r["ev"].get("approves_sample_id") for r in rows}
-    corrections = [r for r in rows if "corrects_sample_id" in r["ev"]]
+    corrections = [
+        r for r in rows if "corrects_sample_id" in r["ev"] and r["quality"] == "certified"
+    ]
+    written = {r["id"]: r["recorded"] for r in rows}
 
     def corrections_of(r):
         return [c for c in corrections if c["ev"]["corrects_sample_id"] == r["id"]]
+
+    def live(r):
+        return [c for c in corrections_of(r) if c["id"] not in rejected]
+
+    def corrected(r):  # one without EC does not replace a sample with EC
+        return any(c["ec"] is not None or r["ec"] is None for c in live(r))
+
+    def clears(e):  # two people's result clears what was written before both acts
+        return min(e["recorded"], written.get(e["ev"].get("approves_sample_id"), e["recorded"]))
 
     def since(r):  # when it was written, or last came back into force
         dropped = [rejected[c["id"]] for c in corrections_of(r) if c["id"] in rejected]
@@ -2174,22 +2594,21 @@ def _rules(rows, at, limit):
     def above(r):
         return limit is not None and r["ec"] is not None and r["ec"] > limit
 
-    seen = [r for r in rows if r["sampled"] <= at]
+    seen = [r for r in rows if r["sampled"] <= at or above(r)]  # a stop waits for no clock
     counting = [
         r
         for r in seen
-        if r["quality"] == "certified"
-        and r["id"] not in rejected
-        and all(c["id"] in rejected for c in corrections_of(r))
+        if r["quality"] == "certified" and r["id"] not in rejected and not corrected(r)
     ]
-    evidence = [r for r in counting if r["ec"] is not None]
+    evidence = [r for r in counting if r["ec"] is not None and (above(r) or not live(r))]
 
     def newest(candidates):
         order = sorted(candidates, key=lambda r: r["id"])
         order.sort(key=lambda r: 99 if r["ec"] is None else r["ec"], reverse=True)
         return next(iter(sorted(order, key=lambda r: r["sampled"], reverse=True)), None)
 
-    latest, latest_ec = newest(counting), newest(evidence)
+    latest = newest([r for r in counting if r["sampled"] <= at])
+    latest_ec = newest(evidence)
     waiting = [
         p
         for p in seen
@@ -2205,28 +2624,40 @@ def _rules(rows, at, limit):
         u["ev"]["recorded_by"]
         for u in readings
         if any(
-            not above(e) and e["sampled"] >= u["sampled"] and e["recorded"] > u["recorded"]
+            not above(e) and e["sampled"] >= u["sampled"] and clears(e) > u["recorded"]
             for e in evidence
         )
     ]
+    pending = [
+        p
+        for p in waiting
+        if not any(
+            "approves_sample_id" in e["ev"]
+            and e["sampled"] > p["sampled"]
+            and clears(e) > p["recorded"]
+            for e in evidence
+        )
+    ]
+    unvalidated = [
+        u
+        for u in readings
+        if not any(e["sampled"] >= u["sampled"] and clears(e) > u["recorded"] for e in evidence)
+    ]
+    validated = [latest_ec] if latest_ec is not None and above(latest_ec) else []
+    late = [
+        h
+        for h in evidence
+        if h is not latest_ec and above(h) and not any(clears(e) > since(h) for e in evidence)
+    ]
+    blocking = pending + unvalidated + validated + late
     return {
         "sample": latest and latest["id"],
-        "validated": latest_ec is not None and above(latest_ec),
-        "pending": any(
-            not any(e["sampled"] > p["sampled"] and e["recorded"] > p["recorded"] for e in evidence)
-            for p in waiting
-        ),
-        "unvalidated": any(
-            not any(
-                e["sampled"] >= u["sampled"] and e["recorded"] > u["recorded"] for e in evidence
-            )
-            for u in readings
-        ),
-        "late": any(
-            h is not latest_ec and above(h) and not any(e["recorded"] > since(h) for e in evidence)
-            for h in evidence
-        ),
+        "validated": bool(validated),
+        "pending": bool(pending),
+        "unvalidated": bool(unvalidated),
+        "late": bool(late) or any(h is not latest for h in validated),
         "review": sorted(b for b in set(cleared) if cleared.count(b) >= 3),
+        "newest": max((since(h) for h in blocking), default=None),
     }
 
 
@@ -2268,6 +2699,7 @@ def test_the_state_query_matches_the_rules_on_random_histories(run):
                         "unvalidated": b["unvalidated_hazard_present"],
                         "late": b["late_hazard_present"],
                         "review": b["stop_review_recorders"],
+                        "newest": expected["newest"],  # the writer's, below
                     }
                     assert got == expected, (run, number, minutes)
                     # The writer: blocked by a specialist's result at this instant or any later.
@@ -2278,6 +2710,7 @@ def test_the_state_query_matches_the_rules_on_random_histories(run):
                         WQ_SOURCE_STATE_SQL, source, at, WQ_DECISION_GRADE_QUALITY_LIST
                     )
                     assert state["hazard_blocked"] is blocked, (run, number, minutes)
+                    assert state["newest_hazard"] == expected["newest"], (run, number, minutes)
         finally:
             await conn.close()
 

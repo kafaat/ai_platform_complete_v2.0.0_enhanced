@@ -45,10 +45,11 @@ decide high-risk results, above all to allow use again.
 ## Mechanism
 
 No new route, table or migration. The table stays append-only. The items below describe the
-code as it is at the review of 9a111992; where that review or an earlier one changed a rule, the
+code as it is after the review of 402994ad; where that review or an earlier one changed a rule, the
 item states the present rule and names the review.
 
-1. A decision-grade request (`field_validated` or `certified`) is classified under a per-source
+1. A decision-grade request (`field_validated` or `certified`) that is not above the limit is
+   classified under a per-source
    advisory transaction lock (`water_quality_lock_key`) against the source's state read by
    `WQ_SOURCE_STATE_SQL`. Risk reasons: `result_outside_approved_limits`,
    `lifts_salinity_block`, `corrects_approved_result`.
@@ -61,15 +62,16 @@ item states the present rule and names the review.
    a sample of another tenant (invisible under RLS) or another source (404), a sample that is not
    pending (409), and the first approver or the recorder (403). A repeated approval returns the
    same decision-grade row (`already_approved: true`); the lock makes concurrent approvals
-   return one row.
+   return one row. An approval that could lift a block is also refused when a hazard was written
+   after the first certification (item 23).
 5. A correction names `corrects_sample_id` (a decision-grade sample of the same source with the
    same `sampled_at`, with no live correction) and is always two-person. Once approved, the
    corrected sample no longer counts, for as long as the correction itself is not rejected
    (item 21).
 6. **Preventive stop.** The reader reports `pending_hazard_present` when a certified result
-   above the limit, not yet approved and not rejected, has no salinity evidence that was both
-   sampled after it and written after it. Both served gate callers (daily MPC route, runtime
-   orchestrator) pass it, and the gate adds `WATER_QUALITY_HAZARD_PENDING_APPROVAL`. Before this
+   above the limit, not yet approved and not rejected, has no two-person salinity evidence that
+   was both sampled after it and written after it. Both served gate callers (daily MPC route,
+   runtime orchestrator) pass it, and the gate adds `WATER_QUALITY_HAZARD_PENDING_APPROVAL`. Before this
    change an out-of-limit `measured` sample was invisible to the gate, which kept clearing on the
    older in-limit sample. A correction that raises EC above the limit therefore blocks at once;
    one that lowers it takes effect only after the second approval. A reader row without the
@@ -81,8 +83,9 @@ item states the present rule and names the review.
    `WATER_QUALITY_UNVALIDATED_HAZARD`. One specialist gives that evidence. It is not "lifting a
    ban": the two-person rule applies only to blocks made by a specialist's result, so
    `WQ_SOURCE_STATE_SQL` does not count unvalidated readings. A reader row without this column
-   also fails closed. The stop waits for nothing: such a reading is written without classifying
-   the source and without taking its lock (item 18), and no missing identity refuses it.
+   also fails closed. The stop waits for nothing: such a reading, and a certified result above
+   the limit, is written without classifying the source and without taking its lock (item 18),
+   counts from the moment it is written (item 11), and no missing identity refuses it.
 
 8. **Salinity evidence is a decision-grade sample that carries EC** (independent review of
    #2003, finding 1). Before this, one specialist could lift a two-person block in two posts: a
@@ -110,30 +113,33 @@ item states the present rule and names the review.
     runtime orchestrator's salinity proof. Manual irrigation is outside this change: it joins
     after DECISION-01.
 
-11. **Results dated ahead** (re-review of #2003, F1). The writer accepts `sampled_at` up to
-    `WQ_SAMPLED_AT_SKEW` (5 minutes) ahead of its clock. The writer's state counts every
-    specialist's result dated after its clock (item 18), so a hazard dated inside that window is
-    part of the block state and an in-limit result dated after it is a lift needing two
-    specialists. The reader evaluates at its own instant; a hazard dated ahead takes effect when
-    its time arrives, and nothing written in the meantime can lift it alone. An approved
-    above-limit result dated ahead of the latest evidence is the coming validated block, not a
-    late result, so it cannot be rejected (item 19).
+11. **Results dated ahead and slow clocks** (re-review of #2003, F1; review of 402994ad, F2).
+    The writer accepts `sampled_at` up to `WQ_SAMPLED_AT_SKEW` (5 minutes) ahead of its clock. A
+    sample above the limit counts from the moment it is written, whatever time it is dated and
+    whatever the reader's clock says; before the review of 402994ad it waited for its time, and
+    a reader one minute behind missed a stop written now. Every other sample counts from its
+    `sampled_at`, so in-limit evidence dated ahead clears nothing before its time. An approved
+    above-limit result dated ahead is reported as `late_hazard_present`, because the selected
+    sample does not show it yet; when its time comes it is the selected sample. While it is the
+    latest evidence it cannot be rejected (item 19).
 12. **One evidence order** (re-review, M4). The writer and the reader take the latest salinity
     evidence from the same query in the order `WQ_EVIDENCE_ORDER_SQL` (newest `sampled_at`, then
     highest EC). The sample the reader selects also takes a missing EC first, then the highest
     EC, at equal times. A two-person in-limit result taken at the same time as a validated block
     does not lift it; a newer result or a two-person correction of the blocking sample does.
-13. **Late approved results** (re-review, note a). Ordering by `sampled_at` alone let an
-    above-limit lab result, sampled before a newer one-person in-limit result but approved after
+13. **Late approved results** (re-review, note a). `late_hazard_present` means an approved
+    above-limit result that blocks and that the selected sample does not show. Ordering by
+    `sampled_at` alone let an above-limit lab result, sampled before a newer one-person in-limit result but approved after
     it, never block. An approved result above the limit, other than the latest evidence, blocks
     (`WATER_QUALITY_LATE_RESULT_UNRECONCILED`) until salinity evidence is written after it. That
     evidence is classified while the block stands, so it needs two specialists. Late pending
     results and late unvalidated readings block too, under items 6 and 7.
-14. **EC-less corrections** (re-review, note b). A two-person correction that replaces a
-    blocking sample with one that has no EC removes the salinity block (the evidence it rested
-    on is corrected away by two people); the gate then blocks on the missing EC
-    (`WATER_QUALITY_EC_REQUIRED`), which is a data gap, not a salinity block, and one
-    specialist's in-limit EC result clears it. This is a stated limit for the owner.
+14. **A correction keeps an EC** (review of 402994ad, F3). A missing measurement is not the
+    absence of a hazard. A correction without EC of a sample that has one is refused, when it is
+    certified and when it is approved (422 `water_quality_correction_needs_ec`). Before this, two
+    people approving a pH-only correction of a late EC 5 took the gate to clear. A row of that
+    kind that exists already does not remove the EC it left out: above the limit that EC keeps
+    blocking until it is corrected with an EC, and within the limit it no longer clears anything.
 
 15. **Only evidence written after a hazard clears it** (third re-review of #2003, N1). A
     specialist could place an in-limit sample a few minutes ahead (F), and then a hazard
@@ -144,41 +150,49 @@ item states the present rule and names the review.
     cleared by such evidence dated after it, an unvalidated reading by such evidence dated at
     the same time or after it, and an approved result above the limit other than the latest
     evidence by any such evidence (two specialists, since it was classified while the block
-    stood). Future-dated evidence counts only from its time, and since it was written before any
+    stood). What two people approved counts as written when the first of them certified it
+    (item 23). Future-dated evidence counts only from its time, and since it was written before any
     hazard written after it, it never clears that hazard. A late pending result
     (sampled before the newest evidence but written after it) blocks at once, as a preventive
     stop.
 16. **The writer is never looser than the reader** (N1, rule b). If a specialist's result blocks
-    the source at the writer's clock or at any later instant, an in-limit result is a
-    `lifts_salinity_block` (item 18).
-17. **Write order** (N2). `created_at` is the transaction start (v170 `DEFAULT NOW()`), so a
-    transaction that started earlier but wrote later looked older. The writer stamps
-    `evidence.recorded_at` with `clock_timestamp()` at insert, and the hazards compare
-    `COALESCE(recorded_at, created_at)` (`wq_recorded_sql`). Decision-grade rows, approvals and
-    rejections are stamped under the per-source advisory lock. An unvalidated reading is stamped
-    without it (item 18), so a reading inserted while a specialist's in-limit result is being
-    written, and stamped before it, counts as written before that result and is validated by it,
-    exactly as if it had been committed a moment earlier. No migration: rows from before the stamp
-    fall back to `created_at`, which is exact for them only when no two writes interleaved. A
-    dedicated column with a sequence would be the stronger form and needs a migration; it is left
-    to the owner.
+    the source at the writer's clock, an in-limit result is a `lifts_salinity_block`. Hazards
+    count whatever their date, and as time passes only samples that make no hazard are added, so
+    a source not blocked at that instant is not blocked later by what is already written.
+17. **Write order** (N2; review of 402994ad). `created_at` is the transaction start (v170
+    `DEFAULT NOW()`), so a transaction that started earlier but wrote later looked older. The
+    writer stamps `evidence.recorded_at` at insert, and the hazards compare
+    `COALESCE(recorded_at, created_at)` (`wq_recorded_sql`). The stamp is `clock_timestamp()`,
+    or one microsecond after the source's last stamp when that is later, so evidence stamped by a
+    clock that ran ahead and was set back does not clear a hazard written after it. Decision
+    rows, approvals and rejections are stamped under the per-source advisory lock; a stop is
+    stamped without it (item 18). So a stop stamped before a specialist's in-limit result but
+    committed while that result was being classified counts as written before it. An unvalidated
+    reading is then validated by it, as if it had been committed a moment earlier. A certified
+    stop is not: only two-person evidence clears it (item 6), and the remaining case is a first
+    certification written in the same milliseconds as the stop. No migration: rows from before
+    the stamp fall back to `created_at`, which is exact for them only when no two writes
+    interleaved. A dedicated column with a sequence would be the stronger form and needs a
+    migration; it is left to the owner.
 
-18. **The writer's clock and its cost** (fourth review of #2003, N-a and N-b; review of 9a111992,
-    N2 and N3). The route's `now` is taken before the pool wait and the lock, so it can be stale
-    (or a caller's clock can run ahead). The writer reads `clock_timestamp()` under the lock and
-    starts from the earlier of the two clocks. The source is blocked at some instant from there on
-    exactly when it is blocked at the start or holds a sample dated later that blocks at its own
-    time (above-limit evidence, or an above-limit result awaiting approval), so one query answers
-    it and there is no list of instants. Only a decision-grade request is classified. The state
-    query reads the source's samples once, in one definition the reader and the writer share
-    (`wq_source_state_sql`), and its work grows in proportion to the number of samples; a live test
-    counts the rows its plan reads. An unvalidated reading runs two statements (is the source
-    visible, insert), takes no lock and does not depend on what the source holds.
+18. **The writer's clock, its lock and its cost** (fourth review of #2003, N-a and N-b; reviews
+    of 9a111992 and 402994ad). The route's `now` is taken before the pool wait and the lock, so
+    it can be stale (or a caller's clock can run ahead). The writer reads `clock_timestamp()`
+    under the lock and starts from the earlier of the two clocks. A result above the limit is a
+    stop, whoever sends it: an unvalidated reading runs two statements (the source and its
+    limit, insert), a certified result the same plus one read of the sample it corrects, if any.
+    Neither takes the lock nor classifies the source. The insert reads the source's last stamp,
+    so a stop costs one pass over the source's samples (measured: about 0.03 s at 4,000 and
+    0.15 s at 100,000). A decision takes the lock and reads the state in one query that the
+    reader and the writer share (`wq_source_state_sql`). For readings, evidence, approvals and
+    chains of rejected corrections its time grew about in proportion to the samples up to the
+    sizes measured (48,000 to 100,000 rows, one to two seconds); that is a measurement, not a
+    bound.
 19. **Rejecting a late result** (owner decision 3, 2026-12-23). Two independent specialists can
     reject a late above-limit result through the same route, with
     `{"rejects_sample_id": ..., "reason": ...}` and nothing else (`DECISION_APPROVE` required;
     reason 1 to 500 characters). Late means an approved above-limit result that is not the
-    latest salinity evidence and is not dated after it, or a pending certified one sampled before
+    latest salinity evidence, or a pending certified one sampled before
     it; the latest evidence itself (a validated block) is not late (409), nor is an unvalidated
     reading. The first
     request is a pending rejection and the block stays; a second, different user (same
@@ -221,6 +235,24 @@ item states the present rule and names the review.
     spelling of a UUID. An approval, a rejection and a one-person decision-grade result without an
     identity are refused (403 `water_quality_specialist_identity_required`). A NUL character in
     `laboratory`, `report_ref` or `reason` is 422 (`water_quality_text_has_nul`).
+23. **Two people clear only what both knew** (review of 402994ad, F1). An approval was stamped
+    with the second specialist's time, so a leftover pending result (a double post, say) let one
+    person clear a hazard written after its first certification. As evidence, an approved result
+    now counts as written at its first certification. The approval is refused (409
+    `water_quality_certified_before_newer_hazard`) when a hazard that still blocks was written
+    after that, because it would answer "certified" and lift nothing: the result is certified
+    and approved again. An approval of a result above the limit is never refused for this. The
+    same holds for the other decisions of two people: a correction is checked again at its
+    approval (409 when the sample has been corrected since, or stands again because a correction
+    of it was rejected since), and a first rejection from before the result was put back in force
+    is not one of the two. Because any reading above the limit is a hazard, readings sent in
+    between make two specialists certify again; the block stays meanwhile.
+24. **A hazard is never dropped** (review of 402994ad). A certified result above the limit that
+    names a correction which cannot apply (the sample is already corrected, unknown, not
+    approved, or has another `sampled_at`) is stored on its own, blocks, and the answer carries
+    `correction_not_applied` with the reason. The same at its approval. Requests that are not
+    valid samples are still refused: no laboratory or report, ions that contradict the SAR, a time
+    more than 5 minutes ahead, a caller without `DECISION_APPROVE`.
 
 ## Alternatives considered
 
@@ -249,5 +281,7 @@ item states the present rule and names the review.
 - The approver identity is the route's `user_id` until the permissions carrier supplies the signed
   one.
 - Write order is a time stamp, not a sequence (item 17).
+- A stop takes no lock, but it needs a database connection like any request: decisions waiting for
+  the lock of a source hold theirs, and enough of them can use up the pool.
 - Manual irrigation does not pass through this gate yet.
 - No user interface records or approves samples (WAT-11-WATER-QUALITY-ENTRY-UI).

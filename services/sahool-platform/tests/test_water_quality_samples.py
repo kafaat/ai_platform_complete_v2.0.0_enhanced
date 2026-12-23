@@ -89,7 +89,7 @@ def test_only_observed_columns_are_written_and_zero_is_observed():
     assert columns == ["ec_ds_m", "sodium_meq_l"]
     sql = wq.water_quality_insert_sql(columns)
     assert "calcium_meq_l" not in sql and "sar" not in sql
-    assert sql.count("$") == 8
+    assert "$7, $8)" in sql and "$9" not in sql
 
 
 def test_evidence_names_the_recorder_and_the_decision_grade_approver():
@@ -396,13 +396,14 @@ def test_equal_times_resolve_to_the_highest_ec_and_a_late_result_blocks():
 
 
 def test_writes_are_ordered_by_a_stamp_taken_at_insert_not_by_the_transaction_start():
-    """N2: created_at is the transaction start; the writer stamps recorded_at with
-    clock_timestamp() at insert, and the hazards compare that."""
-    assert wq.WQ_RECORDED_AT_SQL == "jsonb_build_object('recorded_at', clock_timestamp())"
-    assert f"$6::jsonb || {wq.WQ_RECORDED_AT_SQL}" in wq.water_quality_insert_sql(["ec_ds_m"])
-    assert f"$3::jsonb || {wq.WQ_RECORDED_AT_SQL}" in wq.water_quality_approval_insert_sql(
-        ["ec_ds_m"]
-    )
+    """N2: created_at is the transaction start; the writer stamps recorded_at at insert, and the
+    hazards compare that."""
+    stamp = wq.wq_stamp_sql("$1::uuid", "$2::uuid")
+    assert "GREATEST(clock_timestamp(), " in stamp
+    assert f"$6::jsonb || {stamp}" in wq.water_quality_insert_sql(["ec_ds_m"])
+    assert f"$4::jsonb || {stamp}" in wq.WQ_REJECTION_INSERT_SQL
+    copied = wq.wq_stamp_sql("p.tenant_id", "p.water_source_id")
+    assert f"$3::jsonb || {copied}" in wq.water_quality_approval_insert_sql(["ec_ds_m"])
     assert wq.wq_recorded_sql("r") == (
         "COALESCE((r.evidence->>'recorded_at')::timestamptz, r.created_at)"
     )
@@ -475,9 +476,6 @@ def test_only_a_late_above_limit_specialist_result_can_be_rejected():
     assert wq.water_quality_rejection_problem(approved_pending, source_id="s") == not_late
     reading = _target(quality="measured")
     assert wq.water_quality_rejection_problem(reading, source_id="s") == not_late
-    # an approved result dated after the latest evidence is the coming block, not late
-    ahead = _target(sampled_at=NOW + timedelta(minutes=4))
-    assert wq.water_quality_rejection_problem(ahead, source_id="s") == not_late
 
 
 def test_the_stop_review_flag_never_blocks():
