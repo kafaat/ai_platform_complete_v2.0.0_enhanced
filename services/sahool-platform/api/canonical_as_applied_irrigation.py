@@ -41,7 +41,16 @@ APPLICATION_PROFILES = frozenset({PROFILE_SWEPT_CONTROLLER, PROFILE_FIXED_BLOCK_
 
 # Meter vs flow x time beyond this relative gap is a conflict: the meter wins and the conflict is
 # named, never averaged. Same +/-15 % as the manual deviation and the controller variance gates.
+# The base is the METER (|meter - flow x time| / meter): the meter is the measurement the other
+# is checked against, so 100 m3 metered vs 117.5 by flow is a 17.5 % conflict, not 14.9 %.
 METER_FLOW_CONFLICT_TOLERANCE = 0.15
+# A bracketing meter reading must lie this close to the confirmed open (before it) and close
+# (after it). Hours-away readings bracket other water (an earlier or later run, a leak).
+METER_BRACKET_TOLERANCE_MINUTES = 10
+# flow x time needs at least this many samples inside the interval, spread over at least this
+# fraction of it: one sample extrapolated across the run is not a measurement.
+FLOW_MIN_SAMPLES = 2
+FLOW_MIN_COVERAGE_FRACTION = 0.5
 
 # Explicit unit tables. A bare "gal" is refused: US and imperial gallons differ by 20 %.
 _VOLUME_UNIT_TO_M3 = {
@@ -132,6 +141,9 @@ class AuthorizedIrrigationPlan:
     commissioning_certification_digest: str
     decision_content_digest: str
     plan_digest: str
+    # How the run's as-applied truth is built (v316). The swept-controller default keeps every
+    # M2.11 plan digest unchanged; another profile is digest-bound.
+    application_profile: str = PROFILE_SWEPT_CONTROLLER
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -243,6 +255,7 @@ def build_authorized_irrigation_plan(
     irrigation_capability_digest: str,
     commissioning_certification_digest: str,
     decision_content_digest: str,
+    application_profile: str = PROFILE_SWEPT_CONTROLLER,
 ) -> AuthorizedIrrigationPlan:
     start, end = _utc(planned_start_at), _utc(planned_end_at)
     if end <= start:
@@ -275,7 +288,16 @@ def build_authorized_irrigation_plan(
         "commissioning_certification_digest": commissioning_certification_digest,
         "decision_content_digest": decision_content_digest,
     }
-    return AuthorizedIrrigationPlan(**payload, plan_digest=_digest(payload))
+    if application_profile not in APPLICATION_PROFILES:
+        raise ValueError("APPLICATION_PROFILE_INVALID")
+    digested = (
+        payload
+        if application_profile == PROFILE_SWEPT_CONTROLLER
+        else {**payload, "application_profile": application_profile}
+    )
+    return AuthorizedIrrigationPlan(
+        **payload, plan_digest=_digest(digested), application_profile=application_profile
+    )
 
 
 def build_execution_receipt(
@@ -582,24 +604,38 @@ def build_canonical_as_applied_irrigation_truth(
     )
 
 
+def observation_series(observation: AsAppliedObservation) -> str:
+    """The device a reading came from (``plan|device|sensor|instant|value`` source ids)."""
+    parts = str(observation.source_message_id).split("|")
+    return parts[1] if len(parts) >= 3 and parts[1] else UNIDENTIFIED_SERIES
+
+
+#: A reading whose source device cannot be read from its identity: it may be any meter, so it is
+#: never part of a measured series.
+UNIDENTIFIED_SERIES = ""
+
+
 def meter_interval_volume(
-    readings: list[tuple[datetime, float]], start: datetime, end: datetime
+    readings: list[tuple[str, datetime, float]],
+    start: datetime,
+    end: datetime,
+    *,
+    other_intervals: list[tuple[datetime, datetime]] = (),
+    bracket_tolerance_minutes: float = METER_BRACKET_TOLERANCE_MINUTES,
 ) -> dict[str, Any]:
     """Meter consumption over ``[start, end]`` from cumulative totalizer readings (m3) — pure.
 
-    Needs the latest reading at or before ``start`` and the earliest at or after ``end``. The
-    volume is the sum of the increments between them. A reading lower than the one before it is
-    a reset/rollover/replacement: what was counted across it is unknowable, so the interval is
-    marked unreliable with the reason — never a negative consumption, never a guess. Two
-    different values at one instant are a conflict and make the interval unreliable too.
+    ``readings`` are ``(series, at, m3)``; one series is one meter. More than one series is
+    ambiguous (unreliable): two meters are never merged into one series nor added together.
+    The start reading is the latest within ``bracket_tolerance_minutes`` before ``start``, the
+    end reading the earliest within it after ``end``. The bracket must not overlap another run
+    of the same actuator (``other_intervals``): such a delta holds that run's water too, so it
+    would be booked twice. A reading lower than the one before it is a reset/rollover: the
+    interval is unreliable with the reason, never a negative consumption. Two different values at
+    one instant inside the bracket are a conflict and make it unreliable too.
     """
-    by_time: dict[datetime, set[float]] = {}
-    for at, value in readings:
-        by_time.setdefault(at, set()).add(float(value))
-    conflicting = sorted(at for at, values in by_time.items() if len(values) > 1)
-    ordered = sorted((at, next(iter(v))) for at, v in by_time.items() if len(v) == 1)
-    before = [r for r in ordered if r[0] <= start]
-    after = [r for r in ordered if r[0] >= end]
+    from datetime import timedelta
+
     out: dict[str, Any] = {
         "volume_m3": None,
         "reliable": False,
@@ -608,6 +644,22 @@ def meter_interval_volume(
         "start_reading": None,
         "end_reading": None,
     }
+    series = sorted({key for key, _at, _v in readings})
+    if UNIDENTIFIED_SERIES in series:
+        out["reasons"].append("METER_SERIES_UNIDENTIFIED")
+        return out
+    if len(series) > 1:
+        out["reasons"].append("METER_SERIES_AMBIGUOUS")
+        out["series"] = series
+        return out
+    by_time: dict[datetime, set[float]] = {}
+    for _key, at, value in readings:
+        by_time.setdefault(at, set()).add(float(value))
+    conflicting = sorted(at for at, values in by_time.items() if len(values) > 1)
+    ordered = sorted((at, next(iter(v))) for at, v in by_time.items() if len(v) == 1)
+    tolerance = timedelta(minutes=bracket_tolerance_minutes)
+    before = [r for r in ordered if start - tolerance <= r[0] <= start]
+    after = [r for r in ordered if end <= r[0] <= end + tolerance]
     if not before:
         out["reasons"].append("METER_START_READING_REQUIRED")
     if not after:
@@ -617,6 +669,8 @@ def meter_interval_volume(
     first, last = before[-1], after[0]
     out["start_reading"] = {"at": first[0].isoformat(), "m3": first[1]}
     out["end_reading"] = {"at": last[0].isoformat(), "m3": last[1]}
+    if any(o_start < last[0] and o_end > first[0] for o_start, o_end in other_intervals):
+        out["reasons"].append("METER_BRACKET_SPANS_ANOTHER_RUN")
     inside = [at.isoformat() for at in conflicting if first[0] <= at <= last[0]]
     if inside:
         out["reasons"].append("METER_READINGS_CONFLICT_SAME_INSTANT")
@@ -643,6 +697,7 @@ def build_fixed_block_as_applied_truth(
     observations: list[AsAppliedObservation],
     now: str | datetime,
     conflict_tolerance: float = METER_FLOW_CONFLICT_TOLERANCE,
+    other_run_intervals: list[tuple[datetime, datetime]] = (),
 ) -> CanonicalAsAppliedIrrigationTruth:
     """As-applied truth of an automatic fixed-block (valve) run — pure.
 
@@ -704,42 +759,61 @@ def build_fixed_block_as_applied_truth(
     if interval_ok:
         meter = meter_interval_volume(
             [
-                (_utc(o.observed_at), o.value)
+                (observation_series(o), _utc(o.observed_at), o.value)
                 for o in valid_observations
                 if o.observation_type == METER_OBSERVATION_TYPE
             ],
             actual_start,
             actual_end,
+            other_intervals=[(_utc(a), _utc(b)) for a, b in other_run_intervals],
         )
-        flow_values = [
-            o.value
+        flows = [
+            o
             for o in valid_observations
             if o.observation_type == "flow" and actual_start <= _utc(o.observed_at) <= actual_end
         ]
+        flow_values = [o.value for o in flows]
+    flow_reason = None
+    if flow_values:
+        times = [_utc(o.observed_at) for o in flows]
+        span = (max(times) - min(times)).total_seconds() / 60.0
+        if len({observation_series(o) for o in flows}) > 1:
+            flow_reason = "FLOW_SERIES_AMBIGUOUS"
+        elif len(flow_values) < FLOW_MIN_SAMPLES or (
+            runtime_minutes and span < FLOW_MIN_COVERAGE_FRACTION * runtime_minutes
+        ):
+            flow_reason = "FLOW_SAMPLES_INSUFFICIENT"
     mean_flow = sum(flow_values) / len(flow_values) if flow_values else None
     derived_volume = (
         mean_flow * runtime_minutes * 0.06
-        if mean_flow is not None and runtime_minutes is not None
+        if mean_flow is not None and runtime_minutes is not None and flow_reason is None
         else None
     )
     measurement: dict[str, Any] = {
         "meter": meter,
         "flow_samples_in_interval": len(flow_values),
         "derived_volume_m3": derived_volume,
+        "flow_reason": flow_reason,
         "conflict": None,
     }
+    if flow_reason is not None:
+        limitations.append(flow_reason)
     if meter.get("reliable"):
         volume_quality = VOLUME_QUALITY_MEASURED
         actual_volume = float(meter["volume_m3"])
         if derived_volume is not None:
             gap = abs(actual_volume - derived_volume)
-            scale = max(actual_volume, derived_volume)
-            if scale > 0 and gap / scale > conflict_tolerance:
+            # A zero meter against measured flow is a conflict of unbounded size (None, not inf:
+            # the truth is stored as JSON).
+            relative = gap / actual_volume if actual_volume > 0 else None
+            if (relative is None and gap > 0) or (
+                relative is not None and relative > conflict_tolerance
+            ):
                 measurement["conflict"] = {
                     "kind": "METER_FLOW_TIME_CONFLICT",
                     "meter_m3": actual_volume,
                     "flow_time_m3": derived_volume,
-                    "relative_gap": gap / scale,
+                    "relative_gap_to_meter": relative,
                     "resolution": "meter_wins",
                 }
                 limitations.append("METER_FLOW_TIME_CONFLICT_METER_WINS")

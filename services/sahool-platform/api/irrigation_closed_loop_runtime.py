@@ -14,9 +14,12 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from api.canonical_as_applied_irrigation import (
+    METER_BRACKET_TOLERANCE_MINUTES,
     METER_OBSERVATION_TYPE,
     PROFILE_FIXED_BLOCK_VALVE,
     PROFILE_SWEPT_CONTROLLER,
+    START_RECEIPT_STATES,
+    TERMINAL_RECEIPT_STATES,
     as_applied_truth_to_water_ledger_event,
     build_as_applied_observation,
     build_authorized_irrigation_plan,
@@ -44,18 +47,11 @@ def _timestamp(value: Any) -> datetime | None:
 
 
 async def _load_plan(conn, run_id: str):
-    plan, _profile = await _load_plan_and_profile(conn, run_id)
-    return plan
-
-
-async def _load_plan_and_profile(conn, run_id: str):
-    """The authorized plan and its application profile (v316; absent column = swept controller)."""
+    """The authorized plan, with its application profile (v316; absent column = swept)."""
     row = await conn.fetchrow("SELECT * FROM as_applied_irrigation_runs WHERE id=$1::uuid", run_id)
     if row is None:
-        return None, PROFILE_SWEPT_CONTROLLER
-    r = _rowdict(row)
-    profile = str(r.get("application_profile") or PROFILE_SWEPT_CONTROLLER)
-    return _plan_from_row(r), profile
+        return None
+    return _plan_from_row(_rowdict(row))
 
 
 def _plan_from_row(r: dict[str, Any]):
@@ -86,6 +82,7 @@ def _plan_from_row(r: dict[str, Any]):
         irrigation_capability_digest=str(r["irrigation_capability_digest"]),
         commissioning_certification_digest=str(r["commissioning_certification_digest"]),
         decision_content_digest=str(r["decision_content_digest"]),
+        application_profile=str(r.get("application_profile") or PROFILE_SWEPT_CONTROLLER),
     )
 
 
@@ -146,7 +143,7 @@ async def reconcile_irrigation_run(
     """Idempotently reconcile one execution run into canonical truth and ledger."""
     if require_user_write_scope and not await _caller_can_reconcile(conn, run_id):
         return {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
-    plan, profile = await _load_plan_and_profile(conn, run_id)
+    plan = await _load_plan(conn, run_id)
     if plan is None:
         return {"status": "blocked", "reason": "AS_APPLIED_RUN_NOT_FOUND"}
     if isinstance(plan, dict):
@@ -175,55 +172,23 @@ async def reconcile_irrigation_run(
     observations = await _load_observations(conn, run_id=run_id, plan=plan)
     # A fixed-block (valve) run is bounded by device-confirmed acks and measured by its meter or
     # flow; a swept controller keeps the M2.11 flow/pressure/runtime/position contract.
-    builder = (
-        build_fixed_block_as_applied_truth
-        if profile == PROFILE_FIXED_BLOCK_VALVE
-        else build_canonical_as_applied_irrigation_truth
-    )
-    truth = builder(
-        plan=plan,
-        receipts=receipts,
-        observations=observations,
-        now=now or datetime.now(UTC),
-    )
+    if plan.application_profile == PROFILE_FIXED_BLOCK_VALVE:
+        truth = build_fixed_block_as_applied_truth(
+            plan=plan,
+            receipts=receipts,
+            observations=observations,
+            now=now or datetime.now(UTC),
+            other_run_intervals=await _other_run_intervals(conn, run_id),
+        )
+    else:
+        truth = build_canonical_as_applied_irrigation_truth(
+            plan=plan,
+            receipts=receipts,
+            observations=observations,
+            now=now or datetime.now(UTC),
+        )
     truth_dict = truth.to_dict()
-    await conn.execute(
-        """
-        INSERT INTO canonical_as_applied_irrigation_truths (
-            tenant_id, run_id, status, verification_status, actual_start_at,
-            actual_end_at, actual_runtime_minutes, actual_depth_mm, actual_area_ha,
-            mean_flow_lps, mean_pressure_bar, position_coverage_percent,
-            volume_variance_percent, depth_variance_mm, depth_variance_percent,
-            completion_ratio, water_ledger_eligible, source_lineage,
-            blocking_reasons, limitations, as_applied_digest, snapshot
-        ) VALUES (
-            current_setting('app.current_tenant')::uuid, $1::uuid, $2, $3, $4, $5,
-            $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-            $17::jsonb, $18::jsonb, $19::jsonb, $20, $21::jsonb
-        ) ON CONFLICT (tenant_id, as_applied_digest) DO NOTHING
-        """,
-        run_id,
-        truth.status,
-        truth.verification_status,
-        _timestamp(truth.actual_start_at),
-        _timestamp(truth.actual_end_at),
-        truth.actual_runtime_minutes,
-        truth.actual_depth_mm,
-        truth.actual_area_ha,
-        truth.mean_flow_lps,
-        truth.mean_pressure_bar,
-        truth.position_coverage_percent,
-        truth.volume_variance_percent,
-        truth.depth_variance_mm,
-        truth.depth_variance_percent,
-        truth.completion_ratio,
-        truth.water_ledger_eligible,
-        json.dumps(truth.source_lineage),
-        json.dumps(truth.blocking_reasons),
-        json.dumps(truth.limitations),
-        truth.as_applied_digest,
-        json.dumps(truth_dict, default=str),
-    )
+    await _insert_truth(conn, run_id, truth)
 
     ledger_event = as_applied_truth_to_water_ledger_event(truth)
     if ledger_event.get("status") != "available":
@@ -295,6 +260,47 @@ async def reconcile_irrigation_run(
         json.dumps(result, default=str),
     )
     return result
+
+
+async def _insert_truth(conn, run_id: str, truth) -> None:
+    truth_dict = truth.to_dict()
+    await conn.execute(
+        """
+        INSERT INTO canonical_as_applied_irrigation_truths (
+            tenant_id, run_id, status, verification_status, actual_start_at,
+            actual_end_at, actual_runtime_minutes, actual_depth_mm, actual_area_ha,
+            mean_flow_lps, mean_pressure_bar, position_coverage_percent,
+            volume_variance_percent, depth_variance_mm, depth_variance_percent,
+            completion_ratio, water_ledger_eligible, source_lineage,
+            blocking_reasons, limitations, as_applied_digest, snapshot
+        ) VALUES (
+            current_setting('app.current_tenant')::uuid, $1::uuid, $2, $3, $4, $5,
+            $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+            $17::jsonb, $18::jsonb, $19::jsonb, $20, $21::jsonb
+        ) ON CONFLICT (tenant_id, as_applied_digest) DO NOTHING
+        """,
+        run_id,
+        truth.status,
+        truth.verification_status,
+        _timestamp(truth.actual_start_at),
+        _timestamp(truth.actual_end_at),
+        truth.actual_runtime_minutes,
+        truth.actual_depth_mm,
+        truth.actual_area_ha,
+        truth.mean_flow_lps,
+        truth.mean_pressure_bar,
+        truth.position_coverage_percent,
+        truth.volume_variance_percent,
+        truth.depth_variance_mm,
+        truth.depth_variance_percent,
+        truth.completion_ratio,
+        truth.water_ledger_eligible,
+        json.dumps(truth.source_lineage),
+        json.dumps(truth.blocking_reasons),
+        json.dumps(truth.limitations),
+        truth.as_applied_digest,
+        json.dumps(truth_dict, default=str),
+    )
 
 
 # A run whose verified water did not enter the ledger (no persisted efficiency, or the day held
@@ -1032,8 +1038,8 @@ WATER_METER_TOTAL_SENSOR = "water_meter_total"
 WATER_FLOW_RATE_SENSOR = "water_flow_rate"
 OPEN_COMMANDS = frozenset({"open", "open_valve", "on", "start", "start_irrigation", "irrigate"})
 CLOSE_COMMANDS = frozenset({"close", "close_valve", "off", "stop", "stop_irrigation"})
-# How far around the confirmed interval the bracketing meter readings are looked for.
-METER_BRACKET_LOOKAROUND_HOURS = 6
+# A command bound to a plan must be acknowledged within this margin of the plan's window.
+COMMAND_WINDOW_TOLERANCE_MINUTES = 30
 
 _V316_READY_SQL = (
     "SELECT EXISTS (SELECT 1 FROM information_schema.columns"
@@ -1068,14 +1074,60 @@ INSERT INTO as_applied_irrigation_receipts (
 ON CONFLICT DO NOTHING
 RETURNING 1
 """
+# A meter counts for a run only if it is DECLARED to measure that actuator's block:
+# iot_devices.metadata ->> 'measures_actuator' = the actuator's device id (the binding is set
+# when the meter is registered; no hydraulic-graph table links a meter to a valve today). A
+# meter of the field that is not bound to the actuator never counts; two bound meters are two
+# series, which the builder refuses as ambiguous instead of adding them.
+METER_BINDING_KEY = "measures_actuator"
 _METER_TELEMETRY_SQL = """
 SELECT t.telemetry_id, t.device_id, t.sensor_type, t.value, t.unit, t.recorded_at
   FROM device_telemetry t
   JOIN iot_devices d ON d.device_id = t.device_id AND d.tenant_id = t.tenant_id
  WHERE d.field_id = $1 AND d.type = 'water_meter' AND t.sensor_type = ANY($2::text[])
+   AND d.metadata ->> 'measures_actuator' = $5
    AND t.recorded_at >= $3 AND t.recorded_at <= $4
  ORDER BY t.recorded_at, t.telemetry_id
 """
+_RECEIPT_OWNER_SQL = (
+    "SELECT r.execution_plan_id FROM as_applied_irrigation_receipts c"
+    " JOIN as_applied_irrigation_runs r ON r.id = c.run_id AND r.tenant_id = c.tenant_id"
+    " WHERE c.controller_id = $1::uuid AND c.receipt_id = $2"
+)
+# The confirmed (or, without a close, the planned) intervals of the actuator's OTHER runs: a
+# meter bracket overlapping one of them would book that run's water as well.
+_OTHER_RUN_INTERVALS_SQL = """
+SELECT r.id, r.planned_start_at, r.planned_end_at,
+       min(c.observed_at) FILTER (WHERE c.state = ANY($2::text[])) AS opened,
+       max(c.observed_at) FILTER (WHERE c.state = ANY($3::text[])) AS closed
+  FROM as_applied_irrigation_runs r
+  JOIN as_applied_irrigation_runs me ON me.id = $1::uuid
+  LEFT JOIN as_applied_irrigation_receipts c ON c.run_id = r.id AND c.tenant_id = r.tenant_id
+ WHERE r.application_profile = 'fixed_block_valve' AND r.id <> me.id
+   AND r.actuator_device_id = me.actuator_device_id
+ GROUP BY r.id, r.planned_start_at, r.planned_end_at
+"""
+
+
+async def _other_run_intervals(conn, run_id: str) -> list[tuple[datetime, datetime]]:
+    out = []
+    for row in await conn.fetch(
+        _OTHER_RUN_INTERVALS_SQL,
+        run_id,
+        sorted(START_RECEIPT_STATES),
+        sorted(TERMINAL_RECEIPT_STATES),
+    ):
+        start = row["opened"] or row["planned_start_at"]
+        end = row["closed"] or (
+            start + (row["planned_end_at"] - row["planned_start_at"])
+            if start is not None and row["planned_end_at"] and row["planned_start_at"]
+            else None
+        )
+        if start is not None and end is not None:
+            out.append((start, end))
+    return out
+
+
 _INSERT_OBSERVATION_SQL = """
 INSERT INTO as_applied_irrigation_observations (
     tenant_id, run_id, controller_id, observation_type, sequence_number, observed_at, value, unit,
@@ -1129,7 +1181,21 @@ async def _record_command_receipt(
     if row["delivery_state"] != "device_acked" or row["device_acked_at"] is None:
         # Published or simulated is not executed: only a signed device ack confirms the edge.
         return {"confirmed": False, "reason": f"NOT_DEVICE_ACKED:{row['delivery_state']}"}
+    payload = decode_jsonb(row["payload"], {}) or {}
+    if not isinstance(payload, dict) or payload.get("execution_plan_id") != plan.execution_plan_id:
+        # The dispatch must name the plan it executes; a command of another (or no) plan does
+        # not bound this run's interval.
+        return {"confirmed": False, "reason": "COMMAND_NOT_BOUND_TO_PLAN"}
     acked_at = row["device_acked_at"]
+    from datetime import timedelta
+
+    margin = timedelta(minutes=COMMAND_WINDOW_TOLERANCE_MINUTES)
+    if not (
+        _timestamp(plan.planned_start_at) - margin
+        <= acked_at
+        <= _timestamp(plan.planned_end_at) + margin
+    ):
+        return {"confirmed": False, "reason": "COMMAND_OUTSIDE_PLAN_WINDOW"}
     command_digest = _sha({"command_id": command_id, "device_id": device_id, "cmd": row["command"]})
     payload_digest = _sha(
         {"log_id": row["log_id"], "payload": decode_jsonb(row["payload"], {}), "acked": acked_at}
@@ -1140,7 +1206,8 @@ async def _record_command_receipt(
         machine_id=plan.machine_id,
         controller_id=plan.controller_id,
         execution_plan_id=plan.execution_plan_id,
-        receipt_id=f"{plan.execution_plan_id}:cmd:{command_id}",
+        # Keyed by the command alone: one command confirms one run of this actuator, ever.
+        receipt_id=f"cmd:{command_id}",
         state=state,
         sequence_number=_sequence(
             row["log_id"], plan.execution_plan_id, 0 if state == "running" else 1
@@ -1161,6 +1228,10 @@ async def _record_command_receipt(
         receipt.payload_digest,
         receipt.receipt_digest,
     )
+    if inserted is None:
+        owner = await conn.fetchval(_RECEIPT_OWNER_SQL, plan.controller_id, receipt.receipt_id)
+        if owner is not None and owner != plan.execution_plan_id:
+            return {"confirmed": False, "reason": "COMMAND_ALREADY_USED_BY_ANOTHER_RUN"}
     return {"confirmed": True, "at": acked_at, "inserted": inserted is not None}
 
 
@@ -1179,17 +1250,18 @@ def _normalise_reading(row: Any) -> tuple[str, float, str] | str:
 
 
 async def _record_meter_observations(
-    conn, *, run_id: str, plan, start: datetime, end: datetime
+    conn, *, run_id: str, plan, start: datetime, end: datetime, actuator_device_id: str
 ) -> dict[str, Any]:
     from datetime import timedelta
 
-    around = timedelta(hours=METER_BRACKET_LOOKAROUND_HOURS)
+    around = timedelta(minutes=METER_BRACKET_TOLERANCE_MINUTES)
     rows = await conn.fetch(
         _METER_TELEMETRY_SQL,
         plan.field_id,
         [WATER_METER_TOTAL_SENSOR, WATER_FLOW_RATE_SENSOR],
         start - around,
         end + around,
+        actuator_device_id,
     )
     refused: list[str] = []
     inserted = 0
@@ -1275,6 +1347,8 @@ async def record_automatic_irrigation_as_applied(
     tenant = await conn.fetchval("SELECT current_setting('app.current_tenant', true)")
     if not tenant or str(tenant) != str(plan.tenant_id):
         return {"status": "blocked", "reason": "AS_APPLIED_TENANT_MISMATCH"}
+    if plan.application_profile != PROFILE_FIXED_BLOCK_VALVE:
+        return {"status": "blocked", "reason": "AS_APPLIED_PLAN_PROFILE_NOT_VALVE"}
     if plan.controller_id != actuator_controller_uuid(plan.tenant_id, actuator_device_id):
         return {"status": "blocked", "reason": "AS_APPLIED_CONTROLLER_NOT_ACTUATOR"}
     run_id = await conn.fetchval(
@@ -1336,7 +1410,12 @@ async def record_automatic_irrigation_as_applied(
     if opened.get("confirmed") and closed.get("confirmed"):
         account.update(
             await _record_meter_observations(
-                conn, run_id=run_id, plan=plan, start=opened["at"], end=closed["at"]
+                conn,
+                run_id=run_id,
+                plan=plan,
+                start=opened["at"],
+                end=closed["at"],
+                actuator_device_id=actuator_device_id,
             )
         )
     else:
@@ -1345,13 +1424,57 @@ async def record_automatic_irrigation_as_applied(
         account["telemetry"] = "NOT_ATTRIBUTABLE_WITHOUT_CONFIRMED_INTERVAL"
     reconciliation = await reconcile_irrigation_run(conn, run_id=run_id, now=now)
     if reconciliation.get("idempotent_replay") and account.get("observations_inserted"):
-        # Booked once already (e.g. derived): later evidence is stored but never books the
-        # water a second time. It is named so a reviewer can compare it with what was booked.
-        account["late_evidence_after_booking"] = "RECORDED_NOT_REBOOKED"
+        # Booked once already (e.g. derived): later evidence never books the water a second
+        # time. Its truth is recorded (unbookable) and the difference is returned as a conflict
+        # next to the booked figure, so reconciliation sees it instead of a silent overwrite.
+        account["late_evidence_after_booking"] = await _record_late_evidence(
+            conn, run_id=run_id, booked=reconciliation, now=now
+        )
     return {
         "status": reconciliation.get("status"),
         "volume_quality": reconciliation.get("volume_quality")
         or (reconciliation.get("truth") or {}).get("volume_quality"),
         "producer": account,
         "reconciliation": reconciliation,
+    }
+
+
+LATE_EVIDENCE_AFTER_BOOKING = "LATE_EVIDENCE_AFTER_BOOKING"
+
+
+async def _record_late_evidence(
+    conn, *, run_id: str, booked: dict[str, Any], now: datetime | None
+) -> dict[str, Any]:
+    """The truth the evidence gives now, stored unbookable, and its gap to what was booked."""
+    import dataclasses
+
+    plan = await _load_plan(conn, run_id)
+    later = build_fixed_block_as_applied_truth(
+        plan=plan,
+        receipts=await _load_receipts(conn, run_id=run_id, plan=plan),
+        observations=await _load_observations(conn, run_id=run_id, plan=plan),
+        now=now or datetime.now(UTC),
+        other_run_intervals=await _other_run_intervals(conn, run_id),
+    )
+    recorded = dataclasses.replace(
+        later,
+        status="blocked",
+        verification_status="unverified",
+        water_ledger_eligible=False,
+        blocking_reasons=sorted({*later.blocking_reasons, LATE_EVIDENCE_AFTER_BOOKING}),
+    )
+    await _insert_truth(conn, run_id, recorded)
+    booked_m3 = booked.get("applied_volume_m3")
+    return {
+        "status": "RECORDED_NOT_REBOOKED",
+        "booked_volume_m3": booked_m3,
+        "booked_quality": booked.get("volume_quality"),
+        "later_volume_m3": later.actual_volume_m3,
+        "later_quality": later.volume_quality,
+        "difference_m3": (
+            None
+            if later.actual_volume_m3 is None or booked_m3 is None
+            else later.actual_volume_m3 - float(booked_m3)
+        ),
+        "as_applied_digest": later.as_applied_digest,
     }

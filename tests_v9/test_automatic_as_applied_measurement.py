@@ -67,7 +67,7 @@ def _receipt(state, minutes, seq):
     )
 
 
-def _obs(kind, minutes, value, seq, unit=None):
+def _obs(kind, minutes, value, seq, unit=None, device=None):
     return aa.build_as_applied_observation(
         tenant_id=TENANT,
         field_id="f1",
@@ -79,7 +79,7 @@ def _obs(kind, minutes, value, seq, unit=None):
         observed_at=T0 + timedelta(minutes=minutes),
         value=value,
         unit=unit or ("m3" if kind == aa.METER_OBSERVATION_TYPE else "lps"),
-        source_message_id=f"m{seq}",
+        source_message_id=f"plan-1|{device or 'wm1'}|s|{seq}",
         payload_digest=D,
     )
 
@@ -231,7 +231,13 @@ def test_meter_units_are_explicit(value, unit, m3):
 
 @pytest.mark.parametrize(
     ("value", "unit", "lps"),
-    [(2.0, "lps", 2.0), (2.0, "L/s", 2.0), (36.0, "m3/h", 10.0), (60.0, "gpm_us", 3.785411784)],
+    [
+        (2.0, "lps", 2.0),
+        (2.0, "L/s", 2.0),
+        (36.0, "m3/h", 10.0),
+        (60.0, "gpm_us", 3.785411784),
+        (60.0, "gpm_imp", 4.54609),
+    ],
 )
 def test_flow_units_are_explicit(value, unit, lps):
     assert aa.flow_rate_to_lps(value, unit) == pytest.approx(lps)
@@ -288,3 +294,180 @@ def test_swept_controller_truth_names_its_quality():
     )
     assert truth.status == "verified"
     assert truth.volume_quality == aa.VOLUME_QUALITY_DERIVED
+
+
+# ── review of #2010: one series per meter, tight and exclusive brackets, real flow coverage ──
+
+
+def test_two_meters_are_never_merged_into_one_series():
+    # Review L1: meter A 1000 before, meter B 5000 after read as 4000 m3 measured.
+    truth = _truth(
+        observations=[
+            _obs(aa.METER_OBSERVATION_TYPE, -5, 1000.0, 10, device="wmA"),
+            _obs(aa.METER_OBSERVATION_TYPE, 35, 5000.0, 11, device="wmB"),
+        ]
+    )
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert truth.actual_volume_m3 is None
+    assert "METER_SERIES_AMBIGUOUS" in truth.limitations
+
+
+def test_a_bracket_hours_away_is_not_a_measurement():
+    # Review P8: readings ~6 h either side of a 30-minute run bracket other water.
+    truth = _truth(
+        observations=[
+            _obs(aa.METER_OBSERVATION_TYPE, -355, 0.0, 10),
+            _obs(aa.METER_OBSERVATION_TYPE, 385, 900.0, 11),
+        ]
+    )
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert {"METER_START_READING_REQUIRED", "METER_END_READING_REQUIRED"} <= set(truth.limitations)
+
+
+def test_a_bracket_spanning_another_run_is_not_booked_twice():
+    # Review P2/L2: readings at -5 and 75 span run A (0-30) and run B (40-70).
+    obs = [
+        _obs(aa.METER_OBSERVATION_TYPE, -5, 1000.0, 10),
+        _obs(aa.METER_OBSERVATION_TYPE, 75, 1200.0, 11),
+    ]
+    run_b = [_receipt("running", 40, 31), _receipt("completed", 70, 32)]
+    a = aa.build_fixed_block_as_applied_truth(
+        plan=_plan(),
+        receipts=CONFIRMED,
+        observations=obs,
+        now=NOW + timedelta(hours=2),
+        other_run_intervals=[(T0 + timedelta(minutes=40), T0 + timedelta(minutes=70))],
+    )
+    b = aa.build_fixed_block_as_applied_truth(
+        plan=_plan(),
+        receipts=run_b,
+        observations=obs,
+        now=NOW + timedelta(hours=2),
+        other_run_intervals=[(T0, T0 + timedelta(minutes=30))],
+    )
+    assert a.volume_quality == b.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+
+
+def test_a_reading_between_two_runs_splits_the_water_once():
+    # A reading between A's close and B's open ends A and starts B: the total is counted once.
+    obs = [
+        _obs(aa.METER_OBSERVATION_TYPE, -5, 1000.0, 10),
+        _obs(aa.METER_OBSERVATION_TYPE, 35, 1090.0, 11),
+        _obs(aa.METER_OBSERVATION_TYPE, 75, 1200.0, 12),
+    ]
+    a = aa.build_fixed_block_as_applied_truth(
+        plan=_plan(),
+        receipts=CONFIRMED,
+        observations=obs,
+        now=NOW + timedelta(hours=2),
+        other_run_intervals=[(T0 + timedelta(minutes=40), T0 + timedelta(minutes=70))],
+    )
+    b = aa.build_fixed_block_as_applied_truth(
+        plan=_plan(),
+        receipts=[_receipt("running", 40, 31), _receipt("completed", 70, 32)],
+        observations=obs,
+        now=NOW + timedelta(hours=2),
+        other_run_intervals=[(T0, T0 + timedelta(minutes=30))],
+    )
+    assert a.volume_quality == b.volume_quality == aa.VOLUME_QUALITY_MEASURED
+    assert a.actual_volume_m3 + b.actual_volume_m3 == pytest.approx(200.0)
+
+
+def test_one_flow_sample_is_not_derived():
+    # Review P6: one sample at the open, extrapolated over 30 minutes.
+    truth = _truth(observations=[_obs("flow", 0, 50.0, 51)])
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert "FLOW_SAMPLES_INSUFFICIENT" in truth.limitations
+
+
+def test_flow_samples_bunched_at_one_end_are_not_derived():
+    truth = _truth(observations=[_obs("flow", m, 50.0, 60 + m) for m in (1, 2, 3)])
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert "FLOW_SAMPLES_INSUFFICIENT" in truth.limitations
+
+
+def test_flow_from_two_devices_is_ambiguous():
+    flows = [_obs("flow", 5, 50.0, 61, device="fA"), _obs("flow", 25, 50.0, 62, device="fB")]
+    truth = _truth(observations=flows)
+    assert "FLOW_SERIES_AMBIGUOUS" in truth.limitations
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+
+
+@pytest.mark.parametrize(
+    ("meter_m3", "flow_m3", "conflict"),
+    [(100.0, 117.5, True), (117.5, 100.0, False), (100.0, 85.0, False), (100.0, 84.0, True)],
+)
+def test_conflict_is_measured_against_the_meter(meter_m3, flow_m3, conflict):
+    lps = flow_m3 / (30 * 0.06)
+    obs = [
+        _obs(aa.METER_OBSERVATION_TYPE, -1, 0.0, 41),
+        _obs(aa.METER_OBSERVATION_TYPE, 31, meter_m3, 42),
+        _obs("flow", 5, lps, 43),
+        _obs("flow", 25, lps, 44),
+    ]
+    truth = _truth(observations=obs)
+    assert truth.actual_volume_m3 == pytest.approx(meter_m3)
+    assert (truth.measurement["conflict"] is not None) is conflict
+
+
+def test_valve_profile_is_digest_bound_and_swept_digest_unchanged():
+    swept = _plan()
+    valve = aa.build_authorized_irrigation_plan(
+        **{
+            k: v
+            for k, v in swept.to_dict().items()
+            if k not in {"plan_digest", "application_profile"}
+        },
+        application_profile=aa.PROFILE_FIXED_BLOCK_VALVE,
+    )
+    assert valve.plan_digest != swept.plan_digest
+    assert swept.application_profile == aa.PROFILE_SWEPT_CONTROLLER
+    with pytest.raises(ValueError, match="APPLICATION_PROFILE_INVALID"):
+        aa.build_authorized_irrigation_plan(
+            **{
+                k: v
+                for k, v in swept.to_dict().items()
+                if k not in {"plan_digest", "application_profile"}
+            },
+            application_profile="pivot",
+        )
+
+
+def test_a_bracket_inside_the_tolerance_that_spans_a_short_run_is_unreliable():
+    # Run B (32-36) sits between A's close (30) and A's end reading (39): A's delta holds B's water.
+    obs = [
+        _obs(aa.METER_OBSERVATION_TYPE, -2, 1000.0, 10),
+        _obs(aa.METER_OBSERVATION_TYPE, 39, 1100.0, 11),
+    ]
+    truth = aa.build_fixed_block_as_applied_truth(
+        plan=_plan(),
+        receipts=CONFIRMED,
+        observations=obs,
+        now=NOW,
+        other_run_intervals=[(T0 + timedelta(minutes=32), T0 + timedelta(minutes=36))],
+    )
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert "METER_BRACKET_SPANS_ANOTHER_RUN" in truth.limitations
+
+
+def test_a_meter_reading_with_no_identified_device_is_not_a_measurement():
+    # Review P1: two readings with no device identity may come from two meters.
+    def bare(minutes, value, seq):
+        return aa.build_as_applied_observation(
+            tenant_id=TENANT,
+            field_id="f1",
+            machine_id=MACHINE,
+            controller_id=CONTROLLER,
+            execution_plan_id="plan-1",
+            observation_type=aa.METER_OBSERVATION_TYPE,
+            sequence_number=seq,
+            observed_at=T0 + timedelta(minutes=minutes),
+            value=value,
+            unit="m3",
+            source_message_id=f"m{seq}",
+            payload_digest=D,
+        )
+
+    truth = _truth(observations=[bare(-5, 100.0, 11), bare(35, 5000.0, 12)])
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert "METER_SERIES_UNIDENTIFIED" in truth.limitations

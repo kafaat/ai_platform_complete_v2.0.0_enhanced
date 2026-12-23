@@ -54,6 +54,33 @@ required pressure and position, which a valve does not report.
    database without v316: the producer refuses (`AS_APPLIED_PRODUCER_MIGRATION_V316_REQUIRED`) and
    the consumer read probes the column first.
 
+## Review of #2010 (2026-12-23): what changed
+
+The first version could book the wrong water, and the same water twice, as measured:
+
+- **A meter is bound to the block it measures.** `iot_devices.metadata ->> 'measures_actuator'`
+  names the actuator whose block the meter measures (no hydraulic-graph table links a meter to a
+  valve today, so the binding is declared when the meter is registered). An unbound meter of the
+  field never counts; each meter is its own series, and two bound meters are ambiguous
+  (`METER_SERIES_AMBIGUOUS`), never merged or added.
+- **Brackets are tight and exclusive.** A start reading must lie within
+  `METER_BRACKET_TOLERANCE_MINUTES` (10) before the confirmed open, an end reading within it after
+  the confirmed close, and the bracket must not overlap another run of the same actuator
+  (`METER_BRACKET_SPANS_ANOTHER_RUN`). A reading between two runs ends one and starts the next, so
+  their total is counted once.
+- **Commands are bound to the plan.** The command payload must name the plan
+  (`execution_plan_id`), its ack must fall within `COMMAND_WINDOW_TOLERANCE_MINUTES` (30) of the
+  plan window, and a command confirms one run only (receipt id `cmd:<command_id>`, unique per
+  actuator; reuse is `COMMAND_ALREADY_USED_BY_ANOTHER_RUN`). The plan carries its
+  `application_profile` (digest-bound for a valve; the swept-controller digest is unchanged).
+- **A provisional run has exits.** It holds the field's applied water at `volume_untracked` only
+  while unbooked, not re-anchored in the ledger after it, and within
+  `PROVISIONAL_RUN_BLOCKING_HOURS` (72); after that it is listed as `carried_unmeasured`.
+- **Conflict base is the meter** (|meter − flow×time| / meter > 15 %). flow × time needs at least
+  `FLOW_MIN_SAMPLES` (2) samples spread over `FLOW_MIN_COVERAGE_FRACTION` (0.5) of the interval.
+- **Late evidence after a booking** is stored as an unbookable truth
+  (`LATE_EVIDENCE_AFTER_BOOKING`) and returned with its difference to the booked figure.
+
 ## Alternatives considered
 
 - **Write measured volume into `irrigation_runs.volume_mm`** (read by the daily worker): rejected —
@@ -77,4 +104,8 @@ required pressure and position, which a valve does not report.
   does not yet see a provisional run.
 - The firmware has no flow/meter input and closes on its timer over the mesh only; until it publishes
   a signed close on MQTT, timer-closed runs stay provisional.
+- The dispatch must put `execution_plan_id` in the command payload; until it does, automatic runs
+  stay provisional.
+- The recommendation response does not yet list `carried_unmeasured` runs (its route tests use
+  fakes this read would break); `provisional_automatic_runs()` returns them.
 - No real device was run.

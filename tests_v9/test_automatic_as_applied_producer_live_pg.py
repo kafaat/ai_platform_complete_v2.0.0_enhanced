@@ -122,17 +122,11 @@ class Live:
             )
         for device, kind, tenant, field in (
             (self.actuator, "actuator", self.tenant, self.field_id),
-            (self.meter, "water_meter", self.tenant, self.field_id),
             (self.other_actuator, "actuator", self.other, self.other_field),
         ):
-            await self.admin.execute(
-                "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id)"
-                " VALUES ($1, $2::uuid, $1, $3, $4)",
-                device,
-                tenant,
-                kind,
-                field,
-            )
+            await self.add_device(device, kind, tenant, field)
+        # The meter is declared to measure this actuator's block.
+        await self.add_device(self.meter, "water_meter", self.tenant, self.field_id, self.actuator)
         # A computed chain the past-day booking can rebuild: bootstrap 3 days ago, then 2 days.
         for days_ago, depletion, decision in (
             (3, 20.0, "auto:bootstrap_assumed_field_capacity"),
@@ -179,6 +173,18 @@ class Live:
             await self.app_pool.close()
             await self.admin.close()
 
+    async def add_device(self, device, kind, tenant, field, measures_actuator=None):
+        metadata = {"measures_actuator": measures_actuator} if measures_actuator else {}
+        await self.admin.execute(
+            "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id, metadata)"
+            " VALUES ($1, $2::uuid, $1, $3, $4, $5::jsonb)",
+            device,
+            tenant,
+            kind,
+            field,
+            json.dumps(metadata),
+        )
+
     # ── evidence, as its owners would have written it ──
     def plan(self, *, start: _dt.datetime, volume: float = 100.0, tenant: str | None = None):
         tenant = tenant or self.tenant
@@ -201,10 +207,14 @@ class Live:
             irrigation_capability_digest=_D,
             commissioning_certification_digest=_D,
             decision_content_digest=_D,
+            application_profile=self.aa.PROFILE_FIXED_BLOCK_VALVE,
         )
 
-    async def command(self, verb: str, at: _dt.datetime, *, acked=True, tenant=None, device=None):
-        tenant = tenant or self.tenant
+    async def command(
+        self, plan, verb: str, at: _dt.datetime, *, acked=True, tenant=None, device=None
+    ):
+        """A dispatch command naming its plan (payload.execution_plan_id), as the bridge sends it."""
+        tenant = tenant or plan.tenant_id
         device = device or (self.actuator if tenant == self.tenant else self.other_actuator)
         command_id = f"cmd-{uuid.uuid4().hex[:12]}"
         await self.admin.execute(
@@ -215,7 +225,10 @@ class Live:
             tenant,
             device,
             verb,
-            json.dumps({"duration_sec": 1800} if verb == "open" else {}),
+            json.dumps(
+                {"execution_plan_id": plan.execution_plan_id}
+                | ({"duration_sec": 1800} if verb == "open" else {})
+            ),
             command_id,
             at - _dt.timedelta(seconds=5),
         )
@@ -231,12 +244,12 @@ class Live:
             at,
         )
 
-    async def reading(self, sensor: str, value: float, unit: str, at: _dt.datetime):
+    async def reading(self, sensor: str, value: float, unit: str, at: _dt.datetime, device=None):
         await self.admin.execute(
             "INSERT INTO device_telemetry (tenant_id, device_id, sensor_type, value, unit,"
             " recorded_at) VALUES ($1::uuid, $2, $3, $4, $5, $6)",
             self.tenant,
-            self.meter,
+            device or self.meter,
             sensor,
             value,
             unit,
@@ -250,11 +263,13 @@ class Live:
             user_id="u-ops", tenant_id=tenant or self.tenant, role=UserRole.MANAGER, name_ar="م"
         )
 
-    async def produce(self, plan, open_id, close_id=None, *, as_tenant=None):
+    async def produce(self, plan, open_id, close_id=None, *, as_tenant=None, actuator=None):
         from api.platform_runtime import tenant_connection
 
         async with tenant_connection(self._user(as_tenant)) as conn:
-            actuator = self.actuator if plan.tenant_id == self.tenant else self.other_actuator
+            actuator = actuator or (
+                self.actuator if plan.tenant_id == self.tenant else self.other_actuator
+            )
             return await self.rt.record_automatic_irrigation_as_applied(
                 conn,
                 plan=plan,
@@ -295,8 +310,8 @@ async def _measured_run(live, *, days_ago=1, start_m3=1000.0, end_m3=1090.0):
     start = _local_noon(days_ago)
     end = start + _dt.timedelta(minutes=30)
     plan = live.plan(start=start)
-    open_id = await live.command("open", start)
-    close_id = await live.command("close", end)
+    open_id = await live.command(plan, "open", start)
+    close_id = await live.command(plan, "close", end)
     await live.reading("water_meter_total", start_m3, "m3", start - _dt.timedelta(minutes=2))
     await live.reading("water_meter_total", end_m3, "m3", end + _dt.timedelta(minutes=2))
     return plan, open_id, close_id
@@ -344,8 +359,8 @@ async def test_flow_times_confirmed_interval_is_derived(monkeypatch):
         start = _local_noon(1)
         end = start + _dt.timedelta(minutes=30)
         plan = live.plan(start=start)
-        open_id = await live.command("open", start)
-        close_id = await live.command("close", end)
+        open_id = await live.command(plan, "open", start)
+        close_id = await live.command(plan, "close", end)
         for minute in (5, 15, 25):
             await live.reading(
                 "water_flow_rate", 180.0, "m3/h", start + _dt.timedelta(minutes=minute)
@@ -360,8 +375,8 @@ async def test_no_telemetry_is_provisional_nothing_booked_and_consumers_say_so(m
     async with Live(monkeypatch) as live:
         start = _local_noon(1)
         plan = live.plan(start=start)
-        open_id = await live.command("open", start)
-        close_id = await live.command("close", start + _dt.timedelta(minutes=30))
+        open_id = await live.command(plan, "open", start)
+        close_id = await live.command(plan, "close", start + _dt.timedelta(minutes=30))
         before = await live.ledger_mm(1)
         assert await live.next_decision_status() == "recorded"
         out = await live.produce(plan, open_id, close_id)
@@ -426,8 +441,8 @@ async def test_late_measurement_replaces_provisional_once_and_recomputes_the_lat
         start = _local_noon(2)
         end = start + _dt.timedelta(minutes=30)
         plan = live.plan(start=start)
-        open_id = await live.command("open", start)
-        close_id = await live.command("close", end, acked=False)  # ack not yet received
+        open_id = await live.command(plan, "open", start)
+        close_id = await live.command(plan, "close", end, acked=False)  # ack not yet received
         await live.reading("water_meter_total", 500.0, "m3", start - _dt.timedelta(minutes=1))
         day_two = await live.ledger_mm(2)
         depletion_day_one = await live.admin.fetchval(
@@ -481,7 +496,10 @@ async def test_meter_beats_flow_time_and_the_conflict_is_named(monkeypatch):
     async with Live(monkeypatch) as live:
         start = _local_noon(1)
         plan, open_id, close_id = await _measured_run(live)
-        await live.reading("water_flow_rate", 10.0, "lps", start + _dt.timedelta(minutes=10))
+        for minute in (5, 25):  # 36 m3 by flow x time against 90 metered
+            await live.reading(
+                "water_flow_rate", 20.0, "lps", start + _dt.timedelta(minutes=minute)
+            )
         out = await live.produce(plan, open_id, close_id)
         assert out["volume_quality"] == "measured_meter"
         assert out["reconciliation"]["applied_volume_m3"] == pytest.approx(90.0)
@@ -494,8 +512,8 @@ async def test_units_are_converted_and_an_ambiguous_gallon_is_refused(monkeypatc
         start = _local_noon(1)
         end = start + _dt.timedelta(minutes=30)
         plan = live.plan(start=start)
-        open_id = await live.command("open", start)
-        close_id = await live.command("close", end)
+        open_id = await live.command(plan, "open", start)
+        close_id = await live.command(plan, "close", end)
         await live.reading("water_meter_total", 1_000_000.0, "L", start - _dt.timedelta(minutes=1))
         await live.reading("water_meter_total", 1_090_000.0, "L", end + _dt.timedelta(minutes=1))
         await live.reading("water_meter_total", 300_000.0, "gal", end + _dt.timedelta(minutes=3))
@@ -516,3 +534,353 @@ async def test_outcome_scores_the_measured_depth(monkeypatch):
         assert closed.get("status") == "completed", closed
         assert closed["applied_volume_quality"] == "measured_meter"
         assert closed["applied_depth_mm"] == pytest.approx(3.0)  # 60 m3 over 2 ha, not 5 mm
+
+
+# ── review of #2010 (probes L1–L5 and mutants M4–M13), kept as permanent tests ──
+
+
+async def test_L1_a_second_meter_is_never_merged(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        end = start + _dt.timedelta(minutes=30)
+        unbound = f"aap-wm2-{uuid.uuid4().hex[:6]}"
+        await live.add_device(unbound, "water_meter", live.tenant, live.field_id)  # not bound
+        plan = live.plan(start=start)
+        o = await live.command(plan, "open", start)
+        c = await live.command(plan, "close", end)
+        await live.reading("water_meter_total", 1000.0, "m3", start - _dt.timedelta(minutes=2))
+        await live.reading(
+            "water_meter_total", 5000.0, "m3", end + _dt.timedelta(minutes=2), device=unbound
+        )
+        out = await live.produce(plan, o, c)
+        # The unbound meter never counts: the bound one has no end reading.
+        assert out["volume_quality"] == "estimated_provisional", out
+        assert out["reconciliation"].get("applied_volume_m3") is None
+
+
+async def test_L1b_two_meters_bound_to_one_actuator_are_ambiguous(monkeypatch):
+    async with Live(monkeypatch) as live:
+        second = f"aap-wm3-{uuid.uuid4().hex[:6]}"
+        await live.add_device(second, "water_meter", live.tenant, live.field_id, live.actuator)
+        plan, o, c = await _measured_run(live)
+        end = _local_noon(1) + _dt.timedelta(minutes=30)
+        await live.reading(
+            "water_meter_total", 7000.0, "m3", end + _dt.timedelta(minutes=1), device=second
+        )
+        await live.reading(
+            "water_meter_total",
+            6900.0,
+            "m3",
+            _local_noon(1) - _dt.timedelta(minutes=1),
+            device=second,
+        )
+        out = await live.produce(plan, o, c)
+        assert out["volume_quality"] == "estimated_provisional", out
+        assert "METER_SERIES_AMBIGUOUS" in out["reconciliation"]["truth"]["limitations"]
+
+
+async def test_M6_a_bound_device_that_is_not_a_water_meter_never_counts(monkeypatch):
+    async with Live(monkeypatch) as live:
+        other = f"aap-oth-{uuid.uuid4().hex[:6]}"
+        await live.add_device(other, "other", live.tenant, live.field_id, live.actuator)
+        start = _local_noon(1)
+        end = start + _dt.timedelta(minutes=30)
+        plan = live.plan(start=start)
+        o = await live.command(plan, "open", start)
+        c = await live.command(plan, "close", end)
+        for value, at in (
+            (1000.0, start - _dt.timedelta(minutes=1)),
+            (1090.0, end + _dt.timedelta(minutes=1)),
+        ):
+            await live.reading("water_meter_total", value, "m3", at, device=other)
+        out = await live.produce(plan, o, c)
+        assert out["volume_quality"] == "estimated_provisional", out
+
+
+async def test_L2_adjacent_runs_never_book_the_same_water_twice(monkeypatch):
+    async with Live(monkeypatch) as live:
+        s1 = _local_noon(1)
+        e1 = s1 + _dt.timedelta(minutes=30)
+        s2 = e1 + _dt.timedelta(minutes=10)
+        e2 = s2 + _dt.timedelta(minutes=30)
+        p1, p2 = live.plan(start=s1), live.plan(start=s2)
+        o1, c1 = await live.command(p1, "open", s1), await live.command(p1, "close", e1)
+        o2, c2 = await live.command(p2, "open", s2), await live.command(p2, "close", e2)
+        # Sparse: one reading before both runs, one after both (200 m3 in total).
+        await live.reading("water_meter_total", 1000.0, "m3", s1 - _dt.timedelta(minutes=2))
+        await live.reading("water_meter_total", 1200.0, "m3", e2 + _dt.timedelta(minutes=2))
+        a = await live.produce(p1, o1, c1)
+        b = await live.produce(p2, o2, c2)
+        booked = [
+            r["reconciliation"].get("applied_volume_m3")
+            for r in (a, b)
+            if r["status"] == "reconciled"
+        ]
+        assert sum(booked) <= 200.0 + 1e-9, (a, b)
+        assert a["volume_quality"] == b["volume_quality"] == "estimated_provisional"
+
+
+async def test_L2b_a_reading_between_runs_splits_the_water_once(monkeypatch):
+    async with Live(monkeypatch) as live:
+        s1 = _local_noon(1)
+        e1 = s1 + _dt.timedelta(minutes=30)
+        s2 = e1 + _dt.timedelta(minutes=10)
+        e2 = s2 + _dt.timedelta(minutes=30)
+        p1, p2 = live.plan(start=s1), live.plan(start=s2)
+        o1, c1 = await live.command(p1, "open", s1), await live.command(p1, "close", e1)
+        o2, c2 = await live.command(p2, "open", s2), await live.command(p2, "close", e2)
+        await live.reading("water_meter_total", 1000.0, "m3", s1 - _dt.timedelta(minutes=2))
+        await live.reading("water_meter_total", 1090.0, "m3", e1 + _dt.timedelta(minutes=5))
+        await live.reading("water_meter_total", 1200.0, "m3", e2 + _dt.timedelta(minutes=2))
+        a = await live.produce(p1, o1, c1)
+        b = await live.produce(p2, o2, c2)
+        assert a["volume_quality"] == b["volume_quality"] == "measured_meter", (a, b)
+        total = a["reconciliation"]["applied_volume_m3"] + b["reconciliation"]["applied_volume_m3"]
+        assert total == pytest.approx(200.0)
+
+
+async def test_M7_a_bracket_six_hours_away_is_not_measured(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        end = start + _dt.timedelta(minutes=30)
+        plan = live.plan(start=start)
+        o, c = await live.command(plan, "open", start), await live.command(plan, "close", end)
+        await live.reading("water_meter_total", 0.0, "m3", start - _dt.timedelta(hours=6))
+        await live.reading("water_meter_total", 900.0, "m3", end + _dt.timedelta(hours=6))
+        out = await live.produce(plan, o, c)
+        assert out["volume_quality"] == "estimated_provisional", out
+
+
+async def test_L3_commands_are_bound_to_their_plan(monkeypatch):
+    async with Live(monkeypatch) as live:
+        p1, o, c = await _measured_run(live)
+        p2 = live.plan(start=_local_noon(1))
+        a = await live.produce(p1, o, c)
+        b = await live.produce(p2, o, c)
+        assert a["status"] == "reconciled"
+        assert b["producer"]["open"] == {"confirmed": False, "reason": "COMMAND_NOT_BOUND_TO_PLAN"}
+        assert b["status"] == "blocked" and b["volume_quality"] == "estimated_provisional"
+        assert await live.count("irrigation_water_ledger_reconciliations", p2) == 0
+
+
+async def test_a_command_already_used_by_another_run_is_refused(monkeypatch):
+    async with Live(monkeypatch) as live:
+        plan, o, c = await _measured_run(live)
+        other = live.plan(start=_local_noon(1))
+        seeded = await live.produce(other, await live.command(other, "open", _local_noon(1)))
+        # A receipt for this plan's OPEN command already belongs to the other run.
+        await live.admin.execute(
+            "INSERT INTO as_applied_irrigation_receipts (tenant_id, run_id, controller_id,"
+            " receipt_id, state, sequence_number, observed_at, controller_command_digest,"
+            " payload_digest, receipt_digest) VALUES ($1::uuid, $2::uuid, $3::uuid, $4,"
+            " 'running', 7, now() - interval '1 day', $5, $5, $6)",
+            live.tenant,
+            seeded["producer"]["run_id"],
+            plan.controller_id,
+            f"cmd:{o}",
+            _D,
+            uuid.uuid4().hex * 2,
+        )
+        out = await live.produce(plan, o, c)
+        assert out["producer"]["open"]["reason"] == "COMMAND_ALREADY_USED_BY_ANOTHER_RUN"
+        assert out["status"] == "blocked"
+
+
+async def test_a_command_outside_the_plan_window_is_refused(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        plan = live.plan(start=start)
+        late = start + _dt.timedelta(hours=3)
+        o = await live.command(plan, "open", late)
+        c = await live.command(plan, "close", late + _dt.timedelta(minutes=30))
+        out = await live.produce(plan, o, c)
+        assert out["producer"]["open"]["reason"] == "COMMAND_OUTSIDE_PLAN_WINDOW"
+
+
+async def test_M5_an_open_cannot_close_the_interval(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        plan = live.plan(start=start)
+        o = await live.command(plan, "open", start)
+        second_open = await live.command(plan, "open", start + _dt.timedelta(minutes=30))
+        out = await live.produce(plan, o, second_open)
+        assert out["producer"]["close"]["reason"] == "COMMAND_KIND_MISMATCH"
+        assert out["volume_quality"] == "estimated_provisional"
+
+
+async def test_M12_a_command_of_another_device_is_refused(monkeypatch):
+    async with Live(monkeypatch) as live:
+        other_valve = f"aap-act2-{uuid.uuid4().hex[:6]}"
+        await live.add_device(other_valve, "actuator", live.tenant, live.field_id)
+        start = _local_noon(1)
+        plan = live.plan(start=start)
+        o = await live.command(plan, "open", start, device=other_valve)
+        out = await live.produce(plan, o, None)
+        assert out["producer"]["open"]["reason"] == "COMMAND_DEVICE_MISMATCH"
+
+
+async def test_M13_a_replay_with_another_stored_actuator_is_refused(monkeypatch):
+    async with Live(monkeypatch) as live:
+        plan, o, c = await _measured_run(live)
+        first = await live.produce(plan, o, c)
+        await live.admin.execute(
+            "UPDATE as_applied_irrigation_runs SET actuator_device_id='someone-else' WHERE id=$1::uuid",
+            first["producer"]["run_id"],
+        )
+        again = await live.produce(plan, o, c)
+        assert again == {"status": "blocked", "reason": "AS_APPLIED_RUN_PLAN_CONFLICT"}
+
+
+async def test_L5_a_published_close_with_an_ack_time_but_no_ack_is_not_confirmed(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        end = start + _dt.timedelta(minutes=30)
+        plan = live.plan(start=start)
+        o = await live.command(plan, "open", start)
+        c = await live.command(plan, "close", end, acked=False)
+        await live.admin.execute(
+            "UPDATE device_commands_log SET device_acked_at=$2 WHERE command_id=$1", c, end
+        )
+        await live.reading("water_meter_total", 1000.0, "m3", start - _dt.timedelta(minutes=2))
+        await live.reading("water_meter_total", 1090.0, "m3", end + _dt.timedelta(minutes=2))
+        out = await live.produce(plan, o, c)
+        assert out["producer"]["close"] == {
+            "confirmed": False,
+            "reason": "NOT_DEVICE_ACKED:published",
+        }
+        assert out["volume_quality"] == "estimated_provisional"
+
+
+async def _provisional_run(live, *, days_ago=1):
+    start = _local_noon(days_ago)
+    plan = live.plan(start=start)
+    o = await live.command(plan, "open", start)
+    out = await live.produce(plan, o, None)  # timer-closed: never measured
+    assert out["volume_quality"] == "estimated_provisional"
+    return plan
+
+
+async def _carried(live):
+    from api.platform_runtime import tenant_connection
+
+    async with tenant_connection(live._user()) as conn:
+        return await live.wla.provisional_automatic_runs(conn, live.field_id)
+
+
+async def test_L4_provisional_blocks_only_inside_its_window(monkeypatch):
+    async with Live(monkeypatch) as live:
+        plan = await _provisional_run(live)
+        assert await live.next_decision_status() == "volume_untracked"
+        # (c) past the window it is carried as an unmeasured estimate, not blocking.
+        await live.admin.execute(
+            "UPDATE as_applied_irrigation_receipts SET observed_at = now() - make_interval("
+            "hours => $2) WHERE run_id IN (SELECT id FROM as_applied_irrigation_runs"
+            " WHERE execution_plan_id=$1)",
+            plan.execution_plan_id,
+            live.wla.PROVISIONAL_RUN_BLOCKING_HOURS + 1,
+        )
+        assert await live.next_decision_status() == "recorded"
+        assert (await _carried(live)) == {
+            "blocking": [],
+            "carried_unmeasured": [plan.execution_plan_id],
+        }
+
+
+async def test_L4_a_later_ledger_anchor_releases_a_provisional_run(monkeypatch):
+    async with Live(monkeypatch) as live:
+        plan = await _provisional_run(live, days_ago=2)
+        assert await live.next_decision_status() == "volume_untracked"
+        # (b) the chain re-anchors after the run (a computed zero depletion yesterday).
+        await live.admin.execute(
+            "UPDATE water_ledger SET depletion_mm = 0 WHERE field_id=$1 AND ledger_date=$2",
+            live.field_id,
+            _local_noon(1).astimezone(ZoneInfo(_TZ)).date(),
+        )
+        assert await live.next_decision_status() == "recorded"
+        assert (await _carried(live))["carried_unmeasured"] == [plan.execution_plan_id]
+
+
+async def test_M9_a_run_with_no_confirmed_open_does_not_block(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        plan = live.plan(start=start)
+        o = await live.command(plan, "open", start, acked=False)
+        c = await live.command(plan, "close", start + _dt.timedelta(minutes=30))
+        out = await live.produce(plan, o, c)  # only the close is confirmed
+        assert out["volume_quality"] == "estimated_provisional"
+        assert await live.next_decision_status() == "recorded"
+
+
+async def test_M10_verified_water_not_entered_in_the_balance_still_blocks(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.admin.execute(
+            "UPDATE fields SET irrigation_efficiency_pct = NULL WHERE field_id=$1", live.field_id
+        )
+        plan, o, c = await _measured_run(live)
+        out = await live.produce(plan, o, c)
+        assert out["status"] == "persisted", out  # verified, not booked (efficiency unknown)
+        assert await live.next_decision_status() == "volume_untracked"
+
+
+async def test_late_meter_after_a_derived_booking_is_recorded_as_a_conflict(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        end = start + _dt.timedelta(minutes=30)
+        plan = live.plan(start=start)
+        o, c = await live.command(plan, "open", start), await live.command(plan, "close", end)
+        for minute in (5, 15, 25):
+            await live.reading(
+                "water_flow_rate", 50.0, "lps", start + _dt.timedelta(minutes=minute)
+            )
+        first = await live.produce(plan, o, c)
+        assert first["volume_quality"] == "derived_flow_time"
+        before = await live.ledger_mm(1)
+        await live.reading("water_meter_total", 1000.0, "m3", start - _dt.timedelta(minutes=1))
+        await live.reading("water_meter_total", 1120.0, "m3", end + _dt.timedelta(minutes=1))
+        late = await live.produce(plan, o, c)
+        conflict = late["producer"]["late_evidence_after_booking"]
+        assert conflict["status"] == "RECORDED_NOT_REBOOKED"
+        assert conflict["booked_quality"] == "derived_flow_time"
+        assert conflict["later_quality"] == "measured_meter"
+        assert conflict["difference_m3"] == pytest.approx(30.0)
+        assert await live.ledger_mm(1) == before  # never booked twice
+        stored = await live.admin.fetchval(
+            "SELECT count(*) FROM canonical_as_applied_irrigation_truths t"
+            " JOIN as_applied_irrigation_runs r ON r.id = t.run_id"
+            " WHERE r.execution_plan_id=$1 AND t.blocking_reasons ? 'LATE_EVIDENCE_AFTER_BOOKING'",
+            plan.execution_plan_id,
+        )
+        assert stored == 1
+
+
+async def test_B1_a_meter_not_bound_to_the_actuator_never_counts(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        end = start + _dt.timedelta(minutes=30)
+        unbound = f"aap-wm4-{uuid.uuid4().hex[:6]}"
+        await live.add_device(unbound, "water_meter", live.tenant, live.field_id)
+        plan = live.plan(start=start)
+        o, c = await live.command(plan, "open", start), await live.command(plan, "close", end)
+        for value, at in (
+            (1000.0, start - _dt.timedelta(minutes=1)),
+            (1090.0, end + _dt.timedelta(minutes=1)),
+        ):
+            await live.reading("water_meter_total", value, "m3", at, device=unbound)
+        out = await live.produce(plan, o, c)
+        assert out["volume_quality"] == "estimated_provisional", out
+
+
+async def test_B2_a_short_run_inside_the_bracket_tolerance_is_not_booked_twice(monkeypatch):
+    async with Live(monkeypatch) as live:
+        s1 = _local_noon(1)
+        e1 = s1 + _dt.timedelta(minutes=30)
+        s2, e2 = e1 + _dt.timedelta(minutes=2), e1 + _dt.timedelta(minutes=6)
+        p1, p2 = live.plan(start=s1), live.plan(start=s2)
+        o1, c1 = await live.command(p1, "open", s1), await live.command(p1, "close", e1)
+        o2, c2 = await live.command(p2, "open", s2), await live.command(p2, "close", e2)
+        await live.reading("water_meter_total", 1000.0, "m3", s1 - _dt.timedelta(minutes=2))
+        await live.reading("water_meter_total", 1100.0, "m3", e1 + _dt.timedelta(minutes=9))
+        await live.produce(p2, o2, c2)  # B exists first, so A sees it
+        a = await live.produce(p1, o1, c1)
+        assert a["volume_quality"] == "estimated_provisional", a
+        assert "METER_BRACKET_SPANS_ANOTHER_RUN" in a["reconciliation"]["truth"]["limitations"]
