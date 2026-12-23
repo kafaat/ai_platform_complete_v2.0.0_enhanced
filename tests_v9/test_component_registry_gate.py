@@ -98,9 +98,10 @@ def test_component_kind_outside_vocabulary_fails() -> None:
 def test_authority_kind_must_agree_with_measured_table_ownership() -> None:
     """إعلان system_of_record بلا جداول مملوكة (أو العكس) كذبُ سلطة — يفشل."""
     registry = copy.deepcopy(REG)
-    registry["components"]["auth"]["authority_kind"] = "system_of_record"
+    # knowledge-graph owns no table (auth does since DW-03, v314 auth_audit_log).
+    registry["components"]["knowledge-graph"]["authority_kind"] = "system_of_record"
     failures = MOD.component_classification_failures(registry, copy.deepcopy(_CONSISTENT))
-    assert any("auth" in f and "authority_kind" in f for f in failures)
+    assert any("knowledge-graph" in f and "authority_kind" in f for f in failures)
 
 
 def test_presentation_components_are_exempt_from_table_ownership_check() -> None:

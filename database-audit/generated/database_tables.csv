@@ -17,7 +17,8 @@ approval_workflows,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,T
 as_applied_irrigation_observations,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,1,0
 as_applied_irrigation_receipts,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,1,1
 as_applied_irrigation_runs,v178_canonical_as_applied_irrigation_truth.sql,183,True,True,True,True,True,,1,1,1,True,False,2,1
-audit_log,v9_auth_improvements.sql,2,False,True,True,True,False,v87_audit_log_tenant.sql,1,2,2,True,False,1,4
+audit_log,v9_auth_improvements.sql,2,False,True,True,True,False,v87_audit_log_tenant.sql,1,2,2,True,False,1,3
+auth_audit_log,v314_auth_audit_log.sql,298,True,True,True,True,True,,1,1,1,True,False,0,1
 automation_rules,v20_automation_tables.sql,24,True,True,False,False,True,,0,0,0,False,True,1,2
 autonomous_event_store,v107_phase9_10_event_drift_hardening.sql,113,True,True,True,True,True,,1,1,1,True,False,0,0
 autonomous_execution_plan,v118_phase9_autonomous_farm_os.sql,124,True,True,True,True,True,,1,1,1,False,False,0,1
@@ -52,7 +53,7 @@ crop_rotations,v26_master_data.sql,30,True,True,False,False,True,,0,0,0,False,Tr
 crop_stages,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0
 crop_stress_events,v153_crop_stress_memory_store.sql,158,True,True,True,True,True,,1,1,1,True,False,1,1
 crop_stress_memory_snapshots,v153_crop_stress_memory_store.sql,158,True,True,True,True,True,,1,1,1,True,False,0,1
-custody_chain_events,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,2,1
+custody_chain_events,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,1,1
 decision_learning_runs,v227_decision_learning_runtime.sql,224,True,True,False,False,True,,0,0,0,False,True,1,1
 decision_policies,v69_decision_policies.sql,74,True,True,False,False,True,,0,0,0,False,True,1,1
 decision_record,v78_decision_record.sql,83,True,True,True,True,True,,1,1,1,True,False,22,24
@@ -132,7 +133,7 @@ global_gis_release_gate,v117_global_scale_phase8.sql,123,True,True,True,True,Tru
 global_gis_topology,v117_global_scale_phase8.sql,123,True,True,True,True,True,,1,1,1,False,False,0,0
 governed_model_promotion_candidates,v227_decision_learning_runtime.sql,224,True,True,False,False,True,,0,0,0,False,True,1,1
 guardrails_log,v9_new_tables.sql,3,True,True,False,False,True,,0,0,0,False,True,0,0
-harvest_lots,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,3,2
+harvest_lots,v65_harvest_traceability.sql,70,True,True,True,True,True,,1,1,1,False,False,2,2
 historical_weather_daily,v209_historical_weather_sor.sql,213,True,True,True,True,True,,1,1,1,True,False,2,1
 hourly_energy_envelopes,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0
 hourly_irrigation_mpc_actions,v179_hourly_energy_aware_irrigation_mpc.sql,184,True,True,True,True,True,,1,1,1,True,False,0,1
@@ -214,7 +215,7 @@ market_price_history,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,
 market_procurement_items,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,1,1
 market_procurement_orders,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,1,1
 market_products,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,1,0
-market_sales_listings,v9_market.sql,5,True,True,False,False,True,,0,0,0,False,True,2,2
+market_sales_listings,v9_market.sql,5,True,True,False,False,True,,0,0,0,False,True,2,1
 market_suppliers,v229_market_mcp_schema.sql,226,True,True,True,True,True,,1,1,1,True,False,1,0
 marketplace_apps,v121_marketplace_ecosystem.sql,127,False,False,True,True,False,,1,1,1,True,False,1,1
 marketplace_installations,v121_marketplace_ecosystem.sql,127,True,True,True,True,True,,0,0,0,False,False,0,1
@@ -236,7 +237,7 @@ model_serving_aliases_runtime,v108_phase10_feature_store_model_registry_runtime.
 model_versions_runtime,v108_phase10_feature_store_model_registry_runtime.sql,114,True,True,True,True,True,,1,1,1,True,False,1,1
 ndvi_timeseries,init_v8.sql,0,True,True,True,False,True,,0,0,0,False,True,0,0
 nl_gis_audit,v85_nl_gis_audit.sql,90,True,True,True,True,True,,1,1,1,True,False,0,1
-notification_delivery,v83_notification_delivery.sql,88,True,True,True,True,True,,1,1,1,True,False,1,2
+notification_delivery,v83_notification_delivery.sql,88,True,True,True,True,True,,1,1,1,True,False,1,3
 notification_preferences,v9_foundation.sql,1,True,True,False,False,True,,0,0,0,False,True,2,1
 nutrient_evidence_observations,v226_canonical_nutrient_ledger.sql,223,True,True,True,True,True,,1,1,1,True,False,0,1
 odoo_sync_log,v9_odoo_bridge.sql,8,False,False,False,False,False,,0,0,0,False,False,2,1

@@ -46,7 +46,7 @@
       "source_path": "services/ai_agronomist"
     },
     "auth": {
-      "authority_kind": "stateless_compute",
+      "authority_kind": "system_of_record",
       "component_kind": "service",
       "deployment_units": [
         "sahool-auth"

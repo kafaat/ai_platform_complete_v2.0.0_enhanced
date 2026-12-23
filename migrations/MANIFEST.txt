@@ -945,6 +945,10 @@ v310_staging_ownership_sync.sql
 v311_imagery_tracking_snapshot.sql
 # v312: optional observed Na/Ca/Mg concentrations for source-quality samples; no historical imputation.
 v312_water_quality_sample_ions.sql
+# v313: claim columns so the platform alone writes notification_delivery (DW-01).
+v313_notification_delivery_claims.sql
+# v314: auth appends to its own auth_audit_log; audit_log_all reads both (DW-03, option A).
+v314_auth_audit_log.sql
 # v309: weather registrations unique per (cell, field), so per tenant; the answer no longer
 #   reveals another tenant's cell (lab receipt 1875-v2). Drops the per-cell PK and the cache FK;
 #   no row rewritten, v73 RLS unchanged and FORCE'd. Catalog-checked, re-run safe. Before v240.

@@ -1332,6 +1332,11 @@ services:
       ERP_BRIDGE_URL: http://sahool-erp-bridge:8126
       ODOO_BRIDGE_URL: http://sahool-erp-bridge:8126
       SAHOOL_API_URL: http://sahool-auth:8000
+      # DW-02: listings are created by the platform (POST /internal/market/sales-listings).
+      PLATFORM_URL: http://sahool-platform:8000
+      PLATFORM_TENANT_ASSERTION_KEY: ${PLATFORM_TENANT_ASSERTION_KEY:?PLATFORM_TENANT_ASSERTION_KEY required}
+      PLATFORM_TENANT_ASSERTION_KEY_ID: ${PLATFORM_TENANT_ASSERTION_KEY_ID:-current}
+      SAHOOL_AGENT_TOKEN: ${SAHOOL_AGENT_TOKEN:?SAHOOL_AGENT_TOKEN required}
     depends_on:
       sahool-postgres:
         condition: service_healthy
@@ -2785,6 +2790,10 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD}
       SMTP_FROM: ${SMTP_FROM}
       TTS_URL: http://sahool-tts-service:8000
+      # DW-01: delivery receipts are written by the platform (claim/report routes).
+      PLATFORM_URL: http://sahool-platform:8000
+      PLATFORM_TENANT_ASSERTION_KEY: ${PLATFORM_TENANT_ASSERTION_KEY:?PLATFORM_TENANT_ASSERTION_KEY required}
+      PLATFORM_TENANT_ASSERTION_KEY_ID: ${PLATFORM_TENANT_ASSERTION_KEY_ID:-current}
       SAHOOL_AGENT_TOKEN: ${SAHOOL_AGENT_TOKEN:?SAHOOL_AGENT_TOKEN required}
       # WS auth: agent.py:_validate_ws_token فكّ JWT (HS256, aud=sahool) يقرأ JWT_SECRET؛
       # بلا حقنه raise "Missing token or secret" ⇒ يرفض كلّ اتّصال WS (fail-closed صامت).

@@ -428,76 +428,54 @@ async def tool_get_procurement_status(args: dict) -> dict:
     return result
 
 
-# v278 adds market_sales_listings.harvest_lot_id; code and schema ship separately. Until it is
-# applied a listing is stored without the column and cannot name a lot (503, not a silent drop).
-# pg_attribute is readable by every role, unlike information_schema, which filters by privilege.
-_LISTING_LOT_COLUMN_SQL = (
-    "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = "
-    "to_regclass('market_sales_listings') AND attname = 'harvest_lot_id' AND NOT attisdropped)"
-)
-_listing_lot_column_present = False
+# DW-02: the platform owns market_sales_listings. Creating a listing (lock the harvest lot,
+# check what it still holds, insert) runs in the platform's transaction, behind
+# POST /internal/market/sales-listings; this server validates the tool arguments and calls it.
+PLATFORM_URL = os.getenv("PLATFORM_URL", "http://sahool-platform:8000")
+PLATFORM_ASSERTION_SERVICE = "market-mcp"
+_LISTINGS_PATH = "/internal/market/sales-listings"
 
 
-async def _listings_link_lots(conn) -> bool:
-    """Whether listings can name a harvest lot yet. Only presence is cached: a later v278 counts."""
-    global _listing_lot_column_present
-    if not _listing_lot_column_present:
-        _listing_lot_column_present = bool(await conn.fetchval(_LISTING_LOT_COLUMN_SQL))
-    return _listing_lot_column_present
+async def _platform_create_listing(body: dict) -> dict:
+    """Signed call to the owner. The owner's 404/409/422/503 pass through; anything else is 503."""
+    import httpx
 
+    from shared.security.service_tenant_assertion import TenantAssertionError
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
-_INSERT_LISTING_SQL = (
-    "INSERT INTO market_sales_listings (tenant_id, batch_id, crop_type, quantity_kg, "
-    "price_per_kg_usd, quality_grade, certifications, available_from, available_until, "
-    "pickup_location, notes, status, harvest_lot_id) "
-    "VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) "
-    "RETURNING listing_id"
-)
-_INSERT_LISTING_SQL_PRE_V278 = (
-    "INSERT INTO market_sales_listings (tenant_id, batch_id, crop_type, quantity_kg, "
-    "price_per_kg_usd, quality_grade, certifications, available_from, available_until, "
-    "pickup_location, notes, status) "
-    "VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) "
-    "RETURNING listing_id"
-)
-
-
-async def _reserve_from_harvest_lot(conn, harvest_lot_id: str, qty: float) -> None:
-    """A listing that names a harvest lot may only offer what the lot still holds (v278).
-
-    Remainder = lot quantity - custody sales recorded - quantity of the tenant's active listings
-    on the lot. The lot row is locked FOR UPDATE, the same lock the platform takes before a custody
-    sale, so two listings (or a listing and a sale) cannot both pass on the same remainder. RLS on
-    harvest_lots makes another tenant's lot invisible: it answers 404 like a missing one.
-
-    Listings never leave 'active' in this contract (there is no sell or close path yet), so an
-    active listing keeps its reservation even after the produce is recorded as sold in the custody
-    chain. That over-reserves (a refusal too many), never oversells.
-    """
-    lot = await conn.fetchrow(
-        "SELECT quantity_kg, status FROM harvest_lots WHERE harvest_lot_id = $1 FOR UPDATE",
-        harvest_lot_id,
-    )
-    if lot is None:
-        raise HTTPException(404, "دفعة الحصاد غير موجودة ضمن هذا المستأجِر")
-    if lot["status"] in ("sold", "rejected"):
-        raise HTTPException(409, f"دفعة الحصاد في حالة {lot['status']} — لا تُعرَض للبيع")
-    sold = await conn.fetchval(
-        "SELECT COALESCE(sum(quantity_kg), 0) FROM custody_chain_events "
-        "WHERE harvest_lot_id = $1 AND event_type = 'sales'",
-        harvest_lot_id,
-    )
-    listed = await conn.fetchval(
-        "SELECT COALESCE(sum(quantity_kg), 0) FROM market_sales_listings "
-        "WHERE harvest_lot_id = $1 AND status = 'active'",
-        harvest_lot_id,
-    )
-    remaining = float(lot["quantity_kg"]) - float(sold or 0) - float(listed or 0)
-    if qty > remaining + 1e-9:
-        raise HTTPException(
-            409,
-            f"الكمّيّة المعروضة ({qty:g} كغ) تتجاوز المتبقّي من دفعة الحصاد ({max(remaining, 0):g} كغ)",
+    key = os.getenv("PLATFORM_TENANT_ASSERTION_KEY", "")
+    token = os.getenv("SAHOOL_AGENT_TOKEN", "")
+    if not key or not token:
+        raise HTTPException(503, "market_listing_owner_credentials_missing")
+    try:
+        headers = tenant_assertion_headers(
+            key=key,
+            key_id=os.getenv("PLATFORM_TENANT_ASSERTION_KEY_ID", "current"),
+            service=PLATFORM_ASSERTION_SERVICE,
+            tenant_id=str(body["tenant_id"]),
+            method="POST",
+            path=_LISTINGS_PATH,
         )
+    except TenantAssertionError as exc:
+        raise HTTPException(503, "market_listing_owner_assertion_failed") from exc
+    headers["X-Agent-Token"] = token
+    try:
+        async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
+            resp = await client.post(
+                PLATFORM_URL.rstrip("/") + _LISTINGS_PATH, json=body, headers=headers
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "market_listing_owner_unreachable") from exc
+    if resp.status_code == 200:
+        return resp.json()
+    detail = None
+    try:
+        detail = resp.json().get("detail")
+    except ValueError:
+        pass
+    if resp.status_code in (404, 409, 422, 503):
+        raise HTTPException(resp.status_code, detail or "market_listing_refused")
+    raise HTTPException(503, f"market_listing_owner_http_{resp.status_code}")
 
 
 async def tool_create_sales_listing(args: dict) -> dict:
@@ -539,30 +517,23 @@ async def tool_create_sales_listing(args: dict) -> dict:
             raise HTTPException(422, str(e)) from e
         if visible is False:
             raise HTTPException(403, "الدفعة لا تخصّ مستأجِرك")
-    async with tenant_connection(tenant_id) as conn:
-        links_lots = await _listings_link_lots(conn)
-        if harvest_lot_id is not None:
-            if not links_lots:
-                raise HTTPException(503, "ربط عروض البيع بدفعات الحصاد ينتظر تطبيق الهجرة v278")
-            await _reserve_from_harvest_lot(conn, harvest_lot_id, qty)
-        params = [
-            tenant_id,
-            batch_id if batch_id else None,
-            crop,
-            qty,
-            price,
-            grade,
-            certs,
-            from_date,
-            until_date,
-            pickup,
-            notes,
-            "active",
-        ]
-        if links_lots:
-            listing_id = await conn.fetchval(_INSERT_LISTING_SQL, *params, harvest_lot_id)
-        else:
-            listing_id = await conn.fetchval(_INSERT_LISTING_SQL_PRE_V278, *params)
+    created = await _platform_create_listing(
+        {
+            "tenant_id": str(tenant_id),
+            "batch_id": str(batch_id) if batch_id else None,
+            "harvest_lot_id": harvest_lot_id,
+            "crop_type": crop,
+            "quantity_kg": qty,
+            "price_per_kg_usd": price,
+            "quality_grade": grade,
+            "certifications": list(certs or []),
+            "available_from": str(from_date) if from_date else None,
+            "available_until": str(until_date) if until_date else None,
+            "pickup_location": pickup or "",
+            "notes": notes or "",
+        }
+    )
+    listing_id = created["listing_id"]
     return {
         "listing_id": str(listing_id),
         "status": "active",
