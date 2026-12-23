@@ -25,7 +25,12 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Header, HTTPException
 
 from . import approval
-from .agent_stores import SCOUTING_DRAFT_FIELDS, ApprovalStore, is_scoped_draft
+from .agent_stores import (
+    APPROVAL_RECEIPT_FIELD,
+    SCOUTING_DRAFT_FIELDS,
+    ApprovalStore,
+    is_scoped_draft,
+)
 
 if TYPE_CHECKING:
     from shared.contracts.remote_sensing.scouting_draft import DraftApprovalRequest
@@ -62,6 +67,7 @@ _SERVER_OWNED_APPROVAL_FIELDS = frozenset(
         "deny_reason",
         "requested_at",
         "result_summary",
+        APPROVAL_RECEIPT_FIELD,
         *SCOUTING_DRAFT_FIELDS,
     }
 )
@@ -161,7 +167,9 @@ def commit_decision(store: ApprovalStore, decided: dict[str, Any], *, tenant: st
 
 
 def approved_resume_envelope(
-    decided: dict[str, Any], draft: DraftApprovalRequest | None = None
+    decided: dict[str, Any],
+    draft: DraftApprovalRequest | None = None,
+    receipt: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     envelope: dict[str, Any] = {
         "status": "approved_ready_for_domain_execution",
@@ -175,6 +183,9 @@ def approved_resume_envelope(
         "requires_domain_service": True,
         "executes_in_chat_runtime": False,
     }
+    if receipt is not None:
+        # The owner's stamp, verified in this request (approval_receipts.py).
+        envelope["advice_audit_receipt"] = receipt
     if draft is not None:
         envelope.update(
             status="scouting_draft_pending_resume",

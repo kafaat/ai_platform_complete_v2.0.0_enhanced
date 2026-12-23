@@ -7,8 +7,10 @@
 - **Scope:** `shared/ai/advice_audit_receipt.py` (new),
   `services/sahool-platform/api/routers/internal_service.py`,
   `services/sahool-platform/api/decision_service_client.py`,
-  `services/sahool-platform/api/event_catalog.py`, `services/decision-service/main.py`,
-  `services/ai_agronomist/advisor_request.py`.
+  `services/sahool-platform/api/event_catalog.py`, the platform routers `decision_record.py`,
+  `decision_dispatch.py` and `agro_intelligence.py`, `services/decision-service/main.py`,
+  `services/ai_agronomist/advisor_request.py`, `services/ai_agronomist/approval_receipts.py`
+  (new) and the advisor's approval endpoints.
 - **Migration:** none. The receipt is the existing `events` row; the stamp lives inside
   `decision_value` (or the dispatch `command`), which the decision digest already covers.
 - **Origin:** branch `claude/decision-audit-integrity-20261223`.
@@ -44,32 +46,50 @@ Measured on `main` (c7701008):
    reply through, so the client sees the id it must cite.
 2. **One event per advice.** The owner computes `advice_fingerprint`. It covers the tenant, the
    delegated caller, the field, the endpoint, the question, the evidence ids, the confidence, the
-   imagery date, and the digests of the model output and sampling plans. The owner stores it in
-   the payload.
+   imagery date, the digests of the model output, of the answer shown (`answer_digest`, sent by
+   the advisor as a sha256 and never as text) and of the sampling plans, and the outcome of the
+   owner's validation. The owner stores it in the payload.
 
    Under `pg_advisory_xact_lock` on that fingerprint, an event with the same fingerprint on the
-   same UTC day is returned as the receipt and no second event is written. A different output
-   is a different advice and gets its own receipt, so a receipt always attests what was shown.
+   same UTC day is returned as the receipt and no second event is written. A different answer
+   is a different advice and gets its own receipt, and so is the same answer validated
+   differently later: a replay never returns an older verdict. The day bound also means that
+   yesterday's event is not today's receipt.
    This works whether or not #2013 lands.
 3. **Citation is declared, not guessed.** A record is advice-derived when it carries any of:
    - `advice_receipt_id`, or an `advice_audit_receipt` block;
-   - `decision_provenance.producer_id` naming the advisor;
-   - an `ai_advice:<receipt>` evidence ref;
-   - the advisor as `created_by`.
+   - a `producer_id` or `created_by` naming the advisor (`ai_agronomist`,
+     `sahool-ai-agronomist`, with or without `service:`);
+   - an `ai_advice:<receipt>` evidence ref.
 
-   Two different receipts in one record are refused. Records that cite no advice are not
-   affected.
-4. **The owner resolves the receipt.** `decision_service_client.record_decision` and
-   `record_dispatch_decision` call `internal_service.bind_advice_receipt` before decision-service
-   is reached. This is the single Platform chokepoint, including `submit_governed_candidate` and
-   `submit_irrigation_candidate`.
+   Each counts at any depth, in any letter case or separator, and also beside the carrier in body
+   keys the request model does not declare (`KeepsUndeclaredKeys`); Pydantic would drop those
+   silently and store the record as if it cited nothing. Receipt ids are compared as UUIDs, so
+   one id in two letter cases is one receipt. Two different receipts in one record are refused.
+   So is a verification block anywhere but the carrier's top level, and a record that names a
+   field other than the one it is recorded for. Records that cite no advice are not affected.
+4. **The owner resolves the receipt before anything is stored.** `bind_advice_payload` runs in
+   each route that writes a platform table, before the write, and the bound (stamped) value is
+   what is stored, compared on replay and mirrored:
+   - `POST /api/v1/decision/record` and `persist_decision_if_enabled` (`decision_record`);
+   - `POST /api/v1/decision/dispatch/execute` (`dispatch_decisions`; its command is not stored,
+     so the citation is kept in the `DISPATCH_DECISION_RECORDED` event and the mirrored command);
+   - `POST /api/v1/work-orders/from-recommendation` (`work_orders`, in the order's payload).
+
+   `decision_service_client.record_decision` and `record_dispatch_decision` run the same check
+   again before decision-service is called, which also covers `submit_governed_candidate` and
+   `submit_irrigation_candidate`. The client alone is **not** a chokepoint. In the default write
+   mode, `platform_sor`, the platform inserts its own row first and its mirror swallows every
+   error, so an earlier version of this change stored the decision it had just refused.
 
    The lookup runs under the tenant's RLS connection, with an explicit tenant predicate. It
    requires all of the following:
    - `event_type = 'ai.suggestion.generated'`;
    - `actor_id = 'service:ai_agronomist'`, `payload.runtime = 'ai_agronomist'` and a sha256
      `payload_hash`;
-   - the same field in both the payload and the entity.
+   - the same field in both the payload and the entity;
+   - an owner validation that is `verified`, or absent (the answer made no model claims to
+     validate). Advice the owner `blocked` is refused as `advice_not_verified`.
 
    It then writes the deterministic stamp (`sahool.advice_audit_receipt.v1`: event id, tenant,
    field, payload hash, occurred_at, validation status) over any client-supplied stamp. If the
@@ -85,8 +105,8 @@ Measured on `main` (c7701008):
    Refusal codes:
    - `ADVICE_AUDIT_RECEIPT_REQUIRED`: `receipt_id_missing` or `owner_verification_missing`.
    - `ADVICE_AUDIT_RECEIPT_UNVERIFIED`: `receipt_not_persisted`, `field_mismatch`,
-     `not_an_advice_receipt`, `malformed_receipt_id`, `ambiguous_receipt`,
-     `not_owner_verified`, `receipt_mismatch`, `tenant_mismatch` or `tenant_missing`.
+     `not_an_advice_receipt`, `advice_not_verified`, `malformed_receipt_id`,
+     `ambiguous_receipt`, `unknown_receipt_position`, `not_owner_verified`, `receipt_mismatch`, `tenant_mismatch` or `tenant_missing`.
    - `ADVICE_AUDIT_RECEIPT_UNAVAILABLE` (503): `owner_lookup_unavailable`.
 
    Another tenant's receipt is reported as `receipt_not_persisted`, so the refusal does not
@@ -101,6 +121,34 @@ Measured on `main` (c7701008):
      `Idempotency-Key`.
 
    The supervisor's general advice (RAG-01, #2002) sends no tool calls and is unaffected.
+7. **No persisted receipt, no stored approval.** Web and Flutter send keys, so the keyed request
+   is the normal path, and there the tool loop used to store the approval before the advice event
+   was recorded. The approval is now held in memory until the owner answers
+   (`approval_receipts.HeldApprovals`):
+   - With a persisted receipt for the same field, the approval is stored carrying
+     `advice_receipt` (receipt id and field). The field is set once: a client cannot send it and
+     no transition can change it.
+   - Otherwise nothing is stored. The chat still answers with status 200. The tool call is
+     `failed` with its reason (`advice_receipt_not_persisted`, `advice_receipt_unconfirmed`,
+     `advice_receipt_field_mismatch`, `advice_receipt_field_required` or `advice_not_verified`),
+     and `approvals_withheld` says how many, why, and whether asking again can succeed.
+     The answer is kept under its key and replayed, so a retry needs a new `Idempotency-Key`
+     (`retry_with`).
+
+   Approve and resume (including the resume replay) ask the owner again. They read the stamp
+   from the existing signed route `GET /internal/fields/{field_id}/state` with
+   `advice_receipt_id`, for the approver, and check that it names this receipt, tenant and field.
+   - An approval stored before this rule has no receipt and is refused: 409
+     `ADVICE_AUDIT_RECEIPT_REQUIRED` / `approval_stored_without_receipt`. Denying it still works.
+   - A receipt the owner refuses is 409 with the owner's reason.
+   - An owner that cannot answer, or one that predates the lookup, is 503 with
+     `retryable: true`, and the approval keeps its state.
+
+   Scouting drafts are a person's request with their own seal, not advice, and are unaffected.
+8. **Sampling plans follow the receipt.** The platform hands a turn's sampling plans to
+   soil-service only when the advice event was persisted. A stored plan is what a later lab
+   sample is accepted against, so it is part of a governed record. Otherwise the reply says
+   `{"stored": 0, "withheld": "advice_receipt_not_persisted"}`.
 
 ## Alternatives considered
 
@@ -119,6 +167,16 @@ Measured on `main` (c7701008):
 
 ## Consequences and limits
 
+- **A receipt is not bound to the decision's content.** It proves that this advice was given for
+  this tenant and field. It does not prove that the decision follows it: a decision for 999 mm can
+  cite advice that said 12 mm. The reviewer sees both.
+- **A receipt has no age limit.** Advice from an earlier month still verifies. Freshness is not
+  checked here.
+- **Undeclared advice cannot be detected.** A caller that copies advice into a decision without
+  naming the advisor or the receipt is recorded as any other decision.
+- **Deployment order:** the platform goes first. An advisor that is ahead of its platform receives
+  no receipt it can verify, so it withholds approvals and answers approve and resume with 503. It
+  never falls back to storing them unchecked.
 - The decision-service check trusts a stamp sent under the shared decision-service token. A
   caller holding that token could forge a stamp; the platform cannot.
 
@@ -127,6 +185,7 @@ Measured on `main` (c7701008):
 - Two identical unkeyed questions from the same caller on the same UTC day, with the same
   evidence and output, produce one event and one receipt. This is intended.
 - Downstream of a decision (review, execution plan, dispatch authorization, execution request)
-  inherits the gate through the decision id. Direct domain-owner writes that might cite advice
-  in future are listed for their carriers (gap `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`).
+  inherits the gate through the decision id. A decision recorded before this change was never
+  checked. Domain-owner writes that do not check a citation yet are listed in gap
+  `DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01`.
 - `events` is append-only. The live test uses fresh tenants and does not delete events.

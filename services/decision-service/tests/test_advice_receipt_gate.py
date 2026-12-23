@@ -116,6 +116,51 @@ def test_verified_receipt_is_accepted_and_persisted_inside_the_value(client):
             "UNVERIFIED",
             "receipt_mismatch",
         ),
+        (
+            {"advice_receipt_id": RECEIPT, "advice_audit_receipt": _stamp(payload_hash="a" * 63)},
+            {},
+            "UNVERIFIED",
+            "not_owner_verified",
+        ),
+        (
+            {
+                "advice_receipt_id": RECEIPT,
+                "advice_audit_receipt": _stamp(advisory_validation_status="blocked"),
+            },
+            {},
+            "UNVERIFIED",
+            "advice_not_verified",
+        ),
+        (
+            {
+                "advice_receipt_id": RECEIPT,
+                "advice_audit_receipt": _stamp(),
+                "plan": {"field_id": "another-field"},
+            },
+            {},
+            "UNVERIFIED",
+            "field_mismatch",
+        ),
+        # Spellings and positions that were accepted unchecked.
+        (
+            {
+                "decision_provenance": {
+                    "producer_id": "Sahool-AI-Agronomist",
+                    "model_or_rule_version": "1",
+                }
+            },
+            {},
+            "REQUIRED",
+            "receipt_id_missing",
+        ),
+        ({"plan": {"advice_receipt_id": RECEIPT}}, {}, "REQUIRED", "owner_verification_missing"),
+        ({"mm": 1}, {"advice_receipt_id": RECEIPT}, "REQUIRED", "owner_verification_missing"),
+        (
+            {"evidence_refs": f"AI_ADVICE:{RECEIPT}"},
+            {},
+            "REQUIRED",
+            "owner_verification_missing",
+        ),
     ],
 )
 def test_advice_without_matching_owner_stamp_is_refused_before_persistence(
@@ -157,6 +202,9 @@ def test_dispatch_command_citing_advice_needs_the_receipt(client):
     resp = http.post("/v1/dispatch/decisions", headers=_headers(), json=body)
     assert resp.status_code == 422
     assert resp.json()["detail"]["code"] == "ADVICE_AUDIT_RECEIPT_REQUIRED"
+    dispatch.assert_not_awaited()
+    beside = {**body, "command": {}, "params": {"advice_receipt_id": RECEIPT}}
+    assert http.post("/v1/dispatch/decisions", headers=_headers(), json=beside).status_code == 422
     dispatch.assert_not_awaited()
     body["command"]["advice_audit_receipt"] = _stamp()
     assert http.post("/v1/dispatch/decisions", headers=_headers(), json=body).status_code == 200

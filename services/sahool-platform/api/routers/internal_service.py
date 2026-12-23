@@ -99,12 +99,14 @@ async def internal_field_state(
     _: None = Depends(_require_service_token),
     replay_authorization: bool = False,
     projection_read_only: bool = False,
+    advice_receipt_id: str | None = None,
 ):
     """الحالة القانونيّة للحقل لقنوات الخدمة (supervisor→guardrails).
 
     مع ``canonical=true`` يُرفَق ``canonical_field_state.v1`` المُركَّب من **منتَجات الحالة
     المتاحة فعلاً** في المنصّة، بلا مسار جديد (سابقة INT-004A).
     ``projection_read_only`` يحسب الإسقاط دون تحديث صفّ المالك.
+    ``advice_receipt_id`` يُعيد ختم إيصال النصيحة لهذا الحقل وحده (قراءة، ADR-0055).
 
     حدّ صدق صريح: العقد يشترط ``weather`` و``water`` و``soil``؛ والمنصّة تُحلّ **الماء**
     (``api/canonical_water_state.py``)، و**التربة** (``api/canonical_soil_state.py`` — عميل
@@ -121,6 +123,8 @@ async def internal_field_state(
     # W0-05 (fields-5): the shared token says "a service"; the assertion says which tenant.
     await asyncio.to_thread(verify_platform_internal_tenant, request, tenant_id)
     actor = await asyncio.to_thread(_internal_actor, request, tenant_id, require_field_access=True)
+    if advice_receipt_id is not None:
+        return await _advice_receipt_for_field(actor, field_id, advice_receipt_id)
     if engine_proposals and not (replay_authorization or projection_read_only):
         return {"engine_proposals": await _stored_engine_proposals(actor, field_id)}
     try:
@@ -266,6 +270,9 @@ async def internal_ai_advice_event(
         "decision_authority": "field_intelligence_coordinator",
         "runtime": "ai_agronomist",
     }
+    if req.answer_digest:
+        # Which answer was shown, without its text (an answer with no model output has no other).
+        payload["answer_digest"] = req.answer_digest
     validation = None
     try:
         async with TenantConnectionLease(lambda: platform_runtime.tenant_connection(actor)) as conn:
@@ -277,11 +284,13 @@ async def internal_ai_advice_event(
                 if req.field_id and conn.releases:
                     await _check_field_access(conn, actor, req.field_id)
             # ADR-0055: one event per advice request. A replay of the same advice (same
-            # caller, question, evidence and output, same UTC day) returns the receipt
-            # already persisted instead of writing a second event.
+            # caller, question, evidence, answer and validation outcome, same UTC day) returns
+            # the receipt already persisted instead of writing a second event.
             entity_type = "field" if req.field_id else "tenant"
             entity_id = req.field_id or req.tenant_id
-            payload["advice_fingerprint"] = advice_fingerprint(req, actor_id=str(actor.user_id))
+            payload["advice_fingerprint"] = advice_fingerprint(
+                req, actor_id=str(actor.user_id), validation=validation
+            )
             receipt = await _existing_advice_receipt(
                 conn, req.tenant_id, entity_type, entity_id, payload["advice_fingerprint"]
             )
@@ -322,7 +331,7 @@ async def internal_ai_advice_event(
         "receipt_id": receipt["event_id"] if persisted else None,
         "deduplicated": deduplicated,
         "advisory_validation": validation,
-        "soil_sampling_plans": await _hand_plans_to_soil_service(req),
+        "soil_sampling_plans": await _hand_plans_to_soil_service(req, persisted=bool(persisted)),
     }
 
 
@@ -354,8 +363,9 @@ SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, entity_type, en
 """
 
 
-def advice_fingerprint(req, *, actor_id: str) -> str:
-    """What makes two advice events the same advice: caller, question, evidence and output."""
+def advice_fingerprint(req, *, actor_id: str, validation: dict | None = None) -> str:
+    """What makes two advice events the same advice: caller, question, evidence, output, the
+    answer shown, and what the owner's validation said (a later verdict is a new event)."""
     from shared.ai.structured_advisory import digest
 
     return digest(
@@ -369,6 +379,8 @@ def advice_fingerprint(req, *, actor_id: str) -> str:
             "confidence": req.confidence,
             "selected_imagery_date": req.selected_imagery_date,
             "model_output": None if req.model_output is None else digest(req.model_output),
+            "answer_digest": req.answer_digest,
+            "validation": [(validation or {}).get("status"), (validation or {}).get("reason")],
             "soil_sampling_plans": digest(req.soil_sampling_plans)
             if req.soil_sampling_plans
             else None,
@@ -409,6 +421,7 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "not_an_advice_receipt")
     if (row["field_id"] or None) != (field_id or None) or (row["entity_type"], entity_id) != entity:
         raise contract.AdviceReceiptRefused(contract.UNVERIFIED, "field_mismatch")
+    contract.require_validated(row["validation_status"])
     return contract.stamp(
         event_id=row["event_id"],
         tenant_id=row["tenant_id"],
@@ -419,6 +432,47 @@ async def verify_advice_receipt(conn, *, tenant_id: str, field_id: str | None, r
     )
 
 
+async def resolve_advice_receipt(
+    *, tenant_id: str, field_id: str | None, receipt_id: str, reader: UserSchema | None = None
+) -> dict:
+    """The owner's stamp for one cited receipt. Database failure is a 503, never "verified".
+
+    ``reader`` is the person the stamp is read for; their access to the field is checked first.
+    """
+    from shared.ai import advice_audit_receipt as contract
+
+    actor = reader or _service_user(tenant_id, "service:advice_receipt_gate")
+    try:
+        async with platform_runtime.tenant_connection(actor) as conn:
+            if reader is not None:
+                await _check_field_access(conn, reader, field_id)
+            return await verify_advice_receipt(
+                conn, tenant_id=tenant_id, field_id=field_id, receipt_id=receipt_id
+            )
+    except contract.AdviceReceiptRefused:
+        raise
+    except Exception as exc:  # noqa: BLE001 — the owner could not confirm: fail closed
+        if reader is not None and isinstance(exc, HTTPException) and exc.status_code < 500:
+            raise  # the reader may not see this field
+        raise contract.AdviceReceiptRefused(
+            contract.UNAVAILABLE, "owner_lookup_unavailable", status_code=503
+        ) from exc
+
+
+async def _advice_receipt_for_field(actor: UserSchema, field_id: str, receipt_id: str) -> dict:
+    """The advisor's check before an approval is decided or resumed: the stamp, or 422/503."""
+    from shared.ai import advice_audit_receipt as contract
+
+    try:
+        cited = contract.require_receipt_id(contract.AdviceCitation(True, receipt_id))
+        stamped = await resolve_advice_receipt(
+            tenant_id=str(actor.tenant_id), field_id=field_id, receipt_id=cited, reader=actor
+        )
+    except contract.AdviceReceiptRefused as exc:
+        raise HTTPException(exc.status_code, exc.detail()) from exc
+    return {contract.RECEIPT_KEY: stamped}
+
+
 async def bind_advice_receipt(
     carrier: dict | None,
     *,
@@ -426,6 +480,7 @@ async def bind_advice_receipt(
     field_id: str | None,
     created_by: str | None = None,
     provenance: dict | None = None,
+    beside: dict | None = None,
 ) -> dict | None:
     """Stamp an advice-derived record with the owner's verification, or refuse it.
 
@@ -434,22 +489,16 @@ async def bind_advice_receipt(
     """
     from shared.ai import advice_audit_receipt as contract
 
-    citation = contract.advice_citation(carrier, created_by=created_by, provenance=provenance)
+    citation = contract.advice_citation(
+        carrier, created_by=created_by, provenance=provenance, beside=beside
+    )
     if not citation.cited:
         return carrier
     receipt_id = contract.require_receipt_id(citation)
-    actor = _service_user(tenant_id, "service:advice_receipt_gate")
-    try:
-        async with platform_runtime.tenant_connection(actor) as conn:
-            stamped = await verify_advice_receipt(
-                conn, tenant_id=tenant_id, field_id=field_id, receipt_id=receipt_id
-            )
-    except contract.AdviceReceiptRefused:
-        raise
-    except Exception as exc:  # noqa: BLE001 — the owner could not confirm: fail closed
-        raise contract.AdviceReceiptRefused(
-            contract.UNAVAILABLE, "owner_lookup_unavailable", status_code=503
-        ) from exc
+    contract.require_same_field(citation, field_id)
+    stamped = await resolve_advice_receipt(
+        tenant_id=tenant_id, field_id=field_id, receipt_id=receipt_id
+    )
     return {**(carrier or {}), contract.RECEIPT_ID_KEY: receipt_id, contract.RECEIPT_KEY: stamped}
 
 
@@ -536,13 +585,17 @@ async def _stored_engine_proposals(actor: UserSchema, field_id: str) -> dict:
         raise platform_runtime._db_unavailable("قراءة مقترحات المحرّكات المخزَّنة (خدمة)", e) from e
 
 
-async def _hand_plans_to_soil_service(req) -> dict | None:
+async def _hand_plans_to_soil_service(req, *, persisted: bool) -> dict | None:
     """soil-service stores the plan copies (it owns them); the platform only forwards them.
 
+    A stored plan is what a later lab sample is accepted against, so it enters a governed record:
+    without the persisted advice event it is withheld (ADR-0055), and nothing was written.
     Non-critical for the advice event. A plan that did not reach soil-service is not resolvable,
     so a lab sample naming one of its points is refused later rather than stored unverified."""
     if not (req.field_id and req.soil_sampling_plans):
         return None
+    if not persisted:
+        return {"stored": 0, "withheld": "advice_receipt_not_persisted"}
     try:
         return await soil_hydraulic_client.store_sampling_plan_copies(
             tenant_id=req.tenant_id,

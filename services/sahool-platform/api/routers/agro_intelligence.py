@@ -392,9 +392,12 @@ async def work_order_from_recommendation_endpoint(
     ``classification`` يقول لماذا (نصٌّ منفيّ، نوعٌ كيميائيّ بلا ``wo_type`` صريح…). الرشّ
     والتسميد يمرّان ببوّابة السلسلة الكيميائيّة (422 ``CHEMICAL_LINEAGE_REQUIRED``). عند
     التحديد: يُدرَج صفّ work_orders فعليّاً (persist-first) ثمّ يُصدَر الحدث عبر outbox."""
+    advice = await _verified_advice(req, user)
     wo, classification = _work_order_draft(req, user)
     if wo is not None and wo["wo_type"] in CHEMICAL_WO_TYPES:
         wo = await _chemical_lineage_gate(user, req, wo)
+    if wo is not None and advice:
+        wo = {**wo, "payload": {**(wo.get("payload") or {}), **advice}}
     work_order_id = None
     if wo is not None:
         work_order_id = await _persist_work_order(user, wo, idem)
@@ -699,3 +702,20 @@ async def _chemical_lineage_gate(
         )
     lineage_payload = {**refs, "crop": crop, "chemical_lineage_audit": lineage.to_dict()}
     return {**wo, "payload": {**(wo.get("payload") or {}), **lineage_payload}}
+
+
+async def _verified_advice(req: WorkOrderFromRecommendationRequest, user: UserSchema) -> dict:
+    """ADR-0055: توصيةٌ تستشهد بنصيحة المستشار لا تصير أمر عمل إلّا بإيصالٍ يؤكّده المالك.
+
+    يُعيد الإيصال وختمه ليُحفَظا في حمولة الأمر، و``{}`` لتوصيةٍ لا تستشهد بنصيحة، ويرفض
+    (422/503) قبل أيّ كتابة ما عدا ذلك."""
+    from api.decision_service_client import cited_advice
+
+    refs = {k: getattr(req, k) for k in ("diagnosis_ref", "evidence_ref")}
+    advice = await cited_advice(
+        req.recommendation,
+        user=user,
+        field_id=req.field_id,
+        beside={**req.undeclared, "refs": refs},
+    )
+    return advice or {}

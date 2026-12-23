@@ -1,10 +1,12 @@
 """ADR-0055 Decision Integrity: advice enters a governed decision only with a verified receipt.
 
-Unit level (the live owner lookup is in ``test_decision_advice_receipt_live_pg.py``):
+Unit level. What the database holds, refuses or cannot answer is measured with real connections
+in ``test_decision_advice_receipt_live_pg.py``, not here:
 
-* the platform's decision client resolves a cited receipt at the owner before decision-service
-  is called, replaces any client-supplied stamp, fails closed when the owner cannot answer, and
-  leaves decisions that do not cite advice untouched;
+* a citation is found however it is spelled, and a decision that declares none is untouched;
+* the platform's decision client refuses a citation it cannot resolve before decision-service is
+  called;
+* an approval is held until its advice has a receipt, and the owner is asked again to decide it;
 * an unkeyed advisor request reads the owner's read-only projection, may write audit records,
   and cannot create a pending approval;
 * general chat still answers when the advice event cannot be persisted.
@@ -14,16 +16,18 @@ from __future__ import annotations
 
 import asyncio
 import importlib
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
 import pytest
 from fastapi import HTTPException
+from starlette.requests import Request
 
-from services.ai_agronomist import advisor_request, main
+from services.ai_agronomist import advisor_request, agent_stores, main, tool_loop
 from services.ai_agronomist import ai_evidence_runtime as runtime
 from services.ai_agronomist.advisor_request import AdvisorQuery
+from services.ai_agronomist.agent_stores import ApprovalWriteUnconfirmedError
+from services.ai_agronomist.approval_receipts import HeldApprovals, verify_approval_receipt
 from shared.ai import advice_audit_receipt as contract
 
 pytestmark = pytest.mark.unit
@@ -61,6 +65,14 @@ def _stamp(**overrides):
         ({"decision_provenance": {"evidence_refs": [f"ai_advice:{RECEIPT}"]}}, None, True, RECEIPT),
         ({}, "service:ai_agronomist", True, None),
         ({"advice_audit_receipt": _stamp()}, None, True, RECEIPT),
+        ({"advice_receipt_id": RECEIPT.upper()}, None, True, RECEIPT),
+        ({"advice_receipt_id": None}, None, False, None),
+        ({"advice_receipt_id": ""}, None, True, None),
+        ({"plan": [{"AdviceReceiptID": RECEIPT}]}, None, True, RECEIPT),
+        ({"note": f"from \uff41\uff49_advice:{RECEIPT}, then edited"}, None, True, RECEIPT),
+        ({}, "Sahool AI-Agronomist", True, None),
+        ({"advice": "keep the ai_advice wording"}, None, False, None),
+        ({"producer_id": "ai_agronomist_reviewer"}, None, False, None),
     ],
 )
 def test_advice_citation_is_declared_not_guessed(value, created_by, cited, receipt):
@@ -80,6 +92,52 @@ def test_two_different_receipts_are_refused():
     assert refused.value.detail() == {"code": contract.UNVERIFIED, "reason": "ambiguous_receipt"}
 
 
+def test_one_receipt_in_two_letter_cases_is_one_receipt():
+    value = {"advice_receipt_id": RECEIPT.upper(), "evidence_refs": [f"ai_advice:{RECEIPT}"]}
+    assert contract.advice_citation(value).receipt_id == RECEIPT
+
+
+def test_a_stamp_anywhere_but_the_owners_place_is_refused():
+    for carrier, beside in (({"plan": {contract.RECEIPT_KEY: _stamp()}}, None), ({}, {"x": 1})):
+        beside = beside and {contract.RECEIPT_KEY: _stamp()}
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            contract.advice_citation(carrier, beside=beside)
+        assert refused.value.reason == "unknown_receipt_position"
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({}, None),
+        ({"advisory_validation_status": "verified"}, None),
+        ({"advisory_validation_status": "blocked"}, "advice_not_verified"),
+        ({"payload_hash": "b" * 63}, "not_owner_verified"),
+        ({"payload_hash": None}, "not_owner_verified"),
+        ({"schema": "x"}, "not_owner_verified"),
+        ({"event_type": "field.updated"}, "not_owner_verified"),
+    ],
+)
+def test_the_stamp_is_checked_whole(change, reason):
+    carrier = {"advice_receipt_id": RECEIPT, contract.RECEIPT_KEY: _stamp(**change)}
+    if reason is None:
+        contract.check_stamped_receipt(carrier, tenant_id=TENANT, field_id=FIELD)
+        return
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.check_stamped_receipt(carrier, tenant_id=TENANT, field_id=FIELD)
+    assert refused.value.reason == reason
+
+
+def test_undeclared_body_keys_are_kept_without_changing_the_model():
+    class Body(contract.KeepsUndeclaredKeys):
+        mm: int = 0
+
+    body = Body.model_validate({"mm": 1, "advice_receipt_id": RECEIPT})
+    assert body.undeclared == {"advice_receipt_id": RECEIPT}
+    assert body.model_dump() == {"mm": 1}
+    assert set(Body.model_json_schema()["properties"]) == {"mm"}
+    assert body.model_copy(update={"mm": 2}).undeclared == body.undeclared
+
+
 def test_stamp_is_deterministic_so_a_retried_decision_keeps_its_digest():
     assert _stamp() == _stamp()
     assert set(_stamp()) == {
@@ -95,7 +153,7 @@ def test_stamp_is_deterministic_so_a_retried_decision_keeps_its_digest():
     }
 
 
-# ── platform decision client: the owner resolves the receipt ───────────────────────────────
+# ── platform decision client: refusals that need no owner lookup ────────────────────────────
 
 
 @pytest.fixture
@@ -104,74 +162,31 @@ def platform(monkeypatch):
     importlib.import_module("api.main")
     internal = importlib.import_module("api.routers.internal_service")
     client = importlib.import_module("api.decision_service_client")
-    posted = []
-    opened = []
+    posted, looked_up = [], []
 
     async def post(path, payload, **kwargs):
         posted.append((path, payload, kwargs))
         return {"accepted": True}
 
-    @asynccontextmanager
-    async def connection(actor):
-        opened.append(actor)
-        yield "owner-connection"
+    async def resolve(**scope):
+        looked_up.append(scope)
+        return _stamp()
 
     monkeypatch.setattr(client, "decision_post_json", post)
-    monkeypatch.setattr(internal.platform_runtime, "tenant_connection", connection)
-    return internal, client, posted, opened
+    monkeypatch.setattr(internal, "resolve_advice_receipt", resolve)
+    return internal, client, posted, looked_up
 
 
 async def test_platform_forwards_non_advice_decisions_without_an_owner_lookup(platform):
-    _, client, posted, opened = platform
+    _, client, posted, looked_up = platform
     payload = {"field_id": FIELD, "decision_value": {"mm": 4}, "created_by": "user-1"}
     await client.record_decision(payload, tenant_id=TENANT)
     assert posted == [("/v1/decisions/record", payload, {"tenant_id": TENANT})]
-    assert opened == []
-
-
-async def test_platform_stamps_the_owner_receipt_and_replaces_a_client_stamp(platform, monkeypatch):
-    internal, client, posted, opened = platform
-    lookups = []
-
-    async def verify(conn, **scope):
-        lookups.append((conn, scope))
-        return _stamp()
-
-    monkeypatch.setattr(internal, "verify_advice_receipt", verify)
-    forged = _stamp(payload_hash="f" * 64, tenant_id="00000000-0000-0000-0000-00000000b055")
-    payload = {
-        "field_id": FIELD,
-        "decision_value": {"mm": 4, "advice_receipt_id": RECEIPT, "advice_audit_receipt": forged},
-    }
-    await client.record_decision(payload, tenant_id=TENANT)
-    ((_, sent, _),) = posted
-    assert sent["decision_value"]["advice_audit_receipt"] == _stamp()
-    assert lookups == [
-        ("owner-connection", {"tenant_id": TENANT, "field_id": FIELD, "receipt_id": RECEIPT})
-    ]
-    assert str(opened[0].tenant_id) == TENANT
-
-
-@pytest.mark.parametrize("reason", ["receipt_not_persisted", "field_mismatch"])
-async def test_platform_refuses_an_unverified_receipt_before_decision_service(
-    platform, monkeypatch, reason
-):
-    internal, client, posted, _ = platform
-
-    async def verify(conn, **scope):
-        raise contract.AdviceReceiptRefused(contract.UNVERIFIED, reason)
-
-    monkeypatch.setattr(internal, "verify_advice_receipt", verify)
-    payload = {"field_id": FIELD, "decision_value": {"advice_receipt_id": RECEIPT}}
-    with pytest.raises(HTTPException) as refused:
-        await client.record_decision(payload, tenant_id=TENANT)
-    assert refused.value.status_code == 422
-    assert refused.value.detail == {"code": contract.UNVERIFIED, "reason": reason}
-    assert posted == []
+    assert looked_up == []
 
 
 async def test_platform_refuses_advice_without_a_receipt_and_without_a_lookup(platform):
-    _, client, posted, opened = platform
+    _, client, posted, looked_up = platform
     payload = {
         "field_id": FIELD,
         "decision_value": {"mm": 1},
@@ -180,48 +195,31 @@ async def test_platform_refuses_advice_without_a_receipt_and_without_a_lookup(pl
     with pytest.raises(HTTPException) as refused:
         await client.record_decision(payload, tenant_id=TENANT)
     assert refused.value.detail == {"code": contract.REQUIRED, "reason": "receipt_id_missing"}
-    assert posted == [] and opened == []
+    assert posted == [] and looked_up == []
 
 
-async def test_owner_outage_fails_closed(platform, monkeypatch):
-    internal, client, posted, _ = platform
-
-    @asynccontextmanager
-    async def down(_actor):
-        raise OSError("database unavailable")
-        yield
-
-    monkeypatch.setattr(internal.platform_runtime, "tenant_connection", down)
+@pytest.mark.parametrize("tenant", [None, ""])
+async def test_a_citation_without_a_tenant_is_not_forwarded(platform, tenant):
+    _, client, posted, looked_up = platform
     payload = {"field_id": FIELD, "decision_value": {"advice_receipt_id": RECEIPT}}
     with pytest.raises(HTTPException) as refused:
-        await client.record_decision(payload, tenant_id=TENANT)
-    assert refused.value.status_code == 503
-    assert refused.value.detail["code"] == contract.UNAVAILABLE
-    assert posted == []
+        await client.record_decision(payload, tenant_id=tenant)
+    assert refused.value.detail == {"code": contract.UNVERIFIED, "reason": "tenant_missing"}
+    assert posted == [] and looked_up == []
+    await client.record_decision({"decision_value": {"mm": 1}}, tenant_id=tenant)
+    assert len(posted) == 1
 
 
-async def test_platform_gates_dispatch_commands_that_cite_advice(platform, monkeypatch):
-    internal, client, posted, _ = platform
-
-    async def verify(conn, **scope):
-        return _stamp()
-
-    monkeypatch.setattr(internal, "verify_advice_receipt", verify)
+async def test_platform_gates_dispatch_commands_that_cite_advice(platform):
+    _, client, posted, looked_up = platform
+    body = {"recommendation_id": "r", "action_type": "irrigation", "field_id": FIELD}
     await client.record_dispatch_decision(
-        {
-            "recommendation_id": "r",
-            "action_type": "irrigation",
-            "field_id": FIELD,
-            "command": {"advice_receipt_id": RECEIPT},
-        },
-        tenant_id=TENANT,
+        {**body, "command": {"advice_receipt_id": RECEIPT}}, tenant_id=TENANT
     )
-    await client.record_dispatch_decision(
-        {"recommendation_id": "r", "action_type": "irrigation", "command": None},
-        tenant_id=TENANT,
-    )
+    await client.record_dispatch_decision({**body, "command": None}, tenant_id=TENANT)
     assert posted[0][1]["command"]["advice_audit_receipt"] == _stamp()
     assert posted[1][1]["command"] is None
+    assert looked_up == [{"tenant_id": TENANT, "field_id": FIELD, "receipt_id": RECEIPT}]
 
 
 # ── advisor: unkeyed requests ───────────────────────────────────────────────────────────────
@@ -341,111 +339,184 @@ async def test_general_chat_answers_when_the_audit_event_is_not_persisted(
     assert "receipt_id" not in result["audit_event"] or not result["audit_event"]["receipt_id"]
 
 
-# ── owner route: receipt id in the reply, one event per advice ──────────────────────────────
+# ── advisor: approvals wait for the receipt ─────────────────────────────────────────────────
 
 
-def test_advice_fingerprint_separates_callers_and_outputs(platform):
+class _Loop:
+    """One held approval, as the tool loop produces it, and what reached the stores."""
+
+    def __init__(self, *, field=FIELD, fail=None):
+        self.stored, self.audited, self.fail = [], [], fail
+        self.held = HeldApprovals(save_audit=self.audited.append, save_approval=self._save)
+        out = tool_loop.run_tool_calls(
+            [{"tool": "schedule_irrigation", "params": {"field_id": field, "plan": "12 mm"}}],
+            allowed_capabilities=["can_send_recommendations"],
+            fetcher=None,
+            tenant_id=TENANT,
+            actor="ai_agronomist",
+            timestamp="2026-12-23T10:00:00Z",
+            audit_saver=self.held.audit,
+            approval_saver=self.held.approval,
+        )
+        self.calls, self.pending = out["tool_calls"], out["pending_approvals"]
+        assert self.stored == self.audited == [], "nothing is stored before the receipt"
+
+    def _save(self, request):
+        if self.fail:
+            raise self.fail
+        self.stored.append(request)
+
+    def settle(self, event):
+        return self.held.settle(self.calls, self.pending, event, field_id=FIELD)
+
+
+_RECORDED = {"status": "recorded", "persisted": True, "receipt_id": RECEIPT}
+
+
+def test_an_approval_is_stored_with_the_receipt_then_audited():
+    loop = _Loop()
+    calls, pending, notice = loop.settle(_RECORDED)
+    assert notice == {} and calls == loop.calls
+    assert pending == loop.stored
+    assert loop.stored[0]["advice_receipt"] == {"receipt_id": RECEIPT, "field_id": FIELD}
+    assert [r["outcome"] for r in loop.audited] == ["pending_approval"]
+
+
+@pytest.mark.parametrize(
+    ("event", "options", "reason", "retryable"),
+    [
+        ({"status": "failed", "http_status": 503}, {}, "advice_receipt_not_persisted", True),
+        ({"status": "skipped"}, {}, "advice_receipt_not_persisted", True),
+        ({"status": "not_persisted"}, {}, "advice_receipt_not_persisted", True),
+        # Only a recorded event is a receipt, even when an id comes with another status.
+        ({**_RECORDED, "status": "not_persisted"}, {}, "advice_receipt_not_persisted", True),
+        ({"status": "unconfirmed"}, {}, "advice_receipt_unconfirmed", True),
+        # An owner that predates receipt ids cannot verify one later.
+        ({"status": "recorded", "persisted": True}, {}, "advice_receipt_not_persisted", True),
+        (
+            {**_RECORDED, "advisory_validation": {"status": "blocked"}},
+            {},
+            "advice_not_verified",
+            False,
+        ),
+        (_RECORDED, {"field": "another-field"}, "advice_receipt_field_mismatch", False),
+        (_RECORDED, {"fail": RuntimeError("down")}, "approval_not_persisted", True),
+        (
+            _RECORDED,
+            {"fail": ApprovalWriteUnconfirmedError("lost")},
+            "approval_write_unconfirmed",
+            True,
+        ),
+    ],
+)
+def test_without_a_usable_receipt_no_approval_is_stored(event, options, reason, retryable):
+    loop = _Loop(**options)
+    calls, pending, notice = loop.settle(event)
+    assert pending == loop.stored == []
+    assert (calls[0]["outcome"], calls[0]["reason"]) == ("failed", reason)
+    assert "approval_id" not in calls[0]
+    assert notice["approvals_withheld"]["reason"] == reason
+    assert notice["approvals_withheld"]["retryable"] is retryable
+    (audit,) = loop.audited
+    assert (audit["outcome"], audit["result_summary"]) == ("failed", reason)
+
+
+def test_no_transition_adds_removes_or_swaps_the_receipt():
+    receipt = {"receipt_id": RECEIPT, "field_id": FIELD}
+    base = {
+        "id": "a1",
+        "status": "pending",
+        "tenant_id": TENANT,
+        "tool": "schedule_irrigation",
+        "input_hash": "h",
+        "params": {"field_id": FIELD},
+        "requested_by": "farmer-1",
+    }
+    decided = {"status": "approved", "approver": "agro-7"}
+    for stored, sent, accepted in (
+        (receipt, receipt, True),
+        (None, receipt, False),
+        (receipt, None, False),
+        (receipt, {**receipt, "field_id": "other"}, False),
+    ):
+        store = agent_stores.InMemoryApprovalStore()
+        store.create({**base, **({"advice_receipt": stored} if stored else {})})
+        record = {**base, **decided, **({"advice_receipt": sent} if sent else {})}
+        assert (
+            bool(
+                store.transition(
+                    "a1", tenant_id=TENANT, expected_status="pending", new_record=record
+                )
+            )
+            is accepted
+        )
+        assert store.get("a1")["status"] == ("approved" if accepted else "pending")
+
+
+@pytest.mark.parametrize(
+    ("code", "body", "status", "detail"),
+    [
+        # An owner that predates the lookup: a 200 without a stamp is not a verification.
+        (200, {"engine_proposals": {"proposals": []}}, 503, contract.UNAVAILABLE),
+        (200, {"advice_audit_receipt": _stamp(field_id="other")}, 409, contract.UNVERIFIED),
+        (200, {"advice_audit_receipt": _stamp(tenant_id=RECEIPT)}, 409, contract.UNVERIFIED),
+        (500, {}, 503, contract.UNAVAILABLE),
+        (403, {"detail": "x"}, 403, None),
+    ],
+)
+async def test_the_owners_reply_is_checked_not_trusted(owner_http, code, body, status, detail):
+    seen = []
+
+    async def handler(request):
+        seen.append(request)
+        return httpx.Response(code, json=body)
+
+    owner_http(handler)
+    record = {
+        "actor": "ai_agronomist",
+        "advice_receipt": {"receipt_id": RECEIPT, "field_id": FIELD},
+    }
+    scope = {"type": "http", "method": "POST", "headers": [(b"authorization", b"Bearer t")]}
+    with pytest.raises(HTTPException) as refused:
+        await verify_approval_receipt(record, Request(scope), tenant=TENANT, user_id="agro-7")
+    assert refused.value.status_code == status
+    if detail:
+        assert refused.value.detail["code"] == detail
+    (request,) = seen
+    assert request.url.params["advice_receipt_id"] == RECEIPT
+    assert request.headers["authorization"] == "Bearer t"
+    assert request.headers["x-user-id"] == "agro-7"
+
+
+# ── owner route: one event per advice ───────────────────────────────────────────────────────
+
+
+def test_advice_fingerprint_separates_what_makes_another_advice(platform):
     internal, _, _, _ = platform
     req = internal.api_models.InternalAIAdviceEventRequest(
-        tenant_id=TENANT, field_id=FIELD, question="q", evidence_ids=["kg:1"]
+        tenant_id=TENANT, field_id=FIELD, question="q", evidence_ids=["kg:1"], confidence=0.4
     )
     same = internal.advice_fingerprint(req, actor_id="u1")
     assert same == internal.advice_fingerprint(req.model_copy(), actor_id="u1")
-    assert same != internal.advice_fingerprint(req, actor_id="u2")
-    assert same != internal.advice_fingerprint(
-        req.model_copy(update={"model_output": "{}"}), actor_id="u1"
-    )
-    assert same != internal.advice_fingerprint(
-        req.model_copy(update={"evidence_ids": ["kg:2"]}), actor_id="u1"
-    )
-
-
-class _OwnerConn:
-    """Records the receipt lookup; ``stored`` is the advice already persisted today, if any."""
-
-    def __init__(self, stored=None, emitted_id=None):
-        self.stored = stored
-        self.emitted_id = emitted_id
-        self.calls = []
-        self.emitted = False
-
-    async def execute(self, sql, *args):
-        self.calls.append(("execute", sql, args))
-
-    async def fetchrow(self, sql, *args):
-        self.calls.append(("fetchrow", sql, args))
-        if self.stored is not None:
-            return self.stored
-        if self.emitted and self.emitted_id:
-            return {"event_id": self.emitted_id, "advisory_validation": None}
-        return None
-
-
-async def _advise(internal, monkeypatch, conn, *, emitted=True):
-    from unittest.mock import AsyncMock
-
-    from starlette.requests import Request
-
-    @asynccontextmanager
-    async def connection(_):
-        yield conn
-
-    async def emit(*args, **kwargs):
-        conn.emitted = emitted
-        return emitted
-
-    emit_mock = AsyncMock(side_effect=emit)
-    monkeypatch.setattr(internal, "verify_platform_internal_tenant", lambda _r, tenant: tenant)
-    monkeypatch.setattr(internal.platform_runtime, "tenant_connection", connection)
-    monkeypatch.setattr(internal.platform_runtime, "_assert_field_in_tenant", AsyncMock())
-    monkeypatch.setattr(internal.platform_runtime, "_emit_domain_event", emit_mock)
-    req = internal.api_models.InternalAIAdviceEventRequest(
-        tenant_id=TENANT, field_id=FIELD, question="q", evidence_ids=["kg:1"]
-    )
-    result = await internal.internal_ai_advice_event(
-        req, request=Request({"type": "http", "method": "POST", "headers": []})
-    )
-    return result, emit_mock
-
-
-async def test_owner_returns_the_persisted_receipt_for_a_replayed_advice(platform, monkeypatch):
-    internal, _, _, _ = platform
-    stored = {"event_id": RECEIPT, "advisory_validation": {"status": "verified"}}
-    conn = _OwnerConn(stored=stored)
-    result, emit = await _advise(internal, monkeypatch, conn)
-    emit.assert_not_awaited()
-    assert result["receipt_id"] == RECEIPT and result["deduplicated"] is True
-    assert result["persisted"] is True
-    assert result["advisory_validation"] == {"status": "verified"}
-    # The same advice is serialized before it is looked up.
-    (lock, lookup) = conn.calls
-    assert lock[0] == "execute" and "pg_advisory_xact_lock" in lock[1]
-    fingerprint = lookup[2][3]
-    assert lock[2] == (f"ai-advice:{TENANT}:{fingerprint}",)
-
-
-async def test_owner_reads_back_the_new_event_as_the_receipt(platform, monkeypatch):
-    internal, _, _, _ = platform
-    conn = _OwnerConn(emitted_id=RECEIPT)
-    result, emit = await _advise(internal, monkeypatch, conn)
-    emit.assert_awaited_once()
-    assert emit.call_args.args[-1]["advice_fingerprint"] == conn.calls[1][2][3]
-    assert result["receipt_id"] == RECEIPT and result["deduplicated"] is False
-
-
-async def test_owner_names_no_receipt_when_the_event_was_not_persisted(platform, monkeypatch):
-    internal, _, _, _ = platform
-    conn = _OwnerConn(emitted_id=RECEIPT)
-    result, _ = await _advise(internal, monkeypatch, conn, emitted=False)
-    assert result["persisted"] is False and result["receipt_id"] is None
-    assert result["reason"] == "outbox_emit_failed_non_critical"
-
-
-async def test_an_event_that_cannot_be_read_back_is_not_reported_as_a_receipt(
-    platform, monkeypatch
-):
-    internal, _, _, _ = platform
-    conn = _OwnerConn(emitted_id=None)
-    result, emit = await _advise(internal, monkeypatch, conn)
-    emit.assert_awaited_once()
-    assert result["persisted"] is False and result["receipt_id"] is None
+    others = [
+        internal.advice_fingerprint(req, actor_id="u2"),
+        *(
+            internal.advice_fingerprint(req.model_copy(update=change), actor_id="u1")
+            for change in (
+                {"model_output": "{}"},
+                {"evidence_ids": ["kg:2"]},
+                {"confidence": 0.5},
+                {"confidence": None},
+                {"answer_digest": "a" * 64},
+            )
+        ),
+        *(
+            internal.advice_fingerprint(req, actor_id="u1", validation=outcome)
+            for outcome in (
+                {"status": "verified"},
+                {"status": "blocked", "reason": "a"},
+                {"status": "blocked", "reason": "b"},
+            )
+        ),
+    ]
+    assert len({same, *others}) == len(others) + 1

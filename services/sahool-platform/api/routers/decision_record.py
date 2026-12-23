@@ -33,8 +33,13 @@ from core.outcome_reconciler import OutcomeLabelConflict, reconcile_planned_with
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from api.api_models import DecisionRecordRequest
 from api.decision_lineage import ensure_decision_id, lineage_stage
-from api.decision_service_client import owner_write_confirmed, read_decision_owner
+from api.decision_service_client import (
+    bind_cited_advice,
+    owner_write_confirmed,
+    read_decision_owner,
+)
 from api.decision_service_client import record_decision as _mirror_decision_to_service
 from api.decision_service_client import record_outcome as _mirror_outcome_to_service
 from api.decision_sor_mode import (
@@ -227,6 +232,7 @@ async def persist_decision_if_enabled(
 
     # فحص الملكيّة قبل أيّ كتابة (يرفع 403/404/503). لا يلمس القاعدة بلا DATABASE_URL.
     await _assert_field_ownership(user, field_id)
+    decision_value = await bind_cited_advice(decision_value, user=user, field_id=field_id)
 
     conf = confidence if isinstance(confidence, (int, float)) else None
     try:
@@ -356,21 +362,6 @@ def _shape_outcome_row(row) -> dict:
     }
 
 
-class DecisionRecordRequest(BaseModel):
-    """مدخلات إدامة رأس قرار: نوعه + قيمته الكاملة (الناتج النقيّ) + سياق اختياريّ.
-
-    `decision_id` يُمرَّر لإعادة استخدام السلسلة (قرار سبق سَكّه عبر المسار النقيّ)
-    أو يُسَكّ جديداً. `decision_value` هو ناتج القرار كما عُرِض (يُدام كما هو، JSONB).
-    """
-
-    decision_type: str  # crop_twin | irrigation_plan | profit_aware …
-    decision_value: dict
-    field_id: str | None = None
-    region: str | None = None
-    confidence: float | None = None
-    decision_id: str | None = None
-
-
 @router.post("/api/v1/decision/record")
 async def record_decision(
     req: DecisionRecordRequest,
@@ -384,13 +375,17 @@ async def record_decision(
     """
     did = ensure_decision_id(req.decision_id)
     lineage = lineage_stage(did, "decision", field_id=req.field_id, region=req.region)
+    # ADR-0055: قبل أيّ فرع كتابة — القيمة المختومة هي ما يُخزَّن ويُقارَن ويُعكَس.
+    decision_value = await bind_cited_advice(
+        req.decision_value, user=user, field_id=req.field_id, beside=req.undeclared
+    )
     service_payload = {
         "decision_id": did,
         "field_id": req.field_id,
         "decision_type": req.decision_type,
         "region": req.region,
         "stage": lineage["stage"],
-        "decision_value": req.decision_value,
+        "decision_value": decision_value,
         "confidence": req.confidence,
         "created_by": str(user.user_id),
     }
@@ -427,13 +422,13 @@ async def record_decision(
                 req.decision_type,
                 req.region,
                 lineage["stage"],
-                _json.dumps(req.decision_value),
+                _json.dumps(decision_value),
                 req.confidence,
                 str(user.user_id),
             )
             if inserted is None and not _replayed_decision_matches(
                 await conn.fetchrow(_STORED_DECISION_SQL, did),
-                decision_value=req.decision_value,
+                decision_value=decision_value,
                 field_id=req.field_id,
                 decision_type=req.decision_type,
                 stage=lineage["stage"],

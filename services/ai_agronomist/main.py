@@ -53,6 +53,7 @@ from .approval_authz import (
     visible_pending,
 )
 from .approval_authz import approved_resume_envelope as _approved_resume_envelope
+from .approval_receipts import verify_approval_receipt
 
 VERSION = "2026.2-e2e-runtime"
 RAG_BASE_URL = os.getenv("RAG_BASE_URL", "http://sahool-rag-retrieval:8000")
@@ -220,6 +221,7 @@ async def approve_tool_request(
         _APPROVAL_STORE, base, request, tenant, user_id, _role
     )
     refuse_self_approval(base, user_id)
+    receipt = await verify_approval_receipt(base, request, tenant=tenant, user_id=user_id)
     try:
         decided = approval.approve(
             base,
@@ -229,7 +231,7 @@ async def approve_tool_request(
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     await asyncio.to_thread(_commit_decision, decided, tenant=tenant)
-    envelope = _approved_resume_envelope(decided, draft)
+    envelope = _approved_resume_envelope(decided, draft, receipt)
     await asyncio.to_thread(
         _save_agent_tool_audit,
         {
@@ -347,11 +349,14 @@ async def resume_approved_tool(
         and stored.get("decided_by") != user_id
     ):
         raise HTTPException(403, "scouting_draft_reviewer_mismatch")
+    receipt = None
+    if status in {approval.STATUS_APPROVED, STATUS_RESUMED}:
+        receipt = await verify_approval_receipt(stored, request, tenant=tenant, user_id=user_id)
     if status == STATUS_RESUMED and str(stored.get("resumed_by") or "") == user_id:
         # The same approver retrying (e.g. the audit write failed after the transition) gets the
         # same handoff back, never a second authorization: the envelope names the approval id
         # and input hash the domain service deduplicates on. Anyone else gets 409 below.
-        envelope = _approved_resume_envelope(stored, draft)
+        envelope = _approved_resume_envelope(stored, draft, receipt)
         return {
             "status": "resumed",
             "approval_id": req.approval_id,
@@ -375,7 +380,7 @@ async def resume_approved_tool(
         raise HTTPException(503, "approval_store_unavailable") from exc
     if not won:
         raise HTTPException(409, "approval_already_resumed")
-    envelope = _approved_resume_envelope(resumed, draft)
+    envelope = _approved_resume_envelope(resumed, draft, receipt)
     await asyncio.to_thread(
         _save_agent_tool_audit,
         {

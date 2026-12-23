@@ -12682,3 +12682,11 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 **إيصالات أخرى في الفترة (رسائل جلسة المختبر).** `1998-v1` راسب بخطر منخفض (Security Scan وحده؛ إصلاح ساعة اختبارات حلقة الري سليم: نافذة 21:00–21:02 UTC تعيد الإخفاقات الثلاثة) ثمّ `1998-v2` ناجح؛ `2000-v1` راسب (بصمات release لم يُعَد توليدها) ثمّ `2000-v2` ناجح؛ `main-4acde0a9-post-v1` و`main-f3ad039e-post-v1` و`main-86a20e66-post-v1` ناجحة بخطر منخفض.
 
 **ما ليس مسجَّلاً فجوةً.** الحدود أعلاه، وعيب الساعة في اختبار الري قبل [#1998](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1998): لم تُسجَّل في `gaps/registry.md` لأنّ المالك لم يقرّر تسجيلها. لا تغيير في حالة أيّ فجوة. والاستثناء المؤقّت لـpillow ينتهي 2027-01-05، ويُسقط حارس انتهاء الإعفاءات البناء بعده إن لم يُجدَّد أو يُزَل.
+
+## 2026-12-23 — [#2019](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2019): إصلاح ما وجدته المراجعة المستقلّة في ADR-0055
+
+**ما وُجد.** الفحص كان داخل عميل decision-service وحده، والوضع الافتراضيّ `platform_sor` يكتب صفّ المنصّة أوّلاً ويبتلع رفض المِرْآة، فخُزِّن القرار المرفوض. والموافقة كانت تُخزَّن قبل تسجيل حدث النصيحة، ولا يفحص approve ولا resume إيصالاً. و`work-orders/from-recommendation` قبل إيصالاً مُختلَقاً وأسقطه.
+
+**ما تغيّر.** الربط قبل الكتابة في المسارات الثلاثة ([`decision_service_client.py`](../services/sahool-platform/api/decision_service_client.py))، ولا موافقة بلا إيصال محفوظ يُتحقَّق منه عند المالك مرّتين ([`approval_receipts.py`](../services/ai_agronomist/approval_receipts.py)). ادّعاءات القاعدة في [`test_decision_advice_receipt_live_pg.py`](../tests_v9/test_decision_advice_receipt_live_pg.py) عبر مسارات HTTP بالوضع الافتراضيّ وبدور مقيَّد.
+
+**السجلّ.** `DECISION-ADVICE-AUDIT-RECEIPT-01` بقيت `fixed` بتتمّة، و`DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01` بقيت `open` بجرد المسارات المتبقّية، و`ADVICE-RECEIPT-STAMP-UNSIGNED-01` بقيت `open`. لم يُقَس شيء في الإنتاج.

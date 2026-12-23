@@ -100,6 +100,10 @@ def _status_is_pending(record: dict[str, Any]) -> bool:
     return str(record.get("status") or "").startswith("pending")
 
 
+# The persisted advice event an advisor approval came from (ADR-0055, approval_receipts.py).
+APPROVAL_RECEIPT_FIELD = "advice_receipt"
+
+
 def is_scoped_draft(record: dict[str, Any]) -> bool:
     # The actor is assigned by the server, including for legacy advisor approvals.
     return record.get("actor") == SCOUTING_DRAFT_ISSUER
@@ -128,6 +132,9 @@ def _transition_allowed(
     if str(new_record.get("tenant_id") or "") != stored_tenant:
         return False
     if stored.get("input_hash") != new_record.get("input_hash"):
+        return False
+    # Set once, when the approval is created: a decision neither adds nor swaps the receipt.
+    if stored.get(APPROVAL_RECEIPT_FIELD) != new_record.get(APPROVAL_RECEIPT_FIELD):
         return False
     # Draft authority is issued only when the record is created. None of the decision
     # transitions may introduce, remove, or replace its scope and issuer seal.

@@ -194,14 +194,20 @@ async def decision_post_json(
     return data if isinstance(data, dict) else {"value": data}
 
 
-async def _bind_advice(
-    payload: dict[str, Any], *, carrier_key: str, tenant_id: str | None
+async def bind_advice_payload(
+    payload: dict[str, Any],
+    *,
+    carrier_key: str,
+    tenant_id: str | None,
+    beside: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """ADR-0055: an advice-derived record leaves here only with the owner's receipt stamp.
+    """ADR-0055: an advice-derived record is stored or forwarded only with the owner's stamp.
 
     The cited receipt is resolved against the persisted advice event of this tenant and field
-    (``internal_service.bind_advice_receipt``); anything else is refused before decision-service
-    is called. A record that does not cite advice is forwarded unchanged.
+    (``internal_service.bind_advice_receipt``); anything else is an HTTP refusal. A record that
+    does not cite advice is returned unchanged. A route that writes the platform's own tables
+    calls this before the write (``platform_sor`` is the default mode, and its mirror errors are
+    swallowed); the client calls it again before anything reaches decision-service.
     """
     from fastapi import HTTPException
 
@@ -218,6 +224,7 @@ async def _bind_advice(
                 carrier,
                 created_by=payload.get("created_by"),
                 provenance=payload.get("provenance"),
+                beside=beside,
             )
             if citation.cited:
                 require_receipt_id(citation)
@@ -229,16 +236,43 @@ async def _bind_advice(
             field_id=payload.get("field_id"),
             created_by=payload.get("created_by"),
             provenance=payload.get("provenance"),
+            beside=beside,
         )
     except AdviceReceiptRefused as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
     return payload if bound is carrier else {**payload, carrier_key: bound}
 
 
+async def bind_cited_advice(
+    carrier: dict[str, Any], *, user: Any, field_id: str | None, beside: dict | None = None
+) -> dict[str, Any]:
+    """``bind_advice_payload`` for a route about to write a record this user sent."""
+    payload = {"field_id": field_id, "carrier": carrier, "created_by": str(user.user_id)}
+    bound = await bind_advice_payload(
+        payload, carrier_key="carrier", tenant_id=str(user.tenant_id), beside=beside
+    )
+    return bound["carrier"]
+
+
+async def cited_advice(
+    carrier: dict[str, Any], *, user: Any, field_id: str | None, beside: dict | None = None
+) -> dict[str, Any] | None:
+    """The receipt id and the owner's stamp of a request that cites advice, else ``None``.
+
+    For a route that does not store the carrier itself and must keep the citation it verified.
+    """
+    from shared.ai.advice_audit_receipt import RECEIPT_ID_KEY, RECEIPT_KEY
+
+    bound = await bind_cited_advice(carrier, user=user, field_id=field_id, beside=beside)
+    if bound is carrier:
+        return None
+    return {key: bound[key] for key in (RECEIPT_ID_KEY, RECEIPT_KEY)}
+
+
 async def record_decision(
     payload: dict[str, Any], *, tenant_id: str | None = None
 ) -> dict[str, Any]:
-    payload = await _bind_advice(payload, carrier_key="decision_value", tenant_id=tenant_id)
+    payload = await bind_advice_payload(payload, carrier_key="decision_value", tenant_id=tenant_id)
     return await decision_post_json("/v1/decisions/record", payload, tenant_id=tenant_id)
 
 
@@ -730,7 +764,7 @@ async def create_learning_attribution(
 async def record_dispatch_decision(
     payload: dict[str, Any], *, tenant_id: str | None = None
 ) -> dict[str, Any]:
-    payload = await _bind_advice(payload, carrier_key="command", tenant_id=tenant_id)
+    payload = await bind_advice_payload(payload, carrier_key="command", tenant_id=tenant_id)
     return await decision_post_json("/v1/dispatch/decisions", payload, tenant_id=tenant_id)
 
 

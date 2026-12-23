@@ -13,16 +13,22 @@ This module is the pure contract shared by both boundaries:
 * ``decision-service`` refuses an advice-derived decision or dispatch that reaches it without
   that stamp, or with a stamp for another receipt, tenant or field (``check_stamped_receipt``).
 
-A decision that does not cite advice is not affected. No function here does I/O.
+A citation counts wherever it is written: any depth, any letter case, and also beside the
+carrier in body keys the model does not declare. A decision that declares no advice is not
+affected, and advice the caller does not declare cannot be detected here. No function here
+does I/O.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
+
+from pydantic import BaseModel, PrivateAttr, model_validator
 
 SCHEMA = "sahool.advice_audit_receipt.v1"
 VERIFIER = "sahool-platform"
@@ -37,13 +43,25 @@ RECEIPT_ID_KEY = "advice_receipt_id"
 # platform overwrites it, and decision-service accepts only a block that matches the citation.
 RECEIPT_KEY = "advice_audit_receipt"
 EVIDENCE_REF_PREFIX = "ai_advice:"
-ADVISOR_PRODUCERS = frozenset({"ai_agronomist", "ai-agronomist", ADVICE_EVENT_ACTOR})
+# Compared after ``_token``: letter case, separators and the ``service:`` prefix do not matter.
+ADVISOR_PRODUCERS = frozenset(
+    {
+        "aiagronomist",
+        "serviceaiagronomist",
+        "sahoolaiagronomist",
+        "servicesahoolaiagronomist",
+    }
+)
+# The only outcome of the owner's validation that lets advice into a decision. ``None`` means the
+# answer carried no model claims to validate (evidence only), which is accepted and stamped so.
+VALIDATED = "verified"
 
 REQUIRED = "ADVICE_AUDIT_RECEIPT_REQUIRED"
 UNVERIFIED = "ADVICE_AUDIT_RECEIPT_UNVERIFIED"
 UNAVAILABLE = "ADVICE_AUDIT_RECEIPT_UNAVAILABLE"
 
 _HEX64 = re.compile(r"[a-f0-9]{64}\Z")
+_EVIDENCE_REF = re.compile(r"(?i)(?<![a-z0-9])ai[_-]advice:\s*([^\s,;|\"'\[\](){}]*)")
 
 
 class AdviceReceiptRefused(Exception):
@@ -63,18 +81,55 @@ class AdviceReceiptRefused(Exception):
 class AdviceCitation:
     cited: bool
     receipt_id: str | None = None
+    # Every field the record names, so a receipt cannot be checked for one and used for another.
+    field_ids: frozenset[str] = frozenset()
 
 
-def _producer(provenance: Any) -> tuple[bool, set[str]]:
-    if not isinstance(provenance, Mapping):
-        return False, set()
-    cited = str(provenance.get("producer_id") or "").strip() in ADVISOR_PRODUCERS
-    ids: set[str] = set()
-    for ref in provenance.get("evidence_refs") or []:
-        if isinstance(ref, str) and ref.startswith(EVIDENCE_REF_PREFIX):
-            cited = True
-            ids.add(ref[len(EVIDENCE_REF_PREFIX) :].strip())
-    return cited, ids
+class KeepsUndeclaredKeys(BaseModel):
+    """A request model that remembers the body keys it does not declare.
+
+    Pydantic drops them silently, so a citation written beside the carrier would be lost and the
+    record stored as if it cited nothing. They are read only to look for a citation; the schema
+    and the accepted bodies are unchanged.
+    """
+
+    _undeclared: dict[str, Any] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _remember_undeclared(cls, data: Any, handler: Any) -> Any:
+        model = handler(data)
+        if isinstance(data, Mapping):
+            model._undeclared = {k: v for k, v in data.items() if k not in cls.model_fields}
+        return model
+
+    @property
+    def undeclared(self) -> dict[str, Any]:
+        return self._undeclared
+
+
+def _token(value: Any) -> str:
+    text = unicodedata.normalize("NFKC", str(value)).casefold()
+    return "".join(ch for ch in text if ch.isalnum())
+
+
+_RECEIPT_ID_TOKEN = _token(RECEIPT_ID_KEY)
+_RECEIPT_TOKEN = _token(RECEIPT_KEY)
+_PRODUCER_TOKENS = frozenset({"producerid", "createdby"})
+_FIELD_TOKENS = frozenset({"fieldid", "fieldids"})
+
+
+def _canonical_id(value: Any) -> str:
+    """A UUID in its canonical form; anything else unchanged, for the caller to refuse."""
+    text = str(value).strip()
+    try:
+        return str(UUID(text))
+    except ValueError:
+        return text
+
+
+def _scalars(value: Any) -> list[Any]:
+    return list(value) if isinstance(value, list | tuple | set) else [value]
 
 
 def advice_citation(
@@ -82,36 +137,74 @@ def advice_citation(
     *,
     created_by: str | None = None,
     provenance: Mapping[str, Any] | None = None,
+    beside: Mapping[str, Any] | None = None,
 ) -> AdviceCitation:
     """Whether a decision value / dispatch command derives from advice, and the receipt it cites.
 
-    Advice derivation is declared by any one of: a cited ``advice_receipt_id``; a
-    ``advice_audit_receipt`` block; ``decision_provenance.producer_id`` naming the advisor; an
-    ``ai_advice:<receipt>`` evidence ref; or the advisor as ``created_by``. Two different
-    receipts in one record are refused: a decision cites the advice it was made from.
+    Advice derivation is declared by any one of: an ``advice_receipt_id``; an
+    ``advice_audit_receipt`` block; a ``producer_id`` or ``created_by`` naming the advisor; or an
+    ``ai_advice:<receipt>`` evidence ref. Each counts at any depth of ``carrier``, ``provenance``
+    and ``beside`` (what the caller sent next to the carrier). Two different receipts in one
+    record are refused: a decision cites the advice it was made from. So is a verification block
+    anywhere but the carrier's top level, the one place the owner writes it.
     """
     value = carrier if isinstance(carrier, Mapping) else {}
-    cited = False
+    cited = _token(created_by or "") in ADVISOR_PRODUCERS
     ids: set[str] = set()
-    if value.get(RECEIPT_ID_KEY) is not None:
-        cited = True
-        ids.add(str(value.get(RECEIPT_ID_KEY)).strip())
+    fields: set[str] = set()
     block = value.get(RECEIPT_KEY)
     if block is not None:
         cited = True
-    for prov in (value.get("decision_provenance"), provenance):
-        by_producer, refs = _producer(prov)
-        cited = cited or by_producer
-        ids |= refs
-    if str(created_by or "").strip() in ADVISOR_PRODUCERS:
-        cited = True
+    stack: list[Any] = [
+        {k: v for k, v in value.items() if k != RECEIPT_KEY},
+        provenance,
+        beside,
+    ]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, str):
+            for ref in _EVIDENCE_REF.findall(unicodedata.normalize("NFKC", node)):
+                cited = True
+                ids.add(_canonical_id(ref))
+        elif isinstance(node, Mapping):
+            for key, item in node.items():
+                token = _token(key)
+                if token == _RECEIPT_TOKEN and item is not None:
+                    raise AdviceReceiptRefused(UNVERIFIED, "unknown_receipt_position")
+                if token == _RECEIPT_ID_TOKEN and item is not None:
+                    cited = True
+                    ids.update(_canonical_id(one) for one in _scalars(item))
+                elif token in _PRODUCER_TOKENS and _token(item) in ADVISOR_PRODUCERS:
+                    cited = True
+                elif token in _FIELD_TOKENS:
+                    fields.update(
+                        str(one).strip() for one in _scalars(item) if isinstance(one, str | int)
+                    )
+                stack.extend((str(key), item))
+        elif isinstance(node, list | tuple | set):
+            stack.extend(node)
     ids.discard("")
+    fields.discard("")
     if len(ids) > 1:
         raise AdviceReceiptRefused(UNVERIFIED, "ambiguous_receipt")
     if not ids and cited and isinstance(block, Mapping) and block.get("event_id"):
         # Only a stamp: decision-service still checks it matches nothing else (see below).
-        ids.add(str(block["event_id"]))
-    return AdviceCitation(cited=cited, receipt_id=next(iter(ids), None))
+        ids.add(_canonical_id(block["event_id"]))
+    return AdviceCitation(
+        cited=cited, receipt_id=next(iter(ids), None), field_ids=frozenset(fields)
+    )
+
+
+def require_same_field(citation: AdviceCitation, field_id: str | None) -> None:
+    """An advice-derived record names no field but the one its receipt is checked for."""
+    if any(one != (field_id or None) for one in citation.field_ids):
+        raise AdviceReceiptRefused(UNVERIFIED, "field_mismatch")
+
+
+def require_validated(status: Any) -> None:
+    """Advice the owner validated and did not verify (``blocked``) never enters a decision."""
+    if status is not None and status != VALIDATED:
+        raise AdviceReceiptRefused(UNVERIFIED, "advice_not_verified")
 
 
 def require_receipt_id(citation: AdviceCitation) -> str:
@@ -160,16 +253,18 @@ def check_stamped_receipt(
     tenant_id: str,
     field_id: str | None,
     created_by: str | None = None,
+    beside: Mapping[str, Any] | None = None,
 ) -> AdviceCitation:
     """decision-service boundary: an advice-derived record must carry the owner's matching stamp.
 
     The owner lookup happened at the platform (the events owner); this checks the stamp reached
     the system of record for this receipt, tenant and field. Not advice-derived: unchanged.
     """
-    citation = advice_citation(carrier, created_by=created_by)
+    citation = advice_citation(carrier, created_by=created_by, beside=beside)
     if not citation.cited:
         return citation
     receipt_id = require_receipt_id(citation)
+    require_same_field(citation, field_id)
     block = (carrier or {}).get(RECEIPT_KEY)
     if not isinstance(block, Mapping):
         raise AdviceReceiptRefused(REQUIRED, "owner_verification_missing")
@@ -187,4 +282,5 @@ def check_stamped_receipt(
         raise AdviceReceiptRefused(UNVERIFIED, "tenant_mismatch")
     if (block.get("field_id") or None) != (field_id or None):
         raise AdviceReceiptRefused(UNVERIFIED, "field_mismatch")
+    require_validated(block.get("advisory_validation_status"))
     return citation

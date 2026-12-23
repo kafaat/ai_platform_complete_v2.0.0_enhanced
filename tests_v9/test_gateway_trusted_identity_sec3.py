@@ -286,7 +286,10 @@ def test_approvals_approver_of_record_is_authenticated_user(monkeypatch):
     from services.ai_agronomist.agent_stores import InMemoryApprovalStore
 
     monkeypatch.setattr(M, "_APPROVAL_STORE", InMemoryApprovalStore())
-    M._APPROVAL_STORE.create(dict(_APPROVAL_BODY["approval"]))
+    from tests_v9.advisor_receipt_support import owner_verifies, with_receipt
+
+    M._APPROVAL_STORE.create(with_receipt(_APPROVAL_BODY["approval"]))
+    owner_verifies(monkeypatch)
     body = {**_APPROVAL_BODY, "approver": "spoofed-body-user"}
     r = client.post(
         "/v1/approvals/approve",

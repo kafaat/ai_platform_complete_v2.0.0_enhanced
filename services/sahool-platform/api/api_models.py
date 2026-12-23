@@ -16,6 +16,7 @@ from core.irrigation_water_analysis import WaterSourceType
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 from shared.agronomy.numeric_validation import FiniteNumber, FiniteNumericInput
+from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.ai.structured_advisory import MAX_ADVICE_EVIDENCE_IDS
 
 
@@ -846,6 +847,8 @@ class InternalAIAdviceEventRequest(BaseModel):
     selected_imagery_date: str | None = None
     endpoint_mode: str = "chat"
     model_output: str | None = Field(default=None, max_length=32768)
+    # sha256 of the answer the advisor returned, never its text. Two answers are two receipts.
+    answer_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     # Soil-sampling plans the planner tool produced in this turn. The platform hands them to
     # soil-service, which owns the stored copies a lab sample's plan point is resolved from.
     soil_sampling_plans: list[dict] = Field(default_factory=list, max_length=10)
@@ -910,7 +913,22 @@ class PestEscalationRequest(BaseModel):
     approval_status: str | None = None
 
 
-class WorkOrderLineageRefs(BaseModel):
+class DecisionRecordRequest(KeepsUndeclaredKeys):
+    """مدخلات إدامة رأس قرار: نوعه + قيمته الكاملة (الناتج النقيّ) + سياق اختياريّ.
+
+    `decision_id` يُمرَّر لإعادة استخدام السلسلة (قرار سبق سَكّه عبر المسار النقيّ)
+    أو يُسَكّ جديداً. `decision_value` هو ناتج القرار كما عُرِض (يُدام كما هو، JSONB).
+    """
+
+    decision_type: str  # crop_twin | irrigation_plan | profit_aware …
+    decision_value: dict
+    field_id: str | None = None
+    region: str | None = None
+    confidence: float | None = None
+    decision_id: str | None = None
+
+
+class WorkOrderLineageRefs(KeepsUndeclaredKeys):
     """حقول أمر العمل من توصية الإضافيّة (اختياريّة؛ الطلبات القائمة تبقى صالحة).
 
     ``wo_type`` نوعٌ صريح من ``core.work_order.WO_TYPES`` بدل الاستنتاج من النصّ. الرشّ والتسميد

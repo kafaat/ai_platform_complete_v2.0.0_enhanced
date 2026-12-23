@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from services.ai_agronomist import agent_stores as S  # noqa: E402
 from services.ai_agronomist import approval_authz as A  # noqa: E402
 from services.ai_agronomist import main as M  # noqa: E402
+from tests_v9.advisor_receipt_support import owner_verifies, with_receipt  # noqa: E402
 
 _TENANT = "tenant-1"
 
@@ -38,20 +39,23 @@ def _hdr(user: str = "approver-1", role: str | None = "expert") -> dict[str, str
 
 
 def _record(rid: str = "apr_1", requested_by: str | None = "farmer-9") -> dict:
-    return {
-        "id": rid,
-        "status": "pending",
-        "tool": "create_prescription_map",
-        "tenant_id": _TENANT,
-        "params": {"field_id": "f1"},
-        "input_hash": "h1",
-        "requested_by": requested_by,
-    }
+    return with_receipt(
+        {
+            "id": rid,
+            "status": "pending",
+            "tool": "create_prescription_map",
+            "tenant_id": _TENANT,
+            "params": {"field_id": "f1"},
+            "input_hash": "h1",
+            "requested_by": requested_by,
+        }
+    )
 
 
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.setattr(M, "_APPROVAL_STORE", S.InMemoryApprovalStore())
+    owner_verifies(monkeypatch)
     return TestClient(M.app)
 
 
