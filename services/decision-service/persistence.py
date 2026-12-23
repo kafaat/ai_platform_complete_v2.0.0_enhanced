@@ -3322,6 +3322,44 @@ async def list_inflight_execution_requests(
         await conn.close()
 
 
+async def _later_close_requested_at(conn: Any, request: Any) -> str | None:
+    """When a CLOSE to the same target was asked for at or after ``request``, an OPEN; else None.
+
+    The adapter must not send the OPEN after that CLOSE. It knows the CLOSE commands it recorded;
+    this answer also covers one it sent while its own database was down, before a restart, or on
+    another replica. Whatever became of the CLOSE, its request counts, but not before its plan
+    starts: a stop scheduled for later says nothing about an opening now.
+    """
+    from shared.actuation_killswitch import (
+        SAFE_DIRECTION_COMMANDS,
+        is_safe_direction,
+        sql_is_safe_direction,
+    )
+
+    command = _jsonish(request["command_payload"])
+    if request["target_type"] != "equipment" or not isinstance(command, dict):
+        return None
+    if is_safe_direction(command.get("command") or command.get("cmd")):
+        return None
+    latest = await conn.fetchval(
+        f"""SELECT max(r.requested_at)
+             FROM decision_execution_requests r
+             JOIN decision_execution_plans p
+               ON p.tenant_id=r.tenant_id AND p.execution_plan_id=r.execution_plan_id
+            WHERE r.tenant_id=$1::uuid AND r.target_type='equipment' AND r.target_id=$2
+              AND r.requested_at >= $3
+              AND {sql_is_safe_direction("r.command_payload", "$4")}
+              AND (r.status <> 'queued' OR p.planned_start IS NULL
+                   OR p.planned_start <= now() + $5::double precision * interval '1 second')""",
+        str(request["tenant_id"]),
+        request["target_id"],
+        request["requested_at"],
+        sorted(SAFE_DIRECTION_COMMANDS),
+        PLAN_START_SKEW_S,
+    )
+    return _iso(latest) if latest is not None else None
+
+
 async def claim_execution_request(
     *,
     tenant_id: str,
@@ -3382,8 +3420,12 @@ async def claim_execution_request(
                 return {"status": "conflict", "reason": "plan_expired"}
             if _plan_not_started(plan["planned_start"], now):
                 return {"status": "conflict", "reason": "plan_not_started"}
+            later_close = await _later_close_requested_at(conn, request)
             if prior:
-                return _authoritative_delivery(prior, replay=True)
+                return {
+                    **_authoritative_delivery(prior, replay=True),
+                    "later_close_requested_at": later_close,
+                }
             attempt_id = (
                 "del_"
                 + hashlib.sha256(f"{tenant_id}:{execution_request_id}".encode()).hexdigest()[:20]
@@ -3416,7 +3458,10 @@ async def claim_execution_request(
                     "adapter_kind": adapter_kind,
                 },
             )
-            return _authoritative_delivery(row, replay=False)
+            return {
+                **_authoritative_delivery(row, replay=False),
+                "later_close_requested_at": later_close,
+            }
     finally:
         await conn.close()
 

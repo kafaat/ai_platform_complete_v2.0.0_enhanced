@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -372,6 +373,87 @@ def test_recovery_feed_puts_a_close_before_older_openings(monkeypatch):
     )
     assert feed["closes_first"] is True
     assert [item["execution_request_id"] for item in feed["items"]] == [ids[2], ids[0]]
+
+
+def test_the_claim_of_an_opening_names_a_later_close_to_the_same_target(monkeypatch):
+    """The actuator must not send an OPEN after a CLOSE that was asked for later. It may not know
+    of the CLOSE (sent while its database was down, by another replica, before a restart)."""
+    from persistence import claim_execution_request
+
+    _other_tenant(monkeypatch)
+
+    async def sql(statement, *args):
+        c = await _connect()
+        try:
+            async with c.transaction():
+                await c.execute("SET LOCAL session_replication_role = replica")
+                await c.execute(statement, *args)
+        finally:
+            await c.close()
+
+    def ask(command: str, second: int) -> str:
+        """Requested ``second`` seconds into a minute that lies in the recent past."""
+        req_id = _queue_equipment_request(*_run(_seed_authorized_chain()), command=command)
+        moment = base + timedelta(seconds=second)
+        _run(
+            sql(
+                "UPDATE decision_execution_requests SET requested_at=$2 WHERE execution_request_id=$1",
+                req_id,
+                moment,
+            )
+        )
+        return req_id
+
+    def claim(req_id: str) -> str | None:
+        token = "token-" + req_id
+        first, replay = (
+            _run(
+                claim_execution_request(
+                    tenant_id=TENANT,
+                    execution_request_id=req_id,
+                    adapter_id="actuator-service",
+                    adapter_kind="equipment",
+                    delivery_token=token,
+                )
+            )
+            for _ in range(2)
+        )
+        assert first["status"] == replay["status"] == "ok" and replay["replay"] is True
+        assert first["later_close_requested_at"] == replay["later_close_requested_at"]
+        return first["later_close_requested_at"]
+
+    base = datetime.now(UTC).replace(microsecond=7) - timedelta(minutes=5)
+    before, same, after = ask("open", 0), ask("open", 20), ask("open", 21)
+    assert claim(ask("open", 1)) is None, "no CLOSE yet"
+    ask("close", 10)
+    scheduled = ask("close", 40)
+    _run(
+        sql(
+            "UPDATE decision_execution_plans p SET planned_start=now()+interval '1 hour' "
+            "FROM decision_execution_requests r WHERE r.execution_request_id=$1 "
+            "AND p.execution_plan_id=r.execution_plan_id",
+            scheduled,
+        )
+    )
+    elsewhere = ask(" STOP_irrigation", 50)
+    _run(
+        sql(
+            "UPDATE decision_execution_requests SET target_id='valve-8' WHERE execution_request_id=$1",
+            elsewhere,
+        )
+    )
+    close = ask(" STOP_irrigation\t", 20)
+    expected = (base + timedelta(seconds=20)).isoformat()
+    assert [claim(req_id) for req_id in (before, same, after)] == [expected, expected, None]
+    assert claim(close) is None, "a CLOSE is never answered with a reason not to send it"
+    # Its plan has not started, but it was handled all the same: it counts.
+    _run(
+        sql(
+            "UPDATE decision_execution_requests SET status='accepted' WHERE execution_request_id=$1",
+            scheduled,
+        )
+    )
+    assert claim(ask("open", 30)) == (base + timedelta(seconds=40)).isoformat()
 
 
 def test_the_sql_and_the_actuator_agree_on_what_a_close_is():

@@ -522,7 +522,7 @@ def dispatch_case(runtime, monkeypatch):
             )
         if path.endswith("/receipt"):
             receipts.append(json_body)
-        return SimpleNamespace(status_code=200)
+        return SimpleNamespace(status_code=200, json=dict)
 
     class Broker:
         def __init__(self, *args, **kwargs):

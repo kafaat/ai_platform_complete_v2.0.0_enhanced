@@ -559,6 +559,8 @@ class _Conn:
         """Case 9 (`_STILL_OPEN_SQL`): an OPEN on the wire whose duration has not elapsed."""
         if "pg_advisory" in sql or "device_already_open" in sql:
             return None
+        if "close_requested_us" in sql:  # the latest CLOSE on record: proved on PostgreSQL
+            return None
         tenant, device, opens, closes, command_id = args
         now = datetime.now(UTC)
         for o in self.t.visible(tenant):

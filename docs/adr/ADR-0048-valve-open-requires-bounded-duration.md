@@ -191,14 +191,14 @@ Limits that remain:
 - A device moved to another tenant can still be closed from the cache by its former owner until
   the next successful read. It cannot be opened from the cache.
 - A CLOSE sent without a queue row (an emergency close while the queue is unavailable) is not in
-  the log. A later OPEN is then refused until the earlier OPEN's duration elapses, which is the
-  safe direction.
+  the log until it is repeated with a row (point 18). A later OPEN is then refused until the earlier
+  OPEN's duration elapses, which is the safe direction.
 - The hold is kept per tenant and device. If a device moves to another tenant while an opening
   runs, the new owner cannot see the former owner's row, so its first OPEN is not held and can
   extend that opening, up to the firmware's ceiling. Close the valve before moving a device.
 - A CLOSE to a device this process has never read, with the registry silent or unreachable, is
-  refused: 503 on the manual route after 5 s, a failed receipt on dispatch, a `rejected` row on
-  rules. The service cannot know whose device it is.
+  not sent: 503 on the manual route after 5 s, a `rejected` row on rules. On dispatch it is tried
+  again in every cycle (point 19). The service cannot know whose device it is.
 - For an OPEN that was published and never acked, the hold does not add the time the message spent
   between the broker and the device. The firmware connects with a clean session, so the broker
   does not keep messages for a device that is offline.
@@ -263,9 +263,10 @@ Limits that remain:
     defaults to REPEATABLE READ, the snapshot was taken before the wait for the lock, and two
     openings were both sent.
 17. **Numbers JSON cannot carry** (NaN, ±Infinity, at any depth). An OPEN that has one anywhere in its
-    payload is refused: `non_finite_number_in_payload`, 422 on the manual route. A CLOSE needs nothing
-    from its payload, so the field is dropped, the CLOSE is sent and recorded, and the manual reply
-    names the field in `dropped_fields`.
+    payload is refused: `payload_not_storable_as_json`, 422 on the manual route. The record of a CLOSE
+    leaves the field out, the CLOSE is sent and recorded, and the manual reply names the field in
+    `dropped_fields`. The same holds for text PostgreSQL cannot store in jsonb (a NUL character, a
+    lone surrogate): it used to cost the CLOSE its row.
 
 Limits that remain after addendum 2:
 - A CLOSE that is queued while a cycle is handling openings waits for the next cycle: at most 10 s
@@ -273,9 +274,121 @@ Limits that remain after addendum 2:
 - A dispatched CLOSE needs decision-service to list it and to answer the claim. If that service, or
   its database, is silent, each call gives up after 15 s and the CLOSE is retried in the next cycle.
 - A CLOSE rule can fire only if the rules can be read. With the database silent, no rule fires.
-- Which older openings a CLOSE superseded is remembered in the process. Its request can be left in
-  the feed only when its refusal could not be recorded or the kill switch holds it. After a restart,
-  such an OPEN is handled as an ordinary request.
+- *Corrected by point 18.* This list said that an OPEN superseded by a CLOSE stays in the feed only
+  when its refusal could not be recorded or the kill switch holds it. That was false: with more than
+  one page of openings the CLOSE is listed first and the older OPEN is not in view at all. It was
+  sent in a later cycle, after the CLOSE.
 - Compensation is still a sequence: each CLOSE in it waits for the one before it.
 - asyncpg logs `unexpected connection_lost() call` when a new connection is given up during its
   handshake. The socket is closed; the message is noise.
+
+## Addendum 3 (2026-12-23, third independent review of #2017): order across pages, a CLOSE that is not given up
+
+18. **An OPEN requested before a CLOSE is never the last word.** Point 13 compared only the requests
+    of one page.
+    - *Rule.* When a dispatched OPEN is queued, inside the same locked transaction as the check of
+      point 8, it is refused (`superseded_by_close`, failed receipt, no row) if a CLOSE to that tenant
+      and device came at or after the OPEN's request time. Three sources are read, and any one is
+      enough:
+
+      | Source | Covers |
+      |---|---|
+      | The rows of `device_commands_log` | every page, a restart, every replica; a CLOSE from dispatch, the manual route, rules or compensation |
+      | The process's memory (4096 devices, the least recently closed forgotten first) | a CLOSE that has no row yet, and one that is still being retried |
+      | `later_close_requested_at` in decision-service's answer to the claim | a dispatched CLOSE that left no row, after a restart or on another replica |
+
+    - *Overtaking.* A CLOSE takes no lock, so it can be recorded and sent while an OPEN is on its way:
+      between the check and the publish or, for a manual or rule OPEN, while that OPEN waits for the
+      registry, the row or the broker. After the publish of **every** OPEN (dispatch, manual, rules,
+      compensation) the sender looks again, and sends a CLOSE of its own if one came. The row of a
+      CLOSE is committed before the CLOSE is sent, so the later publisher always sees it.
+    - *A CLOSE to repeat.* A CLOSE sent without a row (the database gave no answer) is recorded and
+      sent once more when the database answers: until then only this process knows of it, and another
+      replica may have sent an older OPEN meanwhile. A CLOSE of the sender's own that the broker did
+      not take is sent again too. Both are done by the tenant's dispatch cycle, one row per attempt,
+      for at most one hour each and 10 s in a cycle, so that they do not hold a new CLOSE.
+    - *Decisions.*
+      - **Clock.** Two requests of decision-service are compared by its own `requested_at`; the row of
+        a dispatched CLOSE keeps it (`close_requested_us` in the payload, written by the service and
+        believed only in dispatch rows; no schema change). A CLOSE of any other origin has the time
+        of its row, on the database's clock, or of its arrival in the process, on the service's clock.
+        That comparison crosses clocks, and its error is the difference between them.
+      - **Equal times.** The OPEN is refused.
+      - **A CLOSE without a request time** counts from the time it was handled, which is later. **An
+        OPEN without one** counts as earlier than every CLOSE. decision-service always has both.
+      - **A rejected, failed, expired or simulated CLOSE counts.** Somebody asked for a closed valve
+        after asking for this OPEN; whether the CLOSE arrived does not bring the older wish back.
+        (Point 8 is the opposite question, whether the valve *is* closed, and there only
+        `device_acked` counts.)
+      - **An OPEN requested after the CLOSE is not refused** by this rule.
+      - **A CLOSE whose plan has not started yet does not count** in decision-service's answer: a stop
+        scheduled for later says nothing about an opening now.
+      - **A manual or rule OPEN** counts from its arrival in the service, a compensating one from the
+        moment it is queued. It is not refused beforehand, only closed again if a CLOSE came after
+        that. The comparison needs no common clock: the database's own clock is read with the rows,
+        and the service adds only how long ago the OPEN arrived. It is exact to the time that one
+        answer takes: an OPEN that arrives within that time after a CLOSE can be closed again.
+    - *Alternatives rejected:* making the CLOSE take the lock (it would wait for an OPEN); keeping the
+      refused request ids (the previous rule: it forgets on restart and never sees the next page);
+      a table of its own (a migration for what the rows already say).
+19. **A dispatched CLOSE is not given up.** A receipt is final, so one is written only when the CLOSE
+    was sent or can never be sent.
+    - No receipt is written when the broker was down, when it gave no confirmation, or when the
+      registry gave no answer for a device not read before. The request stays on the recovery feed
+      and is tried again in every cycle, with an error in the log each time.
+    - The retry uses the row it left `queued`. When that row has ended (`expired` after a crash,
+      `publish_failed` by an earlier version), the CLOSE goes out under an id of its own and the row
+      is not touched. Before this, both were answered with a failed receipt and nothing was sent.
+    - A refusal by the registry (unknown device, other tenant, other field, not an actuator) is still
+      final, and so is `ACTUATOR_MODE=disabled`.
+    - *Consequence.* A CLOSE, this one or one repeated under point 18, can be sent more than once,
+      and later than an OPEN that was requested after it. It then ends that opening early. Both end
+      with less water, not more.
+20. **A CLOSE carries no payload.** The firmware's MQTT buffer is 1024 bytes and a longer message is
+    dropped without an answer; a CLOSE with a long note was 3341 bytes. The message now has an empty
+    payload and is 334 bytes long in that case. The signature covers no payload field but the
+    duration, which a CLOSE does not have. The record keeps what the requester sent.
+21. **The receipt of a refused full page names the real reason** (point 14):
+    `killswitch_held_and_queue_full` when the switch is engaged,
+    `killswitch_unreadable_and_queue_full` when it could not be read. The openings are refused in both
+    cases: a CLOSE may be hidden behind them, and none of them could be sent.
+22. **Rollout order: every actuator-service replica first, then decision-service. Rollback in the
+    reverse order.** Measured with the real code of both sides (`5ed0bfe8` as the old one):
+
+    | actuator-service | decision-service | An OPEN, then a CLOSE for the same valve |
+    |---|---|---|
+    | new | old | the CLOSE is the last word, also behind a full page and across a restart |
+    | **old** | **new** | **CLOSE, then OPEN: the valve ends open.** The new feed lists the CLOSE first and the old consumer sends in the feed's order |
+    | new | new | the CLOSE is the last word |
+
+    An old actuator-service replica beside new ones is the second row for the requests it claims.
+
+Limits that remain after addendum 3:
+- **A manual, rule or compensation CLOSE sent while the database is down, followed by a restart before
+  the database is back, is known to nobody.** An older dispatched OPEN that is still queued is then
+  sent. A dispatched CLOSE is covered by decision-service's answer.
+- The clocks of the two databases and of the service must agree. A dispatched OPEN requested within
+  their difference of a manual, rule or compensation CLOSE can be taken for the other side of it.
+- A manual, rule or compensation CLOSE that the broker did not take is reported to its caller and not
+  repeated. It still refuses the older dispatched openings.
+- The check after an OPEN's publish and the repeating of a CLOSE need the process to live until then,
+  and the repeating needs the dispatch consumer to be enabled. A crash in between leaves an overtaken
+  valve open for at most the OPEN's duration. Protocol v2 devices refuse such an OPEN by its counter;
+  v1 devices do not.
+- That counter also refuses an OPEN that was requested after a CLOSE but before the CLOSE was sent. It
+  is published, a v2 device drops it as a replay, and no ack comes.
+- An OPEN requested now for a later planned start is refused if a CLOSE comes in between. It needs a
+  new request.
+- An OPEN whose message is longer than 1024 bytes is dropped by the device. The valve stays closed and
+  the hold of point 8 applies.
+
+**Conditions before activation** (in addition to the ones above):
+- *A CLOSE that could not be sent must raise an alarm.* decision-service stops listing a request when
+  it is older than `DECISION_EXECUTION_REQUEST_MAX_AGE_S` (3600 s by default) or its plan has ended.
+  A CLOSE that was not sent by then stays `delivering` with no receipt, and nobody retries it. The
+  error in the log is the only signal today. A stop that must outlive its request, or a state that
+  says "not sent", needs a schema change in decision-service and is not built here.
+- The recovery feed holds 100 requests. More than 100 CLOSE requests that can never be sent (for
+  example devices whose id cannot be signed) would hide the ones behind them for that hour.
+- Clock synchronisation (NTP) on the two databases and the service hosts, with an alarm.
+- The rollout order of point 22.

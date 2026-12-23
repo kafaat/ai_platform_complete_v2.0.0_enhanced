@@ -51,6 +51,7 @@ async def send_command(req: main.CommandRequest, claims: dict = Depends(main._ve
     # الأمان: tenant_id يُشتقّ من التوكن المُتحقَّق، لا من جسم الطلب (منع انتحال).
     tenant_id = str(claims["tenant_id"])
     user_id = claims.get("sub")
+    asked_us = main.time.time_ns() // 1000
     # حراسة per-path (Safety Hardening #481): التحكّم اليدويّ معطّل افتراضيّاً ⇒ 403 صريح
     # **قبل** أيّ عمل (DB/ملكيّة/نشر). فعّله FEATURE_MANUAL_ACTUATOR_COMMANDS صراحةً.
     # يسبق فحص الملكيّة (503 بلا DB) كي تُرفَض الأوامر بأمان حتّى بلا قاعدة.
@@ -100,6 +101,7 @@ async def send_command(req: main.CommandRequest, claims: dict = Depends(main._ve
         payload=req.payload,
         command_id=command_id,
         triggered_by="manual",
+        asked_us=asked_us,
     )
     if not queue.may_publish:
         raise HTTPException(
@@ -130,9 +132,13 @@ async def send_command(req: main.CommandRequest, claims: dict = Depends(main._ve
         )
     elif main.ACTUATOR_MODE == "real" and success:
         delivery_state = cd.UNTRACKED
+    # A CLOSE that came while this OPEN was on its way must be the last word.
+    await main._close_if_overtaken(
+        tenant_id, req.device_id, req.command, success, queue, field_id=device_field_id
+    )
     dropped = main._json_fields(req.payload)[1]
     return {
-        # A CLOSE is sent without the fields JSON cannot carry (NaN, Infinity), and says so.
+        # The fields of a CLOSE its record could not keep (NaN, NUL, …). None is sent on the wire.
         **({"dropped_fields": dropped} if dropped else {}),
         "device_id": req.device_id,
         "command": req.command,

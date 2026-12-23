@@ -336,7 +336,7 @@ def test_consumer_halts_only_the_addressed_field(monkeypatch):
             )
         if path.endswith("/receipt"):
             receipts.append(json_body["receipt_status"])
-        return SimpleNamespace(status_code=200)
+        return SimpleNamespace(status_code=200, json=dict)
 
     async def halted(conn, tenant, *, field_id=None, valve_id=None, **_kwargs):
         return field_id == "pivot-1", "field-stop"
@@ -390,7 +390,7 @@ def test_a_command_without_a_field_is_held_by_its_device_s_registered_field(monk
             )
         if path.endswith("/receipt"):
             receipts.append(json_body["receipt_payload"].get("device_validation"))
-        return SimpleNamespace(status_code=200)
+        return SimpleNamespace(status_code=200, json=dict)
 
     scopes = []
 
@@ -478,7 +478,7 @@ def _run_consumer_with(monkeypatch, command, device_field, halted_field=None):
             )
         if path.endswith("/receipt"):
             receipts.append(json_body["receipt_payload"].get("device_validation"))
-        return SimpleNamespace(status_code=200)
+        return SimpleNamespace(status_code=200, json=dict)
 
     async def halted(conn, tenant, *, field_id=None, valve_id=None, **_kwargs):
         return (halted_field is not None and field_id == halted_field), "field-stop"

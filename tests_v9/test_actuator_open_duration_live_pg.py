@@ -19,12 +19,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import gc
+import hashlib
+import hmac
 import importlib
 import importlib.util
 import itertools
 import json
 import os
 import sys
+import time
 import types
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -1163,17 +1166,21 @@ def dispatch(runtime, monkeypatch):
     """One consumer cycle over ``items``; decision-service's HTTP answers are the test's."""
     monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
 
-    async def run(tenant: str, *items: dict) -> SimpleNamespace:
-        seen = SimpleNamespace(claims=[], receipts=[], processed=0)
+    async def run(
+        tenant: str, *items: dict, recovery: tuple = (), claim: dict | None = None
+    ) -> SimpleNamespace:
+        seen = SimpleNamespace(claims=[], receipts=[], processed=0, reasons=[])
 
         async def decision(_client, method, path, _tenant, json_body=None):
             answer = {}
             if method == "GET":
-                answer = {"items": [] if "/recovery" in path else list(items)}
+                answer = {"items": list(recovery if "/recovery" in path else items)}
             elif path.endswith("/claim"):
                 seen.claims.append(path)
+                answer = claim or {}
             elif path.endswith("/receipt"):
                 seen.receipts.append(json_body)
+                seen.reasons.append(json_body["receipt_payload"].get("reason"))
             return SimpleNamespace(status_code=200, json=lambda: answer)
 
         monkeypatch.setattr(runtime, "_decision_request", decision)
@@ -1665,37 +1672,570 @@ async def test_dispatch_refuses_an_open_requested_before_a_close_to_the_same_val
         device, "open_valve", {"duration_sec": 60}, requested_at="2026-12-23T10:00:00+00:00"
     )
     undated = _item(device, "open_valve", {"duration_sec": 60}, requested_at=None)
+    same = _item(
+        device, "open_valve", {"duration_sec": 60}, requested_at="2026-12-23T12:00:00+03:00"
+    )
     close = _item(device, "close_valve", {}, requested_at="2026-12-23T09:00:00+00:00")
-    seen = await dispatch(tenant, older, undated, newer, close)
+    seen = await dispatch(tenant, older, undated, same, newer, close)
     assert _wire() == ["CLOSE", "OPEN"], "the CLOSE, then the OPEN requested after it"
     refused = [r for r in seen.receipts if r["receipt_status"] == "failed"]
-    assert [r["receipt_payload"]["reason"] for r in refused] == ["superseded_by_close"] * 2
-    states = {r["delivery_state"] for r in await _rows(tenant)}
-    assert "queued" not in states, "a refused OPEN holds the valve as if it were on its way"
+    assert [r["receipt_payload"]["reason"] for r in refused] == ["superseded_by_close"] * 3
+    rows = [(r["command"], r["delivery_state"]) for r in await _rows(tenant)]
+    assert rows == [("close_valve", "published"), ("open_valve", "published")]
 
 
-async def test_an_open_held_by_the_switch_is_not_sent_after_the_close_that_followed_it(
-    runtime, world, dispatch
-):
-    """The CLOSE is receipted and leaves the feed. The older OPEN, held by the kill switch, is
-    still queued when the switch is released: it is refused then, not sent."""
-    tenant, _field, device = world
-    await _seen(tenant, device)
+async def _halt(tenant: str) -> None:
     await _admin(
         "INSERT INTO actuation_killswitch (tenant_id, scope, reason) "
         "VALUES ($1::uuid, 'tenant', 'drill')",
         tenant,
     )
+
+
+async def _release(tenant: str) -> None:
+    await _admin("DELETE FROM actuation_killswitch WHERE tenant_id = $1::uuid", tenant)
+
+
+@pytest.mark.parametrize("knows", ["row", "memory", "decision-service"])
+async def test_an_open_held_by_the_switch_is_not_sent_after_the_close_that_followed_it(
+    runtime, world, dispatch, knows
+):
+    """The CLOSE is receipted and leaves the feed. The older OPEN, held by the kill switch, is
+    still queued when the switch is released: it is refused then, not sent. Each source is enough
+    alone: the CLOSE's row (after a restart, or on another replica), this process's memory (the
+    CLOSE went out with no row), and the answer to the claim (neither is left)."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    await _halt(tenant)
     older = _item(device, "open_valve", {"duration_sec": 60})
     close = _item(device, "close_valve", {}, requested_at="2026-12-23T09:00:00+00:00")
     held = await dispatch(tenant, close, older)
     assert (_wire(), len(held.claims)) == (["CLOSE"], 1)
-    await _admin("DELETE FROM actuation_killswitch WHERE tenant_id = $1::uuid", tenant)
-    released = await dispatch(tenant, older)
+    await _release(tenant)
+    if knows != "memory":
+        runtime._closes.clear()
+    if knows != "row":
+        await _admin("DELETE FROM device_commands_log WHERE tenant_id = $1::uuid", tenant)
+    answer = {"later_close_requested_at": "2026-12-23T09:00:00+00:00"}
+    released = await dispatch(tenant, older, claim=answer if knows == "decision-service" else None)
+    assert _wire() == ["CLOSE"] and released.reasons == ["superseded_by_close"]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("halted", [False, True])
+async def test_an_open_beyond_the_page_is_not_sent_after_the_close_that_followed_it(
+    runtime, world, monkeypatch, halted, restart
+):
+    """The reviewer's case: more openings than one page, and a CLOSE for the valve of one behind
+    it. The CLOSE is listed first and sent in the first cycle, when that OPEN is not in view."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    if halted:
+        await _halt(tenant)
+    monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
+    monkeypatch.setattr(runtime, "_DISPATCH_FEED_LIMIT", 10)
+    close = _item(device, "close_valve", {}, requested_at="2026-12-23T09:00:00+00:00")
+    victim = _item(device, "open_valve", {"duration_sec": 60})
+    others = [_item(f"valve-{n}", "open_valve", {"duration_sec": 60}) for n in range(12)]
+    queue, reasons = [close, *others, victim], {}
+
+    async def decision(_client, method, path, _tenant, json_body=None):
+        if method == "GET":
+            answer = {"items": [] if "/recovery" in path else queue[:10], "closes_first": True}
+        else:
+            answer = {}
+            if path.endswith("/receipt"):
+                [done] = [i for i in queue if i["execution_request_id"] in path]
+                queue.remove(done)
+                reasons[done["execution_request_id"]] = json_body["receipt_payload"].get("reason")
+        return SimpleNamespace(status_code=200, json=lambda: answer)
+
+    monkeypatch.setattr(runtime, "_decision_request", decision)
+    for _ in range(4):
+        await runtime.run_dispatch_consumer_once(None, tenant, allowlist={"low"})
+        await _release(tenant)
+        if restart:
+            runtime._closes.clear()
+    assert queue == [] and _wire() == ["CLOSE"]
+    assert reasons[victim["execution_request_id"]] == "superseded_by_close"
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    ["published", "device_acked", "device_rejected", "publish_failed", "expired", "simulated"],
+)
+async def test_a_close_of_any_origin_and_outcome_refuses_the_older_open(
+    runtime, world, dispatch, manual, monkeypatch, outcome
+):
+    """A manual CLOSE after the OPEN was requested, then a restart. Delivered or not, a person
+    asked for a closed valve after asking for this OPEN. An OPEN requested later is not refused."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    before = datetime.now(UTC) - timedelta(seconds=30)
+    # A field of that name in a manual payload says nothing about when the CLOSE came.
+    closed = await manual(tenant, device, "close_valve", {"close_requested_us": 1})
+    column = {
+        "published": "published_at = published_at",
+        "device_acked": "device_acked_at = now()",
+        "device_rejected": "device_rejected_at = now()",
+        "expired": "expired_at = now()",
+    }.get(outcome, "published_at = NULL")
+    if outcome in ("publish_failed", "simulated"):
+        # Reached from `queued` only: write such a row in place of the published one.
+        await _admin("DELETE FROM device_commands_log WHERE tenant_id = $1::uuid", tenant)
+        cid = await _queue(runtime, tenant, device, "close_valve", {"close_requested_us": 1})
+        await _admin(
+            "UPDATE device_commands_log SET delivery_state = $2 WHERE command_id = $1", cid, outcome
+        )
+    else:
+        await _admin(
+            f"UPDATE device_commands_log SET delivery_state = $2, {column} WHERE command_id = $1",
+            closed["command_id"],
+            outcome,
+        )
+    runtime._closes.clear()
+    older = _item(device, "open_valve", {"duration_sec": 60}, requested_at=before.isoformat())
+    assert (await dispatch(tenant, older)).reasons == ["superseded_by_close"]
     assert _wire() == ["CLOSE"]
-    assert released.receipts[0]["receipt_payload"]["reason"] == "superseded_by_close"
+    after = datetime.now(UTC) + timedelta(seconds=1)
+    newer = _item(device, "open_valve", {"duration_sec": 60}, requested_at=after.isoformat())
+    [receipt] = (await dispatch(tenant, newer)).receipts
+    assert receipt["receipt_status"] == "accepted" and _wire() == ["CLOSE", "OPEN"]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("dated", [True, False])
+async def test_a_dispatched_close_counts_from_its_request_not_from_its_row(
+    runtime, world, dispatch, dated, restart
+):
+    """An OPEN requested after the CLOSE and before the CLOSE was handled is a new decision. If
+    the CLOSE carried no request time, the time it was handled is used, and the OPEN is refused."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    times = {} if dated else {"requested_at": None}
+    await dispatch(tenant, _item(device, "close_valve", {"close_requested_us": 1}, **times))
+    if restart:
+        runtime._closes.clear()
+    for at, reason in (
+        ("2026-12-23T08:00:00+00:00", "superseded_by_close"),
+        ("2026-12-23T08:00:00.000001+00:00", None if dated else "superseded_by_close"),
+    ):
+        item = _item(device, "open_valve", {"duration_sec": 60}, requested_at=at)
+        assert (await dispatch(tenant, item)).reasons == [reason], at
+
+
+async def test_a_close_to_another_device_or_tenant_refuses_nothing(runtime, world, dispatch):
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    later = {"requested_at": "2026-12-23T09:00:00+00:00"}
+    await dispatch(tenant, _item("valve-other", "close_valve", {}, **later))
+    await _queue(runtime, tenant, "valve-other", "close_valve", {})
+    await dispatch(str(uuid.uuid4()), _item(device, "close_valve", {}, **later))
+    item = _item(device, "open_valve", {"duration_sec": 60})
+    assert (await dispatch(tenant, item)).receipts[0]["receipt_status"] == "accepted"
+
+
+async def test_an_open_sent_before_the_close_is_still_receipted_as_sent(runtime, world, dispatch):
+    """Its receipt was lost and the CLOSE came later: the OPEN did reach the broker."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    item = _item(device, "open_valve", {"duration_sec": 60})
+    await dispatch(tenant, item)
+    close = _item(device, "close_valve", {}, requested_at="2026-12-23T09:00:00+00:00")
+    seen = await dispatch(tenant, close, recovery=(item,))
+    assert {r["receipt_status"] for r in seen.receipts} == {"accepted"}
+    assert seen.reasons == [None, "existing_published"] and _wire() == ["OPEN", "CLOSE"]
+
+
+@pytest.mark.parametrize("kind", ["other replica", "no row, same process", "own OPEN only"])
+async def test_a_close_that_overtakes_an_open_on_its_way_is_sent_again(
+    runtime, world, dispatch, unreachable, monkeypatch, kind
+):
+    """The CLOSE is recorded and sent after the OPEN's check and before the OPEN's publish. No
+    lock prevents it (a CLOSE waits for nothing), so the sender of the OPEN closes the valve."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    good = runtime._pool
+
+    class Overtaken(_Broker):
+        async def publish(self, topic, message, qos=0):
+            if json.loads(message)["cmd"] == "OPEN" and kind != "own OPEN only":
+                if kind == "no row, same process":
+                    monkeypatch.setattr(runtime, "_pool", unreachable)
+                queue = await runtime._prepare_publication(
+                    tenant_id=tenant,
+                    device_id=device,
+                    command="close_valve",
+                    payload={},
+                    command_id="cmd_" + uuid.uuid4().hex,
+                    triggered_by="manual",
+                )
+                assert queue.recorded is (kind == "other replica")
+                assert await runtime.send_mqtt_command(
+                    device, "close_valve", {}, tenant_id=tenant, field_id=_field
+                )
+                if kind == "other replica":
+                    runtime._closes.clear()
+            await super().publish(topic, message, qos)
+
+    monkeypatch.setattr(runtime, "MQTTClient", Overtaken)
+    item = _item(device, "open_valve", {"duration_sec": 60})
+    seen = await dispatch(tenant, item)
+    if kind == "own OPEN only":
+        assert _wire() == ["OPEN"], "an OPEN nobody closed must stay open"
+        return
+    assert _wire() == ["CLOSE", "OPEN", "CLOSE"]
+    monkeypatch.setattr(runtime, "_pool", good)
+    if kind == "other replica":
+        assert seen.receipts[0]["receipt_status"] == "accepted"
+        rows = [(r["command"], r["delivery_state"]) for r in await _rows(tenant)]
+        assert rows == [
+            ("open_valve", "published"),
+            ("close_valve", "queued"),
+            ("close", "published"),
+        ]
+
+
+@pytest.mark.parametrize("memory", ["same process", "other replica", "no row"])
+@pytest.mark.parametrize(
+    "origin,moment",
+    [
+        ("manual", "before its row"),
+        ("manual", "before its publish"),
+        ("rules", "before its row"),
+        ("rules", "before its publish"),
+        ("compensation", "before its publish"),
+        ("manual", "never"),
+        ("rules", "never"),
+        ("compensation", "never"),
+    ],
+)
+async def test_a_close_during_a_manual_or_rule_open_is_the_last_word(
+    runtime, world, manual, unreachable, monkeypatch, origin, moment, memory
+):
+    """These openings count from the moment they were asked for, not from their publish: the
+    registry, the queue and the broker can each hold them while a CLOSE goes past."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    prepare, good = runtime._prepare_publication, runtime._pool
+
+    async def close():
+        if memory == "no row":
+            monkeypatch.setattr(runtime, "_pool", unreachable)
+        queue = await prepare(
+            tenant_id=tenant,
+            device_id=device,
+            command="close_valve",
+            payload={},
+            command_id="cmd_" + uuid.uuid4().hex,
+            triggered_by="manual",
+        )
+        monkeypatch.setattr(runtime, "_pool", good)
+        assert queue.recorded is (memory != "no row")
+        assert await runtime.send_mqtt_command(
+            device, "close_valve", {}, tenant_id=tenant, field_id=field
+        )
+        if memory == "other replica":
+            runtime._closes.clear()
+
+    async def prepare_later(**kwargs):
+        if kwargs["command"] in ("open", "open_valve") and moment == "before its row":
+            await asyncio.sleep(0.05)
+            await close()
+            await asyncio.sleep(0.05)
+        return await prepare(**kwargs)
+
+    class Overtaken(_Broker):
+        async def publish(self, topic, message, qos=0):
+            if json.loads(message)["cmd"] == "OPEN" and moment == "before its publish":
+                await close()
+            await super().publish(topic, message, qos)
+
+    await close()  # An earlier CLOSE is no reason to close again.
+    # Longer ago than one answer of a busy test database, which is how exact the comparison is.
+    await _admin(
+        "UPDATE device_commands_log SET sent_at = sent_at - interval '10 s' "
+        "WHERE tenant_id = $1::uuid",
+        tenant,
+    )
+    monkeypatch.setattr(runtime, "_prepare_publication", prepare_later)
+    monkeypatch.setattr(runtime, "MQTTClient", Overtaken)
+    if origin == "manual":
+        assert (await manual(tenant, device, "open_valve", {"duration_sec": 60}))["sent"]
+    elif origin == "rules":
+        await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 60})
+        [out] = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+        assert out["sent"]
+    else:
+        prior = {"device": device, "command": "close", "payload": {"duration_sec": 60}}
+        await runtime._compensate([prior], tenant, "other", "start", field_id=field)
+    opened = ["CLOSE", "OPEN"] if moment == "never" else ["CLOSE", "CLOSE", "OPEN", "CLOSE"]
+    assert _wire() == opened
+
+
+async def test_a_close_sent_without_a_row_is_repeated_with_one(
+    runtime, world, dispatch, manual, unreachable, monkeypatch
+):
+    """With the database down only this process knows of the CLOSE. When it answers again the
+    CLOSE is recorded and sent once more, so that it also ends an OPEN another replica has sent
+    meanwhile, and refuses the older OPEN after a restart."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    await runtime._validate_dispatch_device(tenant, device, None, "close_valve")
+    good = runtime._pool
+    monkeypatch.setattr(runtime, "_pool", unreachable)
+    assert (await manual(tenant, device, "close_valve"))["queue_recorded"] is False
+    after = datetime.now(UTC).isoformat()
     await dispatch(tenant)
-    assert runtime._superseded_requests[tenant] == set(), "remembered after it left the feed"
+    await dispatch(str(uuid.uuid4()))
+    assert _wire() == ["CLOSE"], "nothing more is sent while there is no row to be had"
+    monkeypatch.setattr(runtime, "_pool", good)
+    await dispatch(str(uuid.uuid4()))
+    assert _wire() == ["CLOSE"], "another tenant's cycle"
+    await dispatch(tenant)
+    await dispatch(tenant)
+    assert _wire() == ["CLOSE", "CLOSE"], "once"
+    [row] = await _rows(tenant)
+    assert (row["command"], row["delivery_state"]) == ("close", "published")
+    runtime._closes.clear()
+    before = (datetime.now(UTC) - timedelta(seconds=30)).isoformat()
+    older = _item(device, "open_valve", {"duration_sec": 60}, requested_at=before)
+    assert (await dispatch(tenant, older)).reasons == ["superseded_by_close"]
+    # The repeated CLOSE counts from the first one: an OPEN requested in between is a new decision.
+    newer = _item(device, "open_valve", {"duration_sec": 60}, requested_at=after)
+    assert (await dispatch(tenant, newer)).receipts[0]["receipt_status"] == "accepted"
+
+
+@pytest.mark.parametrize("end", ["broker back", "too old", "disabled mode"])
+async def test_a_close_of_the_services_own_is_repeated_until_the_broker_takes_it(
+    runtime, world, dispatch, monkeypatch, end
+):
+    """The CLOSE that follows an overtaken OPEN has no request behind it. When the broker does not
+    take it, nobody else would send it again."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    good, closed_us = runtime.MQTTClient, time.time_ns() // 1000 - 3000 * 1_000_000
+    for broker in (_NoAnswer, _Down):
+        monkeypatch.setattr(runtime, "MQTTClient", broker)
+        await runtime._close_again(tenant, device, closed_us, field_id=field)
+        await dispatch(tenant)
+        assert list(runtime._closes_to_repeat.values()) == [closed_us]
+    assert _wire() == []
+    if end == "too old":
+        monkeypatch.setattr(runtime, "_CLOSE_REPEAT_MAX_SEC", 2990)
+        await dispatch(tenant)
+    elif end == "disabled mode":
+        monkeypatch.setattr(runtime, "ACTUATOR_MODE", "disabled")
+        await dispatch(tenant)
+    assert bool(runtime._closes_to_repeat) is (end == "broker back")
+    monkeypatch.setattr(runtime, "MQTTClient", good)
+    await dispatch(tenant)
+    await dispatch(tenant)
+    assert _wire() == (["CLOSE"] if end == "broker back" else [])
+
+
+async def test_repeated_closes_do_not_hold_the_next_cycle(runtime, world, dispatch, monkeypatch):
+    """A slow broker and many of them: a new CLOSE must not wait for the whole list, and one that
+    fails must not keep the others from their turn."""
+    tenant, field, _device = world
+    monkeypatch.setattr(runtime, "_DISPATCH_OPENS_BUDGET_SEC", 0.1)
+
+    class Slow(_Broker):
+        async def publish(self, topic, message, qos=0):
+            await asyncio.sleep(0.15)
+            if "/v0/" in topic:
+                raise TimeoutError("no PUBACK")
+            await super().publish(topic, message, qos)
+
+    monkeypatch.setattr(runtime, "MQTTClient", Slow)
+    monkeypatch.setattr(runtime, "_device_field", lambda *_: asyncio.sleep(0, field))
+    for device in ("v0", "v1", "v2"):
+        runtime._note_close(tenant, device, time.time_ns() // 1000, repeat=True)
+    left = []
+    for _ in range(4):
+        await dispatch(tenant)
+        left.append([device for _tenant, device in runtime._closes_to_repeat])
+    assert left == [["v1", "v2", "v0"], ["v2", "v0"], ["v0"], ["v0"]]
+
+
+async def test_the_memory_of_closes_is_bounded_and_keeps_the_latest(runtime, monkeypatch):
+    monkeypatch.setattr(runtime, "_CLOSES_MAX", 3)
+    for device, moment in (("a", 5), ("b", 5), ("c", 5), ("a", 4), ("d", 5)):
+        for repeat in (False, True):
+            runtime._note_close("T", device, moment, repeat=repeat)
+    for memory in (runtime._closes, runtime._closes_to_repeat):
+        assert memory == {("t", "c"): 5, ("t", "a"): 5, ("t", "d"): 5}
+
+
+# ── a dispatched CLOSE is not given up ──
+class _Down(_Broker):
+    async def __aenter__(self):
+        raise OSError("broker down")
+
+
+class _NoAnswer(_Broker):
+    async def publish(self, topic, message, qos=0):
+        raise TimeoutError("no PUBACK")
+
+
+@pytest.mark.parametrize("late", [False, True])
+@pytest.mark.parametrize("broker", [_Down, _NoAnswer])
+async def test_a_close_the_broker_did_not_confirm_is_sent_again(
+    runtime, world, dispatch, monkeypatch, broker, late
+):
+    """No receipt is written, for a receipt is final: the request stays on the recovery feed. The
+    retry uses the same row, or, after its ack deadline, a wire id of its own."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    close = _item(device, "close_valve", {})
+    monkeypatch.setattr(runtime, "MQTTClient", broker)
+    for _ in range(2):
+        seen = await dispatch(tenant, recovery=(close,))
+        assert (len(seen.claims), seen.receipts, seen.processed) == (1, [], 0)
+    monkeypatch.setattr(runtime, "MQTTClient", _Broker)
+    if late:
+        await _admin(
+            "UPDATE device_commands_log SET ack_deadline = now() - interval '1 second' "
+            "WHERE tenant_id = $1::uuid",
+            tenant,
+        )
+        await _expire(runtime, tenant)
+    seen = await dispatch(tenant, recovery=(close,))
+    assert _wire() == ["CLOSE"] and seen.receipts[0]["receipt_status"] == "accepted"
+    [row] = await _rows(tenant)
+    assert row["delivery_state"] == ("expired" if late else "published")
+    await dispatch(tenant)
+    assert _wire() == ["CLOSE"], "its row is there: nothing to repeat"
+
+
+async def test_a_close_recorded_as_not_published_is_sent_when_it_comes_back(
+    runtime, world, dispatch
+):
+    """A row an earlier version left as ``publish_failed``, whose receipt was lost."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    close = _item(device, "close_valve", {})
+    recorded = {"field_id": _field}
+    assert await runtime.record_command_queued(
+        tenant_id=tenant,
+        device_id=device,
+        command="close_valve",
+        payload=recorded,
+        command_id=close["execution_request_id"],
+        triggered_by=runtime._DISPATCH_TRIGGERED_BY,
+    )
+    # The earlier version stored no request time: still the same command, not an id conflict.
+    again = await runtime._prepare_publication(
+        tenant_id=tenant,
+        device_id=device,
+        command="close_valve",
+        payload={**recorded, "close_requested_us": 7},
+        command_id=close["execution_request_id"],
+        triggered_by=runtime._DISPATCH_TRIGGERED_BY,
+        requested_us=7,
+    )
+    assert (again.reason, again.recorded) == ("retry_queued_close", True)
+    await _admin(
+        "UPDATE device_commands_log SET delivery_state = 'publish_failed' "
+        "WHERE tenant_id = $1::uuid",
+        tenant,
+    )
+    seen = await dispatch(tenant, recovery=(close,))
+    assert _wire() == ["CLOSE"] and seen.receipts[0]["receipt_status"] == "accepted"
+
+
+async def test_a_close_queued_by_an_earlier_version_is_recorded_as_published(
+    runtime, world, dispatch
+):
+    """Its row has no request time, the retry has one: the outcome must still reach that row."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    close = _item(device, "close_valve", {})
+    assert await runtime.record_command_queued(
+        tenant_id=tenant,
+        device_id=device,
+        command="close_valve",
+        payload={"field_id": field},
+        command_id=close["execution_request_id"],
+        triggered_by=runtime._DISPATCH_TRIGGERED_BY,
+    )
+    seen = await dispatch(tenant, recovery=(close,))
+    assert (seen.reasons, _wire()) == (["retry_queued_close"], ["CLOSE"])
+    assert [r["delivery_state"] for r in await _rows(tenant)] == ["published"]
+
+
+async def test_a_close_is_not_retried_where_nothing_is_ever_sent(
+    runtime, world, dispatch, monkeypatch
+):
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    monkeypatch.setattr(runtime, "ACTUATOR_MODE", "disabled")
+    seen = await dispatch(tenant, _item(device, "close_valve", {}))
+    assert [r["receipt_status"] for r in seen.receipts] == ["failed"]
+
+
+async def test_a_close_to_a_device_not_read_yet_waits_for_the_registry(
+    runtime, world, dispatch, unreachable, monkeypatch
+):
+    """ "No answer" is not "not your device". A CLOSE gets no receipt and is sent once the registry
+    answers; an OPEN is refused as before."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    good, validate = runtime._pool, runtime._validate_dispatch_device
+    close = _item(device, "close_valve", {})
+    opening = _item(device, "open_valve", {"duration_sec": 60})
+
+    async def no_registry(*args):
+        monkeypatch.setattr(runtime, "_pool", unreachable)
+        try:
+            return await validate(*args)
+        finally:
+            monkeypatch.setattr(runtime, "_pool", good)
+
+    monkeypatch.setattr(runtime, "_validate_dispatch_device", no_registry)
+    seen = await dispatch(tenant, close)
+    assert (len(seen.claims), seen.receipts, _wire()) == (1, [], [])
+    [refused] = (await dispatch(tenant, opening)).receipts
+    assert refused["receipt_payload"]["device_validation"] == "device_registry_error"
+    # Not sent yet, and already ahead of the OPEN requested before it.
+    monkeypatch.setattr(
+        runtime,
+        "_validate_dispatch_device",
+        lambda *args: (no_registry if args[3] == "close_valve" else validate)(*args),
+    )
+    seen = await dispatch(tenant, opening, recovery=(close,))
+    assert (seen.reasons, _wire()) == (["superseded_by_close"], [])
+    monkeypatch.setattr(runtime, "_validate_dispatch_device", validate)
+    seen = await dispatch(tenant, recovery=(close,))
+    assert _wire() == ["CLOSE"] and seen.receipts[0]["receipt_status"] == "accepted"
+
+
+@pytest.mark.parametrize("protocol", ["v1", "v2"])
+async def test_a_close_carries_no_payload_and_fits_the_device(
+    runtime, world, manual, monkeypatch, protocol
+):
+    """The firmware's MQTT buffer is 1024 bytes: a CLOSE with a 3000-byte note was dropped there."""
+    import cmd_signing_v2 as cs
+
+    tenant, field, device = world
+    await _seen(tenant, device)
+    if protocol == "v1":
+        monkeypatch.setenv("ACTUATOR_LEGACY_V1_DEVICES", f"{tenant}:{device}")
+        monkeypatch.setenv("CMD_HMAC_SECRET", "s" * 40)
+    note = {"note": "x" * 3000, "duration_ms": 5, "cmd": "OPEN"}
+    assert (await manual(tenant, device, "close_valve", note))["sent"] is True
+    [(_topic, raw)] = _Broker.published
+    message = json.loads(raw)
+    assert (message["cmd"], message["payload"]) == ("CLOSE", {}) and len(raw) < 512
+    if protocol == "v1":
+        signed = f"CLOSE|{message['ts']}|0".encode()
+        assert message["sig"] == hmac.new(b"s" * 40, signed, hashlib.sha256).hexdigest()
+    else:
+        key = cs.derive_device_key(MASTER, tenant, device)
+        state = cs.DeviceState(tenant=tenant, device=device, field=field, key_hex=key)
+        assert cs.reference_apply(state, message, time_synced=False, now_ms=0) == cs.ACCEPT
+    [row] = await _rows(tenant)
+    assert json.loads(row["payload"]) == note, "the record keeps what was asked for"
 
 
 @pytest.mark.parametrize("new_service", [True, False])
@@ -1707,11 +2247,7 @@ async def test_held_openings_do_not_hide_a_close_behind_a_full_page(
     first: the held page is refused with receipts until the CLOSE comes into view."""
     tenant, _field, device = world
     await _seen(tenant, device)
-    await _admin(
-        "INSERT INTO actuation_killswitch (tenant_id, scope, reason) "
-        "VALUES ($1::uuid, 'tenant', 'drill')",
-        tenant,
-    )
+    await _halt(tenant)
     monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
     monkeypatch.setattr(runtime, "_DISPATCH_FEED_LIMIT", 10)
     close = _item(device, "close_valve", {}, requested_at="2026-12-23T09:00:00+00:00")
@@ -1746,6 +2282,91 @@ async def test_held_openings_do_not_hide_a_close_behind_a_full_page(
         assert (cycles, held, len(queue)) == (1, [], 25), "held openings must stay queued"
     else:
         assert (cycles, held) == (3, ["killswitch_held_and_queue_full"] * 20)
+
+
+async def test_held_openings_stay_queued_when_a_close_is_in_the_full_page(
+    runtime, world, dispatch, monkeypatch
+):
+    """An older decision-service, a full page, and a CLOSE in view: nothing hides behind it."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    await _halt(tenant)
+    monkeypatch.setattr(runtime, "_DISPATCH_FEED_LIMIT", 5)
+    opens = [_item(f"valve-{n}", "open_valve", {"duration_sec": 60}) for n in range(4)]
+    seen = await dispatch(tenant, *opens, _item(device, "close_valve", {}))
+    assert _wire() == ["CLOSE"] and len(seen.claims) == len(seen.receipts) == 1
+
+
+async def test_a_full_held_page_refuses_no_request_already_claimed(
+    runtime, world, dispatch, monkeypatch
+):
+    """The held page is refused to see behind it. An OPEN on the recovery feed was sent, only its
+    receipt is missing: "refused" would be false, and it is not on that page."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    sent = _item(device, "open_valve", {"duration_sec": 60})
+    await dispatch(tenant, sent)
+    await _halt(tenant)
+    monkeypatch.setattr(runtime, "_DISPATCH_FEED_LIMIT", 5)
+    opens = [_item(f"valve-{n}", "open_valve", {"duration_sec": 60}) for n in range(5)]
+    seen = await dispatch(tenant, *opens, recovery=(sent,))
+    assert seen.reasons == ["killswitch_held_and_queue_full"] * 5
+    assert not any(sent["execution_request_id"] in path for path in seen.claims)
+
+
+async def test_a_full_page_with_an_unreadable_switch_says_so(
+    runtime, world, dispatch, unreachable, monkeypatch
+):
+    """Nobody engaged the switch: the receipt must not say so."""
+    tenant, _field, _device = world
+    monkeypatch.setattr(runtime, "_pool", unreachable)
+    monkeypatch.setattr(runtime, "_DISPATCH_FEED_LIMIT", 2)
+    opens = [_item(f"valve-{n}", "open_valve", {"duration_sec": 60}) for n in range(2)]
+    seen = await dispatch(tenant, *opens)
+    assert seen.reasons == ["killswitch_unreadable_and_queue_full"] * 2 and _wire() == []
+
+
+async def test_the_limits_of_a_cycle_in_production(runtime, world, monkeypatch):
+    """The values the other tests replace. One page is the feed's maximum: a smaller one hides a
+    CLOSE behind fewer openings when decision-service is an older one. Ten claims at a time: 30
+    CLOSE requests to a decision-service that takes 0.1 s must not take 30 turns."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    source = (ROOT / "services" / "decision-service" / "main.py").read_text(encoding="utf-8")
+    feed = source.split('@app.get("/v1/execution-requests")')[1].split("\n\n\n")[0]
+    assert f"le={runtime._DISPATCH_FEED_LIMIT})" in feed
+    assert 0 < runtime._DISPATCH_OPENS_BUDGET_SEC <= 10
+    monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
+    closes = [_item(device, "close_valve", {}) for _ in range(30)]
+    running = most = 0
+
+    async def decision(_client, method, path, _tenant, json_body=None):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        await asyncio.sleep(0.02)
+        running -= 1
+        items = closes if method == "GET" and "/recovery" not in path else []
+        return SimpleNamespace(status_code=200, json=lambda: {"items": items})
+
+    monkeypatch.setattr(runtime, "_decision_request", decision)
+    await runtime.run_dispatch_consumer_once(None, tenant, allowlist={"low"})
+    assert most == 10 and _wire() == ["CLOSE"] * 30
+
+
+async def test_a_step_on_a_silent_database_ends_within_the_production_bound(
+    runtime, line, silenced, monkeypatch
+):
+    """The bound the service runs with (the tests above use a shorter one), and the cluster dedup
+    store, which a rule's CLOSE waits for, is bounded by it too."""
+    bound = runtime._DB_STEP_TIMEOUT_SEC
+    await silenced()
+    monkeypatch.setattr(runtime, "_DB_STEP_TIMEOUT_SEC", bound)
+    start = asyncio.get_running_loop().time()
+    async with asyncio.timeout(7):
+        answer = await runtime._cluster_should_fire(str(uuid.uuid4()), "f", "valve", "close", 60)
+    assert answer == (False, False)
+    assert 4 < asyncio.get_running_loop().time() - start < 6
 
 
 async def test_a_tenants_slow_openings_do_not_delay_another_tenants_cycle(runtime, monkeypatch):
@@ -1905,13 +2526,16 @@ async def test_the_queue_insert_is_durable_before_the_publish(runtime, world, mo
 
 
 # ── numbers JSON cannot carry ──
-BAD = [float("nan"), float("inf"), {"deep": [1, float("-inf")]}]
+BAD = [float("nan"), float("inf"), {"deep": [1, float("-inf")]}, "a\ud800", ["\x00"], "\\\x00"]
 
 
-@pytest.mark.parametrize("bad", BAD, ids=["nan", "infinity", "nested"])
+@pytest.mark.parametrize(
+    "bad", BAD, ids=["nan", "infinity", "nested", "surrogate", "nul", "backslash-nul"]
+)
 async def test_a_payload_json_cannot_carry(runtime, world, manual, bad):
     """An OPEN is refused with 422. A CLOSE needs none of its fields: the bad one is dropped, the
-    answer names it, and the record holds what was sent."""
+    answer names it, and the record holds the others: without a row, only this process would know
+    of the CLOSE."""
     from fastapi import HTTPException
 
     tenant, _field, device = world
@@ -1919,16 +2543,16 @@ async def test_a_payload_json_cannot_carry(runtime, world, manual, bad):
     with pytest.raises(HTTPException) as refused:
         await manual(tenant, device, "open_valve", {"duration_sec": 60, "note": bad})
     assert refused.value.status_code == 422
-    assert refused.value.detail["reason"] == "non_finite_number_in_payload"
+    assert refused.value.detail["reason"] == "payload_not_storable_as_json"
     assert await _rows(tenant) == [] and _wire() == []
 
-    out = await manual(tenant, device, "close_valve", {"note": bad, "by": "farmer"})
+    out = await manual(tenant, device, "close_valve", {"note": bad, "by": "a\\u0000"})
     assert (out["sent"], out["queue_recorded"], out["dropped_fields"]) == (True, True, ["note"])
     [(_topic, raw)] = _Broker.published
 
     def no_constant(name):
         raise AssertionError(f"{name} on the wire")
 
-    assert json.loads(raw, parse_constant=no_constant)["payload"] == {"by": "farmer"}
+    assert json.loads(raw, parse_constant=no_constant)["payload"] == {}
     [row] = await _rows(tenant)
-    assert (row["delivery_state"], json.loads(row["payload"])) == ("published", {"by": "farmer"})
+    assert (row["delivery_state"], json.loads(row["payload"])) == ("published", {"by": "a\\u0000"})
