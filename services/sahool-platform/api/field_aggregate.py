@@ -276,6 +276,20 @@ def input_journal_entry(
     }
 
 
+def correction_stock_delta(journal: list | None, new_quantity: float | None) -> float | None:
+    """كم تتحرّك الدفعة في تصحيحٍ: None = لا حركة.
+
+    التصحيح يحرّك المخزون فقط إن كان الإنجاز نفسه قد حرّكه (``stock_moved``)، وبالفرق عن
+    الكمّيّة التي خُصمت فعلاً (مجموع ``stock_quantity`` للقيود المتحرّكة) لا عن الكمّيّة
+    المسجَّلة: إنجازٌ سُجِّل والعلم مطفأ ثمّ صُحِّح والعلم مُفعَّل لا يُرجِع ما لم يُخصم قطّ."""
+    entries = list(journal or [])
+    completion = next((e for e in entries if e.get("kind") == "completion"), None)
+    if not completion or completion.get("stock_moved") is not True:
+        return None
+    moved = sum(_number(e.get("stock_quantity")) or 0.0 for e in entries if e.get("stock_moved"))
+    return round((new_quantity or 0.0) - moved, 6)
+
+
 def completion_entry(details: dict, *, revision: int, actor_id: str, at: str) -> dict:
     """قيد الإنجاز: الكمّيّة والكلفة الفعليّتان كما في details بعد دمج الفعليّات."""
     return input_journal_entry(
@@ -393,12 +407,38 @@ def _plan_correction(row, cmd, details, actuals, revision, actor_id, at, perform
     }
     if moved_date:
         changes["performed_on"] = performed
+    stock = None
+    if merged.get("inventory_batch_id"):
+        stock = correction_stock_delta(row.get("input_journal"), _number(merged.get("quantity")))
     return ActivityLifecyclePlan(
         status="done",
         changes=changes,
         journal_entry=entry,
-        stock_delta=q_delta if merged.get("inventory_batch_id") else None,
+        stock_delta=stock,
     )
+
+
+_PHI_OVERRIDE_KEYS = frozenset({"phi_override", "phi_override_reason"})
+
+
+def lifecycle_event_payload(field_id: str, row: Any, transition: str, entry: dict | None) -> dict:
+    """حمولة حدث أمر دورة الحياة: حمولة النشاط + النسخة والأمر وفرق القيد.
+
+    النسخة تجعل كلّ حدث مميّزاً: تصحيحان في اليوم نفسه حدثان لا واحد يُسقطه dedup
+    اليوميّ (``emit_event``: بصمة الحمولة + التاريخ)، ويُتتبَّع كلٌّ بفرقه."""
+    payload = activity_event_payload(
+        field_id,
+        row["season_id"],
+        row["activity_type"],
+        row["status"],
+        row["scheduled_for"],
+        row["performed_on"],
+    )
+    payload.update({"version": row["version"], "transition": transition})
+    if entry is not None:
+        payload["quantity_delta"] = entry.get("quantity_delta")
+        payload["cost_delta"] = entry.get("cost_delta")
+    return payload
 
 
 ACTIVITY_COLUMNS = (
@@ -454,16 +494,18 @@ def stock_movement_enabled() -> bool:
     return is_enabled(name, os.getenv(name, ""))
 
 
-async def move_activity_stock(conn, user, activity_id: str, entry: dict, details: dict, idem):
+async def move_activity_stock(
+    conn, user, activity_id: str, entry: dict, details: dict, idem, amount: float | None
+):
     """يحرّك دفعة المخزون المسمّاة في details بفرق القيد مرّةً (داخل معاملة الكتابة).
 
-    موجب ⇒ خصم، سالب ⇒ إرجاع. مُطفأ العلم أو بلا دفعة أو بلا فرق ⇒ لا حركة
-    (``stock_moved`` يبقى False). عند التفعيل: ``inventory:manage`` و``Idempotency-Key``
+    ``amount`` موجب ⇒ خصم، سالب ⇒ إرجاع، None/صفر ⇒ لا حركة؛ ومُطفأ العلم أو بلا دفعة ⇒ لا
+    حركة (``stock_moved`` يبقى False). المتحرّك فعلاً يُسجَّل ``stock_quantity``. عند التفعيل: ``inventory:manage`` و``Idempotency-Key``
     إلزاميّان كدفتر المزرعة، والرفض يُرجِع المعاملة كلّها (لا صفّ بلا حركته)."""
     from core import farm_operations_ledger as ledger_core
     from fastapi import HTTPException
 
-    delta = _number(entry.get("quantity_delta"))
+    delta = _number(amount)
     batch_id = details.get("inventory_batch_id")
     if not batch_id or not delta or abs(delta) < _STOCK_EPSILON or not stock_movement_enabled():
         return entry
@@ -491,7 +533,12 @@ async def move_activity_stock(conn, user, activity_id: str, entry: dict, details
             )
     except ledger_core.InventoryDeductionRefused as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail) from e
-    return {**entry, "stock_moved": True, "stock_after": receipt["quantity_after"]}
+    return {
+        **entry,
+        "stock_moved": True,
+        "stock_quantity": float(delta),
+        "stock_after": receipt["quantity_after"],
+    }
 
 
 async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem, performed):
@@ -518,6 +565,7 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
     snapshot = dict(row)
     snapshot["details"] = _json_value(row["details"]) or {}
     snapshot["actuals"] = _json_value(row["actuals"])
+    snapshot["input_journal"] = _json_value(row["input_journal"]) or []
     try:
         plan = plan_activity_lifecycle(
             snapshot, cmd, actor_id=str(user.user_id), now=datetime.now(UTC), performed=performed
@@ -532,7 +580,11 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
     if row["activity_type"] == "harvest" and plan.status == "done" and "details" in changes:
         from api.field_context import activity_details_with_phi_gate
 
-        phi_details = {**changes["details"], **(cmd.details or {})}
+        # التجاوز من أمر الإنجاز نفسه فقط: ما خُزِّن في تفاصيل الخطّة لا يُعفي الإنجاز.
+        phi_details = {k: v for k, v in changes["details"].items() if k not in _PHI_OVERRIDE_KEYS}
+        phi_details.update(
+            {k: v for k, v in (cmd.details or {}).items() if k in _PHI_OVERRIDE_KEYS}
+        )
         changes["details"] = await activity_details_with_phi_gate(
             conn,
             user,
@@ -547,7 +599,13 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
     journal = list(_json_value(row["input_journal"]) or [])
     if plan.journal_entry is not None:
         entry = await move_activity_stock(
-            conn, user, cmd.activity_id, plan.journal_entry, changes.get("details", {}), idem
+            conn,
+            user,
+            cmd.activity_id,
+            plan.journal_entry,
+            changes.get("details", {}),
+            idem,
+            plan.stock_delta,
         )
         journal.append(entry)
         changes["input_journal"] = journal
@@ -556,12 +614,13 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
             changes[key] = None if changes[key] is None else json.dumps(changes[key])
     names = list(changes)
     casts = {"details": "::jsonb", "actuals": "::jsonb", "input_journal": "::jsonb"}
-    sets = ", ".join(f"{n} = ${i + 3}{casts.get(n, '')}" for i, n in enumerate(names))
+    sets = ", ".join(f"{n} = ${i + 4}{casts.get(n, '')}" for i, n in enumerate(names))
     updated = await conn.fetchrow(
-        f"UPDATE activities SET {sets}, version = version + 1 "
-        f"WHERE activity_id = $1 AND version = $2 RETURNING {ACTIVITY_COLUMNS}",
+        f"UPDATE activities SET {sets}, version = version + 1 WHERE activity_id = $1 "
+        f"AND version = $2 AND field_id = $3 RETURNING {ACTIVITY_COLUMNS}",
         cmd.activity_id,
         int(row["version"]),
+        field_id,
         *[changes[n] for n in names],
     )
     if updated is None:  # لا يحدث تحت FOR UPDATE؛ يبقى 409 لا كتابة صامتة
@@ -572,14 +631,7 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
         plan.event,
         "activity",
         cmd.activity_id,
-        activity_event_payload(
-            field_id,
-            updated["season_id"],
-            updated["activity_type"],
-            updated["status"],
-            updated["scheduled_for"],
-            updated["performed_on"],
-        ),
+        lifecycle_event_payload(field_id, updated, cmd.transition, plan.journal_entry),
     )
     from api.field_state_projection import recompute_field_state
 
@@ -609,7 +661,8 @@ async def create_time_completion(conn, user, activity_id, details, status, idem)
         return {"completed_at": None, "completed_by": None, "input_journal": "[]"}
     now = datetime.now(UTC)
     entry = completion_entry(details, revision=1, actor_id=str(user.user_id), at=now.isoformat())
-    entry = await move_activity_stock(conn, user, activity_id, entry, details, idem)
+    amount = entry["quantity_delta"] if details.get("inventory_batch_id") else None
+    entry = await move_activity_stock(conn, user, activity_id, entry, details, idem, amount)
     return {
         "completed_at": now,
         "completed_by": str(user.user_id),

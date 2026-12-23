@@ -10,7 +10,8 @@
 --   * input_journal: append-only movements of the inputs this activity consumed - one
 --     "completion" entry at most, then "correction" entries carrying the delta.
 -- Existing rows keep their status and details; every new column is nullable or defaulted, no
--- row is rewritten. A row's lifecycle change from any writer is checked here as well as in the
+-- row is rewritten. An executed activity is not deleted on its own (its field's cascade still
+-- removes it). A row's lifecycle change from any writer is checked here as well as in the
 -- platform (api/field_aggregate.py), so a second completion, a terminal status moving again or
 -- a cancelled activity consuming inputs is refused by the database.
 BEGIN;
@@ -71,12 +72,15 @@ BEGIN
         RAISE EXCEPTION 'activity_transition_refused: % -> %', OLD.status, NEW.status
             USING ERRCODE = 'check_violation';
     END IF;
-    IF (NEW.status, NEW.details, NEW.actuals, NEW.performed_on, NEW.input_journal,
-        NEW.completed_at, NEW.completed_by, NEW.cancelled_at, NEW.started_at)
-       IS DISTINCT FROM
-       (OLD.status, OLD.details, OLD.actuals, OLD.performed_on, OLD.input_journal,
-        OLD.completed_at, OLD.completed_by, OLD.cancelled_at, OLD.started_at)
-       AND NEW.version IS DISTINCT FROM OLD.version + 1 THEN
+    -- Any change but updated_at needs the version bump, so no column of a lifecycle row moves
+    -- unseen. The one exception is a foreign-key action from another table (depth > 1): a
+    -- deleted season sets season_id to NULL, and nothing else may change with it.
+    IF (to_jsonb(NEW) - 'updated_at' - 'version') IS DISTINCT FROM
+       (to_jsonb(OLD) - 'updated_at' - 'version')
+       AND NEW.version IS DISTINCT FROM OLD.version + 1
+       AND NOT (pg_trigger_depth() > 1
+                AND (to_jsonb(NEW) - 'updated_at' - 'season_id')
+                    = (to_jsonb(OLD) - 'updated_at' - 'season_id')) THEN
         RAISE EXCEPTION 'activity_version_not_bumped: % -> %', OLD.version, NEW.version
             USING ERRCODE = 'check_violation';
     END IF;
@@ -104,6 +108,25 @@ DROP TRIGGER IF EXISTS trg_activities_lifecycle_guard ON activities;
 CREATE TRIGGER trg_activities_lifecycle_guard
     BEFORE UPDATE ON activities
     FOR EACH ROW EXECUTE FUNCTION activities_lifecycle_guard();
+
+-- An executed activity (or one with input movements) is a record of what was applied: it is
+-- not deleted on its own. Deleting its field (ON DELETE CASCADE, depth > 1) still removes it.
+CREATE OR REPLACE FUNCTION activities_executed_delete_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF pg_trigger_depth() = 1
+       AND (OLD.status = 'done' OR jsonb_array_length(OLD.input_journal) > 0) THEN
+        RAISE EXCEPTION 'activity_executed_is_not_deleted: %', OLD.activity_id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN OLD;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_activities_executed_delete_guard ON activities;
+CREATE TRIGGER trg_activities_executed_delete_guard
+    BEFORE DELETE ON activities
+    FOR EACH ROW EXECUTE FUNCTION activities_executed_delete_guard();
 
 COMMENT ON COLUMN activities.version IS
     'Lifecycle version; every lifecycle change bumps it by one (optimistic concurrency). v319.';

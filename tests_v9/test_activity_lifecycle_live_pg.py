@@ -122,16 +122,21 @@ class Live:
         tag = uuid.uuid4().hex[:10]
         self.tenant, self.other = str(uuid.uuid4()), str(uuid.uuid4())
         self.field, self.other_field = f"al-f-{tag}", f"al-g-{tag}"
+        self.sibling_field = f"al-h-{tag}"  # same tenant, another field
         self.item, self.batch = f"al-i-{tag}", f"al-b-{tag}"
 
     async def __aenter__(self):
         self.admin = await asyncpg.connect(ADMIN_DSN)
-        for field, tenant in ((self.field, self.tenant), (self.other_field, self.other)):
+        for field, tenant in (
+            (self.field, self.tenant),
+            (self.other_field, self.other),
+            (self.sibling_field, self.tenant),
+        ):
             await self.admin.execute(
                 "INSERT INTO fields (field_id, name, tenant_id, geometry) "
                 "VALUES ($1, $2, $3::uuid, $4::jsonb)",
                 field,
-                "حقل دورة الحياة",
+                f"حقل دورة الحياة {field}",
                 tenant,
                 json.dumps(GEOMETRY),
             )
@@ -170,7 +175,7 @@ class Live:
             )
             await self.admin.execute(
                 "DELETE FROM fields WHERE field_id = ANY($1::text[])",
-                [self.field, self.other_field],
+                [self.field, self.other_field, self.sibling_field],
             )
             await self.admin.execute("DELETE FROM inventory_items WHERE item_id = $1", self.item)
         finally:
@@ -249,6 +254,20 @@ class Api:
         return [(q["product_name"], q["quantity"]) for q in ledger["quantities"]]
 
 
+async def _refused_as_app_role(live, activity_id: str, cases: dict[str, str]) -> None:
+    """Each SQL, run directly as the restricted role, is refused by the v319 guard with the
+    named reason (the message, not only the SQLSTATE: a CHECK must not mask a missing guard)."""
+    app = await asyncpg.connect(APP_DSN)
+    try:
+        await app.execute("SELECT set_config('app.current_tenant', $1, false)", live.tenant)
+        for sql, reason in cases.items():
+            with pytest.raises(asyncpg.CheckViolationError) as exc:
+                await app.execute(sql, activity_id)
+            assert reason in str(exc.value), (sql, str(exc.value))
+    finally:
+        await app.close()
+
+
 def _http_error(exc_info):
     return exc_info.value.status_code, exc_info.value.detail
 
@@ -322,21 +341,16 @@ def test_done_does_not_go_back_in_the_platform_or_the_database(monkeypatch):
             code, detail = _http_error(exc)
             assert code == 409 and detail["code"] == "activity_transition_refused", transition
         # The database refuses the same moves from any writer (v319 guard trigger).
-        app = await asyncpg.connect(APP_DSN)
-        try:
-            await app.execute("SELECT set_config('app.current_tenant', $1, false)", live.tenant)
-            for sql in (
-                "UPDATE activities SET status = 'planned', version = version + 1 "
-                "WHERE activity_id = $1",
+        await _refused_as_app_role(
+            live,
+            planned["activity_id"],
+            {
                 "UPDATE activities SET details = '{}'::jsonb, version = version + 1 "
-                "WHERE activity_id = $1",
+                "WHERE activity_id = $1": "activity_done_change_requires_correction",
                 "UPDATE activities SET input_journal = '[]'::jsonb, version = version + 1 "
-                "WHERE activity_id = $1",
-            ):
-                with pytest.raises(asyncpg.CheckViolationError):
-                    await app.execute(sql, planned["activity_id"])
-        finally:
-            await app.close()
+                "WHERE activity_id = $1": "activity_input_journal_is_append_only",
+            },
+        )
         (row,) = await live.rows()
         assert row["status"] == "done" and row["version"] == 2
 
@@ -465,5 +479,203 @@ def test_another_tenants_activity_is_a_404(monkeypatch):
             assert exc.value.status_code == 404
         (row,) = await live.rows()
         assert row["status"] == "planned" and row["version"] == 1
+
+    _run(monkeypatch, case)
+
+
+def test_the_database_guard_refuses_each_move_on_its_own(monkeypatch):
+    """Direct SQL as the restricted role: each refusal comes from the trigger itself, on rows
+    where no CHECK would catch it (an empty journal), so removing a guard clause fails here."""
+
+    async def case(live, api):
+        cancelled = await api.plan(batch=False)
+        await api.command(cancelled, "cancel", 1)
+        started = await api.plan(batch=False)
+        await api.command(started, "start", 1)
+        planned = await api.plan(batch=False)
+        done = await api.plan()
+        await api.command(done, "complete", 1, actual_quantity=10)
+        bump = "version = version + 1"
+        await _refused_as_app_role(  # T1: terminal or backward moves
+            live,
+            cancelled["activity_id"],
+            {
+                f"UPDATE activities SET status = 'planned', {bump} WHERE activity_id = $1": (
+                    "activity_transition_refused"
+                ),
+                f"UPDATE activities SET status = 'done', {bump} WHERE activity_id = $1": (
+                    "activity_transition_refused"
+                ),
+            },
+        )
+        await _refused_as_app_role(
+            live,
+            started["activity_id"],
+            {
+                f"UPDATE activities SET status = 'planned', {bump} WHERE activity_id = $1": (
+                    "activity_transition_refused"
+                ),
+            },
+        )
+        await _refused_as_app_role(  # T3: any change needs the version bump
+            live,
+            planned["activity_id"],
+            {
+                "UPDATE activities SET status = 'in_progress' WHERE activity_id = $1": (
+                    "activity_version_not_bumped"
+                ),
+                "UPDATE activities SET title_ar = 'x' WHERE activity_id = $1": (
+                    "activity_version_not_bumped"
+                ),
+            },
+        )
+        await _refused_as_app_role(  # T4: the journal is not rewritten in place; no delete
+            live,
+            done["activity_id"],
+            {
+                "UPDATE activities SET input_journal = jsonb_set(input_journal, "
+                f"'{{0,quantity_delta}}', '99'), {bump} WHERE activity_id = $1": (
+                    "activity_input_journal_is_append_only"
+                ),
+                "DELETE FROM activities WHERE activity_id = $1": (
+                    "activity_executed_is_not_deleted"
+                ),
+            },
+        )
+        rows = {r["activity_id"]: r for r in await live.rows()}
+        assert rows[planned["activity_id"]]["version"] == 1
+        assert rows[planned["activity_id"]]["title_ar"] is None
+        assert json.loads(rows[done["activity_id"]]["input_journal"])[0]["quantity_delta"] == 10
+        # A planned row that consumed nothing may still be deleted (and the field's cascade
+        # still removes executed ones: the cleanup deletes the fields).
+        app = await asyncpg.connect(APP_DSN)
+        try:
+            await app.execute("SELECT set_config('app.current_tenant', $1, false)", live.tenant)
+            await app.execute(
+                "DELETE FROM activities WHERE activity_id = $1", planned["activity_id"]
+            )
+        finally:
+            await app.close()
+        assert planned["activity_id"] not in {r["activity_id"] for r in await live.rows()}
+
+    _run(monkeypatch, case)
+
+
+def test_an_activity_is_not_reached_through_another_fields_path(monkeypatch):
+    from fastapi import HTTPException
+
+    async def case(live, api):
+        planned = await api.plan(batch=False)
+        with pytest.raises(HTTPException) as exc:
+            await api.post(
+                {
+                    "activity_id": planned["activity_id"],
+                    "transition": "complete",
+                    "expected_version": 1,
+                },
+                key=str(uuid.uuid4()),
+                field=live.sibling_field,  # same tenant, other field
+            )
+        assert exc.value.status_code == 404
+        (row,) = await live.rows()
+        assert row["status"] == "planned" and row["version"] == 1
+
+    _run(monkeypatch, case)
+
+
+def test_a_correction_moves_only_stock_that_the_completion_moved(monkeypatch):
+    """F-D11 rollout: a completion recorded with the flag off moved no stock, so a correction
+    after the flag is on must not return stock that was never deducted (was 100 → 130)."""
+
+    async def case(live, api):
+        monkeypatch.delenv(FLAG, raising=False)
+        planned = await api.plan()
+        await api.command(planned, "complete", 1, actual_quantity=50)
+        monkeypatch.setenv(FLAG, "true")
+        await api.command(planned, "correct", 2, actual_quantity=20, reason="خطأ إدخال")
+        assert await live.stock() == 100.0
+        (row,) = await live.rows()
+        assert [e["stock_moved"] for e in json.loads(row["input_journal"])] == [False, False]
+        assert await api.ledger_quantity() == [("يوريا", 20.0)]
+
+    _run(monkeypatch, case)
+
+
+def test_a_correction_reconciles_stock_against_what_was_deducted(monkeypatch):
+    async def case(live, api):
+        planned = await api.plan()
+        await api.command(planned, "complete", 1, actual_quantity=50)  # flag on: 100 → 50
+        assert await live.stock() == 50.0
+        monkeypatch.delenv(FLAG, raising=False)
+        await api.command(planned, "correct", 2, actual_quantity=40, reason="أ")  # no move
+        assert await live.stock() == 50.0
+        monkeypatch.setenv(FLAG, "true")
+        await api.command(planned, "correct", 3, actual_quantity=45, reason="ب")
+        assert await live.stock() == 55.0  # 50 deducted, 45 applied ⇒ 5 returned
+        (row,) = await live.rows()
+        journal = json.loads(row["input_journal"])
+        assert [e.get("stock_quantity") for e in journal] == [50.0, None, -5.0]
+
+    _run(monkeypatch, case)
+
+
+def test_two_same_day_corrections_are_two_distinct_events(monkeypatch):
+    async def case(live, api):
+        planned = await api.plan(batch=False)
+        await api.command(planned, "complete", 1, actual_quantity=50)
+        await api.command(planned, "correct", 2, actual_quantity=45, reason="أ")
+        await api.command(planned, "correct", 3, actual_quantity=40, reason="ب")
+        rows = await live.admin.fetch(
+            "SELECT payload FROM events WHERE entity_id = $1 AND event_type = 'activity.recorded' "
+            "ORDER BY seq",
+            planned["activity_id"],
+        )
+        payloads = [
+            json.loads(r["payload"]) if isinstance(r["payload"], str) else r["payload"]
+            for r in rows
+        ]
+        corrections = [p for p in payloads if p.get("transition") == "correct"]
+        assert [(p["version"], p["quantity_delta"]) for p in corrections] == [(3, -5), (4, -5)]
+
+    _run(monkeypatch, case)
+
+
+def test_completing_a_harvest_needs_its_own_phi_override(monkeypatch):
+    """A phi_override stored when the harvest was planned does not excuse its completion."""
+    from datetime import date, timedelta
+
+    from fastapi import HTTPException
+
+    async def case(live, api):
+        await live.admin.execute(
+            "INSERT INTO activities (activity_id, tenant_id, field_id, activity_type, status, "
+            "performed_on, details) VALUES ($1, $2::uuid, $3, 'spraying', 'done', $4, $5::jsonb)",
+            f"al-spray-{uuid.uuid4().hex[:8]}",
+            live.tenant,
+            live.field,
+            date.today() - timedelta(days=1),
+            json.dumps({"product_name": "مبيد", "phi_days": 21}),
+        )
+        status, harvest = await api.post(
+            {
+                "activity_type": "harvest",
+                "scheduled_for": (date.today() + timedelta(days=40)).isoformat(),
+                "details": {"phi_override": True, "phi_override_reason": "خطّة قديمة"},
+            },
+            key=str(uuid.uuid4()),
+        )
+        assert status == 201 and harvest["details"]["phi_override"] is True
+        with pytest.raises(HTTPException) as exc:
+            await api.command(harvest, "complete", 1)
+        assert exc.value.status_code == 409
+        assert exc.value.detail["code"] == "phi_not_elapsed"
+        status, done = await api.command(
+            harvest,
+            "complete",
+            1,
+            details={"phi_override": True, "phi_override_reason": "فحص مخبري سليم"},
+        )
+        assert status == 200
+        assert done["details"]["phi_check"]["override"]["reason"] == "فحص مخبري سليم"
 
     _run(monkeypatch, case)

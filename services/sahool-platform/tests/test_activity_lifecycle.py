@@ -21,7 +21,9 @@ from api.field_aggregate import (
     activity_event_for,
     activity_event_payload,
     check_activity_transition,
+    correction_stock_delta,
     journal_totals,
+    lifecycle_event_payload,
     merge_activity_actuals,
     plan_activity_lifecycle,
 )
@@ -234,6 +236,9 @@ def test_start_records_who_and_when_and_consumes_nothing():
 def test_correction_records_the_delta_with_a_reason():
     row = _row("done", 2, inventory_batch_id="b1")
     row["details"]["quantity"] = 42
+    row["input_journal"] = [
+        {"kind": "completion", "quantity_delta": 42, "stock_moved": True, "stock_quantity": 42}
+    ]
     plan = _plan(row, _cmd("correct", 2, actual_quantity=45, reason="قراءة العدّاد"))
     entry = plan.journal_entry
     assert entry["kind"] == "correction" and entry["quantity_delta"] == 3
@@ -242,6 +247,47 @@ def test_correction_records_the_delta_with_a_reason():
     assert plan.event == "ACTIVITY_RECORDED"  # التصحيح لا يُعيد إصدار operation.*
     lower = _plan(row, _cmd("correct", 2, actual_quantity=40, reason="x"))
     assert lower.journal_entry["quantity_delta"] == -2 and lower.stock_delta == -2
+
+
+def test_a_completion_that_moved_no_stock_is_never_corrected_into_stock():
+    """F-D11 rollout: completed with the flag off, corrected with it on ⇒ no return of stock
+    that was never deducted (live: 100 → 130 before the fix)."""
+    row = _row("done", 2, inventory_batch_id="b1")
+    row["input_journal"] = [{"kind": "completion", "quantity_delta": 50, "stock_moved": False}]
+    plan = _plan(row, _cmd("correct", 2, actual_quantity=20, reason="x"))
+    assert plan.journal_entry["quantity_delta"] == -30
+    assert plan.stock_delta is None
+    row["input_journal"] = []  # legacy done row: no completion entry at all
+    assert _plan(row, _cmd("correct", 2, actual_quantity=20, reason="x")).stock_delta is None
+
+
+def test_a_correction_moves_stock_from_what_was_actually_deducted():
+    journal = [
+        {"kind": "completion", "quantity_delta": 50, "stock_moved": True, "stock_quantity": 50},
+        # a correction recorded while the flag was off: quantity moved to 40, stock did not
+        {"kind": "correction", "quantity_delta": -10, "stock_moved": False},
+    ]
+    assert correction_stock_delta(journal, 45) == -5  # 50 deducted, 45 now applied
+    assert correction_stock_delta(journal, 50) == 0
+    assert correction_stock_delta([], 45) is None
+
+
+def test_lifecycle_events_carry_version_transition_and_delta():
+    row = {
+        "season_id": None,
+        "activity_type": "fertilization",
+        "status": "done",
+        "scheduled_for": None,
+        "performed_on": date(2026, 3, 4),
+        "version": 3,
+    }
+    first = lifecycle_event_payload("f1", row, "correct", {"quantity_delta": 3, "cost_delta": None})
+    second = lifecycle_event_payload(
+        "f1", {**row, "version": 4}, "correct", {"quantity_delta": -4, "cost_delta": None}
+    )
+    assert first["version"] == 3 and first["transition"] == "correct"
+    assert first["quantity_delta"] == 3
+    assert first != second  # two same-day corrections are two distinct events
 
 
 @pytest.mark.parametrize(

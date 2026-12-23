@@ -47,11 +47,12 @@ Command → FieldAggregate (تحقّق الـinvariants) → (تغيير حال�
   وحالته في الحمولة (كان المُخطَّط يُصدِر `*_STARTED` فيُسقَط عمليّةً جارية). الحمولة
   (`activity_event_payload`) تحمل `scheduled_for`/`performed_on`، والإعادة تُفضّل
   `performed_on` على `occurred_at`.
-- قاعدة انتقال صفّ قائم جاهزة ومختبَرة: `planned→done|skipped` فقط
-  (`check_activity_transition` + `ActivityTransitionRequest`)، غيرهما 409، والحالة نفسها
-  إعادة بلا كتابة ولا حدث. **المسار نفسه لم يُضَف:** كان سيرفع مسارات النطاق إلى 630
-  فوق سقف 629، ولا يُرفع السقف لحلّ تعارض ميزانية. ينتظر قرار المالك (الفجوة
-  `ACTIVITY-LIFECYCLE-CREATE-ONLY-01`).
+- دورة حياة الصفّ القائم (v319، ACTIVITY-LIFECYCLE-CREATE-ONLY-01، ADR-0051): planned→in_progress→done،
+  وplanned|in_progress→cancelled، وplanned→skipped (قديم)؛ `check_activity_transition` يرفض غيرها
+  بـ409، والخطّة النقيّة `plan_activity_lifecycle` وجسم المسار `ActivityWriteRequest`
+  (`api/field_models.py`). **لا مسار جديد:** `POST …/activities` بجسمٍ يحمل `activity_id` أمرُ دورة
+  حياة (200) بنسخةٍ متوقَّعة؛ والتصحيح قيدٌ في `input_journal` يحمل الفرق، وحارسٌ في القاعدة يرفض ما
+  ترفضه الآلة.
 
 **المتبقّي (شريحة تالية، deployment-time):** منافذ حيّة (`load_field_state`/كاتب +
 `CommandDispatcher` على `conn`) وتوجيه أوّل endpoint فعليّاً عبر الأمر — يحتاج اختبار

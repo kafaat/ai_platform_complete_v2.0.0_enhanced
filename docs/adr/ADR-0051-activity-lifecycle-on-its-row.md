@@ -34,14 +34,23 @@ belongs here; no other service delegates.
    and moved by the delta on correction, behind the farm ledger's existing flag
    `FEATURE_LEDGER_INVENTORY_DEDUCTION` (off by default) and its rules (`inventory:manage`,
    Idempotency-Key, lock, tenant, item and unit checks, no negative stock).
-4. **The database enforces it too.** v319 adds checks (one completion; only done consumes) and a
-   BEFORE UPDATE trigger (legal moves only, version bump, done changes only with a new journal
-   entry, journal append-only). A writer that bypasses the platform logic is refused.
+   A correction moves stock only when the completion itself moved it, and by the difference from
+   the quantity actually deducted (the journal's `stock_quantity`), so an activity completed
+   before the flag was on never returns stock it did not take.
+4. **The database enforces it too.** v319 adds checks (one completion; only done consumes), a
+   BEFORE UPDATE trigger (legal moves only; a version bump on any column change except a
+   foreign-key action such as a deleted season; done changes only with a new journal entry;
+   journal append-only) and a BEFORE DELETE trigger: an executed activity is not deleted on its
+   own, while deleting its field still cascades. A writer that bypasses the platform is refused.
 5. **No new route.** The domain route budget has 3 left. The existing
    `POST /api/v1/fields/{field_id}/activities` takes either the old create body (201, unchanged
    Idempotency digest) or, with `activity_id`, a lifecycle command (200). The list and create
    responses add the lifecycle fields; the old fields are unchanged.
-6. **Mobile completes the row.** Tapping an open activity completes it with `activity_id` and
+6. **Events and PHI.** Every lifecycle event carries the row version, the command and the
+   journal delta, so two same-day corrections are two events under the daily dedup. Completing
+   a harvest runs the PHI gate with the override given in that command only; an override stored
+   when the harvest was planned does not carry over.
+7. **Mobile completes the row.** Tapping an open activity completes it with `activity_id` and
    `expected_version`; the old "log a done activity" create stays for unplanned work, and
    already-queued outbox entries replay as before.
 
