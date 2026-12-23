@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as _datetime_module
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -7,6 +8,29 @@ from api import irrigation_closed_loop_runtime as mod
 
 D = "a" * 64
 RUN = "00000000-0000-0000-0000-000000000001"
+
+
+#: Midday in the ledger's zone (Asia/Aden). The fakes date their receipts a few minutes before
+#: "now"; with the real clock, a run in the first minutes after local midnight booked the water on
+#: the previous day and took the past-chain path these fakes do not serve (CI run 51168080759,
+#: 21:0x UTC = 00:0x Aden: three KeyError 'ledger_date'). The past-chain path has its own tests.
+FIXED_NOW = _datetime_module.datetime(2026, 12, 22, 9, 0, tzinfo=UTC)
+
+
+class _FixedClock(_datetime_module.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return FIXED_NOW if tz is not None else FIXED_NOW.replace(tzinfo=None)
+
+
+@pytest.fixture(autouse=True)
+def _fixed_clock(monkeypatch):
+    import sys
+
+    import api.irrigation_closed_loop_runtime as runtime
+
+    monkeypatch.setattr(runtime, "datetime", _FixedClock)
+    monkeypatch.setattr(sys.modules[__name__], "datetime", _FixedClock)
 
 
 class FakeConn:

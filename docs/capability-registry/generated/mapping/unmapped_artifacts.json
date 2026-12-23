@@ -14128,6 +14128,14 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_pillow_imagemath_unused.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_pip_audit_ignores_have_waivers.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_pip_audit_resolution_guard.py",
     "kind": "tests"
   },

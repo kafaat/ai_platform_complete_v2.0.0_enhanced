@@ -3429,15 +3429,18 @@ jobs:
           -r services/vegetation-analysis-service/requirements.txt
           -r services/video-processor/requirements.txt
           -r services/weather-service/requirements.txt
+          --ignore-vuln CVE-2026-137940
           --progress-spinner off
       # Every requirements file consumed by a service/bot/agent image is blocking.
       # Resolve images independently; unrelated runtime pins need not share a venv.
-      # No advisory is ignored: the python-jose/ecdsa exceptions left with python-jose.
+      # One advisory is ignored, with an expiring waiver in config/security_exceptions.json:
+      # CVE-2026-137940 (pillow, no fixed release). tests_v9/test_pip_audit_ignores_have_waivers.py
+      # fails if an --ignore-vuln here has no unexpired waiver, or a waiver is left unused.
       - name: pip-audit (gating — each runtime image)
         run: |
           set -euo pipefail
           while IFS= read -r -d '' requirements_file; do
-            pip-audit -r "$requirements_file" --progress-spinner off
+            pip-audit -r "$requirements_file" --ignore-vuln CVE-2026-137940 --progress-spinner off
           done < <(find services bots agents -name 'requirements*.txt' -print0)
       # M12 FIX: الملف اسمه requirements_real.txt — السابق (requirements.txt)
       # غير موجود فكان || true يبتلعه دائماً وتبقى تبعيّات وقت التشغيل ناقصة.
