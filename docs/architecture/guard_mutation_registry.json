@@ -2169,7 +2169,7 @@
         },
         {
           "expect": "test_the_batch_closes_its_transaction_before_sending",
-          "find": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n        # ── الشبكةُ خارج كلّ معاملة **وخارج المسبح**: لا قفلَ صفٍّ ولا معاملةٌ مفتوحةٌ ولا\n        # اتّصالٌ مستعارٌ أثناء I/O. `None` يعني «استعِر لكلّ خطوة قاعدةٍ قصيرة وأعِد».\n        for index, row in enumerate(rows):\n            outcome = await self._send_one(None, row, token)\n            if outcome == OUTCOME_BROKER_UNAVAILABLE:\n                # The broker is down: the rest of the batch is not attempted (each would only\n                # wait out its own timeout) and goes back to the pool now, not at lease expiry.\n                await self._release_unattempted(rows[index + 1 :], token)\n                self.outage_streak += 1\n                return index + 1\n            if outcome == OUTCOME_PUBLISHED:\n                self.outage_streak = 0\n\n        return len(rows)\n",
+          "find": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n        # ── الشبكةُ خارج كلّ معاملة **وخارج المسبح**: لا قفلَ صفٍّ ولا معاملةٌ مفتوحةٌ ولا\n        # اتّصالٌ مستعارٌ أثناء I/O. `None` يعني «استعِر لكلّ خطوة قاعدةٍ قصيرة وأعِد».\n        # A batch may hold several consecutive rows of one aggregate (its ready prefix, in\n        # outbox_id order). Once one of them is not delivered, the rest of that aggregate in\n        # this batch is given back unattempted: a later event never overtakes an earlier one.\n        stopped: set[str] = set()\n        held_back = []\n        for index, row in enumerate(rows):\n            key = _row_aggregate_key(row)\n            if key in stopped:\n                held_back.append(row)\n                continue\n            outcome = await self._send_one(None, row, token)\n            if outcome == OUTCOME_BROKER_UNAVAILABLE:\n                # The broker is down: the rest of the batch is not attempted (each would only\n                # wait out its own timeout) and goes back to the pool now, not at lease expiry.\n                await self._release_unattempted(held_back + list(rows[index + 1 :]), token)\n                self.outage_streak += 1\n                return index + 1\n            if outcome == OUTCOME_PUBLISHED:\n                self.outage_streak = 0\n            elif outcome != OUTCOME_SKIPPED:\n                stopped.add(key)\n        await self._release_unattempted(held_back, token)\n\n        return len(rows)\n",
           "replace": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n                # mutated: الإرسالُ يعود داخل معاملة الدُّفعة\n                for row in rows:\n                    await self._send_one(conn, row, token)\n\n        return len(rows)\n",
           "test": "tests_v9/test_outbox_claim_lease.py",
           "why": "إعادةُ حلقة الإرسال داخل معاملة الدُّفعة تُعيد العطلَ الأصليّ حرفيّاً: أقفالُ FOR UPDATE SKIP LOCKED واتّصالُ المسبح محتجَزان أثناء النشر على الشبكة، فتباطؤُ الوسيط يصير تعطّلَ العامل ومسبحِه. وكان هذا مكتوباً في docstring الملفّ بوصفه مقصوداً. **أُعيد رسوُّها** مع `OUTBOX-BATCH-HOLDS-A-POOLED-CONNECTION-ACROSS-THE-NETWORK-01`: الحلقةُ خرجت من `pool.acquire()` أيضاً فتغيّر نصُّ المرساة، والدعوى نفسُها."
@@ -2197,7 +2197,7 @@
         },
         {
           "expect": "test_a_publish_in_flight_does_not_hold_the_only_pooled_connection",
-          "find": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n        # ── الشبكةُ خارج كلّ معاملة **وخارج المسبح**: لا قفلَ صفٍّ ولا معاملةٌ مفتوحةٌ ولا\n        # اتّصالٌ مستعارٌ أثناء I/O. `None` يعني «استعِر لكلّ خطوة قاعدةٍ قصيرة وأعِد».\n        for index, row in enumerate(rows):\n            outcome = await self._send_one(None, row, token)\n            if outcome == OUTCOME_BROKER_UNAVAILABLE:\n                # The broker is down: the rest of the batch is not attempted (each would only\n                # wait out its own timeout) and goes back to the pool now, not at lease expiry.\n                await self._release_unattempted(rows[index + 1 :], token)\n                self.outage_streak += 1\n                return index + 1\n            if outcome == OUTCOME_PUBLISHED:\n                self.outage_streak = 0\n\n        return len(rows)\n",
+          "find": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n        # ── الشبكةُ خارج كلّ معاملة **وخارج المسبح**: لا قفلَ صفٍّ ولا معاملةٌ مفتوحةٌ ولا\n        # اتّصالٌ مستعارٌ أثناء I/O. `None` يعني «استعِر لكلّ خطوة قاعدةٍ قصيرة وأعِد».\n        # A batch may hold several consecutive rows of one aggregate (its ready prefix, in\n        # outbox_id order). Once one of them is not delivered, the rest of that aggregate in\n        # this batch is given back unattempted: a later event never overtakes an earlier one.\n        stopped: set[str] = set()\n        held_back = []\n        for index, row in enumerate(rows):\n            key = _row_aggregate_key(row)\n            if key in stopped:\n                held_back.append(row)\n                continue\n            outcome = await self._send_one(None, row, token)\n            if outcome == OUTCOME_BROKER_UNAVAILABLE:\n                # The broker is down: the rest of the batch is not attempted (each would only\n                # wait out its own timeout) and goes back to the pool now, not at lease expiry.\n                await self._release_unattempted(held_back + list(rows[index + 1 :]), token)\n                self.outage_streak += 1\n                return index + 1\n            if outcome == OUTCOME_PUBLISHED:\n                self.outage_streak = 0\n            elif outcome != OUTCOME_SKIPPED:\n                stopped.add(key)\n        await self._release_unattempted(held_back, token)\n\n        return len(rows)\n",
           "replace": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n            # mutated: الإرسالُ داخل pool.acquire (خارج المعاملة) — الاتّصالُ محتجَزٌ عبر الشبكة\n            for row in rows:\n                await self._send_one(conn, row, token)\n\n        return len(rows)\n",
           "test": "tests_v9/test_outbox_claim_lease.py",
           "why": "OUTBOX-BATCH-HOLDS-A-POOLED-CONNECTION-ACROSS-THE-NETWORK-01 بصيغته الحرفيّة: الحلقةُ خارج `conn.transaction()` وداخل `pool.acquire()`. **وهذه الطفرةُ تنجو من الطفرة [1] وشاهدِها** — `test_the_batch_closes_its_transaction_before_sending` يقيس المعاملة لا المسبح، فبقي أخضرَ على هذا العطل بعينه. الشاهدُ المُسمَّى سلوكيّ: مسبحٌ سعتُه اتّصالٌ واحد وناشرٌ موقوف، وعملٌ مستقلٌّ يستعير خلال ٠٫٥ث."
@@ -2224,11 +2224,39 @@
           "why": "OUTBOX-EVENT-INTEGRITY-01: an event-specific failure treated as an outage keeps a poison event at the head of its aggregate forever and pauses the relay for every tenant. Live: the poison case dead-letters with MaxPayloadError while the other aggregate flows."
         },
         {
-          "expect": "test_the_claim_query_keeps_order_per_aggregate",
-          "find": "                              AND p.retry_count < $1\n                              AND p.outbox_id < o.outbox_id\n",
-          "replace": "                              AND p.outbox_id < o.outbox_id  -- mutated: a dead row keeps blocking\n",
+          "expect": "test_the_claim_takes_only_a_ready_prefix_of_each_aggregate",
+          "find": "                        WHERE o.status IN ('pending', 'failed') AND o.retry_count < $1\n                    )",
+          "replace": "                        WHERE o.status IN ('pending', 'failed')  -- mutated: a dead row keeps blocking\n                    )",
           "test": "tests_v9/test_outbox_event_integrity.py",
-          "why": "OUTBOX-EVENT-INTEGRITY-01: if a dead-lettered row still counts as a live predecessor, every later event of its aggregate is held forever behind it."
+          "why": "OUTBOX-EVENT-INTEGRITY-01: if a dead-lettered row still counts in the held set, every later event of its aggregate is held forever behind it. Live: the poison case."
+        },
+        {
+          "expect": "test_the_claim_takes_only_a_ready_prefix_of_each_aggregate",
+          "find": "                await conn.fetchval(_OUTBOX_CLAIM_LOCK_SQL)\n",
+          "replace": "                pass  # mutated: two relays claim at once\n",
+          "test": "tests_v9/test_outbox_event_integrity.py",
+          "why": "C-F180-03 M2: two relays computing the ready prefix from one snapshot can take different stretches of one aggregate. Live: test_a_claim_waits_for_another_relays_claim_to_commit."
+        },
+        {
+          "expect": "test_the_claim_takes_only_a_ready_prefix_of_each_aggregate",
+          "find": "                                    PARTITION BY {aggregate}\n",
+          "replace": "                                    PARTITION BY o.outbox_id  -- mutated: no per-aggregate order\n",
+          "test": "tests_v9/test_outbox_event_integrity.py",
+          "why": "C-F180-03 M2: without the per-aggregate prefix the two-relay harness stored 21 events out of order. Live: test_two_relays_with_failures_keep_order_per_aggregate."
+        },
+        {
+          "expect": "test_a_failed_row_holds_back_the_rest_of_its_aggregate_in_the_batch",
+          "find": "            elif outcome != OUTCOME_SKIPPED:\n                stopped.add(key)\n",
+          "replace": "            elif outcome != OUTCOME_SKIPPED:\n                pass  # mutated: a failed row does not hold back its aggregate\n",
+          "test": "tests_v9/test_outbox_event_integrity.py",
+          "why": "OUTBOX-EVENT-INTEGRITY-01: a batch may hold a run of one aggregate; publishing the rest after an earlier row failed puts a later event before it."
+        },
+        {
+          "expect": "test_an_uncoverable_subject_goes_straight_to_the_dead_letter",
+          "find": "                new_retry = max(new_retry, self.max_retries)",
+          "replace": "                pass  # mutated: a permanent failure is retried",
+          "test": "tests_v9/test_outbox_event_integrity.py",
+          "why": "C-F180-03 N1: an uncovered subject cannot succeed on retry; retrying it blocks its aggregate for a minute of backoff."
         }
       ],
       "test": "tests_v9/test_outbox_claim_lease.py"
@@ -3156,10 +3184,10 @@
       "mutations": [
         {
           "expect": "test_the_injected_publisher_is_not_core_nats_fire_and_forget",
-          "find": "        ack = await jetstream.publish(subject, payload)\n",
-          "replace": "        ack = await nats_conn.publish(subject, payload)  # mutated: Core NATS بلا إقرار\n",
+          "find": "                ack = await jetstream.publish(subject, payload)\n",
+          "replace": "                ack = await nats_conn.publish(subject, payload)  # mutated: Core NATS بلا إقرار\n",
           "test": "tests_v9/test_outbox_requires_jetstream_ack.py",
-          "why": "**هذا هو الـcounterexample المسجَّل بعينه، مُعاداً:** حدثٌ إلى subject لا يغطّيه دفقٌ يمرّ بلا استثناء فيُوسَم `sent` بـ`last_error=NULL` ومحاولةً `published` — والرسالةُ لم تُخزَّن. قِيس على stack معزول قبل الإصلاح."
+          "why": "**هذا هو الـcounterexample المسجَّل بعينه، مُعاداً:** حدثٌ إلى subject لا يغطّيه دفقٌ يمرّ بلا استثناء فيُوسَم `sent` بـ`last_error=NULL` ومحاولةً `published` — والرسالةُ لم تُخزَّن. قِيس على stack معزول قبل الإصلاح. (Re-anchored, indent only: the publish moved inside the no-stream classification, OUTBOX-EVENT-INTEGRITY-01.)"
         },
         {
           "expect": "test_the_publisher_refuses_an_acknowledgement_that_proves_nothing",
@@ -3174,6 +3202,13 @@
           "replace": "    return False and any(  # mutated: an outage spends the event's attempts\n",
           "test": "tests_v9/test_outbox_event_integrity.py",
           "why": "OUTBOX-EVENT-INTEGRITY-01: counting an unreachable broker toward the five attempts dead-letters every held event after about a minute of outage (2-4-8-16 s backoff). Live: the 90 s outage case fails on the first check."
+        },
+        {
+          "expect": "test_the_publisher_tells_an_uncovered_subject_from_an_outage",
+          "find": "                if await _subject_coverage(jetstream, subject) is False:",
+          "replace": "                if False:  # mutated: an uncovered subject is held as an outage",
+          "test": "tests_v9/test_outbox_event_integrity.py",
+          "why": "C-F180-03 N1: a subject no stream covers was classified as an outage and stopped the whole relay at the lowest row (live: 50 events, 0 stored after 30 s). Live: test_an_uncovered_subject_dead_letters_at_once_and_the_rest_flow."
         }
       ]
     },

@@ -90,6 +90,32 @@ def broker_unavailable(exc: BaseException) -> bool:
     return any(klass.__name__ in BROKER_UNAVAILABLE_ERRORS for klass in type(exc).__mro__)
 
 
+class SubjectNotCoveredError(RuntimeError):
+    """JetStream answers, streams exist, and none of them covers this subject.
+
+    Not an outage (the broker is up) and not transient: retrying cannot succeed, so the relay
+    dead-letters the row at once with this reason (``dead_letter_now``) and keeps going.
+    """
+
+    dead_letter_now = True
+
+
+async def _subject_coverage(jetstream: Any, subject: str) -> bool | None:
+    """Is ``subject`` covered by a stream? ``None`` when JetStream cannot say (or has no
+    stream at all — a missing topology is held, as the W3-01 preflight intends)."""
+    try:
+        await jetstream.find_stream_name_by_subject(subject)
+        return True
+    except Exception as exc:  # noqa: BLE001 — classified below
+        if type(exc).__name__ != "NotFoundError":
+            return None
+    try:
+        streams = await jetstream.streams_info()
+    except Exception:  # noqa: BLE001 — cannot tell: treat as unavailable
+        return None
+    return False if streams else None
+
+
 def make_jetstream_publisher(nats_conn):
     """ناشرٌ **مُقِرّ** للصندوق الصادر — `OUTBOX-RELAY-MARKS-SENT-WITHOUT-JETSTREAM-ACK-01`.
 
@@ -134,10 +160,20 @@ def make_jetstream_publisher(nats_conn):
         merged = {k: str(v) for k, v in (headers or {}).items() if v is not None}
         if msg_id:
             merged[MSG_ID_HEADER] = str(msg_id)
-        if merged:
-            ack = await jetstream.publish(subject, payload, headers=merged)
-        else:
-            ack = await jetstream.publish(subject, payload)
+        try:
+            if merged:
+                ack = await jetstream.publish(subject, payload, headers=merged)
+            else:
+                ack = await jetstream.publish(subject, payload)
+        except Exception as exc:
+            # "No response from stream" is either JetStream not answering (an outage) or no
+            # stream for this subject (this event's own fault). Ask JetStream which.
+            if type(exc).__name__ == "NoStreamResponseError":
+                if await _subject_coverage(jetstream, subject) is False:
+                    raise SubjectNotCoveredError(
+                        f"SUBJECT_NOT_COVERED: no JetStream stream covers {subject}"
+                    ) from exc
+            raise
         # حزامٌ ثانٍ: عميلٌ يُرجِع `None` أو إقراراً بلا تسلسلٍ لا يُثبِت دواماً — وبلا
         # هذا الشرط يعود `sent` يعني «لم يُرفَع استثناء» لا «خُزِّنت».
         if ack is None or getattr(ack, "seq", None) in (None, 0):

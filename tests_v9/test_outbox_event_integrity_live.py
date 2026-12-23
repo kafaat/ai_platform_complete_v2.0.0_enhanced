@@ -74,7 +74,7 @@ async def _why() -> str:
         if await admin.fetchval("SELECT to_regclass('public.event_outbox')") is None:
             return "schema not migrated (event_outbox missing)"
         if not await admin.fetchval(
-            "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'emit_event' "
+            "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'emit_event_with_threads' "
             "AND 'p_correlation_id' = ANY (proargnames))"
         ):
             return "v318 not applied (emit_event takes no trace threads)"
@@ -439,5 +439,265 @@ def test_a_poison_event_dead_letters_with_its_reason_and_the_rest_flow(tmp_path)
             stored = [b["event_id"] for _h, b in await s.stored(tenant)]
             assert poison.event_id not in stored
             assert sorted(stored) == sorted([after.event_id, *(o.event_id for o in others)])
+
+    asyncio.run(case())
+
+
+def test_two_relays_with_failures_keep_order_per_aggregate(tmp_path, monkeypatch):
+    """C-F180-03 M2: two relays claim concurrently while every seventh publish fails with an
+    event-specific error. Without the per-aggregate prefix (or with two claimers taking
+    different stretches of one aggregate) later events overtake earlier ones."""
+    _platform_path()
+    from api import event_bus
+
+    from shared.broker_url import make_jetstream_publisher
+
+    monkeypatch.setattr(event_bus, "OUTBOX_BACKOFF_BASE_SECONDS", 0.05)
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant = str(uuid.uuid4())
+            emitted: dict[str, list[str]] = {}
+            for n in range(20):
+                for a in range(10):
+                    ev = await s.emit(tenant, f"valve-{a}", {"n": n})
+                    emitted.setdefault(f"valve-{a}", []).append(ev.event_id)
+            real = make_jetstream_publisher(s.nc)
+            calls = {"n": 0}
+
+            async def flaky(subject, payload, msg_id=None, headers=None):
+                calls["n"] += 1
+                if calls["n"] % 7 == 0:
+                    raise ValueError("transient encode failure")
+                await asyncio.sleep(0.005)
+                await real(subject, payload, msg_id=msg_id, headers=headers)
+
+            workers = [
+                s.worker(flaky, batch_size=5, poll_interval_sec=0.05, max_retries=50)
+                for _ in range(2)
+            ]
+            tasks = [asyncio.create_task(w.run()) for w in workers]
+            try:
+                deadline = time.monotonic() + 120
+                while time.monotonic() < deadline:
+                    if all(r["status"] == "sent" for r in await s.rows(tenant)):
+                        break
+                    await asyncio.sleep(0.2)
+            finally:
+                for w in workers:
+                    w.stop()
+                for t in tasks:
+                    t.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+            rows = await s.rows(tenant)
+            assert all(r["status"] == "sent" for r in rows), rows
+            assert calls["n"] > 200, "no failure was injected"
+            stored = await s.stored(tenant)
+            ids = [b["event_id"] for _h, b in stored]
+            assert len(ids) == len(set(ids)) == 200, "an event was lost or stored twice"
+            for valve, expected in emitted.items():
+                got = [b["event_id"] for _h, b in stored if b["entity_id"] == valve]
+                assert got == expected, f"{valve} out of order with two relays"
+
+    asyncio.run(case())
+
+
+def test_an_uncovered_subject_dead_letters_at_once_and_the_rest_flow(tmp_path):
+    """C-F180-03 N1: no stream covers the subject — the event's own fault, not an outage."""
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant = str(uuid.uuid4())
+            bad = await s.emit(tenant, "valve-x", {"state": "open"})
+            after = await s.emit(tenant, "valve-x", {"state": "closed"})
+            others = [await s.emit(tenant, f"valve-{i}", {"state": "open"}) for i in range(5)]
+            await s.admin.execute(
+                "UPDATE event_outbox SET nats_subject = 'outside.stream.x' WHERE event_id = $1",
+                uuid.UUID(bad.event_id),
+            )
+            worker = s.worker()
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                await worker._process_batch()
+                rows = {str(r["event_id"]): r for r in await s.rows(tenant)}
+                if all(r["status"] != "pending" for r in rows.values()):
+                    break
+                await asyncio.sleep(0.2)
+            rows = {str(r["event_id"]): r for r in await s.rows(tenant)}
+            dead = rows[bad.event_id]
+            assert (dead["status"], dead["retry_count"]) == ("failed", MAX_RETRIES), dead
+            assert "SUBJECT_NOT_COVERED" in (dead["last_error"] or ""), dead
+            assert worker.outage_streak == 0, "an uncovered subject paused the relay"
+            assert all(rows[o.event_id]["status"] == "sent" for o in [after, *others]), rows
+            stored = [b["event_id"] for _h, b in await s.stored(tenant)]
+            assert stored[-1] == after.event_id or after.event_id in stored
+            assert bad.event_id not in stored
+
+    asyncio.run(case())
+
+
+def test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order(tmp_path):
+    """C-F180-03 B1: 30k held rows, 20k of them on one aggregate. The per-row anti-join took
+    422 s for one claim; the ready-prefix claim reads only the held rows by aggregate. The
+    drain uses an in-memory publisher: it measures the claim path, not the broker."""
+    _platform_path()
+    from api.event_bus import OutboxWorker
+
+    async def case():
+        tenant = str(uuid.uuid4())
+        admin = await asyncpg.connect(ADMIN_DSN)
+        pool = await asyncpg.create_pool(ADMIN_DSN, min_size=2, max_size=6)
+        try:
+            await admin.execute(
+                """SELECT emit_event_with_threads('load.hot', 'field', 'hot-1', $1::uuid,
+                                                  jsonb_build_object('n', g))
+                   FROM generate_series(1, 20000) g""",
+                tenant,
+            )
+            await admin.execute(
+                """SELECT emit_event_with_threads('load.spread', 'field', 'f' || (g % 500),
+                                                  $1::uuid, jsonb_build_object('n', g))
+                   FROM generate_series(1, 10000) g""",
+                tenant,
+            )
+            await admin.execute("ANALYZE event_outbox")
+
+            async def down(subject, payload, msg_id=None, headers=None):
+                raise ConnectionRefusedError("down")
+
+            probe = OutboxWorker(pool, down)
+            started = time.monotonic()
+            await probe._process_batch()  # claim, one held attempt, the rest given back
+            claim_s = time.monotonic() - started
+            assert claim_s < 1.0, f"one claim over a 30k backlog took {claim_s:.2f}s"
+            await admin.execute(
+                "UPDATE event_outbox SET last_attempt_at = NULL, last_error = NULL "
+                "WHERE aggregate_key LIKE $1 || ':%'",
+                tenant,
+            )
+
+            published: list[tuple[str, str]] = []
+
+            async def fast(subject, payload, msg_id=None, headers=None):
+                env = json.loads(payload)
+                published.append((env["entity_id"], env["event_id"]))
+
+            async def relay(w):
+                while await w._process_batch():
+                    pass
+
+            started = time.monotonic()
+            await asyncio.wait_for(
+                asyncio.gather(*(relay(OutboxWorker(pool, fast, batch_size=500)) for _ in (1, 2))),
+                timeout=240,
+            )
+            drain_s = time.monotonic() - started
+            outbox = {
+                str(r["event_id"]): r["outbox_id"]
+                for r in await admin.fetch(
+                    "SELECT o.event_id, o.outbox_id FROM event_outbox o "
+                    "JOIN events e ON e.event_id = o.event_id WHERE e.tenant_id = $1::uuid",
+                    tenant,
+                )
+            }
+            assert len(published) == 30000 == len(outbox), (len(published), len(outbox))
+            last: dict[str, int] = {}
+            out_of_order = 0
+            for entity, event_id in published:
+                position = outbox[event_id]
+                if position < last.get(entity, -1):
+                    out_of_order += 1
+                last[entity] = position
+            assert out_of_order == 0, f"{out_of_order} events out of order"
+            print(f"claim {claim_s:.3f}s, drain 30000 in {drain_s:.1f}s")  # noqa: T201
+        finally:
+            await pool.close()
+            await admin.close()
+
+    asyncio.run(case())
+
+
+def test_a_rerun_that_stops_after_v18_leaves_one_callable_emit_event():
+    """C-F180-03 N3: a manifest re-run re-creates v18's emit_event before v318 runs again.
+    One name keeps one signature, so a run that stops in between still emits, and v318
+    restores the wrapper."""
+    v18 = (ROOT / "migrations" / "v18_entity_ids_text.sql").read_text(encoding="utf-8")
+    start = v18.index("DROP FUNCTION IF EXISTS emit_event(")
+    end = v18.index("$$ LANGUAGE plpgsql;", start) + len("$$ LANGUAGE plpgsql;")
+    v318 = (ROOT / "migrations" / "v318_event_identity_and_trace_threads.sql").read_text(
+        encoding="utf-8"
+    )
+
+    async def case():
+        admin = await asyncpg.connect(ADMIN_DSN)
+        tenant = str(uuid.uuid4())
+        try:
+            await admin.execute(v18[start:end])  # the re-run, stopped right after v18
+            sigs = await admin.fetch("SELECT oid FROM pg_proc WHERE proname = 'emit_event'")
+            assert len(sigs) == 1, "two emit_event overloads after a partial re-run"
+            ev = await admin.fetchval(
+                "SELECT emit_event('valve.rerun', 'equipment', 'v-r', $1::uuid, '{}'::jsonb)",
+                tenant,
+            )
+            assert ev is not None
+            await admin.execute(v318)  # the next full pass
+            sigs = await admin.fetch(
+                "SELECT pg_get_function_identity_arguments(oid) AS a FROM pg_proc "
+                "WHERE proname = 'emit_event'"
+            )
+            assert len(sigs) == 1 and "p_correlation_id" not in sigs[0]["a"], sigs
+            body = await admin.fetchval("SELECT prosrc FROM pg_proc WHERE proname = 'emit_event'")
+            assert "emit_event_with_threads" in body, "v318 did not restore the wrapper"
+            with pytest.raises(asyncpg.PostgresError, match="EVENT_TYPE_INVALID"):
+                await admin.fetchval(
+                    "SELECT emit_event('Bad Type', 'equipment', 'v-r', $1::uuid, '{}'::jsonb)",
+                    tenant,
+                )
+        finally:
+            # the row the partial re-run wrote goes out like any other: mark it delivered
+            await admin.execute(
+                "UPDATE event_outbox o SET status = 'sent', sent_at = now() FROM events e "
+                "WHERE e.event_id = o.event_id AND e.tenant_id = $1::uuid",
+                tenant,
+            )
+            await admin.close()
+
+    asyncio.run(case())
+
+
+def test_a_claim_waits_for_another_relays_claim_to_commit(tmp_path):
+    """C-F180-03 M2, the race itself: a relay computes the ready prefix from a snapshot, so a
+    second relay claiming while the first has not committed its leases (with a larger batch,
+    or a moment later) could take the next stretch of the same aggregate and publish it
+    first. The claim is serialised by one transaction-scoped advisory lock; this holds that
+    lock as another relay's claim would and shows the claim waits, then keeps order."""
+    _platform_path()
+    from api.event_bus import _OUTBOX_CLAIM_LOCK_SQL, OutboxWorker
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant = str(uuid.uuid4())
+            emitted = [(await s.emit(tenant, "valve-l", {"n": n})).event_id for n in range(10)]
+            published: list[str] = []
+
+            async def fast(subject, payload, msg_id=None, headers=None):
+                published.append(json.loads(payload)["event_id"])
+
+            other = await asyncpg.connect(ADMIN_DSN)
+            try:
+                tx = other.transaction()
+                await tx.start()
+                await other.fetchval(_OUTBOX_CLAIM_LOCK_SQL)  # another relay mid-claim
+                task = asyncio.create_task(
+                    OutboxWorker(s.pool, fast, batch_size=10)._process_batch()
+                )
+                await asyncio.sleep(1.5)
+                assert not task.done() and not published, "a claim ran beside another relay's claim"
+                await tx.commit()
+                assert await asyncio.wait_for(task, 10) == 10
+            finally:
+                await other.close()
+            assert published == emitted, "the aggregate was published out of order"
+            await s.drain(s.worker(), tenant)
 
     asyncio.run(case())

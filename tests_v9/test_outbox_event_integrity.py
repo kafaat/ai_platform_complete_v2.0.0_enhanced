@@ -109,17 +109,42 @@ def test_v318_dedup_key_is_derived_from_the_command_id_and_no_date():
     )
 
 
-def test_v318_stores_the_threads_and_keeps_one_signature():
+def test_v318_stores_the_threads_and_keeps_one_signature_per_name():
     text = V318.read_text(encoding="utf-8")
     assert "ADD COLUMN IF NOT EXISTS correlation_id" in text
     assert "ADD COLUMN IF NOT EXISTS causation_id" in text
-    assert (
-        "DROP FUNCTION IF EXISTS emit_event(TEXT, TEXT, TEXT, UUID, JSONB, TEXT, TEXT, UUID, "
-        "TIMESTAMPTZ)" in text
-    ), "v18's 9-argument signature must be dropped or calls become ambiguous"
     body = _v318_function_body()
     assert "p_correlation_id TEXT DEFAULT NULL" in body
     assert "p_causation_id   TEXT DEFAULT NULL" in body
+    # emit_event keeps v18's exact 9-argument signature (a wrapper), so a re-run that
+    # re-creates v18's form can never leave two overloads of one name (C-F180-03 N3).
+    wrapper = text[text.index("CREATE OR REPLACE FUNCTION emit_event(") :]
+    assert "p_occurred_at   TIMESTAMPTZ DEFAULT NULL\n) RETURNS UUID" in wrapper
+    assert "RETURN emit_event_with_threads(" in wrapper
+    drop = text[text.index("DO $$") : text.index("CREATE OR REPLACE FUNCTION emit_event_with")]
+    assert "proname = 'emit_event'" in drop and "DROP FUNCTION" in drop
+    assert drop.index("DROP FUNCTION") < len(drop)
+    assert text.index("DO $$") < text.index("CREATE OR REPLACE FUNCTION emit_event(")
+
+
+def test_v318_indexes_the_held_rows_by_aggregate_and_writes_the_key():
+    text = V318.read_text(encoding="utf-8")
+    assert "ADD COLUMN IF NOT EXISTS aggregate_key" in text
+    idx = re.search(
+        r"CREATE INDEX IF NOT EXISTS idx_event_outbox_live_aggregate\s+ON event_outbox "
+        r"\(aggregate_key, outbox_id\)\s+WHERE status IN \('pending', 'failed'\)",
+        text,
+    )
+    assert idx, "no partial index on the held rows by aggregate"
+    body = _v318_function_body()
+    assert "INSERT INTO event_outbox (event_id, nats_subject, aggregate_key)" in body
+
+
+def test_v318_refuses_an_event_type_that_is_not_a_dotted_name():
+    body = _v318_function_body()
+    check = body.index("EVENT_TYPE_INVALID")
+    assert "p_event_type !~ '^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$'" in body
+    assert check < body.index("INSERT INTO events")
 
 
 def test_v318_is_in_the_manifest_and_the_runner_before_the_final_hardening():
@@ -230,6 +255,8 @@ class _Conn:
         self.rows = rows or []
         self.executed: list[tuple[str, tuple]] = []
         self.fetch_sql: list[str] = []
+        self.fetchval_sql: list[str] = []
+        self.keyed = True
 
     def transaction(self):
         return _Tx()
@@ -239,7 +266,11 @@ class _Conn:
         return "UPDATE 1"
 
     async def fetchval(self, sql, *args):
-        return False  # processed_events: never claimed
+        s = " ".join(sql.split())
+        self.fetchval_sql.append(s)
+        if "attname = 'aggregate_key'" in s:
+            return self.keyed
+        return False  # processed_events: never claimed; the claim lock returns void
 
     async def fetch(self, sql, *args):
         self.fetch_sql.append(" ".join(sql.split()))
@@ -346,27 +377,104 @@ async def _noop_claim(conn, event_id):
 
 
 @pytest.mark.asyncio
-async def test_the_claim_query_keeps_order_per_aggregate():
+@pytest.mark.parametrize("keyed", [True, False])
+async def test_the_claim_takes_only_a_ready_prefix_of_each_aggregate(monkeypatch, keyed):
+    monkeypatch.setattr(event_bus, "_OUTBOX_KEY_STATE", None)
     conn = _Conn([])
+    conn.keyed = keyed
 
     async def never(*a, **k):  # pragma: no cover - nothing is claimed
         raise AssertionError
 
     await OutboxWorker(_Pool(conn), never)._process_batch()
+    assert conn.fetchval_sql[0].startswith("SELECT pg_advisory_xact_lock("), conn.fetchval_sql
     sql = conn.fetch_sql[0]
     assert "ORDER BY o.outbox_id ASC" in sql, sql
-    pred = re.search(r"AND NOT EXISTS \((.*?)\)\s+AND \(", sql)
-    assert pred, f"no predecessor clause: {sql}"
-    clause = pred.group(1)
-    for part in (
-        "p.outbox_id < o.outbox_id",
-        "p.status IN ('pending', 'failed')",
-        "p.retry_count < $1",
-        "pe.tenant_id = e.tenant_id",
-        "pe.entity_type = e.entity_type",
-        "pe.entity_id = e.entity_id",
-    ):
-        assert part in clause, f"{part} missing from the per-aggregate predecessor clause"
+    held = sql[sql.index("WITH held AS (") : sql.index(") SELECT o.outbox_id")]
+    assert "WHERE o.status IN ('pending', 'failed') AND o.retry_count < $1" in held, held
+    assert "count(*) FILTER (WHERE NOT (" in held
+    assert "o.lease_until IS NULL OR o.lease_until <= NOW()" in held
+    assert "ORDER BY o.outbox_id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW" in held
+    partition = re.search(r"PARTITION BY (.*?) ORDER BY", held).group(1)
+    if keyed:
+        assert partition == "COALESCE(o.aggregate_key, 'outbox:' || o.outbox_id::text)"
+        assert "JOIN events" not in held, "the keyed claim must not read the events history"
+    else:
+        assert partition == "ae.tenant_id, ae.entity_type, ae.entity_id"
+    assert "SELECT outbox_id FROM held WHERE blocked = 0 ORDER BY outbox_id LIMIT $2" in sql
+
+
+@pytest.mark.asyncio
+async def test_a_failed_row_holds_back_the_rest_of_its_aggregate_in_the_batch(monkeypatch):
+    monkeypatch.setattr(event_bus, "claim_event", _noop_claim, raising=False)
+    a1, a2 = _row(outbox_id=1, event_id=uuid.uuid4()), _row(outbox_id=2, event_id=uuid.uuid4())
+    b1 = _row(outbox_id=3, event_id=uuid.uuid4(), entity_id="valve-2")
+    conn = _Conn([a1, a2, b1])
+    published = []
+
+    async def first_fails(subject, payload, msg_id=None, headers=None):
+        if msg_id == str(a1["event_id"]):
+            raise ValueError("bad event")
+        published.append(msg_id)
+
+    worker = OutboxWorker(_Pool(conn), first_fails)
+    assert await worker._process_batch() == 3
+    assert published == [str(b1["event_id"])], "a2 overtook a1 after a1 failed"
+    released = [a for s, a in _updates(conn, "outbox_id = ANY($1::bigint[]) AND claim_token = $2")]
+    assert released and released[-1][0] == [2], released
+
+
+@pytest.mark.asyncio
+async def test_an_uncoverable_subject_goes_straight_to_the_dead_letter():
+    from shared.broker_url import SubjectNotCoveredError
+
+    conn = _Conn()
+
+    async def uncovered(subject, payload, msg_id=None, headers=None):
+        raise SubjectNotCoveredError("SUBJECT_NOT_COVERED: no stream covers x")
+
+    worker = OutboxWorker(_Pool(conn), uncovered)
+    outcome = await worker._send_one(conn, _row(retry_count=0))
+    assert outcome != OUTCOME_BROKER_UNAVAILABLE
+    (sql, args), *_ = _updates(conn, "retry_count = $1")
+    assert (args[0], args[2]) == (5, "failed"), args
+    assert "SUBJECT_NOT_COVERED" in args[1]
+
+
+class _NoStreamJs:
+    def __init__(self, coverage):
+        self.coverage = coverage
+
+    async def publish(self, subject, payload, headers=None):
+        raise type("NoStreamResponseError", (Exception,), {})("no response from stream")
+
+    async def find_stream_name_by_subject(self, subject):
+        if self.coverage == "covered":
+            return "sahool"
+        if self.coverage == "down":
+            raise type("NoRespondersError", (Exception,), {})("down")
+        raise type("NotFoundError", (Exception,), {})("none")
+
+    async def streams_info(self):
+        return [] if self.coverage == "no_streams" else ["sahool"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "coverage,expected",
+    [
+        ("uncovered", "SubjectNotCoveredError"),
+        ("covered", "NoStreamResponseError"),
+        ("down", "NoStreamResponseError"),
+        ("no_streams", "NoStreamResponseError"),
+    ],
+)
+async def test_the_publisher_tells_an_uncovered_subject_from_an_outage(coverage, expected):
+    publish = make_jetstream_publisher(_Nc(_NoStreamJs(coverage)))
+    with pytest.raises(Exception) as caught:
+        await publish("outside.x", b"{}", msg_id="e")
+    assert type(caught.value).__name__ == expected
+    assert broker_unavailable(caught.value) is (expected == "NoStreamResponseError")
 
 
 def test_publishers_without_a_headers_argument_still_work():
@@ -415,7 +523,7 @@ async def test_emit_passes_the_threads_only_to_a_v318_function(monkeypatch, take
     assert out.was_duplicate is False
     sql, args = conn.calls[-1]
     if takes:
-        assert "p_correlation_id => $10::text" in sql
+        assert sql.startswith("SELECT emit_event_with_threads(")
         assert args[-2:] == ("corr-9", "cause-9")
     else:
-        assert "p_correlation_id" not in sql and len(args) == 9
+        assert sql.startswith("SELECT emit_event(") and len(args) == 9

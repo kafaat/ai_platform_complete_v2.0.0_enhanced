@@ -148,7 +148,43 @@ EVENT_HEADER_CAUSATION_ID = "Sahool-Causation-Id"
 
 #: ``OutboxWorker._send_one`` outcomes the batch loop acts on.
 OUTCOME_PUBLISHED = "published"
+OUTCOME_SKIPPED = "skipped"
 OUTCOME_BROKER_UNAVAILABLE = "broker_unavailable"
+
+
+#: Serialises the claim transaction across relays (see ``OutboxWorker._process_batch``).
+_OUTBOX_CLAIM_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('sahool.event_outbox.claim'))"
+
+_OUTBOX_KEY_PROBE_SQL = """
+SELECT EXISTS (
+    SELECT 1 FROM pg_attribute
+    WHERE attrelid = to_regclass('event_outbox') AND attname = 'aggregate_key'
+      AND NOT attisdropped
+)
+"""
+_OUTBOX_KEY_STATE: tuple[bool, float] | None = None
+
+
+async def _outbox_has_aggregate_key(conn) -> bool:
+    """Has v318 added ``event_outbox.aggregate_key``? Positive answers are kept."""
+    global _OUTBOX_KEY_STATE
+    state = _OUTBOX_KEY_STATE
+    now = time.monotonic()
+    if state is not None and (state[0] or now - state[1] < _EMIT_THREADS_RECHECK_SECONDS):
+        return state[0]
+    keyed = bool(await conn.fetchval(_OUTBOX_KEY_PROBE_SQL))
+    _OUTBOX_KEY_STATE = (keyed, now)
+    return keyed
+
+
+def _row_aggregate_key(row: Any) -> str:
+    parts = []
+    for key in ("tenant_id", "entity_type", "entity_id"):
+        try:
+            parts.append(str(row[key]))
+        except (KeyError, IndexError):
+            return f"outbox:{row['outbox_id']}"
+    return ":".join(parts)
 
 
 def _broker_unavailable(exc: BaseException) -> bool:
@@ -521,18 +557,16 @@ SELECT emit_event(
 
 #: v318: the same nine arguments plus the two trace threads, stored in ``events``.
 _EMIT_EVENT_WITH_THREADS_SQL = """
-SELECT emit_event(
+SELECT emit_event_with_threads(
     $1::text, $2::text, $3::text, $4::uuid, $5::jsonb, $6::text, $7::text, $8::uuid,
-    $9::timestamptz,
-    p_correlation_id => $10::text,
-    p_causation_id   => $11::text
+    $9::timestamptz, $10::text, $11::text
 )
 """
 
 _EMIT_THREADS_PROBE_SQL = """
 SELECT EXISTS (
     SELECT 1 FROM pg_proc
-    WHERE proname = 'emit_event' AND 'p_correlation_id' = ANY (proargnames)
+    WHERE proname = 'emit_event_with_threads' AND 'p_correlation_id' = ANY (proargnames)
 )
 """
 
@@ -1010,49 +1044,60 @@ class OutboxWorker:
                 # base*power(2, retry_count)))، مطابق لـoutbox_backoff_seconds.
                 # صفّ لم يُحاوَل بعد (last_attempt_at IS NULL) = فوريّ (بلا تغيير).
                 # SQL صرف: لا حساب لكلّ صفّ في بايثون.
+                # One claimer at a time (OUTBOX-EVENT-INTEGRITY-01): the per-aggregate prefix
+                # below is computed from a snapshot, so two relays claiming at once could each
+                # take a different stretch of one aggregate. The lock is held for the claim
+                # transaction only (milliseconds), never across the network.
+                await conn.fetchval(_OUTBOX_CLAIM_LOCK_SQL)
+                # The ready rows of the held set, oldest first, but only a ready PREFIX of
+                # each aggregate: a row is claimable when it and every earlier held row of its
+                # aggregate are ready (not leased, not waiting out a backoff). Dead rows
+                # (retry_count >= $1) are not held and do not block. With v318 the window
+                # reads event_outbox.aggregate_key only — the held set, never the events
+                # history (C-F180-03 B1: the per-row anti-join took 422 s on 30k held rows).
+                # Before v318 the aggregate is read from events, the same prefix rule.
+                if await _outbox_has_aggregate_key(conn):
+                    aggregate = "COALESCE(o.aggregate_key, 'outbox:' || o.outbox_id::text)"
+                    join = ""
+                else:
+                    aggregate = "ae.tenant_id, ae.entity_type, ae.entity_id"
+                    join = "JOIN events ae ON ae.event_id = o.event_id"
                 rows = await conn.fetch(
-                    """
+                    f"""
+                    WITH held AS (
+                        SELECT o.outbox_id,
+                               count(*) FILTER (WHERE NOT (
+                                    (o.last_attempt_at IS NULL
+                                     OR o.last_attempt_at <= NOW() - make_interval(
+                                            secs => LEAST($3::float8, $4::float8 * power(2, o.retry_count))))
+                                    AND (o.lease_until IS NULL OR o.lease_until <= NOW())
+                               )) OVER (
+                                    PARTITION BY {aggregate}
+                                    ORDER BY o.outbox_id
+                                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                               ) AS blocked
+                        FROM event_outbox o
+                        {join}
+                        WHERE o.status IN ('pending', 'failed') AND o.retry_count < $1
+                    )
                     SELECT o.outbox_id, o.event_id, o.nats_subject, o.retry_count,
                            e.event_type, e.entity_type, e.entity_id, e.tenant_id,
                            e.payload, e.occurred_at, e.schema_version,
-                           -- v318 columns read through to_jsonb so a database not yet at
-                           -- v318 still relays (NULL threads) instead of failing the query.
+                           -- v318 columns read through to_jsonb so a database not yet at v318 still relays
+                           -- (NULL threads) instead of failing the query.
                            to_jsonb(e) ->> 'correlation_id' AS correlation_id,
                            to_jsonb(e) ->> 'causation_id' AS causation_id
                     FROM event_outbox o
                     JOIN events e ON e.event_id = o.event_id
-                    WHERE o.status IN ('pending', 'failed')
+                    WHERE o.outbox_id IN (
+                            SELECT outbox_id FROM held WHERE blocked = 0 ORDER BY outbox_id LIMIT $2
+                          )
+                      AND o.status IN ('pending', 'failed')
                       AND o.retry_count < $1
-                      -- Order per aggregate (OUTBOX-EVENT-INTEGRITY-01): an earlier live row
-                      -- of the same aggregate goes first; a dead one no longer blocks.
-                      AND NOT EXISTS (
-                            SELECT 1
-                            FROM event_outbox p
-                            JOIN events pe ON pe.event_id = p.event_id
-                            WHERE p.status IN ('pending', 'failed')
-                              AND p.retry_count < $1
-                              AND p.outbox_id < o.outbox_id
-                              AND pe.tenant_id = e.tenant_id
-                              AND pe.entity_type = e.entity_type
-                              AND pe.entity_id = e.entity_id
-                      )
-                      AND (
-                            o.last_attempt_at IS NULL
-                            OR o.last_attempt_at <= NOW() - make_interval(
-                                secs => LEAST(
-                                    $3::float8,
-                                    $4::float8 * power(2, o.retry_count)
-                                )
-                            )
-                      )
-                      -- صفٌّ مُؤجَّرٌ لعاملٍ حيّ لا يُلتقَط حتّى تنقضي إجارتُه؛ وانقضاؤها
-                      -- يعني «مات صاحبُه أو تعطّل» لا «انتهى» — فيُعاد التقاطُه بأمان
-                      -- لأنّ إنهاءه سيُشترَط برمزٍ لم يعد له.
                       AND (o.lease_until IS NULL OR o.lease_until <= NOW())
                     ORDER BY o.outbox_id ASC
-                    LIMIT $2
                     FOR UPDATE OF o SKIP LOCKED
-                    """,
+                    """,  # noqa: S608 — two fixed fragments, no input
                     self.max_retries,
                     self.batch_size,
                     OUTBOX_BACKOFF_MAX_SECONDS,
@@ -1079,16 +1124,28 @@ class OutboxWorker:
 
         # ── الشبكةُ خارج كلّ معاملة **وخارج المسبح**: لا قفلَ صفٍّ ولا معاملةٌ مفتوحةٌ ولا
         # اتّصالٌ مستعارٌ أثناء I/O. `None` يعني «استعِر لكلّ خطوة قاعدةٍ قصيرة وأعِد».
+        # A batch may hold several consecutive rows of one aggregate (its ready prefix, in
+        # outbox_id order). Once one of them is not delivered, the rest of that aggregate in
+        # this batch is given back unattempted: a later event never overtakes an earlier one.
+        stopped: set[str] = set()
+        held_back = []
         for index, row in enumerate(rows):
+            key = _row_aggregate_key(row)
+            if key in stopped:
+                held_back.append(row)
+                continue
             outcome = await self._send_one(None, row, token)
             if outcome == OUTCOME_BROKER_UNAVAILABLE:
                 # The broker is down: the rest of the batch is not attempted (each would only
                 # wait out its own timeout) and goes back to the pool now, not at lease expiry.
-                await self._release_unattempted(rows[index + 1 :], token)
+                await self._release_unattempted(held_back + list(rows[index + 1 :]), token)
                 self.outage_streak += 1
                 return index + 1
             if outcome == OUTCOME_PUBLISHED:
                 self.outage_streak = 0
+            elif outcome != OUTCOME_SKIPPED:
+                stopped.add(key)
+        await self._release_unattempted(held_back, token)
 
         return len(rows)
 
@@ -1171,7 +1228,7 @@ class OutboxWorker:
                             outcome="skipped",
                             error=None,
                         )
-                    return
+                    return OUTCOME_SKIPPED
 
             # **النشرُ خارج كلّ معاملة وبلا اتّصالٍ مستعار** — جوهرُ
             # `WORKER-CLAIM-NOT-PINNED-BY-A-TRANSACTION-01` و
@@ -1216,6 +1273,10 @@ class OutboxWorker:
             if _broker_unavailable(e):
                 return await self._hold_for_outage(lent, row, claim_token, err_msg)
             new_retry = row["retry_count"] + 1
+            if getattr(e, "dead_letter_now", False):
+                # The failure can never succeed on retry (no stream covers the subject):
+                # straight to the dead letter with its reason, the aggregate is unblocked.
+                new_retry = max(new_retry, self.max_retries)
             new_status = "failed" if new_retry >= self.max_retries else "pending"
             # اتّصالٌ يُستعار لخطوة الإسناد وحدَها ويُعاد — لا يمتدّ عبر الشبكة.
             async with self._borrow(lent) as conn:
