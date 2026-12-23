@@ -21,10 +21,12 @@ import hashlib
 import json
 import logging
 import os
+import random
 import secrets
 import threading
+import time
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from copy import deepcopy
 from typing import Any, Protocol, runtime_checkable
@@ -35,13 +37,15 @@ logger = logging.getLogger("ai_agronomist.agent_stores")
 _APPROVAL_KEY = "sahool:agent:approval:"
 _APPROVAL_PENDING_SET = "sahool:agent:approvals:pending"
 # EVD-03 — the audit trail is one rolling list per tenant: ``_AUDIT_TENANT_PREFIX + <tenant>``.
-# ``_AUDIT_LIST`` is the former shared list. It is no longer appended to; it stays readable and
-# loses its oldest entry on every append until it is empty (see ``RedisAuditStore.append``).
+# ``_AUDIT_LIST`` is the former shared list. It is no longer appended to; it stays readable, and
+# leaves by the same total bound and expiry as the tenant lists (see ``_AuditLedger``).
 _AUDIT_LIST = "sahool:agent:audit"
 _AUDIT_TENANT_PREFIX = "sahool:agent:audit:"
 # Records with no tenant_id go to their own list. Percent-encoding writes ``%`` only before two
 # hex digits, so ``%none`` cannot be the encoding of any tenant id (``~`` could: quote keeps it).
 _AUDIT_UNSCOPED = "%none"
+# Size accounting of every audit list (JSON, see ``_AuditLedger``). No tenant id encodes to it.
+AUDIT_LEDGER_KEY = _AUDIT_TENANT_PREFIX + "%ledger"
 _DEFAULT_TTL_S = 7 * 24 * 3600  # pending approvals expire after a week if never decided.
 SCOUTING_DRAFT_FIELD = "scouting_draft"
 SCOUTING_DRAFT_SEAL_FIELD = "scouting_draft_seal"
@@ -49,10 +53,21 @@ SCOUTING_DRAFT_FIELDS = (SCOUTING_DRAFT_FIELD, SCOUTING_DRAFT_SEAL_FIELD)
 SCOUTING_DRAFT_ISSUER = "field-management-service"
 
 # The audit trail is a rolling window: only the newest records are kept (both backends),
-# and bulky ``result``/``params`` values are replaced by a digest summary.
-_DEFAULT_AUDIT_MAX_RECORDS = 10_000
+# and a bulky value (``result``, ``params``) is replaced by a digest summary.
+DEFAULT_AUDIT_MAX_RECORDS = 1_000  # per tenant
 AUDIT_FIELD_MAX_BYTES = 2048
-_AUDIT_BOUNDED_FIELDS = ("result", "params")
+# All audit lists together. ``sahool-redis-state`` holds 256 MiB, never evicts, and also holds
+# the JWT revocations: a cap per tenant alone let ~29 tenants fill it (ADR-0054).
+DEFAULT_AUDIT_MAX_TOTAL_BYTES = 16 * 1024 * 1024
+# A list with no append for this long is dropped, and the loss counted and logged. Redis's own
+# expiry comes a day later: it only cleans up when no advisor is left to do it.
+DEFAULT_AUDIT_TTL_S = 90 * 24 * 3600
+_AUDIT_REDIS_EXPIRY_MARGIN_S = 24 * 3600
+# What one list is charged beyond its records. Redis needs a few hundred bytes; the rest limits
+# how many lists (so how large a ledger) the total bound admits: under 4,096 at the default.
+_AUDIT_LIST_OVERHEAD = 4096
+_AUDIT_CAS_ATTEMPTS = 60
+_AUDIT_DROP_REASONS = ("tenant_cap", "total_bytes", "expired")
 
 
 def audit_tenant(record_or_tenant: dict[str, Any] | str | None) -> str:
@@ -66,20 +81,30 @@ def audit_key(tenant_id: str | None) -> str:
     """Redis list holding one tenant's audit trail.
 
     The tenant id is percent-encoded (``:``, ``*`` and ``%`` included), so no tenant id can
-    name another tenant's list or the unscoped one, and no key nests under another.
+    name another tenant's list or the unscoped one, and no key nests under another. An id that
+    is not valid Unicode (a lone surrogate) has no encoding: ``InvalidAuditTenantError``.
     """
     tenant = audit_tenant(tenant_id)
-    return _AUDIT_TENANT_PREFIX + (quote(tenant, safe="-_.") if tenant else _AUDIT_UNSCOPED)
+    if not tenant:
+        return _AUDIT_TENANT_PREFIX + _AUDIT_UNSCOPED
+    try:
+        return _AUDIT_TENANT_PREFIX + quote(tenant, safe="-_.")
+    except UnicodeEncodeError:
+        raise InvalidAuditTenantError("audit tenant id is not valid Unicode") from None
 
 
-def _audit_max_records(explicit: int | None = None) -> int:
+def _positive_setting(explicit: int | None, env_name: str, default: int) -> int:
     if explicit is not None and explicit > 0:
         return int(explicit)
     try:
-        value = int(os.getenv("SAHOOL_AGENT_AUDIT_MAX_RECORDS", ""))
+        value = int(os.getenv(env_name, ""))
     except ValueError:
-        return _DEFAULT_AUDIT_MAX_RECORDS
-    return value if value > 0 else _DEFAULT_AUDIT_MAX_RECORDS
+        return default
+    return value if value > 0 else default
+
+
+def _now() -> float:
+    return time.time()
 
 
 def _bounded_value(value: Any) -> Any:
@@ -101,12 +126,160 @@ def _bounded_value(value: Any) -> Any:
 
 
 def summarize_audit_record(record: dict[str, Any]) -> dict[str, Any]:
-    """Copy of ``record`` with bulky tool ``result``/``params`` reduced to a summary."""
-    out = dict(record)
-    for key in _AUDIT_BOUNDED_FIELDS:
-        if key in out:
-            out[key] = _bounded_value(out[key])
-    return out
+    """Copy of ``record`` with every bulky value (``result``, ``params``) reduced to a summary.
+
+    ``tenant_id`` stays as it is: it names the list, and ``audit_key`` has already accepted it.
+    """
+    return {k: v if k == "tenant_id" else _bounded_value(v) for k, v in record.items()}
+
+
+class InvalidAuditTenantError(ValueError):
+    """The tenant id cannot name an audit list; nothing was read or written."""
+
+
+class AuditWriteContendedError(RuntimeError):
+    """Other writers kept changing the audit ledger; this record was not written."""
+
+
+def _audit_record_charge(payload: bytes | str) -> int:
+    """Bytes one stored record is charged: an upper bound of what Redis allocates for it."""
+    size = len(payload if isinstance(payload, bytes) else payload.encode("utf-8"))
+    return size + size // 4 + 64  # allocator size classes round up by at most a quarter
+
+
+#: ``read(key, start, end)`` -> stored records, oldest first, ``end`` inclusive (``LRANGE``).
+_AuditReader = Callable[[str, int, int], "list[Any]"]
+
+
+class _AuditLedger:
+    """Size of every audit list, so that all of them together have one byte limit.
+
+    ``lists`` maps the part of the key after ``sahool:agent:audit`` (``""`` is the former shared
+    list) to ``[records, charged bytes, last append]``. ``plan`` accounts one append and returns
+    how many of its oldest records each list loses for it:
+
+    - ``expired``: a list with no append for the TTL is dropped;
+    - ``tenant_cap``: the writer's own list keeps its newest ``max_records``;
+    - ``total_bytes``: while the sum is over the limit the largest list loses its oldest record,
+      so a tenant below the others' share is never trimmed for their volume.
+
+    ``dropped`` counts every lost record by reason and is stored with the ledger.
+    """
+
+    def __init__(self, raw: Any = None) -> None:
+        self.lists: dict[str, list[Any]] = {}
+        self.dropped = dict.fromkeys(_AUDIT_DROP_REASONS, 0)
+        if raw:
+            try:
+                data = json.loads(raw)
+                self.lists = {
+                    str(k): [int(n), int(size), float(at)]
+                    for k, (n, size, at) in data.get("lists", {}).items()
+                }
+                for reason in _AUDIT_DROP_REASONS:
+                    self.dropped[reason] = int(data.get("dropped", {}).get(reason, 0))
+            except (AttributeError, TypeError, ValueError):
+                # Each list is measured again at its next append; until then its Redis expiry
+                # is what bounds it.
+                logger.error("agent audit ledger is unreadable and is being rebuilt")
+                self.lists = {}
+
+    def to_json(self) -> str:
+        return json.dumps({"lists": self.lists, "dropped": self.dropped}, separators=(",", ":"))
+
+    def usage(self) -> dict[str, Any]:
+        return {
+            "lists": len(self.lists),
+            "records": sum(entry[0] for entry in self.lists.values()),
+            "bytes": sum(entry[1] for entry in self.lists.values()),
+            "dropped": dict(self.dropped),
+        }
+
+    def _adopt(self, key: str, read: _AuditReader, now: float) -> None:
+        """Measure a stored list the ledger does not know (the shared one, or a lost ledger)."""
+        name = key[len(_AUDIT_LIST) :]
+        if name not in self.lists and (stored := read(key, 0, -1)):
+            charge = sum(_audit_record_charge(r) for r in stored)
+            self.lists[name] = [len(stored), charge + _AUDIT_LIST_OVERHEAD + 4 * len(key), now]
+
+    def plan(
+        self,
+        key: str,
+        payload: bytes,
+        read: _AuditReader,
+        *,
+        max_records: int,
+        max_total: int,
+        ttl_s: int,
+        now: float,
+    ) -> dict[str, int]:
+        lists = self.lists
+        own = key[len(_AUDIT_LIST) :]
+        lost: dict[str, int] = {}
+        heads: dict[str, deque[int]] = {}
+
+        def forget(name: str, count: int, reason: str) -> None:
+            lost[name] = lost.get(name, 0) + count
+            self.dropped[reason] += count
+
+        def drop_oldest(name: str, reason: str) -> None:
+            entry = lists[name]
+            head = heads.setdefault(name, deque())
+            if not head:
+                start = lost.get(name, 0)
+                stored = read(_AUDIT_LIST + name, start, start + 31)
+                head.extend(_audit_record_charge(r) for r in stored)
+            forget(name, 1, reason)
+            entry[0] -= 1
+            entry[1] -= head.popleft() if head else 0
+            if entry[0] <= 0:
+                del lists[name]
+
+        self._adopt(_AUDIT_LIST, read, now)
+        for name in [n for n, entry in lists.items() if entry[2] + ttl_s <= now]:
+            forget(name, lists.pop(name)[0], "expired")
+        if own not in lost:
+            self._adopt(key, read, now)
+        while own in lists and lists[own][0] >= max_records:
+            drop_oldest(own, "tenant_cap")
+
+        entry = lists.setdefault(own, [0, _AUDIT_LIST_OVERHEAD + 4 * len(key), now])
+        entry[0] += 1
+        entry[1] += _audit_record_charge(payload)
+        entry[2] = max(entry[2], now)
+        total = sum(e[1] for e in lists.values())
+        while total > max_total:
+            # The record being written is never the one dropped for it.
+            victims = [n for n, e in lists.items() if n != own or e[0] > 1]
+            if not victims:
+                break
+            victim = max(victims, key=lambda n: (lists[n][1], n == own, -lists[n][2]))
+            before = lists[victim][1]
+            drop_oldest(victim, "total_bytes")
+            total -= before - (lists[victim][1] if victim in lists else 0)
+        return {_AUDIT_LIST + name: count for name, count in lost.items()}
+
+
+def _log_audit_drops(before: dict[str, int], ledger: _AuditLedger) -> None:
+    """One line per append that lost records; the counters in the ledger are always exact.
+
+    A tenant at its cap loses one record on every append, so that alone is logged for the first
+    record and then once per hundred.
+    """
+    now = ledger.dropped
+    lost = {reason: now[reason] - before[reason] for reason in _AUDIT_DROP_REASONS}
+    cap_milestone = before["tenant_cap"] == 0 or (
+        now["tenant_cap"] // 100 > before["tenant_cap"] // 100
+    )
+    if lost["total_bytes"] or lost["expired"] or (lost["tenant_cap"] and cap_milestone):
+        usage = ledger.usage()
+        logger.warning(
+            "agent audit records dropped: %s (since the ledger began: %s; %d lists, %d bytes)",
+            " ".join(f"{reason}={count}" for reason, count in lost.items()),
+            " ".join(f"{reason}:{count}" for reason, count in now.items()),
+            usage["lists"],
+            usage["bytes"],
+        )
 
 
 class ApprovalExistsError(Exception):
@@ -204,11 +377,13 @@ class AuditStore(Protocol):
     """Append-only audit trail, kept as one rolling window per tenant.
 
     ``recent`` returns the newest records of one tenant only (``tenant_id=None``: records that
-    named no tenant). No call returns another tenant's records.
+    named no tenant). No call returns another tenant's records. ``usage`` reports the size of
+    the whole trail and how many old records were dropped, by reason.
     """
 
     def append(self, record: dict[str, Any]) -> None: ...
     def recent(self, limit: int = 100, *, tenant_id: str | None = None) -> list[dict[str, Any]]: ...
+    def usage(self) -> dict[str, Any]: ...
 
 
 # ── in-memory (default) ─────────────────────────────────────────────────────
@@ -254,26 +429,82 @@ class InMemoryApprovalStore:
             return [deepcopy(v) for v in self._d.values() if _status_is_pending(v)]
 
 
-class InMemoryAuditStore:
-    """One bounded deque per tenant, keyed like the Redis lists (``audit_key``)."""
+class _AuditLimits:
+    """Settings shared by both audit backends (explicit value, then environment, then default)."""
 
-    def __init__(self, max_records: int | None = None) -> None:
-        self._max = _audit_max_records(max_records)
-        self._by_key: dict[str, deque[dict[str, Any]]] = {}
+    def __init__(
+        self,
+        max_records: int | None = None,
+        max_total_bytes: int | None = None,
+        ttl_s: int | None = None,
+    ) -> None:
+        self._max = _positive_setting(
+            max_records, "SAHOOL_AGENT_AUDIT_MAX_RECORDS", DEFAULT_AUDIT_MAX_RECORDS
+        )
+        self._max_total = _positive_setting(
+            max_total_bytes, "SAHOOL_AGENT_AUDIT_MAX_TOTAL_BYTES", DEFAULT_AUDIT_MAX_TOTAL_BYTES
+        )
+        self._ttl = _positive_setting(ttl_s, "SAHOOL_AGENT_AUDIT_TTL_SECONDS", DEFAULT_AUDIT_TTL_S)
+
+    def _plan(
+        self, ledger: _AuditLedger, key: str, payload: bytes, read: _AuditReader
+    ) -> dict[str, int]:
+        return ledger.plan(
+            key,
+            payload,
+            read,
+            max_records=self._max,
+            max_total=self._max_total,
+            ttl_s=self._ttl,
+            now=_now(),
+        )
+
+
+def _audit_payload(record: dict[str, Any]) -> bytes:
+    summary = summarize_audit_record(record)
+    return json.dumps(summary, ensure_ascii=False, default=str).encode("utf-8")
+
+
+class InMemoryAuditStore(_AuditLimits):
+    """The Redis store's lists and limits, in process memory."""
+
+    def __init__(
+        self,
+        max_records: int | None = None,
+        max_total_bytes: int | None = None,
+        ttl_s: int | None = None,
+    ) -> None:
+        super().__init__(max_records, max_total_bytes, ttl_s)
+        self._by_key: dict[str, list[bytes]] = {}
+        self._ledger = _AuditLedger()
         self._lock = threading.Lock()
 
+    def _read(self, key: str, start: int, end: int) -> list[bytes]:
+        return self._by_key.get(key, [])[start : None if end == -1 else end + 1]
+
     def append(self, record: dict[str, Any]) -> None:
-        summary = summarize_audit_record(record)
         key = audit_key(audit_tenant(record))
+        payload = _audit_payload(record)
         with self._lock:
-            self._by_key.setdefault(key, deque(maxlen=self._max)).append(summary)
+            before = dict(self._ledger.dropped)
+            for name, count in self._plan(self._ledger, key, payload, self._read).items():
+                del self._by_key[name][:count]
+                if not self._by_key[name]:
+                    del self._by_key[name]
+            self._by_key.setdefault(key, []).append(payload)
+            _log_audit_drops(before, self._ledger)
 
     def recent(self, limit: int = 100, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        key = audit_key(tenant_id)
         if limit <= 0:
             return []
         with self._lock:
-            records = list(self._by_key.get(audit_key(tenant_id), ()))
-        return [dict(r) for r in records[-limit:]]
+            records = self._by_key.get(key, [])[-limit:]
+        return [json.loads(r) for r in records]
+
+    def usage(self) -> dict[str, Any]:
+        with self._lock:
+            return self._ledger.usage()
 
 
 # ── redis (gated scaffold; fail-safe) ───────────────────────────────────────
@@ -371,31 +602,52 @@ class _NoWatchError(Exception):
     """Placeholder that is never raised (redis-py absent)."""
 
 
-class RedisAuditStore:
-    """One rolling list per tenant (``audit_key``), each capped at ``max_records``.
+class RedisAuditStore(_AuditLimits):
+    """One rolling list per tenant (``audit_key``), all of them inside one byte limit.
 
-    One tenant's volume trims only its own list. Total size is bounded by the number of tenants
-    times the cap. The former shared list ``_AUDIT_LIST`` is read-only: each append also drops
-    its oldest entry (``LTRIM 1 -1``, a no-op once empty, and Redis removes an empty list), so
-    the old entries leave at the rate the shared window used to drop them and nothing is
-    deleted in bulk. Until then ``recent`` returns a tenant's old entries before its new ones.
+    A record, the trims it causes and the ledger (``_AuditLedger``) are written in one ``MULTI``
+    under a ``WATCH`` on the ledger; a writer that loses the race plans again from the new
+    ledger. The former shared list ``_AUDIT_LIST`` is never appended to: ``recent`` returns a
+    tenant's records in it before its new ones until the total bound or the expiry drops them.
     """
 
-    def __init__(self, client: Any, max_records: int | None = None) -> None:
+    def __init__(
+        self,
+        client: Any,
+        max_records: int | None = None,
+        max_total_bytes: int | None = None,
+        ttl_s: int | None = None,
+    ) -> None:
+        super().__init__(max_records, max_total_bytes, ttl_s)
         self._c = client
-        self._max = _audit_max_records(max_records)
 
     def append(self, record: dict[str, Any]) -> None:
-        payload = json.dumps(summarize_audit_record(record), ensure_ascii=False, default=str)
         key = audit_key(audit_tenant(record))
-        with self._c.pipeline(transaction=True) as pipe:
-            pipe.multi()
-            pipe.rpush(key, payload)
-            pipe.ltrim(key, -self._max, -1)
-            pipe.ltrim(_AUDIT_LIST, 1, -1)
-            pipe.execute()
+        payload = _audit_payload(record)
+        for attempt in range(_AUDIT_CAS_ATTEMPTS):
+            with self._c.pipeline(transaction=True) as pipe:
+                try:
+                    pipe.watch(AUDIT_LEDGER_KEY)
+                    ledger = _AuditLedger(pipe.get(AUDIT_LEDGER_KEY))
+                    before = dict(ledger.dropped)
+                    trims = self._plan(ledger, key, payload, pipe.lrange)
+                    pipe.multi()
+                    for name, count in trims.items():
+                        pipe.ltrim(name, count, -1)
+                    pipe.rpush(key, payload)
+                    pipe.expire(key, self._ttl + _AUDIT_REDIS_EXPIRY_MARGIN_S)
+                    pipe.set(AUDIT_LEDGER_KEY, ledger.to_json())
+                    pipe.execute()
+                except _watch_error_types():
+                    ledger = None
+            if ledger is not None:
+                _log_audit_drops(before, ledger)
+                return
+            time.sleep(random.uniform(0, 0.002 * min(attempt + 1, 20)))  # noqa: S311 — jitter
+        raise AuditWriteContendedError("the audit ledger kept changing; record not written")
 
     def recent(self, limit: int = 100, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        key = audit_key(tenant_id)
         if limit <= 0:
             return []
         tenant = audit_tenant(tenant_id)
@@ -404,8 +656,12 @@ class RedisAuditStore:
             for record in (json.loads(r) for r in self._c.lrange(_AUDIT_LIST, 0, -1) or [])
             if audit_tenant(record) == tenant
         ]
-        raw = self._c.lrange(audit_key(tenant), -limit, -1) or []
+        raw = self._c.lrange(key, -limit, -1) or []
         return (legacy + [json.loads(r) for r in raw])[-limit:]
+
+    def usage(self) -> dict[str, Any]:
+        """Lists, records, charged bytes, and the records dropped so far by reason."""
+        return _AuditLedger(self._c.get(AUDIT_LEDGER_KEY)).usage()
 
 
 def _production_mode() -> bool:

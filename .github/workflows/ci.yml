@@ -1031,6 +1031,9 @@ jobs:
       - name: Unit suite — parallel half (all unit tests except tree_writer)
         env:
           REDIS_ACL_LIVE_REQUIRED: "1"
+          # EVD-03: the audit byte bound that keeps JWT revocations writable is proven on a
+          # real redis-server; with this switch a missing one fails instead of skipping.
+          AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED: "1"
         run: >-
           pytest -v -m "unit and not tree_writer"
           -n auto --maxprocesses=4

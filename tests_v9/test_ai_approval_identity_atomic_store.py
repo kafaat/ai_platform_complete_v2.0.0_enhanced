@@ -413,6 +413,7 @@ _METHOD_COMMANDS = {
     "smembers": {"smembers"},
     "rpush": {"rpush"},
     "ltrim": {"ltrim"},
+    "expire": {"expire"},
     "lrange": {"lrange"},
     "watch": {"watch"},
     "unwatch": {"unwatch"},
@@ -471,6 +472,12 @@ def _commands_called_by_agent_stores() -> set[str]:
     return used
 
 
+def _granted(rules: list[str]) -> set[str]:
+    """Commands granted by the root rules or by a selector such as ``(+expire ~prefix:*)``."""
+    tokens = [token for rule in rules for token in rule.strip("()").split()]
+    return {token[1:] for token in tokens if token.startswith("+")}
+
+
 def _agent_acl_rules() -> list[str]:
     """The ``sahool-ai-agronomist`` ACL rules, on whichever Redis server defines the user."""
     for server in ("sahool-redis-state", "sahool-redis"):
@@ -497,7 +504,7 @@ def _compose_user_rules(server: str, user: str) -> list[str] | None:
 def test_every_redis_command_agent_stores_calls_is_granted_to_the_compose_user():
     used = _commands_called_by_agent_stores()
     assert {"ltrim", "watch", "multi", "exec", "set", "get"} <= used, used
-    granted = {r[1:] for r in _agent_acl_rules() if r.startswith("+")}
+    granted = _granted(_agent_acl_rules())
     assert used - granted == set(), f"called but not granted (NOPERM in compose): {used - granted}"
     assert granted - used == set(), f"granted but never called: {granted - used}"
     assert not {"eval", "evalsha"} & granted
@@ -510,7 +517,7 @@ def test_commands_seen_by_the_double_are_granted_too():
         audit.append({"seq": i})
     assert [r["seq"] for r in audit.recent(5)] == [1, 2]
     rules = _agent_acl_rules()
-    granted = {r[1:] for r in rules if r.startswith("+")}
+    granted = _granted(rules)
     assert set(server.commands) - granted == set(), set(server.commands) - granted
     store = S.RedisApprovalStore(server)
     rec = _pending()

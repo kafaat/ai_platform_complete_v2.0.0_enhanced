@@ -50,6 +50,7 @@ class RedisTxnDouble:
             self.ttls[key] -= seconds
             if self.ttls[key] <= 0:
                 self.kv.pop(key, None)
+                self.lists.pop(key, None)
                 self.ttls.pop(key, None)
                 self._touch(key)
 
@@ -63,7 +64,7 @@ class RedisTxnDouble:
         return self.kv.get(key)
 
     def ttl(self, key: str) -> int:  # test inspection only; not a store command
-        if key not in self.kv:
+        if key not in self.kv and not self.lists.get(key):
             return -2
         return self.ttls.get(key, -1)
 
@@ -114,6 +115,14 @@ class RedisTxnDouble:
         self._touch(key)
         return len(self.lists[key])
 
+    def expire(self, key: str, seconds: int) -> bool:
+        self.commands.append("expire")
+        if key not in self.kv and not self.lists.get(key):
+            return False
+        self.ttls[key] = int(seconds)
+        self._touch(key)
+        return True
+
     def ltrim(self, key: str, start: int, end: int) -> bool:
         self.commands.append("ltrim")
         items = self.lists.get(key, [])
@@ -121,6 +130,8 @@ class RedisTxnDouble:
         lo = max(start + n if start < 0 else start, 0)
         hi = end + n if end < 0 else end
         self.lists[key] = items[lo : hi + 1]
+        if not self.lists[key]:  # Redis removes an emptied list, with its TTL
+            self.ttls.pop(key, None)
         self._touch(key)
         return True
 
@@ -201,6 +212,12 @@ class _Pipeline:
 
     def ltrim(self, *a: Any, **k: Any) -> Any:
         return self._call("ltrim", *a, **k)
+
+    def lrange(self, *a: Any, **k: Any) -> Any:
+        return self._call("lrange", *a, **k)
+
+    def expire(self, *a: Any, **k: Any) -> Any:
+        return self._call("expire", *a, **k)
 
     def execute(self) -> list[Any]:
         assert self._in_multi, "EXEC without MULTI"
