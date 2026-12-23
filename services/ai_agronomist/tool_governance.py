@@ -94,6 +94,28 @@ _ZONE_GEOMETRY_LISTS = {
 TOOL_ARGUMENTS_MALFORMED = "tool_arguments_malformed"
 # Set by the provider-native extractor when the provider's arguments could not be read.
 ARGUMENTS_MALFORMED_MARKER = "arguments_malformed"
+# A call from an answer the provider did not finish is refused whatever its arguments look like:
+# a cut-off ``{}`` or ``{"zone_count": 4}`` parses, and is still not what the model meant to send.
+TOOL_RESPONSE_INCOMPLETE = "tool_call_response_incomplete"
+RESPONSE_INCOMPLETE_MARKER = "response_incomplete"
+# No tool takes values nested deeper than a GeoJSON MultiPolygon in a list of zones. Far deeper
+# ones exhaust the recursion of the code that hashes, redacts and audits them.
+MAX_ARGUMENT_DEPTH = 32
+
+
+def _nested_too_deeply(value: Any) -> bool:
+    level = [value]
+    for _ in range(MAX_ARGUMENT_DEPTH):
+        level = [
+            child
+            for item in level
+            if isinstance(item, (dict, list))
+            for child in (item.values() if isinstance(item, dict) else item)
+            if isinstance(child, (dict, list))
+        ]
+        if not level:
+            return False
+    return True
 
 
 def accepts_no_arguments(tool_name: str) -> bool:
@@ -102,7 +124,10 @@ def accepts_no_arguments(tool_name: str) -> bool:
 
 
 def malformed_arguments_reason(call: dict[str, Any]) -> str | None:
-    """``tool_arguments_malformed`` when the call's arguments are not a JSON object, else ``None``.
+    """Why a call is refused before its arguments are validated, or ``None``.
+
+    ``tool_call_response_incomplete``: the provider's answer was not complete.
+    ``tool_arguments_malformed``: the arguments are not a JSON object, or are nested too deeply.
 
     Two sources: the provider-native extractor marks a call whose arguments failed to parse or
     parsed to a non-object (array, string, number), or are missing where the tool requires some
@@ -111,9 +136,13 @@ def malformed_arguments_reason(call: dict[str, Any]) -> str | None:
     key means "no arguments". Both are checked before ``validate_tool_args`` so a tool with no
     required parameters cannot run on a substituted ``{}``.
     """
+    if call.get(RESPONSE_INCOMPLETE_MARKER):
+        return TOOL_RESPONSE_INCOMPLETE
     if call.get(ARGUMENTS_MALFORMED_MARKER):
         return TOOL_ARGUMENTS_MALFORMED
     if "params" in call and not isinstance(call.get("params"), dict):
+        return TOOL_ARGUMENTS_MALFORMED
+    if _nested_too_deeply(call.get("params")):
         return TOOL_ARGUMENTS_MALFORMED
     return None
 

@@ -49,6 +49,7 @@ class _Client:
                 {
                     "choices": [
                         {
+                            "finish_reason": "tool_calls",
                             "message": {
                                 "content": None,
                                 "tool_calls": [
@@ -61,7 +62,7 @@ class _Client:
                                         },
                                     }
                                 ],
-                            }
+                            },
                         }
                     ]
                 }
@@ -92,6 +93,7 @@ def test_extracts_openai_and_anthropic_tool_calls():
         {
             "choices": [
                 {
+                    "finish_reason": "tool_calls",
                     "message": {
                         "tool_calls": [
                             {
@@ -102,7 +104,7 @@ def test_extracts_openai_and_anthropic_tool_calls():
                                 },
                             }
                         ]
-                    }
+                    },
                 }
             ]
         },
@@ -113,9 +115,10 @@ def test_extracts_openai_and_anthropic_tool_calls():
     acalls = G._extract_provider_tool_calls(
         acfg,
         {
+            "stop_reason": "tool_use",
             "content": [
                 {"type": "tool_use", "id": "a1", "name": "get_alerts", "input": {"field_id": "f"}}
-            ]
+            ],
         },
     )
     assert acalls[0]["tool"] == "get_alerts"
@@ -137,6 +140,7 @@ def test_malformed_arguments_are_marked_for_governed_refusal(arguments):
         {
             "choices": [
                 {
+                    "finish_reason": "tool_calls",
                     "message": {
                         "tool_calls": [
                             {
@@ -144,7 +148,7 @@ def test_malformed_arguments_are_marked_for_governed_refusal(arguments):
                                 "function": {"name": "unregistered_tool", "arguments": arguments},
                             }
                         ]
-                    }
+                    },
                 }
             ]
         },
@@ -159,9 +163,10 @@ def test_malformed_messages_input_is_marked_for_governed_refusal():
     calls = G._extract_provider_tool_calls(
         cfg,
         {
+            "stop_reason": "tool_use",
             "content": [
                 {"type": "tool_use", "id": "unknown-2", "name": "unregistered_tool", "input": []}
-            ]
+            ],
         },
     )
     assert calls == [

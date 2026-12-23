@@ -307,6 +307,23 @@ def run_tool_calls(
     }
 
 
+def audit_unreadable_answer(
+    audit_saver: AuditSaver | None,
+    *,
+    tenant_id: str,
+    actor: str,
+    timestamp: str,
+    provider: str,
+    model: str,
+) -> None:
+    """A provider answer nested too deeply to parse: no call in it ran, and none can be named."""
+    result = tool_governance.malformed_result(
+        "unreadable_provider_answer", "", tool_governance.TOOL_ARGUMENTS_MALFORMED
+    )
+    record = _audit_from_result(result, tenant_id, actor, timestamp)
+    emit_audit({**record, "provider": provider, "model": model}, audit_saver)
+
+
 def _audit_from_result(
     result: dict[str, Any], tenant_id: str, actor: str, timestamp: str
 ) -> dict[str, Any]:
