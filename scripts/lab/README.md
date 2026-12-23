@@ -121,6 +121,7 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 58. Aquifer budget allocation (restricted role)
 59. Recommendation policy read rolls back to a savepoint (restricted role)
 60. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+61. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path

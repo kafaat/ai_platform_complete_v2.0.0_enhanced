@@ -15,6 +15,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from services.ai_agronomist import main as M  # noqa: E402
+from tests_v9.advisor_receipt_support import owner_verifies, with_receipt  # noqa: E402
 
 _AUTH = {"X-Tenant-Id": "tenant-1", "X-User-Id": "user-1", "X-User-Role": "expert"}
 
@@ -41,6 +42,8 @@ def seeded(monkeypatch):
     from services.ai_agronomist.agent_stores import InMemoryApprovalStore
 
     monkeypatch.setattr(M, "_APPROVAL_STORE", InMemoryApprovalStore())
+    record = with_receipt(record)
+    owner_verifies(monkeypatch)
     M._APPROVAL_STORE.create(record)
     return record
 

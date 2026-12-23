@@ -37,6 +37,8 @@ from core.guardrails import check_guardrails
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
+from api.api_models import KeepsUndeclaredKeys
+from api.decision_service_client import AdviceChecked, cited_advice
 from api.decision_service_client import (
     record_dispatch_decision as _mirror_dispatch_to_service,
 )
@@ -244,7 +246,7 @@ def evaluate_dispatch_endpoint(
     return audit
 
 
-class DispatchExecuteRequest(DispatchEvaluateRequest):
+class DispatchExecuteRequest(DispatchEvaluateRequest, KeepsUndeclaredKeys):
     """مدخلات تنفيذ القرار: نفس مدخلات المعاينة + هدف التنفيذ (جهاز/أمر/معاملات).
 
     تُحفظ حقول العميل للتوافق. يتطلب تنفيذ الأوامر تفويض الخادم عبر decision-service.
@@ -319,6 +321,10 @@ async def execute_dispatch_endpoint(
                 detail["command_error"] = str(exc)
         raise HTTPException(status_code=409, detail=detail)
     decision_id = "disp_" + _uuid.uuid4().hex[:16]
+    # ADR-0055: قبل الكتابة. الأمر لا يُخزَّن، فالاستشهاد المختوم يُحفَظ في الحدث والمِرْآة.
+    advice = await cited_advice(
+        req.params, user=user, field_id=req.field_id, beside=req.beside("params")
+    )
     try:
         async with tenant_connection(user) as conn:
 
@@ -362,6 +368,7 @@ async def execute_dispatch_endpoint(
                     "action_type": decision.action_type,
                     "field_id": decision.field_id,
                     "exec_status": result.status.value,
+                    **(advice or {}),
                 },
                 critical=True,  # حوكمة توزيع القرار — fail-closed (لا commit بلا حدثه)
             )
@@ -373,29 +380,32 @@ async def execute_dispatch_endpoint(
     out = result.to_dict()
     out["decision_id"] = decision_id
     out["audit"] = decision.to_audit()
+    out.update(advice or {})
 
     # الجسر الانتقاليّ: كتابة dispatch_decisions أعلاه هي المصدر الموثوق وقد التُزِمت.
     # المِرْآة إلى decision-service best-effort — **لا ترفع أبداً** إلى مسار الطلب.
     try:
         await _mirror_dispatch_to_service(
-            {
-                "recommendation_id": decision.recommendation_id,
-                "action_type": decision.action_type,
-                "risk_level": decision.risk_level,
-                "field_id": decision.field_id,
-                "state": decision.state.value,
-                "command": None,
-                "created_by": str(user.user_id),
-                "metadata": {
-                    "decision_id": decision_id,
-                    "required_approvals": decision.required_approvals,
-                    "approvals_collected": decision.approvals_collected,
-                    "halt_breaches": decision.halt_breaches,
-                    "warn_breaches": decision.warn_breaches,
-                    "reason_ar": decision.reason_ar,
-                    "exec_status": result.status.value,
-                },
-            },
+            AdviceChecked(
+                {
+                    "recommendation_id": decision.recommendation_id,
+                    "action_type": decision.action_type,
+                    "risk_level": decision.risk_level,
+                    "field_id": decision.field_id,
+                    "state": decision.state.value,
+                    "command": advice,
+                    "created_by": str(user.user_id),
+                    "metadata": {
+                        "decision_id": decision_id,
+                        "required_approvals": decision.required_approvals,
+                        "approvals_collected": decision.approvals_collected,
+                        "halt_breaches": decision.halt_breaches,
+                        "warn_breaches": decision.warn_breaches,
+                        "reason_ar": decision.reason_ar,
+                        "exec_status": result.status.value,
+                    },
+                }
+            ),
             tenant_id=str(user.tenant_id),
         )
     except Exception as e:  # noqa: BLE001 — مِرْآة best-effort: الفشل يُسجَّل ولا يُفشِل الطلب

@@ -285,9 +285,12 @@ def test_advisor_propagates_trace_only_to_signed_owner_calls(monkeypatch, config
         )
         owner_calls.append((request.method, request.url.path, request.headers))
         if request.url.path == field_path:
+            # ADR-0055: an unkeyed advisor request reads the owner projection read-only.
+            assert request.url.params["projection_read_only"] == "true"
             return httpx.Response(
                 200,
                 json={
+                    "projection_mode": "read_only",
                     "canonical_field_state": {
                         "schema_version": "canonical_field_state.v1",
                         "field_id": field,

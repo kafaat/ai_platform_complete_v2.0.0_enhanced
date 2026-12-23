@@ -1,0 +1,258 @@
+"""ADR-0055 at the decision-service boundary: advice enters a decision only with a verified receipt.
+
+The platform owns the advice events and stamps the record after resolving the cited receipt.
+Here an advice-derived decision or dispatch without that stamp, or with a stamp for another
+receipt, tenant or field, is refused before persistence. Other decisions are unaffected.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+pytestmark = pytest.mark.unit
+
+TENANT = "00000000-0000-0000-0000-00000000a055"
+OTHER = "00000000-0000-0000-0000-00000000b055"
+TOKEN = "isolated-test-token"
+RECEIPT = "6f1f8f0e-5d0a-4c55-9d55-0000000a0055"
+FIELD = "field-a055"
+
+
+def _headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {TOKEN}", "X-Tenant-Id": TENANT}
+
+
+def _stamp(**overrides):
+    from shared.ai.advice_audit_receipt import stamp
+
+    block = stamp(
+        event_id=RECEIPT,
+        tenant_id=TENANT,
+        field_id=FIELD,
+        payload_hash="a" * 64,
+        occurred_at="2026-12-23T10:00:00+00:00",
+        advisory_validation_status="verified",
+    )
+    return {**block, **overrides}
+
+
+@pytest.fixture
+def client(monkeypatch):
+    import main
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", TOKEN)
+    monkeypatch.setattr(main, "sor_enabled", lambda: True)
+    monkeypatch.setattr(main, "agronomic_context_required", lambda: False)
+    persist = AsyncMock(return_value={"status": "persisted", "decision_value_digest": "d"})
+    dispatch = AsyncMock(return_value=None)
+    monkeypatch.setattr(main, "persist_decision_record", persist)
+    monkeypatch.setattr(main, "persist_dispatch_decision", dispatch)
+    return TestClient(main.app), persist, dispatch
+
+
+def _record(value, **extra):
+    return {"field_id": FIELD, "decision_type": "irrigation", "decision_value": value, **extra}
+
+
+def test_decision_not_derived_from_advice_is_unaffected(client):
+    http, persist, _ = client
+    resp = http.post("/v1/decisions/record", headers=_headers(), json=_record({"mm": 12}))
+    assert resp.status_code == 200, resp.text
+    persist.assert_awaited_once()
+
+
+def test_verified_receipt_is_accepted_and_persisted_inside_the_value(client):
+    http, persist, _ = client
+    value = {"mm": 12, "advice_receipt_id": RECEIPT, "advice_audit_receipt": _stamp()}
+    resp = http.post("/v1/decisions/record", headers=_headers(), json=_record(value))
+    assert resp.status_code == 200, resp.text
+    stored = persist.await_args.kwargs["payload"].decision_value
+    assert stored["advice_audit_receipt"]["event_id"] == RECEIPT
+
+
+@pytest.mark.parametrize(
+    ("value", "extra", "code", "reason"),
+    [
+        ({"advice_receipt_id": RECEIPT}, {}, "REQUIRED", "owner_verification_missing"),
+        ({}, {"created_by": "service:ai_agronomist"}, "REQUIRED", "receipt_id_missing"),
+        (
+            {"decision_provenance": {"producer_id": "ai_agronomist", "model_or_rule_version": "1"}},
+            {},
+            "REQUIRED",
+            "receipt_id_missing",
+        ),
+        ({"advice_receipt_id": "not-a-uuid"}, {}, "UNVERIFIED", "malformed_receipt_id"),
+        (
+            {"advice_receipt_id": RECEIPT, "advice_audit_receipt": _stamp(verified_by="client")},
+            {},
+            "UNVERIFIED",
+            "not_owner_verified",
+        ),
+        (
+            {"advice_receipt_id": RECEIPT, "advice_audit_receipt": _stamp(tenant_id=OTHER)},
+            {},
+            "UNVERIFIED",
+            "tenant_mismatch",
+        ),
+        (
+            {"advice_receipt_id": RECEIPT, "advice_audit_receipt": _stamp(field_id="other")},
+            {},
+            "UNVERIFIED",
+            "field_mismatch",
+        ),
+        (
+            {
+                "advice_receipt_id": RECEIPT,
+                "advice_audit_receipt": _stamp(event_id="7f1f8f0e-5d0a-4c55-9d55-0000000a0055"),
+            },
+            {},
+            "UNVERIFIED",
+            "receipt_mismatch",
+        ),
+        (
+            {"advice_receipt_id": RECEIPT, "advice_audit_receipt": _stamp(payload_hash="a" * 63)},
+            {},
+            "UNVERIFIED",
+            "not_owner_verified",
+        ),
+        (
+            {
+                "advice_receipt_id": RECEIPT,
+                "advice_audit_receipt": _stamp(advisory_validation_status="blocked"),
+            },
+            {},
+            "UNVERIFIED",
+            "advice_not_verified",
+        ),
+        (
+            {
+                "advice_receipt_id": RECEIPT,
+                "advice_audit_receipt": _stamp(),
+                "plan": {"field_id": "another-field"},
+            },
+            {},
+            "UNVERIFIED",
+            "field_mismatch",
+        ),
+        # Spellings and positions that were accepted unchecked.
+        (
+            {
+                "decision_provenance": {
+                    "producer_id": "Sahool-AI-Agronomist",
+                    "model_or_rule_version": "1",
+                }
+            },
+            {},
+            "REQUIRED",
+            "receipt_id_missing",
+        ),
+        ({"plan": {"advice_receipt_id": RECEIPT}}, {}, "REQUIRED", "owner_verification_missing"),
+        ({"mm": 1}, {"advice_receipt_id": RECEIPT}, "REQUIRED", "owner_verification_missing"),
+        (
+            {"evidence_refs": f"AI_ADVICE:{RECEIPT}"},
+            {},
+            "REQUIRED",
+            "owner_verification_missing",
+        ),
+    ],
+)
+def test_advice_without_matching_owner_stamp_is_refused_before_persistence(
+    client, value, extra, code, reason
+):
+    http, persist, _ = client
+    resp = http.post("/v1/decisions/record", headers=_headers(), json=_record(value, **extra))
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == {"code": f"ADVICE_AUDIT_RECEIPT_{code}", "reason": reason}
+    persist.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [
+        *("decision_id", "decision_type", "region", "created_by", "season_id", "crop_id"),
+        *("cultivar_id", "feature_manifest_id", "feature_manifest_hash"),
+        *("agronomic_context_snapshot_id", "field_historical_context_snapshot_id"),
+        "vegetation_snapshot_id",
+    ],
+)
+def test_every_declared_text_field_of_a_record_is_searched(client, declared):
+    http, persist, _ = client
+    body = _record({"mm": 1}, **{declared: f"ai_advice:{RECEIPT}"})
+    resp = http.post("/v1/decisions/record", headers=_headers(), json=body)
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["reason"] == "owner_verification_missing"
+    persist.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "declared", ["recommendation_id", "action_type", "risk_level", "state", "created_by"]
+)
+def test_every_declared_text_field_of_a_dispatch_is_searched(client, declared):
+    http, _, dispatch = client
+    body = {
+        "recommendation_id": "rec-1",
+        "action_type": "irrigation",
+        "field_id": FIELD,
+        declared: f"ai_advice:{RECEIPT}",
+    }
+    resp = http.post("/v1/dispatch/decisions", headers=_headers(), json=body)
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["reason"] == "owner_verification_missing"
+    dispatch.assert_not_awaited()
+
+
+def test_a_body_too_large_to_check_is_refused(client):
+    http, persist, _ = client
+    value = {"note": "x"}
+    for _ in range(300):
+        value = {"created_by": value}
+    resp = http.post("/v1/decisions/record", headers=_headers(), json=_record(value))
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["reason"] == "body_too_large_to_check"
+    persist.assert_not_awaited()
+
+
+def test_typed_provenance_naming_the_advisor_needs_the_receipt(client):
+    http, persist, _ = client
+    body = _record(
+        {"mm": 3},
+        provenance={
+            "producer_id": "ai_agronomist",
+            "model_or_rule_version": "advisor-1",
+            "evidence_refs": [f"ai_advice:{RECEIPT}"],
+        },
+    )
+    resp = http.post("/v1/decisions/record", headers=_headers(), json=body)
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["code"] == "ADVICE_AUDIT_RECEIPT_REQUIRED"
+    persist.assert_not_awaited()
+    body["decision_value"]["advice_audit_receipt"] = _stamp()
+    assert http.post("/v1/decisions/record", headers=_headers(), json=body).status_code == 200
+
+
+def test_dispatch_command_citing_advice_needs_the_receipt(client):
+    http, _, dispatch = client
+    body = {
+        "recommendation_id": "rec-1",
+        "action_type": "irrigation",
+        "field_id": FIELD,
+        "command": {"advice_receipt_id": RECEIPT},
+    }
+    resp = http.post("/v1/dispatch/decisions", headers=_headers(), json=body)
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["code"] == "ADVICE_AUDIT_RECEIPT_REQUIRED"
+    dispatch.assert_not_awaited()
+    beside = {**body, "command": {}, "params": {"advice_receipt_id": RECEIPT}}
+    assert http.post("/v1/dispatch/decisions", headers=_headers(), json=beside).status_code == 422
+    dispatch.assert_not_awaited()
+    body["command"]["advice_audit_receipt"] = _stamp()
+    assert http.post("/v1/dispatch/decisions", headers=_headers(), json=body).status_code == 200
+    plain = {**body, "command": None}
+    assert http.post("/v1/dispatch/decisions", headers=_headers(), json=plain).status_code == 200

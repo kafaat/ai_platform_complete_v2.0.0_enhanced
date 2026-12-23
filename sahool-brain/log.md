@@ -12701,3 +12701,18 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 ## 2026-12-23 — إغلاق إعادة المراجعة الثانية على #2018 (SAFE-01 وEVD-03)
 
 إعادة مراجعة `ce11a6317` وجدت عائقاً واحداً: معرّف موافقة مسودّة الاستكشاف يعود بعد انتهائها، فكان تدقيق القرار التالي يُعدّ إعادةً للأوّل ولا يُكتب. أُصلح في `6e325e569`، ومعه في `e49b35e53` رفض `NaN` و`Infinity` والمفتاح المكرَّر في وسائط الأدوات. أُضيفت اختبارات للطفرات الإحدى عشرة التي نجت، وقسم «حدود معلومة» في ADR-0054 (ما زال مقترحاً)، وفجوة متابعة مفتوحة `ADVISOR-CHAT-DOES-NOT-STATE-A-FAILED-TOOL-AUDIT-01`. لا دفع ولا طلب دمج ولا نشر من هذه الجلسة، والتوليد متروك للحامل.
+## 2026-12-23 — [#2019](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2019): إصلاح ما وجدته المراجعة المستقلّة في ADR-0055
+
+**ما وُجد.** الفحص كان داخل عميل decision-service وحده، والوضع الافتراضيّ `platform_sor` يكتب صفّ المنصّة أوّلاً ويبتلع رفض المِرْآة، فخُزِّن القرار المرفوض. والموافقة كانت تُخزَّن قبل تسجيل حدث النصيحة، ولا يفحص approve ولا resume إيصالاً. و`work-orders/from-recommendation` قبل إيصالاً مُختلَقاً وأسقطه.
+
+**ما تغيّر.** الربط قبل الكتابة في المسارات الثلاثة ([`decision_service_client.py`](../services/sahool-platform/api/decision_service_client.py))، ولا موافقة بلا إيصال محفوظ يُتحقَّق منه عند المالك مرّتين ([`approval_receipts.py`](../services/ai_agronomist/approval_receipts.py)). ادّعاءات القاعدة في [`test_decision_advice_receipt_live_pg.py`](../tests_v9/test_decision_advice_receipt_live_pg.py) عبر مسارات HTTP بالوضع الافتراضيّ وبدور مقيَّد.
+
+**السجلّ.** `DECISION-ADVICE-AUDIT-RECEIPT-01` بقيت `fixed` بتتمّة، و`DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01` بقيت `open` بجرد المسارات المتبقّية، و`ADVICE-RECEIPT-STAMP-UNSIGNED-01` بقيت `open`. لم يُقَس شيء في الإنتاج.
+
+## 2026-12-23 — [#2019](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2019): إصلاح ما وجدته إعادة المراجعة المستقلّة في ADR-0055
+
+**ما وُجد.** المُميِّز كان يحوّل كلّ شجرة فرعيّة تحت `created_by` أو `producer_id` إلى نصّ، فجسمٌ بـ300 مستوى و200 كيلوبايت يحجز عامل المنصّة الوحيد ثوانيَ ويؤخّر أمر إغلاق صمّام يصل معه. ولم تُفتَّش الحقول المُعلَنة (`recommendation_id` و`action_type` و`region` و`crop` و`season_id`) في المنصّة ولا في decision-service. واختبار عقد `entity_type` كان راسباً لأنّ القيمة تُمرَّر متغيّراً.
+
+**ما تغيّر.** البحث في [`advice_audit_receipt.py`](../shared/ai/advice_audit_receipt.py) يقرأ كلّ قيمة مرّة، بلا عوديّة، وبحدود معلنة يُرفَض ما فوقها (`body_too_large_to_check`)، ويفتّش الجسم كلّه. النثر مثل «AI-advice: add 10mm» ليس استشهاداً، ونسخة ردّ المستشار (`audit_event.receipt_id`) استشهاد. `irrigation-plan` المُدامة و`crop-twin/decision-candidate` المُرسَلة تتحقّقان من الإيصال أو تُرفَضان. القيمة الحرفيّة أُعيدت في موضع الإصدار ولم يُمَسّ الاختبار. أُضيف اختبار لحلقة أدوات المزوّد، ولشرط المستأجر وشرط الكيان بلا RLS.
+
+**الحدود.** إيصال مستخدم آخر للمستأجر والحقل نفسهما مقبول، وهو مكتوب في ADR-0055. لم يُقَس شيء في الإنتاج، وبقيت `ADVICE-RECEIPT-STAMP-UNSIGNED-01` و`DOMAIN-OWNER-ADVICE-RECEIPT-HOOKS-01` بحالة `open`.

@@ -244,6 +244,7 @@ async def submit_crop_decision_candidate(
     created_by: str | None = None,
     crop: str | None = None,
     cultivar_id: str | None = None,
+    advice: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Preview (no write) or submit a ``pending_approval`` candidate — fail-closed.
 
@@ -251,6 +252,7 @@ async def submit_crop_decision_candidate(
     ``candidate_lineage_id``. Submit records the *same* candidate into decision-service and
     only returns ``pending_approval`` when the service proves authoritative persistence.
     ``spectral_provenance`` (trust basis) is relayed into the candidate evidence unchanged.
+    ``advice`` is the verified receipt of the advice the request cites, stored beside it (ADR-0055).
     """
     candidate = build_crop_decision_candidate(
         crop_intelligence, gdd_product=gdd_product, spectral_provenance=spectral_provenance
@@ -264,7 +266,8 @@ async def submit_crop_decision_candidate(
         "field_id": candidate["field_id"],
         "decision_type": candidate["decision_type"],
         "stage": CANDIDATE_STAGE,
-        "decision_value": candidate,  # full candidate incl. lineage + evidence, unchanged
+        # full candidate incl. lineage + evidence, unchanged
+        "decision_value": {**candidate, **(advice or {})},
         "created_by": created_by,
     }
     # W2-02 (decision-2): the candidate carries its AC-1 lineage, or the gap is named

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -47,6 +48,7 @@ from . import (
     runtime_evidence,
     tool_loop,
 )
+from .approval_receipts import HeldApprovals
 from .decision_contracts import (
     EvidenceItem,
     EvidenceStrength,
@@ -462,6 +464,7 @@ async def _record_ai_advice_event(
     selected_imagery_date: str | None,
     endpoint_mode: str,
     model_output: str | None = None,
+    answer_digest: str | None = None,
     soil_sampling_plans: list[dict[str, Any]] | None = None,
     deadline: float | None = None,
     actor_headers: dict[str, str] | None = None,
@@ -509,6 +512,7 @@ async def _record_ai_advice_event(
                     "selected_imagery_date": selected_imagery_date,
                     "endpoint_mode": endpoint_mode,
                     **({"model_output": model_output} if model_output is not None else {}),
+                    **({"answer_digest": answer_digest} if answer_digest is not None else {}),
                     **({"soil_sampling_plans": soil_sampling_plans} if soil_sampling_plans else {}),
                 },
                 headers={"X-Agent-Token": AGENT_TOKEN, **signed, **(actor_headers or {})},
@@ -1515,6 +1519,10 @@ async def build_evidence_response(
     # Establish the zero-tool voice budget before any evidence dependency runs.
     _envelope_tool_gate: set[str] = set()
     max_tool_rounds = 0 if voice_read_only else 3
+    # ADR-0055: no approval is stored before the advice it came from has a persisted receipt.
+    held_approvals = HeldApprovals(
+        save_audit=save_agent_tool_audit, save_approval=save_pending_approval
+    )
 
     async with httpx.AsyncClient() as client:
         field_state = req.current_field_state
@@ -1867,8 +1875,8 @@ async def build_evidence_response(
                 actor="ai_agronomist",
                 timestamp=_utc_timestamp(),
                 max_tool_rounds=0 if day else max_tool_rounds,
-                audit_saver=save_agent_tool_audit,
-                approval_saver=save_pending_approval,
+                audit_saver=held_approvals.audit,
+                approval_saver=held_approvals.approval,
                 allowed_tools=_envelope_tool_gate,
                 request_deadline=work_deadline,
             )
@@ -1926,8 +1934,8 @@ async def build_evidence_response(
         tenant_id=tenant_id,
         actor="ai_agronomist",
         timestamp=_utc_timestamp(),
-        audit_saver=save_agent_tool_audit,
-        approval_saver=save_pending_approval,
+        audit_saver=held_approvals.audit,
+        approval_saver=held_approvals.approval,
         allowed_tools=_envelope_tool_gate,
     )
     # The planner's plans travel with the advice event; the platform hands them to soil-service,
@@ -1945,6 +1953,8 @@ async def build_evidence_response(
         endpoint_mode=endpoint_mode,
         deadline=deadline,
         actor_headers=actor_headers,
+        # The evidence answer composed here; a validated answer is in the event's validation.
+        answer_digest=hashlib.sha256(answer_ar.encode()).hexdigest(),
         **({"before_owner_write": before_owner_write} if before_owner_write is not None else {}),
         **({"model_output": model_output} if model_output is not None else {}),
         **({"soil_sampling_plans": sampling_plans} if sampling_plans else {}),
@@ -2004,6 +2014,13 @@ async def build_evidence_response(
     all_pending_approvals = list(provider_pending_approvals) + list(
         tool_result.get("pending_approvals") or []
     )
+    all_tool_calls, all_pending_approvals, withheld = await asyncio.to_thread(
+        held_approvals.settle,
+        all_tool_calls,
+        all_pending_approvals,
+        audit_event,
+        field_id=req.field_id,
+    )
     harness = harness_transparency.build_transparency(
         observation=observation,
         tool_calls=all_tool_calls,
@@ -2047,6 +2064,7 @@ async def build_evidence_response(
         "harness": harness,
         "tool_calls": all_tool_calls,
         "pending_approvals": all_pending_approvals,
+        **withheld,
         "tool_calls_truncated": bool(tool_result.get("truncated")) or provider_tool_truncated,
         "provider_tool_rounds": provider_tool_rounds,
         "confidence": confidence,

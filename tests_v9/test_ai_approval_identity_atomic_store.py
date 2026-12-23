@@ -33,6 +33,7 @@ import yaml
 from services.ai_agronomist import agent_stores as S
 from services.ai_agronomist import approval as AP
 from services.ai_agronomist import tool_loop as TL
+from tests_v9.advisor_receipt_support import owner_verifies, with_receipt
 from tests_v9.redis_txn_double import RedisTxnDouble
 
 pytestmark = pytest.mark.unit
@@ -335,6 +336,7 @@ def api(monkeypatch):
     monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "test-agent-token-atomic")
     monkeypatch.setattr(M, "_APPROVAL_STORE", S.InMemoryApprovalStore())
     monkeypatch.setattr(M, "_AUDIT_STORE", S.InMemoryAuditStore())
+    owner_verifies(monkeypatch)
     return M, TestClient(M.app, raise_server_exceptions=False)
 
 
@@ -347,7 +349,7 @@ def test_api_round_trip_from_tool_loop_to_resume_uses_the_server_id(api):
         tenant_id="tenant-A",
         actor="ai_agronomist",
         timestamp=_TS,
-        approval_saver=M._save_pending_approval,
+        approval_saver=lambda req: M._save_pending_approval(with_receipt(req)),
     )
     rec = out["pending_approvals"][0]
     listed = client.get("/v1/approvals/pending", headers=_AUTH).json()["pending"]
@@ -367,7 +369,7 @@ def test_api_round_trip_from_tool_loop_to_resume_uses_the_server_id(api):
 
 def test_api_lost_race_is_409_and_writes_no_success_audit(api):
     M, client = api
-    rec = _pending()
+    rec = with_receipt(_pending())
     M._APPROVAL_STORE.create(rec)
     real_transition = M._APPROVAL_STORE.transition
 
@@ -389,7 +391,7 @@ def test_api_lost_race_is_409_and_writes_no_success_audit(api):
 @pytest.mark.parametrize("path", ["/v1/approvals/approve", "/v1/approvals/deny"])
 def test_api_store_failure_is_503_before_any_success_audit(api, path):
     M, client = api
-    rec = _pending()
+    rec = with_receipt(_pending())
     M._APPROVAL_STORE.create(rec)
 
     def broken(*_a, **_k):
@@ -520,7 +522,7 @@ def test_commands_seen_by_the_double_are_granted_too():
     granted = _granted(rules)
     assert set(server.commands) - granted == set(), set(server.commands) - granted
     store = S.RedisApprovalStore(server)
-    rec = _pending()
+    rec = with_receipt(_pending())
     store.create(rec)
     store.list_pending()
     store.transition(rec["id"], "tenant-B", AP.STATUS_PENDING, rec)  # refused: UNWATCH path

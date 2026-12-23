@@ -34,6 +34,7 @@ from shared.contracts.remote_sensing.scouting_draft import (
     verify_draft_grant,
     verify_draft_service,
 )
+from tests_v9.advisor_receipt_support import owner_verifies, with_receipt
 from tests_v9.conftest import make_token
 from tests_v9.redis_txn_double import RedisTxnDouble
 
@@ -320,7 +321,7 @@ def test_invalid_scouting_owner_and_wrong_human_leave_request_pending(draft_work
     assert lab.audit.recent(tenant_id=tenant) == previous_audit
 
 
-def test_denied_and_legacy_requests_cannot_issue_scouting_grants(draft_workflow):
+def test_denied_and_legacy_requests_cannot_issue_scouting_grants(draft_workflow, monkeypatch):
     lab = draft_workflow
     assert lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request).status_code == 200
     denied = lab.review("deny")
@@ -331,16 +332,19 @@ def test_denied_and_legacy_requests_cannot_issue_scouting_grants(draft_workflow)
 
     legacy_id = f"apr_{uuid4().hex}"
     lab.store.create(
-        {
-            "id": legacy_id,
-            "status": "pending",
-            "tenant_id": str(lab.request.scope.tenant_id),
-            "requested_by": lab.request.requested_by,
-            "tool": "create_scouting_task",
-            "input_hash": "b" * 64,
-            "params": {"field_id": lab.request.scope.field_id},
-        }
+        with_receipt(
+            {
+                "id": legacy_id,
+                "status": "pending",
+                "tenant_id": str(lab.request.scope.tenant_id),
+                "requested_by": lab.request.requested_by,
+                "tool": "create_scouting_task",
+                "input_hash": "b" * 64,
+                "params": {"field_id": lab.request.scope.field_id},
+            }
+        )
     )
+    owner_verifies(monkeypatch)
     headers = lab.identity_headers("reviewer")
     queues = lab.client.get("/v1/approvals/pending", headers=headers).json()["pending"]
     assert any(record["id"] == legacy_id for record in queues)

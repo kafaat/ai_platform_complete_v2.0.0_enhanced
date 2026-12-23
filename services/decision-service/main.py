@@ -109,6 +109,7 @@ from persistence import (
 )
 from pydantic import BaseModel, ConfigDict, Field
 
+from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
 from shared.runtime_identity import load_build_identity
@@ -355,7 +356,7 @@ class DecisionProvenanceIn(BaseModel):
 DECISION_PROVENANCE_KEY = "decision_provenance"
 
 
-class DecisionRecordIn(BaseModel):
+class DecisionRecordIn(KeepsUndeclaredKeys):
     decision_id: str | None = None
     field_id: str | None = None
     decision_type: str = "recommendation"
@@ -397,7 +398,7 @@ class VegetationSnapshotIn(BaseModel):
     payload: dict[str, Any]
 
 
-class DispatchDecisionIn(BaseModel):
+class DispatchDecisionIn(KeepsUndeclaredKeys):
     recommendation_id: str
     action_type: str
     risk_level: str = "MEDIUM"
@@ -761,6 +762,28 @@ def _with_decision_provenance(payload: DecisionRecordIn) -> DecisionRecordIn:
     return payload.model_copy(update={"decision_value": value, "provenance": None})
 
 
+def _require_advice_receipt(
+    carrier_key: str, *, tenant: str, payload: DecisionRecordIn | DispatchDecisionIn
+) -> None:
+    """Refuse an advice-derived record without the platform's matching receipt stamp (422).
+
+    The platform owns the advice events and resolves the cited receipt before forwarding; this
+    boundary refuses a record that skipped it or whose stamp names another receipt, tenant or
+    field. The whole body is searched. A record that does not cite advice is unaffected.
+    """
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused, check_stamped_receipt
+
+    try:
+        check_stamped_receipt(
+            getattr(payload, carrier_key),
+            tenant_id=tenant,
+            field_id=payload.field_id,
+            beside=payload.beside(carrier_key),
+        )
+    except AdviceReceiptRefused as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
+
+
 @app.post("/v1/decisions/record")
 async def record_decision(
     payload: DecisionRecordIn,
@@ -769,6 +792,8 @@ async def record_decision(
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
     payload = _with_decision_provenance(payload)
+    # ADR-0055: advice enters a governed decision only with the owner's verified receipt.
+    _require_advice_receipt("decision_value", tenant=tenant, payload=payload)
     did = derive_decision_id(tenant_id=tenant, payload=payload, idempotency_key=idempotency_key)
     # AC-1/AC-6 mandatory binding: when enforcement is on, no new governed decision may enter
     # without the full agronomic lineage (identity + three immutable context references +
@@ -1141,6 +1166,8 @@ async def record_dispatch(
     payload: DispatchDecisionIn, x_tenant_id: str | None = Header(default=None)
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
+    # ADR-0055: a dispatch whose command cites advice needs the owner's verified receipt.
+    _require_advice_receipt("command", tenant=tenant, payload=payload)
     # Soil evidence gate: soil-sensitive dispatches require a sufficient canonical soil
     # profile (default-off in dev; always on in production). Fail-closed 422 when insufficient.
     command = payload.command or {}

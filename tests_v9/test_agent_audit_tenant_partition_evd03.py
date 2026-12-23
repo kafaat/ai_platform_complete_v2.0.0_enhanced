@@ -45,6 +45,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from services.ai_agronomist import agent_stores as S  # noqa: E402
+from tests_v9.advisor_receipt_support import owner_verifies, with_receipt  # noqa: E402
 from tests_v9.redis_txn_double import RedisTxnDouble  # noqa: E402
 
 # Read before any importorskip: on a certifying runner a missing Redis is a failure.
@@ -900,11 +901,12 @@ class _ApprovalRoutes:
         monkeypatch.setattr(M, "_APPROVAL_STORE", self.approvals)
         monkeypatch.setattr(M, "_AUDIT_STORE", self.audit)
         monkeypatch.setattr(M, "_utc_timestamp", lambda: self.now)
+        owner_verifies(monkeypatch)
         self.http = TestClient(M.app)
 
     def request(self, input_hash):
         record = {**_pending(), "tool": "create_prescription_map", "params": {"field_id": "f-1"}}
-        self.approvals.create({**record, "input_hash": input_hash})
+        self.approvals.create(with_receipt({**record, "input_hash": input_hash}))
 
     def expire(self):
         """The approval is gone, as after its seven days; its audits are not."""
@@ -1030,7 +1032,9 @@ def test_an_approval_whose_reply_is_lost_is_answered_and_audited(request, kind, 
     client = _client(request, kind)
     monkeypatch.setattr(M, "_APPROVAL_STORE", S.RedisApprovalStore(client))
     monkeypatch.setattr(M, "_AUDIT_STORE", S.RedisAuditStore(client))
-    M._APPROVAL_STORE.create({**_pending(), "tool": "create_prescription_map", "params": {}})
+    owner_verifies(monkeypatch)
+    record = {**_pending(), "tool": "create_prescription_map", "params": {"field_id": "f-1"}}
+    M._APPROVAL_STORE.create(with_receipt(record))
     _lose_exec_replies(client, monkeypatch, 1)
     answer = TestClient(M.app).post(
         "/v1/approvals/approve",
@@ -1290,6 +1294,7 @@ def test_an_approval_decided_under_the_former_acl_is_completed_once_the_acl_is_d
     }
     headers = {"X-Tenant-Id": "tenant-a", "X-User-Id": "boss", "X-User-Role": "expert"}
     monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "test-agent-token")
+    owner_verifies(monkeypatch)
     client = TestClient(M.app)
 
     def approve():
@@ -1300,7 +1305,7 @@ def test_an_approval_decided_under_the_former_acl_is_completed_once_the_acl_is_d
     former = as_advisor(lambda rules: [r for r in rules if r != "~sahool:agent:audit:*"])
     monkeypatch.setattr(M, "_APPROVAL_STORE", S.RedisApprovalStore(former))
     monkeypatch.setattr(M, "_AUDIT_STORE", S.RedisAuditStore(former))
-    M._APPROVAL_STORE.create(record)
+    M._APPROVAL_STORE.create(with_receipt(record))
     refused = approve()
     assert refused.status_code == 503
     assert refused.json()["detail"] == "approval_decided_audit_unavailable"

@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from services.ai_agronomist import agent_stores as S  # noqa: E402
 from services.ai_agronomist import approval_authz as A  # noqa: E402
 from services.ai_agronomist import main as M  # noqa: E402
+from tests_v9.advisor_receipt_support import owner_verifies, with_receipt  # noqa: E402
 
 _TENANT = "tenant-1"
 
@@ -39,20 +40,23 @@ def _hdr(user: str = "approver-1", role: str | None = "expert") -> dict[str, str
 
 
 def _record(rid: str = "apr_1", requested_by: str | None = "farmer-9") -> dict:
-    return {
-        "id": rid,
-        "status": "pending",
-        "tool": "create_prescription_map",
-        "tenant_id": _TENANT,
-        "params": {"field_id": "f1"},
-        "input_hash": "h1",
-        "requested_by": requested_by,
-    }
+    return with_receipt(
+        {
+            "id": rid,
+            "status": "pending",
+            "tool": "create_prescription_map",
+            "tenant_id": _TENANT,
+            "params": {"field_id": "f1"},
+            "input_hash": "h1",
+            "requested_by": requested_by,
+        }
+    )
 
 
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.setattr(M, "_APPROVAL_STORE", S.InMemoryApprovalStore())
+    owner_verifies(monkeypatch)
     return TestClient(M.app)
 
 
@@ -351,7 +355,10 @@ def test_resume_writes_a_missing_approve_audit_as_the_approver_would_have(client
     approved, resumed = audit.records()
     assert (approved["outcome"], approved["user_id"]) == ("approved", "approver-1")
     assert approved["timestamp"] == decided["decided_at"]
-    assert approved["result"]["status"] == A.approved_resume_envelope(decided)["status"]
+    # The owner's stamp too: a repaired audit names the advice receipt the approval rests on.
+    stamp = resumed["result"]["advice_audit_receipt"]
+    assert stamp["event_id"] == decided["advice_receipt"]["receipt_id"]
+    assert approved["result"] == A.approved_resume_envelope(decided, None, stamp)
     assert (resumed["outcome"], resumed["user_id"]) == (
         "resumed_for_domain_execution",
         "approver-2",

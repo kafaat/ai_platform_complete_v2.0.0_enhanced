@@ -19,11 +19,13 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from api.api_models import KeepsUndeclaredKeys
 from api.data_quality import assess_data_quality
 from api.decision_lineage import ensure_decision_id, lineage_stage
+from api.decision_service_client import cited_advice
 from api.irrigation_mpc import ForecastDay, plan_irrigation
 from api.platform_runtime import get_current_user
-from api.routers.decision_record import persist_decision_if_enabled
+from api.routers.decision_record import _auto_persist_enabled, persist_decision_if_enabled
 from api.soil_water import soil_water_params
 
 router = APIRouter()
@@ -36,7 +38,7 @@ class ForecastDayModel(BaseModel):
     runoff_mm: float = 0.0
 
 
-class IrrigationPlanRequest(BaseModel):
+class IrrigationPlanRequest(KeepsUndeclaredKeys):
     forecast: list[ForecastDayModel]
     # خصائص التربة (لاشتقاق TAW) — أو مرّر taw_mm مباشرةً لتجاوز الاشتقاق.
     soil_texture: str | None = None
@@ -123,11 +125,16 @@ async def irrigation_plan_endpoint(
     — فيُلتقَط قرار الريّ في سلسلة النَّسَب بلا نداء /decision/record منفصل. الصدق: أثر جانبيّ
     best-effort؛ persisted=false عند الإطفاء أو تعذّر القاعدة (لا يكسر الخطّة).
     """
-    out = compute_irrigation_plan(req=req, user=user)
+    # ADR-0055: خطّةٌ تُدام وتستشهد بنصيحة تُدام بإيصالها المُتحقَّق منه وحقلها، أو تُرفَض.
+    advice = None
+    if _auto_persist_enabled():
+        advice = await cited_advice({}, user=user, field_id=req.field_id, beside=req.beside())
+    out = {**compute_irrigation_plan(req=req, user=user), **(advice or {})}
     out["persisted"] = await persist_decision_if_enabled(
         user,
         decision_id=out["decision_id"],
         decision_type="irrigation_plan",
         decision_value=out,
+        field_id=req.field_id if advice else None,
     )
     return out

@@ -150,10 +150,14 @@ def require_approved_audit(
     save: approval.AuditSaver,
     record: dict[str, Any],
     draft: DraftApprovalRequest | None = None,
+    receipt: dict[str, Any] | None = None,
 ) -> None:
-    """The approve audit of a stored approval is persisted when this returns; 503 otherwise."""
+    """The approve audit of a stored approval is persisted when this returns; 503 otherwise.
+
+    ``receipt`` is the owner's stamp this request verified, as in the audit approve writes.
+    """
     approved = {**record, "status": approval.STATUS_APPROVED}
-    audit_approved(save, approved, approved_resume_envelope(approved, draft), draft)
+    audit_approved(save, approved, approved_resume_envelope(approved, draft, receipt), draft)
 
 
 def retried_decision(
