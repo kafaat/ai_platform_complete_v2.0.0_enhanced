@@ -251,3 +251,42 @@ def test_the_outcomes_block_is_redacted_with_the_pack_and_its_evidence_survives(
     assert block["summary"] == outcomes["summary"]
     assert block["evidence_fingerprint"] == "abc123def4567890"
     assert block["available"] is True and block["total"] == 5
+
+
+@pytest.mark.parametrize(
+    "recon",
+    [
+        {"source": "store"},
+        {k: v for k, v in RECON.items() if k != "sample_count"},
+        {**RECON, "by_kind": None},
+        {**RECON, "enabled": False},
+    ],
+)
+def test_incomplete_or_disabled_store_is_not_evidence(monkeypatch, recon):
+    _install(monkeypatch, {"tenant_id": "t1", "field_id": "f1", "outcome_reconciliation": recon})
+    block, warn = _run()
+    assert block["available"] is False
+    assert block["unavailable_reason"] == "outcome_payload_malformed"
+    assert "evidence_fingerprint" not in block and "provenance" not in block
+    assert warn
+
+
+def test_explicit_empty_owner_store_is_distinct_from_absence(monkeypatch):
+    empty = {
+        "enabled": True,
+        "source": "store",
+        "sample_count": 0,
+        "unique_decisions": 0,
+        "evaluated_count": 0,
+        "success_count": 0,
+        "success_rate": None,
+        "by_kind": {"success": 0, "failure": 0, "unknown": 0},
+        "by_source": {
+            "outcome_record": {"count": 0, "success": 0, "failure": 0, "unknown": 0},
+            "recommendation_outcomes": {"count": 0, "success": 0, "failure": 0, "unknown": 0},
+        },
+    }
+    _install(monkeypatch, {"tenant_id": "t1", "field_id": "f1", "outcome_reconciliation": empty})
+    block, warn = _run()
+    assert block["available"] is True and block["total"] == 0
+    assert block["summary"]["success_rate"] is None and warn is None

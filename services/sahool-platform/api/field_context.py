@@ -1279,7 +1279,7 @@ def _outcome_summary_well_formed(summary: dict[str, Any]) -> bool:
     """The owner's numbers as types the pack can carry; anything else degrades only this block."""
     for key in ("sample_count", "unique_decisions", "evaluated_count", "success_count"):
         value = summary.get(key)
-        if value is not None and (type(value) is not int or value < 0):
+        if type(value) is not int or value < 0:
             return False
     rate = summary.get("success_rate")
     if rate is not None and (
@@ -1287,9 +1287,11 @@ def _outcome_summary_well_formed(summary: dict[str, Any]) -> bool:
     ):
         return False
     by_kind = summary.get("by_kind")
-    if by_kind is None:
-        return True
-    return isinstance(by_kind, dict) and all(type(v) is int and v >= 0 for v in by_kind.values())
+    return (
+        isinstance(by_kind, dict)
+        and all(key in by_kind for key in ("success", "failure", "unknown"))
+        and all(type(v) is int and v >= 0 for v in by_kind.values())
+    )
 
 
 async def _optional_outcomes(field_id: str, tenant_id: str) -> tuple[dict[str, Any], str | None]:
@@ -1342,7 +1344,11 @@ async def _optional_outcomes(field_id: str, tenant_id: str) -> tuple[dict[str, A
     if recon.get("source") != "store":
         return {**unavailable, "unavailable_reason": "outcome_store_unavailable"}, None
     summary = {k: recon.get(k) for k in _OUTCOME_SUMMARY_KEYS}
-    if not _outcome_summary_well_formed(summary):
+    if (
+        recon.get("enabled") is not True
+        or any(key not in recon for key in _OUTCOME_SUMMARY_KEYS)
+        or not _outcome_summary_well_formed(summary)
+    ):
         return {**unavailable, "unavailable_reason": "outcome_payload_malformed"}, (
             "نتائج التوصيات السابقة وصلت بصيغة غير صالحة؛ لم تُستخدم"
         )
