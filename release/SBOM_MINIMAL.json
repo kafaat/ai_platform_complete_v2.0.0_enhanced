@@ -28945,7 +28945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5443d67cfe98e3cdceb033acf8ccdd171286f9070bcb3aaa53e29e6d7d7cf68b"
+          "content": "caeca28eb964c78ed368636f5b7a119444eff00e63dbf48ebb8e7c727bc63446"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_manual_execution.py",

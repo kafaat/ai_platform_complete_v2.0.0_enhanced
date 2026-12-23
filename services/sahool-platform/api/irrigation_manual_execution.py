@@ -555,7 +555,10 @@ async def activate_manual_reservation(
     """At start: the execution's aquifer-charged reservation must be live; it becomes ``active``.
 
     No reservation (or one never charged to the aquifer) refuses with
-    ``AQUIFER_MANUAL_RESERVATION_REQUIRED``; one whose window has closed with
+    ``AQUIFER_MANUAL_RESERVATION_REQUIRED``. A reservation that is no longer held — the charged
+    row or any row of its hydraulic path expired, cancelled or released — refuses with
+    ``AQUIFER_MANUAL_RESERVATION_NOT_LIVE``: activating part of a path would start irrigation on
+    capacity nobody holds. One whose window has closed refuses with
     ``AQUIFER_MANUAL_RESERVATION_LAPSED``. Nothing is written on refusal.
     """
     from uuid import UUID
@@ -564,8 +567,10 @@ async def activate_manual_reservation(
 
     rows = await _manual_reservations(conn, tenant_id, execution_id)
     charged = _charged(rows)
-    if charged is None or charged["state"] != "reserved":
+    if charged is None:
         raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_REQUIRED")
+    if any(r["state"] != "reserved" for r in rows):
+        raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_NOT_LIVE")
     if charged["ends_at"] <= now:
         raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_LAPSED")
     live = [r for r in rows if r["state"] == "reserved"]
@@ -860,6 +865,12 @@ async def manual_transition_reservation(
             aquifer_budget_digest=req.aquifer_budget_digest,
         )
     if target == ManualExecutionState.CANCELLED:
+        # An emergency start drew water with no reservation to hold it: like a reserved start,
+        # it leaves only through a confirmed (settled or recorded) use, never by cancellation.
+        if current == ManualExecutionState.STOPPED and await conn.fetchval(
+            EMERGENCY_START_REASON_SQL, execution_id
+        ):
+            raise ManualReservationRefused("AQUIFER_MANUAL_SETTLEMENT_REQUIRED")
         return await release_manual_reservation(
             conn,
             tenant_id=tenant_id,

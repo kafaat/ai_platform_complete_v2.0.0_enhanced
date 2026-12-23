@@ -41,14 +41,15 @@ Owner decision DECISION-01 (2026-12-23):
 | Step | What happens |
 |---|---|
 | approve (well field) | `reserve_manual_execution` calls `reserve_authoritative_intent`. The field's hydraulic target comes from its single live `irrigation_target_bindings` row. The planned volume is spread over the remaining approved window `[max(now, valid_from), valid_until)`, and the flow is rounded up to the column's precision. The execution port writes no outbox intent, because manual work is not a machine dispatch. If the reservation is refused, the approval is refused. |
-| start (well field) | `activate_manual_reservation` moves the aquifer-charged reservation from `reserved` to `active`. With no live reservation, the start is refused with `AQUIFER_MANUAL_RESERVATION_REQUIRED` (unchanged for the lab harness). A closed window gives `AQUIFER_MANUAL_RESERVATION_LAPSED`. |
+| start (well field) | `activate_manual_reservation` moves the aquifer-charged reservation from `reserved` to `active`. With no reservation, the start is refused with `AQUIFER_MANUAL_RESERVATION_REQUIRED` (unchanged for the lab harness). If any row of the reservation is no longer `reserved` (expired, cancelled or released), the start is refused with `AQUIFER_MANUAL_RESERVATION_NOT_LIVE` and nothing is activated. A closed window gives `AQUIFER_MANUAL_RESERVATION_LAPSED`. |
 | start with `emergency_reason` | The start goes ahead without a reservation and is recorded on the start event as `AQUIFER_EMERGENCY_UNRESERVED_START`. |
 | confirm, measured volume | `settle_aquifer_reservation` books the volume and releases the reservation, so the unused remainder returns to the share. Use above the reservation is booked in full and flagged `MANUAL_USE_EXCEEDED_RESERVATION`. |
 | confirm, use above the share | v170 refuses the booking. The confirmation is still recorded. The reservation stays `active` and counted, and the measured volume goes on the append-only confirm event flagged `AQUIFER_SHARE_EXCEEDED` (`pending_share_exceeded`). |
 | confirm, estimate only | `provisional_unconfirmed`: nothing is booked and the reservation stays held. |
 | confirm replayed | The route refuses a second confirmation, and the settlement step returns `replayed` without writing. |
 | cancel before start | The reservations are cancelled. |
-| cancel after start | Refused with `AQUIFER_MANUAL_SETTLEMENT_REQUIRED`. The water was drawn, so the operator confirms the measured use instead. |
+| cancel after start | Refused with `AQUIFER_MANUAL_SETTLEMENT_REQUIRED`. The water was drawn, so the operator confirms the measured use instead. This applies to an emergency start too, even though it holds no reservation: the stopped emergency execution leaves only through confirmation, which records its use as `exception_unreserved_pending_reconciliation`. The alternative, a cancellation that records the use as needing reconciliation, was not chosen: it would give the same water two exits with two meanings. |
+| confirm, settlement fault | The confirmation is still recorded. The fault is returned in the response and recorded on the confirm event as `settlement_refused` with its reason, and the reservation stays counted. |
 | lost connection | The reservation stays `active`. Budgeted rows are never expired, and `held_for_reconciliation` lists them. |
 
 The reservation rows are linked to the execution by `execution_ref_type='manual_execution'` and
@@ -74,6 +75,8 @@ event (`water_reservation`, `aquifer_settlement`). The confirm response returns
   work that a person does by hand.
 
 ## Consequences and what remains
+
+- **Exact-fit plans are refused.** The reserved flow is rounded up to the column's precision (1e-4 m³/h), so the reserved volume is slightly above the plan. A plan exactly equal to the remaining share is therefore refused (`PERIOD_VOLUME_EXCEEDED`). This is fail-safe: the share is never over-committed, and a plan a fraction of a cubic metre smaller fits.
 
 - **Budget digest at approval.** The manual plan readback does not carry the planned aquifer budget
   digest yet. When the request does not supply `aquifer_budget_digest`, the current approved budget

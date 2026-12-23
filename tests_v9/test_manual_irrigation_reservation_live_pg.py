@@ -24,7 +24,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from test_aquifer_budget_live_pg import (
@@ -607,3 +607,273 @@ async def test_the_next_decision_is_sized_by_the_settled_use(manual_live, monkey
     assert refused.value.detail == "PERIOD_VOLUME_EXCEEDED"
     small = await _execution(ctx, "f2", volume="450")
     assert (await _transition(route, ctx, small, "approved"))["state"] == "approved"
+
+
+# ── review of #2004: the emergency exception, live inputs of the four reservation modules ───────
+async def test_an_emergency_start_cannot_be_cancelled_without_its_use(manual_live, monkeypatch):
+    """Drawn water never disappears by cancellation, reserved or not (DECISION-01)."""
+    from fastapi import HTTPException
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1", state="approved")
+    await _transition(
+        route, ctx, execution_id, "started", emergency_reason="frost protection, pump on site"
+    )
+    await _transition(route, ctx, execution_id, "stopped")
+    with pytest.raises(HTTPException) as refused:
+        await _transition(route, ctx, execution_id, "cancelled")
+    assert (refused.value.status_code, refused.value.detail) == (
+        409,
+        "AQUIFER_MANUAL_SETTLEMENT_REQUIRED",
+    )
+    assert (await _row(ctx, execution_id))["state"] == "stopped"
+    assert [state for state, _ in await _events(ctx, execution_id)] == ["started", "stopped"]
+    # The only way out records the use as an exception awaiting reconciliation.
+    confirmed = await _confirm(route, ctx, execution_id, meter="250")
+    assert confirmed.aquifer_settlement["status"] == ("exception_unreserved_pending_reconciliation")
+
+
+@pytest.mark.parametrize("member", ["aquifer", "valve"])
+async def test_start_refuses_a_reservation_that_is_no_longer_held(manual_live, monkeypatch, member):
+    """A path row cancelled after approval: the start activates nothing and writes nothing."""
+    from api.irrigation_reservation_lifecycle import transition
+    from fastapi import HTTPException
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    reservation = (await _transition(route, ctx, execution_id, "approved"))["water_reservation"]
+    await _scope(ctx["admin"], ctx["tenant"])
+    charged = await ctx["admin"].fetchval(
+        "SELECT reservation_id FROM irrigation_resource_reservations "
+        "WHERE execution_ref_id=$1 AND resource_node_id=$2",
+        execution_id,
+        ctx["n1"],
+    )
+    victim = next(
+        rid
+        for rid in reservation["reservation_ids"]
+        if (str(rid) == str(charged)) == (member == "aquifer")
+    )
+    app = ctx["app"]
+    async with app.transaction():
+        await app.execute("SELECT set_config('app.current_tenant', $1, true)", str(ctx["tenant"]))
+        await transition(
+            app, tenant_id=ctx["tenant"], reservation_id=UUID(str(victim)), target_state="cancelled"
+        )
+    before = sorted(
+        (str(r["reservation_id"]), r["state"]) for r in await _reservations(ctx, execution_id)
+    )
+    with pytest.raises(HTTPException) as refused:
+        await _transition(route, ctx, execution_id, "started")
+    assert (refused.value.status_code, refused.value.detail) == (
+        409,
+        "AQUIFER_MANUAL_RESERVATION_NOT_LIVE",
+    )
+    after = sorted(
+        (str(r["reservation_id"]), r["state"]) for r in await _reservations(ctx, execution_id)
+    )
+    assert after == before and "active" not in {state for _, state in after}
+    assert (await _row(ctx, execution_id))["state"] == "approved"
+
+
+async def test_a_refused_settlement_reaches_the_answer_and_the_event(manual_live, monkeypatch):
+    """A settlement fault is reported, recorded and leaves the reservation counted — never None."""
+    from api import irrigation_source_binding
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _approved_and_started(route, ctx)
+
+    async def missing_budget(*_a, **_k):
+        raise ValueError("AQUIFER_SETTLEMENT_BUDGET_MISSING")
+
+    monkeypatch.setattr(irrigation_source_binding, "settle_aquifer_reservation", missing_budget)
+    result = await _confirm(route, ctx, execution_id, meter="400")
+    expected = {
+        "status": "settlement_refused",
+        "reason": "AQUIFER_SETTLEMENT_BUDGET_MISSING",
+        "reservation_held": True,
+    }
+    assert result.aquifer_settlement == expected
+    assert (await _events(ctx, execution_id))[-1][1]["aquifer_settlement"] == expected
+    assert (await _row(ctx, execution_id))["state"] == "confirmed"
+    assert {r["state"] for r in await _reservations(ctx, execution_id)} == {"active"}
+    used, unsettled, _ = await _balance(ctx)
+    assert used == 0 and unsettled >= Decimal("600")
+
+
+def _activation_gate(monkeypatch, status: int, body: dict) -> None:
+    """The REAL activation adapter, enforcing, against a decision service answering ``status``."""
+    import httpx
+    from api import irrigation_activation_gate as gate
+
+    monkeypatch.setenv("IRR_F01_RESERVATION_ENFORCE_ACTIVATION", "1")
+    monkeypatch.setenv("ACTIVATION_ENVIRONMENT_ID", "manual-cert-env")
+    real = httpx.AsyncClient
+
+    def answer(request):
+        return httpx.Response(status, json=body)
+
+    monkeypatch.setattr(
+        gate.httpx, "AsyncClient", lambda *a, **k: real(transport=httpx.MockTransport(answer))
+    )
+
+
+_GATE_ENABLED = {
+    "environment_id": "manual-cert-env",
+    "enforced": True,
+    "effective_enabled": True,
+    "gate_state": "enabled",
+}
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "admitted"),
+    [
+        (403, {"detail": "disabled"}, False),
+        (503, {}, False),
+        (200, {**_GATE_ENABLED, "gate_state": "revoked"}, False),
+        (200, _GATE_ENABLED, True),
+    ],
+)
+async def test_the_activation_gate_decides_the_approval(
+    manual_live, monkeypatch, status, body, admitted
+):
+    from fastapi import HTTPException
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    _activation_gate(monkeypatch, status, body)
+    if admitted:
+        out = await _transition(route, ctx, execution_id, "approved")
+        assert out["state"] == "approved" and len(out["water_reservation"]["reservation_ids"]) == 2
+        return
+    with pytest.raises(HTTPException) as refused:
+        await _transition(route, ctx, execution_id, "approved")
+    assert (refused.value.status_code, refused.value.detail) == (
+        403,
+        "IRR_F01_RESERVATION_NOT_ACTIVATED",
+    )
+    assert (await _row(ctx, execution_id))["state"] == "recommended"
+    assert await _reservations(ctx, execution_id) == []
+
+
+async def _rebind(ctx, mode: str) -> None:
+    admin, tenant, field = ctx["admin"], ctx["tenant"], ctx["f1"]
+    if mode == "binding_deleted":
+        await admin.execute(
+            "DELETE FROM irrigation_target_bindings WHERE tenant_id=$1 AND target_id=$2",
+            tenant,
+            field,
+        )
+    elif mode == "path_cut":
+        await admin.execute(
+            "DELETE FROM irrigation_hydraulic_segments WHERE tenant_id=$1 AND to_node_id=$2",
+            tenant,
+            ctx["nv"],
+        )
+    elif mode == "retargeted":
+        await admin.execute(
+            "UPDATE irrigation_target_bindings SET valid_to=$3 WHERE tenant_id=$1 AND target_id=$2",
+            tenant,
+            field,
+            ctx["now"] - 2 * HOUR,
+        )
+        await admin.execute(
+            "INSERT INTO irrigation_target_bindings (tenant_id, project_id, terminal_node_id, "
+            "target_type, target_id, target_version_id, valid_from) "
+            "VALUES ($1,$2,$3,'field',$4,'tv1',$5)",
+            tenant,
+            ctx["project"],
+            ctx["nv2"],
+            field,
+            ctx["now"] - 2 * HOUR,
+        )
+
+
+@pytest.mark.parametrize(
+    ("mode", "detail"),
+    [
+        ("binding_deleted", "AQUIFER_MANUAL_HYDRAULIC_TARGET_UNBOUND"),
+        ("path_cut", "unreachable"),
+    ],
+)
+async def test_the_resolved_target_and_path_decide_the_approval(
+    manual_live, monkeypatch, mode, detail
+):
+    from fastapi import HTTPException
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    await _rebind(ctx, mode)
+    with pytest.raises(HTTPException) as refused:
+        await _transition(route, ctx, execution_id, "approved")
+    assert (refused.value.status_code, refused.value.detail) == (409, detail)
+    assert (await _row(ctx, execution_id))["state"] == "recommended"
+    assert await _reservations(ctx, execution_id) == []
+
+
+async def _reserved_nodes(ctx, execution_id) -> set:
+    await _scope(ctx["admin"], ctx["tenant"])
+    rows = await ctx["admin"].fetch(
+        "SELECT resource_node_id FROM irrigation_resource_reservations "
+        "WHERE tenant_id=$1 AND execution_ref_id=$2",
+        ctx["tenant"],
+        execution_id,
+    )
+    return {r["resource_node_id"] for r in rows}
+
+
+async def test_a_successor_binding_moves_the_reserved_valve(manual_live, monkeypatch):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    first = await _execution(ctx, "f1")
+    await _transition(route, ctx, first, "approved")
+    assert await _reserved_nodes(ctx, first) == {ctx["n1"], ctx["nv"]}
+    await _transition(route, ctx, first, "cancelled")
+    await _rebind(ctx, "retargeted")
+    second = await _execution(ctx, "f1")
+    await _transition(route, ctx, second, "approved")
+    assert await _reserved_nodes(ctx, second) == {ctx["n1"], ctx["nv2"]}
+
+
+async def test_a_held_valve_refuses_a_second_execution_until_released(manual_live, monkeypatch):
+    from fastapi import HTTPException
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "5000")
+    holder = await _execution(ctx, "f1", volume="100")
+    await _transition(route, ctx, holder, "approved")
+    waiting = await _execution(ctx, "f1", volume="100")
+    with pytest.raises(HTTPException) as refused:
+        await _transition(route, ctx, waiting, "approved")
+    assert (refused.value.status_code, refused.value.detail) == (409, "RESOURCE_CONFLICT")
+    assert await _reservations(ctx, waiting) == []
+    await _transition(route, ctx, holder, "cancelled")
+    assert (await _transition(route, ctx, waiting, "approved"))["state"] == "approved"
+
+
+async def test_a_plan_exactly_equal_to_the_share_is_refused_fail_safe(manual_live, monkeypatch):
+    """The reserved flow is rounded up, so an exact fit is refused rather than over-committed."""
+    from fastapi import HTTPException
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "600")
+    exact = await _execution(ctx, "f1", volume="600")
+    with pytest.raises(HTTPException) as refused:
+        await _transition(route, ctx, exact, "approved")
+    assert (refused.value.status_code, refused.value.detail) == (409, "PERIOD_VOLUME_EXCEEDED")
+    smaller = await _execution(ctx, "f2", volume="599.9")
+    assert (await _transition(route, ctx, smaller, "approved"))["state"] == "approved"

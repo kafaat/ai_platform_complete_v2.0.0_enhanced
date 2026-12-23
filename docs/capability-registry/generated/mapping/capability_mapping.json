@@ -32,7 +32,7 @@
       "raw": 3694
     },
     "test_dependency_files": 2337,
-    "test_dependency_edges": 7376,
+    "test_dependency_edges": 7377,
     "test_dependency_bounded_files": 1366,
     "test_dependency_unresolved_relations": 22
   },
@@ -101046,6 +101046,11 @@
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
           "line": 225
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_activation_gate.py",
+          "kind": "import",
+          "line": 713
         },
         {
           "source": "services/sahool-platform/api/irrigation_manual_execution.py",

@@ -716,3 +716,16 @@ def test_an_unactivated_reservation_gate_refuses_a_well_approval_with_403(monkey
         )
     assert (exc.value.status_code, exc.value.detail) == (403, "IRR_F01_RESERVATION_NOT_ACTIVATED")
     assert conn.executed == []
+
+
+def test_an_emergency_start_cannot_be_cancelled_after_stopping(monkeypatch):
+    conn = FakeConn(_row("stopped"))
+    conn.emergency_reason = "frost protection, pump on site"
+    _install(monkeypatch, conn)
+    req = route.ManualExecutionTransitionRequest(target_state="cancelled")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+        )
+    assert (exc.value.status_code, exc.value.detail) == (409, "AQUIFER_MANUAL_SETTLEMENT_REQUIRED")
+    assert conn.executed == [] and conn.reservation_reads == []
