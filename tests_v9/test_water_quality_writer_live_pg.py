@@ -24,14 +24,32 @@ PLATFORM = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
 APP_URL = os.getenv("TEST_DATABASE_URL", "").strip()
 ADMIN_URL = os.getenv("TEST_DATABASE_ADMIN_URL", "").strip() or APP_URL
 
-asyncpg = pytest.importorskip("asyncpg")
-httpx = pytest.importorskip("httpx")
+# Switch read before any import: on a certifying runner a missing dependency must fail the
+# module, not importorskip it into a green skip (certification-switch-before-importorskip).
+CERTIFICATION_REQUIRED = os.getenv("WATER_QUALITY_WRITER_CERTIFICATION_REQUIRED") == "1"
+
+try:
+    import asyncpg
+    import httpx
+except ImportError:
+    if CERTIFICATION_REQUIRED:
+        raise
+    asyncpg = pytest.importorskip("asyncpg")
+    httpx = pytest.importorskip("httpx")
+
+
+def _skip_or_fail(reason: str) -> None:
+    """With the certification flag (CI), an environment that cannot run these tests fails
+    instead of skipping green (lab receipt 2001-v1)."""
+    if CERTIFICATION_REQUIRED:
+        pytest.fail(f"water quality writer certification required: {reason}")
+    pytest.skip(reason)
 
 
 @pytest.fixture(autouse=True)
 def _require_live_database():
     if not APP_URL:
-        pytest.skip("TEST_DATABASE_URL not set")
+        _skip_or_fail("TEST_DATABASE_URL not set")
 
 
 def _run(case):
@@ -47,7 +65,7 @@ def _run(case):
             "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
         )
         if flags["rolsuper"] or flags["rolbypassrls"]:
-            pytest.skip("application role bypasses RLS")
+            _skip_or_fail("application role bypasses RLS")
         saved = platform_main._DB_POOL
         platform_main._DB_POOL = pool
         # The DoS limiter would answer 429 to a test module's burst; it is not under test here.
@@ -1568,5 +1586,19 @@ def test_a_caller_clock_running_ahead_cannot_skip_a_block_between():
         finally:
             await conn.close()
         assert x["risk_reasons"] == ["lifts_salinity_block"], x
+
+    _run(case)
+
+
+def test_a_source_id_that_is_not_a_uuid_is_404_and_writes_nothing():
+    """Lab receipt 2001-v1, W12: a malformed source id never reaches the database."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        act(tenant)
+        resp = await _post(
+            client, "not-a-uuid", {"sampled_at": datetime.now(UTC).isoformat(), "ec_ds_m": "1"}
+        )
+        assert resp.status_code == 404, resp.text
 
     _run(case)
