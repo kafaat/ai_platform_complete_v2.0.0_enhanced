@@ -12,11 +12,17 @@
 «المُصدِر» = أيّ موضع خارج الاختبارات وخارج تعريف التعداد نفسه يكتب الحدث: نداء
 `_emit_domain_event(conn, user, "NAME", ...)`، أو مرجع `EventType.NAME`/`EventType["NAME"]`،
 أو وسيط `event_type="NAME"`/`event_type="<القيمة المنقّطة>"` في أيّ نداء.
+
+وخدمة مالكة تكتب الحدث في outbox يُرحّله راوتر المنصّة (`_RELAYED_OUTBOXES`) مُصدِرٌ أيضاً،
+بشرطين مقروءين من الشيفرة: دالّة في الخدمة تُدرج `event_type` في الجدول ويناديها أحد باسم
+حرفيّ، ومُرحِّل في المنصّة يقرأ ذلك الاسم من الصفّ (`emit(event_type=EventType[<متغيّر>])`).
+الأسماء تُستخرَج من نداءات الخدمة، فلا اسم حدث مكتوب هنا.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -28,6 +34,12 @@ pytestmark = pytest.mark.unit
 
 _PLATFORM_ROOT = Path(__file__).resolve().parent.parent
 _EVENT_BUS = _PLATFORM_ROOT / "api" / "event_bus.py"
+_SERVICES_ROOT = _PLATFORM_ROOT.parent
+
+# جدول outbox → (الخدمة المالكة التي تكتبه، ملفّ المنصّة الذي يُرحّل صفوفه إلى `events`).
+_RELAYED_OUTBOXES: dict[str, tuple[str, str]] = {
+    "field_task_event_outbox": ("field-management-service", "api/routers/tasks.py"),
+}
 
 # أعضاء EventType المعرَّفة بلا أيّ مُصدِر في الشجرة. مفردات الحجز تتبع
 # event_publish_contracts.yaml («محجوز بلا ناشر، لا نختلق منتِجاً»). عند إضافة مُصدِر
@@ -79,6 +91,73 @@ def _is_event_type_ref(node: ast.expr) -> bool:
     )
 
 
+def _outbox_event_names(source: str, table: str) -> dict[str, int]:
+    """اسم الحدث → سطر النداء، لكلّ نداء حرفيّ لدالّة في هذا الملفّ تُدرج `event_type` في الجدول."""
+    tree = ast.parse(source)
+    insert = re.compile(rf"INSERT\s+INTO\s+{re.escape(table)}\s*\(([^)]*)\)", re.IGNORECASE)
+    writers: dict[str, int] = {}
+    for func in ast.walk(tree):
+        if not isinstance(func, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        params = [a.arg for a in (*func.args.posonlyargs, *func.args.args)]
+        if "event_type" not in params:
+            continue
+        for call in (n for n in ast.walk(func) if isinstance(n, ast.Call)):
+            sql = call.args[0] if call.args else None
+            if not (isinstance(sql, ast.Constant) and isinstance(sql.value, str)):
+                continue
+            columns = insert.search(sql.value)
+            if (
+                columns
+                and "event_type" in re.split(r"[\s,]+", columns.group(1))
+                and any(isinstance(a, ast.Name) and a.id == "event_type" for a in call.args[1:])
+            ):
+                writers[func.name] = params.index("event_type")
+    names: dict[str, int] = {}
+    for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+        position = writers.get(_callee_name(call.func))
+        if position is None:
+            continue
+        given = [a for i, a in enumerate(call.args) if i == position]
+        given += [kw.value for kw in call.keywords if kw.arg == "event_type"]
+        for node in given:
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                names[node.value] = call.lineno
+    return names
+
+
+def _relays_the_row_name(source: str) -> bool:
+    """أفي الملفّ نداء `emit(event_type=EventType[<غير حرفيّ>])` — أي يُصدِر الاسم الذي في الصفّ؟"""
+    return any(
+        _callee_name(call.func) == "emit"
+        and any(
+            kw.arg == "event_type"
+            and isinstance(kw.value, ast.Subscript)
+            and _is_event_type_ref(kw.value.value)
+            and not isinstance(kw.value.slice, ast.Constant)
+            for kw in call.keywords
+        )
+        for call in ast.walk(ast.parse(source))
+        if isinstance(call, ast.Call)
+    )
+
+
+def _relayed_owner_events() -> dict[str, list[str]]:
+    """اسم الحدث → مواضع كتابته في outbox خدمة مالكة، إن كان مُرحِّله قائماً في المنصّة."""
+    found: dict[str, list[str]] = {}
+    for table, (service, relay) in _RELAYED_OUTBOXES.items():
+        if not _relays_the_row_name((_PLATFORM_ROOT / relay).read_text(encoding="utf-8")):
+            continue
+        for path in sorted((_SERVICES_ROOT / service).rglob("*.py")):
+            if "tests" in path.parts or path.name.startswith("test_"):
+                continue
+            rel = path.relative_to(_SERVICES_ROOT).as_posix()
+            source = path.read_text(encoding="utf-8")
+            for name, line in _outbox_event_names(source, table).items():
+                found.setdefault(name, []).append(f"{rel}:{line}")
+    return found
+
+
 @lru_cache(maxsize=1)
 def _emitted_members() -> dict[str, list[str]]:
     """اسم العضو → مواضع إصداره (path:line) في شجرة المنصّة خارج الاختبارات."""
@@ -113,6 +192,9 @@ def _emitted_members() -> dict[str, list[str]]:
                 for kw in node.keywords:
                     if kw.arg == "event_type":
                         _hit(_literal(kw.value), path, node)
+    for name, places in _relayed_owner_events().items():
+        if name in members:
+            found.setdefault(name, []).extend(places)
     return found
 
 
@@ -125,6 +207,41 @@ def test_scanner_sees_known_emitters_of_every_shape():
     # EventBus.emit(event_type=EventType.NAME) و_emit(event_type=EventType.NAME.value)
     assert "TRUEUP_APPLIED" in emitted
     assert "IRRIGATION_RESERVATION_DISPATCH_REQUESTED" in emitted
+    # outbox خدمة مالكة يُرحّله راوتر المنصّة
+    assert _relayed_owner_events(), "لا حدث مقروء من _RELAYED_OUTBOXES"
+
+
+_OWNER_SOURCE = """
+async def write(conn, task, event_type, payload):
+    await conn.execute(
+        "INSERT INTO owner_outbox (task_id, event_type, payload) VALUES ($1, $2, $3)",
+        task, event_type, payload,
+    )
+
+async def create(conn, task):
+    await write(conn, task, "MADE", {})
+    await write(conn, task, event_type="CHANGED", payload={})
+"""
+
+
+def test_outbox_scan_counts_only_names_written_to_that_table():
+    """الاسم الظاهر في الملفّ لا يكفي: لا بدّ أن يبلغ عمود `event_type` في الجدول نفسه."""
+    assert set(_outbox_event_names(_OWNER_SOURCE, "owner_outbox")) == {"MADE", "CHANGED"}
+    assert _outbox_event_names(_OWNER_SOURCE, "other_outbox") == {}
+    for broken in (
+        _OWNER_SOURCE.replace("await write(", "await log("),  # لا أحد ينادي الكاتب
+        _OWNER_SOURCE.replace("(task_id, event_type, payload)", "(task_id, payload)"),
+        _OWNER_SOURCE.replace("task, event_type, payload,", "task, payload,"),
+    ):
+        assert broken != _OWNER_SOURCE
+        assert _outbox_event_names(broken, "owner_outbox") == {}
+
+
+def test_relay_scan_needs_an_emit_of_the_row_name():
+    """outbox بلا مُرحِّل لا يُصدِر شيئاً في المنصّة، فلا يُحسَب مُصدِراً."""
+    assert _relays_the_row_name('bus.emit(event_type=EventType[row["event_type"]])')
+    assert not _relays_the_row_name('bus.emit(event_type=EventType["MADE"])')
+    assert not _relays_the_row_name('kind = EventType[row["event_type"]]')
 
 
 def test_every_event_type_member_is_catalogued_or_reserved():

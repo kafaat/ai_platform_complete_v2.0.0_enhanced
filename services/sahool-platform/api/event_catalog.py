@@ -165,7 +165,7 @@ _CATALOG: dict[str, DomainEvent] = {
         name="TASK_CREATED",
         category="task",
         description_ar=(
-            "أُنشئت مهمّة من خطّة عمليّة الطقس (tasks/from-operation-plan؛ المُصدِر: routers/weather.py)."
+            "أُنشئت مهمّة حقل (المُصدِر: outbox في field-management-service، يُرحّله routers/tasks.py)."
         ),
         payload_keys=("field_id", "source", "operation"),
     ),
