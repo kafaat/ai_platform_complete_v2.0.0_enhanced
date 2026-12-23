@@ -15,20 +15,20 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8247,
+    "files_scanned": 8249,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
       "other": 2348,
-      "tests": 3003,
+      "tests": 3005,
       "web": 626
     },
-    "unmapped_artifacts": 3928,
+    "unmapped_artifacts": 3930,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4554,
+      "python_functional": 4556,
       "raw": 3693
     },
     "test_dependency_files": 2336,
@@ -49725,6 +49725,14 @@
     },
     {
       "path": "tests_v9/test_physical_effect_boundary_guard.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_pillow_imagemath_unused.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_pip_audit_ignores_have_waivers.py",
       "kind": "tests"
     },
     {
