@@ -3,10 +3,10 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `080da489a683fd973b6729679e95ad42e45085a2cbf6333cde2adc01815e179d`
+- fingerprint: `9f508e085a925bbf44e541f2ba61da75d9a714c997208b34b3af1e9f99026fec`
 - components: **37** (backend: 33)
-- route rows: **1185** → unique method/path: **1062**
-- capabilities (derived, uncurated): **849**
+- route rows: **1191** → unique method/path: **1068**
+- capabilities (derived, uncurated): **852**
 - cross-service duplicate method/paths: **12**
 - ownership conflicts (incl. TBD/alias): **0**
 - UI waivers pending U4 classification: **54**
@@ -18,11 +18,11 @@
 | actuator-service | service | execution | sahool-actuator-service | 7 | True |
 | agriai-engine | service | simulation-experimental | sahool-agriai-engine | 21 | False |
 | ai_agronomist | service | agents | sahool-ai-agronomist | 0 | True |
-| auth | service | identity | sahool-auth | 0 | True |
+| auth | service | identity | sahool-auth | 1 | True |
 | decision-service | service | decision-governance | sahool-decision-service | 44 | True |
 | edge-inference | service | edge | sahool-edge | 0 | True |
 | erp-bridge | service | erp-projection | odoo-bridge, sahool-erp-bridge | 15 | True |
-| field-management-service | service | fields-internal | sahool-field-management | 42 | True |
+| field-management-service | service | fields-internal | sahool-field-management | 43 | True |
 | field-segmentation | service | fields-boundary | sahool-field-segmentation | 0 | True |
 | frontend | frontend | user-interface | sahool-frontend | 0 | None |
 | gis-workflow-service | tool_bundle | gis-publication | — | 2 | None |
@@ -41,7 +41,7 @@
 | realtime-agent | worker | realtime-voice-experimental | sahool-realtime-agent | 0 | True |
 | realtime-session | service | realtime-control-plane-experimental | sahool-realtime-session | 0 | True |
 | remote-sensing-workspace-bff | bff | remote-sensing-workspace | sahool-remote-sensing-workspace-bff | 0 | True |
-| sahool-platform | service | platform-core | sahool-actuator-dispatch-worker, sahool-canonical-execution-learning-worker, sahool-irrigation-reservation-lifecycle-worker, sahool-model-registry-worker, sahool-phase-runtime-outbox-worker, sahool-plugin-runtime-worker, sahool-reservation-dispatch-relay-worker, sahool-water-ledger-worker | 198 | True |
+| sahool-platform | service | platform-core | sahool-actuator-dispatch-worker, sahool-canonical-execution-learning-worker, sahool-irrigation-reservation-lifecycle-worker, sahool-model-registry-worker, sahool-phase-runtime-outbox-worker, sahool-plugin-runtime-worker, sahool-reservation-dispatch-relay-worker, sahool-water-ledger-worker | 199 | True |
 | sam2-inference | service | fields-boundary | sahool-sam2-inference | 0 | True |
 | scout-ingest-service | service | ground-ingest | sahool-scout-ingest, sahool-scout-ingest-projection | 24 | True |
 | soil-service | service | soil | sahool-soil-service | 34 | True |
@@ -56,8 +56,8 @@
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1355**
-- S2 relations: CALLS=65, CONSUMES=4, EMITS=3, READS=742, ROUTES_TO=87, WRITES=454
+- ARCH-S2 dependency truth: `PASS` — edges **1365**
+- S2 relations: CALLS=68, CONSUMES=4, EMITS=3, READS=748, ROUTES_TO=87, WRITES=455
 
 ## Governance gates (U3/U4)
 

@@ -12,10 +12,17 @@ import sys
 from pathlib import Path
 
 import pytest
+from starlette.requests import Request
 
 # أسماء وحدات عامّة تتكرّر عبر الخدمات؛ تُنظَّف بالبادئة لا بالاسم المضبوط، لأنّ
 # `routers` وحدها لا تُزيل `routers.equipment` المُحمَّلة من خدمة أخرى.
 _GENERIC_ROOTS = {"main", "router_registry", "routers"}
+
+
+def received_request(path: str, headers) -> Request:
+    """A POST to ``path`` with ``headers``, for calling a route handler directly."""
+    raw = [(k.lower().encode(), v.encode()) for k, v in dict(headers).items()]
+    return Request({"type": "http", "method": "POST", "path": path, "headers": raw})
 
 
 def purge_generic_modules() -> None:

@@ -164,7 +164,8 @@ def test_chat_stamps_the_gateway_user_on_records_it_creates():
 def test_every_evidence_endpoint_passes_the_gateway_user():
     src = (ROOT / "services/ai_agronomist/main.py").read_text(encoding="utf-8")
     assert "save_pending_approval=stamp_requester(_save_pending_approval, x_user_id)" in src
-    assert src.count('x_user_id: str | None = Header(default=None, alias="X-User-Id")') == 4
+    # F180 B3: the requester is the signed user (verified token), not the X-User-Id header.
+    assert src.count("x_user_id: str | None = Depends(require_requester)") == 4
     assert src.count("x_user_id=x_user_id,") == 4
 
 

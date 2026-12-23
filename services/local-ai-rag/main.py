@@ -96,6 +96,8 @@ RAG_REINDEX_PROFILE_MANIFEST = os.getenv("RAG_REINDEX_PROFILE_MANIFEST")
 # never changes the response path.  Cutover/revoke is blocked by the S3 guard until
 # embedding/collection/live parity proof is accepted.
 RAG_RETRIEVAL_URL = os.getenv("RAG_RETRIEVAL_URL", "http://sahool-rag-retrieval:8000").rstrip("/")
+# The name this service signs as to rag-retrieval (its RAG_RETRIEVAL_ALLOWED_CALLERS).
+RAG_RETRIEVAL_CALLER = "local-ai-rag"
 RAG_RETRIEVAL_SHADOW = os.getenv("RAG_RETRIEVAL_SHADOW", "false").strip().lower() in {
     "1",
     "true",
@@ -348,6 +350,27 @@ def _document_metadata(raw: object) -> dict:
         if type(value) is int and 0 <= value <= 1_000_000:
             clean[key] = value
     return clean
+
+
+def _rag_retrieval_headers(tenant_id: str, path: str) -> dict[str, str]:
+    """Service token plus the signed tenant for one POST to rag-retrieval (F180-N06, ADR-0053).
+
+    No key configured: the bare tenant header, which the receiver accepts only in development.
+    A configured key that cannot sign raises, so an unsigned request is never sent."""
+    headers = {"X-Agent-Token": AGENT_TOKEN, "X-Tenant-Id": tenant_id}
+    key = os.getenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY", "")
+    if key:
+        headers.update(
+            tenant_assertion_headers(
+                key=key,
+                key_id=os.getenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID", "current"),
+                service=RAG_RETRIEVAL_CALLER,
+                tenant_id=tenant_id,
+                method="POST",
+                path=path,
+            )
+        )
+    return headers
 
 
 async def _bind_field_scope(tenant_id: str, field_id: str) -> dict[str, str]:
@@ -617,7 +640,7 @@ async def ingest_documents(
                 response = await client.post(
                     f"{RAG_RETRIEVAL_URL}/v1/ingest",
                     json={"chunks": wire_chunks},
-                    headers={"X-Agent-Token": AGENT_TOKEN, "X-Tenant-Id": tenant_id},
+                    headers=_rag_retrieval_headers(tenant_id, "/v1/ingest"),
                 )
         response.raise_for_status()
         answer = response.json()
@@ -839,7 +862,7 @@ async def _shadow_canonical_retrieval(
             response = await client.post(
                 f"{RAG_RETRIEVAL_URL}/v1/search",
                 json=payload,
-                headers={"X-Tenant-Id": tenant_id, "X-Agent-Token": AGENT_TOKEN},
+                headers=_rag_retrieval_headers(tenant_id, "/v1/search"),
             )
         response.raise_for_status()
         annotations = response.json().get("annotations") or []

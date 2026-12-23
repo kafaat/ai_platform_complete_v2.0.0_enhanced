@@ -54,6 +54,7 @@ if _SERVICE_DIR not in sys.path:
 from fm_scouting_drafts import reviewer_router as _scouting_draft_reviewer_router  # noqa: E402
 from fm_scouting_drafts import router as _scouting_drafts_router  # noqa: E402
 from fm_scouting_tasks import build_router as _build_scouting_router  # noqa: E402
+from fm_task_authority import build_router as _build_task_authority_router  # noqa: E402
 from fm_task_costs import router as _task_costs_router  # noqa: E402
 from fm_task_inspection import router as _task_inspection_router  # noqa: E402
 from fm_verification import router as _verification_router  # noqa: E402
@@ -232,6 +233,8 @@ async def _connect():
 # Ground-scouting tasks for vegetation anomalies (W1-20, v282): service-to-service, so they take
 # this module's service-token + tenant-assertion guard, not the gateway identity of fm_gateway.
 app.include_router(_build_scouting_router(_require_tenant, lambda: _connect()))
+# DATA-01 PR-1: the owner's task authority (create/update + event outbox, v315).
+app.include_router(_build_task_authority_router(_require_tenant, lambda: _connect()))
 
 
 @app.get("/healthz")
@@ -249,12 +252,21 @@ async def readyz(response: Response):
     production = os.getenv("SAHOOL_ENV", "development").strip().lower() in {"production", "prod"}
     assertion_key = os.getenv("FIELD_SERVICE_TENANT_ASSERTION_KEY", "")
     redis_url = os.getenv("FIELD_SERVICE_ASSERTION_REDIS_URL", "")
-    database, replay_store = await asyncio.gather(
+    database, task_event_outbox, replay_store = await asyncio.gather(
         database_ready(DATABASE_URL, table="fields", columns=_FIELD_COLUMNS),
+        # v315: every task create and change writes here in its own transaction, and no other
+        # service writes tasks. Without the table each of them answers 503.
+        database_ready(
+            DATABASE_URL,
+            table="field_task_event_outbox",
+            columns="event_id, tenant_id, task_id, event_type, task_updated_at, payload,"
+            " actor_ref, created_at, delivered_at, attempts",
+        ),
         redis_ready(redis_url) if production or redis_url else _optional_replay_store(),
     )
     dependencies = {
         "database": database,
+        "task_event_outbox": task_event_outbox,
         "service_token": bool(os.getenv("SAHOOL_AGENT_TOKEN", "").strip()),
         "caller_allowlist": bool(_ALLOWED_CALLERS) if production else True,
         "tenant_assertion": len(assertion_key) >= 32 if production else True,

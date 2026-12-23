@@ -72,6 +72,10 @@
       "source": "secrets",
       "name": "JWT_SECRET"
     },
+    "KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY": {
+      "source": "secrets",
+      "name": "KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY"
+    },
     "MFA_SECRET_ENCRYPTION_KEY": {
       "source": "secrets",
       "name": "MFA_SECRET_ENCRYPTION_KEY"
@@ -148,6 +152,10 @@
       "source": "secrets",
       "name": "QDRANT_API_KEY"
     },
+    "RAG_RETRIEVAL_TENANT_ASSERTION_KEY": {
+      "source": "secrets",
+      "name": "RAG_RETRIEVAL_TENANT_ASSERTION_KEY"
+    },
     "RASTER_S3_ACCESS_KEY": {
       "source": "secrets",
       "name": "RASTER_S3_ACCESS_KEY"
@@ -184,6 +192,10 @@
       "source": "secrets",
       "name": "REDIS_GUARDRAILS_PASSWORD"
     },
+    "REDIS_KNOWLEDGE_GRAPH_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_KNOWLEDGE_GRAPH_PASSWORD"
+    },
     "REDIS_NOTIFICATION_PASSWORD": {
       "source": "secrets",
       "name": "REDIS_NOTIFICATION_PASSWORD"
@@ -203,6 +215,10 @@
     "REDIS_PLATFORM_PASSWORD": {
       "source": "secrets",
       "name": "REDIS_PLATFORM_PASSWORD"
+    },
+    "REDIS_RAG_RETRIEVAL_PASSWORD": {
+      "source": "secrets",
+      "name": "REDIS_RAG_RETRIEVAL_PASSWORD"
     },
     "REDIS_RASTER_BACKFILL_PASSWORD": {
       "source": "secrets",

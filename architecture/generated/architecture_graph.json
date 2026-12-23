@@ -242,7 +242,7 @@
       ],
       "kind": "service",
       "incoming": 0,
-      "outgoing": 3,
+      "outgoing": 4,
       "orphan": false
     },
     {
@@ -261,7 +261,7 @@
         "services/sahool-platform"
       ],
       "kind": "service",
-      "incoming": 8,
+      "incoming": 9,
       "outgoing": 30,
       "orphan": false
     },
@@ -492,7 +492,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 2,
-      "outgoing": 0,
+      "outgoing": 1,
       "orphan": false
     },
     {
@@ -684,7 +684,7 @@
       "paths": [],
       "kind": "compose-service",
       "incoming": 2,
-      "outgoing": 3,
+      "outgoing": 4,
       "orphan": false
     },
     {
@@ -723,7 +723,7 @@
       "id": "sahool-redis",
       "paths": [],
       "kind": "compose-service",
-      "incoming": 7,
+      "incoming": 9,
       "outgoing": 0,
       "orphan": false
     },
@@ -1126,6 +1126,12 @@
     {
       "source": "mcp-servers",
       "target": "erp-bridge",
+      "kind": "code-reference",
+      "evidence": "services/mcp_servers/market_server.py"
+    },
+    {
+      "source": "mcp-servers",
+      "target": "platform",
       "kind": "code-reference",
       "evidence": "services/mcp_servers/market_server.py"
     },
@@ -1598,6 +1604,12 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-knowledge-graph",
+      "target": "sahool-redis",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.v9.yml"
+    },
+    {
       "source": "sahool-local-ai-rag",
       "target": "sahool-ollama-models",
       "kind": "compose-depends-on",
@@ -1916,6 +1928,12 @@
       "evidence": "docker-compose.v9.yml"
     },
     {
+      "source": "sahool-rag-retrieval",
+      "target": "sahool-redis",
+      "kind": "compose-depends-on",
+      "evidence": "docker-compose.v9.yml"
+    },
+    {
       "source": "sahool-raster-backfill-scan-worker",
       "target": "sahool-migrate",
       "kind": "compose-depends-on",
@@ -2225,12 +2243,12 @@
   "cycles": [],
   "summary": {
     "nodes": 114,
-    "edges": 207,
+    "edges": 210,
     "orphans": 8,
     "cycles": 0,
-    "code_edges": 57,
+    "code_edges": 58,
     "contract_edges": 12,
-    "compose_edges": 138
+    "compose_edges": 140
   },
-  "content_sha256": "5e23ee3aba3847ab696cfa40f30cefeb22c0af9b5d920825d51120dcc39404f6"
+  "content_sha256": "e9753fc68b7ab58eda602aa3ea80560d0fe54f50d25a7006e9fc88ad19722a82"
 }

@@ -42,6 +42,7 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
+from api.farm_scope import on_the_fields_farm
 from api.field_context import _resolve_recommendation_policy
 from api.field_models import FieldRecommendationRequest
 from api.idempotency import _idem_key, _idempotent, model_digest
@@ -232,6 +233,7 @@ async def recommendations(
     # تحقّق tenant isolation
     if req.tenant_id != user.tenant_id:
         raise HTTPException(status_code=403, detail="Cross-tenant recommendation request forbidden")
+    req = await on_the_fields_farm(user, req)
 
     api_req = ApiRequest(
         user=user,
@@ -261,6 +263,7 @@ async def recommendations_for_field(
     المستأجر عبر validate_observations ثمّ نستدعي المحرّك الحقيقيّ نفسه. صدق:
     عند نقص الملاحظات تُعاد توصية «محجوبة/محدودة» تُبيّن ما يلزم قياسه — لا
     سيناريو مفبرَك، وهو السلوك المُصمَّم لبوّابة الجودة."""
+    req = await on_the_fields_farm(user, req)
     import os as _os
     from pathlib import Path as _Path
 
@@ -317,9 +320,8 @@ async def recommendations_for_field(
         user=user,
         payload={
             "tenant_id": user.tenant_id,
-            # لا نخلط farm_id بـfield_id (كيانان مختلفان؛ authorize يفحص
-            # farm_ids_access). نمرّره كما هو؛ المستخدم محدود الصلاحيّة يُرسله،
-            # وذو الوصول الشامل (farm_ids_access فارغة) يمرّ بـ"".
+            # لا نخلط farm_id بـfield_id (كيانان مختلفان): هذه مزرعة الحقل المخزَّنة خادميّاً
+            # (on_the_fields_farm)، لا ما يدّعيه العميل؛ "" لحقل قديم بلا مزرعة مسجَّلة.
             "farm_id": req.farm_id,
             "field_id": req.field_id,
             "crop": req.crop,

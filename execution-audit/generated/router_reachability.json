@@ -82,7 +82,7 @@
     },
     {
       "kind": "app",
-      "line": 107,
+      "line": 110,
       "module": "services.ai_agronomist.main",
       "node_id": "services.ai_agronomist.main:app",
       "route_count": 13,
@@ -199,7 +199,7 @@
     },
     {
       "kind": "app",
-      "line": 144,
+      "line": 150,
       "module": "services.decision-service.main",
       "node_id": "services.decision-service.main:app",
       "route_count": 74,
@@ -316,7 +316,7 @@
     },
     {
       "kind": "app",
-      "line": 28,
+      "line": 32,
       "module": "services.knowledge-graph.main",
       "node_id": "services.knowledge-graph.main:app",
       "route_count": 7,
@@ -325,7 +325,7 @@
     },
     {
       "kind": "app",
-      "line": 1118,
+      "line": 1141,
       "module": "services.local-ai-rag.main",
       "node_id": "services.local-ai-rag.main:app",
       "route_count": 5,
@@ -424,7 +424,7 @@
     },
     {
       "kind": "app",
-      "line": 54,
+      "line": 59,
       "module": "services.rag-retrieval.main",
       "node_id": "services.rag-retrieval.main:app",
       "route_count": 5,
@@ -991,7 +991,7 @@
     },
     {
       "kind": "router",
-      "line": 31,
+      "line": 32,
       "module": "services.sahool-platform.api.routers.decision_review",
       "node_id": "services.sahool-platform.api.routers.decision_review:router",
       "route_count": 16,
@@ -1342,10 +1342,10 @@
     },
     {
       "kind": "router",
-      "line": 45,
+      "line": 49,
       "module": "services.sahool-platform.api.routers.harvest_traceability",
       "node_id": "services.sahool-platform.api.routers.harvest_traceability:router",
-      "route_count": 5,
+      "route_count": 6,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -1585,10 +1585,10 @@
     },
     {
       "kind": "router",
-      "line": 48,
+      "line": 56,
       "module": "services.sahool-platform.api.routers.notifications",
       "node_id": "services.sahool-platform.api.routers.notifications:router",
-      "route_count": 4,
+      "route_count": 5,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -1765,7 +1765,7 @@
     },
     {
       "kind": "router",
-      "line": 22,
+      "line": 29,
       "module": "services.sahool-platform.api.routers.rbac",
       "node_id": "services.sahool-platform.api.routers.rbac:router",
       "route_count": 3,
@@ -1783,7 +1783,7 @@
     },
     {
       "kind": "router",
-      "line": 66,
+      "line": 67,
       "module": "services.sahool-platform.api.routers.recommendations",
       "node_id": "services.sahool-platform.api.routers.recommendations:router",
       "route_count": 8,
@@ -1792,7 +1792,7 @@
     },
     {
       "kind": "router",
-      "line": 28,
+      "line": 29,
       "module": "services.sahool-platform.api.routers.regional_bulletin",
       "node_id": "services.sahool-platform.api.routers.regional_bulletin:router",
       "route_count": 1,
@@ -1954,7 +1954,7 @@
     },
     {
       "kind": "router",
-      "line": 27,
+      "line": 28,
       "module": "services.sahool-platform.api.routers.simple_farm_book",
       "node_id": "services.sahool-platform.api.routers.simple_farm_book:router",
       "route_count": 7,
@@ -1990,7 +1990,7 @@
     },
     {
       "kind": "router",
-      "line": 38,
+      "line": 42,
       "module": "services.sahool-platform.api.routers.tasks",
       "node_id": "services.sahool-platform.api.routers.tasks:router",
       "route_count": 2,
@@ -2080,7 +2080,7 @@
     },
     {
       "kind": "router",
-      "line": 47,
+      "line": 48,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -2538,7 +2538,7 @@
       "symbol": "app"
     }
   ],
-  "include_edge_count": 94,
+  "include_edge_count": 97,
   "include_edges": [
     {
       "expression": "_tmp",
@@ -2551,7 +2551,7 @@
     },
     {
       "expression": "scouting_drafts.router",
-      "line": 125,
+      "line": 128,
       "module": "services/ai_agronomist/main.py",
       "prefix": null,
       "resolved": true,
@@ -2569,7 +2569,7 @@
     },
     {
       "expression": "_task_inspection_router",
-      "line": 61,
+      "line": 62,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2578,7 +2578,7 @@
     },
     {
       "expression": "_verification_router",
-      "line": 62,
+      "line": 63,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2587,7 +2587,7 @@
     },
     {
       "expression": "_task_costs_router",
-      "line": 63,
+      "line": 64,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2596,7 +2596,7 @@
     },
     {
       "expression": "_scouting_drafts_router",
-      "line": 64,
+      "line": 65,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2605,7 +2605,7 @@
     },
     {
       "expression": "_scouting_draft_reviewer_router",
-      "line": 65,
+      "line": 66,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": true,
@@ -2614,11 +2614,29 @@
     },
     {
       "expression": "_build_scouting_router(_require_tenant, lambda: _connect())",
-      "line": 234,
+      "line": 235,
       "module": "services/field-management-service/main.py",
       "prefix": null,
       "resolved": false,
       "source": "services.field-management-service.main:app",
+      "target": null
+    },
+    {
+      "expression": "_build_task_authority_router(_require_tenant, lambda: _connect())",
+      "line": 237,
+      "module": "services/field-management-service/main.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.field-management-service.main:app",
+      "target": null
+    },
+    {
+      "expression": "fm_task_authority.build_router(lambda: TENANT, connect)",
+      "line": 539,
+      "module": "services/field-management-service/tests/test_field_task_routes_unit.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.field-management-service.tests.test_field_task_routes_unit:<dynamic-source>",
       "target": null
     },
     {
@@ -2902,7 +2920,7 @@
     },
     {
       "expression": "gis_cloud_native.router",
-      "line": 479,
+      "line": 480,
       "module": "services/sahool-platform/tests/test_governance_modules.py",
       "prefix": null,
       "resolved": false,
@@ -3162,6 +3180,15 @@
       "target": null
     },
     {
+      "expression": "routes.router",
+      "line": 321,
+      "module": "services/sahool-platform/tests/test_specialty_authority.py",
+      "prefix": null,
+      "resolved": false,
+      "source": "services.sahool-platform.tests.test_specialty_authority:<dynamic-source>",
+      "target": null
+    },
+    {
       "expression": "compat_gateway.router",
       "line": 53,
       "module": "services/sahool-platform/tests/test_t4_raster_compat_proxy_auth.py",
@@ -3181,7 +3208,7 @@
     },
     {
       "expression": "mod.router",
-      "line": 111,
+      "line": 127,
       "module": "services/sahool-platform/tests/test_task_update_idempotency.py",
       "prefix": null,
       "resolved": false,
@@ -3387,7 +3414,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "b0a8af0fa139104cd0b014acc3169ab2d1712aa5cda432139d674b6ed584305e",
+  "inventory_sha256": "df02228d4988ba02477938e2ac01d15c4b7de2f76d29e00f749d039150355e25",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4183,7 +4210,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 31,
+      "line": 32,
       "module": "services.sahool-platform.api.routers.decision_review",
       "node_id": "services.sahool-platform.api.routers.decision_review:router",
       "route_count": 16,
@@ -4573,10 +4600,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 45,
+      "line": 49,
       "module": "services.sahool-platform.api.routers.harvest_traceability",
       "node_id": "services.sahool-platform.api.routers.harvest_traceability:router",
-      "route_count": 5,
+      "route_count": 6,
       "safe_to_delete": false,
       "symbol": "router"
     },
@@ -4843,10 +4870,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 48,
+      "line": 56,
       "module": "services.sahool-platform.api.routers.notifications",
       "node_id": "services.sahool-platform.api.routers.notifications:router",
-      "route_count": 4,
+      "route_count": 5,
       "safe_to_delete": false,
       "symbol": "router"
     },
@@ -5043,7 +5070,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 22,
+      "line": 29,
       "module": "services.sahool-platform.api.routers.rbac",
       "node_id": "services.sahool-platform.api.routers.rbac:router",
       "route_count": 3,
@@ -5063,7 +5090,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 66,
+      "line": 67,
       "module": "services.sahool-platform.api.routers.recommendations",
       "node_id": "services.sahool-platform.api.routers.recommendations:router",
       "route_count": 8,
@@ -5073,7 +5100,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 28,
+      "line": 29,
       "module": "services.sahool-platform.api.routers.regional_bulletin",
       "node_id": "services.sahool-platform.api.routers.regional_bulletin:router",
       "route_count": 1,
@@ -5253,7 +5280,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 27,
+      "line": 28,
       "module": "services.sahool-platform.api.routers.simple_farm_book",
       "node_id": "services.sahool-platform.api.routers.simple_farm_book:router",
       "route_count": 7,
@@ -5293,7 +5320,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 38,
+      "line": 42,
       "module": "services.sahool-platform.api.routers.tasks",
       "node_id": "services.sahool-platform.api.routers.tasks:router",
       "route_count": 2,
@@ -5393,7 +5420,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 47,
+      "line": 48,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -5788,7 +5815,7 @@
   "runtime_verified": false,
   "safe_automatic_deletions": 0,
   "schema_version": 1,
-  "unresolved_include_count": 85,
+  "unresolved_include_count": 88,
   "unresolved_includes": [
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -5809,10 +5836,26 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/field-management-service/main.py",
-      "line": 234,
+      "line": 235,
       "module": "services.field-management-service.main",
       "source": "services.field-management-service.main:app",
       "target_expression": "_build_scouting_router(_require_tenant, lambda: _connect())"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/field-management-service/main.py",
+      "line": 237,
+      "module": "services.field-management-service.main",
+      "source": "services.field-management-service.main:app",
+      "target_expression": "_build_task_authority_router(_require_tenant, lambda: _connect())"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/field-management-service/tests/test_field_task_routes_unit.py",
+      "line": 539,
+      "module": "services.field-management-service.tests.test_field_task_routes_unit",
+      "source": null,
+      "target_expression": "fm_task_authority.build_router(lambda: TENANT, connect)"
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
@@ -6065,7 +6108,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_governance_modules.py",
-      "line": 479,
+      "line": 480,
       "module": "services.sahool-platform.tests.test_governance_modules",
       "source": null,
       "target_expression": "gis_cloud_native.router"
@@ -6296,6 +6339,14 @@
     },
     {
       "classification": "review_only_dynamic_or_unresolved_include",
+      "file": "services/sahool-platform/tests/test_specialty_authority.py",
+      "line": 321,
+      "module": "services.sahool-platform.tests.test_specialty_authority",
+      "source": null,
+      "target_expression": "routes.router"
+    },
+    {
+      "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_t4_raster_compat_proxy_auth.py",
       "line": 53,
       "module": "services.sahool-platform.tests.test_t4_raster_compat_proxy_auth",
@@ -6313,7 +6364,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_task_update_idempotency.py",
-      "line": 111,
+      "line": 127,
       "module": "services.sahool-platform.tests.test_task_update_idempotency",
       "source": null,
       "target_expression": "mod.router"

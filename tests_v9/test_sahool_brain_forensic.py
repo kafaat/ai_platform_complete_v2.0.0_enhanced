@@ -142,6 +142,7 @@ def test_recommendation_bridge_adds_provenance_context_and_fail_closed_auth() ->
         role=UserRole.MANAGER,
         name_ar="مدير",
         farm_ids_access=["farm-a"],
+        farm_scope_loaded=True,  # F180-N06: the server's grants, not a client list
     )
     base = {"rec_id": "rec-1", "base": {"headline_ar": "اروِ 20 مم"}}
     history = [

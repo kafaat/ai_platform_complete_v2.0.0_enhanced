@@ -15,7 +15,7 @@ its own audit contract — this route only performs the single terminal transiti
 from __future__ import annotations
 
 from core.authorization import Permission
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api.decision_service_client import list_review_queue as ds_list_review_queue
@@ -27,11 +27,19 @@ from api.irrigation_engineering_workspace import (
     missing_manual_plan_constraints,
 )
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
+from api.routers.rbac import signed_review_approver
 
 router = APIRouter()
 
 _ENGINE_DOWN_CODES = {502, 503, 504}
 _REVIEW_STATES = {"approve": "approved", "reject": "rejected"}
+
+
+def _reraise(exc: HTTPException, unavailable: str):
+    """decision-service down → 503 with ``unavailable``; its own refusals propagate verbatim."""
+    if exc.status_code in _ENGINE_DOWN_CODES:
+        raise HTTPException(status_code=503, detail=unavailable) from exc
+    raise exc
 
 
 class DecisionReviewRequest(BaseModel):
@@ -66,11 +74,7 @@ async def get_decision_review_queue(
             **({"field_id": field_id, "season_id": season_id} if field_id and season_id else {}),
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service unavailable — review queue not read"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service unavailable — review queue not read")
     validate_review_queue(result, str(user.tenant_id), field_id, season_id)
     return result
 
@@ -91,11 +95,7 @@ async def get_decision_agronomic_evidence_boundary(
             decision_id, tenant_id=str(user.tenant_id) if user.tenant_id else None
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service unavailable — evidence not read"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service unavailable — evidence not read")
     proven = (
         result.get("authoritative") is True
         and result.get("persisted") is True
@@ -116,6 +116,7 @@ async def review_decision_candidate(
     decision_id: str,
     req: DecisionReviewRequest,
     user: UserSchema = Depends(require_permission(Permission.DECISION_APPROVE)),
+    request: Request = None,  # FastAPI injects it; None only for a direct in-process call
 ):
     """WX-10.7 — مراجعة مُصرَّح بها لمرشّح ``pending_approval`` → ``approved|rejected``.
 
@@ -123,21 +124,18 @@ async def review_decision_candidate(
     النقطة تفرض *مَن* يراجع (``DECISION_APPROVE``) وتُمرّر فقط؛ tenant من الـJWT، ``reviewed_by``
     من المستخدم. **fail-closed:** نجاحٌ بإثبات الخدمة فقط (آمِر مُدام، المستأجر والقرار والمراجِع
     والنَّسَب والبصمة مطابقة، state حالةُ الإجراء المطلوب)، وإلّا 503. لا تنفيذ."""
+    approver, token = await signed_review_approver(request, user, decision_id, req.action)
     payload = req.model_dump()  # كلُّ حقول الطلب، ومنها بصمةُ النسخة المعروضة ومفتاحُ عدم التكرار
     try:
         result = await ds_review_decision(
             decision_id,
             payload,
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
-            reviewed_by=user.user_id,
+            reviewed_by=approver.user_id,
+            **token,
         )
     except HTTPException as exc:
-        # decision-service unavailable → fail closed as 503; 404/409/422 propagate verbatim.
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service unavailable — review not applied"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service unavailable — review not applied")
 
     # fail-closed proof — a review is successful ONLY when the service proves the authoritative
     # transition of the same record with a real audit row. The platform never synthesizes this.
@@ -209,11 +207,7 @@ async def create_decision_execution_plan(
             created_by=user.user_id,
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service execution planning unavailable"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service execution planning unavailable")
     proven = (
         result.get("authoritative") is True
         and result.get("persisted") is True
@@ -336,11 +330,7 @@ async def authorize_execution_plan_dispatch(
             authorized_by=user.user_id,
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service dispatch authorization unavailable"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service dispatch authorization unavailable")
     require_authoritative_response(
         # A caller without a tenant has nothing a receipt can be bound to: fail closed.
         result if user.tenant_id else None,
@@ -397,11 +387,7 @@ async def create_authorized_execution_request(
             requested_by=user.user_id,
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service execution unavailable"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service execution unavailable")
     require_authoritative_response(
         result,
         tenant_id=str(user.tenant_id),
@@ -460,11 +446,7 @@ async def verify_execution_outcome_boundary(
             verified_by=user.user_id,
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service outcome verification unavailable"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service outcome verification unavailable")
     require_authoritative_response(
         result if user.tenant_id else None,
         tenant_id=str(user.tenant_id),
@@ -518,11 +500,7 @@ async def create_learning_attribution_boundary(
             attributed_by=user.user_id,
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service learning attribution unavailable"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service learning attribution unavailable")
     require_authoritative_response(
         result if user.tenant_id else None,
         tenant_id=str(user.tenant_id),
@@ -569,11 +547,7 @@ async def read_calibration_dataset_boundary(
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service calibration dataset unavailable"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service calibration dataset unavailable")
     proven = (
         result.get("authoritative") is True
         and result.get("persisted") is True
@@ -620,11 +594,7 @@ async def register_model_evaluation_boundary(
             evaluated_by=user.user_id,
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service evaluation registry unavailable"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service evaluation registry unavailable")
     proven = (
         result.get("authoritative") is True
         and result.get("persisted") is True
@@ -671,11 +641,7 @@ async def register_model_promotion_decision_boundary(
             decided_by=user.user_id,
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service promotion decision unavailable"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service promotion decision unavailable")
     proven = (
         result.get("authoritative") is True
         and result.get("persisted") is True
@@ -716,11 +682,7 @@ async def register_model_activation_request_boundary(
             requested_by=user.user_id,
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service activation request unavailable"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service activation request unavailable")
     proven = (
         result.get("authoritative") is True
         and result.get("persisted") is True
@@ -766,11 +728,7 @@ async def review_model_activation_request_boundary(
             reviewed_by=user.user_id,
         )
     except HTTPException as exc:
-        if exc.status_code in _ENGINE_DOWN_CODES:
-            raise HTTPException(
-                status_code=503, detail="decision-service activation review unavailable"
-            ) from exc
-        raise
+        _reraise(exc, "decision-service activation review unavailable")
     proven = (
         result.get("authoritative") is True
         and result.get("persisted") is True

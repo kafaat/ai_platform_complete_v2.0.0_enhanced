@@ -22,7 +22,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Header, HTTPException
+from fastapi import Depends, HTTPException, Request
+
+from shared.security.gateway_deps import (
+    AssertionChannel,
+    VerifiedIdentity,
+    require_internal_tenant,
+    verified_approver,
+    verified_user_id,
+)
 
 from . import approval
 from .agent_stores import SCOUTING_DRAFT_FIELDS, ApprovalStore, is_scoped_draft
@@ -71,12 +79,48 @@ def is_approver_role(x_user_role: str | None) -> bool:
     return (x_user_role or "").strip().lower() in APPROVER_ROLES
 
 
-def require_approver_role(
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
-) -> str:
-    if not is_approver_role(x_user_role):
+def require_approver_role(role: str | None) -> str:
+    """The approver's role, from the signed identity (``gateway_deps.verified_approver``), never
+    from an ``X-User-Role`` header the caller can write (F180 B3)."""
+    if not is_approver_role(role):
         raise HTTPException(status_code=403, detail="approver_role_required")
-    return (x_user_role or "").strip().lower()
+    return (role or "").strip().lower()
+
+
+# F180-N06 (ADR-0053): the advisor and approval routes no longer take the tenant from a bare
+# X-Tenant-Id. Users come through the gateway, which forwards their access token (verified
+# here); a service must sign the W0-05 tenant assertion with this hop's key. No service caller
+# exists today, so the allowlist starts empty.
+ADVISOR_TENANT = AssertionChannel(
+    name="ai-agronomist",
+    key_env="AI_AGRONOMIST_TENANT_ASSERTION_KEY",
+    allowed_env="AI_AGRONOMIST_ALLOWED_CALLERS",
+    default_allowed=(),
+)
+require_advisor_tenant = require_internal_tenant(ADVISOR_TENANT)
+
+
+# F180 B3 (owner decision 2026-12-23): the approver's id and role come from the signed access
+# token (gateway_deps.verified_approver), bound to the route's tenant; X-User-Id / X-User-Role
+# are ignored when it exists, and production without it is 401.
+def require_approver(
+    request: Request, tenant: str = Depends(require_advisor_tenant)
+) -> VerifiedIdentity:
+    return verified_approver(request, tenant=tenant)
+
+
+def require_approver_user(approver: VerifiedIdentity = Depends(require_approver)) -> str:
+    return approver.user_id
+
+
+def require_signed_approver_role(approver: VerifiedIdentity = Depends(require_approver)) -> str:
+    return require_approver_role(approver.role)
+
+
+def require_requester(request: Request) -> str | None:
+    """The requester stamped on approvals this request creates: the signed user, never a
+    forgeable header in production (self-approval compares it with the signed approver)."""
+    return verified_user_id(request)
 
 
 def visible_pending(

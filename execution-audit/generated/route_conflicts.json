@@ -9,7 +9,7 @@
       "registrations": [
         {
           "function": "root",
-          "line": 305,
+          "line": 317,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/",
@@ -55,7 +55,7 @@
       "registrations": [
         {
           "function": "contract",
-          "line": 632,
+          "line": 638,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/contract",
@@ -63,7 +63,7 @@
         },
         {
           "function": "contract",
-          "line": 281,
+          "line": 293,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/contract",
@@ -110,7 +110,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 243,
+          "line": 246,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/health",
@@ -142,7 +142,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 1258,
+          "line": 1281,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/health",
@@ -150,7 +150,7 @@
         },
         {
           "function": "health",
-          "line": 967,
+          "line": 938,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/health",
@@ -261,7 +261,7 @@
         },
         {
           "function": "healthz",
-          "line": 159,
+          "line": 162,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/healthz",
@@ -277,7 +277,7 @@
         },
         {
           "function": "healthz",
-          "line": 567,
+          "line": 573,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/healthz",
@@ -293,7 +293,7 @@
         },
         {
           "function": "healthz",
-          "line": 238,
+          "line": 241,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/healthz",
@@ -325,7 +325,7 @@
         },
         {
           "function": "healthz",
-          "line": 181,
+          "line": 196,
           "method": "GET",
           "module": "services/knowledge-graph/main.py",
           "path": "/healthz",
@@ -333,7 +333,7 @@
         },
         {
           "function": "healthz",
-          "line": 1240,
+          "line": 1263,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/healthz",
@@ -349,7 +349,7 @@
         },
         {
           "function": "health",
-          "line": 967,
+          "line": 938,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/healthz",
@@ -389,7 +389,7 @@
         },
         {
           "function": "healthz",
-          "line": 224,
+          "line": 229,
           "method": "GET",
           "module": "services/rag-retrieval/main.py",
           "path": "/healthz",
@@ -508,7 +508,7 @@
         },
         {
           "function": "metrics",
-          "line": 426,
+          "line": 429,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/metrics",
@@ -548,7 +548,7 @@
         },
         {
           "function": "metrics",
-          "line": 186,
+          "line": 201,
           "method": "GET",
           "module": "services/knowledge-graph/main.py",
           "path": "/metrics",
@@ -556,7 +556,7 @@
         },
         {
           "function": "metrics",
-          "line": 229,
+          "line": 234,
           "method": "GET",
           "module": "services/rag-retrieval/main.py",
           "path": "/metrics",
@@ -643,7 +643,7 @@
         },
         {
           "function": "readyz",
-          "line": 488,
+          "line": 491,
           "method": "GET",
           "module": "services/ai_agronomist/main.py",
           "path": "/readyz",
@@ -659,7 +659,7 @@
         },
         {
           "function": "readyz",
-          "line": 572,
+          "line": 578,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/readyz",
@@ -675,7 +675,7 @@
         },
         {
           "function": "readyz",
-          "line": 248,
+          "line": 251,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/readyz",
@@ -707,7 +707,7 @@
         },
         {
           "function": "readyz",
-          "line": 203,
+          "line": 218,
           "method": "GET",
           "module": "services/knowledge-graph/main.py",
           "path": "/readyz",
@@ -715,7 +715,7 @@
         },
         {
           "function": "readyz",
-          "line": 1263,
+          "line": 1286,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/readyz",
@@ -731,7 +731,7 @@
         },
         {
           "function": "readyz",
-          "line": 980,
+          "line": 951,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/readyz",
@@ -771,7 +771,7 @@
         },
         {
           "function": "readyz",
-          "line": 290,
+          "line": 295,
           "method": "GET",
           "module": "services/rag-retrieval/main.py",
           "path": "/readyz",
@@ -898,7 +898,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 561,
+          "line": 567,
           "method": "GET",
           "module": "services/decision-service/main.py",
           "path": "/runtime-identity",
@@ -977,7 +977,7 @@
         },
         {
           "function": "mcp_tools_list",
-          "line": 791,
+          "line": 762,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools",
@@ -1016,7 +1016,7 @@
       "registrations": [
         {
           "function": "api_search_products",
-          "line": 898,
+          "line": 869,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/products",
@@ -1101,7 +1101,7 @@
       "registrations": [
         {
           "function": "ingest_endpoint",
-          "line": 1179,
+          "line": 1202,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/ingest",
@@ -1109,7 +1109,7 @@
         },
         {
           "function": "ingest",
-          "line": 330,
+          "line": 353,
           "method": "POST",
           "module": "services/rag-retrieval/main.py",
           "path": "/v1/ingest",
@@ -1132,7 +1132,7 @@
         },
         {
           "function": "mcp_tools_call",
-          "line": 845,
+          "line": 816,
           "method": "POST",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools/call",
@@ -1171,7 +1171,7 @@
       "registrations": [
         {
           "function": "query",
-          "line": 557,
+          "line": 560,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/query",
@@ -1179,7 +1179,7 @@
         },
         {
           "function": "query_endpoint",
-          "line": 1162,
+          "line": 1185,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/query",
@@ -1202,7 +1202,7 @@
         },
         {
           "function": "recommend",
-          "line": 617,
+          "line": 620,
           "method": "POST",
           "module": "services/ai_agronomist/main.py",
           "path": "/v1/recommend",
@@ -1214,8 +1214,8 @@
   "hard_conflict_count": 0,
   "hard_conflicts": [],
   "production_certified": false,
-  "route_count": 1167,
-  "route_inventory_sha256": "3f89e7453645f39793197cc88edba91163108e38e02fc9fbb7ed6007ff1eb5d3",
+  "route_count": 1173,
+  "route_inventory_sha256": "b12b2a2663066fec7ef843bb80c8398609f7e5468ebe30f5e0d361379740ba81",
   "runtime_verified": false,
   "schema_version": 1
 }

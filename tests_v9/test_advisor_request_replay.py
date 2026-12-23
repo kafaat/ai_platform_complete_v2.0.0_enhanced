@@ -19,6 +19,7 @@ from services.ai_agronomist.agent_stores import (
     AdvisorResponseNotRetained,
     RedisAdvisorRequestStore,
 )
+from tests_v9.conftest import make_token
 from tests_v9.test_redis_acl_per_service import _live_binary, _login, _password_for, _running_server
 
 pytestmark = pytest.mark.unit
@@ -544,7 +545,8 @@ async def test_a_response_at_the_size_limit_is_retained(monkeypatch, advisor):
 
 async def test_denied_field_access_leaves_new_key_unused(monkeypatch, advisor):
     client, redis, audit, _ = advisor
-    authorization = "Bearer gateway-session"
+    # A real signed session: the advisor verifies it (F180-N06) before forwarding it unchanged.
+    authorization = "Bearer " + make_token(user_id="farmer-1", role="farmer", tenant_id=TENANT)
     headers = {**HEADERS, "Authorization": authorization}
     permitted = False
 

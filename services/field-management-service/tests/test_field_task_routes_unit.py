@@ -521,3 +521,57 @@ def test_approval_refuses_a_reviewed_version_that_is_not_the_newest(monkeypatch)
     # Control: with the submitted version still the newest, the same approval is recorded.
     status, _, appended = _approve_against(monkeypatch, [V1], events, 1)
     assert status is None and len(appended) == 1
+
+
+# ── the task authority (DATA-01): the platform alone ────────────────────────
+
+
+def _task_authority_client(calls):
+    import fm_task_authority
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    async def connect():
+        calls.append("connect")
+        raise RuntimeError("no database in a unit test")
+
+    app = FastAPI()
+    app.include_router(fm_task_authority.build_router(lambda: TENANT, connect))
+    return TestClient(app)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        (
+            "POST",
+            "/internal/field-tasks/tasks",
+            {"field_id": "f", "task_type": "t", "source_event_type": "s"},
+        ),
+        ("PATCH", f"/internal/field-tasks/tasks/{TENANT}", {"notes": "n", "acting_user_id": "7"}),
+        ("GET", "/internal/field-tasks/events", None),
+        ("POST", "/internal/field-tasks/events/ack", {"event_ids": [TENANT]}),
+    ],
+)
+def test_only_the_platform_may_use_the_task_authority(method, path, body):
+    """Other callers of this service hold the same token; none may write tasks, name the acting
+    user or ack the platform's events. They are refused before any connection is opened."""
+    headers = {"Idempotency-Key": "k" * 20}
+    for caller in (
+        "sahool-vegetation-analysis",
+        "video-analysis",
+        "sahool-bff",
+        "local-ai-rag",
+        "",
+    ):
+        calls: list[str] = []
+        resp = _task_authority_client(calls).request(
+            method, path, json=body, headers={**headers, "X-Service-Name": caller}
+        )
+        assert (resp.status_code, calls) == (403, []), (caller, resp.text)
+    calls = []
+    resp = _task_authority_client(calls).request(
+        method, path, json=body, headers={**headers, "X-Service-Name": "sahool-platform"}
+    )
+    # The platform passes the check and reaches the store (here: unavailable).
+    assert (resp.status_code, calls) == (503, ["connect"]), resp.text

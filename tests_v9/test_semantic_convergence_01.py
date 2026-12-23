@@ -149,7 +149,10 @@ def test_knowledge_graph_unavailability_is_declared_not_disguised():
 def test_cross_service_tenant_forwarding_keeps_its_stated_reason():
     """ترويسةٌ بلا سببٍ مكتوب تُحذَف في أوّل تنظيف — والسبب هو الحارس الحقيقيّ."""
     source = RUNTIME.read_text(encoding="utf-8")
-    assert source.count('"X-Tenant-Id": tenant_id') >= 2
+    # F180-N06 (ADR-0053): both calls carry the tenant through the one signing helper.
+    for hop in ("KNOWLEDGE_GRAPH", "RAG_RETRIEVAL"):
+        assert source.count(f'"{hop}_TENANT_ASSERTION_KEY"') == 1
+    assert source.count("_hop_tenant_headers(") == 3  # the definition and its two calls
     assert "SEC-3" in source, "سبب تمرير المستأجر إلى rag-retrieval"
     assert "C2:" in source, "سبب تمرير المستأجر إلى knowledge-graph"
 

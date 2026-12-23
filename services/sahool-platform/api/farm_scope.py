@@ -42,6 +42,9 @@ from __future__ import annotations
 import logging
 import os
 
+from core.authorization import Permission, authorize, farm_restriction
+from fastapi import HTTPException
+
 logger = logging.getLogger(__name__)
 
 FLAG = "SAHOOL_FARM_SCOPE_ENFORCE"
@@ -95,6 +98,101 @@ async def load_farm_scope(conn, user) -> bool:
     user.farm_access_all = role == "owner"
     user.farm_scope_loaded = True
     return True
+
+
+FARM_SCOPE_UNAVAILABLE = "farm_scope_unavailable"
+
+
+async def require_server_farm_scope(conn, user) -> None:
+    """Hydrate ``user``'s farm scope from the server for a reader that limits by farm, whatever
+    ``SAHOOL_FARM_SCOPE_ENFORCE`` says (F180-N06, ADR-0053).
+
+    An absent scope never means every farm: the owner keeps every farm of the tenant (as
+    :func:`load_farm_scope` and ``sc_farm_visible`` define it), any other role gets exactly its
+    active grants, and no grant means no farm. Without v287 a non-owner's farms cannot be known,
+    so the request is refused (503) rather than widened. Called inside ``tenant_connection``
+    (the grant read is under RLS). It does not set ``app.enforce_farm_scope``: the RLS switch
+    stays with the operator flag.
+    """
+    if user.farm_scope_loaded:
+        return
+    role = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if role == "owner":
+        user.farm_ids_access = []
+        user.farm_access_all = True
+        user.farm_scope_loaded = True
+        return
+    if not await schema_present(conn):
+        raise HTTPException(503, FARM_SCOPE_UNAVAILABLE)
+    rows = await conn.fetch(_GRANTS, str(user.tenant_id), str(user.user_id))
+    user.farm_ids_access = [str(r["farm_id"]) for r in rows]
+    user.farm_access_all = False
+    user.farm_scope_loaded = True
+
+
+def allowed_on_server_farm(user, permission, farm_id: str | None) -> bool:
+    """``permission`` on ``farm_id`` with the farm scope the server gave ``user``.
+
+    F180-N06 (ADR-0053): a farm is decided only on a scope hydrated from the server
+    (:func:`require_server_farm_scope`); an absent scope is a refusal, never "every farm".
+    """
+    if farm_id is not None and not user.farm_scope_loaded:
+        return False
+    return authorize(user, permission, farm_id=farm_id).allowed
+
+
+async def on_the_fields_farm(user, req):
+    """``req`` with the farm its field is stored on, after checking the caller may ask for it.
+
+    F180-N06: the farm is derived from ``field_id`` on the server, so leaving it out, or naming
+    another farm the caller holds, never opens a field. The scope is the server's grants whatever
+    ``SAHOOL_FARM_SCOPE_ENFORCE`` says; the owner keeps every farm. A legacy field with no farm
+    recorded is decided on the farm the request names. No database: the scope stays absent and
+    the core refuses a named farm; one that is left out is refused here, except for the owner.
+    """
+    from api import platform_runtime  # it imports this module
+
+    farm_id = req.farm_id or ""
+    owner = getattr(user.role, "value", user.role) == "owner"
+    if platform_runtime._DB_POOL is None:
+        if not farm_id and not owner:
+            raise HTTPException(503, FARM_SCOPE_UNAVAILABLE)
+        return req
+    async with platform_runtime.tenant_connection(user) as conn:
+        await require_server_farm_scope(conn, user)
+        field = await conn.fetchrow(
+            "SELECT farm_id FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
+            req.field_id,
+            str(user.tenant_id),
+        )
+    if field is None:
+        if not owner:
+            raise HTTPException(404, "field_not_found")
+        return req
+    stored = field["farm_id"]
+    if stored is None:
+        return req
+    if not allowed_on_server_farm(user, Permission.RECOMMENDATION_REQUEST, stored):
+        raise HTTPException(403, "farm_access_denied")
+    if farm_id and farm_id != stored:
+        raise HTTPException(422, "field_not_in_farm")
+    return req.model_copy(update={"farm_id": stored})
+
+
+async def farm_scoped(conn, user, where: str, args: list, farm_sql: str) -> tuple[str, list]:
+    """Limit a read to the farms the server gives ``user`` (F180-N06, ADR-0053).
+
+    ``farm_sql`` is the row's farm, a constant of the calling module. The scope is hydrated from
+    ``farm_access_grants`` whatever the operator flag says; an absent scope never reads as every
+    farm. The owner keeps every farm; any other role sees exactly its granted farms (none: no
+    farm). Farm-less rows are not farm-scoped (v287) and stay.
+    """
+    await require_server_farm_scope(conn, user)
+    allowed = farm_restriction(user)
+    if allowed is None:
+        return where, args
+    args = [*args, sorted(f for f in allowed if f)]
+    return f"{where} AND ({farm_sql} IS NULL OR {farm_sql} = ANY(${len(args)}::text[]))", args
 
 
 async def insert_tenant_grants(conn, tenant_id: str, grants: list[tuple[str, str, str]]) -> int:

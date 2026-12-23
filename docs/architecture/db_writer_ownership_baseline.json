@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "92935a7d8ba54accfaf6118bf76eaf6ec657adce",
+  "measured_on": "d4fd95560a349c71b23fb8680f6b788cfb2dee51",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -617,9 +617,6 @@
       "market_sales_listings::mcp_servers": [
         "services/mcp_servers/market_server.py"
       ],
-      "notification_delivery::agents": [
-        "agents/notification/agent.py"
-      ],
       "notification_preferences::agents": [
         "agents/notification/agent.py"
       ],
@@ -818,6 +815,12 @@
       "agent_proposals": {
         "measured_writers": [
           "sahool-platform"
+        ],
+        "table_name_value_sites": []
+      },
+      "auth_audit_log": {
+        "measured_writers": [
+          "auth"
         ],
         "table_name_value_sites": []
       },
@@ -1080,13 +1083,10 @@
       }
     }
   },
-  "violation_count": 65,
+  "violation_count": 62,
   "violations": {
     "actuator_command_outbox::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"
-    ],
-    "audit_log::auth": [
-      "services/auth/main.py"
     ],
     "automation_rules::actuator-service": [
       "services/actuator-service/actuator_runtime.py"
@@ -1176,10 +1176,6 @@
     "field_state_snapshots::sahool-platform": [
       "services/sahool-platform/api/event_replay.py"
     ],
-    "field_tasks::sahool-platform": [
-      "services/sahool-platform/api/routers/tasks.py",
-      "services/sahool-platform/api/routers/weather.py"
-    ],
     "fields::sahool-platform": [
       "services/sahool-platform/api/field_context.py",
       "services/sahool-platform/api/platform_runtime.py",
@@ -1199,9 +1195,6 @@
     ],
     "iot_devices::sahool-platform": [
       "services/sahool-platform/api/routers/devices.py"
-    ],
-    "market_sales_listings::mcp_servers": [
-      "services/mcp_servers/market_server.py"
     ],
     "marketplace_apps::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"
@@ -1235,8 +1228,8 @@
     "model_versions_runtime::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"
     ],
-    "notification_delivery::agents": [
-      "agents/notification/agent.py"
+    "notification_delivery::shared": [
+      "shared/notification_delivery_state.py"
     ],
     "point_in_time_snapshots_runtime::sahool-platform": [
       "services/sahool-platform/api/phase_runtime_store.py"

@@ -117,6 +117,10 @@ async def _journey(monkeypatch) -> dict:
 
     pool = await asyncpg.create_pool(DSN, min_size=1, max_size=4, setup=setup)
     monkeypatch.setattr(main, "_DB_POOL", pool)
+    # DATA-01 PR-2: the task is written by its owner, field-management-service.
+    from tests_v9.field_task_owner_inprocess import install as _owner_in_process
+
+    _owner_in_process(monkeypatch, DSN, role)
     # The per-client minute window is shared by every test in the process; this journey
     # must not spend it for the live tests that follow (as test_farm_access_scope_live_pg).
     monkeypatch.setattr(main, "_RATE_LIMIT_PER_MIN", 0, raising=False)
@@ -187,6 +191,74 @@ async def _journey(monkeypatch) -> dict:
             ),
         )
 
+    async def stored(notes: str):
+        """Tasks and platform events of the requests that carried ``notes``, and all decisions."""
+        tasks = await owner.fetch(
+            "SELECT task_id::text AS id FROM field_tasks WHERE tenant_id = $1::uuid"
+            " AND notes LIKE '%' || $2 || '%'",
+            tenant,
+            notes,
+        )
+        ids = [r["id"] for r in tasks]
+        return (
+            ids,
+            await owner.fetchval(
+                "SELECT count(*) FROM events WHERE entity_type = 'task' AND entity_id = ANY($1)",
+                ids,
+            ),
+            await owner.fetchval(
+                "SELECT count(*) FROM decision_record WHERE tenant_id = $1::uuid", tenant
+            ),
+        )
+
+    async def _lost_reply_then_retry(header, field_id):
+        """The owner commits and its answer is lost; the client retries on a newer forecast."""
+        from api.routers import tasks as task_client
+
+        notes = f"retry-{uuid.uuid4().hex[:8]}"
+        body = {"field_id": field_id, **INSIDE, "operation": "spraying", "notes": notes}
+        headers = {} if header is None else {"Idempotency-Key": header.encode()}
+        path = "/api/v1/weather/tasks/from-operation-plan"
+        decisions = (await stored(notes))[2]
+        answer, scores = task_client._owner_call, window["best"]["operation"]
+
+        async def lose_the_answer(method, owner_path, tenant_id, **kwargs):
+            await answer(method, owner_path, tenant_id, **kwargs)
+            raise task_client.TaskOwnerUnavailable("the answer is lost")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(task_client, "_owner_call", lose_the_answer)
+            lost = await client.post(path, json=body, headers=headers)
+        after_loss = await stored(notes)
+        with monkeypatch.context() as patch:
+            patch.setitem(scores, "limiting_factors", ["wind"])  # the notes change with it
+            retry = await client.post(path, json=body, headers=headers)
+        again = await client.post(path, json=body, headers=headers)
+        other = await client.post(path, json={**body, "notes": notes + " b"}, headers=headers)
+        ids, events, after = await stored(notes)
+        return {
+            "statuses": [r.status_code for r in (lost, retry, again, other)],
+            "after_loss": (len(after_loss[0]), after_loss[2] - decisions),
+            "ids": [r.json().get("task", {}).get("task_id") for r in (retry, again, other)],
+            "replayed": [r.json().get("replayed") for r in (retry, again, other)],
+            "stored": (sorted(ids), events),
+        }
+
+    async def _decision_store_down(field_id):
+        """The platform's own write fails: the owner must not have been asked for a task."""
+
+        async def down(*_args):
+            raise RuntimeError("the decision store is down")
+
+        notes = f"down-{uuid.uuid4().hex[:8]}"
+        with monkeypatch.context() as patch:
+            patch.setattr(weather_router, "_persist_weather_decision_record", down)
+            res = await client.post(
+                "/api/v1/weather/tasks/from-operation-plan",
+                json={"field_id": field_id, **INSIDE, "operation": "spraying", "notes": notes},
+            )
+        return res.status_code, (await stored(notes))[0]
+
     out: dict = {}
     try:
         async with httpx.AsyncClient(
@@ -232,9 +304,24 @@ async def _journey(monkeypatch) -> dict:
             out["counts_after_refusals"] = await counts()
             out["task_inside"] = await post(task, field_id, INSIDE, operation="spraying")
             out["stored_task"] = await owner.fetchrow(
-                "SELECT field_id, status FROM field_tasks WHERE tenant_id = $1::uuid", tenant
+                "SELECT task_id::text AS task_id, field_id, status FROM field_tasks"
+                " WHERE tenant_id = $1::uuid",
+                tenant,
             )
+            # DATA-01 B1: the weather save relays the owner's TASK_CREATED into events itself.
+            out["task_events"] = [
+                r["event_type"]
+                for r in await owner.fetch(
+                    "SELECT event_type FROM events WHERE entity_type = 'task' AND entity_id = $1",
+                    out["stored_task"]["task_id"] if out["stored_task"] else "",
+                )
+            ]
             out["field_id"] = field_id
+            out["retries"] = {
+                header: await _lost_reply_then_retry(header, field_id)
+                for header in (None, "wx-task:مفتاح:1")
+            }
+            out["decision_down"] = await _decision_store_down(field_id)
     finally:
         main.app.dependency_overrides.pop(main.get_current_user, None)
         await pool.close()
@@ -276,3 +363,15 @@ def test_weather_saves_check_the_point_against_the_field_geometry(monkeypatch):
     assert out["task_inside"][0] == 200, out["task_inside"]
     assert out["stored_task"]["field_id"] == out["field_id"]
     assert out["stored_task"]["status"] == "pending"
+    assert out["task_events"] == ["task.created"]
+
+    # A retry after a lost answer is the same task, with the client's key or without one, even
+    # when the forecast (and so the task's notes) moved in between; another request is another.
+    for header, got in out["retries"].items():
+        assert got["statuses"] == [503, 200, 200, 200], (header, got)
+        assert got["after_loss"] == (1, 0), "the 503 kept the platform's decision record"
+        retry, again, other = got["ids"]
+        assert retry == again != other, (header, got)
+        assert got["replayed"] == [True, True, False]
+        assert got["stored"] == (sorted([retry, other]), 2), (header, got)
+    assert out["decision_down"] == (503, []), "a failed request left a task behind"

@@ -29,6 +29,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests_v9.service_module import received_request
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -154,12 +156,16 @@ def _ingest(tmp_path, files: dict[str, object]):
             PoolTimeout=httpx.PoolTimeout,
         ),
         "HTTPException": _HTTPError,
+        # No assertion key: the bare-tenant development hop.
+        "os": types.SimpleNamespace(getenv=lambda _name, default="": default),
         "AGENT_TOKEN": "agent-token",
         "RAG_RETRIEVAL_URL": "http://rag",
     }
     fn = _compile(
         {
             "ingest_documents",
+            "RAG_RETRIEVAL_CALLER",
+            "_rag_retrieval_headers",
             "_document_metadata",
             "_clean_metadata_text",
             "_DOC_METADATA_TEXT_KEYS",
@@ -309,7 +315,14 @@ def test_reserved_encoder_metadata_is_refused_before_any_write(rag, monkeypatch,
         rag._retriever, "ingest_documents", lambda chunks: written.extend(chunks) or []
     )
     with pytest.raises(rag.HTTPException) as exc:
-        asyncio.run(rag.ingest(_body(rag, {key: value}), x_tenant_id="tenant-1", _token=None))
+        asyncio.run(
+            rag.ingest(
+                _body(rag, {key: value}),
+                received_request("/v1/ingest", {"X-Tenant-Id": "tenant-1"}),
+                x_tenant_id="tenant-1",
+                _token=None,
+            )
+        )
     assert exc.value.status_code == 422
     assert exc.value.detail == {"code": "RESERVED_RAG_METADATA", "keys": [key]}
     assert written == []
@@ -322,7 +335,12 @@ def test_clean_tenant_document_is_still_ingested(rag, monkeypatch):
         rag._retriever, "ingest_documents", lambda chunks: written.extend(chunks) or [receipt]
     )
     out = asyncio.run(
-        rag.ingest(_body(rag, {"title": "دليل"}), x_tenant_id="tenant-1", _token=None)
+        rag.ingest(
+            _body(rag, {"title": "دليل"}),
+            received_request("/v1/ingest", {"X-Tenant-Id": "tenant-1"}),
+            x_tenant_id="tenant-1",
+            _token=None,
+        )
     )
     assert out == {"ingested": 1, "receipts": [receipt.as_dict()]}
     assert written[0].tenant_id == "tenant-1"

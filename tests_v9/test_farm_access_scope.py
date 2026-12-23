@@ -31,6 +31,7 @@ from core.authorization import (  # noqa: E402
     farms_accessible_to_user,
 )
 from core.canonical_schemas import UserRole, UserSchema  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -247,11 +248,16 @@ def _hydrated(role, grants, all_farms=False) -> UserSchema:
     return user
 
 
-def test_legacy_unhydrated_user_keeps_every_farm_of_its_tenant():
-    user = _user(UserRole.WORKER)
-    assert farm_restriction(user) is None
-    assert authorize(user, Permission.FIELD_VIEW, farm_id="farm-z").allowed
-    assert audit_user_permissions(user)["farm_access"] == "all_in_tenant"
+@pytest.mark.parametrize("role", list(UserRole))
+@pytest.mark.parametrize("unloaded", [[], ["farm-z"]])
+def test_a_scope_not_loaded_from_the_server_is_no_farm(role, unloaded):
+    """F180-N06 (ADR-0053): was "every farm of the tenant". A list set without the server's
+    ``farm_scope_loaded`` is not a grant either, whatever the role."""
+    user = _user(role)
+    user.farm_ids_access = unloaded
+    assert farm_restriction(user) == frozenset()
+    assert not authorize(user, Permission.FIELD_VIEW, farm_id="farm-z").allowed
+    assert audit_user_permissions(user)["farm_access"] == []
 
 
 @pytest.mark.parametrize("role", [UserRole.MANAGER, UserRole.AGRONOMIST, UserRole.WORKER])
@@ -353,7 +359,8 @@ def test_the_regional_bulletin_keeps_owner_wide_access_with_partial_grants():
     assert _farm_scope(_hydrated(UserRole.OWNER, ["farm-a"], all_farms=True)) is None
     assert _farm_scope(_hydrated(UserRole.WORKER, ["farm-a"])) == ["farm-a"]
     assert _farm_scope(_hydrated(UserRole.WORKER, [])) == [], "hydrated, no grant: no farm"
-    assert _farm_scope(_user(UserRole.WORKER)) is None, "legacy unhydrated: every farm"
+    with pytest.raises(HTTPException):  # F180-N06: unhydrated is refused, never every farm
+        _farm_scope(_user(UserRole.WORKER))
 
 
 def test_the_regional_bulletin_keeps_farm_less_fields_for_a_restricted_user():

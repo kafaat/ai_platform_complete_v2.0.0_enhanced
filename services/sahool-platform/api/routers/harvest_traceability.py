@@ -11,13 +11,16 @@ tenant_connection/RLS). النماذج مركزيّة في api.main كبقيّة
 
 from __future__ import annotations
 
+import asyncio
 import json as _json
+import math
 import uuid as _uuid
 from datetime import datetime
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 from api.command_store import CommandStore
 from api.harvest_models import (
@@ -41,6 +44,7 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
+from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
 
 router = APIRouter()
 
@@ -114,6 +118,132 @@ async def _listing_reservation(conn, harvest_lot_id: str, event_type: str, detai
         listing_id,
     )
     return reserved or 0, listing_id
+
+
+# ─── DW-02: the platform alone writes market_sales_listings ─────────────────────────────
+#
+# The market MCP server used to insert listings itself, taking the harvest lot's FOR UPDATE
+# lock in its own transaction while the platform closed them on a custody sale. The whole
+# transaction now runs here: lock the lot, check what it still holds, insert the listing. The
+# MCP server validates its tool arguments and calls this route.
+
+
+class MarketListingCreateRequest(BaseModel):
+    tenant_id: str = Field(..., min_length=1, max_length=64)
+    batch_id: str | None = Field(default=None, max_length=64)
+    harvest_lot_id: str | None = Field(default=None, max_length=50)
+    crop_type: str = Field(..., min_length=1, max_length=100)
+    quantity_kg: float
+    price_per_kg_usd: float
+    quality_grade: str = Field(default="ungraded", max_length=40)
+    certifications: list[str] = Field(default_factory=list)
+    available_from: str | None = None
+    available_until: str | None = None
+    pickup_location: str = Field(default="", max_length=300)
+    notes: str = Field(default="", max_length=2000)
+
+
+_INSERT_LISTING_SQL = (
+    "INSERT INTO market_sales_listings (tenant_id, batch_id, crop_type, quantity_kg, "
+    "price_per_kg_usd, quality_grade, certifications, available_from, available_until, "
+    "pickup_location, notes, status, harvest_lot_id) "
+    "VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12) "
+    "RETURNING listing_id"
+)
+_INSERT_LISTING_SQL_PRE_V278 = (
+    "INSERT INTO market_sales_listings (tenant_id, batch_id, crop_type, quantity_kg, "
+    "price_per_kg_usd, quality_grade, certifications, available_from, available_until, "
+    "pickup_location, notes, status) "
+    "VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active') "
+    "RETURNING listing_id"
+)
+
+
+async def _reserve_from_harvest_lot(conn, harvest_lot_id: str, qty: float) -> None:
+    """A listing that names a harvest lot may only offer what the lot still holds (v278).
+
+    Remainder = lot quantity - custody sales recorded - quantity of active listings on the lot.
+    The lot row is locked FOR UPDATE, the lock a custody sale takes too, so two listings (or a
+    listing and a sale) cannot both pass on the same remainder. RLS on harvest_lots makes another
+    tenant's lot invisible: it answers 404 like a missing one. An active listing keeps its
+    reservation until a sale names it: that over-reserves (a refusal too many), never oversells.
+    """
+    lot = await conn.fetchrow(
+        "SELECT quantity_kg, status FROM harvest_lots WHERE harvest_lot_id = $1 FOR UPDATE",
+        harvest_lot_id,
+    )
+    if lot is None:
+        raise HTTPException(404, "دفعة الحصاد غير موجودة ضمن هذا المستأجِر")
+    if lot["status"] in ("sold", "rejected"):
+        raise HTTPException(409, f"دفعة الحصاد في حالة {lot['status']} — لا تُعرَض للبيع")
+    sold = await conn.fetchval(
+        "SELECT COALESCE(sum(quantity_kg), 0) FROM custody_chain_events "
+        "WHERE harvest_lot_id = $1 AND event_type = 'sales'",
+        harvest_lot_id,
+    )
+    listed = await conn.fetchval(
+        "SELECT COALESCE(sum(quantity_kg), 0) FROM market_sales_listings "
+        "WHERE harvest_lot_id = $1 AND status = 'active'",
+        harvest_lot_id,
+    )
+    remaining = float(lot["quantity_kg"]) - float(sold or 0) - float(listed or 0)
+    if qty > remaining + 1e-9:
+        raise HTTPException(
+            409,
+            f"الكمّيّة المعروضة ({qty:g} كغ) تتجاوز المتبقّي من دفعة الحصاد ({max(remaining, 0):g} كغ)",
+        )
+
+
+def _positive_finite(value: float, name: str) -> float:
+    if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+        raise HTTPException(422, f"{name} must be a positive finite number")
+    return float(value)
+
+
+@router.post("/internal/market/sales-listings")
+async def internal_create_market_listing(
+    req: MarketListingCreateRequest,
+    request: Request,
+    _: None = Depends(_require_service_token),
+):
+    """Create an active market listing for the tenant the caller signed for (market MCP)."""
+    await asyncio.to_thread(verify_platform_internal_tenant, request, req.tenant_id)
+    qty = _positive_finite(req.quantity_kg, "quantity_kg")
+    price = _positive_finite(req.price_per_kg_usd, "price_per_kg_usd")
+    from core.canonical_schemas import UserRole
+
+    actor = UserSchema(
+        tenant_id=req.tenant_id, user_id="service:market-mcp", role=UserRole.VIEWER, name_ar=""
+    )
+    params = [
+        req.tenant_id,
+        req.batch_id,
+        req.crop_type,
+        qty,
+        price,
+        req.quality_grade,
+        req.certifications,
+        _parse_date(req.available_from, "available_from") if req.available_from else None,
+        _parse_date(req.available_until, "available_until") if req.available_until else None,
+        req.pickup_location,
+        req.notes,
+    ]
+    try:
+        async with tenant_connection(actor) as conn:
+            links_lots = await _listings_link_lots(conn)
+            if req.harvest_lot_id is not None:
+                if not links_lots:
+                    raise HTTPException(503, "ربط عروض البيع بدفعات الحصاد ينتظر تطبيق الهجرة v278")
+                await _reserve_from_harvest_lot(conn, req.harvest_lot_id, qty)
+            if links_lots:
+                listing_id = await conn.fetchval(_INSERT_LISTING_SQL, *params, req.harvest_lot_id)
+            else:
+                listing_id = await conn.fetchval(_INSERT_LISTING_SQL_PRE_V278, *params)
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001 — DB error is a documented 503
+        raise _db_unavailable("إنشاء عرض بيع", e) from e
+    return {"listing_id": str(listing_id), "status": "active"}
 
 
 @router.post("/api/v1/harvest-lots", status_code=201, response_model=HarvestLotSummary)

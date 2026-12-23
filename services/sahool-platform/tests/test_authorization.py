@@ -21,6 +21,9 @@ def _user(role: UserRole, tenant_id="tnt_001", farm_access=None, is_active=True)
         role=role,
         name_ar="test",
         farm_ids_access=farm_access or [],
+        # None = the scope was never loaded from the server; a list = the server's exact grants.
+        farm_scope_loaded=farm_access is not None,
+        farm_access_all=farm_access is not None and role is UserRole.OWNER,
         is_active=is_active,
     )
 
@@ -94,11 +97,19 @@ class TestRolePermissions:
 class TestFarmAccess:
     """الطبقة الثالثة: حصر الوصول لمزارع محدّدة."""
 
-    def test_empty_access_means_all_farms(self):
-        # CRITICAL: farm_ids_access فارغة = كل مزارع tenant
-        u = _user(UserRole.AGRONOMIST, farm_access=[])
-        d = authorize(u, Permission.FIELD_VIEW, resource_tenant_id="tnt_001", farm_id="any_farm")
-        assert d.allowed
+    def test_only_a_loaded_owner_scope_means_all_farms(self):
+        # F180-N06 (ADR-0053): was "empty = every farm of the tenant". A loaded empty list is no
+        # farm, a scope that was never loaded is no farm, and only a loaded owner has them all.
+        for user, allowed in (
+            (_user(UserRole.AGRONOMIST, farm_access=[]), False),
+            (_user(UserRole.AGRONOMIST), False),
+            (_user(UserRole.OWNER), False),
+            (_user(UserRole.OWNER, farm_access=[]), True),
+        ):
+            d = authorize(
+                user, Permission.FIELD_VIEW, resource_tenant_id="tnt_001", farm_id="any_farm"
+            )
+            assert d.allowed is allowed, user
 
     def test_explicit_access_limits(self):
         u = _user(UserRole.AGRONOMIST, farm_access=["frm_01", "frm_02"])
@@ -130,7 +141,7 @@ class TestFarmHierarchyHelpers:
             FarmSchema(farm_id="f2", tenant_id="tnt_001", name_ar="B"),
             FarmSchema(farm_id="f3", tenant_id="tnt_999", name_ar="C"),  # tenant آخر
         ]
-        u = _user(UserRole.MANAGER, "tnt_001")
+        u = _user(UserRole.OWNER, "tnt_001", farm_access=[])
         accessible = farms_accessible_to_user(u, farms)
         assert len(accessible) == 2
         assert not any(f.farm_id == "f3" for f in accessible)

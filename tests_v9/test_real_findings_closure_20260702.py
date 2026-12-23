@@ -35,7 +35,10 @@ def test_ai_rejects_client_supplied_current_field_state_without_service_token():
 
 def test_ai_forwards_trusted_tenant_to_kg_and_rag():
     src = read_service("services/ai_agronomist")
-    assert 'headers={"X-Tenant-Id": tenant_id}' in src
+    # F180-N06 (ADR-0053): each hop signs the trusted tenant (test_permissions_carrier_wiring
+    # feeds what is sent into both receivers).
+    for hop in ("KNOWLEDGE_GRAPH", "RAG_RETRIEVAL"):
+        assert f'"{hop}_TENANT_ASSERTION_KEY"' in src
     assert "resolve_trusted_tenant(x_tenant_id, req.tenant_id)" in src
 
 
@@ -49,7 +52,8 @@ def test_rag_ingest_is_internal_only_and_tenant_checked():
 def test_knowledge_graph_reads_and_writes_have_internal_identity_guards():
     src = read("services/knowledge-graph/main.py")
     assert "Depends(require_service_token)" in src
-    assert "Depends(require_trusted_tenant)" in src
+    # F180-N06 (ADR-0053): a proven tenant, not a bare X-Tenant-Id.
+    assert "Depends(require_kg_tenant)" in src and "require_trusted_tenant" not in src
     # Sync on purpose since #1729: a sync driver call inside ``async def`` held the event loop,
     # so FastAPI must run these in its threadpool (test_kg_postgres_parity proves it over HTTP).
     assert "\ndef edges(" in src and "async def edges(" not in src
