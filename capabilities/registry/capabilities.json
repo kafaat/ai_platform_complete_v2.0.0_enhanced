@@ -6185,6 +6185,7 @@
         "tests_v9/test_calibration_audit_migration.py",
         "tests_v9/test_compose_security_audit.py",
         "tests_v9/test_persistence_truth_audit_v30_7.py",
+        "tests_v9/test_pip_audit_ignores_have_waivers.py",
         "tests_v9/test_pip_audit_resolution_guard.py",
         "tests_v9/test_pool_single_owner_audit.py",
         "tests_v9/test_rag_live_corpus_audit.py",
@@ -6239,7 +6240,7 @@
           "path": "migrations/v314_auth_audit_log.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=3, tests=24, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=3, tests=25, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

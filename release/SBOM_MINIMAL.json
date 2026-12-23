@@ -23255,7 +23255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3822d228f5dc1956199f200f3649ecd41f2cb6dfb17e104d04c2bd713542e843"
+          "content": "f84be3e646d30ff38c55702d6bffe6acb4eb6c7c83c3a7de9668a881d59b4b85"
         }
       ],
       "name": "services/local-ai-rag/requirements.txt",
