@@ -2676,10 +2676,10 @@ async def weather_create_task_from_operation_plan(
             # DATA-01 PR-2: the owner (field-management-service) writes the task and its
             # TASK_CREATED event (its outbox, relayed into events); the point is checked there
             # too. The platform keeps the weather decision record, its own table.
-            from api import field_task_owner
+            from api.routers import tasks as field_task_owner
 
             try:
-                created = await field_task_owner.create_task(
+                created = await field_task_owner.owner_create_task(
                     str(user.tenant_id),
                     {
                         "field_id": draft["field_id"],
@@ -2705,7 +2705,7 @@ async def weather_create_task_from_operation_plan(
                 raise HTTPException(status_code=refused.status, detail=refused.detail) from None
             except field_task_owner.TaskOwnerUnavailable as unavailable:
                 raise HTTPException(status_code=503, detail=str(unavailable)) from None
-            task = _row_to_task(field_task_owner.task_row(created["task"])).model_dump()
+            task = _row_to_task(field_task_owner.owner_task_row(created["task"])).model_dump()
             # رابط الخطّ الزمني: نُدِيم سبب الطقس (نافذة + درجة + مصدر) في decision_record
             # ضمن **نفس** المعاملة (RLS) ليظهر «لماذا أُنشئت المهمّة» في خطّ الحقل الزمني.
             decision_record = _build_weather_decision_record(

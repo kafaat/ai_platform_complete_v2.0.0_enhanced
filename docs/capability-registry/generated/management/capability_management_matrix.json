@@ -1136,7 +1136,7 @@
         "mobile": true,
         "tests": true,
         "governance": false,
-        "other_evidence": false
+        "other_evidence": true
       },
       "coverage_dimension_count": 6,
       "dependency_count": 0,

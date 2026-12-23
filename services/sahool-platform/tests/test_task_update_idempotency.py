@@ -76,7 +76,7 @@ def _harness(
 
     # DATA-01 PR-2: the owner writes the change and records TASK_UPDATED; this fake applies the
     # same shared transition rule and records what the platform sent it.
-    from api import field_task_owner
+    from api.routers import tasks as field_task_owner
 
     from shared.field_task_rules import task_transition_allowed
 
@@ -117,7 +117,7 @@ def _harness(
             },
         }
 
-    monkeypatch.setattr(field_task_owner, "update_task", owner_update)
+    monkeypatch.setattr(field_task_owner, "owner_update_task", owner_update)
     monkeypatch.setattr(mod, "tenant_connection", fake_tenant_connection)
     monkeypatch.setattr(mod, "_emit_domain_event", emit, raising=False)
     # raising=False: على كودٍ لا يستورد الاسمين يُقاس السلوك (تنفيذٌ مكرَّر) لا خطأ التجهيز.

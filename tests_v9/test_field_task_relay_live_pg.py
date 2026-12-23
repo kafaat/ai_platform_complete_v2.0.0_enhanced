@@ -1,7 +1,7 @@
 """DATA-01 PR-2 live: the owner's task events reach the platform's events table exactly once.
 
 The owner (field-management-service store functions, in-process) creates and updates a task; its
-outbox holds TASK_CREATED and TASK_UPDATED. ``api.field_task_owner.relay_task_events`` copies
+outbox holds TASK_CREATED and TASK_UPDATED. ``api.routers.tasks.relay_task_events`` copies
 them through the platform's own ``EventBus.emit`` and acks them. Measured: one ``task.created``
 and one ``task.updated`` in ``events`` carrying the owner's event ids; a second relay finds
 nothing pending; re-emitting the same owner rows (a crash between insert and ack) is a duplicate,
@@ -39,9 +39,9 @@ def _platform():
         sys.path.insert(0, str(PLATFORM))
     os.environ.setdefault("JWT_SECRET", "x" * 40)
     import api.main as main
-    from api import field_task_owner
+    from api.routers import tasks
 
-    return main, field_task_owner
+    return main, tasks
 
 
 async def _tenant_tx(pool, tenant, work):
@@ -70,7 +70,7 @@ def test_owner_events_are_relayed_once_and_per_tenant(monkeypatch):
                 tenant,
                 SQUARE,
             )
-            created = await client.create_task(
+            created = await client.owner_create_task(
                 tenant,
                 {
                     "field_id": field,
@@ -81,7 +81,7 @@ def test_owner_events_are_relayed_once_and_per_tenant(monkeypatch):
                 "relay-" + uuid.uuid4().hex,
             )
             task_id = created["task"]["task_id"]
-            await client.update_task(tenant, task_id, {"status": "in_progress"})
+            await client.owner_update_task(tenant, task_id, {"status": "in_progress"})
             first = await _tenant_tx(pool, tenant, lambda c: client.relay_task_events(c, tenant))
             second = await _tenant_tx(pool, tenant, lambda c: client.relay_task_events(c, tenant))
             theirs = await _tenant_tx(pool, other, lambda c: client.relay_task_events(c, other))

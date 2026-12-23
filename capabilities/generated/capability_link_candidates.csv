@@ -577,7 +577,7 @@ FM-002,test,tests_v9/test_farm_water_ledger_projection_live_pg.py,3,applied
 FM-003,api,ANY /api/field-forms/{path:path} @ services/sahool-platform/api/routers/service_proxy.py:350,2,applied
 FM-003,api,DELETE /api/v1/fields/{field_id} @ services/sahool-platform/api/routers/fields.py:1610,4,applied
 FM-003,api,DELETE /api/v1/gis/cloud-native/locks/{field_id} @ services/sahool-platform/api/routers/gis_cloud_native.py:668,2,applied
-FM-003,api,GET / @ services/field-management-service/main.py:305,3,applied
+FM-003,api,GET / @ services/field-management-service/main.py:308,3,applied
 FM-003,api,GET /api/v1/admin/break-glass/{token}/fields @ services/sahool-platform/api/routers/break_glass.py:351,2,applied
 FM-003,api,GET /api/v1/agro/kc-timeseries/{field_id} @ services/sahool-platform/api/routers/kc_timeseries.py:136,2,applied
 FM-003,api,GET /api/v1/agro/kc-timeseries/{field_id}/compare @ services/sahool-platform/api/routers/kc_timeseries.py:152,2,applied
@@ -645,14 +645,15 @@ FM-003,api,GET /api/v1/geo-locate/field @ services/sahool-platform/api/routers/g
 FM-003,api,GET /api/v1/gis/cloud-native/ogc/collections/fields/items @ services/sahool-platform/api/routers/gis_cloud_native.py:322,4,applied
 FM-003,api,GET /api/v1/learning/calibration-dataset @ services/sahool-platform/api/routers/decision_review.py:555,2,applied
 FM-003,api,GET /api/v1/reports/field/{field_id}/summary @ services/sahool-platform/api/routers/reports.py:101,2,applied
-FM-003,api,GET /api/v1/weather/field-weather-summary @ services/sahool-platform/api/routers/weather.py:2341,2,applied
+FM-003,api,GET /api/v1/weather/field-weather-summary @ services/sahool-platform/api/routers/weather.py:2342,2,applied
 FM-003,api,GET /api/vegetation/v1/all_fields @ services/sahool-platform/api/routers/compat_gateway.py:56,2,applied
-FM-003,api,GET /contract @ services/field-management-service/main.py:281,3,applied
-FM-003,api,GET /health @ services/field-management-service/main.py:243,3,applied
+FM-003,api,GET /contract @ services/field-management-service/main.py:284,3,applied
+FM-003,api,GET /health @ services/field-management-service/main.py:246,3,applied
 FM-003,api,GET /health @ services/field-segmentation/main.py:551,2,applied
-FM-003,api,GET /healthz @ services/field-management-service/main.py:238,3,applied
+FM-003,api,GET /healthz @ services/field-management-service/main.py:241,3,applied
 FM-003,api,GET /healthz @ services/field-segmentation/main.py:546,2,applied
 FM-003,api,GET /internal/field-forms/download @ services/scout-ingest-service/field_forms_api.py:394,2,applied
+FM-003,api,GET /internal/field-tasks/events @ services/field-management-service/fm_task_authority.py:417,3,applied
 FM-003,api,GET /internal/field-tasks/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:370,5,applied
 FM-003,api,GET /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:389,5,applied
 FM-003,api,GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff @ services/field-management-service/fm_task_inspection.py:454,5,applied
@@ -661,8 +662,8 @@ FM-003,api,GET /internal/field-tasks/fields/{field_id}/verification-assessments/
 FM-003,api,GET /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id} @ services/field-management-service/fm_verification.py:193,5,applied
 FM-003,api,GET /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:324,3,applied
 FM-003,api,GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147,3,applied
-FM-003,api,GET /internal/fields @ services/field-management-service/main.py:346,5,applied
-FM-003,api,GET /internal/fields/{field_id} @ services/field-management-service/main.py:314,5,applied
+FM-003,api,GET /internal/fields @ services/field-management-service/main.py:349,5,applied
+FM-003,api,GET /internal/fields/{field_id} @ services/field-management-service/main.py:317,5,applied
 FM-003,api,GET /internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:75,4,applied
 FM-003,api,GET /internal/scouting-media/admin/fields/{field_id}/grants @ services/scout-ingest-service/grants_admin_api.py:517,4,applied
 FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo @ services/scout-ingest-service/media_api.py:300,4,applied
@@ -674,7 +675,7 @@ FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/re
 FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/season-link-events @ services/scout-ingest-service/media_api.py:612,4,applied
 FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/tissue-samples @ services/scout-ingest-service/tissue_samples_api.py:395,4,applied
 FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events @ services/scout-ingest-service/treatment_review_api.py:280,4,applied
-FM-003,api,GET /readyz @ services/field-management-service/main.py:248,3,applied
+FM-003,api,GET /readyz @ services/field-management-service/main.py:251,3,applied
 FM-003,api,GET /readyz @ services/field-segmentation/main.py:556,2,applied
 FM-003,api,GET /v1/all_fields @ services/vegetation-analysis-service/routers/analysis.py:154,2,applied
 FM-003,api,GET /v1/fields/{field_id}/available-dates @ services/raster-service/routers/fields.py:1362,4,applied
@@ -725,6 +726,7 @@ FM-003,api,PATCH /api/v1/fields/{field_id} @ services/sahool-platform/api/router
 FM-003,api,PATCH /api/v1/fields/{field_id}/boundary/review @ services/sahool-platform/api/routers/boundaries.py:32,6,applied
 FM-003,api,PATCH /api/v1/fields/{field_id}/seasons/{season_id} @ services/sahool-platform/api/routers/fields.py:2212,4,applied
 FM-003,api,PATCH /api/v1/fields/{field_id}/soil-lab-tests/{test_id} @ services/sahool-platform/api/routers/fields.py:3152,4,applied
+FM-003,api,PATCH /internal/field-tasks/tasks/{task_id} @ services/field-management-service/fm_task_authority.py:396,3,applied
 FM-003,api,POST /api/v1/automation/imagery/register-field @ services/sahool-platform/api/routers/automation.py:207,2,applied
 FM-003,api,POST /api/v1/calibration/fields/{field_id}/irrigation-raw @ services/sahool-platform/api/routers/calibration.py:660,4,applied
 FM-003,api,POST /api/v1/execution-requests/{execution_request_id}/verify-outcome @ services/sahool-platform/api/routers/decision_review.py:447,2,applied
@@ -787,6 +789,7 @@ FM-003,api,POST /internal/field-forms/definitions/{code}/versions @ services/sco
 FM-003,api,POST /internal/field-forms/submissions @ services/scout-ingest-service/field_forms_api.py:466,2,applied
 FM-003,api,POST /internal/field-forms/versions/{version_id}/publish @ services/scout-ingest-service/field_forms_api.py:278,2,applied
 FM-003,api,POST /internal/field-forms/versions/{version_id}/retire @ services/scout-ingest-service/field_forms_api.py:328,2,applied
+FM-003,api,POST /internal/field-tasks/events/ack @ services/field-management-service/fm_task_authority.py:428,3,applied
 FM-003,api,POST /internal/field-tasks/farm-book/entries/{entry_id}/task @ services/field-management-service/fm_task_costs.py:88,3,applied
 FM-003,api,POST /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:404,5,applied
 FM-003,api,POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept @ services/field-management-service/fm_task_inspection.py:545,5,applied
@@ -798,6 +801,7 @@ FM-003,api,POST /internal/field-tasks/fields/{field_id}/verification-links/{link
 FM-003,api,POST /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:276,3,applied
 FM-003,api,POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:368,3,applied
 FM-003,api,POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:423,3,applied
+FM-003,api,POST /internal/field-tasks/tasks @ services/field-management-service/fm_task_authority.py:369,3,applied
 FM-003,api,POST /internal/scouting-drafts/reviewer-check @ services/field-management-service/fm_scouting_drafts.py:348,3,applied
 FM-003,api,POST /internal/scouting-media/admin/fields/{field_id}/grants @ services/scout-ingest-service/grants_admin_api.py:349,4,applied
 FM-003,api,POST /internal/scouting-media/admin/fields/{field_id}/grants/{grant_id}/revoke @ services/scout-ingest-service/grants_admin_api.py:440,4,applied
@@ -972,6 +976,7 @@ FM-003,test,services/decision-service/tests/test_ac1_boundary_finiteness_timezon
 FM-003,test,services/decision-service/tests/test_execution_plan_boundary_normalisation.py,3,applied
 FM-003,test,services/decision-service/tests/test_tenant_boundary_migration_static.py,3,applied
 FM-003,test,services/decision-service/tests/test_wx11_6_registry_activation_boundary.py,3,applied
+FM-003,test,services/field-management-service/test_fm_task_authority_live_pg.py,3,applied
 FM-003,test,services/field-management-service/tests/test_field_management_pg_isolation_integration.py,3,applied
 FM-003,test,services/field-management-service/tests/test_field_management_service_contract.py,3,applied
 FM-003,test,services/field-management-service/tests/test_field_task_routes_unit.py,3,applied
@@ -1049,6 +1054,7 @@ FM-003,test,services/weather-service/tests/test_now_sample_hourly_only_fields_w1
 FM-003,test,shared/test_field_runtime_cohesion.py,3,applied
 FM-003,test,tests/architecture/test_frontend_fetch_boundary_ratchet.py,3,applied
 FM-003,test,tests/test_fields_create_contract_static.py,3,applied
+FM-003,test,tests_v9/field_task_owner_inprocess.py,2,applied
 FM-003,test,tests_v9/test_advisor_field_sync.py,3,applied
 FM-003,test,tests_v9/test_ai_advisor_readiness_and_field_binding.py,3,applied
 FM-003,test,tests_v9/test_ai_agronomist_field_id_path_s2.py,3,applied
@@ -1108,6 +1114,7 @@ FM-003,test,tests_v9/test_field_state_version_bump_live_pg.py,3,applied
 FM-003,test,tests_v9/test_field_sustainability.py,3,applied
 FM-003,test,tests_v9/test_field_task_inspection_live_pg.py,3,applied
 FM-003,test,tests_v9/test_field_task_on_api_field_live_pg.py,3,applied
+FM-003,test,tests_v9/test_field_task_relay_live_pg.py,3,applied
 FM-003,test,tests_v9/test_field_task_scouting_anomaly_live_pg.py,3,applied
 FM-003,test,tests_v9/test_field_terrain_foundation_v31_2.py,3,applied
 FM-003,test,tests_v9/test_field_timeline_tenant_scope_live_pg.py,3,applied
@@ -1561,7 +1568,7 @@ GIS-002,api,GET /api/v1/evidence/map @ services/sahool-platform/api/routers/evid
 GIS-002,api,GET /api/v1/fields/{field_id}/yield-map-records @ services/sahool-platform/api/routers/yield_map_ingestion.py:322,2,applied
 GIS-002,api,GET /api/v1/fields/{field_id}/yield-maps/ingestions @ services/sahool-platform/api/routers/yield_map_ingestion.py:288,2,applied
 GIS-002,api,GET /api/v1/indicators/map-layers @ services/sahool-platform/api/routers/indicators.py:53,4,applied
-GIS-002,api,GET /api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1967,2,applied
+GIS-002,api,GET /api/v1/weather/layers @ services/sahool-platform/api/routers/weather.py:1968,2,applied
 GIS-002,api,GET /v1/info/{layer_id} @ services/raster-service/routers/observability.py:290,3,applied
 GIS-002,api,GET /v1/layers/{layer_id}/tilejson @ services/raster-service/routers/tiles.py:62,5,applied
 GIS-002,api,GET /v1/tiles/{layer_id}/{z}/{x}/{y}.png @ services/raster-service/routers/tiles.py:29,3,applied
@@ -1703,7 +1710,7 @@ IRR-004,test,services/sahool-platform/tests/test_water_balance.py,5,applied
 IRR-004,test,tests_v9/test_h5_water_balance_auto.py,5,applied
 IRR-005,api,GET /api/v1/recommendations/engines @ services/sahool-platform/api/routers/recommendations.py:394,3,applied
 IRR-005,api,GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:748,3,applied
-IRR-005,api,GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2399,3,applied
+IRR-005,api,GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2400,3,applied
 IRR-005,api,POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:201,7,applied
 IRR-005,api,POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:699,3,applied
 IRR-005,api,POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:433,3,applied
@@ -1839,7 +1846,8 @@ IRR-010,test,services/soil-service/test_reclamation_drainage_readback.py,3,appli
 IRR-010,test,services/soil-service/test_reclamation_economics_drainage_identity_witness.py,3,applied
 IRR-010,test,tests_v9/test_farmland_drainage_decision_evidence.py,3,applied
 IRR-010,ui,frontend/src/lib/irrigationDecisionAids.drainage.test.ts,2,applied
-OPS-001,api,GET /api/v1/tasks @ services/sahool-platform/api/routers/tasks.py:67,3,applied
+OPS-001,api,GET /api/v1/tasks @ services/sahool-platform/api/routers/tasks.py:71,3,applied
+OPS-001,api,GET /internal/field-tasks/events @ services/field-management-service/fm_task_authority.py:417,4,applied
 OPS-001,api,GET /internal/field-tasks/fields/{field_id}/inspection-assignees @ services/field-management-service/fm_task_inspection.py:370,4,applied
 OPS-001,api,GET /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:389,4,applied
 OPS-001,api,GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff @ services/field-management-service/fm_task_inspection.py:454,4,applied
@@ -1848,8 +1856,10 @@ OPS-001,api,GET /internal/field-tasks/fields/{field_id}/verification-assessments
 OPS-001,api,GET /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id} @ services/field-management-service/fm_verification.py:193,2,applied
 OPS-001,api,GET /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:324,2,applied
 OPS-001,api,GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147,4,applied
-OPS-001,api,PATCH /api/v1/tasks/{task_id} @ services/sahool-platform/api/routers/tasks.py:142,5,applied
-OPS-001,api,POST /api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2623,5,applied
+OPS-001,api,PATCH /api/v1/tasks/{task_id} @ services/sahool-platform/api/routers/tasks.py:146,5,applied
+OPS-001,api,PATCH /internal/field-tasks/tasks/{task_id} @ services/field-management-service/fm_task_authority.py:396,4,applied
+OPS-001,api,POST /api/v1/weather/tasks/from-operation-plan @ services/sahool-platform/api/routers/weather.py:2624,5,applied
+OPS-001,api,POST /internal/field-tasks/events/ack @ services/field-management-service/fm_task_authority.py:428,4,applied
 OPS-001,api,POST /internal/field-tasks/farm-book/entries/{entry_id}/task @ services/field-management-service/fm_task_costs.py:88,4,applied
 OPS-001,api,POST /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task @ services/field-management-service/fm_task_inspection.py:404,4,applied
 OPS-001,api,POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept @ services/field-management-service/fm_task_inspection.py:545,4,applied
@@ -1861,6 +1871,7 @@ OPS-001,api,POST /internal/field-tasks/fields/{field_id}/verification-links/{lin
 OPS-001,api,POST /internal/field-tasks/scouting @ services/field-management-service/fm_scouting_tasks.py:276,4,applied
 OPS-001,api,POST /internal/field-tasks/scouting-drafts/requests @ services/field-management-service/fm_scouting_drafts.py:368,2,applied
 OPS-001,api,POST /internal/field-tasks/scouting-drafts/{approval_id}/persist @ services/field-management-service/fm_scouting_drafts.py:423,2,applied
+OPS-001,api,POST /internal/field-tasks/tasks @ services/field-management-service/fm_task_authority.py:369,4,applied
 OPS-001,mobile,mobile/sahool_app/lib/features/tasks/data/field_task.dart,4,applied
 OPS-001,mobile,mobile/sahool_app/lib/features/tasks/data/irrigation_observations_api.dart,2,applied
 OPS-001,mobile,mobile/sahool_app/lib/features/tasks/data/offline_write.dart,2,applied
@@ -1886,13 +1897,16 @@ OPS-001,test,mobile/sahool_app/test/features/tasks/task_grouping_test.dart,5,app
 OPS-001,test,mobile/sahool_app/test/features/tasks/tasks_cubit_test.dart,3,applied
 OPS-001,test,mobile/sahool_app/test/features/tasks/tasks_fakes.dart,3,applied
 OPS-001,test,mobile/sahool_app/test/features/tasks/tasks_screen_test.dart,3,applied
+OPS-001,test,services/field-management-service/test_fm_task_authority_live_pg.py,3,applied
 OPS-001,test,services/field-management-service/tests/test_field_task_routes_unit.py,3,applied
 OPS-001,test,services/field-management-service/tests/test_scouting_tasks_unit.py,3,applied
 OPS-001,test,services/raster-service/test_task_indicator_previews.py,3,applied
 OPS-001,test,services/sahool-platform/tests/test_task_irrigation_observations.py,3,applied
 OPS-001,test,services/sahool-platform/tests/test_task_update_idempotency.py,3,applied
+OPS-001,test,tests_v9/field_task_owner_inprocess.py,2,applied
 OPS-001,test,tests_v9/test_field_task_inspection_live_pg.py,3,applied
 OPS-001,test,tests_v9/test_field_task_on_api_field_live_pg.py,3,applied
+OPS-001,test,tests_v9/test_field_task_relay_live_pg.py,3,applied
 OPS-001,test,tests_v9/test_field_task_scouting_anomaly_live_pg.py,3,applied
 OPS-001,test,tests_v9/test_task_list_paging_filters.py,3,applied
 OPS-001,test,tests_v9/test_tasks_endpoints.py,3,applied
@@ -2353,7 +2367,7 @@ SAT-006,api,GET /api/v1/fields/{field_id}/evidence-graph/timeline @ services/sah
 SAT-006,api,GET /api/v1/fields/{field_id}/imagery/backfill/{run_id} @ services/sahool-platform/api/routers/fields.py:944,2,applied
 SAT-006,api,GET /api/v1/fields/{field_id}/imagery/timeline @ services/sahool-platform/api/routers/field_workspace_imagery.py:83,2,applied
 SAT-006,api,GET /api/v1/fields/{field_id}/unified-timeline @ services/sahool-platform/api/routers/field_workspace_timeline.py:30,2,applied
-SAT-006,api,GET /api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1956,2,applied
+SAT-006,api,GET /api/v1/weather/historical @ services/sahool-platform/api/routers/weather.py:1957,2,applied
 SAT-006,api,GET /api/v1/weather/history/coverage @ services/sahool-platform/api/routers/operational_truth.py:204,2,applied
 SAT-006,api,GET /api/v1/weather/history/records @ services/sahool-platform/api/routers/operational_truth.py:173,2,applied
 SAT-006,api,GET /v1/fields/{field_id}/cdse-thumbnail.png @ services/raster-service/routers/cdse_tiles.py:223,3,applied
@@ -2439,10 +2453,10 @@ SAT-009,api,GET /api/raster/{path:path} @ services/sahool-platform/api/routers/c
 SAT-009,api,GET /api/v1/gis/cloud-native/rasters/{raster_id}/tilejson.json @ services/sahool-platform/api/routers/gis_cloud_native.py:537,4,applied
 SAT-009,api,GET /api/v1/gis/cloud-native/rasters/{raster_id}/tiles/{z}/{x}/{y}.png @ services/sahool-platform/api/routers/gis_cloud_native.py:563,6,applied
 SAT-009,api,GET /api/v1/gis/cloud-native/tile-cache-plan @ services/sahool-platform/api/routers/gis_cloud_native.py:285,2,applied
-SAT-009,api,GET /api/v1/weather/operation-tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2275,2,applied
-SAT-009,api,GET /api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2146,2,applied
-SAT-009,api,GET /api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2160,2,applied
-SAT-009,api,GET /api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2251,2,applied
+SAT-009,api,GET /api/v1/weather/operation-tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2276,2,applied
+SAT-009,api,GET /api/v1/weather/tile-cache/backend @ services/sahool-platform/api/routers/weather.py:2147,2,applied
+SAT-009,api,GET /api/v1/weather/tile-cache/stats @ services/sahool-platform/api/routers/weather.py:2161,2,applied
+SAT-009,api,GET /api/v1/weather/tile-data/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2252,2,applied
 SAT-009,api,GET /api/v1/weather/tile-series/{z}/{x}/{y} @ services/sahool-platform/api/routers/weather.py:2841,2,applied
 SAT-009,api,GET /healthz @ services/raster-service/routers/observability.py:35,3,applied
 SAT-009,api,GET /internal/v1/observation-outbox @ services/raster-service/routers/observation_feed.py:99,3,applied
@@ -2506,7 +2520,7 @@ SAT-009,api,GET /v1/weather/operation-tile-data/{z}/{x}/{y} @ services/weather-s
 SAT-009,api,GET /v1/weather/tile-data/{z}/{x}/{y} @ services/weather-service/main.py:46,2,applied
 SAT-009,api,GET /v1/weather/tile-series/{z}/{x}/{y} @ services/weather-service/main.py:48,2,applied
 SAT-009,api,POST /api/v1/gis/cloud-native/cog-registry @ services/sahool-platform/api/routers/gis_cloud_native.py:426,2,applied
-SAT-009,api,POST /api/v1/weather/tile-cache/prune @ services/sahool-platform/api/routers/weather.py:2213,2,applied
+SAT-009,api,POST /api/v1/weather/tile-cache/prune @ services/sahool-platform/api/routers/weather.py:2214,2,applied
 SAT-009,api,POST /internal/v1/observation-outbox/acknowledgements @ services/raster-service/routers/observation_feed.py:131,3,applied
 SAT-009,api,POST /internal/v1/observation-outbox/requeue @ services/raster-service/routers/observation_feed.py:152,3,applied
 SAT-009,api,POST /v1/change/detect @ services/raster-service/routers/analysis.py:51,3,applied
@@ -2957,10 +2971,10 @@ SOIL-005,service,services/soil-service/main.py,10,applied
 SOIL-005,test,tests_v9/test_soil_water.py,3,applied
 SOIL-005,test,tests_v9/test_taw_kc_single_source.py,3,applied
 SOIL-005,test,tests_v9/test_water_twin_dynamic_taw.py,3,applied
-WX-001,api,GET /api/v1/weather/current @ services/sahool-platform/api/routers/weather.py:1944,2,applied
+WX-001,api,GET /api/v1/weather/current @ services/sahool-platform/api/routers/weather.py:1945,2,applied
 WX-001,api,GET /v1/weather/current @ services/weather-service/main.py:30,7,applied
 WX-001,service,services/weather-service/main.py,10,applied
-WX-002,api,GET /api/v1/weather/forecast @ services/sahool-platform/api/routers/weather.py:1950,2,applied
+WX-002,api,GET /api/v1/weather/forecast @ services/sahool-platform/api/routers/weather.py:1951,2,applied
 WX-002,api,GET /v1/weather/forecast @ services/weather-service/main.py:31,3,applied
 WX-002,service,services/weather-service/main.py,10,applied
 WX-002,ui,frontend/src/sections/ReservoirBoosterNetworkCalculator.forecast.test.tsx,2,applied
@@ -3001,7 +3015,7 @@ WX-006,test,services/weather-service/tests/test_gdd_agro_product.py,3,applied
 WX-006,test,services/weather-service/tests/test_gdd_view.py,3,applied
 WX-007,service,services/weather-service/main.py,10,applied
 WX-008,api,GET /api/v1/fields/{field_id}/weather/operation-windows @ services/sahool-platform/api/routers/field_workspace_weather.py:282,4,applied
-WX-008,api,GET /api/v1/weather/operation-window @ services/sahool-platform/api/routers/weather.py:2326,4,applied
+WX-008,api,GET /api/v1/weather/operation-window @ services/sahool-platform/api/routers/weather.py:2327,4,applied
 WX-008,api,GET /v1/weather/operation-window @ services/weather-service/main.py:33,5,applied
 WX-008,service,services/weather-service/main.py,10,applied
 WX-009,api,GET /api/v1/crop-cards/variety/{variety_id}/disease-watch @ services/sahool-platform/api/routers/crop_cards.py:115,2,applied

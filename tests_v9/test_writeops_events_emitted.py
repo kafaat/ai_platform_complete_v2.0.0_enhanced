@@ -62,7 +62,7 @@ def test_update_task_emits_task_updated():
     """DATA-01 PR-2: the platform delegates the update to the owner of field_tasks, and the owner
     writes TASK_UPDATED in its outbox only when a row changed (relayed into events)."""
     body = _func_src("update_task")
-    assert "field_task_owner.update_task(" in body and '"TASK_UPDATED"' not in body
+    assert "owner_update_task(" in body and '"TASK_UPDATED"' not in body
     path = os.path.join(ROOT, "services", "field-management-service", "fm_task_authority.py")
     with open(path, encoding="utf-8") as handle:
         owner = handle.read()

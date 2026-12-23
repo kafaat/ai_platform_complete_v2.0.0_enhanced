@@ -1,6 +1,6 @@
 """Live tests' stand-in for the HTTP hop to field-management-service (DATA-01 PR-2).
 
-The platform calls the owner of ``field_tasks`` over HTTP (``api.field_task_owner._call``). In a
+The platform calls the owner of ``field_tasks`` over HTTP (``api.routers.tasks._owner_call``). In a
 live test the owner's real store functions (``fm_task_authority``) run instead, on their own
 connection to the same database, in the tenant's transaction, as the owner's route would. Only the
 HTTP framing and the token/assertion check are skipped; both have their own tests.
@@ -32,9 +32,9 @@ def _owner_module():
 
 
 def install(monkeypatch, dsn: str, role: str | None = None):
-    """Route ``field_task_owner`` calls to the owner's store functions on ``dsn``."""
+    """Route the platform's owner calls to the owner's store functions on ``dsn``."""
     import asyncpg
-    from api import field_task_owner as client
+    from api.routers import tasks as client
 
     fa = _owner_module()
 
@@ -47,25 +47,29 @@ def install(monkeypatch, dsn: str, role: str | None = None):
                 await conn.execute(
                     "SELECT set_config('app.current_tenant', $1, true)", str(tenant_id)
                 )
-                if method == "POST" and path == client.TASKS_PATH:
+                if method == "POST" and path == client.OWNER_TASKS_PATH:
                     req = fa.TaskCreateRequest(**body)
                     task, replayed = await fa.store_create(
-                        conn, str(tenant_id), req, key, fa.request_digest(req), client.CALLER
+                        conn, str(tenant_id), req, key, fa.request_digest(req), client.OWNER_CALLER
                     )
                     return {"persisted": True, "replayed": replayed, "task": task}
-                if method == "PATCH" and path.startswith(client.TASKS_PATH + "/"):
+                if method == "PATCH" and path.startswith(client.OWNER_TASKS_PATH + "/"):
                     task_id = path.rsplit("/", 1)[1]
                     task, written = await fa.store_update(
-                        conn, str(tenant_id), task_id, fa.TaskUpdateRequest(**body), client.CALLER
+                        conn,
+                        str(tenant_id),
+                        task_id,
+                        fa.TaskUpdateRequest(**body),
+                        client.OWNER_CALLER,
                     )
                     return {"written": written, "task": task}
-                if method == "GET" and path == client.EVENTS_PATH:
+                if method == "GET" and path == client.OWNER_EVENTS_PATH:
                     return {
                         "events": await fa.store_pending_events(
                             conn, (params or {}).get("limit", 100)
                         )
                     }
-                if method == "POST" and path == client.ACK_PATH:
+                if method == "POST" and path == client.OWNER_ACK_PATH:
                     ids = [UUID(str(e)) for e in body["event_ids"]]
                     return {"acknowledged": await fa.store_ack_events(conn, ids)}
                 raise AssertionError(f"unexpected owner call {method} {path}")
@@ -79,5 +83,5 @@ def install(monkeypatch, dsn: str, role: str | None = None):
         finally:
             await conn.close()
 
-    monkeypatch.setattr(client, "_call", call)
+    monkeypatch.setattr(client, "_owner_call", call)
     return fa

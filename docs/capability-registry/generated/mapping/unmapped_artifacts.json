@@ -5548,6 +5548,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/field-management-service/test_fm_task_authority_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/field-segmentation/__init__.py",
     "kind": "backend"
   },

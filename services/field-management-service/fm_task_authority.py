@@ -246,49 +246,57 @@ def _update_sql(req: TaskUpdateRequest, task_id: str, now: datetime):
 
 
 async def store_update(conn, tenant, task_id: str, req: TaskUpdateRequest, actor, now=None):
-    """Apply the change under the transition rule; write TASK_UPDATED only if a row changed."""
-    now = now or datetime.now(UTC)
-    update, vals, changed, differs, where = _update_sql(req, task_id, now)
-    if req.acting_user_id:
-        await conn.execute("SELECT set_config('app.current_user_id', $1, true)", req.acting_user_id)
-    current = await conn.fetchrow(
-        f"SELECT {COLUMNS} FROM field_tasks WHERE task_id = $1::uuid FOR UPDATE", task_id
-    )
-    if current is None:
-        raise TaskNotFound(task_id)
-    try:
-        row = await conn.fetchrow(update, *vals)
-    except Exception as exc:
-        state = getattr(exc, "sqlstate", None)
-        if state in TRIGGER_REFUSALS:
-            raise TaskConflict("trigger_refused", {"sqlstate": state}) from exc
-        raise
-    if row is not None:
-        task = view(row)
-        await _outbox(
-            conn,
-            tenant,
-            row,
-            "TASK_UPDATED",
-            # The platform's TASK_UPDATED payload, unchanged (its former _task_updated_payload):
-            # updated_at, the row version, tells two real same-day edits apart for the dedup key.
-            {
-                "status": task["status"],
-                "field_id": task["field_id"],
-                "changed_fields": changed,
-                "updated_at": row["updated_at"].isoformat(),
-            },
-            actor,
+    """Apply the change under the transition rule; write TASK_UPDATED only if a row changed.
+
+    It runs in its own transaction (a savepoint inside the caller's), so the acting user's
+    transaction-local GUC reaches the triggers that read it in every caller.
+    """
+    async with conn.transaction():
+        now = now or datetime.now(UTC)
+        update, vals, changed, differs, where = _update_sql(req, task_id, now)
+        if req.acting_user_id:
+            await conn.execute(
+                "SELECT set_config('app.current_user_id', $1, true)", req.acting_user_id
+            )
+        current = await conn.fetchrow(
+            f"SELECT {COLUMNS} FROM field_tasks WHERE task_id = $1::uuid FOR UPDATE", task_id
         )
-        return task, True
-    # No row changed: an exact replay, a stale version, or a refused transition.
-    if req.expected_updated_at is not None and current["updated_at"] != req.expected_updated_at:
-        raise TaskConflict("task_changed_since_read", {"updated_at": current["updated_at"]})
-    if req.status is not None and not task_transition_allowed(current["status"], req.status):
-        raise TaskConflict(
-            "illegal_task_transition", {"from": current["status"] or "pending", "to": req.status}
-        )
-    return view(current), False
+        if current is None:
+            raise TaskNotFound(task_id)
+        try:
+            row = await conn.fetchrow(update, *vals)
+        except Exception as exc:
+            state = getattr(exc, "sqlstate", None)
+            if state in TRIGGER_REFUSALS:
+                raise TaskConflict("trigger_refused", {"sqlstate": state}) from exc
+            raise
+        if row is not None:
+            task = view(row)
+            await _outbox(
+                conn,
+                tenant,
+                row,
+                "TASK_UPDATED",
+                # The platform's TASK_UPDATED payload, unchanged (its former _task_updated_payload):
+                # updated_at, the row version, tells two real same-day edits apart for the dedup key.
+                {
+                    "status": task["status"],
+                    "field_id": task["field_id"],
+                    "changed_fields": changed,
+                    "updated_at": row["updated_at"].isoformat(),
+                },
+                actor,
+            )
+            return task, True
+        # No row changed: an exact replay, a stale version, or a refused transition.
+        if req.expected_updated_at is not None and current["updated_at"] != req.expected_updated_at:
+            raise TaskConflict("task_changed_since_read", {"updated_at": current["updated_at"]})
+        if req.status is not None and not task_transition_allowed(current["status"], req.status):
+            raise TaskConflict(
+                "illegal_task_transition",
+                {"from": current["status"] or "pending", "to": req.status},
+            )
+        return view(current), False
 
 
 async def store_pending_events(conn, limit: int = 100) -> list[dict[str, Any]]:

@@ -299,6 +299,7 @@
       "v310_staging_ownership_sync.sql",
       "v311_imagery_tracking_snapshot.sql",
       "v312_water_quality_sample_ions.sql",
+      "v315_field_task_event_outbox.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
@@ -2489,6 +2490,15 @@
       "name": "scouting_draft_replay_reviewer",
       "source": "v306_scouting_draft_replay_receipts.sql",
       "table": "scouting_draft_replay_receipts"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 28,
+      "name": "tenant_isolation",
+      "source": "v315_field_task_event_outbox.sql",
+      "table": "field_task_event_outbox"
     },
     {
       "has_using": false,
@@ -4732,6 +4742,15 @@
       "name": "scouting_draft_replay_reviewer",
       "source": "v306_scouting_draft_replay_receipts.sql",
       "table": "scouting_draft_replay_receipts"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 28,
+      "name": "tenant_isolation",
+      "source": "v315_field_task_event_outbox.sql",
+      "table": "field_task_event_outbox"
     },
     {
       "has_using": false,
@@ -8965,6 +8984,24 @@
     {
       "action": "drop",
       "in_manifest_projection": true,
+      "line": 27,
+      "name": "tenant_isolation",
+      "source": "v315_field_task_event_outbox.sql",
+      "table": "field_task_event_outbox"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 28,
+      "name": "tenant_isolation",
+      "source": "v315_field_task_event_outbox.sql",
+      "table": "field_task_event_outbox"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
       "line": 109,
       "name": "weather_location_tenant_registration",
       "source": "v309_weather_registration_per_tenant.sql",
@@ -9683,6 +9720,7 @@
       "v310_staging_ownership_sync.sql",
       "v311_imagery_tracking_snapshot.sql",
       "v312_water_quality_sample_ions.sql",
+      "v315_field_task_event_outbox.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
@@ -9840,20 +9878,20 @@
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 300,
+    "manifest_entries": 301,
     "manifest_missing_count": 0,
-    "policies": 249,
-    "policy_declarations": 249,
+    "policies": 250,
+    "policy_declarations": 250,
     "production_certified": false,
-    "rls_enabled": 237,
-    "rls_forced": 220,
+    "rls_enabled": 238,
+    "rls_forced": 221,
     "runtime_verified": false,
-    "sql_files": 340,
-    "surviving_policies": 242,
-    "tables": 369,
+    "sql_files": 341,
+    "surviving_policies": 243,
+    "tables": 370,
     "tenant_column_unknown": 0,
     "tenant_rls_gaps": 139,
-    "tenant_tables": 352,
+    "tenant_tables": 353,
     "unlisted_sql_count": 0
   },
   "surviving_policies": [
@@ -10702,6 +10740,15 @@
       "name": "tenant_isolation",
       "source": "v204_field_forms.sql",
       "table": "field_submissions"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 28,
+      "name": "tenant_isolation",
+      "source": "v315_field_task_event_outbox.sql",
+      "table": "field_task_event_outbox"
     },
     {
       "has_using": true,
@@ -15883,10 +15930,44 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_task_authority.py",
+        "services/field-management-service/test_fm_task_authority_live_pg.py"
+      ],
+      "code_writers": [
+        "services/field-management-service/fm_task_authority.py"
+      ],
+      "created_in": "v315_field_task_event_outbox.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 297,
+      "policy_count": 1,
+      "policy_declaration_count": 1,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 1,
+      "table": "field_task_event_outbox",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 9,
+          "source": "v315_field_task_event_outbox.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
+    },
+    {
+      "code_readers": [
         "services/field-management-service/fm_scouting_tasks.py",
+        "services/field-management-service/fm_task_authority.py",
         "services/field-management-service/fm_task_costs.py",
         "services/field-management-service/fm_task_inspection.py",
         "services/field-management-service/fm_verification_store.py",
+        "services/field-management-service/test_fm_task_authority_live_pg.py",
         "services/sahool-platform/api/routers/analytics.py",
         "services/sahool-platform/api/routers/field_priority_queue.py",
         "services/sahool-platform/api/routers/season_workspace.py",
@@ -15902,9 +15983,8 @@
       ],
       "code_writers": [
         "services/field-management-service/fm_scouting_tasks.py",
+        "services/field-management-service/fm_task_authority.py",
         "services/field-management-service/fm_task_inspection.py",
-        "services/sahool-platform/api/routers/tasks.py",
-        "services/sahool-platform/api/routers/weather.py",
         "services/scout-ingest-service/tests/test_media_live.py"
       ],
       "created_in": "v9_new_tables.sql",
@@ -15963,6 +16043,7 @@
     {
       "code_readers": [
         "services/field-management-service/fm_scouting_tasks.py",
+        "services/field-management-service/fm_task_authority.py",
         "services/field-management-service/fm_task_costs.py",
         "services/field-management-service/fm_task_inspection.py",
         "services/field-management-service/fm_verification_store.py",
@@ -16055,6 +16136,7 @@
         "services/scout-ingest-service/tests/test_season_live.py"
       ],
       "code_writers": [
+        "services/field-management-service/test_fm_task_authority_live_pg.py",
         "services/field-management-service/tests/test_field_management_pg_isolation_integration.py",
         "services/raster-service/test_cdse_backfill_recovery_pg.py",
         "services/raster-service/test_raster_read_pool.py",

@@ -331,7 +331,7 @@ def test_two_same_day_task_note_edits_are_two_events_and_a_retry_is_one(monkeypa
 
         async def task_events():
             # DATA-01 PR-2: the owner's outbox reaches events through the platform's relay.
-            from api import field_task_owner
+            from api.routers import tasks as field_task_owner
 
             async with live.pool.acquire() as conn, conn.transaction():
                 await conn.execute(

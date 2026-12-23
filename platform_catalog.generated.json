@@ -1896,6 +1896,22 @@
     },
     {
       "approval_required": false,
+      "capability_id": "field-management-service.internal.field-tasks.events",
+      "consumers": [],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "GET /internal/field-tasks/events",
+        "POST /internal/field-tasks/events/ack"
+      ],
+      "idempotency_required": false,
+      "kind": "mixed",
+      "owner": "field-management-service",
+      "producer": "field-management-service",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
       "capability_id": "field-management-service.internal.field-tasks.farm-book",
       "consumers": [],
       "curated": false,
@@ -1977,10 +1993,12 @@
       "curated": false,
       "derived_from": "route",
       "entrypoints": [
-        "GET /internal/field-tasks/tasks/{task_id}/cost-trace"
+        "GET /internal/field-tasks/tasks/{task_id}/cost-trace",
+        "PATCH /internal/field-tasks/tasks/{task_id}",
+        "POST /internal/field-tasks/tasks"
       ],
-      "idempotency_required": false,
-      "kind": "query",
+      "idempotency_required": true,
+      "kind": "mixed",
       "owner": "field-management-service",
       "producer": "field-management-service",
       "required_context": []
@@ -13771,7 +13789,7 @@
       "entrypoints": [
         "POST /api/v1/weather/tasks/from-operation-plan"
       ],
-      "idempotency_required": false,
+      "idempotency_required": true,
       "kind": "command",
       "owner": "sahool-platform",
       "producer": "sahool-platform",
@@ -16064,6 +16082,7 @@
           "field_lifecycle",
           "field_lifecycle_transitions",
           "field_state",
+          "field_task_event_outbox",
           "field_tasks",
           "fields",
           "geometry_editing_sessions",
@@ -17123,6 +17142,7 @@
         "services": [
           "ai_agronomist",
           "decision-service",
+          "field-management-service",
           "field-segmentation",
           "indicators-service",
           "knowledge-graph",
@@ -17989,10 +18009,10 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 849,
+    "capabilities": 850,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 100,
-    "capabilities_idempotent": 77,
+    "capabilities_idempotent": 79,
     "capabilities_season_scoped": 10,
     "capabilities_tenant_scoped": 482,
     "components": 37,
@@ -18000,9 +18020,9 @@
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1185,
+    "route_rows": 1189,
     "ui_waivers": 54,
-    "unique_method_path": 1062
+    "unique_method_path": 1066
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18264,7 +18284,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "44ef4dbaadde6bafc877710baca76fd1426c8afbe36ac320b814b0387b779512",
+  "fingerprint": "ba0b0831a86d51b12886865e5fd9c2ed9bdfd292cbde07602496132f908be190",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18318,16 +18338,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1355,
+      "edge_count": 1362,
       "failures": [],
       "passed": true,
       "relation_counts": {
-        "CALLS": 65,
+        "CALLS": 66,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 742,
+        "READS": 747,
         "ROUTES_TO": 87,
-        "WRITES": 454
+        "WRITES": 455
       }
     },
     "u3_wiring_ownership": {

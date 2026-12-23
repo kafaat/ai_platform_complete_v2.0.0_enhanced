@@ -953,7 +953,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 238,
+      "line": 241,
       "method": "GET",
       "path": "/healthz",
       "function": "healthz",
@@ -962,7 +962,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 243,
+      "line": 246,
       "method": "GET",
       "path": "/health",
       "function": "legacy_health",
@@ -971,7 +971,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 248,
+      "line": 251,
       "method": "GET",
       "path": "/readyz",
       "function": "readyz",
@@ -980,7 +980,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 281,
+      "line": 284,
       "method": "GET",
       "path": "/contract",
       "function": "contract",
@@ -989,7 +989,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 305,
+      "line": 308,
       "method": "GET",
       "path": "/",
       "function": "root",
@@ -998,7 +998,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 314,
+      "line": 317,
       "method": "GET",
       "path": "/internal/fields/{field_id}",
       "function": "internal_get_field",
@@ -1007,7 +1007,7 @@
     {
       "service": "field-management-service",
       "file": "services/field-management-service/main.py",
-      "line": 346,
+      "line": 349,
       "method": "GET",
       "path": "/internal/fields",
       "function": "internal_list_fields",

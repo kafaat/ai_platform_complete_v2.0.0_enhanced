@@ -121,9 +121,10 @@ field_lifecycle_transitions,v10_command_store_lifecycle.sql,12,False,False,True,
 field_state,v53_field_state_projection.sql,57,True,True,True,True,True,,1,2,2,True,False,3,2
 field_state_snapshots,v60_event_snapshots.sql,65,True,True,False,False,True,,0,0,0,False,True,1,1
 field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
-field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,16,5
+field_task_event_outbox,v315_field_task_event_outbox.sql,297,True,True,True,True,True,,1,1,1,True,False,2,1
+field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,18,4
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,1,0
-fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,91,13
+fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,92,14
 geometry_editing_sessions,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 geometry_locks,v114_cloud_native_gis_best_practices.sql,120,True,True,True,True,True,,1,1,1,True,False,1,1
 gis_collaboration_events,v116_enterprise_gis_phase7.sql,122,True,True,True,True,True,,1,1,1,True,False,0,0

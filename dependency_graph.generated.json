@@ -1,5 +1,5 @@
 {
-  "edge_count": 1355,
+  "edge_count": 1362,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -419,6 +419,16 @@
       "relation": "CALLS",
       "resource": "compose-env-url",
       "to": "decision-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "field-management-service",
       "to_kind": "component"
     },
     {
@@ -1312,7 +1322,37 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/field-management-service/fm_task_authority.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_task_event_outbox",
+      "to": "db://field_task_event_outbox",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/test_fm_task_authority_live_pg.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_task_event_outbox",
+      "to": "db://field_task_event_outbox",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/field-management-service/fm_scouting_tasks.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_tasks",
+      "to": "db://field_tasks",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_task_authority.py",
       "from": "field-management-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -1352,7 +1392,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/field-management-service/test_fm_task_authority_live_pg.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://field_tasks",
+      "to": "db://field_tasks",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/field-management-service/fm_scouting_tasks.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_task_authority.py",
       "from": "field-management-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -9582,7 +9642,27 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/field-management-service/fm_task_authority.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_task_event_outbox",
+      "to": "db://field_task_event_outbox",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/field-management-service/fm_scouting_tasks.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://field_tasks",
+      "to": "db://field_tasks",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_task_authority.py",
       "from": "field-management-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -9599,6 +9679,16 @@
       "relation": "WRITES",
       "resource": "db://field_tasks",
       "to": "db://field_tasks",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/test_fm_task_authority_live_pg.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://fields",
+      "to": "db://fields",
       "to_kind": "resource"
     },
     {
@@ -11179,26 +11269,6 @@
       "relation": "WRITES",
       "resource": "db://field_state_snapshots",
       "to": "db://field_state_snapshots",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/tasks.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_tasks",
-      "to": "db://field_tasks",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/weather.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "WRITES",
-      "resource": "db://field_tasks",
-      "to": "db://field_tasks",
       "to_kind": "resource"
     },
     {
@@ -13567,12 +13637,12 @@
     "DB ownership alone is not treated as a READS/WRITES access edge"
   ],
   "relation_counts": {
-    "CALLS": 65,
+    "CALLS": 66,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 742,
+    "READS": 747,
     "ROUTES_TO": 87,
-    "WRITES": 454
+    "WRITES": 455
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -13587,8 +13657,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1197,
-      "resolved": 1196,
+      "observed": 1203,
+      "resolved": 1202,
       "unresolved_component_paths": 0
     }
   }
