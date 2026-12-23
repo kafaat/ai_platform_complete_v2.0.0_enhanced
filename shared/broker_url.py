@@ -91,29 +91,50 @@ def broker_unavailable(exc: BaseException) -> bool:
 
 
 class SubjectNotCoveredError(RuntimeError):
-    """JetStream answers, streams exist, and none of them covers this subject.
+    """The live ``sahool`` stream answered, and its subjects do not include this one.
 
-    Not an outage (the broker is up) and not transient: retrying cannot succeed, so the relay
-    dead-letters the row at once with this reason (``dead_letter_now``) and keeps going.
+    The event's own fault, not an outage: the relay counts it as an ordinary failed attempt, so
+    the row reaches the dead letter with this reason only after the stream gave the same answer
+    on every attempt of the backoff (about a minute). A stream re-created with narrower subjects
+    and corrected inside that time therefore costs nothing (ADR-0050 section 5).
     """
 
-    dead_letter_now = True
+
+#: How long the relay waits for the stream's own description before calling it "no answer".
+STREAM_INFO_TIMEOUT_SECONDS = 2.0
 
 
 async def _subject_coverage(jetstream: Any, subject: str) -> bool | None:
-    """Is ``subject`` covered by a stream? ``None`` when JetStream cannot say (or has no
-    stream at all — a missing topology is held, as the W3-01 preflight intends)."""
+    """Do the subjects of the ``sahool`` stream include ``subject``? ``None`` = cannot say.
+
+    Only the stream itself is asked (``STREAM.INFO.sahool``: the one stream call the platform's
+    credential may make in ``nats/nats.conf``; STREAM.NAMES and STREAM.LIST are denied and only
+    time out). ``False`` needs that stream to exist and to exclude the subject. A missing stream,
+    whatever other streams exist, a timeout, a denied call or any other error is ``None``: an
+    outage of the topology, so the event is held and nothing is dead-lettered.
+    """
+    from shared.nats_stream_contract import STREAM_NAME, _subject_covered
+
     try:
-        await jetstream.find_stream_name_by_subject(subject)
-        return True
-    except Exception as exc:  # noqa: BLE001 — classified below
-        if type(exc).__name__ != "NotFoundError":
-            return None
-    try:
-        streams = await jetstream.streams_info()
-    except Exception:  # noqa: BLE001 — cannot tell: treat as unavailable
+        info = await asyncio.wait_for(
+            jetstream.stream_info(STREAM_NAME), timeout=STREAM_INFO_TIMEOUT_SECONDS
+        )
+        subjects = list(info.config.subjects or [])
+    except Exception as exc:  # noqa: BLE001 — no usable answer: hold, never judge the event
+        logger.warning("stream %s gave no description: %s", STREAM_NAME, type(exc).__name__)
         return None
-    return False if streams else None
+    return _subject_covered(subjects, subject) if subjects else None
+
+
+def _may_be_uncovered(exc: BaseException) -> bool:
+    """A publish outcome that an uncovered subject also produces: no responder, or silence.
+
+    NATS drops a publish the credential may not make without telling the publisher, so an
+    uncovered subject outside its permissions ends as a timeout, not as "no response".
+    """
+    if type(exc).__name__ == "NoStreamResponseError":
+        return True
+    return isinstance(exc, (TimeoutError, asyncio.TimeoutError))
 
 
 def make_jetstream_publisher(nats_conn):
@@ -143,8 +164,9 @@ def make_jetstream_publisher(nats_conn):
     تعرفها نافذةُ التكرار في JetStream فتُخزَّن مرّتين. ومُعرِّفُ الحدث (``event_id``)
     ثابتٌ عبر المحاولات، فتُسقِط النافذةُ الإعادةَ ويعود الإقرارُ ``duplicate`` بتسلسلِ
     الأصل. **حدُّ صدقٍ مُعلَن:** النافذةُ محدودةُ الزمن (``duplicate_window`` للدفق)،
-    فإعادةٌ بعدها تُخزَّن ثانيةً — والضمانةُ تبقى **at-least-once** يحسمها المستهلكُ
-    بـ``processed_events``. هذا يُقلِّص التكرارَ ولا يدّعي exactly-once.
+    فإعادةٌ بعدها تُخزَّن ثانيةً — والضمانةُ تبقى **at-least-once** يحسمها كلُّ مستهلكٍ
+    بإيصالاته هو (لا مستهلكَ يقرأ ``processed_events``؛ يكتبه الـrelay لنفسه). هذا يُقلِّص
+    التكرارَ ولا يدّعي exactly-once.
     والمُنادي بلا ``msg_id`` يبقى سلوكُه كما كان: لا ترويسةَ تُرسَل أصلاً.
     """
     jetstream = nats_conn.jetstream()
@@ -166,13 +188,12 @@ def make_jetstream_publisher(nats_conn):
             else:
                 ack = await jetstream.publish(subject, payload)
         except Exception as exc:
-            # "No response from stream" is either JetStream not answering (an outage) or no
-            # stream for this subject (this event's own fault). Ask JetStream which.
-            if type(exc).__name__ == "NoStreamResponseError":
-                if await _subject_coverage(jetstream, subject) is False:
-                    raise SubjectNotCoveredError(
-                        f"SUBJECT_NOT_COVERED: no JetStream stream covers {subject}"
-                    ) from exc
+            # No PubAck is either the broker or its stream being away (an outage) or a stream
+            # that does not take this subject (this event's own fault). Ask the stream which.
+            if _may_be_uncovered(exc) and await _subject_coverage(jetstream, subject) is False:
+                raise SubjectNotCoveredError(
+                    f"SUBJECT_NOT_COVERED: the sahool stream does not take {subject}"
+                ) from exc
             raise
         # حزامٌ ثانٍ: عميلٌ يُرجِع `None` أو إقراراً بلا تسلسلٍ لا يُثبِت دواماً — وبلا
         # هذا الشرط يعود `sent` يعني «لم يُرفَع استثناء» لا «خُزِّنت».

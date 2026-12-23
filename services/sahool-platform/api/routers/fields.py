@@ -1620,7 +1620,7 @@ async def delete_field(
     try:
         async with tenant_connection(user) as conn:
             row = await conn.fetchrow(
-                "SELECT field_id, name, crop, farm_id FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
+                "SELECT field_id, name, crop, farm_id FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                 field_id,
                 str(user.tenant_id),
             )
@@ -1729,7 +1729,7 @@ async def merge_fields(
                 for src_id in req.source_field_ids:
                     src = await conn.fetchrow(
                         "SELECT field_id, name, crop, geometry FROM fields "
-                        "WHERE field_id = $1 AND tenant_id = $2::uuid",
+                        "WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                         src_id,
                         str(user.tenant_id),
                     )
@@ -2333,17 +2333,17 @@ async def update_season(
                         *params,
                     )
 
-                # حدث التحديث (row_version بعد الكتابة هويّةُ الطفرة، C-14) + حدث الإغلاق عند closed.
-                changed_fields = [c for c, _, _ in updates]
-                rv = current["row_version"] + (1 if updates else 0)  # trigger: +1/UPDATE
-                await _emit_domain_event(
-                    conn,
-                    user,
-                    "SEASON_UPDATED",
-                    "season",
-                    season_id,
-                    {"field_id": field_id, "changed_fields": changed_fields, "row_version": rv},
-                )
+                    # حدث التحديث (row_version بعد الكتابة هويّةُ الطفرة، C-14) + حدث الإغلاق عند closed.
+                    changed_fields = [c for c, _, _ in updates]
+                    rv = current["row_version"] + 1  # trigger: +1/UPDATE
+                    await _emit_domain_event(
+                        conn,
+                        user,
+                        "SEASON_UPDATED",
+                        "season",
+                        season_id,
+                        {"field_id": field_id, "changed_fields": changed_fields, "row_version": rv},
+                    )
                 if status_changed and req.status == "closed":
                     await _emit_domain_event(
                         conn,

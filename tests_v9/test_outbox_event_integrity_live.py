@@ -7,16 +7,15 @@ application role (``TEST_DATABASE_URL``) ⇒ ``emit_event`` (v318) ⇒ ``event_o
 ``TEST_DATABASE_ADMIN_URL``) ⇒ ``make_jetstream_publisher`` ⇒ the declared ``sahool`` stream.
 What is stored is read back from the stream itself (``get_msg``), not from a mock.
 
-1. two legitimate "open" events with the same payload on the same day are both recorded and
-   both delivered; the same command emitted twice is one event; the stored message carries
-   ``Nats-Msg-Id`` = ``event_id``, schema version, correlation and causation;
-2. a crash after PubAck and before ``sent`` republishes with the same ``Nats-Msg-Id`` and the
-   stream keeps one message;
-3. the broker is stopped for ``OUTBOX_OUTAGE_SECONDS`` (90 s) while events are held: no row
-   spends an attempt or dies; after the restart every event is delivered exactly once and
-   each aggregate keeps its emission order;
-4. a poison event (over the server's ``max_payload``) dead-letters with its reason while the
-   other aggregates flow, and its own successor is delivered once it is dead.
+Identity: two legitimate "open" events on one day are two events, one command emitted twice is
+one, one command that causes two transitions is two; an idempotent route that writes nothing
+emits nothing. Delivery: a crash after PubAck is stored once; a 90 s broker outage
+(``OUTBOX_OUTAGE_SECONDS``) and a ``sahool`` stream that is away while other streams exist lose
+nothing and spend no attempt; a poison event and a subject the stream does not take
+dead-letter with their reason while the rest flow, also with the platform's own permissions
+from ``nats/nats.conf``. Order per aggregate holds with two relays, a lost lease, a locked row,
+a row without its aggregate key and a relay hung inside its claim, whose delay to the others is
+bounded. v318 fills the key of the held rows and the code still works on a database without it.
 
 The relay drains every tenant's held rows, so this module refuses a database that already
 holds someone else's events: run it on a dedicated database (the CI step creates one).
@@ -31,7 +30,9 @@ import os
 REQUIRED = os.getenv("OUTBOX_EVENT_INTEGRITY_CERTIFICATION_REQUIRED") == "1"
 
 import asyncio  # noqa: E402
+import contextlib  # noqa: E402
 import json  # noqa: E402
+import re  # noqa: E402
 import shutil  # noqa: E402
 import socket  # noqa: E402
 import subprocess  # noqa: E402
@@ -75,9 +76,9 @@ async def _why() -> str:
             return "schema not migrated (event_outbox missing)"
         if not await admin.fetchval(
             "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'emit_event_with_threads' "
-            "AND 'p_correlation_id' = ANY (proargnames))"
+            "AND 'p_dedup_scope' = ANY (proargnames))"
         ):
-            return "v318 not applied (emit_event takes no trace threads)"
+            return "v318 not applied (no emit_event_with_threads with a dedup scope)"
         held = await admin.fetchval(
             "SELECT count(*) FROM event_outbox WHERE status IN ('pending','failed') "
             "AND retry_count < $1",
@@ -119,18 +120,52 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
+def _block(text: str, opening: str) -> str:
+    """The brace-balanced block of a nats.conf that starts with ``opening``."""
+    start = text.index("\n" + opening) + 1
+    depth = 0
+    for at in range(start, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[at], 0)
+        if depth == 0 and text[at] == "}":
+            return text[start : at + 1]
+    raise AssertionError(f"unbalanced block: {opening}")
+
+
 class _Broker:
     """A throw-away JetStream server; ``stop``/``start`` keep the port and the store, so a
-    restart is the same broker coming back (the outage), not a new one."""
+    restart is the same broker coming back (the outage), not a new one.
 
-    def __init__(self, tmp: Path, *, max_payload: int | None = None):
+    ``repo_permissions`` runs the ``authorization`` block of ``nats/nats.conf`` as it is, plus
+    one test-only administrator that owns the streams; the relay then connects as
+    ``sahool-platform`` with the permissions the platform really has."""
+
+    def __init__(
+        self, tmp: Path, *, max_payload: int | None = None, repo_permissions: bool = False
+    ):
         self.tmp = tmp
         self.port = _free_port()
         self.password = uuid.uuid4().hex
         self.conf = tmp / "nats.conf"
+        self.env = dict(os.environ)
+        self.admin_user = "sahool-platform"
+        authorization = f'authorization {{ user: "sahool-platform", password: "{self.password}" }}'
+        if repo_permissions:
+            self.admin_user = "test-admin"
+            text = (ROOT / "nats" / "nats.conf").read_text(encoding="utf-8")
+            authorization = _block(text, "authorization {").replace(
+                "users: [",
+                f'users: [\n {{ user: "test-admin", password: "{self.password}", permissions: '
+                '{ publish: ">", subscribe: ">" } }',
+                1,
+            )
+            for name in set(re.findall(r"\$(NATS_\w+_PASSWORD)", authorization)):
+                self.env[name] = "p" + uuid.uuid4().hex
+            self.env["NATS_PLATFORM_PASSWORD"] = "p" + self.password
+        self.platform_password = ("p" if repo_permissions else "") + self.password
+        self.restricted = repo_permissions
         lines = [
             f"listen: 127.0.0.1:{self.port}",
-            f'authorization {{ user: "sahool-platform", password: "{self.password}" }}',
+            authorization,
             f'jetstream {{ store_dir: "{tmp / "js"}" }}',
         ]
         if max_payload:
@@ -141,7 +176,11 @@ class _Broker:
 
     @property
     def url(self) -> str:
-        return f"nats://sahool-platform:{self.password}@127.0.0.1:{self.port}"
+        return f"nats://{self.admin_user}:{self.password}@127.0.0.1:{self.port}"
+
+    @property
+    def platform_url(self) -> str:
+        return f"nats://sahool-platform:{self.platform_password}@127.0.0.1:{self.port}"
 
     async def start(self) -> None:
         self.starts += 1
@@ -150,6 +189,7 @@ class _Broker:
             [NATS_BIN, "-c", str(self.conf)],
             stdout=log.open("w", encoding="utf-8"),
             stderr=subprocess.STDOUT,
+            env=self.env,
         )
         for _ in range(500):
             if self.proc.poll() is not None:
@@ -171,6 +211,7 @@ class _Stack:
     def __init__(self, broker: _Broker):
         self.broker = broker
         self.nc = None
+        self.relay_nc = None
         self.pool = None
         self.app = None
         self.admin = None
@@ -186,6 +227,15 @@ class _Stack:
             reconnect_time_wait=0.5,
             connect_timeout=3,
         )
+        self.relay_nc = self.nc
+        if self.broker.restricted:
+            self.relay_nc = await nats.connect(
+                self.broker.platform_url,
+                max_reconnect_attempts=-1,
+                reconnect_time_wait=0.5,
+                connect_timeout=3,
+                inbox_prefix="_INBOX_sahool-platform",
+            )
         js = self.nc.jetstream()
         await contract.ensure_stream(js, apply=True)
         self.js = js
@@ -196,6 +246,7 @@ class _Stack:
 
     async def __aexit__(self, *exc):
         for closer in (
+            getattr(self.relay_nc, "close", None),
             getattr(self.nc, "close", None),
             getattr(self.pool, "close", None),
             getattr(self.admin, "close", None),
@@ -213,15 +264,44 @@ class _Stack:
 
         from shared.broker_url import make_jetstream_publisher
 
-        return OutboxWorker(self.pool, publish or make_jetstream_publisher(self.nc), **kw)
+        return OutboxWorker(self.pool, publish or make_jetstream_publisher(self.relay_nc), **kw)
 
-    async def emit(self, tenant: str, entity_id: str, payload: dict, **kw):
+    @contextlib.asynccontextmanager
+    async def running(self, *workers):
+        tasks = [asyncio.create_task(w.run()) for w in workers]
+        try:
+            yield
+        finally:
+            for w in workers:
+                w.stop()
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def settled(self, tenant: str, want, *, timeout: float) -> list[dict]:
+        """The tenant's rows once ``want(rows)`` holds, or as they are after ``timeout``."""
+        deadline = time.monotonic() + timeout
+        while True:
+            rows = await self.rows(tenant)
+            if want(rows) or time.monotonic() > deadline:
+                return rows
+            await asyncio.sleep(0.1)
+
+    async def discard(self, tenant: str) -> None:
+        """Marks what a test leaves held as delivered: the next test needs an empty backlog."""
+        await self.admin.execute(
+            "UPDATE event_outbox o SET status = 'sent' FROM events e "
+            "WHERE e.event_id = o.event_id AND e.tenant_id = $1::uuid",
+            tenant,
+        )
+
+    async def emit(self, tenant: str, entity_id: str, payload: dict, *, event="", **kw):
         """The request path: ``EventBus.emit`` on a tenant connection of the restricted role."""
         from api.event_bus import EventBus, EventSource, EventType
 
         await self.app.execute("SELECT set_config('app.current_tenant', $1, false)", tenant)
         return await EventBus(pool=None, conn=self.app).emit(
-            EventType.IRRIGATION_VALVE_STATE_CHANGED,
+            EventType[event or "IRRIGATION_VALVE_STATE_CHANGED"],
             "equipment",
             entity_id,
             tenant,
@@ -235,7 +315,8 @@ class _Stack:
             dict(r)
             for r in await self.admin.fetch(
                 """SELECT o.outbox_id, o.event_id, o.status, o.retry_count, o.last_error,
-                          e.entity_id
+                          o.last_attempt_at, o.created_at, o.sent_at, o.claim_token,
+                          e.entity_id, e.payload
                    FROM event_outbox o JOIN events e ON e.event_id = o.event_id
                    WHERE e.tenant_id = $1::uuid ORDER BY o.outbox_id""",
                 tenant,
@@ -393,7 +474,16 @@ def test_a_broker_outage_loses_nothing_and_recovery_keeps_order_per_aggregate(tm
     asyncio.run(case())
 
 
-def test_a_poison_event_dead_letters_with_its_reason_and_the_rest_flow(tmp_path):
+@pytest.fixture
+def short_backoff(monkeypatch):
+    """The five attempts in seconds instead of a minute; the rule under test is unchanged."""
+    _platform_path()
+    from api import event_bus
+
+    monkeypatch.setattr(event_bus, "OUTBOX_BACKOFF_BASE_SECONDS", 0.25)
+
+
+def test_a_poison_event_dead_letters_with_its_reason_and_the_rest_flow(tmp_path, short_backoff):
     _platform_path()
     from api.event_bus import outbox_backlog
 
@@ -418,9 +508,8 @@ def test_a_poison_event_dead_letters_with_its_reason_and_the_rest_flow(tmp_path)
             assert rows[poison.event_id]["retry_count"] < MAX_RETRIES, "nothing flowed meanwhile"
             assert rows[after.event_id]["status"] == "pending", "order: successor overtook"
 
-            # The poison dies with its reason; then its successor is delivered. Five attempts
-            # behind a 2-4-8-16-32 s backoff take about a minute.
-            deadline = time.monotonic() + 120
+            # The poison dies with its reason; then its successor is delivered.
+            deadline = time.monotonic() + 60
             while time.monotonic() < deadline:
                 await worker._process_batch()
                 rows = {str(r["event_id"]): r for r in await s.rows(tenant)}
@@ -502,44 +591,275 @@ def test_two_relays_with_failures_keep_order_per_aggregate(tmp_path, monkeypatch
     asyncio.run(case())
 
 
-def test_an_uncovered_subject_dead_letters_at_once_and_the_rest_flow(tmp_path):
-    """C-F180-03 N1: no stream covers the subject — the event's own fault, not an outage."""
+def test_an_uncovered_subject_dead_letters_with_its_reason_and_the_rest_flow(
+    tmp_path, short_backoff
+):
+    """With the platform's own permissions: the ``sahool`` stream exists and does not take the
+    subject. STREAM.NAMES and STREAM.LIST are denied to this credential, so a check that needs
+    them never answers, never dead-letters, and stalls every healthy event behind a timeout."""
+
+    async def case():
+        async with _Stack(_Broker(tmp_path, repo_permissions=True)) as s:
+            await s.js.delete_stream("sahool")
+            await s.js.add_stream(name="sahool", subjects=["sahool.events.irrigation.>"])
+            tenant = str(uuid.uuid4())
+            bad = await s.emit(tenant, "pump-x", {"n": 0}, event="EQUIPMENT_CREATED")
+            after = await s.emit(tenant, "pump-x", {"state": "open"})
+            worker = s.worker(poll_interval_sec=0.1)
+            async with s.running(worker):
+                for n in range(40):
+                    await s.emit(tenant, f"valve-{n}", {"n": n})
+                    await asyncio.sleep(0.25)
+                rows = await s.settled(
+                    tenant, lambda rs: all(r["status"] != "pending" for r in rs), timeout=20
+                )
+            by_id = {str(r["event_id"]): r for r in rows}
+            dead = by_id.pop(bad.event_id)
+            assert (dead["status"], dead["retry_count"]) == ("failed", MAX_RETRIES), dead
+            assert "SUBJECT_NOT_COVERED" in (dead["last_error"] or ""), dead
+            assert worker.outage_streak == 0, "an uncovered subject paused the relay"
+            assert by_id.pop(after.event_id)["status"] == "sent", rows
+            assert len(by_id) == 40 and all(r["status"] == "sent" for r in by_id.values()), rows
+            delays = sorted(
+                (r["sent_at"] - r["created_at"]).total_seconds() for r in by_id.values()
+            )
+            print(f"healthy delay p50 {delays[20]:.2f}s max {delays[-1]:.2f}s")  # noqa: T201
+            assert delays[-1] < 1.5, (
+                f"healthy events waited behind the uncovered one: {delays[-5:]}"
+            )
+
+    asyncio.run(case())
+
+
+@pytest.mark.parametrize("repo_permissions", [False, True], ids=["admin", "repo-permissions"])
+def test_a_missing_stream_beside_another_one_holds_the_backlog_and_loses_nothing(
+    tmp_path, repo_permissions
+):
+    """The ``sahool`` stream is away for two seconds while another stream exists: an outage of
+    the topology. Reading "streams exist and none covers the subject" as the events' own fault
+    dead-lettered the whole healthy backlog in that gap."""
+
+    async def case():
+        async with _Stack(_Broker(tmp_path, repo_permissions=repo_permissions)) as s:
+            await s.js.add_stream(name="other", subjects=["other.>"])
+            await s.js.delete_stream("sahool")
+            tenant = str(uuid.uuid4())
+            emitted: dict[str, list[str]] = {}
+            for n in range(200):
+                ev = await s.emit(tenant, f"valve-{n % 10}", {"n": n})
+                emitted.setdefault(f"valve-{n % 10}", []).append(ev.event_id)
+            worker = s.worker(poll_interval_sec=0.2, outage_pause_max_sec=1.0)
+            async with s.running(worker):
+                await asyncio.sleep(2.0)
+                rows = await s.rows(tenant)
+                assert all((r["status"], r["retry_count"]) == ("pending", 0) for r in rows), rows
+                await s.js.add_stream(name="sahool", subjects=["sahool.>"])
+                rows = await s.settled(
+                    tenant, lambda rs: all(r["status"] == "sent" for r in rs), timeout=30
+                )
+            assert all((r["status"], r["retry_count"]) == ("sent", 0) for r in rows), rows
+            stored = await s.stored(tenant)
+            assert len(stored) == 200
+            for valve, expected in emitted.items():
+                assert [b["event_id"] for _h, b in stored if b["entity_id"] == valve] == expected
+
+    asyncio.run(case())
+
+
+def test_a_stream_recreated_too_narrow_for_a_moment_loses_nothing(tmp_path):
+    """The stream comes back without the event's subject and is corrected three seconds later:
+    "not covered" is counted, not final, so nothing dies (the five attempts span a minute)."""
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            await s.js.delete_stream("sahool")
+            await s.js.add_stream(name="sahool", subjects=["sahool.dlq.>"])
+            tenant = str(uuid.uuid4())
+            emitted = [(await s.emit(tenant, f"v-{n % 4}", {"n": n})).event_id for n in range(20)]
+            async with s.running(s.worker(poll_interval_sec=0.2)):
+                await asyncio.sleep(3.0)
+                rows = await s.rows(tenant)
+                assert all(r["status"] == "pending" for r in rows), rows
+                assert any("SUBJECT_NOT_COVERED" in (r["last_error"] or "") for r in rows), rows
+                await s.js.delete_stream("sahool")
+                await s.js.add_stream(name="sahool", subjects=["sahool.>"])
+                rows = await s.settled(
+                    tenant, lambda rs: all(r["status"] == "sent" for r in rs), timeout=30
+                )
+            assert all(r["status"] == "sent" for r in rows), rows
+            assert sorted(b["event_id"] for _h, b in await s.stored(tenant)) == sorted(emitted)
+
+    asyncio.run(case())
+
+
+def test_an_outage_hold_waits_out_its_backoff_before_the_next_attempt(tmp_path):
+    """Without the attempt stamp the first held row is tried again on every poll."""
 
     async def case():
         async with _Stack(_Broker(tmp_path)) as s:
             tenant = str(uuid.uuid4())
-            bad = await s.emit(tenant, "valve-x", {"state": "open"})
-            after = await s.emit(tenant, "valve-x", {"state": "closed"})
-            others = [await s.emit(tenant, f"valve-{i}", {"state": "open"}) for i in range(5)]
-            await s.admin.execute(
-                "UPDATE event_outbox SET nats_subject = 'outside.stream.x' WHERE event_id = $1",
-                uuid.UUID(bad.event_id),
-            )
-            worker = s.worker()
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline:
+            for n in range(3):
+                await s.emit(tenant, "valve-h", {"n": n})
+            calls: list[str] = []
+
+            async def down(subject, payload, msg_id=None, headers=None):
+                calls.append(msg_id)
+                raise ConnectionRefusedError("down")
+
+            worker = s.worker(down)
+            assert await worker._process_batch() == 1
+            assert await worker._process_batch() == 0, "the held row was attempted again at once"
+            assert len(calls) == 1, calls
+            head, *rest = await s.rows(tenant)
+            assert head["last_attempt_at"] is not None and head["retry_count"] == 0, head
+            assert all(r["last_attempt_at"] is None and r["claim_token"] is None for r in rest)
+            await s.discard(tenant)
+
+    asyncio.run(case())
+
+
+@pytest.mark.parametrize("when", ["before its publish", "after its publish"])
+def test_a_relay_that_lost_a_lease_does_not_publish_the_successors(tmp_path, when):
+    """Another relay took the head of an aggregate over: whether this one finds out when it
+    renews the lease or when it marks the row, it must not publish what comes after it."""
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant = str(uuid.uuid4())
+            await s.emit(tenant, "valve-first", {"n": 0})
+            for n in (1, 2, 3):
+                await s.emit(tenant, "valve-l", {"n": n})
+            head = (await s.rows(tenant))[1]
+            published: list[int] = []
+
+            async def publish(subject, payload, msg_id=None, headers=None):
+                n = json.loads(payload)["payload"]["n"]
+                published.append(n)
+                if n == (0 if when == "before its publish" else 1):
+                    await s.admin.execute(
+                        "UPDATE event_outbox SET claim_token = gen_random_uuid(), "
+                        "lease_until = now() + interval '60 s' WHERE outbox_id = $1",
+                        head["outbox_id"],
+                    )
+
+            await s.worker(publish)._process_batch()
+            assert published == ([0] if when == "before its publish" else [0, 1]), published
+            rows = await s.rows(tenant)
+            assert all(r["claim_token"] is None and r["status"] == "pending" for r in rows[2:])
+            await s.discard(tenant)
+
+    asyncio.run(case())
+
+
+def test_a_locked_row_holds_back_its_aggregate_and_nothing_else(tmp_path):
+    """SKIP LOCKED leaves out the locked row, not its successors: they must be left out too,
+    and a long aggregate behind a locked head must not fill the batch and starve the others."""
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant = str(uuid.uuid4())
+            for n in range(12):
+                await s.emit(tenant, "valve-a", {"n": n})
+            for n in range(100, 103):
+                await s.emit(tenant, "valve-b", {"n": n})
+            head = (await s.rows(tenant))[0]
+            published: list[int] = []
+
+            async def publish(subject, payload, msg_id=None, headers=None):
+                published.append(json.loads(payload)["payload"]["n"])
+
+            worker = s.worker(publish, batch_size=5)
+            other = await asyncpg.connect(ADMIN_DSN)
+            try:
+                tx = other.transaction()
+                await tx.start()
+                await other.execute(
+                    "SELECT 1 FROM event_outbox WHERE outbox_id = $1 FOR UPDATE", head["outbox_id"]
+                )
                 await worker._process_batch()
-                rows = {str(r["event_id"]): r for r in await s.rows(tenant)}
-                if all(r["status"] != "pending" for r in rows.values()):
-                    break
-                await asyncio.sleep(0.2)
-            rows = {str(r["event_id"]): r for r in await s.rows(tenant)}
-            dead = rows[bad.event_id]
-            assert (dead["status"], dead["retry_count"]) == ("failed", MAX_RETRIES), dead
-            assert "SUBJECT_NOT_COVERED" in (dead["last_error"] or ""), dead
-            assert worker.outage_streak == 0, "an uncovered subject paused the relay"
-            assert all(rows[o.event_id]["status"] == "sent" for o in [after, *others]), rows
-            stored = [b["event_id"] for _h, b in await s.stored(tenant)]
-            assert stored[-1] == after.event_id or after.event_id in stored
-            assert bad.event_id not in stored
+                assert published == [100, 101, 102], published
+                assert await worker._process_batch() == 0
+                await tx.rollback()
+            finally:
+                await other.close()
+            while await worker._process_batch():
+                pass
+            assert published == [100, 101, 102, *range(12)], published
+
+    asyncio.run(case())
+
+
+def test_a_relay_hung_inside_its_claim_delays_the_others_by_a_bounded_time(tmp_path):
+    """Order needs one claimer at a time, so a relay that stops inside the claim transaction
+    stops them all, until the server ends its session (5 s after its last statement)."""
+    _platform_path()
+    from api.event_bus import OUTBOX_CLAIM_IDLE_TIMEOUT_MS, OutboxWorker
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant = str(uuid.uuid4())
+            emitted = [(await s.emit(tenant, "valve-g", {"n": n})).event_id for n in range(3)]
+            inside = asyncio.Event()
+
+            class Hung(OutboxWorker):
+                async def _claimable_ids(self, conn):
+                    ids = await super()._claimable_ids(conn)
+                    inside.set()
+                    await asyncio.sleep(60)
+                    return ids
+
+            async def never(*a, **k):
+                raise AssertionError("the hung relay published")
+
+            async with asyncpg.create_pool(ADMIN_DSN, min_size=1, max_size=1) as own_pool:
+                hung = asyncio.create_task(Hung(own_pool, never)._process_batch())
+                await asyncio.wait_for(inside.wait(), 5)
+                started = time.monotonic()
+                got = await asyncio.wait_for(s.worker()._process_batch(), 20)
+                waited = time.monotonic() - started
+                hung.cancel()
+                await asyncio.gather(hung, return_exceptions=True)
+            print(f"waited {waited:.2f}s for a hung claimer")  # noqa: T201
+            assert got == 3, "the other relay gave up before the hung one was ended"
+            assert waited < OUTBOX_CLAIM_IDLE_TIMEOUT_MS / 1000 + 2, waited
+            assert [b["event_id"] for _h, b in await s.stored(tenant)] == emitted
+
+    asyncio.run(case())
+
+
+def test_a_claim_lock_that_never_frees_gives_the_turn_up(tmp_path, monkeypatch):
+    """A session that holds the lock without this code's bounds: the relay returns to its poll
+    after the lock timeout, without an error and without keeping the pooled connection."""
+    _platform_path()
+    from api import event_bus
+
+    monkeypatch.setattr(event_bus, "OUTBOX_CLAIM_LOCK_TIMEOUT_MS", 500)
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant = str(uuid.uuid4())
+            await s.emit(tenant, "valve-k", {"n": 0})
+            other = await asyncpg.connect(ADMIN_DSN)
+            try:
+                tx = other.transaction()
+                await tx.start()
+                await other.fetchval(event_bus._OUTBOX_CLAIM_LOCK_SQL)
+                assert await asyncio.wait_for(s.worker()._process_batch(), 5) == 0
+                async with s.pool.acquire() as conn:  # the bounds were local to the claim
+                    assert await conn.fetchval("SHOW lock_timeout") == "0"
+                await tx.rollback()
+            finally:
+                await other.close()
+            await s.drain(s.worker(), tenant)
 
     asyncio.run(case())
 
 
 def test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order(tmp_path):
-    """C-F180-03 B1: 30k held rows, 20k of them on one aggregate. The per-row anti-join took
-    422 s for one claim; the ready-prefix claim reads only the held rows by aggregate. The
-    drain uses an in-memory publisher: it measures the claim path, not the broker."""
+    """C-F180-03 B1: 30k held rows, 20k of them on one aggregate, a third without their key.
+    The per-row anti-join took 422 s for one claim; the ready-prefix claim reads only the held
+    rows by aggregate. The claim is measured on all of them; the drain, with an in-memory
+    publisher, on 6000 of them (draining 30k through a broker takes minutes)."""
     _platform_path()
     from api.event_bus import OutboxWorker
 
@@ -560,6 +880,11 @@ def test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order(tmp_path):
                    FROM generate_series(1, 10000) g""",
                 tenant,
             )
+            await admin.execute(
+                "UPDATE event_outbox SET aggregate_key = NULL "
+                "WHERE aggregate_key LIKE $1 || ':%' AND outbox_id % 3 = 0",
+                tenant,
+            )
             await admin.execute("ANALYZE event_outbox")
 
             async def down(subject, payload, msg_id=None, headers=None):
@@ -571,8 +896,11 @@ def test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order(tmp_path):
             claim_s = time.monotonic() - started
             assert claim_s < 1.0, f"one claim over a 30k backlog took {claim_s:.2f}s"
             await admin.execute(
-                "UPDATE event_outbox SET last_attempt_at = NULL, last_error = NULL "
-                "WHERE aggregate_key LIKE $1 || ':%'",
+                """UPDATE event_outbox o SET last_attempt_at = NULL, last_error = NULL,
+                          status = CASE WHEN (e.payload->>'n')::int > 4000 - 2000 *
+                                             (e.event_type = 'load.spread')::int
+                                        THEN 'sent' ELSE 'pending' END
+                   FROM events e WHERE e.event_id = o.event_id AND e.tenant_id = $1::uuid""",
                 tenant,
             )
 
@@ -596,11 +924,12 @@ def test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order(tmp_path):
                 str(r["event_id"]): r["outbox_id"]
                 for r in await admin.fetch(
                     "SELECT o.event_id, o.outbox_id FROM event_outbox o "
-                    "JOIN events e ON e.event_id = o.event_id WHERE e.tenant_id = $1::uuid",
+                    "JOIN events e ON e.event_id = o.event_id "
+                    "WHERE e.tenant_id = $1::uuid AND o.sent_at IS NOT NULL",
                     tenant,
                 )
             }
-            assert len(published) == 30000 == len(outbox), (len(published), len(outbox))
+            assert len(published) == 6000 == len(outbox), (len(published), len(outbox))
             last: dict[str, int] = {}
             out_of_order = 0
             for entity, event_id in published:
@@ -609,7 +938,7 @@ def test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order(tmp_path):
                     out_of_order += 1
                 last[entity] = position
             assert out_of_order == 0, f"{out_of_order} events out of order"
-            print(f"claim {claim_s:.3f}s, drain 30000 in {drain_s:.1f}s")  # noqa: T201
+            print(f"claim {claim_s:.3f}s, drain 6000 in {drain_s:.1f}s")  # noqa: T201
         finally:
             await pool.close()
             await admin.close()
@@ -617,52 +946,287 @@ def test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order(tmp_path):
     asyncio.run(case())
 
 
-def test_a_rerun_that_stops_after_v18_leaves_one_callable_emit_event():
-    """C-F180-03 N3: a manifest re-run re-creates v18's emit_event before v318 runs again.
-    One name keeps one signature, so a run that stops in between still emits, and v318
-    restores the wrapper."""
+def _v18_emit_event() -> str:
     v18 = (ROOT / "migrations" / "v18_entity_ids_text.sql").read_text(encoding="utf-8")
     start = v18.index("DROP FUNCTION IF EXISTS emit_event(")
-    end = v18.index("$$ LANGUAGE plpgsql;", start) + len("$$ LANGUAGE plpgsql;")
-    v318 = (ROOT / "migrations" / "v318_event_identity_and_trace_threads.sql").read_text(
-        encoding="utf-8"
-    )
+    return v18[start : v18.index("$$ LANGUAGE plpgsql;", start) + len("$$ LANGUAGE plpgsql;")]
+
+
+def _v318() -> str:
+    name = "v318_event_identity_and_trace_threads.sql"
+    return (ROOT / "migrations" / name).read_text(encoding="utf-8")
+
+
+def test_a_manifest_rerun_keeps_one_emit_event_fills_the_keys_and_keeps_order(tmp_path):
+    """A manifest re-run puts v18's emit_event back until v318 runs again, and an emission in
+    flight while v318 is applied keeps v18's body: such rows have no aggregate key. The relay
+    orders them all the same, and v318 fills the key of every held row, exactly."""
+    probe = "SELECT emit_event('valve.rerun', 'equipment', 'v-r', $1::uuid, $2::jsonb)"
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant = str(uuid.uuid4())
+            delivered = await s.admin.fetchval(probe, tenant, '{"n": -1}')
+            await s.admin.execute(
+                "UPDATE event_outbox SET status = 'sent', aggregate_key = NULL WHERE event_id = $1",
+                delivered,
+            )
+            await s.admin.execute(_v18_emit_event())  # the re-run, stopped right after v18
+            sigs = await s.admin.fetch("SELECT oid FROM pg_proc WHERE proname = 'emit_event'")
+            assert len(sigs) == 1, "two emit_event overloads after a partial re-run"
+            for n in range(3):
+                assert await s.admin.fetchval(probe, tenant, json.dumps({"n": n}))
+            # What a draft of this file left behind must not survive as a second overload.
+            await s.admin.execute(
+                "CREATE FUNCTION emit_event_with_threads(p_event_type text, p_correlation_id text) "
+                "RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid'"
+            )
+
+            async def keys():
+                return await s.admin.fetch(
+                    "SELECT o.aggregate_key, o.status FROM event_outbox o JOIN events e "
+                    "ON e.event_id = o.event_id WHERE e.tenant_id = $1::uuid ORDER BY o.outbox_id",
+                    tenant,
+                )
+
+            assert [r["aggregate_key"] for r in await keys()] == [None] * 4, "v18 wrote a key"
+            await s.admin.execute(_v318())  # the next full pass
+            key = f"{tenant}:equipment:v-r"
+            assert [r["aggregate_key"] for r in await keys()] == [None, key, key, key]
+            sigs = await s.admin.fetch(
+                "SELECT proname, pg_get_function_identity_arguments(oid) AS a FROM pg_proc "
+                "WHERE proname IN ('emit_event', 'emit_event_with_threads') ORDER BY 1"
+            )
+            assert [r["proname"] for r in sigs] == ["emit_event", "emit_event_with_threads"], sigs
+            assert "p_correlation_id" not in sigs[0]["a"] and "p_dedup_scope" in sigs[1]["a"]
+            for n in (3, 4):
+                assert await s.admin.fetchval(probe, tenant, json.dumps({"n": n}))
+            # The row an emitter in flight across v318 commits after the backfill.
+            await s.admin.execute(
+                "UPDATE event_outbox SET aggregate_key = NULL WHERE outbox_id = "
+                "(SELECT min(outbox_id) FROM event_outbox WHERE aggregate_key = $1)",
+                key,
+            )
+            published: list[int] = []
+
+            async def first_fails_once(subject, payload, msg_id=None, headers=None):
+                n = json.loads(payload)["payload"]["n"]
+                if n == 0 and not failed:
+                    failed.append(n)
+                    raise ValueError("one transient failure")
+                published.append(n)
+
+            failed: list[int] = []
+            await s.drain(s.worker(first_fails_once), tenant)
+            assert failed and published == [0, 1, 2, 3, 4], published
+            with pytest.raises(asyncpg.PostgresError, match="EVENT_TYPE_INVALID"):
+                await s.admin.fetchval(
+                    "SELECT emit_event('Bad Type', 'equipment', 'v-r', $1::uuid, '{}'::jsonb)",
+                    tenant,
+                )
+
+    asyncio.run(case())
+
+
+def test_the_code_emits_and_claims_on_a_database_without_v318(tmp_path, monkeypatch):
+    """Rolling order: the image may be deployed before the migration. In one transaction that
+    is rolled back, v318's column and functions are gone: emission and the ordered claim work."""
+    _platform_path()
+    from api import event_bus
+
+    monkeypatch.setattr(event_bus, "_EMIT_THREADS_STATE", None)
+    monkeypatch.setattr(event_bus, "_OUTBOX_KEY_STATE", None)
 
     async def case():
         admin = await asyncpg.connect(ADMIN_DSN)
         tenant = str(uuid.uuid4())
         try:
-            await admin.execute(v18[start:end])  # the re-run, stopped right after v18
-            sigs = await admin.fetch("SELECT oid FROM pg_proc WHERE proname = 'emit_event'")
-            assert len(sigs) == 1, "two emit_event overloads after a partial re-run"
-            ev = await admin.fetchval(
-                "SELECT emit_event('valve.rerun', 'equipment', 'v-r', $1::uuid, '{}'::jsonb)",
-                tenant,
-            )
-            assert ev is not None
-            await admin.execute(v318)  # the next full pass
-            sigs = await admin.fetch(
-                "SELECT pg_get_function_identity_arguments(oid) AS a FROM pg_proc "
-                "WHERE proname = 'emit_event'"
-            )
-            assert len(sigs) == 1 and "p_correlation_id" not in sigs[0]["a"], sigs
-            body = await admin.fetchval("SELECT prosrc FROM pg_proc WHERE proname = 'emit_event'")
-            assert "emit_event_with_threads" in body, "v318 did not restore the wrapper"
-            with pytest.raises(asyncpg.PostgresError, match="EVENT_TYPE_INVALID"):
-                await admin.fetchval(
-                    "SELECT emit_event('Bad Type', 'equipment', 'v-r', $1::uuid, '{}'::jsonb)",
-                    tenant,
-                )
-        finally:
-            # the row the partial re-run wrote goes out like any other: mark it delivered
+            tx = admin.transaction()
+            await tx.start()
             await admin.execute(
-                "UPDATE event_outbox o SET status = 'sent', sent_at = now() FROM events e "
-                "WHERE e.event_id = o.event_id AND e.tenant_id = $1::uuid",
+                "ALTER TABLE event_outbox DROP COLUMN aggregate_key; "
+                "DROP FUNCTION emit_event_with_threads(text, text, text, uuid, jsonb, text, text, "
+                "uuid, timestamptz, text, text, text);"
+            )
+            await admin.execute(_v18_emit_event())
+            bus = event_bus.EventBus(None, conn=admin)
+            for n in range(6):
+                out = await bus.emit(
+                    event_bus.EventType.IRRIGATION_VALVE_STATE_CHANGED,
+                    "equipment",
+                    f"v-{n % 2}",
+                    tenant,
+                    {"n": n},
+                    correlation_id="journey-9",
+                )
+                assert out.event_id, out
+            rows = await admin.fetch(
+                "SELECT o.outbox_id FROM event_outbox o JOIN events e ON e.event_id = o.event_id "
+                "WHERE e.tenant_id = $1::uuid ORDER BY 1",
                 tenant,
             )
+            ids = [r["outbox_id"] for r in rows]
+            worker = event_bus.OutboxWorker(None, _never)
+            assert await worker._claimable_ids(admin) == ids
+            await admin.execute(
+                "UPDATE event_outbox SET lease_until = now() + interval '60 s' WHERE outbox_id = $1",
+                ids[2],  # the second event of v-0: its successor waits, v-1 does not
+            )
+            assert await worker._claimable_ids(admin) == [ids[0], ids[1], ids[3], ids[5]]
+            await tx.rollback()
+        finally:
             await admin.close()
 
     asyncio.run(case())
+    monkeypatch.setattr(event_bus, "_EMIT_THREADS_STATE", None)
+    monkeypatch.setattr(event_bus, "_OUTBOX_KEY_STATE", None)
+
+
+async def _never(subject, payload, msg_id=None, headers=None):  # pragma: no cover
+    raise AssertionError("nothing is published here")
+
+
+def test_a_command_that_causes_two_transitions_is_two_events(tmp_path):
+    """The identity is the command and what it did, not the command alone."""
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant, command, lifecycle = (str(uuid.uuid4()) for _ in range(3))
+            await s.admin.execute(
+                """INSERT INTO commands (command_id, command_type, actor_id, tenant_id, payload,
+                                         source, status)
+                   VALUES ($1::uuid, 'field.advance', 'tester', $2::uuid, '{}'::jsonb, 'web',
+                           'succeeded')""",
+                command,
+                tenant,
+            )
+            await s.admin.execute(
+                "INSERT INTO field_lifecycle (lifecycle_id, field_id, tenant_id) "
+                "VALUES ($1::uuid, $2, $3::uuid)",
+                lifecycle,
+                f"field-{lifecycle}",
+                tenant,
+            )
+            for stage in ("PREPARED", "PLANTED"):
+                await s.admin.execute(
+                    "INSERT INTO field_lifecycle_transitions (lifecycle_id, to_stage, changed_by, "
+                    "command_id) VALUES ($1::uuid, $2::text::field_lifecycle_stage, 'tester', "
+                    "$3::uuid)",
+                    lifecycle,
+                    stage,
+                    command,
+                )
+            rows = await s.rows(tenant)
+            stages = [json.loads(r["payload"])["to_stage"] for r in rows]
+            assert stages == ["PREPARED", "PLANTED"], stages
+
+            scoped = [
+                await s.emit(tenant, "valve-c", {"n": n}, command_id=command, dedup_scope=scope)
+                for n, scope in enumerate(("op-1", "op-2", "op-1"))
+            ]
+            assert [e.was_duplicate for e in scoped] == [False, False, True], scoped
+            await s.drain(s.worker(), tenant)
+            assert len(await s.stored(tenant)) == 4
+
+    asyncio.run(case())
+
+
+def test_an_idempotent_replay_that_writes_nothing_emits_nothing(tmp_path, monkeypatch):
+    """The routes whose write can be a no-op, called through their own handlers as the
+    restricted role: the event goes with the row that was written, not with the request."""
+    _platform_path()
+    from types import SimpleNamespace
+
+    from api import platform_runtime
+    from api.routers import calibration, decision_record, execution_lineage, fields
+    from api.season_models import SeasonUpdateRequest
+
+    monkeypatch.setenv("FEATURE_UNIFIED_LINEAGE", "1")
+    tenant = str(uuid.uuid4())
+    user = SimpleNamespace(tenant_id=tenant, user_id="tester", role="owner", roles=["owner"])
+
+    async def no_mirror(*a, **k):
+        return {}
+
+    monkeypatch.setattr(execution_lineage, "_lineage_enabled", lambda: True)
+    monkeypatch.setattr(decision_record, "_mirror_decision_to_service", no_mirror)
+    monkeypatch.setenv("DECISION_SERVICE_SOR_MODE", "dual_write_compat")
+
+    async def case():
+        async with (
+            _Stack(_Broker(tmp_path)) as s,
+            asyncpg.create_pool(APP_DSN, min_size=1, max_size=5) as app_pool,
+        ):
+            monkeypatch.setattr(platform_runtime, "_DB_POOL", app_pool)
+            field, season = f"fld_{uuid.uuid4().hex[:10]}", f"sea_{uuid.uuid4().hex[:10]}"
+            await s.admin.execute(
+                "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, 'f', $2::uuid)",
+                field,
+                tenant,
+            )
+            await s.admin.execute(
+                "INSERT INTO seasons (season_id, tenant_id, field_id, status) "
+                "VALUES ($1, $2::uuid, $3, 'planned')",
+                season,
+                tenant,
+                field,
+            )
+
+            async def emitted() -> dict[str, int]:
+                return dict(
+                    await s.admin.fetch(
+                        "SELECT event_type, count(*) FROM events WHERE tenant_id = $1::uuid "
+                        "GROUP BY 1",
+                        tenant,
+                    )
+                )
+
+            decision = f"dec_{uuid.uuid4().hex[:12]}"
+            record = decision_record.DecisionRecordRequest(
+                decision_id=decision, decision_type="irrigation_plan", decision_value={"mm": 10}
+            )
+            link = execution_lineage.LineageLinkRequest(
+                lineage_id=f"lin_{tenant[:8]}", ref_type="decision", ref_id=decision
+            )
+            override = calibration.ProposeValuesRequest(source_ar="تجربة حقلية", raw_fraction=0.5)
+            for _ in range(3):
+                await decision_record.record_decision(record, user=user)
+                await decision_record.persist_decision_if_enabled(
+                    user,
+                    decision_id=f"{decision}x",
+                    decision_type="irrigation_plan",
+                    decision_value={"mm": 10},
+                    executable=True,
+                )
+                await execution_lineage.link_lineage_ref(link, user=user)
+                await calibration.set_region_override("tihama", override, user=user)
+                await fields.update_season(
+                    field, season, SeasonUpdateRequest(status="planned"), user=user
+                )
+            once = await emitted()
+            for _ in range(2):
+                await calibration.delete_region_override("tihama", user=user)
+            await fields.update_season(
+                field, season, SeasonUpdateRequest(notes_ar="تعديل"), user=user
+            )
+            await s.admin.execute("DELETE FROM seasons WHERE season_id = $1", season)
+            deletes = await asyncio.gather(
+                *(fields.delete_field(field, user=user) for _ in range(4)), return_exceptions=True
+            )
+            after = await emitted()
+            await s.discard(tenant)
+            return once, after, deletes
+
+    once, after, deletes = asyncio.run(case())
+    assert once == {
+        "decision.recorded": 2,
+        "lineage.linked": 1,
+        "calibration.override.set": 1,
+        "calibration.audit.recorded": 1,
+    }, once
+    assert after["calibration.audit.recorded"] == 2, after
+    assert after["season.updated"] == 1 and after["field.deleted"] == 1, after
+    assert sum(isinstance(d, dict) for d in deletes) == 1, deletes
 
 
 def test_a_claim_waits_for_another_relays_claim_to_commit(tmp_path):

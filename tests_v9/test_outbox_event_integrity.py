@@ -1,23 +1,20 @@
 """OUTBOX-EVENT-INTEGRITY-01 (F180-N01) — event identity, trace threads and outage survival.
 
-Offline witnesses (no database, no broker) for the contract the live proof
-(``test_outbox_event_integrity_live.py``) measures end to end:
-
-* emit-side identity is a caller command id, never a calendar day (v318 SQL);
-* an unreachable broker never spends an event's attempts, and the batch stops and gives
-  the rest of its rows back (bounded pause);
-* the relay claims one live row per aggregate, in ``outbox_id`` order, and a dead row
-  stops blocking;
-* every publish carries ``Nats-Msg-Id`` = ``event_id`` plus schema version, correlation
-  and causation headers, and the envelope carries the same values.
+Pure witnesses only: text of v318, the claim statement the relay sends, the decision taken on
+a failed publish, the order rule inside a batch, the wire envelope and the publisher's reading
+of the broker's answers. Nothing here stands in for the database: what PostgreSQL and
+JetStream really do is measured in ``test_outbox_event_integrity_live.py``.
 """
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import re
 import sys
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -37,12 +34,19 @@ from api.event_bus import (  # noqa: E402
     EVENT_HEADER_SCHEMA_VERSION,
     OUTCOME_BROKER_UNAVAILABLE,
     OUTCOME_PUBLISHED,
+    OUTCOME_SKIPPED,
     OutboxWorker,
+    failure_disposition,
     outbox_envelope,
     outbox_headers,
 )
 
-from shared.broker_url import broker_unavailable, make_jetstream_publisher  # noqa: E402
+from shared import broker_url  # noqa: E402
+from shared.broker_url import (  # noqa: E402
+    SubjectNotCoveredError,
+    broker_unavailable,
+    make_jetstream_publisher,
+)
 
 V318 = ROOT / "migrations" / "v318_event_identity_and_trace_threads.sql"
 
@@ -107,6 +111,11 @@ def test_v318_dedup_key_is_derived_from_the_command_id_and_no_date():
     assert re.search(r"IF\s+p_command_id\s+IS\s+NOT\s+NULL", body), (
         "without a command id there must be no emit-side dedup key"
     )
+    # One command may cause several events of one type on one entity: what tells them apart
+    # (the transition's target) is part of the identity.
+    assert "COALESCE(':' || p_dedup_scope, '')" in expr, expr
+    trigger = body[body.index("FUNCTION trg_lifecycle_transition_emit_event()") :]
+    assert "p_dedup_scope => NEW.lifecycle_id::text || ':' || NEW.to_stage::text" in trigger
 
 
 def test_v318_stores_the_threads_and_keeps_one_signature_per_name():
@@ -123,7 +132,7 @@ def test_v318_stores_the_threads_and_keeps_one_signature_per_name():
     assert "RETURN emit_event_with_threads(" in wrapper
     drop = text[text.index("DO $$") : text.index("CREATE OR REPLACE FUNCTION emit_event_with")]
     assert "proname = 'emit_event'" in drop and "DROP FUNCTION" in drop
-    assert drop.index("DROP FUNCTION") < len(drop)
+    assert "proname = 'emit_event_with_threads'" in drop, "an 11-argument draft would survive"
     assert text.index("DO $$") < text.index("CREATE OR REPLACE FUNCTION emit_event(")
 
 
@@ -216,8 +225,6 @@ class _Js:
         self.calls = []
 
     async def publish(self, subject, payload, headers=None):
-        from types import SimpleNamespace
-
         self.calls.append(headers)
         return SimpleNamespace(seq=len(self.calls))
 
@@ -239,242 +246,223 @@ async def test_the_publisher_merges_trace_headers_and_the_msg_id_wins():
     assert js.calls == [{"Nats-Msg-Id": "ev-1", "A": "b"}, None]
 
 
-# ── the relay: outage holds, poison counts ────────────────────────────────────
+# ── a failed publish: outage holds, the event's own failure counts ────────────
 
 
-class _Tx:
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
+def test_an_outage_is_held_and_spends_no_attempt():
+    for retries in (0, 2, 4):
+        assert failure_disposition(TimeoutError("nats: timeout"), retries, 5) is None
+        assert failure_disposition(ConnectionRefusedError("down"), retries, 5) is None
 
 
-class _Conn:
-    def __init__(self, rows=None):
-        self.rows = rows or []
-        self.executed: list[tuple[str, tuple]] = []
-        self.fetch_sql: list[str] = []
-        self.fetchval_sql: list[str] = []
-        self.keyed = True
-
-    def transaction(self):
-        return _Tx()
-
-    async def execute(self, sql, *args):
-        self.executed.append((" ".join(sql.split()), args))
-        return "UPDATE 1"
-
-    async def fetchval(self, sql, *args):
-        s = " ".join(sql.split())
-        self.fetchval_sql.append(s)
-        if "attname = 'aggregate_key'" in s:
-            return self.keyed
-        return False  # processed_events: never claimed; the claim lock returns void
-
-    async def fetch(self, sql, *args):
-        self.fetch_sql.append(" ".join(sql.split()))
-        return self.rows
+def test_a_poison_failure_still_walks_toward_the_dead_letter():
+    poison = _named("MaxPayloadError")
+    assert [failure_disposition(poison, n, 5) for n in range(5)] == [
+        (1, "pending"),
+        (2, "pending"),
+        (3, "pending"),
+        (4, "pending"),
+        (5, "failed"),
+    ]
 
 
-class _Acquire:
-    def __init__(self, conn):
-        self.conn = conn
-
-    async def __aenter__(self):
-        return self.conn
-
-    async def __aexit__(self, *exc):
-        return False
+def test_an_uncovered_subject_dies_only_after_every_attempt_said_so():
+    """A stream re-created with narrower subjects for a moment must cost nothing, so one
+    "not covered" is an ordinary failed attempt, never an immediate dead letter."""
+    uncovered = SubjectNotCoveredError("SUBJECT_NOT_COVERED: the sahool stream does not take x")
+    assert failure_disposition(uncovered, 0, 5) == (1, "pending")
+    assert failure_disposition(uncovered, 4, 5) == (5, "failed")
 
 
-class _Pool:
-    def __init__(self, conn):
-        self.conn = conn
-
-    def acquire(self):
-        return _Acquire(self.conn)
-
-
-def _updates(conn, needle):
-    return [(sql, args) for sql, args in conn.executed if needle in sql]
-
-
-@pytest.mark.asyncio
-async def test_an_outage_keeps_the_attempt_count_and_marks_nothing_dead(monkeypatch):
-    monkeypatch.setattr(event_bus, "claim_event", lambda *a, **k: None, raising=False)
-    conn = _Conn()
-
-    async def down(subject, payload, msg_id=None, headers=None):
-        raise TimeoutError("nats: timeout")
-
-    worker = OutboxWorker(_Pool(conn), down)
-    outcome = await worker._send_one(conn, _row(retry_count=2))
-    assert outcome == OUTCOME_BROKER_UNAVAILABLE
-    assert not _updates(conn, "retry_count = $1"), "an outage spent one of the event's attempts"
-    held = _updates(conn, "BROKER_UNAVAILABLE") or _updates(conn, "last_error = $1")
-    assert held and "status" not in held[0][0].split("WHERE")[0], held
-    assert str(held[0][1][0]).startswith("BROKER_UNAVAILABLE"), held
-
-
-@pytest.mark.asyncio
-async def test_a_poison_failure_still_walks_toward_the_dead_letter(monkeypatch):
-    conn = _Conn()
-
-    async def poison(subject, payload, msg_id=None, headers=None):
-        raise type("MaxPayloadError", (Exception,), {})("maximum payload exceeded")
-
-    worker = OutboxWorker(_Pool(conn), poison, max_retries=3)
-    outcome = await worker._send_one(conn, _row(retry_count=2))
-    assert outcome != OUTCOME_BROKER_UNAVAILABLE
-    (sql, args), *_ = _updates(conn, "retry_count = $1")
-    assert args[0] == 3 and args[2] == "failed", args
-
-
-@pytest.mark.asyncio
-async def test_an_outage_stops_the_batch_and_gives_the_rest_back(monkeypatch):
-    rows = [_row(outbox_id=i, event_id=uuid.uuid4()) for i in (1, 2, 3)]
-    conn = _Conn(rows)
-    calls = []
-
-    async def down(subject, payload, msg_id=None, headers=None):
-        calls.append(msg_id)
-        raise ConnectionRefusedError("down")
-
-    worker = OutboxWorker(_Pool(conn), down, poll_interval_sec=1.0, outage_pause_max_sec=4.0)
-    assert await worker._process_batch() == 1
-    assert len(calls) == 1, "the batch kept publishing into a dead broker"
-    released = [a for s, a in _updates(conn, "outbox_id = ANY($1::bigint[]) AND claim_token = $2")]
-    assert released and sorted(released[-1][0]) == [2, 3], released
-    assert worker.outage_streak == 1
+def test_the_outage_pause_doubles_and_is_bounded():
+    worker = OutboxWorker(None, _noop, poll_interval_sec=1.0, outage_pause_max_sec=4.0)
     pauses = []
-    for _ in range(5):
+    for streak in range(6):
+        worker.outage_streak = streak
         pauses.append(worker.outage_pause())
-        worker.outage_streak += 1
-    assert pauses == [1.0, 2.0, 4.0, 4.0, 4.0], "the outage pause is not bounded"
+    assert pauses == [0.0, 1.0, 2.0, 4.0, 4.0, 4.0]
 
 
-@pytest.mark.asyncio
-async def test_a_publish_after_an_outage_resets_the_pause(monkeypatch):
-    monkeypatch.setattr(event_bus, "claim_event", _noop_claim, raising=False)
-    conn = _Conn([_row()])
-    sent = []
-
-    async def up(subject, payload, msg_id=None, headers=None):
-        sent.append((msg_id, headers))
-
-    worker = OutboxWorker(_Pool(conn), up)
-    worker.outage_streak = 4
-    assert await worker._process_batch() == 1
-    assert worker.outage_streak == 0
-    msg_id, headers = sent[0]
-    assert msg_id == "11111111-1111-1111-1111-111111111111"
-    assert headers[EVENT_HEADER_CORRELATION_ID] == "corr-1", headers
-
-
-async def _noop_claim(conn, event_id):
+async def _noop(subject, payload, msg_id=None, headers=None):  # pragma: no cover
     return None
 
 
-@pytest.mark.asyncio
+# ── order inside one batch ────────────────────────────────────────────────────
+
+
+class _Batch(OutboxWorker):
+    """The relay's batch rule with each row's outcome scripted: no database, no broker."""
+
+    def __init__(self, outcomes):
+        super().__init__(None, _noop)
+        self.outcomes = outcomes
+        self.attempted: list[int] = []
+        self.released: list[int] = []
+
+    async def _send_one(self, lent, row, claim_token=None):
+        self.attempted.append(row["outbox_id"])
+        return self.outcomes.get(row["outbox_id"], OUTCOME_PUBLISHED)
+
+    async def _release_unattempted(self, rows, claim_token):
+        self.released.extend(r["outbox_id"] for r in rows)
+
+
+def _batch_of(*entities):
+    return [_row(outbox_id=n, entity_id=e) for n, e in enumerate(entities, start=1)]
+
+
+def test_an_outage_stops_the_batch_and_gives_the_rest_back():
+    relay = _Batch({1: OUTCOME_BROKER_UNAVAILABLE})
+    assert asyncio.run(relay._send_batch(_batch_of("a", "b", "a"), "tok")) == 1
+    assert relay.attempted == [1], "the batch kept publishing into a dead broker"
+    assert sorted(relay.released) == [2, 3]
+    assert relay.outage_streak == 1
+
+
+def test_a_publish_after_an_outage_resets_the_pause():
+    relay = _Batch({})
+    relay.outage_streak = 4
+    assert asyncio.run(relay._send_batch(_batch_of("a"), "tok")) == 1
+    assert relay.outage_streak == 0
+
+
+@pytest.mark.parametrize("outcome", [None, "failed"], ids=["lease lost", "failed attempt"])
+def test_a_row_not_delivered_holds_back_the_rest_of_its_aggregate_in_the_batch(outcome):
+    """``None`` is what ``_send_one`` returns for a failed attempt and for a lost lease: in
+    both cases a later event of the aggregate must not be published by this batch."""
+    relay = _Batch({1: outcome})
+    assert asyncio.run(relay._send_batch(_batch_of("a", "a", "b", "a"), "tok")) == 4
+    assert relay.attempted == [1, 3], "a successor overtook a row that was not delivered"
+    assert relay.released == [2, 4]
+
+
+def test_an_event_already_delivered_does_not_hold_back_its_aggregate():
+    relay = _Batch({1: OUTCOME_SKIPPED})
+    asyncio.run(relay._send_batch(_batch_of("a", "a"), "tok"))
+    assert relay.attempted == [1, 2] and relay.released == []
+
+
+# ── the claim statement ───────────────────────────────────────────────────────
+
+
 @pytest.mark.parametrize("keyed", [True, False])
-async def test_the_claim_takes_only_a_ready_prefix_of_each_aggregate(monkeypatch, keyed):
-    monkeypatch.setattr(event_bus, "_OUTBOX_KEY_STATE", None)
-    conn = _Conn([])
-    conn.keyed = keyed
-
-    async def never(*a, **k):  # pragma: no cover - nothing is claimed
-        raise AssertionError
-
-    await OutboxWorker(_Pool(conn), never)._process_batch()
-    assert conn.fetchval_sql[0].startswith("SELECT pg_advisory_xact_lock("), conn.fetchval_sql
-    sql = conn.fetch_sql[0]
-    assert "ORDER BY o.outbox_id ASC" in sql, sql
-    held = sql[sql.index("WITH held AS (") : sql.index(") SELECT o.outbox_id")]
+def test_the_claim_takes_only_a_ready_prefix_of_each_aggregate(keyed):
+    sql = " ".join(event_bus._outbox_claim_sql(keyed, False).split())
+    held = sql[sql.index("WITH held AS (") : sql.index("), prefix AS (")]
     assert "WHERE o.status IN ('pending', 'failed') AND o.retry_count < $1" in held, held
-    assert "count(*) FILTER (WHERE NOT (" in held
     assert "o.lease_until IS NULL OR o.lease_until <= NOW()" in held
-    assert "ORDER BY o.outbox_id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW" in held
-    partition = re.search(r"PARTITION BY (.*?) ORDER BY", held).group(1)
+    from_events = "e.tenant_id::text || ':' || e.entity_type || ':' || e.entity_id"
     if keyed:
-        assert partition == "COALESCE(o.aggregate_key, 'outbox:' || o.outbox_id::text)"
+        # A row whose key was never written (an emitter in flight across v318) is read with
+        # the key v318 would have written, so it keeps its place in the aggregate.
+        assert f"COALESCE(o.aggregate_key, (SELECT {from_events} FROM events e " in held
         assert "JOIN events" not in held, "the keyed claim must not read the events history"
     else:
-        assert partition == "ae.tenant_id, ae.entity_type, ae.entity_id"
-    assert "SELECT outbox_id FROM held WHERE blocked = 0 ORDER BY outbox_id LIMIT $2" in sql
+        assert f"{from_events} AS aggregate" in held
+    prefix = sql[sql.index("), prefix AS (") : sql.index("), pick AS MATERIALIZED (")]
+    assert "count(*) FILTER (WHERE NOT ready) OVER ( PARTITION BY aggregate" in prefix
+    assert "ORDER BY outbox_id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW" in prefix
+    assert "WHERE blocked = 0 ORDER BY outbox_id LIMIT $2" in sql
+    # A row that another session holds is counted against itself and its successors.
+    tail = sql[sql.index("FOR UPDATE OF o SKIP LOCKED") :]
+    assert "count(*) FILTER (WHERE l.outbox_id IS NULL) OVER ( PARTITION BY p.aggregate" in tail
+    assert ") AS missing FROM pick p LEFT JOIN locked l" in tail
 
 
-@pytest.mark.asyncio
-async def test_a_failed_row_holds_back_the_rest_of_its_aggregate_in_the_batch(monkeypatch):
-    monkeypatch.setattr(event_bus, "claim_event", _noop_claim, raising=False)
-    a1, a2 = _row(outbox_id=1, event_id=uuid.uuid4()), _row(outbox_id=2, event_id=uuid.uuid4())
-    b1 = _row(outbox_id=3, event_id=uuid.uuid4(), entity_id="valve-2")
-    conn = _Conn([a1, a2, b1])
-    published = []
-
-    async def first_fails(subject, payload, msg_id=None, headers=None):
-        if msg_id == str(a1["event_id"]):
-            raise ValueError("bad event")
-        published.append(msg_id)
-
-    worker = OutboxWorker(_Pool(conn), first_fails)
-    assert await worker._process_batch() == 3
-    assert published == [str(b1["event_id"])], "a2 overtook a1 after a1 failed"
-    released = [a for s, a in _updates(conn, "outbox_id = ANY($1::bigint[]) AND claim_token = $2")]
-    assert released and released[-1][0] == [2], released
+def test_the_claim_is_bounded_and_serialised_before_it_reads_the_held_rows():
+    code = inspect.getsource(OutboxWorker._process_batch)
+    order = [
+        code.index("async with conn.transaction():"),
+        code.index("_OUTBOX_CLAIM_BOUNDS_SQL,"),
+        code.index("await conn.fetchval(_OUTBOX_CLAIM_LOCK_SQL)"),
+        code.index("await self._claimable_ids(conn)"),
+        code.index("SET claim_token = $1"),
+        code.index("e.payload, e.occurred_at"),
+    ]
+    assert order == sorted(order), "the claim reads before it is serialised and bounded"
+    bounds = " ".join(event_bus._OUTBOX_CLAIM_BOUNDS_SQL.split())
+    for name in ("idle_in_transaction_session_timeout", "statement_timeout", "lock_timeout"):
+        assert re.search(rf"set_config\('{name}', \$\d::text, true\)", bounds), name
+    # A waiting relay outlives a hung one, or it would give up just before the lock is freed.
+    assert event_bus.OUTBOX_CLAIM_IDLE_TIMEOUT_MS < event_bus.OUTBOX_CLAIM_LOCK_TIMEOUT_MS
 
 
-@pytest.mark.asyncio
-async def test_an_uncoverable_subject_goes_straight_to_the_dead_letter():
-    from shared.broker_url import SubjectNotCoveredError
-
-    conn = _Conn()
-
-    async def uncovered(subject, payload, msg_id=None, headers=None):
-        raise SubjectNotCoveredError("SUBJECT_NOT_COVERED: no stream covers x")
-
-    worker = OutboxWorker(_Pool(conn), uncovered)
-    outcome = await worker._send_one(conn, _row(retry_count=0))
-    assert outcome != OUTCOME_BROKER_UNAVAILABLE
-    (sql, args), *_ = _updates(conn, "retry_count = $1")
-    assert (args[0], args[2]) == (5, "failed"), args
-    assert "SUBJECT_NOT_COVERED" in args[1]
+# ── the publisher: whose fault is a missing PubAck? ───────────────────────────
 
 
-class _NoStreamJs:
-    def __init__(self, coverage):
-        self.coverage = coverage
+class _SilentJs:
+    """JetStream that never acknowledges; ``described`` is how it answers STREAM.INFO."""
+
+    def __init__(self, failure, described):
+        self.failure = failure
+        self.described = described
+        self.asked: list[str] = []
 
     async def publish(self, subject, payload, headers=None):
-        raise type("NoStreamResponseError", (Exception,), {})("no response from stream")
+        raise self.failure
 
-    async def find_stream_name_by_subject(self, subject):
-        if self.coverage == "covered":
-            return "sahool"
-        if self.coverage == "down":
-            raise type("NoRespondersError", (Exception,), {})("down")
-        raise type("NotFoundError", (Exception,), {})("none")
+    async def stream_info(self, name):
+        self.asked.append(name)
+        if self.described == "silent":
+            await asyncio.sleep(30)
+        if isinstance(self.described, Exception):
+            raise self.described
+        return SimpleNamespace(config=SimpleNamespace(name=name, subjects=self.described))
 
-    async def streams_info(self):
-        return [] if self.coverage == "no_streams" else ["sahool"]
+
+_NO_RESPONSE = _named("NoStreamResponseError")
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [_NO_RESPONSE, TimeoutError("nats: timeout")])
 @pytest.mark.parametrize(
-    "coverage,expected",
+    "described,uncovered",
     [
-        ("uncovered", "SubjectNotCoveredError"),
-        ("covered", "NoStreamResponseError"),
-        ("down", "NoStreamResponseError"),
-        ("no_streams", "NoStreamResponseError"),
+        (["sahool.dlq.>", "sahool.events.irrigation.>"], True),
+        (["sahool.events.field.created", "sahool.events.*"], True),
+        (["sahool.>"], False),
+        (["sahool.events.field.*"], False),
+        (_named("NotFoundError"), False),
+        (_named("ServiceUnavailableError"), False),
+        (_named("Error"), False),
+        ("silent", False),
+        ([], False),
+        (None, False),
+    ],
+    ids=[
+        "excluded",
+        "excluded by token count",
+        "covered",
+        "covered by a wildcard token",
+        "stream missing",
+        "jetstream away",
+        "permission or other error",
+        "no answer",
+        "no subjects",
+        "subjects unknown",
     ],
 )
-async def test_the_publisher_tells_an_uncovered_subject_from_an_outage(coverage, expected):
-    publish = make_jetstream_publisher(_Nc(_NoStreamJs(coverage)))
+async def test_the_publisher_tells_an_uncovered_subject_from_an_outage(
+    monkeypatch, failure, described, uncovered
+):
+    """Only the ``sahool`` stream saying "I exist and I do not take this subject" blames the
+    event. Every other answer, or none, is an outage: hold, spend nothing."""
+    monkeypatch.setattr(broker_url, "STREAM_INFO_TIMEOUT_SECONDS", 0.05)
+    js = _SilentJs(failure, described)
+    publish = make_jetstream_publisher(_Nc(js))
     with pytest.raises(Exception) as caught:
-        await publish("outside.x", b"{}", msg_id="e")
-    assert type(caught.value).__name__ == expected
-    assert broker_unavailable(caught.value) is (expected == "NoStreamResponseError")
+        await publish("sahool.events.field.updated", b"{}", msg_id="e")
+    assert js.asked == ["sahool"], "coverage is asked of the stream itself, nothing else"
+    assert isinstance(caught.value, SubjectNotCoveredError) is uncovered, caught.value
+    assert broker_unavailable(caught.value) is not uncovered
+
+
+@pytest.mark.asyncio
+async def test_a_failure_that_is_the_events_own_asks_the_broker_nothing():
+    js = _SilentJs(_named("MaxPayloadError"), ["sahool.>"])
+    with pytest.raises(Exception) as caught:
+        await make_jetstream_publisher(_Nc(js))("sahool.events.x.y", b"{}")
+    assert type(caught.value).__name__ == "MaxPayloadError" and js.asked == []
 
 
 def test_publishers_without_a_headers_argument_still_work():
@@ -487,43 +475,3 @@ def test_publishers_without_a_headers_argument_still_work():
     assert OutboxWorker(None, old)._publish_takes_headers is False
     assert OutboxWorker(None, new)._publish_takes_headers is True
     assert OutboxWorker(None, make_jetstream_publisher(_Nc(_Js())))._publish_takes_headers
-
-
-# ── EventBus.emit: threads reach the database when it can store them ──────────
-
-
-class _EmitConn:
-    def __init__(self, takes_threads: bool):
-        self.takes = takes_threads
-        self.calls: list[tuple[str, tuple]] = []
-
-    async def fetchval(self, sql, *args):
-        s = " ".join(sql.split())
-        self.calls.append((s, args))
-        if "FROM pg_proc" in s:
-            return self.takes
-        return uuid.uuid4()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("takes", [True, False])
-async def test_emit_passes_the_threads_only_to_a_v318_function(monkeypatch, takes):
-    monkeypatch.setattr(event_bus, "_EMIT_THREADS_STATE", None)
-    conn = _EmitConn(takes)
-    bus = event_bus.EventBus(pool=None, conn=conn)
-    out = await bus.emit(
-        event_bus.EventType.IRRIGATION_VALVE_STATE_CHANGED,
-        "equipment",
-        "valve-1",
-        "00000000-0000-0000-0000-000000000001",
-        {"state": "open"},
-        correlation_id="corr-9",
-        causation_id="cause-9",
-    )
-    assert out.was_duplicate is False
-    sql, args = conn.calls[-1]
-    if takes:
-        assert sql.startswith("SELECT emit_event_with_threads(")
-        assert args[-2:] == ("corr-9", "cause-9")
-    else:
-        assert sql.startswith("SELECT emit_event(") and len(args) == 9

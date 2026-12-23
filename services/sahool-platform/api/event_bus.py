@@ -155,6 +155,92 @@ OUTCOME_BROKER_UNAVAILABLE = "broker_unavailable"
 #: Serialises the claim transaction across relays (see ``OutboxWorker._process_batch``).
 _OUTBOX_CLAIM_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('sahool.event_outbox.claim'))"
 
+#: Bounds of the claim transaction, set locally in it (milliseconds). The claim must be
+#: serialised to keep order, so a relay that hangs inside it would stop every other one; the
+#: server ends such a session after the idle bound and the lock goes with it. A statement of
+#: the claim is bounded too, generously (300k held rows take about 3 s without v318). A relay
+#: waits for the lock a little longer than the idle bound, then gives its turn up and polls
+#: again, so it never sits on a pooled connection. JIT is off for the claim: the planner prices
+#: the events lookup of a missing key for every held row, and compiling the statement then costs
+#: ten times what running it does (30k held rows: 0.65 s with JIT, 0.05 s without).
+OUTBOX_CLAIM_IDLE_TIMEOUT_MS = 5_000
+OUTBOX_CLAIM_STATEMENT_TIMEOUT_MS = 30_000
+OUTBOX_CLAIM_LOCK_TIMEOUT_MS = 10_000
+
+_OUTBOX_CLAIM_BOUNDS_SQL = """
+SELECT set_config('idle_in_transaction_session_timeout', $1::text, true),
+       set_config('statement_timeout', $2::text, true),
+       set_config('lock_timeout', $3::text, true),
+       set_config('jit', 'off', true)
+"""
+
+#: Rows a claim round may find locked by a foreign session before it gives the turn up: each
+#: round leaves those aggregates out and looks at the next ready rows.
+OUTBOX_CLAIM_ROUNDS = 5
+
+
+def _is_lock_timeout(exc: BaseException) -> bool:
+    return getattr(exc, "sqlstate", None) == "55P03"
+
+
+def _outbox_claim_sql(keyed: bool, skip_aggregates: bool) -> str:
+    """The claim (pure): which rows may this relay take now, oldest first?
+
+    $1 attempts limit, $2 batch size, $3/$4 backoff cap/base, $5 aggregates left out.
+    One output row per candidate; ``missing`` > 0 means it, or an earlier row of its aggregate,
+    could not be locked, so it is not taken.
+    """
+    from_events = "e.tenant_id::text || ':' || e.entity_type || ':' || e.entity_id"
+    if keyed:
+        # NULL only for a row written by an emitter that did not know the column (in flight
+        # while v318 was applied, or between v18 and v318 of a manifest re-run): the same key
+        # is computed from events, for those rows only.
+        key = (
+            f"COALESCE(o.aggregate_key, (SELECT {from_events} FROM events e "  # noqa: S608
+            "WHERE e.event_id = o.event_id), 'outbox:' || o.outbox_id::text)"
+        )
+        joined = ""
+    else:
+        key = from_events
+        joined = "JOIN events e ON e.event_id = o.event_id"
+    left_out = f"AND NOT ({key} = ANY ($5::text[]))" if skip_aggregates else "AND $5::text[] = '{}'"
+    return f"""
+        WITH held AS (
+            SELECT o.outbox_id, {key} AS aggregate,
+                   (o.last_attempt_at IS NULL
+                    OR o.last_attempt_at <= NOW() - make_interval(
+                           secs => LEAST($3::float8, $4::float8 * power(2, o.retry_count))))
+                   AND (o.lease_until IS NULL OR o.lease_until <= NOW()) AS ready
+            FROM event_outbox o {joined}
+            WHERE o.status IN ('pending', 'failed') AND o.retry_count < $1 {left_out}
+        ), prefix AS (
+            SELECT outbox_id, aggregate,
+                   count(*) FILTER (WHERE NOT ready) OVER (
+                        PARTITION BY aggregate ORDER BY outbox_id
+                        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                   ) AS blocked
+            FROM held
+        ), pick AS MATERIALIZED (
+            SELECT outbox_id, aggregate FROM prefix
+            WHERE blocked = 0 ORDER BY outbox_id LIMIT $2
+        ), locked AS MATERIALIZED (
+            SELECT o.outbox_id FROM event_outbox o
+            WHERE o.outbox_id IN (SELECT outbox_id FROM pick)
+              AND o.status IN ('pending', 'failed') AND o.retry_count < $1
+              AND (o.lease_until IS NULL OR o.lease_until <= NOW())
+            ORDER BY o.outbox_id
+            FOR UPDATE OF o SKIP LOCKED
+        )
+        SELECT p.outbox_id, p.aggregate,
+               count(*) FILTER (WHERE l.outbox_id IS NULL) OVER (
+                    PARTITION BY p.aggregate ORDER BY p.outbox_id
+                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+               ) AS missing
+        FROM pick p LEFT JOIN locked l ON l.outbox_id = p.outbox_id
+        ORDER BY p.outbox_id
+    """  # noqa: S608 — fixed fragments, no input
+
+
 _OUTBOX_KEY_PROBE_SQL = """
 SELECT EXISTS (
     SELECT 1 FROM pg_attribute
@@ -191,6 +277,20 @@ def _broker_unavailable(exc: BaseException) -> bool:
     from shared.broker_url import broker_unavailable
 
     return broker_unavailable(exc)
+
+
+def failure_disposition(
+    exc: BaseException, retry_count: int, max_retries: int
+) -> tuple[int, str] | None:
+    """What one failed publish does to its row (pure): ``(retry_count, status)`` to store.
+
+    ``None`` = the broker or its stream is away: hold the row, its attempts are not touched.
+    Everything else is the event's own failure and walks it toward the dead letter.
+    """
+    if _broker_unavailable(exc):
+        return None
+    spent = retry_count + 1
+    return spent, "failed" if spent >= max_retries else "pending"
 
 
 def _accepts_headers(fn) -> bool:
@@ -555,18 +655,19 @@ SELECT emit_event(
 )
 """
 
-#: v318: the same nine arguments plus the two trace threads, stored in ``events``.
+#: v318: the same nine arguments, the two trace threads stored in ``events``, and the scope
+#: that tells apart the events one command causes on one entity.
 _EMIT_EVENT_WITH_THREADS_SQL = """
 SELECT emit_event_with_threads(
     $1::text, $2::text, $3::text, $4::uuid, $5::jsonb, $6::text, $7::text, $8::uuid,
-    $9::timestamptz, $10::text, $11::text
+    $9::timestamptz, $10::text, $11::text, $12::text
 )
 """
 
 _EMIT_THREADS_PROBE_SQL = """
 SELECT EXISTS (
     SELECT 1 FROM pg_proc
-    WHERE proname = 'emit_event_with_threads' AND 'p_correlation_id' = ANY (proargnames)
+    WHERE proname = 'emit_event_with_threads' AND 'p_dedup_scope' = ANY (proargnames)
 )
 """
 
@@ -580,7 +681,7 @@ _EMIT_THREADS_STATE: tuple[bool, float] | None = None
 async def _emit_event_takes_threads(conn) -> bool:
     """Does this database's ``emit_event`` take the trace threads (v318)?
 
-    OUTBOX-EVENT-INTEGRITY-01 rollout order: code that calls the 11-argument form on a
+    OUTBOX-EVENT-INTEGRITY-01 rollout order: code that calls the v318 form on a
     database still at v18 would fail every emission. So the form is chosen by what the
     database has, read from the catalog (a read, inside the caller's transaction).
     """
@@ -608,9 +709,12 @@ class EventBus:
 
     Idempotency (OUTBOX-EVENT-INTEGRITY-01, v318): هويّةُ الحدث معرّفٌ ثابت لا يومٌ ولا
                  محتوى. ``command_id`` نفسُه + النوعُ والكيانُ نفسُهما = الحدثُ نفسُه مُعاداً
-                 → UNIQUE INDEX يرفضه و``was_duplicate=True``. بلا ``command_id`` كلُّ نداءٍ
-                 حدثٌ جديد (فـ«فتحٌ» ثانٍ مشروع في اليوم نفسِه يُسجَّل ويُنشَر)، وإعادةُ نشرِ
-                 الحدث نفسِه تُحسَم بـ``event_id`` (Nats-Msg-Id + processed_events).
+                 → UNIQUE INDEX يرفضه و``was_duplicate=True``. وأمرٌ يُحدِث عدّةَ أحداثٍ من نوعٍ
+                 واحدٍ على كيانٍ واحد يُميّزها بـ``dedup_scope`` (هدف الانتقال أو العمليّة). بلا
+                 ``command_id`` كلُّ نداءٍ حدثٌ جديد (فـ«فتحٌ» ثانٍ مشروع في اليوم نفسِه يُسجَّل
+                 ويُنشَر)، فالمُنادي لا يُصدِر إلّا إذا وقعت الكتابةُ فعلاً. وإعادةُ نشرِ الحدث
+                 نفسِه تُسقِطها نافذةُ التكرار في JetStream (``Nats-Msg-Id`` = ``event_id``) ثمّ
+                 إيصالاتُ كلّ مستهلك.
     """
 
     def __init__(self, pool: asyncpg.Pool, conn=None):
@@ -647,6 +751,7 @@ class EventBus:
         occurred_at: datetime | None = None,
         correlation_id: str | None = None,
         causation_id: str | None = None,
+        dedup_scope: str | None = None,
     ) -> EmittedEvent:
         """يُصدر event عبر emit_event SQL function (atomic).
 
@@ -659,6 +764,8 @@ class EventBus:
         عمودَي ``events`` (v318) ويحملهما الـrelay ترويساتٍ إلى NATS. على قاعدةٍ لم تُطبَّق
         عليها v318 بعد يُستدعى توقيعُ الوسائط التسعة القديم (الحدثُ لا يضيع؛ الخيطان
         وحدهما لا يُخزَّنان) — انظر ``_emit_event_takes_threads``.
+
+        dedup_scope: يدخل هويّةَ الحدث مع ``command_id`` فقط، ولا أثر له بدونه.
         """
         from core.event_schema import new_event, validate_envelope
 
@@ -697,6 +804,7 @@ class EventBus:
                     occurred_at,
                     envelope.correlation_id,
                     envelope.causation_id,
+                    dedup_scope,
                 )
             else:
                 event_id = await conn.fetchval(
@@ -941,16 +1049,26 @@ class OutboxWorker:
     Retry policy: exponential backoff (max 5 retries → mark 'failed').
 
     OUTBOX-EVENT-INTEGRITY-01 — what the relay guarantees, and where:
-      * **Outage ≠ poison.** A failure that says the broker is unreachable
+      * **Outage ≠ poison.** A failure that says the broker or its stream is away
         (``shared.broker_url.broker_unavailable``) does not spend the event's attempts: the
         row keeps its ``retry_count``, its lease is released, the rest of the batch is
         released unattempted, and the worker pauses with a bounded doubling pause
         (``outage_pause_max_sec``). An outage of any length dead-letters nothing; recovery
-        publishes the held rows. Only event-specific failures count toward the dead letter.
-      * **Order per aggregate.** A row is claimed only when no earlier live row (lower
-        ``outbox_id``, not sent, not dead) exists for the same (tenant, entity_type,
-        entity_id); so one row per aggregate is in flight and recovery replays each
-        aggregate in emission order. A dead-lettered row stops blocking its successors.
+        publishes the held rows. Only event-specific failures count toward the dead letter;
+        a subject the live stream does not take is one of them.
+      * **Order per aggregate, by outbox_id.** A row is claimed only when every earlier held
+        row (lower ``outbox_id``, not sent, not dead) of the same (tenant, entity_type,
+        entity_id) is claimed with it; the consecutive ready rows of one aggregate may share
+        a batch, and the first one not delivered gives the rest back. ``outbox_id`` is given
+        at insert, not at commit: of two concurrent transactions on one aggregate, the one
+        that commits first is published first even if its row has the higher id. A
+        dead-lettered row stops blocking its successors.
+      * **One claimer at a time, for a bounded time** (``OUTBOX_CLAIM_*``): order needs the
+        claim serialised, so a relay hung inside it holds the others up until the server ends
+        its session, at most ``OUTBOX_CLAIM_IDLE_TIMEOUT_MS`` after its last statement.
+      * **At least once.** A crash between PubAck and the mark publishes the event again;
+        JetStream drops that copy inside its duplicate window, a consumer's own receipts
+        after it. ``processed_events`` is written and read by this relay only.
       * **Identity and threads on the wire.** ``Nats-Msg-Id`` = ``event_id``; the
         envelope and the headers carry ``schema_version``, ``correlation_id`` and
         ``causation_id`` (``EVENT_HEADER_*``).
@@ -1037,96 +1155,76 @@ class OutboxWorker:
             # `WORKER-CLAIM-NOT-PINNED-BY-A-TRANSACTION-01`: كانت المعاملةُ تلفّ
             # الدُّفعةَ كلَّها فتحبس أقفالَ الصفوف **أثناء النشر**. الأقفالُ هنا لا
             # تُحتجَز إلّا لحظةَ الوسم بالرمز؛ ما يحمي بعدها هو `claim_token` لا القفل.
-            async with conn.transaction():
-                # SELECT FOR UPDATE SKIP LOCKED للـconcurrent workers safety
-                # بوّابة زمنيّة (TRUE backoff): صفّ فشل سابقاً لا يُعاد إلا بعد
-                # انقضاء تأخيره الأسّيّ — make_interval(secs => LEAST(cap,
-                # base*power(2, retry_count)))، مطابق لـoutbox_backoff_seconds.
-                # صفّ لم يُحاوَل بعد (last_attempt_at IS NULL) = فوريّ (بلا تغيير).
-                # SQL صرف: لا حساب لكلّ صفّ في بايثون.
-                # One claimer at a time (OUTBOX-EVENT-INTEGRITY-01): the per-aggregate prefix
-                # below is computed from a snapshot, so two relays claiming at once could each
-                # take a different stretch of one aggregate. The lock is held for the claim
-                # transaction only (milliseconds), never across the network.
-                await conn.fetchval(_OUTBOX_CLAIM_LOCK_SQL)
-                # The ready rows of the held set, oldest first, but only a ready PREFIX of
-                # each aggregate: a row is claimable when it and every earlier held row of its
-                # aggregate are ready (not leased, not waiting out a backoff). Dead rows
-                # (retry_count >= $1) are not held and do not block. With v318 the window
-                # reads event_outbox.aggregate_key only — the held set, never the events
-                # history (C-F180-03 B1: the per-row anti-join took 422 s on 30k held rows).
-                # Before v318 the aggregate is read from events, the same prefix rule.
-                if await _outbox_has_aggregate_key(conn):
-                    aggregate = "COALESCE(o.aggregate_key, 'outbox:' || o.outbox_id::text)"
-                    join = ""
-                else:
-                    aggregate = "ae.tenant_id, ae.entity_type, ae.entity_id"
-                    join = "JOIN events ae ON ae.event_id = o.event_id"
-                rows = await conn.fetch(
-                    f"""
-                    WITH held AS (
-                        SELECT o.outbox_id,
-                               count(*) FILTER (WHERE NOT (
-                                    (o.last_attempt_at IS NULL
-                                     OR o.last_attempt_at <= NOW() - make_interval(
-                                            secs => LEAST($3::float8, $4::float8 * power(2, o.retry_count))))
-                                    AND (o.lease_until IS NULL OR o.lease_until <= NOW())
-                               )) OVER (
-                                    PARTITION BY {aggregate}
-                                    ORDER BY o.outbox_id
-                                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-                               ) AS blocked
-                        FROM event_outbox o
-                        {join}
-                        WHERE o.status IN ('pending', 'failed') AND o.retry_count < $1
+            #
+            # OUTBOX-EVENT-INTEGRITY-01. One claimer at a time: the ready prefix of each
+            # aggregate is computed from a snapshot, so two relays claiming at once could each
+            # take a different stretch of one aggregate. The lock is held for this transaction
+            # only (milliseconds), never across the network, and only ids cross the wire in it:
+            # the server can always end a session that stops here (`OUTBOX_CLAIM_*`).
+            try:
+                async with conn.transaction():
+                    await conn.execute(
+                        _OUTBOX_CLAIM_BOUNDS_SQL,
+                        str(OUTBOX_CLAIM_IDLE_TIMEOUT_MS),
+                        str(OUTBOX_CLAIM_STATEMENT_TIMEOUT_MS),
+                        str(OUTBOX_CLAIM_LOCK_TIMEOUT_MS),
                     )
-                    SELECT o.outbox_id, o.event_id, o.nats_subject, o.retry_count,
-                           e.event_type, e.entity_type, e.entity_id, e.tenant_id,
-                           e.payload, e.occurred_at, e.schema_version,
-                           -- v318 columns read through to_jsonb so a database not yet at v318 still relays
-                           -- (NULL threads) instead of failing the query.
-                           to_jsonb(e) ->> 'correlation_id' AS correlation_id,
-                           to_jsonb(e) ->> 'causation_id' AS causation_id
-                    FROM event_outbox o
-                    JOIN events e ON e.event_id = o.event_id
-                    WHERE o.outbox_id IN (
-                            SELECT outbox_id FROM held WHERE blocked = 0 ORDER BY outbox_id LIMIT $2
-                          )
-                      AND o.status IN ('pending', 'failed')
-                      AND o.retry_count < $1
-                      AND (o.lease_until IS NULL OR o.lease_until <= NOW())
-                    ORDER BY o.outbox_id ASC
-                    FOR UPDATE OF o SKIP LOCKED
-                    """,  # noqa: S608 — two fixed fragments, no input
-                    self.max_retries,
-                    self.batch_size,
-                    OUTBOX_BACKOFF_MAX_SECONDS,
-                    OUTBOX_BACKOFF_BASE_SECONDS,
+                    await conn.fetchval(_OUTBOX_CLAIM_LOCK_SQL)
+                    ids = await self._claimable_ids(conn)
+                    if not ids:
+                        return 0
+                    # الوسمُ بالرمز داخل TX-1: بعد الـcommit تصير المطالبةُ **مُثبَّتة**
+                    # بالبيانات لا بالقفل، فيجوز إغلاقُ المعاملة والخروجُ إلى الشبكة.
+                    await conn.execute(
+                        """
+                        UPDATE event_outbox
+                        SET claim_token = $1, claimed_by = $2,
+                            lease_until = NOW() + make_interval(secs => $3::float8)
+                        WHERE outbox_id = ANY($4::bigint[])
+                        """,
+                        token,
+                        self._worker_id,
+                        float(self.LEASE_SECONDS),
+                        ids,
+                    )
+            except Exception as exc:  # noqa: BLE001 — only the lock's own timeout is handled
+                if not _is_lock_timeout(exc):
+                    raise
+                logger.warning(
+                    "outbox claim gave its turn up: no lock within %s ms",
+                    OUTBOX_CLAIM_LOCK_TIMEOUT_MS,
                 )
-
-                if not rows:
-                    return 0
-
-                # الوسمُ بالرمز داخل TX-1: بعد الـcommit تصير المطالبةُ **مُثبَّتة**
-                # بالبيانات لا بالقفل، فيجوز إغلاقُ المعاملة والخروجُ إلى الشبكة.
-                await conn.execute(
-                    """
-                    UPDATE event_outbox
-                    SET claim_token = $1, claimed_by = $2,
-                        lease_until = NOW() + make_interval(secs => $3::float8)
-                    WHERE outbox_id = ANY($4::bigint[])
-                    """,
-                    token,
-                    self._worker_id,
-                    float(self.LEASE_SECONDS),
-                    [r["outbox_id"] for r in rows],
-                )
+                return 0
+            rows = await conn.fetch(
+                """
+                SELECT o.outbox_id, o.event_id, o.nats_subject, o.retry_count,
+                       e.event_type, e.entity_type, e.entity_id, e.tenant_id,
+                       e.payload, e.occurred_at, e.schema_version,
+                       -- v318 columns read through to_jsonb so a database not yet at v318 still
+                       -- relays (NULL threads) instead of failing the query.
+                       to_jsonb(e) ->> 'correlation_id' AS correlation_id,
+                       to_jsonb(e) ->> 'causation_id' AS causation_id
+                FROM event_outbox o
+                JOIN events e ON e.event_id = o.event_id
+                WHERE o.outbox_id = ANY($1::bigint[]) AND o.claim_token = $2
+                ORDER BY o.outbox_id
+                """,
+                ids,
+                token,
+            )
 
         # ── الشبكةُ خارج كلّ معاملة **وخارج المسبح**: لا قفلَ صفٍّ ولا معاملةٌ مفتوحةٌ ولا
         # اتّصالٌ مستعارٌ أثناء I/O. `None` يعني «استعِر لكلّ خطوة قاعدةٍ قصيرة وأعِد».
-        # A batch may hold several consecutive rows of one aggregate (its ready prefix, in
-        # outbox_id order). Once one of them is not delivered, the rest of that aggregate in
-        # this batch is given back unattempted: a later event never overtakes an earlier one.
+        return await self._send_batch(rows, token)
+
+    async def _send_batch(self, rows, token) -> int:
+        """Publishes the leased rows in order; returns how many were dealt with.
+
+        A batch may hold several consecutive rows of one aggregate (its ready prefix, in
+        outbox_id order). Once one of them is not delivered here (it failed, or its lease was
+        lost to another relay), the rest of that aggregate in this batch is given back
+        unattempted: a later event never overtakes an earlier one.
+        """
         stopped: set[str] = set()
         held_back = []
         for index, row in enumerate(rows):
@@ -1148,6 +1246,38 @@ class OutboxWorker:
         await self._release_unattempted(held_back, token)
 
         return len(rows)
+
+    async def _claimable_ids(self, conn) -> list[int]:
+        """The rows to lease, oldest first: a ready and lockable PREFIX of each aggregate.
+
+        A row is claimable when it and every earlier held row of its aggregate are ready (not
+        leased, not waiting out a backoff: TRUE backoff, the SQL form of
+        ``outbox_backoff_seconds``; a row never attempted is ready at once) and were locked
+        here. Dead rows (retry_count >= limit) are not held and do not block. With v318 the
+        window reads event_outbox.aggregate_key only: the held set, never the events history
+        (the per-row anti-join took 422 s on 30k held rows). Before v318 the aggregate is read
+        from events, the same rule.
+
+        A row some other session has locked (an operator, a late lease renewal) keeps its
+        aggregate back, never the others: when nothing else was takeable, the next round
+        leaves those aggregates out.
+        """
+        keyed = await _outbox_has_aggregate_key(conn)
+        left_out: list[str] = []
+        for _ in range(OUTBOX_CLAIM_ROUNDS):
+            found = await conn.fetch(
+                _outbox_claim_sql(keyed, bool(left_out)),
+                self.max_retries,
+                self.batch_size,
+                OUTBOX_BACKOFF_MAX_SECONDS,
+                OUTBOX_BACKOFF_BASE_SECONDS,
+                left_out,
+            )
+            ids = [r["outbox_id"] for r in found if not r["missing"]]
+            if ids or not found:
+                return ids
+            left_out = sorted(set(left_out) | {r["aggregate"] for r in found})
+        return []
 
     async def _release_unattempted(self, rows, claim_token) -> None:
         """Releases the leases of claimed rows that were not attempted — CAS on the token."""
@@ -1240,7 +1370,7 @@ class OutboxWorker:
             # المفتاح الأساسيّ، v11) لا `outbox_id` ولا رمزُ الإجارة — فإعادةُ نشرِ الصفِّ
             # نفسِه بعد تعطّلٍ بين PubAck وTX-2، أو صفٌّ ثانٍ للحدث نفسِه، تحمل المعرّفَ
             # ذاتَه فتُسقطها نافذةُ تكرار JetStream. نافذةٌ محدودة زمنيّاً: تُضيّق التكرار
-            # ولا تمنحه exactly-once؛ الضمانةُ تبقى `processed_events` عند المستهلك.
+            # ولا تمنحه exactly-once؛ وبعدها يحسمه المستهلكُ بإيصالاته هو.
             body = json.dumps(envelope).encode()
             if self._publish_takes_headers:
                 await self.publish(
@@ -1270,14 +1400,10 @@ class OutboxWorker:
             return OUTCOME_PUBLISHED
         except Exception as e:
             err_msg = f"{type(e).__name__}: {str(e)[:200]}"
-            if _broker_unavailable(e):
+            verdict = failure_disposition(e, row["retry_count"], self.max_retries)
+            if verdict is None:
                 return await self._hold_for_outage(lent, row, claim_token, err_msg)
-            new_retry = row["retry_count"] + 1
-            if getattr(e, "dead_letter_now", False):
-                # The failure can never succeed on retry (no stream covers the subject):
-                # straight to the dead letter with its reason, the aggregate is unblocked.
-                new_retry = max(new_retry, self.max_retries)
-            new_status = "failed" if new_retry >= self.max_retries else "pending"
+            new_retry, new_status = verdict
             # اتّصالٌ يُستعار لخطوة الإسناد وحدَها ويُعاد — لا يمتدّ عبر الشبكة.
             async with self._borrow(lent) as conn:
                 failed_mark = await conn.execute(

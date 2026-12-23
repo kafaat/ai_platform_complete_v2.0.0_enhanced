@@ -2170,7 +2170,8 @@ jobs:
       # opens are two events, a command is one, a replay after PubAck is stored once
       # (Nats-Msg-Id = event_id), a 90 s outage spends no attempt and recovery keeps order per
       # aggregate, a poison event dead-letters with its reason while the rest flow; the stored
-      # messages carry correlation, causation and schema version. The relay drains every
+      # messages carry correlation, causation and schema version. With nats/nats.conf's own
+      # permissions, a `sahool` stream that is away beside another one loses nothing. The relay drains every
       # tenant's held rows, so the proof runs on its own database (manifest applied, the same
       # grants as the pre-v292 step); the module refuses a database holding foreign events.
       - name: Outbox event integrity across a broker outage (F180-N01, real-PG, JetStream, restricted role)

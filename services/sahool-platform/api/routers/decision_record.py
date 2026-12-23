@@ -255,20 +255,21 @@ async def persist_decision_if_enabled(
                 stage="decision",
             ):
                 raise HTTPException(status_code=409, detail=_REPLAY_CONFLICT_DETAIL)
-            await _emit_domain_event(
-                conn,
-                user,
-                "DECISION_RECORDED",
-                "decision_record",
-                decision_id,
-                {
-                    "decision_type": decision_type,
-                    "field_id": field_id,
-                    "region": region,
-                    "confidence": conf,
-                },
-                critical=True,  # رأس سلسلة النَّسَب — fail-closed
-            )
+            if inserted is not None:  # إعادةٌ مطابقة ⇒ لا كتابة ⇒ لا حدث
+                await _emit_domain_event(
+                    conn,
+                    user,
+                    "DECISION_RECORDED",
+                    "decision_record",
+                    decision_id,
+                    {
+                        "decision_type": decision_type,
+                        "field_id": field_id,
+                        "region": region,
+                        "confidence": conf,
+                    },
+                    critical=True,  # رأس سلسلة النَّسَب — fail-closed
+                )
         # الجسر الانتقاليّ: كتابة المنصّة أعلاه موثوقة ومحفوظة؛ نعكسها best-effort فقط.
         await _mirror_to_decision_service(
             _mirror_decision_to_service,
@@ -439,20 +440,21 @@ async def record_decision(
                 stage=lineage["stage"],
             ):
                 raise _DecisionReplayConflict(did)
-            await _emit_domain_event(
-                conn,
-                user,
-                "DECISION_RECORDED",
-                "decision_record",
-                did,
-                {
-                    "decision_type": req.decision_type,
-                    "field_id": req.field_id,
-                    "region": req.region,
-                    "confidence": req.confidence,
-                },
-                critical=True,  # رأس سلسلة النَّسَب — fail-closed
-            )
+            if inserted is not None:  # إعادةٌ مطابقة ⇒ لا كتابة ⇒ لا حدث
+                await _emit_domain_event(
+                    conn,
+                    user,
+                    "DECISION_RECORDED",
+                    "decision_record",
+                    did,
+                    {
+                        "decision_type": req.decision_type,
+                        "field_id": req.field_id,
+                        "region": req.region,
+                        "confidence": req.confidence,
+                    },
+                    critical=True,  # رأس سلسلة النَّسَب — fail-closed
+                )
     except _DecisionReplayConflict as e:  # إعادةٌ بمحتوى مختلف ليست عطل قاعدة
         raise HTTPException(status_code=409, detail=_REPLAY_CONFLICT_DETAIL) from e
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
