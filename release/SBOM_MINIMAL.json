@@ -505,7 +505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5245c70f706e87cf8c4f14ce11fdaaf4f5ba99bfa394f383ac3b2fa9f8639016"
+          "content": "5209b312900c5b12dfc2299eff066f8d7a0d3d81063dd2bbe45f1e9b8d9b8b50"
         }
       ],
       "name": "frontend/package-lock.json",
@@ -515,7 +515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b198e1b10d227e037001cd1a2b8b221b1be0e929c7db160305e005a4f00707d5"
+          "content": "15660b49c425957904053d266d5ba807573592d420db79963fbed08fca2535b4"
         }
       ],
       "name": "frontend/package.json",
@@ -38375,7 +38375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e07dabcc9561e59c89f68aaedca0c31e1286d4541383152d3c79161880307f18"
+          "content": "180a239c34b48b61dc18bba030c311d5567e93207cef13ce420ef47d6a47ac71"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py",
