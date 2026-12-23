@@ -49,7 +49,7 @@ async def _load_plan(conn, run_id: str):
 
 
 async def _load_plan_and_profile(conn, run_id: str):
-    """The authorized plan and its application profile (v313; absent column = swept controller)."""
+    """The authorized plan and its application profile (v316; absent column = swept controller)."""
     row = await conn.fetchrow("SELECT * FROM as_applied_irrigation_runs WHERE id=$1::uuid", run_id)
     if row is None:
         return None, PROFILE_SWEPT_CONTROLLER
@@ -1035,7 +1035,7 @@ CLOSE_COMMANDS = frozenset({"close", "close_valve", "off", "stop", "stop_irrigat
 # How far around the confirmed interval the bracketing meter readings are looked for.
 METER_BRACKET_LOOKAROUND_HOURS = 6
 
-_V313_READY_SQL = (
+_V316_READY_SQL = (
     "SELECT EXISTS (SELECT 1 FROM information_schema.columns"
     " WHERE table_name = 'as_applied_irrigation_runs' AND column_name = 'application_profile')"
 )
@@ -1270,8 +1270,8 @@ async def record_automatic_irrigation_as_applied(
     booked once — a provisional run books nothing, so the first measurement is the only booking.
     Returns the producer's account and the reconcile result (volume_quality, booking).
     """
-    if not await conn.fetchval(_V313_READY_SQL):
-        return {"status": "blocked", "reason": "AS_APPLIED_PRODUCER_MIGRATION_V313_REQUIRED"}
+    if not await conn.fetchval(_V316_READY_SQL):
+        return {"status": "blocked", "reason": "AS_APPLIED_PRODUCER_MIGRATION_V316_REQUIRED"}
     tenant = await conn.fetchval("SELECT current_setting('app.current_tenant', true)")
     if not tenant or str(tenant) != str(plan.tenant_id):
         return {"status": "blocked", "reason": "AS_APPLIED_TENANT_MISMATCH"}

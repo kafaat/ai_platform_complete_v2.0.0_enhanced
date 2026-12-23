@@ -227,9 +227,9 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
     return status
 
 
-# v313 may not be applied yet: probe the column first, so the read never aborts the caller's
+# v316 may not be applied yet: probe the column first, so the read never aborts the caller's
 # transaction on a database without it (and then there is no automatic run to find).
-_V313_PROFILE_COLUMN_SQL = (
+_V316_PROFILE_COLUMN_SQL = (
     "SELECT EXISTS (SELECT 1 FROM information_schema.columns"
     " WHERE table_name = 'as_applied_irrigation_runs' AND column_name = 'application_profile')"
 )
@@ -249,7 +249,7 @@ _PROVISIONAL_AUTOMATIC_RUNS_SQL = (
 
 async def provisional_automatic_runs(conn, field_id) -> list[str]:
     """Execution plans of the field's automatic runs whose applied water is still provisional."""
-    if not await conn.fetchval(_V313_PROFILE_COLUMN_SQL):
+    if not await conn.fetchval(_V316_PROFILE_COLUMN_SQL):
         return []
     rows = await conn.fetch(_PROVISIONAL_AUTOMATIC_RUNS_SQL, field_id, LEDGER_CHAIN_WINDOW)
     return [str(r["execution_plan_id"]) for r in rows]

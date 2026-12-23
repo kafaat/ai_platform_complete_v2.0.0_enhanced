@@ -20,7 +20,7 @@ SCHEMA_VERSION = "canonical_as_applied_irrigation.v1"
 PRODUCT_VERSION = "as-applied-irrigation/1.1.0"
 REQUIRED_OBSERVATION_TYPES = {"flow", "pressure", "runtime", "position"}
 # A cumulative water-meter totalizer reading (m3). Not required by the swept-controller
-# profile; it is what makes a fixed-block (valve) run's volume a measurement (v313).
+# profile; it is what makes a fixed-block (valve) run's volume a measurement (v316).
 METER_OBSERVATION_TYPE = "meter_volume"
 ALLOWED_OBSERVATION_TYPES = REQUIRED_OBSERVATION_TYPES | {METER_OBSERVATION_TYPE}
 TERMINAL_RECEIPT_STATES = {"completed", "stopped", "failed", "cancelled"}

@@ -1,10 +1,10 @@
 # ADR-0049 — Automatic irrigation is settled by measured water: one as-applied producer, three quality levels
 
-- **Status:** Proposed. It adds migration v313 (sensitive tier), so it needs the owner's acceptance.
+- **Status:** Proposed. It adds migration v316 (sensitive tier), so it needs the owner's acceptance.
 - **Date:** 2026-12-23
 - **Scope:** `services/sahool-platform/api/canonical_as_applied_irrigation.py`,
   `api/irrigation_closed_loop_runtime.py` (producer), `api/water_ledger_auto.py` (next-decision
-  read), `migrations/v313_automatic_as_applied_producer.sql` and its `.down.sql`.
+  read), `migrations/v316_automatic_as_applied_producer.sql` and its `.down.sql`.
 - **Origin:** branch `claude/as-applied-irrigation-measured-20261223`; gap
   `APPLIED-IRRIGATION-NEVER-MEASURED-01`; owner instruction of 2026-12-23 ("start with measuring
   actual consumption") and DECISION-01's settlement principles.
@@ -49,9 +49,9 @@ required pressure and position, which a valve does not report.
    its quality; with a provisional run it is blocked and says why. The irrigation recommendation's
    applied-water status reads a device-confirmed automatic run whose water is not booked as
    `volume_untracked` (irrigation happened, amount unknown), so depletion is an upper bound.
-8. **v313** adds `application_profile` (`swept_controller` default | `fixed_block_valve`) and
+8. **v316** adds `application_profile` (`swept_controller` default | `fixed_block_valve`) and
    `actuator_device_id` to the runs table and the `meter_volume` observation type. Code runs on a
-   database without v313: the producer refuses (`AS_APPLIED_PRODUCER_MIGRATION_V313_REQUIRED`) and
+   database without v316: the producer refuses (`AS_APPLIED_PRODUCER_MIGRATION_V316_REQUIRED`) and
    the consumer read probes the column first.
 
 ## Alternatives considered

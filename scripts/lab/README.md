@@ -91,7 +91,7 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 28. Water ledger partial irrigation write (W0-13, v280, restricted role)
 29. NDVI seed purge (W1-21, v283, real-PG)
 30. Farm water to the water ledger (W1-13, v284, restricted role)
-31. Automatic as-applied measurement (v313, restricted role)
+31. Automatic as-applied measurement (v316, restricted role)
 32. Farm ledger season and currency governance (W1-14, W1-12, v281, restricted role)
 33. Farm scope grants and policies (SC-1, v287, restricted role)
 34. Soil hydraulic projection (W1-04, restricted role)

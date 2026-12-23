@@ -1,6 +1,6 @@
 """APPLIED-IRRIGATION-NEVER-MEASURED-01 — the automatic as-applied producer on live PostgreSQL.
 
-Measured on the migrated schema (v313 applied by the MANIFEST), as the restricted NOBYPASSRLS
+Measured on the migrated schema (v316 applied by the MANIFEST), as the restricted NOBYPASSRLS
 application role through the platform's own ``tenant_connection`` pool path. Only the device
 evidence is seeded (as actuator-service and the telemetry route would have written it):
 
