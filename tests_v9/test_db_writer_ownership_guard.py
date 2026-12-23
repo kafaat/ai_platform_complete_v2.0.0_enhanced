@@ -216,11 +216,12 @@ def test_field_and_weather_transitions_expose_debt_without_permission_expansion(
     violations = MOD.survey()
     assert {
         "fields::sahool-platform",
-        "field_tasks::sahool-platform",
         "weather_automation_cache::sahool-platform",
         "weather_automation_locations::sahool-platform",
         "weather_signals::weather-signal-engine",
     } <= violations.keys()
+    # DATA-01 PR-2: the platform no longer writes field_tasks; the owner does.
+    assert "field_tasks::sahool-platform" not in violations
 
 
 def test_a_documented_interim_bridge_is_not_a_violation(tmp_path, monkeypatch):
@@ -931,9 +932,10 @@ def test_transition_operations_stay_in_reviewed_callables():
             ("field_tasks", "INSERT", "store_create"),
             ("field_tasks", "INSERT", "assign_pin_inspection"),
             ("field_tasks", "UPDATE", "_transition"),
-            ("field_tasks", "INSERT", "create_field_task_from_work_order"),
-            ("field_tasks", "INSERT", "weather_create_task_from_operation_plan"),
-            ("field_tasks", "UPDATE", "update_task"),
+            # DATA-01 PR-2 (ADR-0044): the platform's three writes moved to the owner's task
+            # authority (fm_task_authority.store_create and _update_sql).
+            ("field_tasks", "INSERT", "store_create"),
+            ("field_tasks", "UPDATE", "_update_sql"),
             ("weather_automation_cache", "INSERT", "_persist_cache"),
             ("weather_automation_locations", "INSERT", "_insert_location_if_absent"),
             ("weather_signals", "DELETE", "module"),
