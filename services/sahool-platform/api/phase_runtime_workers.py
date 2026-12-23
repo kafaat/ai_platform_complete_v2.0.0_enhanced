@@ -642,6 +642,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
         rain_provenance,
         rain_reconcile_start,
         rebuild_rain_chain,
+        withdrawn_anchors,
     )
     from api.weather_service_client import (
         get_et0_product,
@@ -739,6 +740,15 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             today,
                         )
                         reconcile_from = rain_reconcile_start(window_rows, today, AUTO_CREATED_BY)
+                        # A stored day that starts from a calibrated reading keeps that start
+                        # unless evidence that came in since shows it does not hold.
+                        withdrawn = await withdrawn_anchors(
+                            conn,
+                            tenant_id=str(row["tenant_id"]),
+                            field_id=field_id,
+                            ledger_tz=ledger_tz,
+                            rows=window_rows,
+                        )
                         # DAILY-WATER-LEDGER-SKIPPED-DAYS-DROP-CONSUMPTION-01: أيّامٌ بلا قيدٍ بين
                         # آخر قيدٍ واليوم يُقدَّر استهلاكُها ويُطرَح ريُّها المسجَّل (لا تُسقَط).
                         # يوماً بيوم (لا مجموعاً): القصُّ بعد كلّ يوم، وريٌّ مجهولٌ في يومٍ متخطّى
@@ -842,8 +852,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             flush=True,
                         )
                         continue
-                    rain_updates: list[dict] = []
-                    rebuilt_prev_depletion = None
+                    observed = {}
                     if reconcile_from is not None:
                         try:
                             observed = observed_rain_by_date(
@@ -854,9 +863,6 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                     end_date=(today - _dt.timedelta(days=1)).isoformat(),
                                     tenant_id=str(row["tenant_id"]),
                                 )
-                            )
-                            rain_updates, rebuilt_prev_depletion = rebuild_rain_chain(
-                                window_rows, observed, today, AUTO_CREATED_BY
                             )
                         except Exception as exc:  # noqa: BLE001 — أرشيفٌ غائب أو قيدٌ لا يُبنى ⇒ يبقى التوقّع معلَناً
                             # Declared, not silent: an archive that always fails would otherwise
@@ -871,7 +877,22 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                 ),
                                 flush=True,
                             )
-                            rain_updates, rebuilt_prev_depletion = [], None
+                    try:
+                        rain_updates, rebuilt_prev_depletion = rebuild_rain_chain(
+                            window_rows, observed, today, AUTO_CREATED_BY, withdrawn=withdrawn
+                        )
+                    except Exception as exc:  # noqa: BLE001 — a row that cannot be rebuilt keeps its values
+                        print(
+                            json.dumps(
+                                {
+                                    "worker": "water_ledger",
+                                    "skip": "ledger_chain_rebuild_failed",
+                                    "error": type(exc).__name__,
+                                }
+                            ),
+                            flush=True,
+                        )
+                        rain_updates, rebuilt_prev_depletion = [], None
                     t_max, t_min = day0.get("temp_max_c"), day0.get("temp_min_c")
                     # ميّز «هطول معلن = 0» عن «هطول مفقود» — الأخير يُفترَض 0 بإعلان لا صامتاً.
                     _precip = day0.get("precipitation_mm")
@@ -1006,6 +1027,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             prior_from_calibrated_sensor=sensor_prior is not None,
                             calibrated_sensor_disagrees=bool(drift.get("disagrees")),
                             irrigation_response=response.get("verdict"),
+                            calibrated_sensor_notes=sensor_trace["day_notes"],
                             prev_depletion_mm=prev_depletion,
                             taw_mm=zone["taw_mm"],
                             raw_mm=zone["raw_mm"],

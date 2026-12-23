@@ -22,15 +22,23 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
+import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from core.engines.fao56 import kc_for_age
 from core.season_phenology import crop_kc_profile, resolve_crop_id
 
-from api.water_ledger_auto import AUTO_CREATED_BY
+from api.water_ledger_auto import (
+    AUTO_CREATED_BY,
+    CALIBRATED_ANCHOR_NOTE,
+    ledger_notes_from_decision,
+)
+
+_log = logging.getLogger(__name__)
 
 #: FAO-56 Eq. 47 — تحويل سرعة الريح المقيسة على ارتفاع ``z`` م إلى ارتفاع 2م.
 WIND_MEASUREMENT_HEIGHT_M = 10.0
@@ -226,8 +234,6 @@ def _row_rebuildable(row, auto_created_by: str) -> bool:
     متخطّاةٍ قبله (بدايتُه عندئذٍ تقديرٌ لا يُعاد بناؤه)، بمدخلاتٍ منتهية، و**بـTAW/RAW
     المخزَّنين معه** (v279): لا يُعاد حسابُ قيدٍ قديمٍ بنسيج اليوم أو جذور اليوم.
     """
-    from api.water_ledger_auto import ledger_notes_from_decision
-
     if row is None or row["ledger_date"] is None or row["created_by"] != auto_created_by:
         return False
     notes = ledger_notes_from_decision(row["decision"])
@@ -245,6 +251,9 @@ def rain_reconcile_start(
     """أقدمُ يومٍ في النافذة قيدُه آليٌّ متوقَّعُ المطر قابلٌ لإعادة البناء، أو ``None``.
 
     ``None`` ⇒ لا طلبَ إلى الأرشيف في هذه الدورة (لا نداءَ شبكةٍ بلا قيدٍ ينتظره).
+
+    A day anchored on a calibrated reading also asks for the day before it, the reading's own:
+    rain there ends the anchor even when that day has no row, or one that cannot be rebuilt.
     """
     first = today - timedelta(days=window_days)
     for row in rows or []:
@@ -255,8 +264,138 @@ def rain_reconcile_start(
             and row["rain_source"] == RAIN_SOURCE_FORECAST
             and _row_rebuildable(row, auto_created_by)
         ):
-            return day
+            return day - timedelta(days=1) if measured_start(row) else day
     return None
+
+
+# ── A day that starts from a calibrated measurement ──
+#
+# Its depletion is ``measured start + ETc - rain - irrigation``, not the previous row's balance
+# plus the day. The start cannot be computed back from the stored depletion: a row clamped at 0
+# or at TAW lost it, and a booking changes ``irrigation_mm`` before the row is rebuilt. So the
+# worker stores it in the row's notes, and every path that rewrites a stored balance starts
+# from it: the archive-rain pass (``rebuild_rain_chain``) and a booking on a past day
+# (``plan_verified_chain_recompute``). It is replaced only when the evidence shows the reading
+# may not follow yesterday's water; the row then says so, with the value it had.
+
+#: ``calibrated_start:<mm>:<uncertainty mm>:<time of the reading>``.
+CALIBRATED_START_NOTE = "calibrated_start"
+#: ``calibrated_sensor_not_used:<reason>[:<detail>][:<run>]`` on a day that could not anchor.
+CALIBRATED_NOT_USED_NOTE = "calibrated_sensor_not_used"
+#: ``calibrated_sensor_anchor_withdrawn:<mm it had>:<reason>[:<run>]``.
+CALIBRATED_WITHDRAWN_NOTE = "calibrated_sensor_anchor_withdrawn"
+CALIBRATED_RAIN_UNKNOWN_NOTE = "calibrated_day_rain_unknown"
+_DISAGREES_NOTE = "calibrated_sensor_disagrees_with_balance"
+#: The consumers' note for "this balance may lack water": an upper bound until re-anchored.
+_STALE_CHAIN_NOTE = "irrigation_unknown_inherited"
+
+
+@dataclass(frozen=True)
+class MeasuredStart:
+    depletion_mm: float
+    uncertainty_mm: float
+    observed_at: datetime
+
+    def note(self) -> str:
+        return (
+            f"{CALIBRATED_START_NOTE}:{self.depletion_mm}:{self.uncertainty_mm}"
+            f":{self.observed_at.isoformat()}"
+        )
+
+
+def measured_start(row) -> MeasuredStart | None:
+    """The calibrated measurement a stored row starts from, or ``None``."""
+    notes = ledger_notes_from_decision(row["decision"]) or []
+    if CALIBRATED_ANCHOR_NOTE not in notes:
+        return None
+    for note in notes:
+        kind, _, rest = note.partition(":")
+        if kind == CALIBRATED_START_NOTE:
+            try:
+                mm, sigma, at = rest.split(":", 2)
+                start = MeasuredStart(float(mm), float(sigma), datetime.fromisoformat(at))
+            except ValueError:
+                return None
+            if math.isfinite(start.depletion_mm) and start.observed_at.tzinfo is not None:
+                return start
+    return None
+
+
+def _reason(*parts) -> str:
+    """Parts of a stored reason. ``;`` separates notes, so nothing outside this set is stored."""
+    return ":".join(re.sub(r"[^\w.:+-]", "_", str(p))[:200] for p in parts if p)
+
+
+def _is_anchor_note(note: str) -> bool:
+    return (
+        note in {CALIBRATED_ANCHOR_NOTE, CALIBRATED_RAIN_UNKNOWN_NOTE, _DISAGREES_NOTE}
+        or note.startswith("irrigation_response_")
+        or note.partition(":")[0] == CALIBRATED_START_NOTE
+    )
+
+
+def rain_refusal(day_before) -> str | None:
+    """Why the rain of the reading's day rules the reading out, or ``None``.
+
+    The ledger has a day's rain as one total, with no hours. A reading can only be known to
+    follow that rain when it is taken at or after the end of the local day, and the readings
+    that may anchor end there. So a day with any effective rain gives no anchor.
+    """
+    from api.water_balance import _effective_rain
+
+    rain = day_before["rain_mm"] if day_before is not None else None
+    if rain is None or _effective_rain(max(float(rain), 0.0)) == 0:
+        return None
+    return "rain_time_unknown"
+
+
+def _rain_unknown(day_before) -> bool:
+    """No figure for that day's rain, or a zero the worker assumed."""
+    if day_before is None or day_before["rain_mm"] is None:
+        return True
+    notes = ledger_notes_from_decision(day_before["decision"]) or []
+    return "precipitation_assumed_zero" in notes
+
+
+def _anchor_notes(start: MeasuredStart, day_before) -> list[str]:
+    """The notes of a day anchored on ``start``, against the day before as it is stored now."""
+    notes = [CALIBRATED_ANCHOR_NOTE, start.note()]
+    if _rain_unknown(day_before):
+        notes.append(CALIBRATED_RAIN_UNKNOWN_NOTE)
+    if day_before is not None:
+        gap = balance_disagreement(
+            _finite(day_before["depletion_mm"]), start.depletion_mm, start.uncertainty_mm
+        )
+        if gap.get("disagrees"):
+            notes.append(_DISAGREES_NOTE)
+        verdict = irrigation_response(_finite(day_before["irrigation_mm"]), gap).get("verdict")
+        if verdict:
+            notes.append(verdict)
+    return notes
+
+
+def _withdraw_without_rebuild(row, start: MeasuredStart, why: str) -> dict:
+    """The anchor does not hold and there is no balance before it to start from instead.
+
+    The figure stays, because nothing better is stored; the row stops calling it a measurement
+    and says it may lack water, which consumers already read as an upper bound.
+    """
+    from api.water_ledger_auto import CONFIDENCE_BOOTSTRAP, applied_water_status
+
+    notes = [n for n in ledger_notes_from_decision(row["decision"]) or [] if not _is_anchor_note(n)]
+    notes.append(_reason(CALIBRATED_WITHDRAWN_NOTE, start.depletion_mm, why))
+    if _STALE_CHAIN_NOTE not in notes:
+        notes.append(_STALE_CHAIN_NOTE)
+    return {
+        "rain_mm": row["rain_mm"],
+        "rain_source": row["rain_source"],
+        "rain_provenance": stored_rain_provenance(row),
+        "depletion_mm": row["depletion_mm"],
+        "deficit_mm": round(max(float(row["depletion_mm"]) - float(row["raw_mm"]), 0.0), 2),
+        "confidence": CONFIDENCE_BOOTSTRAP,
+        "decision": "auto:" + ";".join(notes),
+        "applied_water_status": applied_water_status(notes),
+    }
 
 
 def rebuild_ledger_row(
@@ -268,6 +407,8 @@ def rebuild_ledger_row(
     taw_mm: float,
     raw_mm: float,
     rain_provenance: dict | None = None,
+    day_before=None,
+    anchor_withdrawn: str | None = None,
 ) -> dict | None:
     """قيدٌ آليٌّ مُعاداً حسابُه من بداية يومه — نقيّ.
 
@@ -276,6 +417,11 @@ def rebuild_ledger_row(
     تغيّر)، أو التهيئة المعلنة Dr=0 إن حمل القيدُ ``bootstrap_assumed_field_capacity``.
     بدايةٌ مفقودة في غير التهيئة ⇒ ``None`` (لا يُختلَق صفر). مطرٌ صار مرصوداً يُسقِط علَمَ
     ``precipitation_assumed_zero``؛ وتُشتقّ الثقةُ من الأعلام الباقية كما يشتقّها المُنتِج.
+
+    A row anchored on a calibrated reading starts from its own measured start, whatever
+    ``start_depletion_mm`` says, unless ``anchor_withdrawn`` gives the reason it no longer holds.
+    ``day_before`` is the previous day's row as it stands now: the notes that compare the probe
+    with the balance are derived from it again.
     """
     from api.water_balance import _effective_rain
     from api.water_ledger_auto import (
@@ -284,7 +430,6 @@ def rebuild_ledger_row(
         CONFIDENCE_AUTO,
         CONFIDENCE_BOOTSTRAP,
         applied_water_status,
-        ledger_notes_from_decision,
     )
 
     rain = _finite(rain_mm)
@@ -296,6 +441,18 @@ def rebuild_ledger_row(
     if rain_source in RAIN_SOURCES_RECORDED:
         dropped.add("precipitation_assumed_zero")
     notes = [n for n in (ledger_notes_from_decision(row["decision"]) or []) if n not in dropped]
+    if CALIBRATED_ANCHOR_NOTE in notes:
+        measured = measured_start(row)
+        if measured is None:
+            return None  # its start is not stored: the row cannot be rebuilt, nor guessed
+        notes = [n for n in notes if not _is_anchor_note(n)]
+        if anchor_withdrawn is None:
+            start_depletion_mm = measured.depletion_mm
+            notes = [*_anchor_notes(measured, day_before), *notes]
+        else:
+            notes.append(
+                _reason(CALIBRATED_WITHDRAWN_NOTE, measured.depletion_mm, anchor_withdrawn)
+            )
     if _BOOTSTRAP_NOTE in notes:
         start = 0.0
     elif _finite(start_depletion_mm) is None:
@@ -353,6 +510,7 @@ def rebuild_rain_chain(
     auto_created_by: str,
     *,
     window_days: int = RAIN_RECONCILE_WINDOW_DAYS,
+    withdrawn: dict[date, str] | None = None,
 ) -> tuple[list[dict], float | None]:
     """إعادة تسجيل المطر ذي المصدر المعلن في النافذة وإعادة بناء السلسلة بعده — نقيّ.
 
@@ -361,6 +519,9 @@ def rebuild_rain_chain(
     * آلي متوقّع المطر داخل النافذة وله قيمة بمصدر معلوم ⇒ يُستبدل المطر مع نسبه؛
     * آليٌّ تغيّرت بدايتُه (القيدُ السابق المتّصل أُعيد بناؤه) ⇒ يُعاد بناؤه بمطره كما هو
       ومصدره كما هو (توقّعٌ لم يُرصَد بعد يبقى توقّعاً)؛
+    * anchored on a calibrated reading ⇒ rebuilt from its own measured start, never from the
+      day before. ``withdrawn`` (``withdrawn_anchors``: day ⇒ reason) and rain that now reached
+      the day before end the anchor: the row then starts from the day before and says why;
     * غيرُ ذلك (يدويّ، بعد فجوة، بلا TAW مخزَّن، …) ⇒ لا يُلمَس وتنقطع السلسلة عنده: قيمتُه
       هي البداية لما بعده كما هي مخزَّنة.
 
@@ -393,14 +554,22 @@ def rebuild_rain_chain(
             and incoming.provenance is not None
         )
         start_changed = carry is not None and contiguous
+        day_before = previous if contiguous else None
+        anchor = measured_start(row) if rebuildable else None
+        why = None
+        if anchor is not None:
+            why = (withdrawn or {}).get(day) or rain_refusal(day_before)
+            archived = observed.get(day - timedelta(days=1))
+            if (
+                why is None
+                and isinstance(archived, RainInput)
+                and archived.rain_source in _RECONCILABLE_RAIN_SOURCES
+                and (day_before is None or day_before["rain_source"] == RAIN_SOURCE_FORECAST)
+            ):
+                why = rain_refusal({"rain_mm": archived.rain_mm})
         fixed = None
-        if rebuildable and (rain_fix or start_changed):
-            if start_changed:
-                start = carry
-            elif contiguous:
-                start = _finite(previous["depletion_mm"])
-            else:
-                start = None
+        if rebuildable and (rain_fix or start_changed or why):
+            start = _finite(day_before["depletion_mm"]) if day_before is not None else None
             fixed = rebuild_ledger_row(
                 row,
                 start_depletion_mm=start,
@@ -409,7 +578,11 @@ def rebuild_rain_chain(
                 rain_provenance=incoming.provenance if rain_fix else stored_rain_provenance(row),
                 taw_mm=float(row["taw_mm"]),
                 raw_mm=float(row["raw_mm"]),
+                day_before=day_before,
+                anchor_withdrawn=why,
             )
+            if fixed is None and why:
+                fixed = _withdraw_without_rebuild(row, anchor, why)
         if fixed is None:
             carry = None
         else:
@@ -423,7 +596,7 @@ def rebuild_rain_chain(
                 }
             )
             carry = fixed["depletion_mm"]
-        previous = row
+        previous = row if fixed is None else {**dict(row), **fixed}
     return updates, carry
 
 
@@ -862,22 +1035,32 @@ PROBE_INDEX_UNIT = "%"
 #: correct, ``accepted`` is accepted. A superseded observation (v159) is excluded.
 ANCHOR_QUALITY_STATUSES = ("accepted", "uncalibrated")
 
-#: The newest eligible sensor reading of the local day before the ledger date, taken after
-#: ``$5`` (the end of that day's last irrigation; NULL when the day had none).
-LATEST_SENSOR_READING_SQL = (
-    "SELECT o.observation_id, o.source_id, (o.value_json #>> '{}')::numeric AS value, o.unit,"
-    " o.depth_from_cm, o.depth_to_cm, o.observed_at, o.quality_status"
+#: The newest sensor reading of the local day before the ledger date that may anchor. When none
+#: may, the newest refused one with its reason (``refusal``), so the day can say why. ``$5`` is
+#: the end of that day's last irrigation (NULL when it had none); ``$8`` asks about the reading
+#: of that instant only. A reading dated after the server received it has a wrong clock: its
+#: time cannot be placed against the water.
+SENSOR_READING_SQL = (
+    "SELECT * FROM (SELECT o.observation_id, o.source_id, o.unit, o.depth_from_cm,"
+    " o.depth_to_cm, o.observed_at, o.quality_status,"
+    " CASE WHEN jsonb_typeof(o.value_json) = 'number'"
+    " THEN (o.value_json #>> '{}')::numeric END AS value,"
+    " CASE WHEN o.observed_at > o.received_at THEN 'reading_dated_after_its_receipt'"
+    " WHEN NOT (o.quality_status = ANY($7::text[])) THEN 'reading_quality_not_eligible'"
+    " WHEN o.unit IS DISTINCT FROM $6 THEN 'reading_not_in_probe_unit'"
+    " WHEN jsonb_typeof(o.value_json) IS DISTINCT FROM 'number' THEN 'reading_not_a_number'"
+    " WHEN EXISTS (SELECT 1 FROM soil_observation_supersessions s"
+    " WHERE s.tenant_id = o.tenant_id AND s.superseded_observation_id = o.observation_id)"
+    " THEN 'reading_superseded'"
+    " WHEN o.observed_at <= $5::timestamptz THEN 'reading_not_after_irrigation_stop'"
+    " END AS refusal"
     " FROM soil_observations o"
     " WHERE o.tenant_id = $1::uuid AND o.field_id = $2 AND o.property = 'soil_moisture'"
     " AND o.source_type = 'sensor'"
     " AND o.observed_at >= (($3::date - 1)::timestamp AT TIME ZONE $4)"
     " AND o.observed_at < ($3::date::timestamp AT TIME ZONE $4)"
-    " AND ($5::timestamptz IS NULL OR o.observed_at > $5::timestamptz)"
-    " AND o.unit = $6 AND o.quality_status = ANY($7::text[])"
-    " AND jsonb_typeof(o.value_json) = 'number'"
-    " AND NOT EXISTS (SELECT 1 FROM soil_observation_supersessions s"
-    " WHERE s.tenant_id = o.tenant_id AND s.superseded_observation_id = o.observation_id)"
-    " ORDER BY o.observed_at DESC, o.observation_id DESC LIMIT 1"
+    " AND ($8::timestamptz IS NULL OR o.observed_at = $8::timestamptz)) q"
+    " ORDER BY (q.refusal IS NOT NULL), q.observed_at DESC, q.observation_id DESC LIMIT 1"
 )
 
 #: Yesterday's valve runs: how many have no stop time, the last stop, the volume they recorded. A
@@ -888,6 +1071,10 @@ LATEST_SENSOR_READING_SQL = (
 YESTERDAY_IRRIGATION_SQL = (
     "SELECT COUNT(*) FILTER (WHERE stopped_at IS NULL) AS open_runs,"
     " MAX(stopped_at) AS last_stop,"
+    " 'valve_run:' || (ARRAY_AGG(id ORDER BY started_at DESC, id)"
+    " FILTER (WHERE stopped_at IS NULL))[1] AS open_run,"
+    " 'valve_run:' || (ARRAY_AGG(id ORDER BY stopped_at DESC, id)"
+    " FILTER (WHERE stopped_at IS NOT NULL))[1] AS last_run,"
     # Dated by local start, as the worker books them. It books completed runs only: the volume
     # of any other run is water the ledger lacks, and the amounts then do not match.
     " COALESCE(SUM(volume_mm) FILTER ("
@@ -910,6 +1097,7 @@ YESTERDAY_IRRIGATION_SQL = (
 #: * ``booked_mm``: what that run added to yesterday's figure (the infiltrated depth), read from
 #:   its reconciliation. NULL when the reconciliation does not say.
 #: * ``reporter``: the exact ``irrigation_reported_by`` the booking wrote, by its digest.
+#: * ``run``: the run, named for the day's notes.
 #: * ``corrected``: evidence the booked truth did not read (a receipt or an observation missing
 #:   from its snapshot), or a later truth of the same run. The booked water is then disputed.
 #:
@@ -919,7 +1107,8 @@ WITH day AS (
     SELECT $3::date - 1 AS d, (($3::date - 1)::timestamp AT TIME ZONE $4) AS starts,
            ($3::date::timestamp AT TIME ZONE $4) AS ends
 ), automatic AS (
-    SELECT 'as_applied:' || w.as_applied_digest AS reporter, w.ledger_date, w.payload,
+    SELECT 'as_applied_run:' || r.id AS run,
+           'as_applied:' || w.as_applied_digest AS reporter, w.ledger_date, w.payload,
            COALESCE(w.status = 'reconciled' AND t.status = 'verified', FALSE) AS booked,
            COALESCE(c.opened, c.closed, r.planned_start_at, r.created_at) AS started_at,
            CASE WHEN c.opened IS NULL AND c.closed IS NULL THEN r.planned_end_at
@@ -950,14 +1139,15 @@ WITH day AS (
             WHERE x.tenant_id = r.tenant_id AND x.run_id = r.id) c
      WHERE r.tenant_id = $1::uuid AND r.field_id = $2
 ), manual AS (
-    SELECT 'manual_as_applied:' || m.ledger_event_digest AS reporter, m.ledger_date, m.payload,
+    SELECT 'manual_execution:' || e.execution_id AS run,
+           'manual_as_applied:' || m.ledger_event_digest AS reporter, m.ledger_date, m.payload,
            m.execution_id IS NOT NULL AS booked, e.started_at, e.stopped_at, FALSE AS corrected
       FROM irrigation_manual_executions e
       LEFT JOIN irrigation_manual_ledger_reconciliations m
              ON m.tenant_id = e.tenant_id AND m.execution_id = e.execution_id
      WHERE e.tenant_id = $1::uuid AND e.field_id = $2
 )
-SELECT u.reporter, u.booked, u.corrected, u.stopped_at,
+SELECT u.run, u.reporter, u.booked, u.corrected, u.stopped_at,
        CASE WHEN u.ledger_date IS DISTINCT FROM day.d THEN 0
             WHEN jsonb_typeof(u.payload -> 'infiltrated_depth_mm') = 'number'
             THEN (u.payload ->> 'infiltrated_depth_mm')::float8 END AS booked_mm
@@ -966,10 +1156,25 @@ SELECT u.reporter, u.booked, u.corrected, u.stopped_at,
     OR (u.started_at < day.ends AND (u.stopped_at IS NULL OR u.stopped_at >= day.starts))
 """
 
-#: The water yesterday's ledger row booked, who owns the row and who reported the figure.
+#: Yesterday's ledger row: the water it booked, who owns it, who reported the figure, its rain.
 YESTERDAY_BOOKED_WATER_SQL = (
-    "SELECT irrigation_mm, irrigation_reported_by, created_by FROM water_ledger"
+    "SELECT irrigation_mm, irrigation_reported_by, created_by, rain_mm, decision"
+    " FROM water_ledger"
     " WHERE tenant_id = $1::uuid AND field_id = $2 AND ledger_date = $3::date - 1"
+)
+
+#: A completed irrigation in the farm operations ledger (v100) yesterday. It is dated by day
+#: only, so its water has no time of day, whether or not its volume is known and whether or not
+#: it reached ``water_ledger``. A record of a measured zero is no water.
+YESTERDAY_FARM_IRRIGATION_SQL = (
+    "SELECT 'farm_operation:' || o.operation_id FROM farm_operation_ledger o"
+    " LEFT JOIN farm_water_records w"
+    " ON w.operation_id = o.operation_id AND w.tenant_id = o.tenant_id"
+    " WHERE o.tenant_id = $1::uuid AND COALESCE(w.field_id, o.field_id) = $2"
+    " AND COALESCE(w.record_date, o.operation_date) = $3::date - 1 AND o.status = 'completed'"
+    " AND (w.water_record_id IS NOT NULL OR o.operation_type = 'irrigation')"
+    " AND w.water_volume_m3 IS DISTINCT FROM 0"
+    " ORDER BY o.operation_id LIMIT 1"
 )
 
 #: Two sums of the same stored depths, added in another order, differ by rounding only (mm).
@@ -983,8 +1188,21 @@ SENSOR_CALIBRATIONS_SQL = (
 )
 
 
-def anchor_not_before(*, water, valve_runs, measured_runs) -> tuple[object | None, str | None]:
-    """F2: the reading that anchors must come after yesterday's last irrigation stopped.
+@dataclass(frozen=True)
+class AnchorWindow:
+    """What yesterday's water leaves to the probe: readings after ``not_before``, or none."""
+
+    not_before: datetime | None = None
+    why_not: str | None = None  # no reading of the day may anchor, for this reason
+    run: str | None = None  # the run behind the reason, or the one that stopped last
+
+    @property
+    def refusal(self) -> str:
+        return _reason(self.why_not, self.run) if self.why_not else ""
+
+
+def anchor_not_before(*, water, valve_runs, measured_runs, farm_irrigation=None) -> AnchorWindow:
+    """F2: the reading that anchors must come after yesterday's last water went in.
 
     The anchor replaces yesterday's end-of-day depletion, which already subtracted the water
     booked for yesterday. A reading taken before that water went in would erase it. So the
@@ -994,59 +1212,113 @@ def anchor_not_before(*, water, valve_runs, measured_runs) -> tuple[object | Non
     * a run with no stop time (still open, or never closed) ⇒ the end is unknown: no anchor;
     * a measured run whose water is not in the ledger yet (provisional, unverified, not booked),
       or whose booked truth was followed by other evidence ⇒ no anchor;
+    * an irrigation in the farm operations ledger ⇒ it has a day and no time: no anchor;
     * booked water on a row a person wrote, under a reporter that is not the booking of one of
       these runs, or of another amount than these runs booked ⇒ some of it has an unknown time
       of day: no anchor. The reporter is matched to a stored booking by its digest, and the
       amount to the sum over every run, never to the reporter's prefix or to the last run;
+    * any effective rain ⇒ its hour is unknown: no anchor (:func:`rain_refusal`);
     * otherwise only a reading after the last stop (any reading of the day when there was no run).
     """
-    stops = [run["stopped_at"] for run in measured_runs]
-    if valve_runs["open_runs"] or None in stops:
-        return None, "irrigation_end_unknown"
-    if not all(run["booked"] for run in measured_runs):
-        return None, "irrigation_not_booked"
-    if any(run["corrected"] for run in measured_runs):
-        return None, "irrigation_corrected_after_booking"
+
+    def first(test):
+        return next((run["run"] for run in measured_runs if test(run)), None)
+
+    if valve_runs["open_runs"]:
+        return AnchorWindow(None, "irrigation_end_unknown", valve_runs["open_run"])
+    if run := first(lambda r: r["stopped_at"] is None):
+        return AnchorWindow(None, "irrigation_end_unknown", run)
+    if run := first(lambda r: not r["booked"]):
+        return AnchorWindow(None, "irrigation_not_booked", run)
+    if run := first(lambda r: r["corrected"]):
+        return AnchorWindow(None, "irrigation_corrected_after_booking", run)
+    if farm_irrigation:
+        return AnchorWindow(None, "irrigation_time_unknown", farm_irrigation)
+    if run := first(lambda r: r["booked_mm"] is None):
+        return AnchorWindow(None, "irrigation_time_unknown", run)
     booked = float(water["irrigation_mm"] or 0.0) if water else 0.0
-    parts = [run["booked_mm"] for run in measured_runs]
-    if None in parts:
-        return None, "irrigation_time_unknown"
-    explained = float(valve_runs["runs_mm"]) + sum(parts)
+    explained = float(valve_runs["runs_mm"]) + sum(run["booked_mm"] for run in measured_runs)
     if not abs(booked - explained) <= BOOKED_WATER_TOLERANCE_MM:  # a NaN figure is refused too
-        return None, "irrigation_time_unknown"
+        return AnchorWindow(None, "irrigation_time_unknown")
     if booked > 0 and (
         water["created_by"] != AUTO_CREATED_BY
         or water["irrigation_reported_by"] not in {None, *(r["reporter"] for r in measured_runs)}
     ):
-        return None, "irrigation_time_unknown"
+        return AnchorWindow(None, "irrigation_time_unknown")
+    if why := rain_refusal(water):
+        return AnchorWindow(None, why)
+    stops = [(run["stopped_at"], run["run"]) for run in measured_runs]
     if valve_runs["last_stop"] is not None:
-        stops.append(valve_runs["last_stop"])
-    return max(stops, default=None), None
+        stops.append((valve_runs["last_stop"], valve_runs["last_run"]))
+    stop, run = max(stops, key=lambda s: s[0], default=(None, None))
+    return AnchorWindow(stop, None, run)
+
+
+async def _anchor_window(conn, day) -> tuple[AnchorWindow, object]:
+    water = await conn.fetchrow(YESTERDAY_BOOKED_WATER_SQL, *day[:3])
+    window = anchor_not_before(
+        water=water,
+        valve_runs=await conn.fetchrow(YESTERDAY_IRRIGATION_SQL, *day),
+        measured_runs=await conn.fetch(YESTERDAY_MEASURED_RUNS_SQL, *day),
+        farm_irrigation=await conn.fetchval(YESTERDAY_FARM_IRRIGATION_SQL, *day[:3]),
+    )
+    return window, water
+
+
+async def _sensor_reading(conn, day, window: AnchorWindow, at: datetime | None = None):
+    """The reading that anchors, or ``(None, why)`` naming what kept the newest one out."""
+    reading = await conn.fetchrow(
+        SENSOR_READING_SQL,
+        *day,
+        window.not_before,
+        PROBE_INDEX_UNIT,
+        list(ANCHOR_QUALITY_STATUSES),
+        at,
+    )
+    if reading is None:
+        return None, "no_sensor_reading"
+    if reading["refusal"] is None:
+        return dict(reading), None
+    after_run = window.run if reading["refusal"] == "reading_not_after_irrigation_stop" else None
+    return None, _reason("no_sensor_reading", reading["refusal"], after_run)
+
+
+def _not_used(refusal: str, *, stated: bool = True) -> tuple[None, dict]:
+    """No calibrated start; ``day_notes`` is what the day's row says about it."""
+    return None, {
+        "used": False,
+        "reason": refusal.partition(":")[0],
+        "refusal": refusal,
+        "day_notes": [_reason(CALIBRATED_NOT_USED_NOTE, refusal)] if stated else [],
+    }
 
 
 async def calibrated_sensor_prior(conn, *, tenant_id, field_id, ledger_date, ledger_tz, zone):
-    """Read the reading and calibrations, then defer to :func:`calibrated_prior_depletion`."""
+    """Yesterday's end-of-day depletion from a calibrated reading, or ``None`` and why.
+
+    Every read runs inside a savepoint: a missing table or a failed read gives "no anchor", and
+    the caller's transaction, with the day's balance row, goes on (the chain sets the start).
+    """
     day = (tenant_id, field_id, ledger_date, ledger_tz)
-    not_before, why_not = anchor_not_before(
-        water=await conn.fetchrow(YESTERDAY_BOOKED_WATER_SQL, *day[:3]),
-        valve_runs=await conn.fetchrow(YESTERDAY_IRRIGATION_SQL, *day),
-        measured_runs=await conn.fetch(YESTERDAY_MEASURED_RUNS_SQL, *day),
-    )
-    if why_not:
-        return None, {"used": False, "reason": why_not}
-    reading = await conn.fetchrow(
-        LATEST_SENSOR_READING_SQL,
-        tenant_id,
-        field_id,
-        ledger_date,
-        ledger_tz,
-        not_before,
-        PROBE_INDEX_UNIT,
-        list(ANCHOR_QUALITY_STATUSES),
-    )
+    try:
+        async with conn.transaction():
+            return await _calibrated_sensor_prior(conn, day, zone)
+    except Exception as exc:  # noqa: BLE001 — an optional input must not cost the day its row
+        _log.warning("calibrated sensor read failed for %s: %s", field_id, type(exc).__name__)
+        return _not_used(_reason("sensor_read_failed", type(exc).__name__))
+
+
+async def _calibrated_sensor_prior(conn, day, zone):
+    rows = await conn.fetch(SENSOR_CALIBRATIONS_SQL, *day[:2], PRODUCT_TYPE)
+    if not rows:
+        # A field without a sensor calibration never anchors; its rows say nothing about it.
+        return _not_used("no_calibration", stated=False)
+    window, water = await _anchor_window(conn, day)
+    if window.why_not:
+        return _not_used(window.refusal)
+    reading, why_not = await _sensor_reading(conn, day, window)
     if reading is None:
-        return None, {"used": False, "reason": "no_sensor_reading"}
-    rows = await conn.fetch(SENSOR_CALIBRATIONS_SQL, tenant_id, field_id, PRODUCT_TYPE)
+        return _not_used(why_not)
     records = [
         {
             **dict(r),
@@ -1054,7 +1326,6 @@ async def calibrated_sensor_prior(conn, *, tenant_id, field_id, ledger_date, led
         }
         for r in rows
     ]
-    reading = dict(reading)
     reading["value"] = float(reading["value"]) if reading["value"] is not None else None
     for key in ("depth_from_cm", "depth_to_cm"):
         reading[key] = float(reading[key]) if reading[key] is not None else None
@@ -1063,4 +1334,59 @@ async def calibrated_sensor_prior(conn, *, tenant_id, field_id, ledger_date, led
         for key in ("depth_from_cm", "depth_to_cm"):
             if isinstance(payload.get(key), (int, float)) and not isinstance(payload[key], bool):
                 payload[key] = float(payload[key])
-    return calibrated_prior_depletion(reading, records, zone)
+    prior, trace = calibrated_prior_depletion(reading, records, zone)
+    if prior is None:
+        return _not_used(trace["reason"])
+    start = MeasuredStart(prior, trace["uncertainty_mm"], reading["observed_at"])
+    trace["day_notes"] = [start.note()]
+    if _rain_unknown(water):
+        trace["day_notes"].append(CALIBRATED_RAIN_UNKNOWN_NOTE)
+    return prior, trace
+
+
+async def withdrawn_anchors(conn, *, tenant_id, field_id, ledger_tz, rows) -> dict[date, str]:
+    """The stored days whose measured start no longer holds: day ⇒ why.
+
+    The day was anchored on the evidence of its own pass. A run booked, recorded or corrected
+    later, a farm record, a correction of the reading: each may show that the reading does not
+    follow the water of its day. Every pass asks the same question again of each anchored day in
+    ``rows``, so the balance does not depend on the order the evidence came in. A failed read
+    withdraws nothing.
+    """
+    out: dict[date, str] = {}
+    anchored = [(row["ledger_date"], start) for row in rows if (start := measured_start(row))]
+    if not anchored:
+        return out
+    try:
+        async with conn.transaction():
+            for ledger_date, start in anchored:
+                day = (tenant_id, field_id, ledger_date, ledger_tz)
+                window, _water = await _anchor_window(conn, day)
+                why = window.refusal
+                if not why:
+                    # Refused now (superseded, or a later stop): withdrawn. No longer stored at
+                    # all is not evidence against it.
+                    _reading, refused = await _sensor_reading(conn, day, window, start.observed_at)
+                    why = refused if refused != "no_sensor_reading" else None
+                if why:
+                    out[ledger_date] = why
+    except Exception as exc:  # noqa: BLE001 — the measured starts stay as they are
+        _log.warning("calibrated anchors not checked for %s: %s", field_id, type(exc).__name__)
+        return {}
+    return out
+
+
+def booked_water_refusal(row, water_at: datetime | None, water_ref: str | None) -> str | None:
+    """Why water booked late for the day before ``row`` ends its anchor, or ``None``.
+
+    Water that ended before the reading is already in the measured start; water that ended at or
+    after it, or at an unknown time, is not.
+    """
+    start = measured_start(row)
+    if start is None:
+        return None
+    if water_at is None:
+        return _reason("irrigation_time_unknown", water_ref)
+    if water_at.tzinfo is None:
+        water_at = water_at.replace(tzinfo=UTC)  # as ledger_date_for dates it
+    return _reason("irrigation_after_reading", water_ref) if water_at >= start.observed_at else None

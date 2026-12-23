@@ -73,6 +73,9 @@ _BIASING_ASSUMPTIONS = frozenset(
         "missing_days_consumption_estimated",
         "missing_days_irrigation_unobserved",
         "missing_days_irrigation_volume_untracked",
+        # The probe read on a day whose rain is not recorded: rain after the reading would make
+        # the measured start too dry (water_ledger_inputs, the calibrated anchor).
+        "calibrated_day_rain_unknown",
     }
 )
 
@@ -114,6 +117,10 @@ _APPLIED_WATER_UNKNOWN = frozenset(
 LEDGER_CHAIN_WINDOW = 400
 
 _BOOTSTRAP_NOTE = "bootstrap_assumed_field_capacity"
+
+#: The day starts from a calibrated sensor measurement, not from the previous row. The measured
+#: start itself is stored beside it (``water_ledger_inputs.CALIBRATED_START_NOTE``).
+CALIBRATED_ANCHOR_NOTE = "prior_depletion_from_calibrated_sensor"
 
 
 def applied_water_status(notes) -> str:
@@ -331,6 +338,7 @@ def compute_daily_ledger_entry(
     prior_from_calibrated_sensor: bool = False,
     calibrated_sensor_disagrees: bool = False,
     irrigation_response: str | None = None,
+    calibrated_sensor_notes: Sequence[str] = (),
 ) -> dict:
     """قيد اليوم من قيد الأمس + مدخلات اليوم — نقيّ، مع افتراضات مُعلَنة لا صامتة.
 
@@ -416,7 +424,10 @@ def compute_daily_ledger_entry(
     notes: list[str] = []
     if prior_from_calibrated_sensor:
         # SM-05: yesterday's depletion is a calibrated sensor measurement, not the carried chain.
-        notes.append("prior_depletion_from_calibrated_sensor")
+        notes.append(CALIBRATED_ANCHOR_NOTE)
+    # The measured start (so a later rebuild of this row starts from it), or why the calibrated
+    # sensor did not set the start today.
+    notes.extend(calibrated_sensor_notes)
     if calibrated_sensor_disagrees:
         # SM-08: the carried balance and the calibrated probe disagree beyond 2 sigma: a field
         # check of the probe or of the recorded water is due. The calibration is not changed.

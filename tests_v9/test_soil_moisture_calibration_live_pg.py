@@ -78,7 +78,15 @@ def _payload(**over):
 
 
 async def _reading(
-    admin, tenant, field, *, observed_at, value=25.0, unit="%", quality="uncalibrated"
+    admin,
+    tenant,
+    field,
+    *,
+    observed_at,
+    value=25.0,
+    unit="%",
+    quality="uncalibrated",
+    received_after=60,
 ):
     observation_id = f"obs-{uuid.uuid4().hex[:12]}"
     await admin.execute(
@@ -86,7 +94,8 @@ async def _reading(
         " property, value_json, unit, depth_from_cm, depth_to_cm, observed_at, received_at,"
         " source_type, source_id, quality_status, confidence, idempotency_key)"
         " VALUES ($1, 'soil-observation.v1', $2::uuid, $3, 'soil_moisture', $4::jsonb, $6,"
-        " 10, 30, $5::timestamptz, now(), 'sensor', 'probe-7', $7, 0.4, $1)",
+        " 10, 30, $5::timestamptz, $5::timestamptz + make_interval(secs => $8), 'sensor',"
+        " 'probe-7', $7, 0.4, $1)",
         observation_id,
         tenant,
         field,
@@ -94,6 +103,7 @@ async def _reading(
         datetime.fromisoformat(observed_at),
         unit,
         quality,
+        received_after,
     )
     return observation_id
 
@@ -325,7 +335,7 @@ def test_a_naive_validity_is_refused_with_its_reason():
 
 @pytest.mark.parametrize(
     "reading_tenant,calibration_tenant,reason",
-    [("other", "other", "no_sensor_reading"), ("mine", "other", "no_calibration")],
+    [("other", "mine", "no_sensor_reading"), ("mine", "other", "no_calibration")],
 )
 def test_the_queries_filter_by_tenant_without_relying_on_rls(
     reading_tenant, calibration_tenant, reason
@@ -578,6 +588,32 @@ class _Measured:
             await pool.close()
         assert out["status"] == "reconciled" and out["ledger_date"] == "2026-12-20", out
 
+    async def valve(self, start, stop, *, mm=None, tenant=None, field=None):
+        await self.admin.execute(
+            "INSERT INTO irrigation_runs (tenant_id, field_id, started_at, stopped_at, volume_mm,"
+            " status) VALUES ($1::uuid, $2, $3, $4, $5, $6)",
+            tenant or self.tenant,
+            field or self.field,
+            start,
+            stop,
+            mm,
+            "completed" if stop else "running",
+        )
+
+    async def row(self, *, tenant=None, irrigation=0.0, rain=0.0, decision="auto:daily_balance"):
+        """Yesterday's ledger row as the worker leaves it."""
+        await self.admin.execute(
+            "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, irrigation_mm, rain_mm,"
+            " depletion_mm, decision, created_by)"
+            " VALUES ($1::uuid, $2, $3, $4, $5, 40, $6, 'water-balance-auto')",
+            tenant or self.tenant,
+            self.field,
+            LEDGER_DAY - timedelta(days=1),
+            irrigation,
+            rain,
+            decision,
+        )
+
     async def booked(self):
         return await self.admin.fetchrow(
             "SELECT irrigation_mm, irrigation_reported_by, created_by FROM water_ledger"
@@ -781,7 +817,23 @@ async def test_a_booking_that_does_not_state_its_depth_blocks_the_anchor():
             " SET payload = payload - 'infiltrated_depth_mm' WHERE run_id = $1::uuid",
             run["id"],
         )
+        _dr, trace = await live.prior()
+        assert trace["refusal"] == f"irrigation_time_unknown:as_applied_run:{run['id']}"
+
+
+async def test_a_run_booked_to_yesterday_accounts_for_it_whenever_it_ran():
+    """The booking's own date decides whose water it is, not the hours of the run."""
+    async with _Measured() as live:
+        run = await live.automatic(_at("06:00", 19))
+        await live.row(irrigation=_RUN_MM)
         assert await _anchored(live) == (False, "irrigation_time_unknown")
+        await live.admin.execute(
+            "UPDATE irrigation_water_ledger_reconciliations SET ledger_date = $2"
+            " WHERE run_id = $1::uuid",
+            run["id"],
+            _at("00:00").date(),
+        )
+        assert await _anchored(live) == _ANCHORS
 
 
 async def test_a_manual_measured_execution_anchors_after_its_stop(monkeypatch):
@@ -859,3 +911,223 @@ async def test_another_tenants_runs_are_out_without_relying_on_rls(monkeypatch):
         await other.manual(monkeypatch, _at("10:00"), None, state="started", booked=False)
         dr, trace = await _prior(live.tenant, live.field, dsn=ADMIN)
         assert dr == 57.0 and trace["used"]
+
+
+# ── the reads keep to their own field, tenant and local day ──
+async def _through_owner(live):
+    """As ``_anchored``, through the owner: RLS does not hide what a query forgot to filter."""
+    dr, trace = await _prior(live.tenant, live.field, dsn=ADMIN)
+    return dr == 57.0 and trace["used"], trace["reason"]
+
+
+async def test_an_older_measured_run_never_closed_blocks_the_anchor():
+    """Opened three days ago with no confirmed close: the stated limit, with no time bound."""
+    async with _Measured() as live:
+        run = await live.automatic(_at("06:00", 18), closed=False, expect="blocked")
+        dr, trace = await live.prior()
+        assert dr is None and trace["refusal"] == (
+            f"irrigation_end_unknown:as_applied_run:{run['id']}"
+        )
+        assert trace["day_notes"] == [f"calibrated_sensor_not_used:{trace['refusal']}"]
+        # The close arrives, and says when: only then does a later reading anchor.
+        await live.receipt(run, "completed", _at("06:20", 18))
+        assert await _anchored(live) == _ANCHORS
+
+
+async def test_a_valve_run_of_another_field_or_tenant_does_not_hold_the_anchor():
+    async with _Measured() as live:
+        await live.valve(_at("06:00"), None, field="another-field")
+        await live.valve(_at("06:00"), None, tenant=str(uuid.uuid4()))
+        assert await _through_owner(live) == _ANCHORS
+
+
+async def test_another_tenants_ledger_row_is_not_this_fields_water():
+    async with _Measured() as live:
+        await live.row(tenant=str(uuid.uuid4()), irrigation=30.0)
+        assert await _through_owner(live) == _ANCHORS
+
+
+async def test_the_day_of_a_valve_run_is_local():
+    """Aden is UTC+3: 01:00 on the 20th is still the 19th in UTC."""
+    async with _Measured() as live:
+        await live.valve(_at("01:00"), _at("02:00"), mm=12)
+        await live.row(irrigation=12.0)
+        assert await _anchored(live) == _ANCHORS
+    async with _Measured() as live:  # opened today, still running
+        await live.valve(_at("01:00", 21), None)
+        assert await _anchored(live) == _ANCHORS
+    async with _Measured(reading="00:30") as live:  # it stopped after the reading
+        await live.valve(_at("22:00", 19), _at("01:00"))
+        assert await _anchored(live) == (False, "no_sensor_reading")
+
+
+async def test_the_day_of_a_measured_run_is_local():
+    async with _Measured() as live:  # yesterday 00:30 to 00:50, not booked
+        await live.automatic(_at("00:30"), measured=False, expect="blocked")
+        assert await _anchored(live) == (False, "irrigation_not_booked")
+    async with _Measured() as live:  # opened today 01:00, still running
+        await live.automatic(_at("01:00", 21), closed=False, expect="blocked")
+        assert await _anchored(live) == _ANCHORS
+
+
+@pytest.mark.parametrize("state", ["completed", "stopped", "failed"])
+async def test_any_terminal_receipt_closes_a_run_even_without_an_open(state):
+    """Closed and unmeasured is "not booked", which is not "its end is unknown"."""
+    for opened in (True, False):
+        async with _Measured() as live:
+            run = await live.plan(_at("06:00"))
+            if opened:
+                await live.receipt(run, "running", _at("06:00"))
+            await live.receipt(run, state, _at("06:20"))
+            assert await _anchored(live) == (False, "irrigation_not_booked")
+
+
+# ── rain: a daily total has no hour ──
+@pytest.mark.parametrize("reading", ["06:00", "18:00", "23:59"])
+async def test_a_rainy_day_gives_no_anchor_at_any_hour(reading):
+    async with _Measured(reading=reading) as live:
+        await live.row(rain=60.0)
+        dr, trace = await live.prior()
+        assert (dr, trace["reason"]) == (None, "rain_time_unknown")
+        assert trace["day_notes"] == ["calibrated_sensor_not_used:rain_time_unknown"]
+
+
+@pytest.mark.parametrize(
+    "row,unknown",
+    [
+        ({"rain": 0.0}, False),
+        ({"rain": 0.0, "decision": "auto:precipitation_assumed_zero"}, True),
+        ({"rain": None}, True),
+        (None, True),
+    ],
+)
+async def test_rain_nobody_recorded_is_named_beside_the_anchor(row, unknown):
+    async with _Measured() as live:
+        if row is not None:
+            await live.row(**row)
+        dr, trace = await live.prior()
+        assert dr == 57.0
+        start = f"calibrated_start:57.0:10.2:{trace['day_notes'][0].split(':', 3)[3]}"
+        assert datetime.fromisoformat(start.split(":", 3)[3]) == _at("18:00")
+        assert trace["day_notes"] == [start] + ["calibrated_day_rain_unknown"] * unknown
+
+
+# ── the farm operations ledger: a day, no time ──
+async def _farm(live, *, water=None, operation="irrigation", status="completed", day=20, **over):
+    ids = {"tenant": live.tenant, "field": live.field, **over}
+    name = f"op-{uuid.uuid4().hex[:10]}"
+    await live.admin.execute(
+        "INSERT INTO farm_operation_ledger (operation_id, tenant_id, field_id, operation_type,"
+        " operation_date, status) VALUES ($1, $2::uuid, $3, $4, $5, $6)",
+        name,
+        ids["tenant"],
+        ids["field"],
+        operation,
+        _at("00:00", day).date(),
+        status,
+    )
+    if water is not None:
+        await live.admin.execute(
+            "INSERT INTO farm_water_records (tenant_id, operation_id, record_date, field_id,"
+            " hours_operated, water_volume_m3) VALUES ($1::uuid, $2, $3, $4, $5, $6)",
+            ids["tenant"],
+            name,
+            _at("00:00", day).date(),
+            ids["field"],
+            *water,
+        )
+    return name
+
+
+@pytest.mark.parametrize(
+    "farm",
+    [
+        {"water": (6.0, None)},  # hours only
+        {"water": (None, 500.0)},  # a volume, no time, and not in the ledger
+        {"water": (6.0, 500.0), "operation": "fertilization"},  # water with another operation
+        {"water": None},  # an irrigation with nothing recorded about its water
+    ],
+)
+async def test_a_farm_irrigation_of_yesterday_gives_no_anchor(farm):
+    async with _Measured() as live:
+        name = await _farm(live, **farm)
+        dr, trace = await live.prior()
+        assert (dr, trace["refusal"]) == (None, f"irrigation_time_unknown:farm_operation:{name}")
+
+
+async def test_a_farm_operation_that_put_no_water_here_yesterday_is_out():
+    async with _Measured() as live:
+        for farm in (
+            {"water": (None, 0.0)},  # measured: none
+            {"operation": "weeding"},
+            {"water": (6.0, None), "status": "planned"},
+            {"water": (6.0, None), "day": 19},
+            {"water": (6.0, None), "day": 21},
+            {"water": (6.0, None), "field": "another-field"},
+            {"water": (6.0, None), "tenant": str(uuid.uuid4())},
+        ):
+            await _farm(live, **farm)
+        assert await _through_owner(live) == _ANCHORS
+
+
+# ── every refusal of a reading is stated ──
+@pytest.mark.parametrize(
+    "seed,detail",
+    [
+        ({"quality": "suspect"}, "reading_quality_not_eligible"),
+        ({"unit": "m3/m3", "value": 0.25}, "reading_not_in_probe_unit"),
+        ({"value": "wet"}, "reading_not_a_number"),
+        ({"superseded_by": "2026-12-20T17:00:00+03:00"}, "reading_superseded"),
+    ],
+)
+def test_the_reason_says_what_kept_the_reading_out(seed, detail):
+    dr, trace = _case(observed_at=EVENING, **seed)
+    assert (dr, trace["refusal"]) == (None, f"no_sensor_reading:{detail}")
+    assert trace["day_notes"] == [f"calibrated_sensor_not_used:no_sensor_reading:{detail}"]
+
+
+async def test_a_reading_before_the_stop_names_the_run_that_stopped_last():
+    async with _Measured(reading="08:00") as live:
+        await live.automatic(_at("06:00"))
+        last = await live.automatic(_at("10:00"))
+        _dr, trace = await live.prior()
+        assert trace["refusal"] == (
+            f"no_sensor_reading:reading_not_after_irrigation_stop:as_applied_run:{last['id']}"
+        )
+
+
+async def test_a_reading_dated_after_its_receipt_is_refused():
+    async with _Measured(reading="09:00") as live:
+        await _reading(
+            live.admin,
+            live.tenant,
+            live.field,
+            observed_at=_at("20:00").isoformat(),
+            value=5.0,
+            received_after=-1,
+        )
+        assert await _anchored(live) == _ANCHORS  # the sound one of 09:00, not 5.0 at 20:00
+        await live.admin.execute(
+            "DELETE FROM soil_observations WHERE field_id = $1 AND received_at > observed_at",
+            live.field,
+        )
+        _dr, trace = await live.prior()
+        assert trace["refusal"] == "no_sensor_reading:reading_dated_after_its_receipt"
+
+
+async def test_a_reading_received_the_instant_it_was_taken_anchors():
+    async with _Measured() as live:
+        await live.admin.execute(
+            "UPDATE soil_observations SET received_at = observed_at WHERE field_id = $1",
+            live.field,
+        )
+        assert await _anchored(live) == _ANCHORS
+
+
+async def test_a_field_without_a_calibration_says_nothing_about_the_sensor():
+    async with _Measured() as live:
+        await live.admin.execute(
+            "DELETE FROM soil_regional_calibrations WHERE field_id = $1", live.field
+        )
+        dr, trace = await live.prior()
+        assert (dr, trace["reason"], trace["day_notes"]) == (None, "no_calibration", [])

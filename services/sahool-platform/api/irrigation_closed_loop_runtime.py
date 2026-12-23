@@ -466,7 +466,12 @@ async def book_verified_irrigation(
         )
         return out
     chain = await _recompute_past_chain(
-        conn, field_id=field_id, booked_date=ledger_date, today=today
+        conn,
+        field_id=field_id,
+        booked_date=ledger_date,
+        today=today,
+        water_at=observed_at,
+        water_ref=reporter,
     )
     out.update(chain)
     if chain["ledger_chain_stale_from"] is not None:
@@ -530,7 +535,14 @@ def ledger_chain_stale_limitation(booked_date, stale_from) -> str:
     )
 
 
-def plan_verified_chain_recompute(rows, booked_date, auto_created_by: str = AUTO_CREATED_BY):
+def plan_verified_chain_recompute(
+    rows,
+    booked_date,
+    auto_created_by: str = AUTO_CREATED_BY,
+    *,
+    water_at: datetime | None = None,
+    water_ref: str | None = None,
+):
     """Rebuild plan for a verified booking on a past day — pure.
 
     ``rows``: the field's ledger rows ascending, from before ``booked_date`` to yesterday (the
@@ -539,8 +551,20 @@ def plan_verified_chain_recompute(rows, booked_date, auto_created_by: str = AUTO
     first computed day whose stored balance still lacks the water (or ``None``), and whether
     the worker will count the water itself (the booked day was never computed and no computed
     day follows it, so the worker reads it as a skipped day's reported water).
+
+    A day anchored on a calibrated reading starts from its measurement, not from the day before.
+    On the booked day itself the water is applied to that measured start. On the next day the
+    reading either followed the water (``water_at``, when it stopped), so the start already has
+    it and the walk ends there, or it did not, and the anchor is withdrawn with its reason.
+    ``water_at`` None is water of unknown time: nothing shows the reading followed it.
     """
-    from api.water_ledger_inputs import _finite, _row_rebuildable, rebuild_ledger_row
+    from api.water_ledger_inputs import (
+        _finite,
+        _row_rebuildable,
+        booked_water_refusal,
+        measured_start,
+        rebuild_ledger_row,
+    )
 
     updates: list[dict[str, Any]] = []
     previous = None
@@ -558,8 +582,14 @@ def plan_verified_chain_recompute(rows, booked_date, auto_created_by: str = AUTO
             carry, previous = None, row
             continue
         contiguous = previous is not None and (day - previous["ledger_date"]).days == 1
+        anchored = day != booked_date and measured_start(row) is not None
+        withdrawn = None
+        if anchored and (day - booked_date).days == 1:
+            withdrawn = booked_water_refusal(row, water_at, water_ref)
         if day == booked_date:
             start = _finite(previous["depletion_mm"]) if contiguous else None
+        elif anchored and withdrawn is None:
+            start = None  # its own measured start
         elif carry is not None and contiguous:
             start = carry
         else:
@@ -573,20 +603,32 @@ def plan_verified_chain_recompute(rows, booked_date, auto_created_by: str = AUTO
                 rain_source=row["rain_source"],
                 taw_mm=float(row["taw_mm"]),
                 raw_mm=float(row["raw_mm"]),
+                day_before=previous if contiguous else None,
+                anchor_withdrawn=withdrawn,
             )
         if fixed is None:
             return updates, day, False
         updates.append({**fixed, "ledger_date": day, "expected_depletion_mm": row["depletion_mm"]})
-        carry, previous = fixed["depletion_mm"], row
+        if anchored and withdrawn is None:
+            return updates, None, False  # nothing after it rests on the booked water
+        carry, previous = fixed["depletion_mm"], {**row, **fixed}
     return updates, None, booked_uncomputed
 
 
-async def _recompute_past_chain(conn, *, field_id: str, booked_date, today) -> dict[str, Any]:
+async def _recompute_past_chain(
+    conn,
+    *,
+    field_id: str,
+    booked_date,
+    today,
+    water_at: datetime | None = None,
+    water_ref: str | None = None,
+) -> dict[str, Any]:
     from datetime import timedelta
 
     rows = await conn.fetch(_PAST_CHAIN_SQL, field_id, booked_date - timedelta(days=1), today)
     updates, stale_from, worker_carries = plan_verified_chain_recompute(
-        [dict(r) for r in rows], booked_date
+        [dict(r) for r in rows], booked_date, water_at=water_at, water_ref=water_ref
     )
     recomputed = []
     for upd in updates:
