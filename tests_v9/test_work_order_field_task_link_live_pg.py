@@ -582,6 +582,73 @@ def test_a_close_with_result_and_evidence_records_an_attributed_outcome(monkeypa
     _run(monkeypatch, scenario)
 
 
+@pytest.mark.parametrize("keyed", [False, True])
+def test_a_conflicting_outcome_changes_nothing_and_publishes_nothing(monkeypatch, keyed):
+    """The owner commits its write on its own (DATA-01), so the 409 must come before that write."""
+    monkeypatch.setenv(FLAG, "1")
+
+    async def scenario(w: _World):
+        wo_id, task_id = await _linked_task(w)
+        body = {
+            "status": "completed",
+            "notes": "first",
+            "outcome_result": "achieved",
+            "outcome_evidence_ref": "photo:ev-1",
+        }
+        assert (await w.client.patch(f"/api/v1/tasks/{task_id}", json=body)).status_code == 200
+
+        async def state():
+            row = await w.owner.fetchrow(
+                "SELECT status, notes, actual_cost_usd, completed_at, updated_at FROM field_tasks"
+                " WHERE task_id = $1::uuid",
+                task_id,
+            )
+            owner_events = await w.owner.fetchval(
+                "SELECT count(*) FROM field_task_event_outbox WHERE task_id = $1::uuid", task_id
+            )
+            return dict(row), owner_events, await w.task_events(task_id), await w.work_order(wo_id)
+
+        before = await state()
+        refused = await w.client.patch(
+            f"/api/v1/tasks/{task_id}",
+            json={
+                **body,
+                "notes": "second",
+                "actual_cost_usd": 9,
+                "outcome_result": "not_achieved",
+            },
+            headers={"Idempotency-Key": str(uuid.uuid4())} if keyed else {},
+        )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["error"] == "outcome_already_recorded"
+        assert await state() == before
+
+    _run(monkeypatch, scenario)
+
+
+def test_a_close_the_owner_refuses_records_no_outcome(monkeypatch):
+    monkeypatch.setenv(FLAG, "1")
+
+    async def scenario(w: _World):
+        wo_id, task_id = await _linked_task(w)
+        assert (
+            await w.client.patch(f"/api/v1/tasks/{task_id}", json={"status": "cancelled"})
+        ).status_code == 200
+        refused = await w.client.patch(
+            f"/api/v1/tasks/{task_id}",
+            json={
+                "status": "completed",
+                "outcome_result": "achieved",
+                "outcome_evidence_ref": "photo:ev-1",
+            },
+        )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["error"] == "illegal_task_transition"
+        assert "outcome" not in (await w.work_order(wo_id))["payload"]
+
+    _run(monkeypatch, scenario)
+
+
 def test_a_result_without_evidence_is_refused(monkeypatch):
     monkeypatch.setenv(FLAG, "1")
 

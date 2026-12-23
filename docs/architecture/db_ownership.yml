@@ -617,6 +617,7 @@ tables:
     owner: field-management-service
     writers: [field-management-service]
     readers: []
+    # DATA-01 PR-1; relayed by PR-2
     source: "migrations/v315_field_task_event_outbox.sql"
   field_tasks:
     legacy_write_scope:

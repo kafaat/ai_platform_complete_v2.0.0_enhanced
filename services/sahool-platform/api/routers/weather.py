@@ -8,18 +8,18 @@ from __future__ import annotations
 
 import json
 import os
-import uuid
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from math import atan, degrees, pi, sinh
 from time import monotonic
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from core.authorization import Permission
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from api.idempotency import request_digest
 from api.platform_runtime import require_permission
 from api.service_token_auth import _require_service_token
 from api.weather_advice import (  # noqa: E402 — moved out (router size ratchet)
@@ -2624,6 +2624,7 @@ async def weather_alerts_notify(
 async def weather_create_task_from_operation_plan(
     req: WeatherTaskFromPlanRequest,
     user=Depends(require_permission(Permission.FIELD_EDIT)),
+    idem: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ):
     """ينشئ مهمة حقل من أفضل نافذة في Weather Operation Plan.
 
@@ -2673,10 +2674,22 @@ async def weather_create_task_from_operation_plan(
         async with tenant_connection(user) as conn:
             # G1: the point comes from the map click; the field must contain it.
             await _refuse_point_outside_field(conn, user, req.field_id, req.lat, req.lon)
-            # DATA-01: field-management-service writes the task and its TASK_CREATED outbox event, and
-            # checks the point again; the platform keeps its own weather decision record.
+            # رابط الخطّ الزمني: نُدِيم سبب الطقس (نافذة + درجة + مصدر) في decision_record
+            # ضمن **نفس** المعاملة (RLS) ليظهر «لماذا أُنشئت المهمّة» في خطّ الحقل الزمني.
+            decision_record = _build_weather_decision_record(
+                req.field_id, top, model=req.model, target="task"
+            )
+            weather_decision_id = await _persist_weather_decision_record(
+                conn, user, decision_record
+            )
+            # DATA-01 PR-2: the owner (field-management-service) writes the task and its
+            # TASK_CREATED event (its outbox, relayed into events); the point is checked there
+            # too. It commits on its own, so it comes last: a failure above leaves no task, and a
+            # failure here takes the platform's decision record back.
             from api.routers import tasks as field_task_owner
 
+            key = _weather_task_key(req, idem, draft["recommended_date"])
+            stored = None
             try:
                 created = await field_task_owner.owner_create_task(
                     str(user.tenant_id),
@@ -2698,22 +2711,24 @@ async def weather_create_task_from_operation_plan(
                             "operation": req.operation,
                         },
                     },
-                    idempotency_key="weather-plan:" + uuid.uuid4().hex,
+                    idempotency_key=key,
                 )
+                replayed = created["replayed"]
             except field_task_owner.TaskOwnerRefused as refused:
-                raise HTTPException(status_code=refused.status, detail=refused.detail) from None
+                # The key covers the whole request, so a different body under it is the same
+                # request with a newer forecast (notes, priority): the stored task answers it.
+                detail = refused.detail if isinstance(refused.detail, dict) else {}
+                if detail.get("code") == "idempotency_key_reused_with_different_request":
+                    stored = await field_task_owner.stored_owner_task(conn, user.tenant_id, key)
+                if stored is None:
+                    raise HTTPException(status_code=refused.status, detail=refused.detail) from None
+                replayed = True
             except field_task_owner.TaskOwnerUnavailable as unavailable:
                 raise HTTPException(status_code=503, detail=str(unavailable)) from None
             await field_task_owner.relay_after_owner_write(str(user.tenant_id))
-            task = _row_to_task(field_task_owner.owner_task_row(created["task"])).model_dump()
-            # رابط الخطّ الزمني: نُدِيم سبب الطقس (نافذة + درجة + مصدر) في decision_record
-            # ضمن **نفس** المعاملة (RLS) ليظهر «لماذا أُنشئت المهمّة» في خطّ الحقل الزمني.
-            decision_record = _build_weather_decision_record(
-                req.field_id, top, model=req.model, target="task"
-            )
-            weather_decision_id = await _persist_weather_decision_record(
-                conn, user, decision_record
-            )
+            task = _row_to_task(
+                stored or field_task_owner.owner_task_row(created["task"])
+            ).model_dump()
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
@@ -2724,7 +2739,8 @@ async def weather_create_task_from_operation_plan(
         "task-from-operation-plan", cache_state="created", operation=req.operation
     )
     return {
-        "created": True,
+        "created": not replayed,
+        "replayed": replayed,
         "dry_run": False,
         "task": task,
         "weather_decision_id": weather_decision_id,
@@ -2848,3 +2864,14 @@ async def weather_tile_series(
 ):
     """BFF facade: weather-service owns tile time-series sampling."""
     return await get_weather_tile_series(z, x, y, layer=layer, hours=hours, model=model)
+
+
+def _weather_task_key(req: WeatherTaskFromPlanRequest, idem: str | None, day: str) -> str:
+    """One owner key per request, the same for each of its retries.
+
+    The client's ``Idempotency-Key`` tells its requests apart; without one, the recommended day
+    does (the same request for another day is another task). The request's own fields are part of
+    the key either way; nothing taken from the forecast is, except that day.
+    """
+    body = req.model_dump(mode="json", exclude={"dry_run"})
+    return "weather-plan:" + request_digest({"request": (idem or "").strip() or day, **body})

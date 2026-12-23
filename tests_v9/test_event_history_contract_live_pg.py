@@ -333,11 +333,7 @@ def test_two_same_day_task_note_edits_are_two_events_and_a_retry_is_one(monkeypa
             # DATA-01 PR-2: the owner's outbox reaches events through the platform's relay.
             from api.routers import tasks as field_task_owner
 
-            async with live.pool.acquire() as conn, conn.transaction():
-                await conn.execute(
-                    "SELECT set_config('app.current_tenant', $1, true)", str(live.tenant)
-                )
-                await field_task_owner.relay_task_events(conn, str(live.tenant))
+            await field_task_owner.relay_task_events(str(live.tenant))
             return await live.owner.fetch(
                 "SELECT payload FROM events WHERE entity_type = 'task' AND entity_id = $1"
                 " ORDER BY seq",
