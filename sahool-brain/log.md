@@ -12685,3 +12685,9 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 - تعليمات المالك: «ابدأ … وفتح الصمامات بمدة». الفرع المحلّيّ `claude/valve-open-requires-duration-20261223`، بلا دفع ولا طلب دمج.
 - حُدِّث بالإلحاق: `gaps/registry.md` (ACTUATOR-OPEN-WITHOUT-DURATION-01 وACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01؛ كلاهما يبقى open حتّى الدمج)، و[ADR-0048](../docs/adr/ADR-0048-valve-open-requires-bounded-duration.md).
 - حاجز التوليد (قرار المالك): لم يُشغَّل `verify_all_generated` ولا preflight الكامل ولا جناح الوحدة الكامل في هذه الشجرة. التوليد والتحقّق الشامل مرّةً واحدة لكلّ حزمة تكامل.
+
+## 2026-12-23 — مسار الإغلاق، والفتح الثاني، وربط الخطّة (فرع محلّيّ فوق #2012)
+
+- بناءً على المراجعة المستقلّة لـ#2012: الفرع `claude/valve-close-path-safety-20261223`، بلا دفع. إضافة [ADR-0048](../docs/adr/ADR-0048-valve-open-requires-bounded-duration.md) (البنود 7–11)، وتحديث ACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01 بالإلحاق.
+- N4 من مراجعة #2010: الأمر المسجَّل يحمل `execution_plan_id` من الطلب المُطالَب به، وdecision-service يرفض خطّةً مخالفة (`command_plan_mismatch`).
+- حاجز التوليد: لم يُعَد توليد شيء. وانجراف `api_versioning_inventory` أرقامُ أسطرٍ فقط من `routers/commands.py`.

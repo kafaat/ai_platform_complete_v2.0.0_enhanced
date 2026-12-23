@@ -255,3 +255,87 @@ async def test_under_an_engaged_switch_a_close_passes_and_an_open_is_held(runtim
     assert [json.loads(raw)["cmd"] for _t, raw in _Broker.published] == ["CLOSE"]
     statuses = sorted((r["command"], r["status"]) for r in await _rows(tenant))
     assert statuses == [("close_valve", "sent"), ("open_valve", "blocked")], statuses
+
+
+async def _publish(runtime, tenant: str, device: str, command: str, payload: dict) -> str:
+    """Queue and publish one command through the real writers; returns its id."""
+    cid = runtime.cd.new_command_id()
+    queue = await runtime._prepare_publication(
+        tenant_id=tenant, device_id=device, command=command, payload=payload, command_id=cid
+    )
+    assert queue.may_publish and queue.recorded, queue
+    await runtime.log_command(
+        None, device, command, payload, "sent", tenant, command_id=cid, delivery_state="published"
+    )
+    return cid
+
+
+async def _try_open(runtime, tenant: str, device: str, seconds: int = 60, cid: str | None = None):
+    return await runtime._prepare_publication(
+        tenant_id=tenant,
+        device_id=device,
+        command="open_valve",
+        payload={"duration_sec": seconds},
+        command_id=cid or runtime.cd.new_command_id(),
+    )
+
+
+async def test_a_second_open_is_refused_while_the_first_may_still_run(runtime, world):
+    """Case 9: the firmware lets a second OPEN replace the running duration, so the server
+    refuses it until the first has elapsed or a CLOSE was sent after it."""
+    tenant, _field, device = world
+    first = await _publish(runtime, tenant, device, "open_valve", {"duration_sec": 600})
+    refused = await _try_open(runtime, tenant, device)
+    assert (refused.may_publish, refused.reason) == (False, "device_already_open"), refused
+    # Refused before the insert: no second row.
+    assert [r["command_id"] for r in await _rows(tenant)] == [first]
+    # A recovered republish of the same OPEN is classified as itself, not as a second opening.
+    again = await _try_open(runtime, tenant, device, seconds=600, cid=first)
+    assert again.reason == "existing_published", again
+    # A CLOSE is never refused by this rule, and once sent the valve may open again.
+    await _publish(runtime, tenant, device, "close_valve", {})
+    assert (await _try_open(runtime, tenant, device)).may_publish
+
+
+async def test_an_open_whose_duration_elapsed_does_not_hold_the_next(runtime, world):
+    tenant, _field, device = world
+    first = await _publish(runtime, tenant, device, "open", {"duration_sec": 30})
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        # Seed the clock as the owner: published ten minutes ago, so its 30 s have elapsed.
+        await admin.execute(
+            "UPDATE device_commands_log SET published_at = now() - interval '10 minutes' "
+            "WHERE tenant_id = $1::uuid AND command_id = $2",
+            tenant,
+            first,
+        )
+    finally:
+        await admin.close()
+    assert (await _try_open(runtime, tenant, device)).may_publish
+
+
+async def test_an_unacked_open_still_holds_and_another_tenant_is_unaffected(runtime, world):
+    """An OPEN that expired without an ack may still have opened the valve; another tenant's
+    device of the same id is out of scope (RLS and the tenant predicate)."""
+    tenant, _field, device = world
+    first = await _publish(runtime, tenant, device, "start", {"duration_sec": 900})
+    admin = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        await admin.execute(
+            "UPDATE device_commands_log SET delivery_state = 'expired', expired_at = now() "
+            "WHERE tenant_id = $1::uuid AND command_id = $2",
+            tenant,
+            first,
+        )
+    finally:
+        await admin.close()
+    assert (await _try_open(runtime, tenant, device)).reason == "device_already_open"
+    other = str(uuid.uuid4())
+    try:
+        assert (await _try_open(runtime, other, device)).may_publish
+    finally:
+        admin = await asyncpg.connect(_ADMIN_DSN)
+        try:
+            await admin.execute("DELETE FROM device_commands_log WHERE tenant_id = $1::uuid", other)
+        finally:
+            await admin.close()

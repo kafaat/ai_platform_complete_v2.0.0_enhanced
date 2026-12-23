@@ -17,9 +17,33 @@ import actuator_runtime as main
 import command_delivery as cd
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from shared.actuation_killswitch import is_actuation_halted
+from shared.actuation_killswitch import is_actuation_halted, is_safe_direction
 
 router = APIRouter()
+
+
+async def _consult_killswitch(
+    tenant_id: str, field_id: str | None, valve_id: str, command: str
+) -> tuple[bool, str | None]:
+    """The manual route's kill-switch consultation (tenant + field + valve).
+
+    A CLOSE borrows no connection: an exhausted or unreachable pool cannot hold it (it used
+    to raise, a 500). Any other command borrows one, and a failure to borrow is answered by
+    ``is_actuation_halted`` itself, fail-closed.
+    """
+    if main._pool is None or is_safe_direction(command):
+        return await is_actuation_halted(
+            None, tenant_id, field_id=field_id, valve_id=valve_id, command=command
+        )
+    try:
+        async with main._pool.acquire() as ks_conn:
+            return await is_actuation_halted(
+                ks_conn, tenant_id, field_id=field_id, valve_id=valve_id, command=command
+            )
+    except Exception:  # noqa: BLE001 — a borrowing failure is a read failure: fail closed
+        return await is_actuation_halted(
+            None, tenant_id, field_id=field_id, valve_id=valve_id, command=command
+        )
 
 
 @router.post("/v1/command")
@@ -47,22 +71,21 @@ async def send_command(req: main.CommandRequest, claims: dict = Depends(main._ve
             detail={"error": "unsupported_actuator_command", "reason": wire_reason},
         )
     # حارس السلامة الفيزيائيّة + العزل: فحص الدور + ملكيّة الجهاز للمستأجِر (fail-closed).
-    device_field_id = await main._authorize_device_control(claims, req.device_id)
+    # F2: a CLOSE to a device this tenant owned at the last registry read is authorized from that
+    # read when the registry is down; the role, token and tenant checks still apply.
+    device_field_id = await main._authorize_device_control(
+        claims, req.device_id, command=req.command
+    )
     # مفتاح إيقاف طوارئ التشغيل (v133، fail-closed): استشِر قبل النشر. مفتاح مُشتبَك
     # (نطاق مستأجِر أو **حقل** أو صمّام هذا الجهاز) ⇒ 423 Locked بالسبب العربيّ، لا تنفيذ
     # فيزيائيّ. و`field_id` يأتي من المُصرِّح الذي استعلمه أصلاً — بدونه كان مفتاحُ
     # الحقل يحجب مسارَي القواعد والإرسال ويترك هذا الباب مفتوحاً، بلا أثرٍ في الاستجابة.
     # (يصل هنا فقط بعد _authorize_device_control الذي يضمن وجود main._pool أو 503.)
-    async with main._pool.acquire() as ks_conn:
-        # ACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01: CLOSE/OFF (is_safe_direction) is never held by the
-        # kill-switch nor by its fail-closed answer — closing is what the switch exists for.
-        halted, halt_reason = await is_actuation_halted(
-            ks_conn,
-            tenant_id,
-            field_id=device_field_id,
-            valve_id=req.device_id,
-            command=req.command,
-        )
+    # ACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01: CLOSE/OFF (is_safe_direction) is never held by the
+    # kill-switch nor by its fail-closed answer — closing is what the switch exists for.
+    halted, halt_reason = await _consult_killswitch(
+        tenant_id, device_field_id, req.device_id, req.command
+    )
     if halted:
         raise HTTPException(423, halt_reason or "التشغيل مُوقَف بمفتاح إيقاف الطوارئ")
     # v238: حالة تسليم صريحة. الأمر يُسجَّل queued ويحمل command_id على السلك؛ النشر الناجح

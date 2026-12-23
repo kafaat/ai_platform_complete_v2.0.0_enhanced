@@ -434,7 +434,7 @@ async def test_a_decision_dispatched_command_reaches_device_acked_on_a_signed_ac
             receipts.append(json_body["receipt_status"])
         return _Resp(200)
 
-    async def device_ok(_tenant, _device, field_id):
+    async def device_ok(_tenant, _device, field_id, _command=None):
         return True, "ok", field_id
 
     async def clear(*_a, **_k):

@@ -1751,8 +1751,8 @@
       "mutations": [
         {
           "expect": "test_manual_command_consults_the_killswitch_with_the_authoritative_field",
-          "find": "            field_id=device_field_id,\n            valve_id=req.device_id,",
-          "replace": "            field_id=None,  # mutated: بلا حقل\n            valve_id=req.device_id,",
+          "find": "        tenant_id, device_field_id, req.device_id, req.command\n",
+          "replace": "        tenant_id, None, req.device_id, req.command  # mutated: بلا حقل\n",
           "why": "الثغرة الأصليّة حرفيّاً: `match_killswitch` يشترط `field_id is not None` لمطابقة نطاق `field`، فالاستشارة تقع ولا تُطابِق — والأمر ينجح بـ200 كأنّ لا مفتاح."
         },
         {

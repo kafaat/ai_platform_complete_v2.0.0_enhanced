@@ -86,3 +86,61 @@
 - **Manual route with the database down.** A manual close needs the device registry to authorize
   it, so it is refused (503) when the database is unreachable. This is an authorization limit, not
   the kill switch.
+
+## Addendum (2026-12-23, branch `claude/valve-close-path-safety-20261223`): the close path, a second OPEN, plan binding
+
+These changes follow the independent review of #2012.
+
+7. **A CLOSE is not refused for liveness, risk or an unreachable registry.**
+   - Every successful registry read records the device's owner, type and field in a bounded
+     per-process cache (`_remember_device`).
+   - When the registry cannot be read, the four close paths (manual, dispatch, rules, and the
+     publisher's v2 field) accept a CLOSE to a device that the **same tenant** owned at that last
+     read. The fallback is recorded: dispatch writes `device_validation: ok_close:<reason>` in the
+     receipt, rules record `ok_close:device_registry_error`, and the manual route logs a warning.
+   - A dispatch CLOSE is no longer refused for `device_not_online`, `device_telemetry_stale`,
+     `device_last_seen_missing` or a declared risk level.
+   - An OPEN never uses the cache and is refused as before.
+   - The tenant check is unchanged. A read that shows another owner, or no row, replaces or
+     forgets the cached entry.
+   - The manual route consults the kill switch through a seam inside `routers/commands.py`. For a
+     CLOSE that seam borrows no connection, so an exhausted pool cannot hold the close.
+8. **A second OPEN is refused while the first may still be running.** The code is
+   `device_already_open`.
+   - The firmware lets a second OPEN replace the running duration without restarting the open
+     timer. So, inside the queue transaction, the server refuses an OPEN when the same tenant's
+     device has an OPEN with all of the following:
+     - its state is `published`, `device_acked` or `expired` (an expired OPEN was never acked, so
+       the valve may still have opened);
+     - `published_at + duration_sec` (capped at the ceiling; the ceiling itself if there is no
+       duration) is still in the future;
+     - no CLOSE was sent after it.
+   - A transaction-scoped advisory lock per (tenant, device) serialises concurrent OPENs.
+   - A recovered republish of the same command id is excluded.
+   - The rules path treats this refusal as a skip, not a failure, so it does not compensate.
+9. **Refused rule commands are recorded once per window.** The window is the rule's
+   `cooldown_sec` or the dedup window, whichever is longer. A refused rule consumes no cooldown,
+   so before this change every matching reading wrote another `rejected` row.
+10. **`sahool.actuator.dispatch.requested` is pinned.**
+    - The message carries `command_id`, `protocol` and `target_id`, not the command or its
+      duration. Nothing consumes it today.
+    - A test fails if a production module other than its producer names the subject (or a
+      wildcard that covers it) without calling the duration rule. A second test fails if the
+      producer starts sending more fields.
+    - The producer (`phase_runtime_workers.py`) is owned by another open PR and is not changed.
+11. **Plan binding (N4).**
+    - The dispatch consumer records the claimed request's `execution_plan_id` in the command
+      payload, replacing any value the requester sent, or dropping it when the request has none.
+    - decision-service refuses an execution request whose command names a different
+      `execution_plan_id` in either layer (`command_plan_mismatch`).
+
+Limits that remain:
+- Without a master key, a CLOSE cannot be signed and is not sent. It is not sent unsigned.
+- A manual CLOSE still needs the token's role and revocation checks. In production, an unreachable
+  revocation store answers 503.
+- The cache lives in one process. After a restart, a CLOSE through an unreachable registry is
+  refused until the device has been read once. A device moved to another tenant can still be
+  closed from the cache by its former owner until the next successful read.
+- A CLOSE sent without a queue row (an emergency close while the queue is unavailable) is not in
+  the log. A later OPEN is then refused until the earlier OPEN's duration elapses, which is the
+  safe direction.

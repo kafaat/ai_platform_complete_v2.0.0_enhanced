@@ -257,14 +257,34 @@ def _plan_dispatch_execution(item: dict, *, allowlist: set[str]):
         return ("command_field_mismatch",)
     if outer_field:
         payload = {**payload, "field_id": outer_field}
+    # F2: the risk allowlist keeps high-risk automation for a human; a CLOSE stops water and is
+    # never held for its declared risk.
+    closing = is_safe_direction(cmd) and _to_firmware_wire(cmd, payload)[0] == "CLOSE"
     for declared_risk in (raw.get("risk_level"), payload.get("risk_level")):
-        if declared_risk is not None and not _is_risk_allowed(declared_risk, allowlist):
+        if (
+            not closing
+            and declared_risk is not None
+            and not _is_risk_allowed(declared_risk, allowlist)
+        ):
             return ("refused_risk", str(declared_risk))
     # A4: أمرٌ لا يفهمه البرنامج الثابت يُرفَض بسببه في الإيصال، لا «accepted» بلا حركة.
     wire_cmd, wire_reason = _to_firmware_wire(cmd, payload)
     if wire_cmd is None:
         return ("unsupported_command", wire_reason)
     return ("send", device_id, cmd, payload)
+
+
+def _bind_execution_plan(payload: dict, item: dict) -> dict:
+    """Pure: the recorded payload carries the claimed request's ``execution_plan_id``.
+
+    A value the requester put in the command is replaced; with none on the request it is
+    dropped rather than trusted.
+    """
+    bound = {k: v for k, v in payload.items() if k != "execution_plan_id"}
+    plan_id = str(item.get("execution_plan_id") or "").strip()
+    if plan_id:
+        bound["execution_plan_id"] = plan_id
+    return bound
 
 
 def _dispatch_wire_identity(item: dict, payload: dict, req_id: str) -> tuple[str, str | None]:
@@ -336,16 +356,72 @@ def _device_dispatch_verdict(
     return ok, reason, device_field
 
 
+# ── F2 (ADR-0048 §5): a CLOSE to a known device is never refused because the registry is down ──
+# Every successful registry read remembers the device's owner, type and field. When a later read
+# fails, a CLOSE (and only a CLOSE) may use what was last read, with the fallback recorded. An
+# OPEN never does: it still needs a fresh read. A read that shows a different owner, or no row,
+# replaces or forgets the entry, so the tenant check is never relaxed by the cache.
+_DEVICE_CACHE_MAX = 4096
+_device_cache: dict[str, dict] = {}
+
+
+def _remember_device(device_id: str, record: dict | None) -> None:
+    """Remember (or forget) the last successful registry read of ``device_id``."""
+    if not record:
+        _device_cache.pop(device_id, None)
+        return
+    if device_id not in _device_cache and len(_device_cache) >= _DEVICE_CACHE_MAX:
+        _device_cache.pop(next(iter(_device_cache)))
+    _device_cache[device_id] = {
+        "tenant_id": str(record.get("tenant_id") or ""),
+        "type": str(record.get("type") or ""),
+        "field_id": (str(record.get("field_id") or "").strip() or None),
+    }
+
+
+def _cached_close_target(device_id: str, tenant_id: str) -> dict | None:
+    """The last known registry record of a device this tenant owns, or ``None`` (pure read)."""
+    record = _device_cache.get(device_id)
+    if record is None or record["tenant_id"] != str(tenant_id):
+        return None
+    return record
+
+
+def _close_bypass_reason(reason: str) -> bool:
+    """A device-gate refusal a CLOSE does not stop for: liveness, not identity or tenancy."""
+    return reason in {"device_not_online", "device_last_seen_missing", "device_telemetry_stale"}
+
+
 async def _validate_dispatch_device(
-    tenant_id: str, device_id: str, field_id: str | None
+    tenant_id: str, device_id: str, field_id: str | None, command: str | None = None
 ) -> tuple[bool, str, str | None]:
     """Read the canonical device registry under tenant RLS and apply the pure safety gate.
 
     Also returns the device's registered field: the field kill switch must hold a command
     that names no field by the field its valve is installed in.
+
+    A CLOSE (safe direction) is not refused for liveness (offline, stale or missing telemetry)
+    nor because the registry cannot be read, when the last successful read showed this tenant's
+    actuator; the verdict then names the fallback (``ok_close:<reason>``).
     """
+    closing = is_safe_direction(command)
+
+    def _close_fallback(reason: str) -> tuple[bool, str, str | None] | None:
+        if not closing:
+            return None
+        cached = _cached_close_target(device_id, tenant_id)
+        if cached is None or cached["type"].lower() != "actuator":
+            return None
+        if field_id and cached["field_id"] != str(field_id).strip():
+            return None
+        return True, f"ok_close:{reason}", cached["field_id"]
+
     if _pool is None:
-        return False, "device_registry_unavailable", None
+        return _close_fallback("device_registry_unavailable") or (
+            False,
+            "device_registry_unavailable",
+            None,
+        )
     try:
         async with _pool.acquire() as conn:
             async with conn.transaction():
@@ -357,16 +433,21 @@ async def _validate_dispatch_device(
                        FROM iot_devices WHERE device_id=$1""",
                     device_id,
                 )
-        return _device_dispatch_verdict(
-            dict(row) if row else None,
+        record = dict(row) if row else None
+        _remember_device(device_id, record)
+        ok, reason, device_field = _device_dispatch_verdict(
+            record,
             tenant_id=tenant_id,
             field_id=field_id,
             now=datetime.now(UTC),
             stale_seconds=ACTUATOR_DEVICE_STALE_SECONDS,
         )
+        if not ok and closing and _close_bypass_reason(reason):
+            return True, f"ok_close:{reason}", device_field
+        return ok, reason, device_field
     except Exception as exc:  # noqa: BLE001
         logger.error("dispatch device validation failed for %s: %s", device_id, exc)
-        return False, "device_registry_error", None
+        return _close_fallback("device_registry_error") or (False, "device_registry_error", None)
 
 
 def _dispatch_tenants(env_value: str | None) -> list[str]:
@@ -459,7 +540,7 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
             previously_published = False
             field_id = str(payload.get("field_id") or "").strip() or None
             device_ok, device_reason, device_field = await _validate_dispatch_device(
-                tenant_id, device_id, field_id
+                tenant_id, device_id, field_id, cmd
             )
             if device_ok and not (field_id or device_field) and not is_safe_direction(cmd):
                 # No field anywhere (command or registry): no field kill switch could hold an
@@ -483,6 +564,10 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
                     recorded_payload = (
                         {**payload, "field_id": bound_field} if bound_field else payload
                     )
+                    # N4: the consumption measurement binds a command to its plan by this id.
+                    # It comes from the claimed request (decision-service's own column), never
+                    # from what the requester put in the command.
+                    recorded_payload = _bind_execution_plan(recorded_payload, item)
                     queue = await _prepare_publication(
                         tenant_id=tenant_id,
                         device_id=device_id,
@@ -725,7 +810,9 @@ async def _assert_token_may_act(claims: dict) -> None:
         raise HTTPException(401, "التوكن مُبطَل")
 
 
-async def _authorize_device_control(claims: dict, device_id: str) -> str | None:
+async def _authorize_device_control(
+    claims: dict, device_id: str, command: str | None = None
+) -> str | None:
     """يحرس التحكّم الفيزيائيّ: فحص الدور + ملكيّة الجهاز للمستأجر (fail-closed).
 
     أمان السلامة الفيزيائيّة + عزل المستأجرين:
@@ -750,9 +837,24 @@ async def _authorize_device_control(claims: dict, device_id: str) -> str | None:
     await _assert_token_may_act(claims)
 
     tenant_id = str(claims["tenant_id"])
+
+    def _close_from_cache(cause: Exception | None = None) -> str | None:
+        # F2: a CLOSE to a device this tenant owned at the last successful read is not refused
+        # because the registry is down. Ownership is still checked, against that read.
+        cached = _cached_close_target(device_id, tenant_id) if is_safe_direction(command) else None
+        if cached is None:
+            raise HTTPException(503, "تعذّر التحقّق من ملكيّة الجهاز — التحكّم معطّل بأمان") from cause
+        logger.warning(
+            "CLOSE authorized from the last registry read (registry unavailable): "
+            "tenant=%s device=%s",
+            tenant_id,
+            device_id,
+        )
+        return cached["field_id"]
+
     if not _pool:
-        # لا يمكن التحقّق من ملكيّة الجهاز بلا قاعدة ⇒ ارفض (لا تشغيل أعمى).
-        raise HTTPException(503, "تعذّر التحقّق من ملكيّة الجهاز — التحكّم معطّل بأمان")
+        # لا يمكن التحقّق من ملكيّة الجهاز بلا قاعدة ⇒ ارفض (لا تشغيل أعمى) — إلّا إغلاقاً لجهازٍ معروف.
+        return _close_from_cache()
     try:
         async with _pool.acquire() as conn:
             row = await conn.fetchrow(
@@ -762,8 +864,20 @@ async def _authorize_device_control(claims: dict, device_id: str) -> str | None:
             )
     except HTTPException:
         raise
-    except Exception as e:  # noqa: BLE001 — خطأ قاعدة ⇒ fail-closed
-        raise HTTPException(503, "تعذّر التحقّق من ملكيّة الجهاز — التحكّم معطّل بأمان") from e
+    except Exception as e:  # noqa: BLE001 — خطأ قاعدة ⇒ fail-closed (إلّا إغلاقاً لجهازٍ معروف)
+        return _close_from_cache(e)
+    # This read does not select the type: keep a type only if the same owner was read with it.
+    prior = _device_cache.get(device_id) or {}
+    _remember_device(
+        device_id,
+        None
+        if row is None
+        else {
+            "tenant_id": row["tenant_id"],
+            "type": prior.get("type", "") if prior.get("tenant_id") == row["tenant_id"] else "",
+            "field_id": row["field_id"],
+        },
+    )
     # غير موجود أو لمستأجِر آخر ⇒ 404 موحّد (لا تمييز يكشف وجود أجهزة مستأجِر آخر).
     owner_tenant = row["tenant_id"] if row is not None else None
     if owner_tenant is None or owner_tenant != tenant_id:
@@ -1051,6 +1165,11 @@ async def send_mqtt_command(
             logger.error(f"command to {device_id} not published: v2 needs the tenant (fail-closed)")
             return False
         field = (field_id or "").strip() or await _device_field(tenant_id, device_id)
+        if not field and wire_cmd == "CLOSE":
+            # F2: the field is part of the signed v2 message. A CLOSE may take it from the last
+            # successful registry read of a device this tenant owns; an OPEN may not.
+            cached = _cached_close_target(device_id, tenant_id)
+            field = cached["field_id"] if cached else None
         if not field:
             logger.error(f"command to {device_id} not published: v2 needs the device field")
             return False
@@ -1405,7 +1524,9 @@ async def _registry_device(tenant_id: str, device_id: str) -> dict | None:
                    FROM iot_devices WHERE device_id=$1""",
                 device_id,
             )
-    return dict(row) if row else None
+    record = dict(row) if row else None
+    _remember_device(device_id, record)
+    return record
 
 
 def _log_mesh_rejection(tenant_id: str, device_id: str, reason: str) -> bool:
@@ -1473,16 +1594,51 @@ def _rule_valve_gate(
 
 
 async def _resolve_rule_valve(
-    tenant_id: str, device_id: str, sensor_field_id: str
+    tenant_id: str, device_id: str, sensor_field_id: str, command: str | None = None
 ) -> tuple[str | None, str]:
-    """حقل الصمّام السلطويّ أو ``(None, reason)`` — تعذّر السجلّ ⇒ رفض (fail-closed)."""
+    """حقل الصمّام السلطويّ أو ``(None, reason)`` — تعذّر السجلّ ⇒ رفض (fail-closed).
+
+    F2: إغلاقٌ لصمّامٍ قرأه السجلُّ آخرَ مرّةٍ لهذا المستأجِر وفي حقل المستشعر نفسه لا يُرفَض
+    لأنّ السجلّ متعذّر الآن؛ يُحكَم بتلك القراءة (``ok_close:device_registry_error``).
+    """
     try:
         record = await _registry_device(tenant_id, device_id)
     except Exception as exc:  # noqa: BLE001 — fail-closed: لا إطلاق بلا تحقّق
         logger.error("rule valve registry lookup failed for %s: %s", device_id, exc)
+        cached = _cached_close_target(device_id, tenant_id) if is_safe_direction(command) else None
+        if cached is not None:
+            ok, _reason = _rule_valve_gate(
+                {**cached, "device_id": device_id},
+                tenant_id=tenant_id,
+                sensor_field_id=sensor_field_id,
+            )
+            if ok:
+                return cached["field_id"], "ok_close:device_registry_error"
         return None, "device_registry_error"
     ok, reason = _rule_valve_gate(record, tenant_id=tenant_id, sensor_field_id=sensor_field_id)
     return (str(record["field_id"]) if ok else None), reason
+
+
+# F5: a refused rule consumes no cooldown, so every matching reading would write another
+# `rejected` row. One row per (tenant, rule, device, reason) per window is the record; the
+# refusal itself still happens on every reading.
+_RULE_REJECTION_LOG_MAX_KEYS = 1024
+_rule_rejection_logged: dict[tuple[str, str, str, str], float] = {}
+
+
+def _rule_rejection_should_log(key: tuple[str, str, str, str], now: float, window: float) -> bool:
+    """Pure over its table: record this refusal now, or was it recorded inside the window?"""
+    last = _rule_rejection_logged.get(key)
+    if last is not None and now - last < window:
+        return False
+    if (
+        key not in _rule_rejection_logged
+        and len(_rule_rejection_logged) >= _RULE_REJECTION_LOG_MAX_KEYS
+    ):
+        oldest = min(_rule_rejection_logged, key=_rule_rejection_logged.__getitem__)
+        _rule_rejection_logged.pop(oldest)
+    _rule_rejection_logged[key] = now
+    return True
 
 
 def _rule_action_payload(raw) -> dict | None:
@@ -1611,14 +1767,25 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
                     logger.warning(
                         f"قاعدة {row['rule_id']}: رفض الأمر '{cmd}' على {device} ({wire_reason})"
                     )
-                    await log_command(
-                        rule_id=str(row["rule_id"]),
-                        device_id=device,
-                        command=cmd,
-                        payload={"refused_payload": row["action_payload"], "reason": wire_reason},
-                        status="rejected",
-                        tenant_id=tenant_id,
+                    rejection_window = max(
+                        float(row["cooldown_sec"] or 0), ACTUATOR_DEDUP_WINDOW_SEC
                     )
+                    if _rule_rejection_should_log(
+                        (tenant_id, str(row["rule_id"]), str(device), str(wire_reason)),
+                        time.monotonic(),
+                        rejection_window,
+                    ):
+                        await log_command(
+                            rule_id=str(row["rule_id"]),
+                            device_id=device,
+                            command=cmd,
+                            payload={
+                                "refused_payload": row["action_payload"],
+                                "reason": wire_reason,
+                            },
+                            status="rejected",
+                            tenant_id=tenant_id,
+                        )
                     triggered.append(
                         {
                             "rule_id": str(row["rule_id"]),
@@ -1632,19 +1799,26 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
 
                 # A2: حقل الصمّام من السجلّ السلطويّ (iot_devices) — لا يُفتح صمّامٌ خارج حقل
                 # المستشعر، ومفتاح الإيقاف يُستشار بحقل **الصمّام** لا بحقل موضوع MQTT.
-                valve_field, valve_reason = await _resolve_rule_valve(tenant_id, device, field_id)
+                valve_field, valve_reason = await _resolve_rule_valve(
+                    tenant_id, device, field_id, cmd
+                )
                 if valve_field is None:
                     logger.warning(
                         f"قاعدة {row['rule_id']}: رفض الأمر '{cmd}' على {device} ({valve_reason})"
                     )
-                    await log_command(
-                        rule_id=str(row["rule_id"]),
-                        device_id=device,
-                        command=cmd,
-                        payload=payload,
-                        status="rejected",
-                        tenant_id=tenant_id,
-                    )
+                    if _rule_rejection_should_log(
+                        (tenant_id, str(row["rule_id"]), str(device), str(valve_reason)),
+                        time.monotonic(),
+                        max(float(row["cooldown_sec"] or 0), ACTUATOR_DEDUP_WINDOW_SEC),
+                    ):
+                        await log_command(
+                            rule_id=str(row["rule_id"]),
+                            device_id=device,
+                            command=cmd,
+                            payload=payload,
+                            status="rejected",
+                            tenant_id=tenant_id,
+                        )
                     triggered.append(
                         {
                             "rule_id": str(row["rule_id"]),
@@ -1770,6 +1944,23 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
                             delivery_state=cd.state_after_publish(success, ACTUATOR_MODE),
                         )
 
+                if queue.reason == "device_already_open":
+                    # Case 9: the valve may still be open from an earlier OPEN whose duration has
+                    # not elapsed. Nothing was sent; this is not a failure to compensate for.
+                    _dedup_last_fired.pop(dedup_key, None)
+                    if ACTUATOR_IDEMPOTENCY_MODE != "local":
+                        await _cluster_clear(tenant_id, field_id, device, cmd)
+                    triggered.append(
+                        {
+                            "rule_id": str(row["rule_id"]),
+                            "device": device,
+                            "command": cmd,
+                            "sent": False,
+                            "reason": "device_already_open",
+                        }
+                    )
+                    continue
+
                 if not success:
                     # فشل أمر ضمن التسلسل ⇒ شغّل تعويض الأوامر السابقة الناجحة.
                     # نُسقط مفتاح dedup للأمر الفاشل كي لا تمنع النافذة إعادة محاولة
@@ -1849,6 +2040,36 @@ _ACK_NOT_YET_PUBLISHED_DELAY_SECONDS = 0.5
 async def _set_tenant(conn, tenant_id: str) -> None:
     """RLS context for this transaction (device_commands_log is FORCE RLS, fail-closed)."""
     await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant_id))
+
+
+#: Commands stored for each wire verb (the log keeps the command as it was issued).
+_WIRE_ALIASES = (
+    [k for k, v in _FIRMWARE_WIRE_COMMANDS.items() if v == "OPEN"],
+    [k for k, v in _FIRMWARE_WIRE_COMMANDS.items() if v == "CLOSE"],
+)
+#: An OPEN to this device that reached the wire (published, acked, or expired without an ack:
+#: the device may still have opened) whose duration has not elapsed, with no CLOSE after it.
+#: A legacy OPEN without a numeric duration counts until the firmware ceiling. The same command
+#: id is excluded: a recovered republish of this very OPEN is classified by the insert below.
+_STILL_OPEN_SQL = f"""
+SELECT EXISTS (
+  SELECT 1 FROM device_commands_log o
+   WHERE o.tenant_id = $1::uuid AND o.device_id = $2
+     AND lower(btrim(o.command)) = ANY($3::text[])
+     AND o.command_id IS DISTINCT FROM $5
+     AND o.delivery_state IN ('published', 'device_acked', 'expired')
+     AND o.published_at IS NOT NULL
+     AND o.published_at + make_interval(secs => CASE
+           WHEN jsonb_typeof(o.payload -> 'duration_sec') = 'number'
+           THEN LEAST((o.payload ->> 'duration_sec')::double precision, {MAX_OPEN_DURATION_SEC})
+           ELSE {MAX_OPEN_DURATION_SEC} END) > now()
+     AND NOT EXISTS (
+       SELECT 1 FROM device_commands_log c
+        WHERE c.tenant_id = o.tenant_id AND c.device_id = o.device_id
+          AND lower(btrim(c.command)) = ANY($4::text[])
+          AND c.status = 'sent'
+          AND COALESCE(c.published_at, c.sent_at) >= o.published_at))
+"""
 
 
 class _ExistingCommand(Exception):
@@ -1951,6 +2172,19 @@ async def record_command_queued(
             async with conn.transaction():
                 await _set_tenant(conn, tenant_id)
                 await conn.execute("SET LOCAL synchronous_commit = on")
+                if _to_firmware_wire(command, payload)[0] == "OPEN":
+                    # Case 9 (ADR-0048): the firmware lets a second OPEN replace the running
+                    # duration without restarting the open timer, so it could extend an
+                    # opening. Refuse an OPEN while the last one may still be running. The lock
+                    # serialises two OPENs to one device; it ends with this transaction.
+                    await conn.execute(
+                        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                        f"actuator-open|{tenant_id}|{device_id}",
+                    )
+                    if await conn.fetchval(
+                        _STILL_OPEN_SQL, tenant_id, device_id, *_WIRE_ALIASES, command_id
+                    ):
+                        raise _ExistingCommand("device_already_open")
                 inserted = await conn.execute(
                     """INSERT INTO device_commands_log
                         (tenant_id, rule_id, device_id, command, payload, status, mqtt_topic,

@@ -2988,6 +2988,13 @@ def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime)
         return "operation_type_mismatch"
 
     layers = _command_layers(payload.command_payload)
+    # N4: the actuator records the claimed request's plan id; a command naming another plan's id
+    # in either layer is refused rather than recorded beside it.
+    command_plans = {str(v).strip() for v in _layer_values(layers, ("execution_plan_id",))}
+    if command_plans and command_plans != {
+        str(getattr(payload, "execution_plan_id", "") or "").strip()
+    }:
+        return "command_plan_mismatch"
     target_id = str(payload.target_id or "").strip()
     resources = _jsonish(plan.get("required_resources")) or []
     plan_targets = {
