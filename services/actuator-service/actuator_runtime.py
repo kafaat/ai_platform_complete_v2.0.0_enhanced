@@ -26,6 +26,7 @@ from aiomqtt import Client as MQTTClient
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from shared.actuation_duration import MAX_OPEN_DURATION_SEC, open_duration_refusal
 from shared.actuation_killswitch import is_actuation_halted, is_safe_direction
 from shared.actuator_idempotency import (
     decide_fire,
@@ -423,10 +424,10 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
         # by the kill-switch (nor by its fail-closed answer). Other requests stay queued; the
         # loop continues so a CLOSE queued behind an OPEN is not starved by the halt.
         pre = _parse_dispatch_command(item.get("command_payload"))
-        async with _pool.acquire() as ks_conn:
-            halted, halt_reason = await is_actuation_halted(
-                ks_conn, tenant_id, command=pre[1] if pre else None
-            )
+        # `_consult_killswitch`: CLOSE لا يستعير اتّصالاً أصلاً، فتعذّرُ المجمّع لا يحجبه.
+        halted, halt_reason = await _consult_killswitch(
+            tenant_id, None, None, command=pre[1] if pre else None
+        )
         if halted:
             logger.warning(
                 f"dispatch consumer: kill-switch مُشتبَك ({halt_reason}) — الطلب {req_id} يبقى مصفوفاً"
@@ -468,14 +469,9 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
             if device_ok:
                 # Re-check the scoped kill-switch after the command has been parsed: tenant + field + device.
                 # A command that names no field is held by the field its device is registered in.
-                async with _pool.acquire() as ks_conn:
-                    scoped_halted, scoped_reason = await is_actuation_halted(
-                        ks_conn,
-                        tenant_id,
-                        field_id=field_id or device_field,
-                        valve_id=device_id,
-                        command=cmd,
-                    )
+                scoped_halted, scoped_reason = await _consult_killswitch(
+                    tenant_id, field_id or device_field, device_id, command=cmd
+                )
                 if scoped_halted:
                     sent = False
                     receipt_status = "failed"
@@ -805,7 +801,8 @@ _FIRMWARE_WIRE_COMMANDS = {
 # أمرُ «جرعة» لا «حالة»: بلا مدّة صريحة يصير فتحاً حتّى سقف الأمان — يُرفض لا يُخمَّن.
 _DOSE_COMMANDS = frozenset({"irrigate"})
 # يطابق VALVE_MAX_OPEN_MS في البرنامج الثابت: مدّة أطول تُقصّ هناك بصمت ⇒ تُرفض هنا.
-ACTUATOR_MAX_OPEN_SEC = 1800
+# رقمٌ واحد في ``shared/actuation_duration.py`` يقرؤه decision-service أيضاً (ADR-0048).
+ACTUATOR_MAX_OPEN_SEC = MAX_OPEN_DURATION_SEC
 # `duration_sec` هو الحقل الكنسيّ الوحيد الذي يُترجَم إلى `duration_ms` الموقَّعة. وهذه
 # تهجئاتٌ أخرى للمدّة (الحقل ⇒ معامل التحويل إلى ثوانٍ): لا تُحوَّل هنا ضمنيّاً — التحويل
 # صريحٌ عند المصدر — فوحدُها على OPEN رفضٌ مُسمّى، ومع `duration_sec` يجب أن تطابقه.
@@ -843,31 +840,42 @@ def _to_firmware_wire(command: str, payload: dict | None) -> tuple[str | None, s
     wire = _FIRMWARE_WIRE_COMMANDS.get(canon)
     if wire is None:
         return None, f"unknown_command:{canon or '-'}"
+    # ACTUATOR-OPEN-WITHOUT-DURATION-01 (ADR-0048): الإغلاق/الإيقاف لا تمسّه قاعدة المدّة أبداً —
+    # هو الحالة الآمنة، ومدّةٌ فاسدة أو زائدة على حمولته لا تحجبه (لا تُرسَل على السلك أصلاً).
+    if wire == "CLOSE":
+        return wire, "ok"
+    if not isinstance(payload, dict | None):
+        return None, "invalid_payload"
     duration = (payload or {}).get("duration_sec")
     # لا مدّة افتراضيّة صامتة: `duration_minutes` وحدها لا تصير 30 دقيقة ولا تُخمَّن ثوانيها،
-    # ومدّتان متعارضتان لا يُختار أحدُهما. والإغلاق لا يُحجَب بحقلٍ زائد: هو الحالة الآمنة.
-    if wire == "OPEN":
-        conflict = _duration_field_conflict(payload or {}, duration)
-        if conflict is not None:
-            return None, conflict
-    if duration is None:
-        if canon in _DOSE_COMMANDS:
-            return None, "dose_command_requires_duration_sec"
-        # ACTUATOR-OPEN-WITHOUT-DURATION-01: فتحٌ بلا مدّة يبقى مفتوحاً حتّى سقف البرنامج
-        # الثابت (VALVE_MAX_OPEN_MS = 30 دقيقة) — فكلُّ OPEN يحتاج مدّةً صريحة تُغلِق بعدها.
-        # الإغلاق/الإيقاف لا يحتاج مدّة: هو الحالة الآمنة نفسها.
-        if wire == "OPEN":
-            return None, "open_command_requires_duration_sec"
-        return wire, "ok"
-    # رقمٌ JSON فقط: البرنامج الثابت يقرأ duration_sec رقماً، والنصّ يصير 0 هناك بصمت.
-    if isinstance(duration, bool) or not isinstance(duration, int | float):
-        return None, "invalid_duration_sec"
-    seconds = float(duration)
-    if not math.isfinite(seconds) or seconds <= 0:
-        return None, "invalid_duration_sec"
-    if seconds > ACTUATOR_MAX_OPEN_SEC:
-        return None, "duration_exceeds_device_max"
+    # ومدّتان متعارضتان لا يُختار أحدُهما.
+    conflict = _duration_field_conflict(payload or {}, duration)
+    if conflict is not None:
+        return None, conflict
+    if duration is None and canon in _DOSE_COMMANDS:
+        return None, "dose_command_requires_duration_sec"
+    # كلُّ OPEN يحتاج مدّةً صريحة يُغلِق الجهاز بعدها: رقمٌ JSON صحيحٌ موجب ≤ سقف البرنامج الثابت.
+    # والنصّ مرفوض: البرنامج الثابت يقرأ المدّة رقماً، والنصّ يصير 0 هناك بصمت.
+    refusal = open_duration_refusal(duration)
+    if refusal is not None:
+        return None, refusal
     return wire, "ok"
+
+
+#: تهجئات المدّة كلّها — تُزال من حمولة CLOSE على السلك: الإغلاق لا مدّة له، وقيمةٌ فاسدة
+#: (NaN مثلاً) كانت ستُسلسَل JSON غير صالح فيُسقِط الجهازُ الإغلاقَ نفسه.
+_DURATION_WIRE_FIELDS = frozenset(
+    {"duration_sec", "duration_ms"} | {k for k, _ in _NON_CANONICAL_DURATION_FIELDS}
+)
+
+
+def _wire_payload_for(wire_cmd: str, payload: dict | None) -> dict:
+    """نقيّ: الحمولة كما تُرسَل. CLOSE بلا أيّ حقل مدّة؛ OPEN كما هي (مدّتها مُتحقَّقة)."""
+    body = dict(payload or {})
+    if wire_cmd == "CLOSE":
+        for key in _DURATION_WIRE_FIELDS:
+            body.pop(key, None)
+    return body
 
 
 def _wire_duration_ms(payload: dict | None) -> int:
@@ -879,7 +887,10 @@ def _wire_duration_ms(payload: dict | None) -> int:
     duration = (payload or {}).get("duration_sec")
     if isinstance(duration, bool) or not isinstance(duration, int | float):
         return 0
-    seconds = float(duration)
+    try:
+        seconds = float(duration)
+    except OverflowError:
+        return 0
     if not math.isfinite(seconds) or seconds <= 0:
         return 0
     return max(1, math.ceil(seconds * 1000))
@@ -1005,6 +1016,7 @@ async def send_mqtt_command(
     if wire_cmd is None:
         logger.error(f"أمر مرفوض قبل النشر إلى {device_id}: {command} ({wire_reason})")
         return False
+    payload = _wire_payload_for(wire_cmd, payload)
     if ACTUATOR_MODE == "simulation":
         # محاكاة صريحة: لا نشر MQTT. نُعيد نجاحاً موسوماً (simulated=true) ونُسجّل log
         # كي تبقى السلسلة كاملة (command → ledger → simulated_ack) دون وسيط حقيقيّ.
@@ -1185,7 +1197,7 @@ def _inverse_command(command: str) -> str | None:
 
 
 async def _consult_killswitch(
-    tenant_id: str, field_id: str | None, valve_id: str, command: str | None = None
+    tenant_id: str, field_id: str | None, valve_id: str | None, command: str | None = None
 ) -> tuple[bool, str | None]:
     """مَفصِلُ استشارة مفتاح الطوارئ — بنفس نطاق ``evaluate_rules`` (مستأجِر+حقل+صمّام).
 
@@ -1254,6 +1266,24 @@ async def _compensate(
                 payload=done.get("payload") or {},
                 status="failed",
                 tenant_id=tenant_id,
+            )
+            continue
+        # ACTUATOR-OPEN-WITHOUT-DURATION-01: عكسُ إغلاقٍ فتحٌ، وحمولةُ الإغلاق لا مدّة فيها — فتحٌ
+        # تعويضيّ بلا مدّة محدودة يُرفَض قبل المفتاح والطابور والنشر، ويبقى تعويضاً يدويّاً.
+        inv_wire, inv_reason = _to_firmware_wire(inv, done.get("payload") or {})
+        if inv_wire is None:
+            logger.warning(
+                f"COMPENSATION: العكس '{inv}' على {done['device']} مرفوض ({inv_reason}) ⇒ "
+                "مطلوب تعويض يدويّ (manual compensation required)"
+            )
+            await log_command(
+                rule_id=done.get("rule_id"),
+                device_id=done["device"],
+                command=inv,
+                payload={"refused_payload": done.get("payload") or {}, "reason": inv_reason},
+                status="rejected",
+                tenant_id=tenant_id,
+                triggered_by="compensation",
             )
             continue
         # مفتاح إيقاف طوارئ التشغيل (fail-closed): استشِر قبل أيّ نشر MQTT — بنفس
@@ -1455,6 +1485,18 @@ async def _resolve_rule_valve(
     return (str(record["field_id"]) if ok else None), reason
 
 
+def _rule_action_payload(raw) -> dict | None:
+    """نقيّ: ``automation_rules.action_payload`` (jsonb ⇒ نصّ من asyncpg، أو dict) ⇒ dict أو ``None``."""
+    if raw is None:
+        return {}
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    return raw if isinstance(raw, dict) else None
+
+
 async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_id: str):
     """Evaluate automation_rules and trigger actuators.
 
@@ -1553,7 +1595,40 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
             if matched:
                 device = row["action_device"]
                 cmd = row["action_command"]
-                payload = row["action_payload"] or {}
+                # asyncpg يُعيد jsonb نصّاً (لا codec على المجمّع): بلا فكّه كان كلُّ أمر قاعدةٍ
+                # يُرمى في `_to_firmware_wire` (str بلا .get) فيُسجَّل فاشلاً ويُطلِق التعويض.
+                payload = _rule_action_payload(row["action_payload"])
+
+                # ACTUATOR-OPEN-WITHOUT-DURATION-01: أمرٌ لن يقبله السلك (فتحٌ بلا مدّة محدودة،
+                # أمرٌ مجهول) يُرفَض **قبل** السجلّ السلطويّ والتكرار والمفتاح والطابور والنشر،
+                # ويُسجَّل `rejected` بسببه — لا صفّ `queued` ولا تعويضٌ لأمرٍ لم يُرسَل قطّ.
+                wire_cmd, wire_reason = (
+                    _to_firmware_wire(cmd, payload)
+                    if payload is not None
+                    else (None, "invalid_action_payload")
+                )
+                if wire_cmd is None:
+                    logger.warning(
+                        f"قاعدة {row['rule_id']}: رفض الأمر '{cmd}' على {device} ({wire_reason})"
+                    )
+                    await log_command(
+                        rule_id=str(row["rule_id"]),
+                        device_id=device,
+                        command=cmd,
+                        payload={"refused_payload": row["action_payload"], "reason": wire_reason},
+                        status="rejected",
+                        tenant_id=tenant_id,
+                    )
+                    triggered.append(
+                        {
+                            "rule_id": str(row["rule_id"]),
+                            "device": device,
+                            "command": cmd,
+                            "sent": False,
+                            "rejected": wire_reason,
+                        }
+                    )
+                    continue
 
                 # A2: حقل الصمّام من السجلّ السلطويّ (iot_devices) — لا يُفتح صمّامٌ خارج حقل
                 # المستشعر، ومفتاح الإيقاف يُستشار بحقل **الصمّام** لا بحقل موضوع MQTT.
@@ -1629,10 +1704,9 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
                 # مفتاح مُشتبَك مُطابِق (مستأجِر/حقل/صمّام) ⇒ لا تُرسِل الأمر — سجّله محجوباً
                 # وتابِع القواعد التالية (لا نُوقف التقييم كلّه، فقد يخصّ مفتاح الحقل/الصمّام
                 # هذا الأمر دون غيره). تعذّر القاعدة ⇒ مُوقَف (is_actuation_halted fail-closed).
-                async with _pool.acquire() as ks_conn:
-                    halted, halt_reason = await is_actuation_halted(
-                        ks_conn, tenant_id, field_id=valve_field, valve_id=device, command=cmd
-                    )
+                halted, halt_reason = await _consult_killswitch(
+                    tenant_id, valve_field, device, command=cmd
+                )
                 if halted:
                     logger.warning(
                         f"مفتاح إيقاف الطوارئ مُشتبَك — حجب الأمر '{cmd}' على {device} "

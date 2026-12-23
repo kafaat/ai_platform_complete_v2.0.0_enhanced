@@ -175,7 +175,9 @@ def _rule(device="valve-a", *, field=None, duration=0, threshold=10, tenant=TENA
         "trigger_duration_sec": duration,
         "action_device": device,
         "action_command": "open",
-        "action_payload": {},
+        # ACTUATOR-OPEN-WITHOUT-DURATION-01: a legitimate opening rule carries a bounded duration;
+        # one without it is refused before the registry, the switch, the queue and the broker.
+        "action_payload": {"duration_sec": 600},
         "max_daily_runs": None,
         "cooldown_sec": 0,
         "last_triggered": None,

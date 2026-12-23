@@ -89,7 +89,7 @@ async def _seed_authorized_chain(plan_window_s=None):
         await c.close()
 
 
-def _queue_equipment_request(aid: str, pid: str, did: str) -> str:
+def _queue_equipment_request(aid: str, pid: str, did: str, duration_sec: int = 600) -> str:
     from persistence import create_execution_request
 
     res = _run(
@@ -109,6 +109,9 @@ def _queue_equipment_request(aid: str, pid: str, did: str) -> str:
                     "command": "open",
                     "risk_level": "low",
                     "field_id": "pivot-7",
+                    # ACTUATOR-OPEN-WITHOUT-DURATION-01: an opening request carries a bounded
+                    # duration in the nested payload, the only place the actuator reads it.
+                    "payload": {"duration_sec": duration_sec},
                 },
                 idempotency_key="e-" + uuid4().hex,
             ),
@@ -286,7 +289,8 @@ def test_recovery_rechecks_age_and_plan_before_republish(expire, monkeypatch):
     from persistence import claim_execution_request, list_inflight_execution_requests
 
     aid, pid, did = _run(_seed_authorized_chain(2 if expire == "plan" else None))
-    req_id = _queue_equipment_request(aid, pid, did)
+    # The plan closes in 2 s, so the opening it carries must fit inside that window.
+    req_id = _queue_equipment_request(aid, pid, did, duration_sec=1)
     auth = dict(
         tenant_id=TENANT,
         execution_request_id=req_id,

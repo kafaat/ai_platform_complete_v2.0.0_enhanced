@@ -2951,6 +2951,28 @@ def _equipment_duration_violation(layers: list[dict[str, Any]]) -> str | None:
     return None
 
 
+def _equipment_open_duration_violation(layers: list[dict[str, Any]]) -> str | None:
+    """Pure (ACTUATOR-OPEN-WITHOUT-DURATION-01, ADR-0048): an opening request needs a bounded duration.
+
+    The actuator reads ``duration_sec`` from the nested ``payload`` only (``_parse_dispatch_command``)
+    and refuses an OPEN without a positive whole number of seconds within the firmware ceiling.
+    Refusing here keeps such a request from ever being queued or claimed. A close needs none.
+    """
+    from shared.actuation_duration import open_duration_refusal
+
+    if not _opens_water(layers):
+        return None
+    inner = layers[1] if len(layers) > 1 else {}
+    duration = inner.get("duration_sec")
+    refusal = open_duration_refusal(duration)
+    if refusal:
+        return refusal
+    outer = layers[0].get("duration_sec") if layers else None
+    if outer is not None and (isinstance(outer, bool) or outer != duration):
+        return "conflicting_duration_fields"
+    return None
+
+
 def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime) -> str | None:
     """Pure check: is this request covered by the approved plan? ``None`` or a conflict reason.
 
@@ -3007,6 +3029,9 @@ def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime)
         duration_violation = _equipment_duration_violation(layers)
         if duration_violation:
             return duration_violation
+        open_violation = _equipment_open_duration_violation(layers)
+        if open_violation:
+            return open_violation
 
     constraints = _jsonish(plan.get("constraints")) or {}
     if not isinstance(constraints, dict):
