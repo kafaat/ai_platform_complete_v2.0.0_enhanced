@@ -374,7 +374,7 @@ def _request(authorization: str | None):
 
 
 def test_the_platform_approver_is_the_signed_user_of_the_request(platform_path, monkeypatch):
-    from api.routers.decision_review import _approver_identity
+    from api.routers.rbac import _approver_identity
     from core.canonical_schemas import UserRole, UserSchema
 
     monkeypatch.delenv("JWT_PUBLIC_KEY", raising=False)

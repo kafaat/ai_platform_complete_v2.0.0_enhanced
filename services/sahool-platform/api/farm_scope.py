@@ -42,6 +42,7 @@ from __future__ import annotations
 import logging
 import os
 
+from core.authorization import authorize, farm_restriction
 from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
@@ -127,6 +128,33 @@ async def require_server_farm_scope(conn, user) -> None:
     user.farm_ids_access = [str(r["farm_id"]) for r in rows]
     user.farm_access_all = False
     user.farm_scope_loaded = True
+
+
+def allowed_on_server_farm(user, permission, farm_id: str | None) -> bool:
+    """``permission`` on ``farm_id`` with the farm scope the server gave ``user``.
+
+    F180-N06 (ADR-0053): a farm is decided only on a scope hydrated from the server
+    (:func:`require_server_farm_scope`); an absent scope is a refusal, never "every farm".
+    """
+    if farm_id is not None and not user.farm_scope_loaded:
+        return False
+    return authorize(user, permission, farm_id=farm_id).allowed
+
+
+async def farm_scoped(conn, user, where: str, args: list, farm_sql: str) -> tuple[str, list]:
+    """Limit a read to the farms the server gives ``user`` (F180-N06, ADR-0053).
+
+    ``farm_sql`` is the row's farm, a constant of the calling module. The scope is hydrated from
+    ``farm_access_grants`` whatever the operator flag says; an absent scope never reads as every
+    farm. The owner keeps every farm; any other role sees exactly its granted farms (none: no
+    farm). Farm-less rows are not farm-scoped (v287) and stay.
+    """
+    await require_server_farm_scope(conn, user)
+    allowed = farm_restriction(user)
+    if allowed is None:
+        return where, args
+    args = [*args, sorted(f for f in allowed if f)]
+    return f"{where} AND ({farm_sql} IS NULL OR {farm_sql} = ANY(${len(args)}::text[]))", args
 
 
 async def insert_tenant_grants(conn, tenant_id: str, grants: list[tuple[str, str, str]]) -> int:
