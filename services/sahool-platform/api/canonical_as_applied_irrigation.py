@@ -47,10 +47,10 @@ METER_FLOW_CONFLICT_TOLERANCE = 0.15
 # A bracketing meter reading must lie this close to the confirmed open (before it) and close
 # (after it). Hours-away readings bracket other water (an earlier or later run, a leak).
 METER_BRACKET_TOLERANCE_MINUTES = 10
-# flow x time needs at least this many samples inside the interval, spread over at least this
-# fraction of it: one sample extrapolated across the run is not a measurement.
-FLOW_MIN_SAMPLES = 2
-FLOW_MIN_COVERAGE_FRACTION = 0.5
+# flow x time needs at least this many samples in EACH half of the confirmed interval (the
+# midpoint belongs to the second half): one sample, or samples bunched in one part of the run,
+# extrapolated across it is not a measurement.
+FLOW_MIN_SAMPLES_PER_HALF = 2
 
 # Explicit unit tables. A bare "gal" is refused: US and imperial gallons differ by 20 %.
 _VOLUME_UNIT_TO_M3 = {
@@ -776,11 +776,12 @@ def build_fixed_block_as_applied_truth(
     flow_reason = None
     if flow_values:
         times = [_utc(o.observed_at) for o in flows]
-        span = (max(times) - min(times)).total_seconds() / 60.0
+        midpoint = actual_start + (actual_end - actual_start) / 2
         if len({observation_series(o) for o in flows}) > 1:
             flow_reason = "FLOW_SERIES_AMBIGUOUS"
-        elif len(flow_values) < FLOW_MIN_SAMPLES or (
-            runtime_minutes and span < FLOW_MIN_COVERAGE_FRACTION * runtime_minutes
+        elif (
+            sum(1 for t in times if t < midpoint) < FLOW_MIN_SAMPLES_PER_HALF
+            or sum(1 for t in times if t >= midpoint) < FLOW_MIN_SAMPLES_PER_HALF
         ):
             flow_reason = "FLOW_SAMPLES_INSUFFICIENT"
     mean_flow = sum(flow_values) / len(flow_values) if flow_values else None

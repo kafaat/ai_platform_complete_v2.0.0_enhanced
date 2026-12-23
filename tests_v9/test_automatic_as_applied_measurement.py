@@ -113,7 +113,7 @@ def test_meter_reading_is_measured_and_ledger_eligible():
 
 
 def test_flow_times_confirmed_interval_is_derived():
-    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 15, 25)]
+    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 10, 20, 25)]
     truth = _truth(observations=flows)
     assert truth.volume_quality == aa.VOLUME_QUALITY_DERIVED
     assert truth.actual_volume_m3 == pytest.approx(50.0 * 30 * 0.06)  # 90 m3
@@ -170,7 +170,7 @@ def test_meter_reset_is_never_negative_and_marks_the_interval_unreliable():
     ]
     assert "METER_RESET_IN_INTERVAL" in truth.limitations
     # With flow present the run falls back to derived, still naming the reset.
-    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 25)]
+    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 10, 20, 25)]
     fallback = _truth(observations=[*_meter(1000.0, 40.0, extra=[reset]), *flows])
     assert fallback.volume_quality == aa.VOLUME_QUALITY_DERIVED
     assert "METER_RESET_IN_INTERVAL" in fallback.limitations
@@ -192,7 +192,7 @@ def test_conflicting_readings_at_one_instant_are_not_read_as_consumption():
 
 
 def test_meter_wins_over_flow_time_and_the_conflict_is_named_not_averaged():
-    flows = [_obs("flow", m, 20.0, 30 + m) for m in (5, 25)]  # 36 m3 by flow x time
+    flows = [_obs("flow", m, 20.0, 30 + m) for m in (5, 10, 20, 25)]  # 36 m3 by flow x time
     truth = _truth(observations=[*_meter(1000.0, 1090.0), *flows])
     assert truth.volume_quality == aa.VOLUME_QUALITY_MEASURED
     assert truth.actual_volume_m3 == pytest.approx(90.0)  # not (90+36)/2
@@ -203,7 +203,7 @@ def test_meter_wins_over_flow_time_and_the_conflict_is_named_not_averaged():
 
 
 def test_agreeing_meter_and_flow_record_no_conflict():
-    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 25)]  # 90 m3
+    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 10, 20, 25)]  # 90 m3
     truth = _truth(observations=[*_meter(1000.0, 1092.0), *flows])
     assert truth.measurement["conflict"] is None
 
@@ -271,7 +271,7 @@ def test_meter_observation_unit_is_m3_only():
 def test_quality_is_digest_bound():
     measured = _truth(observations=_meter(1000.0, 1090.0))
     again = _truth(observations=_meter(1000.0, 1090.0))
-    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 15, 25)]
+    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 10, 20, 25)]
     derived = _truth(observations=flows)  # also 90 m3, but derived
     assert measured.as_applied_digest == again.as_applied_digest
     assert derived.actual_volume_m3 == pytest.approx(measured.actual_volume_m3)
@@ -387,7 +387,9 @@ def test_flow_samples_bunched_at_one_end_are_not_derived():
 
 
 def test_flow_from_two_devices_is_ambiguous():
-    flows = [_obs("flow", 5, 50.0, 61, device="fA"), _obs("flow", 25, 50.0, 62, device="fB")]
+    flows = [
+        _obs("flow", m, 50.0, 61 + m, device="fA" if m < 15 else "fB") for m in (5, 10, 20, 25)
+    ]
     truth = _truth(observations=flows)
     assert "FLOW_SERIES_AMBIGUOUS" in truth.limitations
     assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
@@ -402,8 +404,7 @@ def test_conflict_is_measured_against_the_meter(meter_m3, flow_m3, conflict):
     obs = [
         _obs(aa.METER_OBSERVATION_TYPE, -1, 0.0, 41),
         _obs(aa.METER_OBSERVATION_TYPE, 31, meter_m3, 42),
-        _obs("flow", 5, lps, 43),
-        _obs("flow", 25, lps, 44),
+        *[_obs("flow", m, lps, 43 + m) for m in (5, 10, 20, 25)],
     ]
     truth = _truth(observations=obs)
     assert truth.actual_volume_m3 == pytest.approx(meter_m3)
@@ -471,3 +472,49 @@ def test_a_meter_reading_with_no_identified_device_is_not_a_measurement():
     truth = _truth(observations=[bare(-5, 100.0, 11), bare(35, 5000.0, 12)])
     assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
     assert "METER_SERIES_UNIDENTIFIED" in truth.limitations
+
+
+def test_flow_needs_two_samples_in_each_half_of_the_interval():
+    # Review c02/P4: two samples at the two ends of the first half are not the whole run.
+    first_half = _truth(observations=[_obs("flow", m, 50.0, 70 + m) for m in (1, 14)])
+    assert first_half.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    one_per_half = _truth(observations=[_obs("flow", m, 50.0, 70 + m) for m in (1, 16)])
+    assert one_per_half.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    both = _truth(observations=[_obs("flow", m, 50.0, 70 + m) for m in (1, 14, 16, 29)])
+    assert both.volume_quality == aa.VOLUME_QUALITY_DERIVED
+
+
+def test_a_zero_meter_against_measured_flow_is_a_named_conflict():
+    # K16: the meter did not move while flow was measured: unbounded gap, named, meter kept.
+    flows = [_obs("flow", m, 50.0, 80 + m) for m in (5, 10, 20, 25)]
+    truth = _truth(observations=[*_meter(1000.0, 1000.0), *flows])
+    assert truth.volume_quality == aa.VOLUME_QUALITY_MEASURED
+    assert truth.actual_volume_m3 == pytest.approx(0.0)
+    conflict = truth.measurement["conflict"]
+    assert conflict is not None and conflict["relative_gap_to_meter"] is None
+    assert "METER_FLOW_TIME_CONFLICT_METER_WINS" in truth.limitations
+
+
+def test_command_open_intervals_pair_acks_and_skip_the_own_plan():
+    import api.irrigation_closed_loop_runtime as rt
+
+    def cmd(verb, minute, payload=None):
+        return {
+            "command": verb,
+            "payload": payload or {},
+            "device_acked_at": T0 + timedelta(minutes=minute),
+        }
+
+    commands = [
+        cmd("open", 0, {"execution_plan_id": "own", "duration_sec": 1800}),
+        cmd("close", 30, {"execution_plan_id": "own"}),
+        cmd("open", 32, {"execution_plan_id": "b", "duration_sec": 1800}),
+        cmd("close", 62, {"execution_plan_id": "b"}),
+        cmd("open", 100, {"duration_sec": 120}),  # manual, closed by its own timer
+        cmd("open", 200),  # no duration: the device's fail-safe maximum
+    ]
+    assert rt.command_open_intervals(commands, own_plan_id="own") == [
+        (T0 + timedelta(minutes=32), T0 + timedelta(minutes=62)),
+        (T0 + timedelta(minutes=100), T0 + timedelta(minutes=102)),
+        (T0 + timedelta(minutes=200), T0 + timedelta(minutes=230)),
+    ]

@@ -1125,7 +1125,73 @@ async def _other_run_intervals(conn, run_id: str) -> list[tuple[datetime, dateti
         )
         if start is not None and end is not None:
             out.append((start, end))
+    return out + await _actuator_command_intervals(conn, run_id)
+
+
+# N3 (re-review of #2010): registered runs alone made the overlap check depend on the order in
+# which runs were produced — the run reconciled first did not see a neighbour not yet registered
+# and absorbed its water. The actuator's own acked commands are the order-free record of when
+# its valve was open: every OPEN ack (of another plan, or of no plan: a manual or rule command)
+# starts an interval that the next CLOSE ack ends, or its signed duration, or the device's
+# fail-safe maximum. The run's own plan's commands are skipped.
+ACTUATOR_MAX_OPEN_SECONDS = 1800  # the firmware's VALVE_MAX_OPEN_MS fail-safe
+_COMMAND_SCAN_MARGIN_MINUTES = 120
+_ACTUATOR_COMMANDS_SQL = """
+SELECT l.command, l.payload, l.device_acked_at
+  FROM device_commands_log l
+  JOIN as_applied_irrigation_runs me ON me.id = $1::uuid
+ WHERE l.device_id = me.actuator_device_id AND l.delivery_state = 'device_acked'
+   AND l.device_acked_at IS NOT NULL
+   AND l.device_acked_at >= me.planned_start_at - make_interval(mins => $2)
+   AND l.device_acked_at <= me.planned_end_at + make_interval(mins => $2)
+ ORDER BY l.device_acked_at, l.log_id
+"""
+
+
+def command_open_intervals(
+    commands: list[dict[str, Any]], *, own_plan_id: str
+) -> list[tuple[datetime, datetime]]:
+    """Open intervals of an actuator from its acked commands, excluding one plan's — pure."""
+    from datetime import timedelta
+
+    out: list[tuple[datetime, datetime]] = []
+    opened: datetime | None = None
+    limit: datetime | None = None
+    for cmd in commands:
+        payload = decode_jsonb(cmd.get("payload"), {}) or {}
+        if isinstance(payload, dict) and payload.get("execution_plan_id") == own_plan_id:
+            continue
+        at, verb = cmd["device_acked_at"], _command_verb(cmd.get("command"))
+        if opened is not None and at >= limit:  # it closed on its own timer before this
+            out.append((opened, limit))
+            opened = None
+        if verb in OPEN_COMMANDS and opened is None:
+            seconds = payload.get("duration_sec") if isinstance(payload, dict) else None
+            ok = isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds > 0
+            opened = at
+            limit = at + timedelta(
+                seconds=min(float(seconds), ACTUATOR_MAX_OPEN_SECONDS)
+                if ok
+                else ACTUATOR_MAX_OPEN_SECONDS
+            )
+        elif verb in CLOSE_COMMANDS and opened is not None:
+            out.append((opened, at))
+            opened = None
+    if opened is not None:
+        out.append((opened, limit))
     return out
+
+
+async def _actuator_command_intervals(conn, run_id: str) -> list[tuple[datetime, datetime]]:
+    row = await conn.fetchrow(
+        "SELECT execution_plan_id FROM as_applied_irrigation_runs WHERE id=$1::uuid", run_id
+    )
+    if row is None:
+        return []
+    commands = await conn.fetch(_ACTUATOR_COMMANDS_SQL, run_id, _COMMAND_SCAN_MARGIN_MINUTES)
+    return command_open_intervals(
+        [dict(c) for c in commands], own_plan_id=str(row["execution_plan_id"])
+    )
 
 
 _INSERT_OBSERVATION_SQL = """

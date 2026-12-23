@@ -361,7 +361,7 @@ async def test_flow_times_confirmed_interval_is_derived(monkeypatch):
         plan = live.plan(start=start)
         open_id = await live.command(plan, "open", start)
         close_id = await live.command(plan, "close", end)
-        for minute in (5, 15, 25):
+        for minute in (5, 10, 20, 25):
             await live.reading(
                 "water_flow_rate", 180.0, "m3/h", start + _dt.timedelta(minutes=minute)
             )
@@ -496,7 +496,7 @@ async def test_meter_beats_flow_time_and_the_conflict_is_named(monkeypatch):
     async with Live(monkeypatch) as live:
         start = _local_noon(1)
         plan, open_id, close_id = await _measured_run(live)
-        for minute in (5, 25):  # 36 m3 by flow x time against 90 metered
+        for minute in (5, 10, 20, 25):  # 36 m3 by flow x time against 90 metered
             await live.reading(
                 "water_flow_rate", 20.0, "lps", start + _dt.timedelta(minutes=minute)
             )
@@ -828,7 +828,7 @@ async def test_late_meter_after_a_derived_booking_is_recorded_as_a_conflict(monk
         end = start + _dt.timedelta(minutes=30)
         plan = live.plan(start=start)
         o, c = await live.command(plan, "open", start), await live.command(plan, "close", end)
-        for minute in (5, 15, 25):
+        for minute in (5, 10, 20, 25):
             await live.reading(
                 "water_flow_rate", 50.0, "lps", start + _dt.timedelta(minutes=minute)
             )
@@ -844,13 +844,23 @@ async def test_late_meter_after_a_derived_booking_is_recorded_as_a_conflict(monk
         assert conflict["later_quality"] == "measured_meter"
         assert conflict["difference_m3"] == pytest.approx(30.0)
         assert await live.ledger_mm(1) == before  # never booked twice
-        stored = await live.admin.fetchval(
-            "SELECT count(*) FROM canonical_as_applied_irrigation_truths t"
+        stored = await live.admin.fetch(
+            "SELECT t.status, t.water_ledger_eligible, t.snapshot"
+            " FROM canonical_as_applied_irrigation_truths t"
             " JOIN as_applied_irrigation_runs r ON r.id = t.run_id"
             " WHERE r.execution_plan_id=$1 AND t.blocking_reasons ? 'LATE_EVIDENCE_AFTER_BOOKING'",
             plan.execution_plan_id,
         )
-        assert stored == 1
+        assert len(stored) == 1
+        # K15: recorded, never bookable (status, column and snapshot all say so).
+        assert stored[0]["status"] == "blocked"
+        assert stored[0]["water_ledger_eligible"] is False
+        assert json.loads(stored[0]["snapshot"])["water_ledger_eligible"] is False
+        # And a further replay still books nothing (reconciliation is one row per run).
+        again = await live.produce(plan, o, c)
+        assert again["reconciliation"]["idempotent_replay"] is True
+        assert await live.ledger_mm(1) == before
+        assert await live.count("irrigation_water_ledger_reconciliations", plan) == 1
 
 
 async def test_B1_a_meter_not_bound_to_the_actuator_never_counts(monkeypatch):
@@ -884,3 +894,63 @@ async def test_B2_a_short_run_inside_the_bracket_tolerance_is_not_booked_twice(m
         a = await live.produce(p1, o1, c1)
         assert a["volume_quality"] == "estimated_provisional", a
         assert "METER_BRACKET_SPANS_ANOTHER_RUN" in a["reconciliation"]["truth"]["limitations"]
+
+
+async def test_K13_a_swept_controller_plan_is_refused_by_the_valve_producer(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        valve = live.plan(start=start)
+        swept = live.aa.build_authorized_irrigation_plan(
+            **{
+                k: v
+                for k, v in valve.to_dict().items()
+                if k not in {"plan_digest", "application_profile"}
+            }
+        )
+        o = await live.command(swept, "open", start)
+        out = await live.produce(swept, o, None)
+        assert out == {"status": "blocked", "reason": "AS_APPLIED_PLAN_PROFILE_NOT_VALVE"}
+
+
+@pytest.mark.parametrize("order", ["A_then_B", "B_then_A"])
+async def test_N3_the_overlap_check_does_not_depend_on_production_order(monkeypatch, order):
+    # A 0-30, B opens 2 minutes after A closes (32-62). A's end reading (35) is inside B, and
+    # B's start reading (25) is inside A: neither may book the other's water, whichever is
+    # produced first. True total 180 m3.
+    async with Live(monkeypatch) as live:
+        s1 = _local_noon(1)
+        e1 = s1 + _dt.timedelta(minutes=30)
+        s2 = e1 + _dt.timedelta(minutes=2)
+        e2 = s2 + _dt.timedelta(minutes=30)
+        p1, p2 = live.plan(start=s1), live.plan(start=s2)
+        a = (p1, await live.command(p1, "open", s1), await live.command(p1, "close", e1))
+        b = (p2, await live.command(p2, "open", s2), await live.command(p2, "close", e2))
+        for offset, value in ((-2, 1000.0), (25, 1070.0), (35, 1092.0), (65, 1180.0)):
+            await live.reading("water_meter_total", value, "m3", s1 + _dt.timedelta(minutes=offset))
+        runs = (a, b) if order == "A_then_B" else (b, a)
+        outs = [await live.produce(*run) for run in runs]
+        for out in outs:
+            assert out["volume_quality"] == "estimated_provisional", out
+            assert (
+                "METER_BRACKET_SPANS_ANOTHER_RUN" in out["reconciliation"]["truth"]["limitations"]
+            )
+
+
+async def test_N3_a_manual_open_on_the_actuator_also_excludes_its_water(monkeypatch):
+    # An OPEN with no plan (a person's command) between A's close and its end reading.
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        end = start + _dt.timedelta(minutes=30)
+        plan = live.plan(start=start)
+        o, c = await live.command(plan, "open", start), await live.command(plan, "close", end)
+        manual = live.plan(start=end)  # only used to mint a command; payload rewritten below
+        m = await live.command(manual, "open", end + _dt.timedelta(minutes=3))
+        await live.admin.execute(
+            "UPDATE device_commands_log SET payload='{\"duration_sec\": 300}'::jsonb"
+            " WHERE command_id=$1",
+            m,
+        )
+        await live.reading("water_meter_total", 1000.0, "m3", start - _dt.timedelta(minutes=1))
+        await live.reading("water_meter_total", 1150.0, "m3", end + _dt.timedelta(minutes=9))
+        out = await live.produce(plan, o, c)
+        assert out["volume_quality"] == "estimated_provisional", out

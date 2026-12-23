@@ -76,8 +76,18 @@ The first version could book the wrong water, and the same water twice, as measu
 - **A provisional run has exits.** It holds the field's applied water at `volume_untracked` only
   while unbooked, not re-anchored in the ledger after it, and within
   `PROVISIONAL_RUN_BLOCKING_HOURS` (72); after that it is listed as `carried_unmeasured`.
-- **Conflict base is the meter** (|meter − flow×time| / meter > 15 %). flow × time needs at least
-  `FLOW_MIN_SAMPLES` (2) samples spread over `FLOW_MIN_COVERAGE_FRACTION` (0.5) of the interval.
+- **Conflict base is the meter** (|meter − flow×time| / meter > 15 %; a zero meter against
+  measured flow is a conflict of unbounded size). flow × time needs at least
+  `FLOW_MIN_SAMPLES_PER_HALF` (2) samples in each half of the confirmed interval (re-review: the
+  first rule, two samples spanning half the interval, accepted two samples at the ends of the
+  first half).
+- **The overlap check is order-free** (re-review N3). Besides registered runs, the actuator's other
+  open intervals come from its acked commands in `device_commands_log` (another plan's or no
+  plan's OPEN until the next CLOSE ack, its signed duration, or the 1800 s fail-safe), so the run
+  reconciled first cannot absorb a neighbour that is not registered yet.
+- **Late evidence is never bookable**: the late truth is stored blocked and not ledger-eligible,
+  and booking reads only the reconcile's fresh truth when no reconciliation row exists (one per
+  run), so a stored truth cannot be booked again.
 - **Late evidence after a booking** is stored as an unbookable truth
   (`LATE_EVIDENCE_AFTER_BOOKING`) and returned with its difference to the booked figure.
 
