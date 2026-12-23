@@ -96,11 +96,17 @@ TOOL_ARGUMENTS_MALFORMED = "tool_arguments_malformed"
 ARGUMENTS_MALFORMED_MARKER = "arguments_malformed"
 
 
+def accepts_no_arguments(tool_name: str) -> bool:
+    """The tool is known and requires no parameter, so a call without arguments is complete."""
+    return _REQUIRED_BY_TOOL.get(tool_name) == []
+
+
 def malformed_arguments_reason(call: dict[str, Any]) -> str | None:
     """``tool_arguments_malformed`` when the call's arguments are not a JSON object, else ``None``.
 
     Two sources: the provider-native extractor marks a call whose arguments failed to parse or
-    parsed to a non-object (array, string, number, null, empty text); and an explicit call whose
+    parsed to a non-object (array, string, number), or are missing where the tool requires some
+    or the answer was cut off; and an explicit call whose
     ``params`` key is present but is not an object (``null`` included). Only an absent ``params``
     key means "no arguments". Both are checked before ``validate_tool_args`` so a tool with no
     required parameters cannot run on a substituted ``{}``.

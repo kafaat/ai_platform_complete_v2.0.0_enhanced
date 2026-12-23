@@ -928,21 +928,26 @@ def _build_native_tool_result_payload(
     return payload
 
 
-def _parse_provider_arguments(arguments: Any) -> dict[str, Any] | None:
+def _parse_provider_arguments(
+    arguments: Any, *, tool: str, complete: bool
+) -> dict[str, Any] | None:
     """The provider's tool arguments as one JSON object, or ``None`` when they are not one.
 
-    Invalid JSON, empty text, ``null``, an array, a string or a number is ``None``: the call
-    is then refused by the governed loop (SAFE-01), never run on a substituted ``{}``.
+    Invalid JSON, an array, a string or a number is ``None``: the call is then refused by the
+    governed loop (SAFE-01), never run on a substituted ``{}``. No arguments at all (absent,
+    ``null`` or blank) is ``{}`` only when ``tool`` requires none and the provider's answer is
+    ``complete``; a cut-off answer may have lost them.
     """
-    if isinstance(arguments, dict):
-        return arguments
-    if not isinstance(arguments, str) or not arguments.strip():
-        return None
-    try:
-        parsed = json.loads(arguments)
-    except (TypeError, ValueError):
-        return None
-    return parsed if isinstance(parsed, dict) else None
+    if isinstance(arguments, str) and arguments.strip():
+        try:
+            arguments = json.loads(arguments)
+        except ValueError:
+            return None
+    elif isinstance(arguments, str):
+        arguments = None
+    if arguments is None and complete and tool_governance.accepts_no_arguments(tool):
+        return {}
+    return arguments if isinstance(arguments, dict) else None
 
 
 def _provider_call(call_id: Any, name: str, params: dict[str, Any] | None) -> dict[str, Any]:
@@ -955,6 +960,7 @@ def _provider_call(call_id: Any, name: str, params: dict[str, Any] | None) -> di
 def _extract_provider_tool_calls(cfg: GenConfig, data: dict[str, Any]) -> list[dict[str, Any]]:
     """Parse provider-native tool calls into SAHOOL's internal {tool, params, id} shape."""
     calls: list[dict[str, Any]] = []
+    complete = not _stop_reason_is_incomplete(_extract_stop_reason(cfg, data))
     try:
         if cfg.wire_format == "openai_chat":
             raw_calls = data["choices"][0].get("message", {}).get("tool_calls") or []
@@ -963,21 +969,20 @@ def _extract_provider_tool_calls(cfg: GenConfig, data: dict[str, Any]) -> list[d
                 name = str(fn.get("name") or "")
                 if not name:
                     continue
-                calls.append(
-                    _provider_call(
-                        raw.get("id"), name, _parse_provider_arguments(fn.get("arguments"))
-                    )
+                params = _parse_provider_arguments(
+                    fn.get("arguments"), tool=name, complete=complete
                 )
+                calls.append(_provider_call(raw.get("id"), name, params))
             return calls
         for block in data.get("content") or []:
             if isinstance(block, dict) and block.get("type") == "tool_use":
-                calls.append(
-                    _provider_call(
-                        block.get("id"),
-                        str(block.get("name") or ""),
-                        block.get("input") if isinstance(block.get("input"), dict) else None,
-                    )
-                )
+                name = str(block.get("name") or "")
+                value = block.get("input")
+                if isinstance(value, str) and value.strip():
+                    params = None  # this format sends an object, never JSON text
+                else:
+                    params = _parse_provider_arguments(value, tool=name, complete=complete)
+                calls.append(_provider_call(block.get("id"), name, params))
     except Exception:
         return []
     return [c for c in calls if c.get("tool")]
