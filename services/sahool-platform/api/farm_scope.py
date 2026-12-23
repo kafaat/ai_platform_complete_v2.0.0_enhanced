@@ -42,7 +42,7 @@ from __future__ import annotations
 import logging
 import os
 
-from core.authorization import authorize, farm_restriction
+from core.authorization import Permission, authorize, farm_restriction
 from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
@@ -139,6 +139,44 @@ def allowed_on_server_farm(user, permission, farm_id: str | None) -> bool:
     if farm_id is not None and not user.farm_scope_loaded:
         return False
     return authorize(user, permission, farm_id=farm_id).allowed
+
+
+async def on_the_fields_farm(user, req):
+    """``req`` with the farm its field is stored on, after checking the caller may ask for it.
+
+    F180-N06: the farm is derived from ``field_id`` on the server, so leaving it out, or naming
+    another farm the caller holds, never opens a field. The scope is the server's grants whatever
+    ``SAHOOL_FARM_SCOPE_ENFORCE`` says; the owner keeps every farm. A legacy field with no farm
+    recorded is decided on the farm the request names. No database: the scope stays absent and
+    the core refuses a named farm; one that is left out is refused here, except for the owner.
+    """
+    from api import platform_runtime  # it imports this module
+
+    farm_id = req.farm_id or ""
+    owner = getattr(user.role, "value", user.role) == "owner"
+    if platform_runtime._DB_POOL is None:
+        if not farm_id and not owner:
+            raise HTTPException(503, FARM_SCOPE_UNAVAILABLE)
+        return req
+    async with platform_runtime.tenant_connection(user) as conn:
+        await require_server_farm_scope(conn, user)
+        field = await conn.fetchrow(
+            "SELECT farm_id FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
+            req.field_id,
+            str(user.tenant_id),
+        )
+    if field is None:
+        if not owner:
+            raise HTTPException(404, "field_not_found")
+        return req
+    stored = field["farm_id"]
+    if stored is None:
+        return req
+    if not allowed_on_server_farm(user, Permission.RECOMMENDATION_REQUEST, stored):
+        raise HTTPException(403, "farm_access_denied")
+    if farm_id and farm_id != stored:
+        raise HTTPException(422, "field_not_in_farm")
+    return req.model_copy(update={"farm_id": stored})
 
 
 async def farm_scoped(conn, user, where: str, args: list, farm_sql: str) -> tuple[str, list]:

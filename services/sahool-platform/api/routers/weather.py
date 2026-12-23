@@ -19,7 +19,6 @@ from core.authorization import Permission
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from api.idempotency import request_digest
 from api.platform_runtime import require_permission
 from api.service_token_auth import _require_service_token
 from api.weather_advice import (  # noqa: E402 — moved out (router size ratchet)
@@ -41,6 +40,7 @@ from api.weather_service_client import (
     get_weather_tile_series,
     observed_degraded_reasons,
 )
+from api.weather_task_owner import create_weather_task
 from shared.contracts.soil.moisture_policy import MODELLED_SURFACE_MOISTURE_SOURCE as _SM_SRC
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_DRY_M3M3 as _SM_DRY
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_WET_M3M3 as _SM_WET
@@ -2682,53 +2682,9 @@ async def weather_create_task_from_operation_plan(
             weather_decision_id = await _persist_weather_decision_record(
                 conn, user, decision_record
             )
-            # DATA-01 PR-2: the owner (field-management-service) writes the task and its
-            # TASK_CREATED event (its outbox, relayed into events); the point is checked there
-            # too. It commits on its own, so it comes last: a failure above leaves no task, and a
-            # failure here takes the platform's decision record back.
-            from api.routers import tasks as field_task_owner
-
-            key = _weather_task_key(req, idem, draft["recommended_date"])
-            stored = None
-            try:
-                created = await field_task_owner.owner_create_task(
-                    str(user.tenant_id),
-                    {
-                        "field_id": draft["field_id"],
-                        "task_type": draft["task_type"],
-                        "priority": draft["priority"],
-                        "recommended_date": draft["recommended_date"],
-                        "estimated_duration_min": draft["estimated_duration_min"],
-                        "estimated_cost_usd": draft["estimated_cost_usd"],
-                        "assigned_to": draft["assigned_to"],
-                        "notes": draft["notes"],
-                        "source_event_type": draft["source_event_type"],
-                        "source_agent": draft["source_agent"],
-                        "lat": req.lat,
-                        "lon": req.lon,
-                        "event_payload": {
-                            "source": "weather_operation_plan",
-                            "operation": req.operation,
-                        },
-                    },
-                    idempotency_key=key,
-                )
-                replayed = created["replayed"]
-            except field_task_owner.TaskOwnerRefused as refused:
-                # The key covers the whole request, so a different body under it is the same
-                # request with a newer forecast (notes, priority): the stored task answers it.
-                detail = refused.detail if isinstance(refused.detail, dict) else {}
-                if detail.get("code") == "idempotency_key_reused_with_different_request":
-                    stored = await field_task_owner.stored_owner_task(conn, user.tenant_id, key)
-                if stored is None:
-                    raise HTTPException(status_code=refused.status, detail=refused.detail) from None
-                replayed = True
-            except field_task_owner.TaskOwnerUnavailable as unavailable:
-                raise HTTPException(status_code=503, detail=str(unavailable)) from None
-            await field_task_owner.relay_after_owner_write(str(user.tenant_id))
-            task = _row_to_task(
-                stored or field_task_owner.owner_task_row(created["task"])
-            ).model_dump()
+            # Last on purpose: the owner commits on its own (see create_weather_task).
+            row, replayed = await create_weather_task(conn, user, req, draft, idem)
+            task = _row_to_task(row).model_dump()
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
@@ -2864,14 +2820,3 @@ async def weather_tile_series(
 ):
     """BFF facade: weather-service owns tile time-series sampling."""
     return await get_weather_tile_series(z, x, y, layer=layer, hours=hours, model=model)
-
-
-def _weather_task_key(req: WeatherTaskFromPlanRequest, idem: str | None, day: str) -> str:
-    """One owner key per request, the same for each of its retries.
-
-    The client's ``Idempotency-Key`` tells its requests apart; without one, the recommended day
-    does (the same request for another day is another task). The request's own fields are part of
-    the key either way; nothing taken from the forecast is, except that day.
-    """
-    body = req.model_dump(mode="json", exclude={"dry_run"})
-    return "weather-plan:" + request_digest({"request": (idem or "").strip() or day, **body})

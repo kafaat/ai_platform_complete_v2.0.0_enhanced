@@ -28,7 +28,6 @@ from core.outcome_reconciler import (
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
-from api import platform_runtime
 from api.api_models import OutcomeRecordRequest, RecommendationRequest
 from api.command_store import CommandStore
 from api.connection_lease import TenantConnectionLease
@@ -43,11 +42,7 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
-from api.farm_scope import (
-    FARM_SCOPE_UNAVAILABLE,
-    allowed_on_server_farm,
-    require_server_farm_scope,
-)
+from api.farm_scope import on_the_fields_farm
 from api.field_context import _resolve_recommendation_policy
 from api.field_models import FieldRecommendationRequest
 from api.idempotency import _idem_key, _idempotent, model_digest
@@ -173,42 +168,6 @@ from core.recommendation_bridge import (  # noqa: E402
 )
 
 
-async def _on_the_fields_farm(user: UserSchema, req):
-    """``req`` with the farm its field is stored on, after checking the caller may ask for it.
-
-    F180-N06: the farm is derived from ``field_id`` on the server, so leaving it out, or naming
-    another farm the caller holds, never opens a field. The scope is the server's grants whatever
-    ``SAHOOL_FARM_SCOPE_ENFORCE`` says; the owner keeps every farm. A legacy field with no farm
-    recorded is decided on the farm the request names. No database: the scope stays absent and
-    the core refuses a named farm; one that is left out is refused here, except for the owner.
-    """
-    farm_id = req.farm_id or ""
-    owner = getattr(user.role, "value", user.role) == "owner"
-    if platform_runtime._DB_POOL is None:
-        if not farm_id and not owner:
-            raise HTTPException(503, FARM_SCOPE_UNAVAILABLE)
-        return req
-    async with tenant_connection(user) as conn:
-        await require_server_farm_scope(conn, user)
-        field = await conn.fetchrow(
-            "SELECT farm_id FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
-            req.field_id,
-            str(user.tenant_id),
-        )
-    if field is None:
-        if not owner:
-            raise HTTPException(404, "field_not_found")
-        return req
-    stored = field["farm_id"]
-    if stored is None:
-        return req
-    if not allowed_on_server_farm(user, Permission.RECOMMENDATION_REQUEST, stored):
-        raise HTTPException(403, "farm_access_denied")
-    if farm_id and farm_id != stored:
-        raise HTTPException(422, "field_not_in_farm")
-    return req.model_copy(update={"farm_id": stored})
-
-
 async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | None:
     """`AI-RUNTIME-WIRING-01` ② — موضعُ الاستدعاء الإنتاجيّ الوحيد للخطّ المحروس.
 
@@ -274,7 +233,7 @@ async def recommendations(
     # تحقّق tenant isolation
     if req.tenant_id != user.tenant_id:
         raise HTTPException(status_code=403, detail="Cross-tenant recommendation request forbidden")
-    req = await _on_the_fields_farm(user, req)
+    req = await on_the_fields_farm(user, req)
 
     api_req = ApiRequest(
         user=user,
@@ -304,7 +263,7 @@ async def recommendations_for_field(
     المستأجر عبر validate_observations ثمّ نستدعي المحرّك الحقيقيّ نفسه. صدق:
     عند نقص الملاحظات تُعاد توصية «محجوبة/محدودة» تُبيّن ما يلزم قياسه — لا
     سيناريو مفبرَك، وهو السلوك المُصمَّم لبوّابة الجودة."""
-    req = await _on_the_fields_farm(user, req)
+    req = await on_the_fields_farm(user, req)
     import os as _os
     from pathlib import Path as _Path
 
@@ -362,7 +321,7 @@ async def recommendations_for_field(
         payload={
             "tenant_id": user.tenant_id,
             # لا نخلط farm_id بـfield_id (كيانان مختلفان): هذه مزرعة الحقل المخزَّنة خادميّاً
-            # (_on_the_fields_farm)، لا ما يدّعيه العميل؛ "" لحقل قديم بلا مزرعة مسجَّلة.
+            # (on_the_fields_farm)، لا ما يدّعيه العميل؛ "" لحقل قديم بلا مزرعة مسجَّلة.
             "farm_id": req.farm_id,
             "field_id": req.field_id,
             "crop": req.crop,
