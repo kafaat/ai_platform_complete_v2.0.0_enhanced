@@ -41,6 +41,7 @@ low,sahool-platform,function,_patch_engine_gdd,services/sahool-platform/tests/te
 low,sahool-platform,function,_patch_engine_gdd,services/sahool-platform/tests/test_crop_twin_server_spectral.py,20,0,review_before_delete,False,False,True
 low,sahool-platform,function,_patch_engine_gdd,services/sahool-platform/tests/test_decision_lineage_endpoints.py,32,0,review_before_delete,False,False,True
 low,sahool-platform,function,registry_cleanup,services/sahool-platform/tests/test_event_upcasting.py,19,0,review_before_delete,False,False,True
+low,sahool-platform,function,_fixed_clock,services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py,27,0,review_before_delete,False,False,True
 low,sahool-platform,function,_stub_field_state_refresh,services/sahool-platform/tests/test_lab_sampling_router.py,15,0,review_before_delete,False,False,True
 low,sahool-platform,function,_reset_breaker,services/sahool-platform/tests/test_openmeteo_circuit.py,21,0,review_before_delete,False,False,True
 low,sahool-platform,function,_service_env,services/sahool-platform/tests/test_pest_guardrails_gate.py,67,0,review_before_delete,False,False,True
