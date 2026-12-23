@@ -225,3 +225,60 @@ def test_refusals_write_nothing():
         assert count == 0
 
     _run(case)
+
+
+def test_one_key_reused_on_another_source_is_a_conflict_not_the_first_sample():
+    """Review of #2001: the request digest is scoped by the source in the path."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source_a, _ = await seed(tenant)
+        source_b, _ = await seed(tenant)
+        act(tenant)
+        body = {"sampled_at": datetime.now(UTC).isoformat(), "ec_ds_m": "1.4"}
+        key = str(uuid.uuid4())
+        first = await _post(client, source_a, body, key)
+        again = await _post(client, source_b, body, key)
+        assert first.status_code == 201
+        assert again.status_code == 409, again.text
+        on_b = await admin.fetchval(
+            "SELECT count(*) FROM irrigation_water_quality_samples WHERE water_source_id = $1",
+            uuid.UUID(source_b),
+        )
+        assert on_b == 0
+
+    _run(case)
+
+
+def test_a_decision_grade_sample_needs_decision_approve(monkeypatch):
+    """No current role holds IRRIGATION_MANAGE without DECISION_APPROVE, so the check is
+    defensive today; this proves it holds if a role ever separates the two."""
+    import core.authorization as authorization
+
+    real = authorization.has_permission
+    monkeypatch.setattr(
+        authorization,
+        "has_permission",
+        lambda user, perm: (
+            False if perm == authorization.Permission.DECISION_APPROVE else real(user, perm)
+        ),
+    )
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, _ = await seed(tenant)
+        act(tenant)
+        body = {
+            "sampled_at": datetime.now(UTC).isoformat(),
+            "quality": "certified",
+            "ec_ds_m": "1",
+            "laboratory": "Synthetic Lab",
+            "report_ref": "R-1",
+        }
+        resp = await _post(client, source, body)
+        assert resp.status_code == 403, resp.text
+        assert resp.json()["detail"] == {
+            "error": "water_quality_decision_grade_needs_decision_approve"
+        }
+
+    _run(case)

@@ -597,7 +597,9 @@ async def record_water_quality_sample(
                     actor_id=str(user.user_id),
                     tenant_id=str(user.tenant_id),
                     payload={"water_source_id": source_id},
-                    request_digest=model_digest(req),
+                    # The source is part of the request: one key reused on another source is
+                    # a 409 payload mismatch, never A's sample returned for B.
+                    request_digest=model_digest(req, source_id),
                 )
             return await _work()
     except HTTPException:

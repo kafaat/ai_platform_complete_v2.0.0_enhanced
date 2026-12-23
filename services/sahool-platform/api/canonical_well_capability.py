@@ -479,6 +479,8 @@ def well_capability_to_mpc_constraints(
 # * Append-only: a correction is a new sample. The reader takes the latest eligible sample.
 WQ_DECISION_GRADE_QUALITIES = frozenset({"field_validated", "certified"})
 WQ_SAMPLED_AT_SKEW = timedelta(minutes=5)
+#: A laboratory sample older than this is a typing error, not an observation.
+WQ_EARLIEST_SAMPLED_AT = datetime(1950, 1, 1, tzinfo=UTC)
 #: SAR from a laboratory is rounded; a difference above both bounds is a contradiction.
 WQ_SAR_ABSOLUTE_TOLERANCE = Decimal("0.1")
 WQ_SAR_RELATIVE_TOLERANCE = Decimal("0.05")
@@ -531,6 +533,8 @@ def water_quality_sample_problem(req: WaterQualitySampleRequest, now: datetime) 
         return "water_quality_no_observation"
     if req.sampled_at > now + WQ_SAMPLED_AT_SKEW:
         return "water_quality_sampled_in_future"
+    if req.sampled_at < WQ_EARLIEST_SAMPLED_AT:
+        return "water_quality_sampled_at_implausible"
     if req.quality in WQ_DECISION_GRADE_QUALITIES and not (req.laboratory and req.report_ref):
         return "water_quality_decision_grade_needs_laboratory_report"
     ions = [getattr(req, name) for name in WQ_IONS]

@@ -107,3 +107,23 @@ def test_evidence_names_the_recorder_and_the_decision_grade_approver():
 def test_the_decision_grade_labels_are_the_ones_the_salinity_gate_accepts():
     storable = {"estimated", "measured", "field_validated", "certified"}  # v170 CHECK
     assert wq.WQ_DECISION_GRADE_QUALITIES == wq.DECISION_GRADE_SAMPLE_QUALITIES & storable
+
+
+def test_the_sar_tolerance_is_the_larger_of_a_tenth_and_five_percent():
+    ions = {"sodium_meq_l": Decimal(10), "calcium_meq_l": Decimal(3), "magnesium_meq_l": Decimal(5)}
+    # computed SAR 5.0: tolerance max(0.1, 0.25) = 0.25
+    assert wq.water_quality_sample_problem(_req(sar=Decimal("5.25"), **ions), NOW) is None
+    assert wq.water_quality_sample_problem(_req(sar=Decimal("5.26"), **ions), NOW) == (
+        "water_quality_sar_contradicts_ions"
+    )
+    # computed SAR 1.0 (Na 1, Ca 1, Mg 1): the absolute floor 0.1 applies
+    small = {"sodium_meq_l": Decimal(1), "calcium_meq_l": Decimal(1), "magnesium_meq_l": Decimal(1)}
+    assert wq.water_quality_sample_problem(_req(sar=Decimal("1.1"), **small), NOW) is None
+    assert wq.water_quality_sample_problem(_req(sar=Decimal("1.11"), **small), NOW) == (
+        "water_quality_sar_contradicts_ions"
+    )
+
+
+def test_an_implausibly_old_sample_date_is_refused():
+    old = _req(ec_ds_m=Decimal(1), sampled_at=datetime(1, 1, 1, tzinfo=UTC))
+    assert wq.water_quality_sample_problem(old, NOW) == "water_quality_sampled_at_implausible"
