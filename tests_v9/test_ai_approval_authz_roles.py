@@ -235,6 +235,57 @@ def test_audit_failure_after_resume_is_recoverable_by_the_same_approver_only(cli
     assert other.status_code == 409
 
 
+def _audit_down(_rec):
+    raise RuntimeError("redis down: secret payload")
+
+
+@pytest.mark.parametrize(("action", "status"), [("approve", "approved"), ("deny", "denied")])
+def test_a_failed_decision_audit_is_reported_and_completed_by_the_same_approver(
+    client, monkeypatch, caplog, action, status
+):
+    """The decision commits before its audit. A failed audit write used to answer 500, and the
+    retry 409, so the decision stood with no audit record at all."""
+    M._APPROVAL_STORE.create(_record())
+    path = f"/v1/approvals/{action}"
+    audits: list[dict] = []
+    monkeypatch.setattr(M, "_save_agent_tool_audit", _audit_down)
+    failed = client.post(
+        path, json={"approval": {"id": "apr_1"}, "reason": "first reason"}, headers=_hdr()
+    )
+    assert failed.status_code == 503
+    assert failed.json()["detail"] == "approval_decided_audit_unavailable"
+    decided = M._APPROVAL_STORE.get("apr_1")
+    assert decided["status"] == status
+    assert any("apr_1" in r.getMessage() and r.levelname == "ERROR" for r in caplog.records)
+    assert "secret payload" not in caplog.text
+
+    monkeypatch.setattr(M, "_save_agent_tool_audit", audits.append)
+    other = client.post(path, json={"approval": {"id": "apr_1"}}, headers=_hdr("approver-2"))
+    assert other.status_code == 409 and audits == []
+    again = client.post(
+        path,
+        json={"approval": {"id": "apr_1", "comment": "not stored"}, "reason": "another reason"},
+        headers=_hdr(),
+    )
+    assert again.status_code == 200 and again.json()["replayed"] is True
+    assert "comment" not in again.json()["approval"]
+    assert M._APPROVAL_STORE.get("apr_1") == decided  # no second decision
+    (audit,) = audits
+    assert (audit["outcome"], audit["user_id"]) == (status, "approver-1")
+    assert audit["timestamp"] == decided["decided_at"]
+    if action == "deny":
+        assert audit["result_summary"] == "first reason"
+
+
+def test_a_decision_is_not_marked_replayed_the_first_time(client):
+    M._APPROVAL_STORE.create(_record())
+    first = client.post("/v1/approvals/approve", json={"approval": {"id": "apr_1"}}, headers=_hdr())
+    assert first.status_code == 200 and "replayed" not in first.json()
+    # The opposite decision is not a retry, even from the same approver.
+    deny = client.post("/v1/approvals/deny", json={"approval": {"id": "apr_1"}}, headers=_hdr())
+    assert deny.status_code == 409
+
+
 # --- Pending read (owner decision, 9 Dec 2026: hybrid) --------------------------------------
 # Before: GET /v1/approvals/pending required only an authenticated user of the tenant, so a
 # farmer or viewer read every pending request of the tenant, including other users' and the

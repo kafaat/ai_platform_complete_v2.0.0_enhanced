@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 from contextlib import asynccontextmanager, suppress
@@ -53,6 +54,8 @@ from .approval_authz import (
     visible_pending,
 )
 from .approval_authz import approved_resume_envelope as _approved_resume_envelope
+
+logger = logging.getLogger("ai_agronomist.main")
 
 VERSION = "2026.2-e2e-runtime"
 RAG_BASE_URL = os.getenv("RAG_BASE_URL", "http://sahool-rag-retrieval:8000")
@@ -138,6 +141,34 @@ def _approval_for_decision(incoming: dict[str, Any], *, tenant: str) -> dict[str
     return approval_for_decision(_APPROVAL_STORE, incoming, tenant=tenant)
 
 
+async def _retried_decision(
+    base: dict[str, Any], status: str, user_id: str
+) -> dict[str, Any] | None:
+    """The stored decision when its own approver repeats it (its audit write may have failed)."""
+    if base.get("status") != status or str(base.get("decided_by") or "") != user_id:
+        return None
+    return await asyncio.to_thread(read_approval, _APPROVAL_STORE, str(base.get("id") or ""))
+
+
+async def _audit_decision(approval_id: Any, record: dict[str, Any]) -> None:
+    """Audit a decision that is already committed.
+
+    A failure cannot undo it, so the answer says what happened (503
+    ``approval_decided_audit_unavailable``) and the same approver's retry writes the audit
+    and gets the decision back. Anyone else still gets 409.
+    """
+    try:
+        await asyncio.to_thread(_save_agent_tool_audit, record)
+    except Exception as exc:  # noqa: BLE001 — any store failure leaves the audit unconfirmed
+        logger.error(
+            "approval %s is decided (%s) but its audit record was not written: %s",
+            approval_id,
+            record["outcome"],
+            type(exc).__name__,
+        )
+        raise HTTPException(503, "approval_decided_audit_unavailable") from exc
+
+
 class ApprovalDecisionRequest(BaseModel):
     approval: dict[str, Any]
     approver: str = Field(default="human", max_length=120)
@@ -220,18 +251,21 @@ async def approve_tool_request(
         _APPROVAL_STORE, base, request, tenant, user_id, _role
     )
     refuse_self_approval(base, user_id)
-    try:
-        decided = approval.approve(
-            base,
-            approver=user_id,
-            decided_at=_utc_timestamp(),
-        )
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    await asyncio.to_thread(_commit_decision, decided, tenant=tenant)
+    decided = await _retried_decision(base, approval.STATUS_APPROVED, user_id)
+    replayed = decided is not None
+    if decided is None:
+        try:
+            decided = approval.approve(
+                base,
+                approver=user_id,
+                decided_at=_utc_timestamp(),
+            )
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        await asyncio.to_thread(_commit_decision, decided, tenant=tenant)
     envelope = _approved_resume_envelope(decided, draft)
-    await asyncio.to_thread(
-        _save_agent_tool_audit,
+    await _audit_decision(
+        decided.get("id"),
         {
             "tool": decided.get("tool"),
             "params": decided.get("params") if isinstance(decided.get("params"), dict) else {},
@@ -255,6 +289,7 @@ async def approve_tool_request(
         "approval": scouting_drafts.public_approval(decided, draft),
         "executes_tool": False,
         "resume": envelope,
+        **({"replayed": True} if replayed else {}),
     }
 
 
@@ -274,18 +309,22 @@ async def deny_tool_request(
     draft = await scouting_drafts.authorize_review(
         _APPROVAL_STORE, base, request, tenant, user_id, _role
     )
-    try:
-        decided = approval.deny(
-            base,
-            approver=user_id,
-            decided_at=_utc_timestamp(),
-            reason=req.reason or "denied_by_user",
-        )
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    await asyncio.to_thread(_commit_decision, decided, tenant=tenant)
-    await asyncio.to_thread(
-        _save_agent_tool_audit,
+    decided = await _retried_decision(base, approval.STATUS_DENIED, user_id)
+    replayed = decided is not None
+    if decided is None:
+        try:
+            decided = approval.deny(
+                base,
+                approver=user_id,
+                decided_at=_utc_timestamp(),
+                reason=req.reason or "denied_by_user",
+            )
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        await asyncio.to_thread(_commit_decision, decided, tenant=tenant)
+    reason = decided.get("deny_reason")  # a retry repeats the recorded reason, not a new one
+    await _audit_decision(
+        decided.get("id"),
         {
             "tool": decided.get("tool"),
             "params": decided.get("params") if isinstance(decided.get("params"), dict) else {},
@@ -300,16 +339,17 @@ async def deny_tool_request(
             if isinstance(decided.get("params"), dict)
             else None,
             "input_hash": decided.get("input_hash"),
-            "result_summary": req.reason or "denied_by_user",
-            "result": {"reason": req.reason or "denied_by_user"}
+            "result_summary": reason,
+            "result": {"reason": reason}
             if draft is None
-            else {"reason": req.reason or "denied_by_user", "approval_id": draft.approval_id},
+            else {"reason": reason, "approval_id": draft.approval_id},
         },
     )
     return {
         "status": "denied",
         "approval": scouting_drafts.public_approval(decided, draft),
         "executes_tool": False,
+        **({"replayed": True} if replayed else {}),
     }
 
 
