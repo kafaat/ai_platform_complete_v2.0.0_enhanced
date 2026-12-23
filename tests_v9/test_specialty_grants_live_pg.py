@@ -317,17 +317,19 @@ def test_owner_cannot_forge_an_actor_or_grant_itself():
                     T1,
                 ),
             )
-        with pytest.raises(asyncpg.CheckViolationError):
-            await _as(
-                live,
-                owner,
-                lambda c: c.execute(
-                    "INSERT INTO user_specialty_events (tenant_id, user_id, specialty, action,"
-                    " actor_user_id, reason) VALUES ($1::uuid, '45', 'soil', 'grant', '45',"
-                    " 'granting myself')",
-                    T1,
-                ),
-            )
+        for myself in ("45", "45 ", " 45"):  # spacing does not make another person
+            with pytest.raises(asyncpg.CheckViolationError):
+                await _as(
+                    live,
+                    owner,
+                    lambda c, u=myself: c.execute(
+                        "INSERT INTO user_specialty_events (tenant_id, user_id, specialty, action,"
+                        " actor_user_id, reason) VALUES ($1::uuid, $2, 'soil', 'grant', '45',"
+                        " 'granting myself')",
+                        T1,
+                        u,
+                    ),
+                )
 
     _run(body)
 

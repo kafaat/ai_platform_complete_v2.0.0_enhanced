@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS user_specialty_events (
     reason TEXT NOT NULL CHECK (length(btrim(reason)) BETWEEN 10 AND 2000),
     expires_at TIMESTAMPTZ,
     recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT user_specialty_no_self_grant CHECK (actor_user_id <> user_id),
+    CONSTRAINT user_specialty_no_self_grant CHECK (btrim(actor_user_id) <> btrim(user_id)),
     CONSTRAINT user_specialty_revoke_has_no_expiry CHECK (action = 'grant' OR expires_at IS NULL)
 );
 COMMENT ON TABLE user_specialty_events IS

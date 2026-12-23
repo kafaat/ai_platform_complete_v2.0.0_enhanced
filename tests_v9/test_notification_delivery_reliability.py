@@ -518,6 +518,9 @@ PLATFORM = ROOT / "services" / "sahool-platform"
 def notifications_router():
     import sys
 
+    # The notification rollout job runs this file with the agent's dependencies alone; the
+    # platform's route is tested where the platform is installed (the unit suite).
+    pytest.importorskip("numpy", reason="needs the platform's dependencies")
     if str(PLATFORM) not in sys.path:
         sys.path.insert(0, str(PLATFORM))
     import api.main  # noqa: F401 - the router's models are rebuilt by the app import

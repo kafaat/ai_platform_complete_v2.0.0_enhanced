@@ -714,6 +714,7 @@ def test_shadow_retrieval_sends_the_same_scope_and_size_as_the_direct_set(monkey
         "logger": logging.getLogger("test-shadow"),
         "hashlib": __import__("hashlib"),
         "Document": object,
+        "_rag_retrieval_headers": lambda tenant_id, _path: {"X-Tenant-Id": tenant_id},
     }
     fns = _exec_main_functions({"_shadow_canonical_retrieval", "_retrieval_fingerprint"}, namespace)
     direct = [_Doc(f"doc {i}") for i in range(20)]

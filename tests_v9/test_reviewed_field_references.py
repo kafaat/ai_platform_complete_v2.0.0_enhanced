@@ -16,6 +16,7 @@ from scripts.staging import ingest_approved_references as cli
 from shared.ai import reviewed_references as reviewed
 from shared.ai.reference_approvals import content_digest, index_approvals
 from shared.ai.seed_claims import partition_generation_references
+from tests_v9.service_module import received_request
 from tests_v9.test_local_ai_rag_upload_field_scope import Stack, _compile
 from tests_v9.test_reference_approval_manifest import approval_record, manifest_of
 
@@ -228,7 +229,10 @@ def test_reserved_quarantine_cannot_be_written(monkeypatch):
     with pytest.raises(HTTPException) as failure:
         asyncio.run(
             stack.rag.ingest(
-                stack.rag.IngestRequest(chunks=[chunk]), x_tenant_id=tenant, _token=None
+                stack.rag.IngestRequest(chunks=[chunk]),
+                received_request("/v1/ingest", {"X-Tenant-Id": tenant}),
+                x_tenant_id=tenant,
+                _token=None,
             )
         )
     assert failure.value.status_code == 403 and not stack.stored()

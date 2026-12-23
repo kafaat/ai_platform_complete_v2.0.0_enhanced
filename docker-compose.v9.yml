@@ -933,6 +933,9 @@ services:
       # One proxy appends (sahool-nginx; this port is not published), so read exactly one hop.
       PLATFORM_TRUSTED_PROXY_CIDRS: ${PLATFORM_TRUSTED_PROXY_CIDRS:-default}
       PLATFORM_TRUSTED_PROXY_HOPS: ${PLATFORM_TRUSTED_PROXY_HOPS:-1}
+      # F180-N04 (ADR-0052): one switch for this service, which checks the specialty, and for
+      # decision-service, which checks the separation of duties; off by default.
+      SAHOOL_SPECIALTY_ENFORCE: ${SAHOOL_SPECIALTY_ENFORCE:-0}
       # Only a request carrying nginx's edge token may name the client; other callers on
       # sahool-internal are keyed on their own connection address.
       PLATFORM_EDGE_TOKEN: ${PLATFORM_EDGE_TOKEN:?PLATFORM_EDGE_TOKEN required — 32+ chars of A-Z a-z 0-9 _ -, shared by nginx and sahool-platform only}

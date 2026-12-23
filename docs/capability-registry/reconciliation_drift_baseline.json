@@ -124,7 +124,7 @@
     {
       "decision": "Ratchet lowered 2026-12-23 in the permissions carrier: the stale entry is retired, no promotion.",
       "retired": {
-        "SEC-002:declared_above_evidence:evidence-maturity": "The carrier adds tests_v9/test_internal_tenant_assertion_live_pg.py (integration, its own CI step), which checks on live PostgreSQL that the asserted tenant is the tenant RLS scopes to. Assessed maturity rose 1 -> 3 and equals the declared 3; declared is unchanged, and runtime and production stay unverified."
+        "SEC-002:declared_above_evidence:evidence-maturity": "The live test tests_v9/test_internal_tenant_assertion_live_pg.py was already on main; the carrier links the local-ai-rag routes to it. Assessed maturity rose 1 -> 3 and equals the declared 3; declared is unchanged, and runtime and production stay unverified."
       }
     }
   ],

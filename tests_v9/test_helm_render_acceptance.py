@@ -55,11 +55,12 @@ def _values(overlay: str) -> dict:
     return _deep_merge(base, extra)
 
 
-def _helm(command: str, overlay: str) -> subprocess.CompletedProcess:
+def _helm(command: str, overlay: str, *extra: str) -> subprocess.CompletedProcess:
     args = ["helm", command]
     if command == "template":
         args.append("sahool")
     args += [str(CHART), "-f", str(CHART / "values.yaml"), "-f", str(CHART / overlay)]
+    args += extra
     return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", check=False)
 
 
@@ -116,6 +117,34 @@ def test_rendered_advisor_and_platform_share_assertion_key_and_id(overlay: str) 
             assert [entry for entry in env if entry["name"] == name] == [
                 {"name": name, "valueFrom": {"secretKeyRef": secret}}
             ]
+
+
+@needs_helm
+@pytest.mark.parametrize(
+    ("args", "value"), [((), "false"), (("--set", "global.specialtyEnforce=true"), "true")]
+)
+@pytest.mark.parametrize("overlay", OVERLAYS)
+def test_one_specialty_switch_renders_into_both_services(overlay: str, args, value: str) -> None:
+    result = _helm("template", overlay, *args)
+    assert result.returncode == 0, result.stderr
+    name, rendered = "SAHOOL_SPECIALTY_ENFORCE", {}
+    docs = [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+    for workload, deployment in _by_kind(docs, "Deployment").items():
+        for entry in deployment["spec"]["template"]["spec"]["containers"][0].get("env", []):
+            if entry["name"] == name:
+                rendered.setdefault(workload, []).append(entry["value"])
+    assert rendered == {"sahool-platform": [value], "sahool-decision-service": [value]}
+
+
+@needs_helm
+def test_a_service_cannot_set_the_specialty_switch_alone() -> None:
+    result = _helm(
+        "template",
+        OVERLAYS[0],
+        "--set-string",
+        "workloads.sahool-decision-service.env.SAHOOL_SPECIALTY_ENFORCE=1",
+    )
+    assert result.returncode != 0 and "global.specialtyEnforce" in result.stderr
 
 
 @needs_helm

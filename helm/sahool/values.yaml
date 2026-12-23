@@ -6,6 +6,9 @@ global:
   requireRuntimeAppRole: true
   runtimeDatabaseRole: sahool_app
   jobsDatabaseRole: sahool_jobs
+  # F180-N04 (ADR-0052): one switch for sahool-platform (checks the specialty) and
+  # sahool-decision-service (checks the separation of duties). Turning it on is an owner decision.
+  specialtyEnforce: false
   secretRefs:
     databaseUrl: sahool-database-url
     jobsDatabaseUrl: sahool-jobs-database-url
@@ -156,6 +159,8 @@ workloads:
     publicHttpsEgress: true
     env:
       SERVICE_NAME: sahool-platform
+      # DATA-01: task writes go to their owner; without the address the platform answers 503.
+      FIELD_SERVICE_URL: http://sahool-field-management:8000
       RUNTIME_ROLE_REQUIRED: "sahool_app"
       # W2-02: AC-1 is required in production; the platform refuses to boot with it required
       # and the server-side composer off (agronomic_context_startup_error).
@@ -169,6 +174,7 @@ workloads:
       PLATFORM_TENANT_ASSERTION_KEY: platformTenantAssertionKey
       PLATFORM_TENANT_ASSERTION_KEY_ID: platformTenantAssertionKeyId
       PLATFORM_TENANT_ASSERTION_REDIS_URL: platformTenantAssertionRedisUrl
+      FIELD_SERVICE_TENANT_ASSERTION_KEY: fieldServiceTenantAssertionKey
       RAG_RETRIEVAL_TENANT_ASSERTION_KEY: ragRetrievalTenantAssertionKey
       SAHOOL_AGENT_TOKEN: agentToken
       REDIS_URL: redisUrl
@@ -425,7 +431,7 @@ workloads:
       SERVICE_NAME: sahool-field-management
       # Compose default. Production readiness fails on an empty allowlist
       # (services/field-management-service/main.py readyz).
-      FIELD_SERVICE_ALLOWED_CALLERS: vegetation-analysis-service,video-processor,remote-sensing-workspace-bff
+      FIELD_SERVICE_ALLOWED_CALLERS: vegetation-analysis-service,video-processor,remote-sensing-workspace-bff,sahool-platform
       FIELD_SERVICE_TENANT_ASSERTION_KEY_ID: current
     secretEnv:
       # Runtime role sahool_app, as in compose.

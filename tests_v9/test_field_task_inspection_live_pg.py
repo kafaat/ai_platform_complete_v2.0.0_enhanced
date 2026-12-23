@@ -379,6 +379,7 @@ class Live:
                     "scout_photo_evidence",
                     "scouting_pins",
                     "fields",
+                    "farm_access_grants",
                     "farms",
                     "users",
                 ):
@@ -2056,8 +2057,20 @@ def test_an_expense_link_needs_the_tasks_farm_and_field():
                 trace.json()["expenses_by_currency"],
             )
             # The farm book (platform) filters by the linked task through the link overlay.
+            # F180-N06: a manager sees the farms the server grants; without a grant, none.
             live.platform_user("manager", "manager")
-            book = await live.platform.get("/api/v1/farm-book/entries", params={"task_id": task})
+            page = {"task_id": task}
+            none = await live.platform.get("/api/v1/farm-book/entries", params=page)
+            out["book_no_grant"] = (none.status_code, none.json()["items"])
+            await live.admin.execute(
+                "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                " VALUES ($1::uuid, $2, $3, 'test')",
+                live.tenant,
+                live.users[(live.tenant, "manager")],
+                live.farm,
+            )
+            live.platform_user("manager", "manager")
+            book = await live.platform.get("/api/v1/farm-book/entries", params=page)
             out["book"] = (
                 book.status_code,
                 sorted(
@@ -2099,6 +2112,7 @@ def test_an_expense_link_needs_the_tasks_farm_and_field():
     assert out["correction"] == (422, "original_expense_required")
     assert out["trace"][:2] == (200, True)
     assert out["trace"][2] == {"YER": "0.00"}  # the expense and its correction cancel
+    assert out["book_no_grant"] == (200, [])
     assert out["book"][0] == 200 and out["book"][1] == out["book"][2], out["book"]
     assert out["control"] == out["stray"]
 

@@ -35,7 +35,10 @@ def test_ai_rejects_client_supplied_current_field_state_without_service_token():
 
 def test_ai_forwards_trusted_tenant_to_kg_and_rag():
     src = read_service("services/ai_agronomist")
-    assert 'headers={"X-Tenant-Id": tenant_id}' in src
+    # F180-N06 (ADR-0053): each hop signs the trusted tenant (test_permissions_carrier_wiring
+    # feeds what is sent into both receivers).
+    for hop in ("KNOWLEDGE_GRAPH", "RAG_RETRIEVAL"):
+        assert f'"{hop}_TENANT_ASSERTION_KEY"' in src
     assert "resolve_trusted_tenant(x_tenant_id, req.tenant_id)" in src
 
 

@@ -112,6 +112,7 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
             "DECISION_REQUIRE_AGRONOMIC_CONTEXT",
             "DECISION_REQUIRE_AUTH_TOKEN",
             "DECISION_REQUIRE_SEPARATION_OF_DUTIES",
+            "DECISION_REQUIRE_SIGNED_APPROVER",
             "DECISION_REQUIRE_SOIL_EVIDENCE_GATE",
             "DECISION_REQUIRE_SOIL_PROFILE",
             "DECISION_SERVICE_ALLOW_SCHEMA_CHANGE",
@@ -125,8 +126,14 @@ _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
             "DEPLOY_BUILD_SHA",
             "ENVIRONMENT",
             "IRR_F01_RESERVATION_ENFORCE_ACTIVATION",
+            # The approver token is verified with keys held here (PEM, HMAC), never fetched.
+            "JWT_PUBLIC_KEY",
+            "JWT_SECRET",
             "RUNTIME_WORK_LEASE_SECONDS",
+            "SAHOOL_AGENT_TOKEN",
+            "SAHOOL_ALLOW_HS256_IN_PROD",
             "SAHOOL_ENV",
+            "SEASON_EDGE_HMAC_KEY",
         }
     ),
     "sahool-field-management": frozenset(

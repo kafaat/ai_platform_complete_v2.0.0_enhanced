@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -270,14 +271,18 @@ def _token(user: str, tenant: str = TENANT) -> str:
 def review(monkeypatch):
     """POST a review the way the platform's client does; returns (response, reviewed_by list)."""
     service = ROOT / "services" / "decision-service"
+    # Other suites load other services' modules under the same top-level names (persistence,
+    # agronomic_context, ...): this service imports its own, and leaves none behind.
+    own = {p.stem for p in service.iterdir() if p.suffix == ".py" or p.is_dir()} - {"tests"}
+    outside = {n: m for n, m in sys.modules.items() if n.split(".")[0] in own}
+    for name in outside:
+        del sys.modules[name]
     monkeypatch.syspath_prepend(str(service))
     monkeypatch.setenv("DECISION_SERVICE_AUTH_TOKEN", SERVICE_TOKEN)
     monkeypatch.setenv("DECISION_SERVICE_TOKEN", SERVICE_TOKEN)
     monkeypatch.setenv("DECISION_REQUIRE_SIGNED_APPROVER", "true")
     monkeypatch.delenv("JWT_PUBLIC_KEY", raising=False)
     monkeypatch.delenv("SAHOOL_SPECIALTY_ENFORCE", raising=False)
-    for name in ("persistence", "main"):  # other suites load modules of the same names
-        monkeypatch.delitem(sys.modules, name, raising=False)
     main = _load("carrier_decision_main", service / "main.py")
     client = _load(
         "carrier_decision_client",
@@ -313,7 +318,11 @@ def review(monkeypatch):
         )
         return response, reviewers
 
-    return post
+    post.main = main
+    yield post
+    for name in [n for n in sys.modules if n.split(".")[0] in own]:
+        del sys.modules[name]
+    sys.modules.update(outside)
 
 
 def test_the_reviewer_of_record_is_the_signed_user(review):
@@ -365,6 +374,30 @@ def test_a_user_token_in_authorization_does_not_replace_the_service_credential(r
     assert response.status_code == 401 and reviewers == []
 
 
+def test_production_needs_a_signed_approver_whatever_the_flag_says(review, monkeypatch):
+    monkeypatch.setenv("DECISION_REQUIRE_SIGNED_APPROVER", "false")
+    monkeypatch.setattr(review.main, "_is_production", lambda: True)
+    response, reviewers = review(reviewed_by="expert-1")
+    assert (response.status_code, response.json()["detail"]) == (401, "verified_approver_required")
+    assert reviewers == []
+
+
+def test_one_specialty_switch_reaches_the_platform_and_decision_service():
+    """The platform checks the specialty, decision-service the separation of duties (ADR-0052):
+    a switch that reached one of them would skip the other check silently."""
+    import yaml
+
+    flag, services = "SAHOOL_SPECIALTY_ENFORCE", ("sahool-platform", "sahool-decision-service")
+    compose = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))
+    assert {compose["services"][s]["environment"].get(flag) for s in services} == {
+        "${SAHOOL_SPECIALTY_ENFORCE:-0}"
+    }
+    values = yaml.safe_load((ROOT / "helm/sahool/values.yaml").read_text(encoding="utf-8"))
+    assert values["global"]["specialtyEnforce"] is False
+    template = (ROOT / "helm/sahool/templates/deployments.yaml").read_text(encoding="utf-8")
+    assert f'(list "{services[0]}" "{services[1]}")' in template and f"- name: {flag}" in template
+
+
 # ── the platform route: the signed identity must be the JWT user ─────────────────────────────
 def _request(authorization: str | None):
     from starlette.requests import Request
@@ -391,3 +424,18 @@ def test_the_platform_approver_is_the_signed_user_of_the_request(platform_path, 
     with pytest.raises(HTTPException) as refused:
         _approver_identity(_request(None), user)
     assert refused.value.status_code == 401
+
+
+def test_helm_lets_the_platform_reach_the_task_owner():
+    """The platform writes tasks through field-management: address, key and allowlist."""
+    import yaml
+
+    tasks = (ROOT / "services/sahool-platform/api/routers/tasks.py").read_text(encoding="utf-8")
+    caller = re.search(r'^OWNER_CALLER = "([^"]+)"$', tasks, re.M)[1]
+    values = yaml.safe_load((ROOT / "helm/sahool/values.yaml").read_text(encoding="utf-8"))
+    platform = values["workloads"]["sahool-platform"]
+    owner = values["workloads"]["sahool-field-management"]
+    key = "FIELD_SERVICE_TENANT_ASSERTION_KEY"
+    assert platform["env"]["FIELD_SERVICE_URL"] == f"http://sahool-field-management:{owner['port']}"
+    assert platform["secretEnv"][key] == owner["secretEnv"][key]
+    assert caller in owner["env"]["FIELD_SERVICE_ALLOWED_CALLERS"].split(",")
