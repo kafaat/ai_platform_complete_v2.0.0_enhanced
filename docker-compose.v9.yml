@@ -257,6 +257,11 @@ services:
       # stack runs before agronomic context/soil profiles are populated.
       AGRIAI_STRICT_CONTEXT: ${AGRIAI_STRICT_CONTEXT:-false}
       AGRIAI_PRODUCTION_MODE: ${AGRIAI_PRODUCTION_MODE:-false}
+      # ADR-0056 §3: an invalid value stops the service at startup. Keep the request deadline
+      # under the supervisor's 20 s HTTP client timeout.
+      AGRIAI_SIMULATION_TIMEOUT_S: ${AGRIAI_SIMULATION_TIMEOUT_S:-10}
+      AGRIAI_REQUEST_DEADLINE_S: ${AGRIAI_REQUEST_DEADLINE_S:-18}
+      AGRIAI_MAX_CONCURRENT_SIMULATIONS: ${AGRIAI_MAX_CONCURRENT_SIMULATIONS:-2}
       EDGE_READINESS_MODE: ${EDGE_READINESS_MODE:-partial}
       EDGE_PRODUCTION_REQUIRED: ${EDGE_PRODUCTION_REQUIRED:-false}
       SENTINEL_HUB_MCP_URL: http://sahool-sentinel-hub-mcp:8000

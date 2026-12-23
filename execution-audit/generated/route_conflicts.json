@@ -94,7 +94,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 63,
+          "line": 148,
           "method": "GET",
           "module": "services/agriai-engine/main.py",
           "path": "/health",
@@ -253,7 +253,7 @@
         },
         {
           "function": "healthz",
-          "line": 58,
+          "line": 143,
           "method": "GET",
           "module": "services/agriai-engine/main.py",
           "path": "/healthz",
@@ -500,7 +500,7 @@
       "registrations": [
         {
           "function": "metrics",
-          "line": 94,
+          "line": 183,
           "method": "GET",
           "module": "services/agriai-engine/main.py",
           "path": "/metrics",
@@ -635,7 +635,7 @@
         },
         {
           "function": "readyz",
-          "line": 68,
+          "line": 153,
           "method": "GET",
           "module": "services/agriai-engine/main.py",
           "path": "/readyz",
@@ -882,7 +882,7 @@
       "registrations": [
         {
           "function": "runtime_evidence_identity",
-          "line": 101,
+          "line": 190,
           "method": "GET",
           "module": "services/agriai-engine/main.py",
           "path": "/runtime-identity",
@@ -1194,7 +1194,7 @@
       "registrations": [
         {
           "function": "recommend",
-          "line": 275,
+          "line": 733,
           "method": "POST",
           "module": "services/agriai-engine/main.py",
           "path": "/v1/recommend",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1173,
-  "route_inventory_sha256": "4044066a6c540c8e8791f1cd1391bf8ac14006fb2eee469093b0e20b298c361b",
+  "route_inventory_sha256": "b12b2a2663066fec7ef843bb80c8398609f7e5468ebe30f5e0d361379740ba81",
   "runtime_verified": false,
   "schema_version": 1
 }

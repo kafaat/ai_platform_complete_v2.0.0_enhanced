@@ -11149,6 +11149,93 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
   1. وزن BM25 0.9 لا يثبت ضعف التضمين العربيّ: قد يكون من إعداد سابق أو طبيعة الوثائق. لا تُغيَّر الأوزان قبل قياس BM25 منفرداً والكثيف منفرداً والهجين الحاليّ وأوزان بديلة (Recall@K وnDCG) على مجموعة تقييم عربيّة زراعيّة.
   2. درجة RRF ترتيبٌ لا احتمالُ صلة معايَر، فلا تُعتمد عليها عتبةٌ ثابتة اعتباطيّة. معيار الصلة يُعايَر بأمثلة صحيحة وخاطئة وأسئلة لا دليل لها.
 - **شرط القبول (اختبارات حقيقيّة):** السؤال نفسه عبر المستشار والمشرف يمرّ بسياسة الدليل نفسها؛ عدم وجود وثائق ذات صلة ⇒ امتناع عن توصية غير مدعومة؛ وثائق غير معتمدة لا تُستعمل دليلاً معتمداً؛ بيانات مستأجر آخر ممنوعة؛ تعطّل Qdrant أو خدمة الاسترجاع ⇒ إعلان عدم التوفّر بلا اختلاق؛ تعارض المعرفة مع القياسات ⇒ يظهر التعارض؛ تغيير دليل معتمد ⇒ أثر متوقّع في الاستدلال؛ واختبار تكامل يكشف أيّ تجاوز من المشرف لمسار الاسترجاع؛ ثمّ رحلة Farm180.
+
+## AGRIAI-UNBOUNDED-INPUTS-AND-BLOCKING-SIMULATION-01 — مدخلات AgriAI بلا سقوف، والمحاكاة تحجب حلقة الأحداث بلا مهلة
+
+- **الحالة:** fixed (2026-12-23) في الفرع المحلّيّ `claude/agriai-hardening-20261223` (التزام محلّيّ، لا دفع ولا طلب دمج؛ الدمج والنشر على HOLD). حزمة AI-N01، الحامل C-AI-SCIENCE، القرار [ADR-0056](../../docs/adr/ADR-0056-agriai-engine-bounds-isolation-execution-truth.md).
+- **المصدر (على `main` عند `c7701008`):** `services/agriai-engine/main.py` ~142-163: `candidates: list[CandidateIn]` وكلّ `dict[str, Any]` حرّ بلا سقف حجم أو عمق. و~251-271: `_candidates_to_plan` يُحاكي تزامنيّاً داخل `async def`، بلا مهلة وبلا خيط (AGR-01/02).
+- **الإصلاح:** سقوفٌ مُسمّاة (`MAX_CANDIDATES=20`، وعمق 12، و1000 عنصر للحاوية، و20 000 قيمة للحقل، وأفق `MAX_SIMULATION_DAYS=731` بعد تطبيع السياق)، و422 يسمّي السقف بلا صدى المدخل. والمحاكاة في منفّذ خيوط مخصّص بفتحات (`AGRIAI_MAX_CONCURRENT_SIMULATIONS`، افتراضيّاً 2) تُحرَّر عند انتهاء الخيط لا عند انقضاء المهلة. ومهلة لكلّ محاكاة (10 ث) وموعد للطلب (18 ث، دون مهلة عميل المشرف 20 ث). الانقضاء ⇒ 504 بلا خطّة جزئيّة ولا توصية؛ ونفاد الفتحات ⇒ 503 مع `Retry-After`.
+- **الاختبار:** [`tests_v9/test_agriai_engine_hardening_adr0056.py`](../../tests_v9/test_agriai_engine_hardening_adr0056.py): سقف المرشّحين، والسقوف المتداخلة، والأفق، والمهلة ⇒ 504، وحدّ التوازي واستجابة الحلقة، والفتحة المحتجزة بعد المهلة. لكلّ منها طفرة قُتلت محلّيّاً.
+
+## AGRIAI-VALUEERROR-PATHS-BARE-500-01 — مسارات ValueError في المُحوِّلات والسياق والأدلّة تُعيد 500 عارية
+
+- **الحالة:** fixed (2026-12-23) في الفرع نفسه (التزام محلّيّ).
+- **المصدر:** `agronomic_adapters.py` ~35-97 و`agronomic_context.py` ~203-214 و`evidence_bundle.py` ~49-81 ترفع `ValueError` مُصنَّفاً بلا تعيين في `main.py`. و`NaN` يقبله محلّل JSON فيبلغ البصمة القانونيّة ويُسقطها 500.
+- **الإصلاح:** `_caller_input_stage(stage)` على مراحل مدخلات المُنادي وحدها ⇒ `422 {"error":"inputs_invalid","stage","reason"}`، و`TypeError`/`AttributeError` الشكل ⇒ `malformed_<stage>` بلا نصّ داخليّ. يبقى `SimulationInputError` ⇒ 422 و`RuntimeError` ⇒ 503 كما كانا، ولا معالِج `ValueError` عامّ. والأرقام غير المنتهية مرفوضة عند التحقّق، ومعالِج 422 لا يعيد `input`. كان المعالِج الافتراضيّ يُسقط ردّ الخطأ نفسه إلى 500 حين يحمل NaN.
+- **الاختبار:** الملفّ نفسه، ستّة رموز من المُحوِّلات والسياق على النقاط الثلاث، وخطأ الشكل، وقوّة دليل مجهولة.
+
+## AGRIAI-READINESS-EXECUTION-SPLIT-01 — /readyz يشترط تكاملاً مُثبَتاً وsimulate يُشغّل PCSE بالراية وحدها
+
+- **الحالة:** fixed (2026-12-23) في الفرع نفسه (التزام محلّيّ).
+- **المصدر:** `wofost_adapter.py` ~99-120 (`scientific_path_status`: مكتبة + راية + `SIM_PCSE_INTEGRATION_VERIFIED`) مقابل ~631-654 (`simulate` يفحص `SIM_PCSE_ENABLED` وحده). فالإنتاج يُعلن 503 في `/readyz` ويخدم مخرَج PCSE غير مُثبَت (AGR-03).
+- **الإصلاح:** `wofost_adapter.execution_mode()` قاعدةٌ واحدة يطبّقها `simulate` ويقرؤها `/readyz` (`execution_mode` و`execution_refusal`)، ويُوسَم بها كلّ مخرَج (`execution_mode` و`integration_verified`). الإنتاج لا ينفّذ إلّا ما يعدّه `/readyz` جاهزاً علميّاً، والتطوير يُشغّل PCSE غير المُثبَت موسوماً `pcse_unverified_development`.
+- **الاختبار:** التوافيق الستّ عشرة (إنتاج × راية × إثبات × توفّر) في الملفّ نفسه، وتحديث بديل `/readyz` في [`tests_v9/test_edge_agriai_entrypoint_contracts.py`](../../tests_v9/test_edge_agriai_entrypoint_contracts.py) بحالة رفضٍ رابعة.
+
+## AGRIAI-VERSION-SKEW-01 — /healthz يقول 10.0.0 وبصمات الإعادة تقول 9.1.0
+
+- **الحالة:** fixed (2026-12-23) في الفرع نفسه (التزام محلّيّ).
+- **المصدر:** `main.py:40` `VERSION = "10.0.0"` مقابل `replay.py:25` `ENGINE_VERSION = "agriai-engine/9.1.0"` (AGR-04).
+- **الإصلاح:** `replay.SERVICE_VERSION` مصدرٌ وحيد، و`main.VERSION` و`ENGINE_VERSION` مشتقّان منه. بصمات الإعادة الصادرة بالوسم القديم لا تطابق إلّا إن مرّر المُنادي النسخة القديمة صراحةً.
+- **الاختبار:** `test_one_version_source`: المساواة، ونسخة التطبيق، و`/healthz`، و`engine_version` في الردّ.
+
+## AGRIAI-REPLAY-VERIFY-OVERCLAIMS-PRIOR-OUTPUT-01 — /v1/replay/verify يُقرأ برهاناً على مخرَج سابق وهو إعادة حساب لمدخلات المُنادي
+
+- **الحالة:** fixed (2026-12-23) في الفرع نفسه (التزام محلّيّ)، بالخيار (ب): لا مخزن مخرجات قائم ولا يُضاف.
+- **المصدر:** `main.py` ~368-376: يبصم مدخلات يقدّمها المُنادي ويقارنها ببصمة يقدّمها المُنادي (AGR-05).
+- **الإصلاح:** المسار باقٍ، والردّ يقول `check="input_hash_recomputation"` و`proves_prior_output=false` مع النسخة المستعملة والحاليّة. و`/v1/simulate` و`/v1/plan` و`/v1/recommend` تُعيد `engine_version` و`output_hash` (بصمة قانونيّة للردّ بلا الحقل نفسه، `replay.compute_output_hash`). يبقى أنّ هذا لا يُثبت تأليف المحرّك للردّ: لا توقيع ولا مخزن.
+- **الاختبار:** بصمة قابلة لإعادة الحساب على النقاط الثلاث، وكشف التعديل، والحتميّة، وردّ التحقّق الصادق.
+
+## AGRIAI-GATEWAY-ROUTE-GRANTS-COMPUTE-WITHOUT-FARM-AUTHZ-01 — مسار البوّابة /api/agriai/ يمنح أيّ مستخدم موثَّق حوسبةً بتوكن الخدمة بلا تفويض مزرعة أو حقل
+
+- **الحالة:** open — مقترح للمالك أو الجسر، ولم يُنفَّذ هنا (حامل الصلاحيات C-F180-06 يملك الهويّة).
+- **المصدر:** `nginx/nginx.v9.conf` (`location /api/agriai/`): بعد `auth_request` يحقن `X-Agent-Token` لأيّ JWT صالح من نطاق خاصّ، والمحرّك بلا مستأجر ولا مستخدم ولا حقل. وفي `nginx/nginx.unified.conf` المسار نفسه بلا حقن توكن، فيُجيب المحرّك 401. لا مُنادٍ في `frontend/` و`mobile/` و`services/` و`bots/` و`agents/`: المشرف (`crop_model_skill.py`) يُنادي الحاوية مباشرةً عبر `AGRIAI_ENGINE_URL`.
+- **المقترح:** إزالة كتلة `/api/agriai/` من البوّابتين، وإبقاء `= /api/agriai/healthz` وحده. يمسّ `scripts/ci/v9_feature_transfer_gate.py`، واختبارات البوّابة (`test_e2e_findings_regressions.py`، `test_gateway_deeptest_health_aliases_and_auth_outage.py`، `test_frontend_gateway_v9_api_parity.py`)، والجرود المولَّدة. القاعدة في ADR-0056 §7: AgriAI أداة حوسبة داخليّة لا يُناديها إلّا مالكٌ فوّض الطلب.
+
+## AGRIAI-UNBOUNDED-INPUTS-AND-BLOCKING-SIMULATION-01 — تحديث الحالة (2026-12-23، بعد المراجعة المستقلّة)
+<!-- gap-registry: current -->
+
+- **الحالة:** fixed على فرع [#2020](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2020) (`claude/agriai-hardening-20261223`)، غير مدموج. هذا يُلغي قول المدخل السابق «لا دفع ولا طلب دمج»: الفرع مدفوع عند `e49bf377` والطلب مفتوح مسودةً.
+- **المصدر (المراجعة على `e49bf377`، وأُعيد إنتاجها محلّيّاً على uvicorn حقيقيّ):** سقوف الحقل لم تحدّ الطلب. ثلاثة أجسام داخلها كلّها (19.9 و11.4 و48 MB) حجبت `/healthz` من 4 إلى 12 ثانية، ورفعت ذاكرة العمليّة إلى 536 و879 و1249 MB، وسقف الحاوية 512 MB. وكان FastAPI يقرأ الجسم ويحلّله قبل فحص التوكن.
+- **الإصلاح:** `services/agriai-engine/request_guard.py`: التوكن من الترويسة قبل قراءة الجسم، ثمّ سقف 1 MiB على البايتات الواصلة (413)، ثمّ سقف 25 000 قيمة للطلب كلّه ومنه الحقول المجهولة (422). والتحليل والتحقّق والتطبيع والبصم والتسلسل في خيطٍ مستقلّ لا في الحلقة. والأرقام قبل وبعد في ADR-0056 §1.
+- **الاختبار:** `tests_v9/test_agriai_engine_hardening_adr0056.py`، أقسام حارس الطلب والسقوف والفتحات.
+- **حدود معلنة:** لا سقف على عدد الطلبات الجارية معاً. ومحاكاةٌ لا تنتهي تحتجز فتحتها حتى إعادة التشغيل، و`/readyz` يبقى 200 حينها (ADR-0056 §3).
+
+## AGRIAI-VALUEERROR-PATHS-BARE-500-01 — تحديث الحالة (2026-12-23، بعد المراجعة المستقلّة)
+<!-- gap-registry: current -->
+
+- **الحالة:** fixed على فرع [#2020](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2020)، غير مدموج.
+- **المصدر (المراجعة على `e49bf377`):** بقيت مسارات 500 خارج المراحل المغلَّفة: `vegetation_snapshot.indices` مشوّه على `/v1/recommend`، وطابعٌ زمنيّ بلا لحظة UTC، وعددٌ من 400 خانة. وكان `reason` ينقل نصّ بايثون، ونصٌّ لا يُرمَّز UTF-8 في اسم كلفة يُعاد 503 كأنّه عطل محرّك، وغلّةٌ لانهائيّة من المحرّك تُنسَب إلى المُنادي.
+- **الإصلاح:** 422 برمزٍ مُسمّى لكلّ منها، و503 لمخرَج المحرّك غير المنتهي على النقاط الثلاث قبل التخطيط.
+- **الاختبار:** الملفّ نفسه، قسم «Inputs that used to be a bare 500».
+
+## AGRIAI-READINESS-EXECUTION-SPLIT-01 — تحديث الحالة (2026-12-23، بعد المراجعة المستقلّة)
+<!-- gap-registry: current -->
+
+- **الحالة:** fixed على فرع [#2020](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2020)، غير مدموج.
+- **المصدر (المراجعة على `e49bf377`):** قال المدخل السابق إنّ الوسم على «كلّ مخرَج»، ولم يكن صحيحاً إلّا على `/v1/simulate`: `/v1/plan` و`/v1/recommend` أعادا غلالاً وأرباحاً بلا `execution_mode` ولا `integration_verified` ولا `provenance`.
+- **الإصلاح:** الوسوم الثلاثة على كلّ مرشّح وعلى الخطّة والتوصية وأعلى الردّ، ووسمُ المجموعة وسمُ أضعف مرشّحٍ فيها (`wofost_adapter.weakest_execution`). و`/v1/replay/verify` يقول `not_executed`.
+- **الاختبار:** التوافيق الستّ عشرة على النقاط الأربع، ومزيجٌ بكلّ ترتيب.
+
+## AGRIAI-VERSION-SKEW-01 — تحديث الحالة (2026-12-23)
+<!-- gap-registry: current -->
+
+- **الحالة:** fixed على فرع [#2020](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2020)، غير مدموج.
+- **المصدر:** توحيد النسخة عند `e49bf377` غيّر البصمة التي يثبّتها المسبار الوظيفيّ `runtime-verification/functional_probes/agriai-engine.json` (محسوبة بـ9.1.0)، فكان سيعيد `verified=false`.
+- **الإصلاح:** بصمة المسبار محدَّثة، واختبارٌ يشغّل طلبه على التطبيق الحقيقيّ (`test_the_replay_probe_matches_the_current_engine_version`).
+
+## AGRIAI-REPLAY-VERIFY-OVERCLAIMS-PRIOR-OUTPUT-01 — تحديث الحالة (2026-12-23)
+<!-- gap-registry: current -->
+
+- **الحالة:** fixed على فرع [#2020](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2020)، غير مدموج. الإصلاح كما في المدخل السابق، ويُلغى منه وصف «التزام محلّيّ».
+- **المصدر:** `services/agriai-engine/main.py` (`replay_verify`)، والردّ يحمل الآن أيضاً `execution_mode="not_executed"` ولا ينقل وسماً من المدخلات.
+
+## AGRIAI-PCSE-FIRST-IMPORT-RACE-01 — طلبان أوّلان معاً يتركان stdout والسجلّات معطوبة
+<!-- gap-registry: current -->
+
+- **الحالة:** fixed على فرع [#2020](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2020)، غير مدموج.
+- **المصدر (المراجعة على `e49bf377`):** `services/agriai-engine/wofost_adapter.py` `_load_pcse` بلا قفل، ويبدّل `sys.stdout` وتهيئة السجلّات للعمليّة كلّها ثمّ يعيدها. خيطان متداخلان يحفظ ثانيهما حالة الأوّل المؤقّتة «أصلاً» فيعيدها: يبقى `sys.stdout` كائن `StringIO` والمُسجِّلات معطّلة. لا يظهر إلّا مع `SIM_PCSE_ENABLED`.
+- **الإصلاح:** تحميلٌ واحد تحت قفل، والاستعادة في كلّ الأحوال، ومن انتظر استيراداً فشل يستلم الفشل ولا يعيده.
+- **الاختبار:** `test_two_first_requests_load_pcse_once_and_restore_the_process` بخيطين، ناجحاً وفاشلاً.
 ## F180-N04-SPECIALTY-AND-SOD-01
 
 - **الحالة:** fixed in code on branch `claude/specialty-and-sod-20261223` (carrier C-F180-06؛ غير مدموج ولا منشور) — يغلق في الكود `ROLE-DICTIONARY-DOES-NOT-CARRY-SPECIALIST-AUTHORITY-01` وجزءَ فصل المهامّ من `DECISION-PROVENANCE-AND-SOD-01`، ولا يغيّر حالتَي الصفّين حتى يُدمج الحامل ويصدر إيصال المختبر.

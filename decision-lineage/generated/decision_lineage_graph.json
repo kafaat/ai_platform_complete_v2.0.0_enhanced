@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 989,
+      "evidence_count": 990,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -129,6 +129,7 @@
         "services/agriai-engine/main.py",
         "services/agriai-engine/profit_planner.py",
         "services/agriai-engine/replay.py",
+        "services/agriai-engine/request_guard.py",
         "services/agriai-engine/tests/test_agriai_engine_static_route_smoke.py",
         "services/agriai-engine/tests/test_agronomic_context_contract.py",
         "services/ai_agronomist/advisor_request.py",
@@ -3854,7 +3855,7 @@
         "services/sahool-platform/api/food_grain_varieties_verified_v1.json",
         "services/sahool-platform/api/freshness_store.py"
       ],
-      "source_evidence_count": 989,
+      "source_evidence_count": 990,
       "target_evidence_count": 648,
       "static_supported": true,
       "runtime_verified": false
@@ -4356,5 +4357,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "cf9242d4b0d8691a86f9b8592e89fd7744a1fb963490c60dff9d89af1013fd2c"
+  "content_sha256": "358c1a225dca09e8786f97f8852d4ba0a5ee5acdce516372a71fe6220287d1d8"
 }

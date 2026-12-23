@@ -73,7 +73,7 @@
     },
     {
       "kind": "app",
-      "line": 54,
+      "line": 119,
       "module": "services.agriai-engine.main",
       "node_id": "services.agriai-engine.main:app",
       "route_count": 9,
@@ -3414,7 +3414,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "422044b34f7b7d2d42edd1c558ffc1ad1b99ca7c8e9b8446790d27f323d6baf8",
+  "inventory_sha256": "df02228d4988ba02477938e2ac01d15c4b7de2f76d29e00f749d039150355e25",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
