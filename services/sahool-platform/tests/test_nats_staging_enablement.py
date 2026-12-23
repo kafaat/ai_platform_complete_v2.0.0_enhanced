@@ -479,6 +479,7 @@ def test_backlog_says_when_held_events_wait_for_the_streams_subjects():
     assert out["held_subject_not_covered"] == 10, out
     text = " | ".join(out["warnings"])
     assert "10 held event(s) have a subject the live sahool stream does not take" in text, text
+    assert "last checked within 45 s" in text, "a check in the past must not read as the present"
     assert "sahool.events" not in text, "/readyz is unauthenticated: no subject names"
 
 
@@ -669,7 +670,10 @@ def test_outbox_alerts_and_panels_read_gauges_the_platform_exposes(client):
             "sahool_platform_outbox_oldest_held_age_seconds",
             "sahool_platform_nats_publishers_enabled",
         },
-        "SahoolOutboxSubjectNotCovered": {"sahool_platform_outbox_held_subject_not_covered"},
+        "SahoolOutboxSubjectNotCovered": {
+            "sahool_platform_outbox_held_subject_not_covered",
+            "sahool_platform_nats_publishers_enabled",
+        },
         "SahoolOutboxPublishFailures": {"sahool_platform_outbox_dead_letter"},
     }
     read = {m for expr in rules.values() for m in gauge.findall(expr)}
@@ -681,6 +685,46 @@ def test_outbox_alerts_and_panels_read_gauges_the_platform_exposes(client):
         ln.split()[0] for ln in client.get("/metrics").text.splitlines() if ln and ln[0] != "#"
     }
     assert read <= exposed, f"nothing emits {sorted(read - exposed)}"
+
+
+def _fires(expr: str, gauges: dict[str, float]) -> bool:
+    """Evaluates ``gauge OP number [and gauge OP number ...]``, the form of the outbox alerts."""
+    import operator
+
+    ops = {">": operator.gt, "<": operator.lt, "==": operator.eq, ">=": operator.ge}
+    verdicts = []
+    for term in expr.split(" and "):
+        m = re.fullmatch(r"\s*(\w+)\s*(>=|==|>|<)\s*([0-9.]+)\s*", term)
+        assert m, f"a term this test cannot evaluate: {term!r}"
+        verdicts.append(ops[m[2]](gauges[m[1]], float(m[3])))
+    return all(verdicts)
+
+
+@pytest.mark.parametrize(
+    "alert,gauge,quiet,firing",
+    [
+        ("SahoolOutboxBacklogGrowing", "oldest_held_age_seconds", 300, 301),
+        ("SahoolOutboxSubjectNotCovered", "held_subject_not_covered", 0, 1),
+    ],
+)
+def test_the_backlog_alerts_fire_at_their_threshold_and_only_with_the_relay_on(
+    alert, gauge, quiet, firing
+):
+    """Events are held on purpose while the relay is off, and nobody checks a subject then."""
+    import yaml
+
+    root = Path(__file__).resolve().parents[3]
+    groups = yaml.safe_load((root / "prometheus/alerts.yml").read_text(encoding="utf-8"))["groups"]
+    (rule,) = [r for g in groups for r in g["rules"] if r.get("alert") == alert]
+    name = f"sahool_platform_outbox_{gauge}"
+    for value, enabled, expected in (
+        (firing, 1, True),
+        (quiet, 1, False),
+        (firing, 0, False),
+        (1e6, 0, False),
+    ):
+        gauges = {name: value, "sahool_platform_nats_publishers_enabled": enabled}
+        assert _fires(rule["expr"], gauges) is expected, (rule["expr"], gauges)
 
 
 async def test_backlog_probe_without_a_pool_is_disabled_not_zero(monkeypatch):

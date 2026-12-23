@@ -119,7 +119,7 @@
 | `sahool_platform_nats_preflight_passed` | 1، إلّا لحظاتِ إعادة تشغيل الوسيط (انظر تحت الجدول) |
 | `sahool_platform_outbox_held` | ينزل إلى ما يقارب الصفر ويبقى قريباً منه |
 | `sahool_platform_outbox_oldest_held_age_seconds` | ثوانٍ لا دقائق بعد التصريف |
-| `sahool_platform_outbox_held_subject_not_covered` | 0. غيرُ الصفر: مواضيعُ الدفق الحيّ أضيق من المُعلَن (انظر `stream_does_not_cover_platform_events` تحت) |
+| `sahool_platform_outbox_held_subject_not_covered` | 0. غيرُ الصفر: مواضيعُ الدفق الحيّ أضيق من المُعلَن (انظر `stream_does_not_cover_platform_events` تحت). وهو ما وجده الـrelay في آخر فحصٍ له خلال 45 ثانية، فالصفرُ والوسيطُ منقطعٌ أو الـrelay مطفأ يعني «لا أحد يفحص» لا «لا شيء محتجَز» |
 | `sahool_platform_outbox_dead_letter` | 0. أيُّ زيادة تستوجب الفحص |
 | `sahool_platform_outbox_backlog_all_tenants` | 1 |
 | `sahool_platform_outbox_backlog_probe_ok` | 1 |
@@ -144,7 +144,11 @@
 - `stream_does_not_cover_platform_events`: مواضيع الدفق لم تعد تغطّي `sahool.events.*`، فتُحتجز
   أحداثُ المواضيع التي لا يأخذها وحدها (وما بعدها في الكيان نفسه) بلا محاولة محسوبة، ويمضي غيرُها. يعدّها
   `outbox.held_subject_not_covered` في `/readyz` والمقياسُ الذي يقابله، ويُسمّي السجلُّ الموضوع. صحّح المواضيع بقرار
-  مالك (`apply` لا يعدّل دفقاً قائماً) فتُصرَّف بترتيبها خلال نحو 15 ثانية.
+  مالك (`apply` لا يعدّل دفقاً قائماً) فتُصرَّف بترتيبها خلال نحو 15 ثانية. الـrelay يسأل الدفق سؤالاً واحداً عن
+  كلّ المواضيع المحتجَزة ولا يُجرّبها بالنشر، فعددُها لا يؤخّر غيرَها (ولو كان أحدٌ مشتركاً في `sahool.events.>`).
+- السجلّ يقول `SUBJECT_NOT_COVERED: stream '…' took …, not sahool`: دفقٌ آخر يلتقط الموضوع وأقرّ بالحدث بدل
+  `sahool`، فلم يُحسَب مُرسَلاً وبقي في الصندوق بلا محاولة محسوبة، وعند الدفق الآخر نسخةٌ واحدة منه لكلّ عمليّة relay.
+  اعرف مَن أنشأ ذلك الدفق، ثمّ أزِل موضوعَه منه وأعِد مواضيع `sahool` المُعلَنة (قرار مالك).
 - `consumer_missing`: مستهلكٌ دائمٌ مطلوبٌ مفقود، **أو** رُفض الاستعلام عنه، أو تجاوز مهلة 3 ثوانٍ (الفحص لا يميّز بينها):
   أحد مستهلكي عامل التعلّم، أو مستهلك الإشعارات (`notif_domain_events` / `notif_domain_events_queue_v1`). شغّل
   `preflight` بهويّة المنصّة (الخطوة 4) واقرأ السجلّ الكامل قبل إعادة تشغيل أيّ شيء. إن ثبت أنّه مفقود: النشر ينجح

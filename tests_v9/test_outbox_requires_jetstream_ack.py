@@ -204,7 +204,7 @@ class _RecordingJetStream:
         from types import SimpleNamespace
 
         self.calls.append((args, kwargs))
-        return SimpleNamespace(seq=len(self.calls), duplicate=len(self.calls) > 1)
+        return SimpleNamespace(stream="sahool", seq=len(self.calls), duplicate=len(self.calls) > 1)
 
 
 class _NatsConn:

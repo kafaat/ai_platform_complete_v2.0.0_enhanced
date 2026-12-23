@@ -197,14 +197,15 @@ groups:
           description: "The oldest held event has waited more than 5 minutes with the relay enabled. Nothing is lost: check NATS, the sahool stream and the relay (outbox and nats in /readyz)."
 
       - alert: SahoolOutboxSubjectNotCovered
-        expr: sahool_platform_outbox_held_subject_not_covered > 0
+        # The number is what the relay found at its last check (45 s at most), so only with it on.
+        expr: sahool_platform_outbox_held_subject_not_covered > 0 and sahool_platform_nats_publishers_enabled == 1
         for: 2m
         labels:
           severity: critical
           domain: events
         annotations:
           summary: "The sahool stream does not take some event subjects"
-          description: "Held events wait for the stream's subjects to be corrected to the declared ones (python -m shared.nats_stream_contract plan). No attempt is spent and they are delivered in order once it takes them."
+          description: "At the relay's last check, less than a minute ago, held events were waiting for the stream's subjects to be corrected to the declared ones (python -m shared.nats_stream_contract plan). No attempt is spent and they are delivered in order once it takes them."
 
       - alert: SahoolOutboxPublishFailures
         expr: sahool_platform_outbox_dead_letter > 0

@@ -36,7 +36,9 @@ class _RecordingJetStream:
 
     def __init__(self, ack=None, error: Exception | None = None) -> None:
         self.calls: list[tuple[tuple, dict]] = []
-        self._ack = ack if ack is not None else SimpleNamespace(seq=7, duplicate=False)
+        self._ack = (
+            ack if ack is not None else SimpleNamespace(stream="sahool", seq=7, duplicate=False)
+        )
         self._error = error
 
     async def publish(self, *args, **kwargs):
@@ -115,7 +117,7 @@ def test_a_duplicate_puback_is_accepted():
     That is a stored message, so the row may be marked ``sent``; refusing it would leave
     the row retrying forever against a message that is already durable.
     """
-    js = _RecordingJetStream(ack=SimpleNamespace(seq=7, duplicate=True))
+    js = _RecordingJetStream(ack=SimpleNamespace(stream="sahool", seq=7, duplicate=True))
 
     asyncio.run(_publisher(js)(_SUBJECT, b"p", msg_id="e-1"))
 

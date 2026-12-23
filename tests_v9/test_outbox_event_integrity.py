@@ -238,7 +238,7 @@ class _Js:
 
     async def publish(self, subject, payload, headers=None):
         self.calls.append(headers)
-        return SimpleNamespace(seq=len(self.calls))
+        return SimpleNamespace(stream="sahool", seq=len(self.calls))
 
 
 class _Nc:
@@ -375,6 +375,95 @@ def test_a_refused_subject_holds_its_own_events_and_their_aggregates_only():
     relay.outcomes = {}
     asyncio.run(relay._send_batch(rows[:1], "tok"))
     assert relay.subjects_on_hold() == [], "a delivered subject stayed on hold"
+
+
+def test_a_refused_subject_alone_ends_the_outage_pause():
+    """The stream answered. Without a delivered row beside it, nothing else resets the pause,
+    and the relay kept sleeping up to 15 s between batches as if the broker were down."""
+    relay = _Batch({1: OUTCOME_SUBJECT_HELD})
+    relay.outage_streak = 3
+    asyncio.run(relay._send_batch(_batch_of("a"), "tok"))
+    assert relay.outage_streak == 0 and relay.outage_pause() == 0.0
+
+
+class _Asked:
+    """A publisher that can say which subjects the stream does not take, and counts the asking."""
+
+    def __init__(self):
+        self.answer = None
+        self.asked: list[list[str]] = []
+
+    async def __call__(self, subject, payload, msg_id=None, headers=None):  # pragma: no cover
+        raise AssertionError("a held subject was published to check it")
+
+    async def uncovered(self, subjects):
+        self.asked.append(list(subjects))
+        return self.answer
+
+
+class _Renewals(OutboxWorker):
+    """The recheck's decisions only: which subjects would it mark again in the database?"""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.renewed: list[list[str]] = []
+
+    async def _renew_hold_marks(self, subjects):
+        self.renewed.append(subjects)
+
+
+def test_held_subjects_are_checked_with_one_question_and_never_by_publishing(monkeypatch):
+    """Five hundred held subjects cost one request per check. No answer keeps them held and says
+    nothing new; an answer that takes some of them releases those and renews the others."""
+    clock = [100.0]
+    monkeypatch.setattr(event_bus, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    ask = _Asked()
+    worker = _Renewals(None, ask, poll_interval_sec=1.0, outage_pause_max_sec=15.0)
+    subjects = sorted(f"sahool.events.a.b{n}" for n in range(500))
+    for subject in subjects:
+        worker._hold_subject(subject)
+
+    asyncio.run(worker._recheck_held_subjects())
+    assert ask.asked == [], "asked before the pause was over"
+    clock[0] += 1.0
+    assert worker.subjects_on_hold() == subjects, "a subject was let go without an answer"
+    asyncio.run(worker._recheck_held_subjects())
+    assert ask.asked == [subjects] and worker.renewed == []
+    assert worker.subjects_on_hold() == subjects, "no answer released the subjects"
+
+    ask.answer = frozenset(subjects[:-1])
+    clock[0] += 1.0
+    asyncio.run(worker._recheck_held_subjects())
+    assert len(ask.asked) == 2 and worker.renewed == [subjects[:-1]]
+    assert worker.subjects_on_hold() == subjects[:-1]
+
+    ask.answer = frozenset()
+    waited = 0.0
+    while worker.subjects_on_hold() and waited < 60:
+        clock[0] += 0.5
+        waited += 0.5
+        asyncio.run(worker._recheck_held_subjects())
+    assert waited <= 15.0, f"released {waited}s after the stream was corrected"
+    assert len(ask.asked) == 3 and len(worker.renewed) == 1
+
+
+def test_the_pause_between_checks_grows_to_its_bound_and_stays_there(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(event_bus, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    ask = _Asked()
+    ask.answer = frozenset({"sahool.events.a.b"})
+    worker = _Renewals(None, ask, poll_interval_sec=1.0, outage_pause_max_sec=15.0)
+    worker._hold_subject("sahool.events.a.b")
+    at = []
+    while clock[0] < 80:
+        before = len(ask.asked)
+        asyncio.run(worker._recheck_held_subjects())
+        at += [clock[0]] * (len(ask.asked) - before)
+        clock[0] += 1.0
+    gaps = [b - a for a, b in zip([0.0, *at], at, strict=False)]
+    assert gaps[:4] == [1.0, 2.0, 4.0, 8.0] and set(gaps[4:]) == {15.0}, gaps
+    # The mark outlives two missed checks and dies before the alert's two minutes.
+    assert 2 * 15.0 < event_bus.OUTBOX_SUBJECT_HOLD_FRESH_SECONDS < 120.0
 
 
 def test_a_publish_after_an_outage_resets_the_pause():
@@ -543,6 +632,11 @@ async def test_a_silent_stream_costs_seconds_not_the_lease():
         ("sahool.events.field.>", False),
         ("sahool.events.field created", False),
         ("sahool.events.field\r\nPUB x", False),
+        ("sahool.events.field\tcreated", False),
+        ("sahool.events.field\x00", False),
+        ("sahool.events.field\x1bcreated", False),
+        ("sahool.events.\x7f", False),
+        ("sahool.events.field\u200b.created", False),
         ("", False),
     ],
 )
@@ -574,6 +668,88 @@ async def test_a_failure_that_is_the_events_own_asks_the_broker_nothing():
     with pytest.raises(Exception) as caught:
         await make_jetstream_publisher(_Nc(js))("sahool.events.x.y", b"{}")
     assert type(caught.value).__name__ == "MaxPayloadError" and js.asked == []
+
+
+# ── the publisher: which stream took it? ──────────────────────────────────────
+
+
+class _AckJs(_SilentJs):
+    """JetStream whose publish is acknowledged by ``taken_by``."""
+
+    def __init__(self, taken_by, described):
+        super().__init__(None, described)
+        self.taken_by = taken_by
+        self.published: list[str] = []
+
+    async def publish(self, subject, payload, headers=None):
+        self.published.append(subject)
+        return SimpleNamespace(stream=self.taken_by, seq=9)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "described",
+    [["sahool.events.field.>"], ["sahool.>"], _named("NotFoundError"), []],
+    ids=["narrowed", "covers it again", "missing", "a mirror"],
+)
+async def test_an_ack_from_another_stream_is_not_a_delivery(described):
+    """Held for that subject, whatever ``sahool`` says of itself: no attempt, never ``sent``."""
+    publish = make_jetstream_publisher(_Nc(_AckJs("capture", described)))
+    with pytest.raises(SubjectNotCoveredError, match="stream 'capture' took") as caught:
+        await publish("sahool.events.equipment.created", b"{}")
+    assert str(caught.value).startswith(event_bus.SUBJECT_HOLD_REASON)
+    assert failure_disposition(caught.value, 4, 5) is None
+
+
+@pytest.mark.asyncio
+async def test_one_wrong_ack_keeps_the_other_excluded_subjects_out_of_the_wrong_stream():
+    js = _AckJs("capture", ["sahool.events.field.>"])
+    publish = make_jetstream_publisher(_Nc(js))
+    for subject in ("sahool.events.equipment.created", "sahool.events.alert.created"):
+        with pytest.raises(SubjectNotCoveredError):
+            await publish(subject, b"{}")
+    assert js.published == ["sahool.events.equipment.created"], js.published
+
+
+@pytest.mark.asyncio
+async def test_the_stream_the_ack_must_name_is_the_configured_one(monkeypatch):
+    """A renamed stream is renamed in one place: the contract's ``STREAM_NAME``."""
+    from shared import nats_stream_contract
+
+    monkeypatch.setattr(nats_stream_contract, "STREAM_NAME", "sahool-v2")
+    subject = "sahool.events.field.created"
+    await make_jetstream_publisher(_Nc(_AckJs("sahool-v2", ["sahool.>"])))(subject, b"{}")
+    with pytest.raises(SubjectNotCoveredError):
+        await make_jetstream_publisher(_Nc(_AckJs("sahool", ["sahool.>"])))(subject, b"{}")
+
+
+@pytest.mark.asyncio
+async def test_a_subject_known_to_be_excluded_is_asked_about_not_published():
+    """The first refusal teaches the publisher what the stream takes. After it an excluded
+    subject costs one request, a covered one costs nothing, and a silent stream is an outage."""
+    js = _AckJs("sahool", ["sahool.events.field.>"])
+    publish = make_jetstream_publisher(_Nc(js))
+    held = ["sahool.events.equipment.created", "sahool.events.alert.created"]
+    assert await publish.uncovered([*held, "sahool.events.field.created"]) == frozenset(held)
+    assert js.asked == ["sahool"], "one question for all the subjects"
+
+    await publish("sahool.events.field.created", b"{}")
+    assert js.asked == ["sahool"], "a covered subject asked again"
+    with pytest.raises(SubjectNotCoveredError):
+        await publish(held[0], b"{}")
+    assert js.published == ["sahool.events.field.created"] and len(js.asked) == 2
+
+    js.described = _named("NotFoundError")
+    assert await publish.uncovered(held) is None
+    with pytest.raises(Exception) as caught:
+        await publish(held[0], b"{}")
+    assert broker_unavailable(caught.value), caught.value
+    assert js.published == ["sahool.events.field.created"]
+
+    js.described = ["sahool.>"]
+    await publish(held[0], b"{}")
+    assert js.published[-1] == held[0]
+    assert await publish.uncovered(held) == frozenset()
 
 
 def test_publishers_without_a_headers_argument_still_work():

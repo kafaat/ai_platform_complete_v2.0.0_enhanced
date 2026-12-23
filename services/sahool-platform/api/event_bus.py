@@ -156,6 +156,36 @@ OUTCOME_SUBJECT_HELD = "subject_held"
 #: signal reads it back, so /readyz and /metrics see the hold whichever process relays.
 SUBJECT_HOLD_REASON = "SUBJECT_NOT_COVERED"
 
+#: How long that mark counts in the backlog signal. The relay renews it at every check that still
+#: finds the subject excluded (at most ``OUTBOX_OUTAGE_PAUSE_MAX_SECONDS`` apart), so the number
+#: stays while it is true. Once nobody can check (the broker down, the relay off) it is no longer
+#: known and falls to 0 after this long; the outage has its own signals. Shorter than the 2 minutes
+#: ``SahoolOutboxSubjectNotCovered`` waits, so an old mark alone never fires it.
+OUTBOX_SUBJECT_HOLD_FRESH_SECONDS: float = 3 * OUTBOX_OUTAGE_PAUSE_MAX_SECONDS
+
+#: Renews the mark on the first held row of each subject still excluded: one statement for all of
+#: them, no attempt spent, and never a row that is leased or locked by someone else.
+_OUTBOX_RENEW_HOLD_SQL = """
+WITH first AS (
+    SELECT DISTINCT ON (nats_subject) outbox_id FROM event_outbox
+    WHERE status IN ('pending', 'failed') AND retry_count < $1
+      AND nats_subject = ANY ($2::text[])
+      AND (lease_until IS NULL OR lease_until <= NOW())
+    ORDER BY nats_subject, outbox_id
+), free AS (
+    SELECT o.outbox_id FROM event_outbox o
+    WHERE o.outbox_id IN (SELECT outbox_id FROM first)
+      AND o.status IN ('pending', 'failed')
+      AND (o.lease_until IS NULL OR o.lease_until <= NOW())
+    ORDER BY o.outbox_id
+    FOR UPDATE OF o SKIP LOCKED
+)
+UPDATE event_outbox o
+SET last_attempt_at = NOW(),
+    last_error = $3::text || ': the sahool stream does not take ' || o.nats_subject
+FROM free WHERE o.outbox_id = free.outbox_id
+"""
+
 
 #: Serialises the claim transaction across relays (see ``OutboxWorker._process_batch``).
 _OUTBOX_CLAIM_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('sahool.event_outbox.claim'))"
@@ -380,6 +410,7 @@ SELECT
             SELECT h.nats_subject FROM event_outbox h
             WHERE h.status IN ('pending', 'failed') AND h.retry_count < $1
               AND starts_with(h.last_error, $2)
+              AND h.last_attempt_at > now() - make_interval(secs => $3::float8)
         )) AS held_subject_not_covered,
     (SELECT r.rolsuper OR r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user)
         AS sees_all_tenants
@@ -411,9 +442,10 @@ def outbox_backlog_summary(row: dict[str, Any] | None, *, flag_enabled: bool) ->
         warnings.append(f"relay is draining {held} held event(s) (oldest {age}s old)")
     if uncovered:
         warnings.append(
-            f"{uncovered} held event(s) have a subject the live sahool stream does not take: "
-            "its subjects differ from the declared ones; nothing is lost and no attempt is "
-            "spent, they are delivered in order once the stream takes them again"
+            f"{uncovered} held event(s) have a subject the live sahool stream does not take "
+            f"(last checked within {OUTBOX_SUBJECT_HOLD_FRESH_SECONDS:.0f} s): its "
+            "subjects differ from the declared ones; nothing is lost and no attempt is spent, they "
+            "are delivered in order once the stream takes them again"
         )
     if dead:
         warnings.append(
@@ -439,7 +471,12 @@ def outbox_backlog_summary(row: dict[str, Any] | None, *, flag_enabled: bool) ->
 
 async def outbox_backlog(conn, *, flag_enabled: bool) -> dict[str, Any]:
     """يقرأ تراكم ``event_outbox`` (عدد المعلَّق وأقدمه والميّت) — قراءةٌ لا كتابة."""
-    row = await conn.fetchrow(OUTBOX_BACKLOG_SQL, OUTBOX_MAX_RETRIES, SUBJECT_HOLD_REASON)
+    row = await conn.fetchrow(
+        OUTBOX_BACKLOG_SQL,
+        OUTBOX_MAX_RETRIES,
+        SUBJECT_HOLD_REASON,
+        OUTBOX_SUBJECT_HOLD_FRESH_SECONDS,
+    )
     return outbox_backlog_summary(dict(row) if row is not None else None, flag_enabled=flag_enabled)
 
 
@@ -1069,6 +1106,13 @@ async def event_already_claimed(conn, event_id) -> bool:
 # ─── OutboxWorker (background task) ─────────────────────────────
 
 
+@dataclass
+class _SubjectHold:
+    refusals: int  # consecutive, sets the pause before the next check
+    next_check: float  # time.monotonic()
+    released: bool = False  # the stream says it takes the subject again
+
+
 class OutboxWorker:
     """
     يقرأ event_outbox باستمرار ويُرسل إلى NATS.
@@ -1089,7 +1133,9 @@ class OutboxWorker:
       * **An uncovered subject is held, alone.** The declared stream takes every event subject,
         so one the live stream refuses is a topology fault: its rows keep their attempts, and
         they and their successors in the same aggregate are left out of the claim until the
-        next check (the same doubling pause, per subject). Everything else flows. Only a
+        stream says it takes the subject again. That question is one request for all held
+        subjects, at most ``outage_pause_max_sec`` apart, so their number costs the rest
+        nothing. The same holds for a subject another stream acknowledged. Only a
         subject that is not an event subject at all (``shared.broker_url.is_event_subject``)
         is the event's own fault.
       * **Order per aggregate, by outbox_id.** A row is claimed only when every earlier held
@@ -1127,8 +1173,11 @@ class OutboxWorker:
         self.outage_pause_max = outage_pause_max_sec
         #: consecutive batches that met an unreachable broker (0 = healthy).
         self.outage_streak = 0
-        #: subject the live stream does not take -> (consecutive refusals, no attempt before).
-        self._held_subjects: dict[str, tuple[int, float]] = {}
+        #: subjects the live stream does not take.
+        self._held_subjects: dict[str, _SubjectHold] = {}
+        #: which of these subjects does the stream not take? (the publisher's ``uncovered``).
+        #: A publisher that cannot say has its held subjects tried again when their check is due.
+        self._uncovered = getattr(nats_publish_fn, "uncovered", None)
         self._publish_takes_headers = _accepts_headers(nats_publish_fn)
         self._running = False
         #: هويّةُ هذا العامل في `claimed_by` — للتشخيص لا للصحّة (الصحّةُ بالرمز).
@@ -1173,14 +1222,19 @@ class OutboxWorker:
         return min(self.outage_pause_max, self.poll_interval * (2.0 ** min(streak - 1, 30)))
 
     def subjects_on_hold(self) -> list[str]:
-        """Subjects the live stream refused and whose next check is not due yet."""
+        """Subjects the claim leaves out: refused, and not known to be taken again."""
         now = time.monotonic()
-        return sorted(s for s, (_n, until) in self._held_subjects.items() if until > now)
+        return sorted(
+            subject
+            for subject, hold in self._held_subjects.items()
+            if not hold.released and (self._uncovered is not None or hold.next_check > now)
+        )
 
     def _hold_subject(self, subject: str) -> None:
-        streak = self._held_subjects.get(subject, (0, 0.0))[0] + 1
-        pause = self._pause(streak)
-        self._held_subjects[subject] = (streak, time.monotonic() + pause)
+        known = self._held_subjects.get(subject)
+        refusals = known.refusals + 1 if known else 1
+        pause = self._pause(refusals)
+        self._held_subjects[subject] = _SubjectHold(refusals, time.monotonic() + pause)
         logger.warning(
             "outbox subject held (%s): the sahool stream does not take %s; its events wait with "
             "their attempts kept, next check in %.1fs",
@@ -1188,6 +1242,48 @@ class OutboxWorker:
             subject,
             pause,
         )
+
+    async def _recheck_held_subjects(self) -> None:
+        """Asks the stream, once for all of them, about the held subjects whose check is due.
+
+        Nothing is published to find out: with anyone subscribed to ``sahool.events.>`` an
+        uncovered publish waits out its 5 s timeout, and a dozen held subjects then took every
+        batch from the healthy events. No answer changes nothing but the time of the next
+        check; the healthy events meet the outage themselves.
+        """
+        now = time.monotonic()
+        due = sorted(
+            s for s, h in self._held_subjects.items() if not h.released and h.next_check <= now
+        )
+        if self._uncovered is None or not due:
+            return
+        refused = await self._uncovered(due)
+        now = time.monotonic()
+        still = [s for s in due if refused is None or s in refused]
+        for subject in due:
+            hold = self._held_subjects[subject]
+            hold.released = subject not in still
+            hold.refusals += refused is not None and subject in still
+            hold.next_check = now + self._pause(hold.refusals)
+        if len(still) < len(due):
+            logger.info(
+                "outbox subjects taken again by the sahool stream: %s",
+                ", ".join(s for s in due if s not in still),
+            )
+        if refused is None or not still:
+            return
+        logger.warning(
+            "outbox subjects still held (%s): the sahool stream does not take %s",
+            SUBJECT_HOLD_REASON,
+            ", ".join(still),
+        )
+        await self._renew_hold_marks(still)
+
+    async def _renew_hold_marks(self, subjects: list[str]) -> None:
+        async with self._borrow(None) as conn:
+            await conn.execute(
+                _OUTBOX_RENEW_HOLD_SQL, self.max_retries, subjects, SUBJECT_HOLD_REASON
+            )
 
     async def _process_batch(self) -> int:
         """يأخذ batch من الـpending events ويرسلها.
@@ -1207,6 +1303,7 @@ class OutboxWorker:
         RLS) سيُرجع هذا صفر صفوف؛ لذا يحتاج هذا العامل دوراً خدميّاً مخصّصاً
         (BYPASSRLS) عند نشر الدور المُقيَّد — متابعة نشر، لا تغيير سلوك هنا.
         """
+        await self._recheck_held_subjects()
         async with self.pool.acquire() as conn:
             token = uuid.uuid4()
             # ── TX-1: الإجارةُ تُثبَّت بـcommit، ثمّ تُغلَق المعاملة قبل أيّ شبكة ──
