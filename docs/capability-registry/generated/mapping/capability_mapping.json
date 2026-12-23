@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8248,
+    "files_scanned": 8249,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
       "other": 2348,
-      "tests": 3004,
+      "tests": 3005,
       "web": 626
     },
-    "unmapped_artifacts": 3929,
+    "unmapped_artifacts": 3930,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4555,
+      "python_functional": 4556,
       "raw": 3693
     },
-    "test_dependency_files": 2337,
-    "test_dependency_edges": 7364,
-    "test_dependency_bounded_files": 1367,
+    "test_dependency_files": 2336,
+    "test_dependency_edges": 7363,
+    "test_dependency_bounded_files": 1366,
     "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
@@ -49344,10 +49344,6 @@
       "kind": "tests"
     },
     {
-      "path": "tests_v9/test_local_ai_rag_generation_deadline.py",
-      "kind": "tests"
-    },
-    {
       "path": "tests_v9/test_local_ai_rag_init_retry.py",
       "kind": "tests"
     },
@@ -49729,6 +49725,14 @@
     },
     {
       "path": "tests_v9/test_physical_effect_boundary_guard.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_pillow_imagemath_unused.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_pip_audit_ignores_have_waivers.py",
       "kind": "tests"
     },
     {
@@ -71927,12 +71931,12 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 6
+          "line": 7
         },
         {
           "source": "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
           "kind": "import",
-          "line": 6
+          "line": 7
         }
       ],
       "unresolved": []
@@ -97394,7 +97398,7 @@
         {
           "source": "tests_v9/conftest.py",
           "kind": "import",
-          "line": 218
+          "line": 213
         }
       ],
       "unresolved": []
@@ -100631,19 +100635,6 @@
           "source": "scripts/ci/live_pg_role_closure_guard.py",
           "kind": "source_read",
           "line": 15
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "tests_v9/test_local_ai_rag_generation_deadline.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "services/local-ai-rag/main.py",
-          "kind": "source_read",
-          "line": 22
         }
       ],
       "unresolved": []
