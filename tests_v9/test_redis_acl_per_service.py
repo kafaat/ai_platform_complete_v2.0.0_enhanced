@@ -796,7 +796,9 @@ def test_advisor_state_restores_approvals_and_audit_after_aof_restart(tmp_path):
             approvals = RedisApprovalStore(advisor)
             assert {approval_id: approvals.get(approval_id) for approval_id in expected} == expected
             assert approvals.list_pending() == [expected["recovery-pending"]]
-            assert RedisAuditStore(advisor).recent(tenant_id=tenant) == [audit]
+            (restored,) = RedisAuditStore(advisor).recent(tenant_id=tenant)
+            assert restored.pop("audit_id") and restored.pop("recorded_at") > 0
+            assert restored == audit
         assert {
             approval_id: admin.pexpiretime(f"sahool:agent:approval:{approval_id}")
             for approval_id in expected

@@ -39,6 +39,7 @@ class RedisTxnDouble:
         self.lists: dict[str, list[bytes]] = {}
         self.versions: dict[str, int] = {}
         self.commands: list[str] = []
+        self.largest_reply = 0  # records in the longest LRANGE reply
         self.on_watched_get: Callable[[], None] | None = None
 
     # ── helpers ────────────────────────────────────────────────────────────
@@ -73,6 +74,7 @@ class RedisTxnDouble:
         key: str,
         value: Any,
         ex: int | None = None,
+        px: int | None = None,
         nx: bool = False,
         xx: bool = False,
         keepttl: bool = False,
@@ -82,8 +84,8 @@ class RedisTxnDouble:
         if (nx and exists) or (xx and not exists):
             return None
         self.kv[key] = _b(value)
-        if ex is not None:
-            self.ttls[key] = int(ex)
+        if ex is not None or px is not None:
+            self.ttls[key] = int(ex) if ex is not None else 1  # counted in whole seconds
         elif not keepttl:
             self.ttls.pop(key, None)
         self._touch(key)
@@ -141,7 +143,9 @@ class RedisTxnDouble:
         n = len(items)
         lo = max(start + n if start < 0 else start, 0)
         hi = end + n if end < 0 else end
-        return items[lo : hi + 1]
+        reply = items[lo : max(hi + 1, 0)]
+        self.largest_reply = max(self.largest_reply, len(reply))
+        return reply
 
     def pipeline(self, transaction: bool = True) -> _Pipeline:
         assert transaction, "the store only uses transactional pipelines"

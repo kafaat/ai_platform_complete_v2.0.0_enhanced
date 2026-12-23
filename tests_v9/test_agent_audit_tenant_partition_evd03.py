@@ -1,4 +1,4 @@
-"""EVD-03: the agent audit trail is one rolling window per tenant, inside one total bound.
+"""EVD-03: the agent audit trail is rolling windows per tenant, inside one total bound.
 
 All tenants used to share one Redis list (``sahool:agent:audit``) trimmed with LTRIM to the
 newest N records, so one tenant's volume pushed another tenant's audit records out. Each tenant
@@ -8,7 +8,11 @@ not deleted: it stays readable, filtered by tenant.
 
 A cap per tenant does not bound the total, and the same Redis (``noeviction``) holds the JWT
 revocations: once it is full, revoking a token fails. So every list is also counted in one
-ledger with one byte limit, whatever the number of tenants.
+ledger with one byte limit, whatever the number of tenants. The replies the store asks for count
+toward that memory too, so none is longer than one page of records.
+
+Approval decisions have a list of their own per tenant, out of reach of tool-call audits, and
+every record has an id, so a lost reply or a repeated call never writes it twice.
 
 Backends: the in-memory store, the repository's Redis transaction double
 (``tests_v9/redis_txn_double.py``) and a real Redis started for the test (marked
@@ -163,7 +167,14 @@ def test_readers_see_only_their_tenant(backend):
 
 @pytest.mark.parametrize(
     ("tenant", "other"),
-    [("a:b", "a"), ("~unscoped", None), ("%none", None), ("a%3Ab", "a:b"), ("a*", "a")],
+    [
+        ("a:b", "a"),
+        ("~unscoped", None),
+        ("%none", None),
+        ("none", None),
+        ("a%3Ab", "a:b"),
+        ("a*", "a"),
+    ],
 )
 def test_no_tenant_id_can_name_another_tenants_list(backend, tenant, other):
     _, store, _ = backend
@@ -178,6 +189,13 @@ def test_audit_keys_stay_under_the_acl_prefix():
     for tenant in ("tenant-1", "a:b", "", None, "ع"):
         assert S.audit_key(tenant).startswith("sahool:agent:audit:")
     assert S.audit_key("tenant-1") == "sahool:agent:audit:tenant-1"
+    # Exact keys: an unencoded ":" would nest one tenant under another.
+    assert S.audit_key("a:b") == "sahool:agent:audit:a%3Ab"
+    assert S.audit_key(None) == "sahool:agent:audit:%none"
+    assert S.audit_key("a:b", decisions=True) == "sahool:agent:audit:%approval:a%3Ab"
+    assert S.audit_key(None, decisions=True) == "sahool:agent:audit:%approval:%none"
+    named = {S.audit_key(t) for t in ("%approval:t", "%ledger", "%measuring", "approval:t")}
+    assert not named & {S.audit_key("t", decisions=True), S.AUDIT_LEDGER_KEY, S.AUDIT_MEASURING_KEY}
 
 
 REDIS_KINDS = ["redis_double", pytest.param("redis_real", marks=pytest.mark.integration)]
@@ -281,6 +299,169 @@ def test_revocations_are_still_written_with_many_tenants_at_their_audit_cap(smal
     memory = client.info("memory")
     assert memory["used_memory"] < memory["maxmemory"] / 2, memory["used_memory_human"]
     assert _revoke(client, 5000) is True
+
+
+# ── lists the ledger does not know are measured in pages, by one writer ──────────────────────
+@pytest.mark.parametrize("ledger_lost", [False, True], ids=["first-deploy", "ledger-lost"])
+def test_no_reply_is_ever_longer_than_one_page(ledger_lost):
+    client = RedisTxnDouble()
+    _shared_list(client, 3000)
+    store = S.RedisAuditStore(client, max_records=1000)
+    if ledger_lost:
+        for seq in range(700):
+            store.append(_rec("tenant-a", seq))
+        del client.kv[S.AUDIT_LEDGER_KEY]
+        client.tick(1)  # the released claim expires
+    client.largest_reply = 0
+    store.append(_rec("tenant-a", 9000))
+    assert 0 < client.largest_reply <= 64
+    usage = store.usage()
+    assert usage["records"] == (3701 if ledger_lost else 3001) and usage["being_measured"] == 0
+
+
+def test_an_unmeasured_list_stays_whole_and_is_measured_in_turns(monkeypatch):
+    """Each claim holder goes on from where the previous one stopped."""
+    monkeypatch.setattr(S, "_AUDIT_MEASURE_BUDGET_S", 0)
+    client = RedisTxnDouble()
+    _shared_list(client, 1000)
+    store = S.RedisAuditStore(client, max_total_bytes=32 * 1024)
+    counted = []
+    for seq in range(100):
+        client.tick(1)  # the claim the last writer released expires
+        store.append(_rec("tenant-c", seq))
+        entry = json.loads(client.kv[S.AUDIT_LEDGER_KEY])["lists"][""]
+        counted.append(entry[0])
+        if not store.usage()["being_measured"]:
+            break
+        assert len(client.lists["sahool:agent:audit"]) == 1000  # nothing trimmed until it is known
+    assert len(counted) > 5 and counted[:-1] == sorted(counted[:-1])
+    for seq in range(100, 110):
+        store.append(_rec("tenant-c", seq))
+    assert store.usage()["bytes"] <= 32 * 1024
+
+
+def test_a_writer_that_died_while_measuring_does_not_stop_the_others():
+    client = RedisTxnDouble()
+    _shared_list(client, 500)
+    client.set(S.AUDIT_MEASURING_KEY, "1", nx=True, ex=S._AUDIT_MEASURE_CLAIM_S)  # and it is gone
+    store = S.RedisAuditStore(client)
+    store.append(_rec("tenant-a", 1))
+    assert _seqs(store.recent(1, tenant_id="tenant-a")) == [1]
+    assert store.usage()["being_measured"] == 1  # one page only, without the claim
+    assert store.usage()["records"] < 500
+    client.tick(S._AUDIT_MEASURE_CLAIM_S)
+    store.append(_rec("tenant-a", 2))
+    assert store.usage()["being_measured"] == 0 and store.usage()["records"] == 502
+    assert client.ttl(S.AUDIT_MEASURING_KEY) in (-2, 1)  # released, not left to its expiry
+
+
+def test_the_claim_carries_an_expiry_while_it_is_used(monkeypatch):
+    """Without one, a writer that dies while measuring would stop the measuring for good."""
+    client = RedisTxnDouble()
+    _shared_list(client, 500)
+    lrange, seen = client.lrange, set()
+
+    def watched(key, start, end):
+        seen.add(client.ttl(S.AUDIT_MEASURING_KEY))
+        return lrange(key, start, end)
+
+    monkeypatch.setattr(client, "lrange", watched)
+    S.RedisAuditStore(client).append(_rec("tenant-a", 1))
+    assert seen == {-2, S._AUDIT_MEASURE_CLAIM_S}  # before the claim, then under it
+
+
+def test_a_failure_while_measuring_does_not_lose_the_record(monkeypatch):
+    client = RedisTxnDouble()
+    _shared_list(client, 500)
+    lrange = client.lrange
+    failures = [ConnectionError("gone")]
+
+    def broken(key, start, end):
+        if start == 3 * S._AUDIT_PAGE and failures:
+            raise failures.pop()
+        return lrange(key, start, end)
+
+    monkeypatch.setattr(client, "lrange", broken)
+    store = S.RedisAuditStore(client)
+    store.append(_rec("tenant-a", 1))
+    assert store.usage()["being_measured"] == 1 and store.usage()["not_written"] == 0
+    assert failures == []
+    client.tick(1)
+    store.append(_rec("tenant-a", 2))
+    assert store.usage()["records"] == 502
+
+
+def test_what_an_old_version_still_writes_to_the_shared_list_is_counted():
+    client = RedisTxnDouble()
+    _shared_list(client, 10)
+    limit = 32 * 1024
+    store = S.RedisAuditStore(client, max_total_bytes=limit)
+    for seq in range(300):
+        client.rpush("sahool:agent:audit", json.dumps(_big_rec("tenant-b", seq)))
+        store.append(_rec("tenant-a", seq))
+        stored = sum(len(r) for name in client.lists for r in client.lists[name])
+        assert store.usage()["bytes"] <= limit and stored <= limit + 4096
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("ledger_lost", [False, True], ids=["first-deploy", "ledger-lost"])
+def test_revocations_are_accepted_while_a_full_shared_list_is_measured(tmp_path, ledger_lost):
+    """Review B1: every first writer read the whole old list at once, on each retry; the replies
+    filled Redis and token revocations were refused for seconds."""
+    import redis
+
+    with _redis_server(
+        tmp_path, "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"
+    ) as admin:
+        with admin.pipeline(transaction=False) as pipe:
+            for seq in range(10_000):
+                pipe.rpush(
+                    "sahool:agent:audit",
+                    json.dumps({**_rec("tenant-old", seq), "note": "x" * 1800}),
+                )
+            pipe.execute()
+        if ledger_lost:
+            for seq in range(100):
+                S.RedisAuditStore(admin).append(_rec("tenant-old", seq))
+            admin.delete(S.AUDIT_LEDGER_KEY)
+        # Leave room for a page per writer, not for one more copy of the list.
+        fill = 64 * 1024 * 1024 - admin.info("memory")["used_memory"] - 12 * 1024 * 1024
+        for part in range(fill >> 18):  # in small values: the request buffer counts as well
+            admin.set(f"filler:{part}", b"x" * (1 << 18))
+        port = admin.connection_pool.connection_kwargs["port"]
+        refused, failed, revoked = [], [], [0]
+        go, done = threading.Event(), threading.Event()
+
+        def write(worker):
+            go.wait()
+            try:
+                with redis.Redis(port=port) as client:
+                    store = S.RedisAuditStore(client)
+                    for seq in range(4):
+                        store.append(_rec(f"tenant-{worker}", seq))
+            except Exception as exc:  # noqa: BLE001 — reported by the assertion below
+                failed.append(exc)
+
+        def revoke():
+            with redis.Redis(port=port) as client:
+                while not done.is_set():
+                    try:
+                        client.setex(f"sahool:jti:revoked:{revoked[0]}", 3600, "1")
+                        revoked[0] += 1
+                    except redis.RedisError as exc:
+                        refused.append(exc)
+
+        writers = [threading.Thread(target=write, args=(w,)) for w in range(12)]
+        revoker = threading.Thread(target=revoke)
+        for thread in [revoker, *writers]:
+            thread.start()
+        go.set()
+        for thread in writers:
+            thread.join()
+        done.set()
+        revoker.join()
+        assert (refused, failed) == ([], []) and revoked[0] > 0
+        assert S.RedisAuditStore(admin).usage()["being_measured"] == 0
 
 
 @pytest.mark.integration
@@ -390,6 +571,35 @@ def test_a_list_without_writes_expires_and_the_loss_is_counted(request, kind, mo
     assert any("expired=3" in r.getMessage() for r in caplog.records)
 
 
+@pytest.mark.parametrize("kind", ALL_KINDS)
+def test_a_list_that_is_still_written_never_expires(request, kind, monkeypatch):
+    clock = [1_000_000.0]
+    monkeypatch.setattr(S, "_now", lambda: clock[0])
+    store = _store(request, kind, max_records=CAP, ttl_s=1000)
+    for seq in range(3):  # at 0, 600 and 1200: the first is older than the TTL, the list is not
+        store.append(_rec("tenant-a", seq))
+        clock[0] += 600
+    assert _seqs(store.recent(10, tenant_id="tenant-a")) == [0, 1, 2]
+    assert store.usage()["dropped"]["expired"] == 0
+
+
+@pytest.mark.parametrize("kind", ALL_KINDS)
+def test_a_tenant_that_comes_back_after_its_expiry_starts_from_its_new_record(
+    request, kind, monkeypatch
+):
+    clock = [1_000_000.0]
+    monkeypatch.setattr(S, "_now", lambda: clock[0])
+    store = _store(request, kind, max_records=CAP, ttl_s=1000)
+    for seq in range(3):
+        store.append(_rec("tenant-a", seq))
+    clock[0] += 1200
+    store.append(_rec("tenant-a", 3))
+    # The expired records are not measured again into the new list.
+    assert _seqs(store.recent(10, tenant_id="tenant-a")) == [3]
+    usage = store.usage()
+    assert (usage["records"], usage["dropped"]["expired"]) == (1, 3)
+
+
 @pytest.mark.integration
 def test_redis_itself_expires_every_tenant_list(real_redis):
     real_redis.flushdb()
@@ -424,20 +634,263 @@ def test_concurrent_writers_lose_no_record_and_keep_the_ledger_exact(real_redis)
 
 
 @pytest.mark.parametrize("kind", REDIS_KINDS)
-@pytest.mark.parametrize("damage", ["not json", "[]", '{"lists": {":a": "x"}}', None])
-def test_a_lost_or_damaged_ledger_is_rebuilt_from_the_lists(request, kind, damage):
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "not json",
+        "[]",
+        "{}",
+        '{"lists": {":a": "x"}}',
+        '{"lists": {":tenant-a": [Infinity, 1, 1]}}',
+        '{"lists": {":tenant-a": [1, NaN, 1]}}',
+        '{"lists": {":tenant-a": [1, 1, 1e999]}}',
+        '{"lists": {":tenant-a": [4, -99999999, 1]}}',
+        None,
+    ],
+)
+def test_a_lost_or_damaged_ledger_is_rebuilt_from_the_lists(request, kind, damage, caplog):
     client = _client(request, kind)
     store = S.RedisAuditStore(client, max_records=CAP)
     for seq in range(4):
         store.append(_rec("tenant-a", seq))
     before = store.usage()["bytes"]
-    if damage is None:
-        client.set(S.AUDIT_LEDGER_KEY, "{}")
-    else:
-        client.set(S.AUDIT_LEDGER_KEY, damage)
-    store.append(_rec("tenant-a", 4))
+    client.set(S.AUDIT_LEDGER_KEY, "" if damage is None else damage)
+    with caplog.at_level("WARNING", logger="ai_agronomist.agent_stores"):
+        store.append(_rec("tenant-a", 4))
     assert _seqs(store.recent(10, tenant_id="tenant-a")) == [0, 1, 2, 3, 4]
     assert store.usage()["records"] == 5 and store.usage()["bytes"] > before
+    assert store.usage()["dropped"] == {"tenant_cap": 0, "total_bytes": 0, "expired": 0}
+    state = "missing" if damage is None else "unreadable"
+    lines = [r.getMessage() for r in caplog.records]
+    assert any(f"ledger was {state}" in line for line in lines), lines
+
+
+@pytest.mark.parametrize("kind", REDIS_KINDS)
+def test_a_ledger_entry_for_records_that_are_not_there_is_forgotten_at_once(request, kind):
+    client = _client(request, kind)
+    client.set(S.AUDIT_LEDGER_KEY, '{"lists": {":gone": [100000, 99999999, 9000000000000]}}')
+    store = S.RedisAuditStore(client)
+    store.append(_rec("tenant-a", 1))
+    usage = store.usage()
+    assert (usage["lists"], usage["records"]) == (1, 1)
+    assert usage["dropped"]["expired"] == 100_000
+
+
+@pytest.mark.parametrize("kind", REDIS_KINDS)
+def test_a_last_append_in_the_future_does_not_keep_a_list_for_ever(request, kind, monkeypatch):
+    clock = [1_000_000.0]
+    monkeypatch.setattr(S, "_now", lambda: clock[0])
+    client = _client(request, kind)
+    client.set(S.AUDIT_LEDGER_KEY, '{"lists": {":skewed": [3, 5000, 9000000000000]}}')
+    store = S.RedisAuditStore(client, ttl_s=1000)
+    store.append(_rec("tenant-a", 1))
+    assert store.usage()["records"] == 4
+    clock[0] += 1200
+    store.append(_rec("tenant-a", 2))
+    assert store.usage()["dropped"]["expired"] == 4  # the skewed list, and tenant-a's first
+
+
+# ── approval decisions: out of reach of tool audits ──────────────────────────────────────────
+def _decision(tenant, approval_id, outcome="approved"):
+    return {
+        "audit_id": f"{outcome}:{approval_id}",
+        "tenant_id": tenant,
+        "tool": "create_prescription_map",
+        "outcome": outcome,
+        "input_hash": approval_id,
+    }
+
+
+def _outcomes(store, tenant):
+    return [r["outcome"] for r in store.recent(10_000, tenant_id=tenant)]
+
+
+@pytest.mark.parametrize("kind", ALL_KINDS)
+def test_tool_audits_never_trim_an_approval_decision(request, kind):
+    """1,000 read-tool audits used to push the "approved" record out of the tenant's window."""
+    store = _store(request, kind, max_records=CAP, max_total_bytes=48 * 1024)
+    decisions = ["approved", "denied", "resumed_for_domain_execution", "resumed_for_scouting_draft"]
+    for outcome in decisions:
+        store.append(_decision("tenant-a", "apr-1", outcome))
+    for seq in range(4 * CAP):  # by the tenant's own cap
+        store.append(_rec("tenant-a", seq))
+    for seq in range(60):  # and by the total bound
+        store.append(_big_rec("tenant-b", seq))
+        store.append(_big_rec("tenant-a", seq))
+    assert store.usage()["dropped"]["total_bytes"] > 0
+    assert _outcomes(store, "tenant-a")[:4] == decisions
+    assert store.usage()["decisions_dropped"] == 0
+    assert store.usage()["bytes"] <= 48 * 1024  # inside the same bound
+
+
+@pytest.mark.parametrize("kind", ALL_KINDS)
+def test_decisions_are_trimmed_last_and_each_loss_is_counted_and_logged(request, kind, caplog):
+    store = _store(request, kind, max_records=1000, max_total_bytes=24 * 1024)
+    store.append(_rec("tenant-b", 1))
+    with caplog.at_level("ERROR", logger="ai_agronomist.agent_stores"):
+        for seq in range(200):
+            store.append(_decision("tenant-a", f"apr-{seq}"))
+    kept = _outcomes(store, "tenant-a")
+    usage = store.usage()
+    assert usage["bytes"] <= 24 * 1024 and 0 < len(kept) < 200
+    assert usage["decisions_dropped"] == 200 - len(kept)
+    assert store.recent(10, tenant_id="tenant-b") == []  # every other record left first
+    lines = [r.getMessage() for r in caplog.records if "approval decisions" in r.getMessage()]
+    assert sum(int(line.split()[0]) for line in lines) == 200 - len(kept)
+
+
+# ── one record once, whatever happens to the reply ───────────────────────────────────────────
+def _lose_exec_replies(client, monkeypatch, count):
+    """The next ``count`` transactions are committed and their replies lost, as redis-py says it."""
+    from redis.exceptions import WatchError
+
+    left = [count]
+    pipeline = client.pipeline
+
+    def lossy(*args, **kwargs):
+        pipe = pipeline(*args, **kwargs)
+        execute = pipe.execute
+
+        def run(*a, **k):
+            replies = execute(*a, **k)
+            if left[0]:
+                left[0] -= 1
+                raise WatchError("A ConnectionError occurred while watching one or more keys")
+            return replies
+
+        pipe.execute = run
+        return pipe
+
+    monkeypatch.setattr(client, "pipeline", lossy)
+    return left
+
+
+@pytest.mark.parametrize("kind", REDIS_KINDS)
+@pytest.mark.parametrize("lost", [1, 999])
+def test_a_lost_exec_reply_does_not_write_the_record_again(request, kind, lost, monkeypatch):
+    """The reply of a committed EXEC was lost: append tried again, up to 60 copies."""
+    client = _client(request, kind)
+    store = S.RedisAuditStore(client)
+    store.append(_rec("tenant-a", 0))
+    _lose_exec_replies(client, monkeypatch, lost)
+    store.append(_rec("tenant-a", 1))
+    assert _seqs(store.recent(100, tenant_id="tenant-a")) == [0, 1]
+    assert store.usage()["records"] == 2 and store.usage()["not_written"] == 0
+
+
+@pytest.mark.parametrize("kind", ALL_KINDS)
+def test_a_record_that_names_its_id_is_written_once(request, kind):
+    store = _store(request, kind, max_records=1000)
+    store.append(_decision("tenant-a", "apr-0"))
+    for seq in range(1, 150):  # more than one page behind the newest record
+        store.append(_decision("tenant-a", f"apr-{seq}"))
+    for _ in range(3):
+        store.append(_decision("tenant-a", "apr-0"))
+    store.append(_decision("tenant-b", "apr-0"))  # the same id of another tenant is its own
+    assert len(store.recent(1000, tenant_id="tenant-a")) == 150
+    assert len(store.recent(1000, tenant_id="tenant-b")) == 1
+    records = [_rec("tenant-c", 1), _rec("tenant-c", 1)]  # no id chosen: two events, two records
+    for record in records:
+        store.append(record)
+    assert len({r["audit_id"] for r in store.recent(10, tenant_id="tenant-c")}) == 2
+    assert "audit_id" not in records[0]
+
+
+@pytest.mark.integration
+def test_concurrent_retries_of_one_decision_write_one_record(real_redis):
+    real_redis.flushdb()
+    threads = [
+        threading.Thread(
+            target=lambda: S.RedisAuditStore(real_redis).append(_decision("tenant-a", "apr-1"))
+        )
+        for _ in range(12)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert _outcomes(S.RedisAuditStore(real_redis), "tenant-a") == ["approved"]
+
+
+def _pending(approval_id="apr-1"):
+    return {"id": approval_id, "tenant_id": "tenant-a", "status": "pending", "input_hash": "h"}
+
+
+@pytest.mark.parametrize("kind", REDIS_KINDS)
+def test_a_transition_recognises_its_own_commit_when_the_reply_is_lost(request, kind, monkeypatch):
+    """It answered "lost the race" (409, no audit) for a decision it had itself committed."""
+    client = _client(request, kind)
+    store = S.RedisApprovalStore(client)
+    store.create(_pending())
+    _lose_exec_replies(client, monkeypatch, 1)
+    decided = {**_pending(), "status": "approved", "decided_by": "boss"}
+    assert store.transition("apr-1", "tenant-a", "pending", decided) is True
+    assert store.get("apr-1") == decided
+    # Another user's decision from the same state is still a lost race.
+    other = {**decided, "decided_by": "other"}
+    assert store.transition("apr-1", "tenant-a", "pending", other) is False
+
+
+@pytest.mark.parametrize("kind", REDIS_KINDS)
+def test_an_approval_whose_reply_is_lost_is_answered_and_audited(request, kind, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from services.ai_agronomist import main as M
+
+    client = _client(request, kind)
+    monkeypatch.setattr(M, "_APPROVAL_STORE", S.RedisApprovalStore(client))
+    monkeypatch.setattr(M, "_AUDIT_STORE", S.RedisAuditStore(client))
+    M._APPROVAL_STORE.create({**_pending(), "tool": "create_prescription_map", "params": {}})
+    _lose_exec_replies(client, monkeypatch, 1)
+    answer = TestClient(M.app).post(
+        "/v1/approvals/approve",
+        json={"approval": {"id": "apr-1"}},
+        headers={"X-Tenant-Id": "tenant-a", "X-User-Id": "boss", "X-User-Role": "expert"},
+    )
+    assert answer.status_code == 200, answer.text
+    assert _outcomes(M._AUDIT_STORE, "tenant-a") == ["approved"]
+
+
+# ── an append that gives up says so ──────────────────────────────────────────────────────────
+class _AlwaysRaced(RedisTxnDouble):
+    """Another writer changes the ledger inside every transaction while ``racing``."""
+
+    racing = True
+
+    def get(self, key):
+        value = super().get(key)
+        if self.racing and key == S.AUDIT_LEDGER_KEY:
+            self._touch(key)
+        return value
+
+
+def test_a_thread_that_never_gets_its_turn_raises_and_the_loss_is_counted(monkeypatch):
+    monkeypatch.setattr(S, "_AUDIT_APPEND_BUDGET_S", 0.05)
+    store = S.RedisAuditStore(RedisTxnDouble())
+    with store._turn, pytest.raises(S.AuditWriteContendedError):
+        store.append(_rec("tenant-a", 1))
+    assert store.recent(10, tenant_id="tenant-a") == [] and store.usage()["not_written"] == 1
+
+
+def test_a_writer_that_never_wins_raises_and_the_loss_is_counted(monkeypatch, caplog):
+    monkeypatch.setattr(S, "_AUDIT_APPEND_BUDGET_S", 0.05)
+    client = _AlwaysRaced()
+    store = S.RedisAuditStore(client)
+    started = time.monotonic()
+    with caplog.at_level("ERROR", logger="ai_agronomist.agent_stores"):
+        for seq in range(2):
+            with pytest.raises(S.AuditWriteContendedError):
+                store.append(_rec("tenant-a", seq))
+    assert time.monotonic() - started < 2
+    assert store.recent(10, tenant_id="tenant-a") == []
+    assert store.usage()["not_written"] == 2
+    assert sum("was not written" in r.getMessage() for r in caplog.records) == 2
+
+    client.racing = False
+    store.append(_rec("tenant-a", 2))
+    # Stored in the ledger now, so every process reads it, and counted once.
+    assert store.usage()["not_written"] == 2
+    assert S.RedisAuditStore(client).usage()["not_written"] == 2
 
 
 def test_a_field_outside_params_and_result_is_bounded_too():
