@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **47**
-- Files scanned: **8249**
-- Ambiguous artifacts queued: **294**
-- Unmapped artifacts queued: **3930**
+- Files scanned: **8251**
+- Ambiguous artifacts queued: **295**
+- Unmapped artifacts queued: **3928**
 
 ## Capability coverage
 
@@ -47,14 +47,14 @@
 | INT-003 | irrigation | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-004 | precision | 5 | 9 | 8 | 12 | 0 | 0 | 3 | 5 |
 | IRR-001 | irrigation | 0 | 0 | 14 | 0 | 0 | 0 | 1 | 2 |
-| IRR-002 | irrigation | 1 | 6 | 14 | 2 | 0 | 0 | 3 | 5 |
+| IRR-002 | irrigation | 3 | 16 | 14 | 4 | 0 | 0 | 5 | 5 |
 | IRR-003 | irrigation | 1 | 0 | 4 | 0 | 0 | 0 | 3 | 3 |
 | IRR-004 | irrigation | 3 | 1 | 0 | 0 | 0 | 0 | 2 | 3 |
 | IRR-005 | irrigation | 2 | 2 | 0 | 12 | 0 | 0 | 7 | 4 |
 | IRR-006 | irrigation | 0 | 0 | 0 | 4 | 0 | 0 | 5 | 2 |
 | IRR-007 | irrigation | 0 | 0 | 1 | 0 | 0 | 0 | 1 | 2 |
 | IRR-008 | irrigation | 2 | 0 | 0 | 2 | 0 | 0 | 2 | 3 |
-| IRR-009 | irrigation | 9 | 1 | 7 | 4 | 2 | 0 | 14 | 6 |
+| IRR-009 | irrigation | 10 | 1 | 7 | 4 | 2 | 0 | 14 | 6 |
 | IRR-010 | irrigation | 3 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | OPS-001 | operations | 0 | 0 | 20 | 8 | 0 | 1 | 4 | 4 |
 | OPS-002 | operations | 4 | 9 | 6 | 4 | 1 | 0 | 8 | 6 |

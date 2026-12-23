@@ -18020,7 +18020,7 @@
     "indicator_products": 34,
     "ownership_conflicts": 0,
     "route_rows": 1186,
-    "ui_waivers": 54,
+    "ui_waivers": 55,
     "unique_method_path": 1063
   },
   "cross_service_duplicate_method_paths": [
@@ -18283,7 +18283,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "488641a66a722139dcecf64c2f3636c8c80fc2e1aea528c62f521af971a9f097",
+  "fingerprint": "cd75ef7eb845ddfec3dedb3bb8c79c1f758effaaccfd15100c14a5b6fcf30853",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18737,6 +18737,13 @@
       "owner": "sahool-platform",
       "tracking": "CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01",
       "waiver_id": "ui-waiver-054"
+    },
+    {
+      "endpoint": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
+      "expires_on": "2027-03-31",
+      "owner": "sahool-platform",
+      "tracking": "WAT-11-WATER-QUALITY-ENTRY-UI",
+      "waiver_id": "ui-waiver-055"
     }
   ]
 }

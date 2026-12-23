@@ -44,11 +44,11 @@ def test_source_binding_contains_current_route_counts() -> None:
     # 625/621/629 → 623/619/627 (#1766, option a): two request-payload calibration routes retired.
     # Owner-bound irrigation graph publication adds one route to the domain.
     assert source["route_counts"] == {
-        "raw_routes": 624,
+        "raw_routes": 625,
         "infrastructure_routes": 4,
-        "domain_budget_routes": 620,
+        "domain_budget_routes": 621,
         "domain_route_budget": 623,
-        "full_ownership_surface": 628,
+        "full_ownership_surface": 629,
     }
     assert len(source["inputs"]) == 3
     assert all(len(item["sha256"]) == 64 for item in source["inputs"])
