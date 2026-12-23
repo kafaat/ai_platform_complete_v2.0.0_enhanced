@@ -66,8 +66,13 @@ def rbac_preview_role_change(
 # claim, a header or a request body: callers load it here inside ``tenant_connection`` and then
 # use ``core.authorization.has_specialty`` / ``require_specialty``.
 
-SPECIALTY_FLAG = "SAHOOL_SPECIALTY_ENFORCE"
-_SPECIALTY_ON = frozenset({"1", "true", "on", "yes"})
+
+# One switch for every approving service (re-exported for callers of this module).
+from shared.security.specialty_authority import (  # noqa: E402, F401
+    SPECIALTY_FLAG,
+    specialty_enforcement_requested,
+)
+
 _SPECIALTY_PROBE = "SELECT to_regclass('public.user_specialty_events') IS NOT NULL"
 # Latest event per specialty for this user; held when it is an unexpired grant (database time).
 _SPECIALTY_CURRENT = (
@@ -84,16 +89,11 @@ _SPECIALTY_INSERT = (
 )
 
 
-def specialty_enforcement_requested() -> bool:
-    """Whether the operator switched specialist approval on. Read per call (default off)."""
-    import os
-
-    return os.getenv(SPECIALTY_FLAG, "").strip().lower() in _SPECIALTY_ON
-
-
 async def load_specialties(conn, user) -> frozenset[str] | None:
     """Hydrate ``user.specialties`` from its current grants and return them.
 
+    ``user`` is anything with ``tenant_id`` and ``user_id``: the JWT ``UserSchema`` today, the
+    signed approver identity (``verified_approver``, #2016) in the carrier.
     Called on a connection whose tenant, user and role GUCs are already set (tenant_connection):
     the read is under RLS. Without v317 the user stays unloaded (``None``), which every check
     refuses, so a missing migration never reads as "has the specialty". A failed read raises.
@@ -107,7 +107,10 @@ async def load_specialties(conn, user) -> frozenset[str] | None:
         return None
     rows = await conn.fetch(_SPECIALTY_CURRENT, str(user.tenant_id), str(user.user_id))
     held = frozenset(str(r["specialty"]) for r in rows)
-    user.specialties = held
+    try:
+        user.specialties = held
+    except (AttributeError, TypeError):  # a frozen identity (the signed approver): caller keeps it
+        pass
     return held
 
 

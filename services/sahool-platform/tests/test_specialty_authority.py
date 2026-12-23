@@ -25,7 +25,7 @@ from core.authorization import (
     has_specialty,
     require_distinct_approver,
     require_specialty,
-    specialty_for_decision_type,
+    specialty_for_decision,
 )
 from core.canonical_schemas import UserRole, UserSchema
 from fastapi import FastAPI
@@ -137,24 +137,78 @@ def test_no_role_implies_a_specialty(role):
 @pytest.mark.parametrize(
     ("decision_type", "specialty"),
     [
+        # every type the repository records today (explicit map)
         ("irrigation", "irrigation"),
         ("irrigation_plan", "irrigation"),
         ("irrigation_mpc", "irrigation"),
         ("irrigation_deficit", "irrigation"),
-        ("water_quality_sample", "water_quality"),
         ("soil_execution", "soil"),
-        ("fertigation", "soil"),
+        ("crop_decision_candidate", None),
+        ("crop_twin", None),
+        ("remote_sensing_diagnosis_referral", None),
+        ("weather_operation_plan", None),
+        ("recommendation", None),
+        ("other", None),
+        # families for types to come (prefix, not substring)
+        ("herbicide_application", "pesticides"),
+        ("fungicide", "pesticides"),
+        ("insecticide_spray", "pesticides"),
         ("pesticide_application", "pesticides"),
         ("spray_window", "pesticides"),
+        ("fertilizer_rate", "soil"),
+        ("fertiliser", "soil"),
+        ("fertility_plan", "soil"),
+        ("fertigation", "soil"),
+        ("nutrient_plan", "soil"),
+        ("water_quality_sample", "water_quality"),
         ("pump_energy_plan", "energy"),
-        ("recommendation", None),
-        ("crop_twin", None),
-        ("", None),
-        (None, None),
+        (" Irrigation_Plan ", "irrigation"),
     ],
 )
 def test_decision_type_policy(decision_type, specialty):
-    assert specialty_for_decision_type(decision_type) == specialty
+    assert specialty_for_decision(decision_type) == specialty
+
+
+@pytest.mark.parametrize(
+    "decision_type", ["drone_release", "", None, "harvest_authorize", "x_irrigation", "my_soil"]
+)
+def test_type_outside_the_policy_is_refused_not_free(decision_type):
+    with pytest.raises(AuthorityRefused) as refused:
+        specialty_for_decision(decision_type)
+    assert refused.value.code == sa.SPECIALTY_POLICY_UNKNOWN_TYPE
+
+
+@pytest.mark.parametrize(
+    ("value", "specialty"),
+    [
+        ({"operation_type": "herbicide_spot"}, "pesticides"),
+        ({"action_type": "fungicide"}, "pesticides"),
+        ({"category": "fertilizer_topdress"}, "soil"),
+        ({"operation_type": "irrigation"}, "irrigation"),
+        ({"operation_type": "scouting"}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_generic_types_follow_the_declared_operation(value, specialty):
+    assert specialty_for_decision("recommendation", value) == specialty
+    assert specialty_for_decision("other", value) == specialty
+
+
+def test_the_signed_identity_hook_is_accepted_by_user_id():
+    class Signed:  # the shape verified_approver(request) returns: (user_id, role)
+        user_id = "u-7"
+        role = "agronomist"
+
+    with pytest.raises(AuthorityRefused) as refused:
+        require_distinct_approver("u-7", Signed())
+    assert refused.value.code == sa.SOD_SELF_APPROVAL
+    require_distinct_approver("u-6", {"user_id": "u-7", "role": "agronomist"})
+    with pytest.raises(AuthorityRefused):
+        require_distinct_approver("u-6", Signed(), prior_approvers=({"user_id": "u-7"},))
+    assert sa.specialist_approval_problem(
+        {"decision_type": "irrigation", "created_by": "u-7"}, Signed()
+    ).detail() == {"error": sa.SOD_SELF_APPROVAL, "specialty": "irrigation"}
 
 
 # ─── who manages specialties ─────────────────────────────────────────────────────────
@@ -401,4 +455,16 @@ def test_non_authoritative_candidate_read_fails_closed(monkeypatch):
 
     monkeypatch.setattr(facade, "get_decision_agronomic_evidence", other_tenant)
     assert _approve(client).status_code == 503
+    assert reviewed == []
+
+
+def test_platform_route_refuses_a_type_outside_the_policy(monkeypatch):
+    GRANTS.clear()
+    GRANTS["u-approver"] = frozenset(sa.SPECIALTIES)
+    client, reviewed = _client(
+        monkeypatch, _user(), decision_type="drone_release", created_by="u-r"
+    )
+    response = _approve(client)
+    assert response.status_code == 403
+    assert response.json()["detail"]["error"] == sa.SPECIALTY_POLICY_UNKNOWN_TYPE
     assert reviewed == []

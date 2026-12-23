@@ -47,16 +47,60 @@ The owner chose (2026-12-23):
    same ones; decision-service's `same_actor` now delegates there (behaviour unchanged).
    `require_distinct_approver` fails closed on an unknown recorder (`sod_recorder_unknown`).
 4. **Management.** `grant_specialty` / `revoke_specialty` (owner only, reason 10–2000 characters,
-   timezone-aware expiry, never to oneself). No HTTP route in this change: adding one changes the
-   generated route inventories, which the carrier regenerates once.
-5. **Decision approval on main.** With `SAHOOL_SPECIALTY_ENFORCE` on (default off), an `approve`
-   through `POST /api/v1/decisions/{id}/review` first reads the candidate from decision-service;
-   if its type needs a specialty (`specialty_for_decision_type`: irrigation*, water_quality*,
-   soil/fertigation/nutrient, pesticide/spray/chemical, energy), the approver must hold it and must
-   not be the candidate's creator (403 with a stable code). A specialist sign-off has no
-   single-operator exception. Other types are left to the role permission and to
-   decision-service's own separation of duties. With the switch off nothing is read and nothing
-   changes.
+   timezone-aware expiry, never to oneself). No HTTP route in this change. **Route budget:** with
+   #1999 the platform is at 622 of its 623 domain routes, so the management surface, when added,
+   is exactly ONE route — `POST /api/v1/rbac/specialties` whose body carries
+   `{"action": "grant"|"revoke", "user_id", "specialty", "reason", "expires_at"?}` — or a body
+   field of an existing owner route; never two routes, never a raised ceiling. Adding it changes
+   the generated route inventories, which the carrier regenerates once.
+5. **Which decisions need a specialty** (`specialty_for_decision`, amended after the carrier
+   review of #2011, which found that substring matching left `recommendation`,
+   `crop_decision_candidate`, `herbicide`, `fungicide` and `fertilizer*` without a specialty):
+
+   | Decision type | Specialty |
+   |---|---|
+   | `irrigation`, `irrigation_plan`, `irrigation_mpc`, `irrigation_deficit` | irrigation |
+   | `soil_execution` | soil |
+   | `crop_decision_candidate`, `crop_twin`, `remote_sensing_diagnosis_referral`, `weather_operation_plan` | none (interpretation, referral or forecast; no operation approved) |
+   | `recommendation`, `other` (generic) | from the candidate's declared `operation_type` / `action_type` / `category`, resolved by this table; none declared → none |
+   | types starting `irrigation` | irrigation |
+   | types starting `water_quality` | water_quality |
+   | types starting `pesticide`, `herbicide`, `fungicide`, `insecticide`, `spray`, `crop_protection` | pesticides |
+   | types starting `soil`, `fertiliz`, `fertilis`, `fertility`, `fertigation`, `nutrient` | soil (soil fertility) |
+   | types starting `energy`, `pump_energy` | energy |
+   | **any other type** | **refused** (`specialty_policy_unknown_decision_type`) |
+
+   The first block is every type recorded in the repository on 2026-12-23. Families match the
+   start of the type, never a substring. **Default for an unknown type: refuse**, while
+   enforcement is on. A type nobody placed in the policy cannot be told apart from one that
+   needs a specialist, and "no specialty" is the permissive answer; a producer adding a type adds
+   it here in the same change.
+6. **Where it is enforced.** With `SAHOOL_SPECIALTY_ENFORCE` on (default off; one switch,
+   `shared.security.specialty_authority.specialty_enforcement_requested`):
+   - the platform BFF `POST /api/v1/decisions/{id}/review` reads the candidate from
+     decision-service and, for an `approve`, refuses an unknown type, a creator approving or an
+     unknown creator (`specialist_approval_problem`), then requires the approver to hold the
+     specialty (v317 grants);
+   - decision-service's own route `POST /v1/decisions/{id}/review` (`main.review_candidate`)
+     applies the same `specialist_approval_problem` before the transition, so a direct caller
+     gets no weaker separation of duties. Holding the specialty is checked only where the grants
+     are readable (the platform);
+   - the authoritative, in-transaction form belongs in `persistence.review_decision` (owned
+     together with #2012): the carrier adds it next to the existing separation-of-duties refusal
+     and excludes specialist types from the single-operator exception.
+
+   A specialist sign-off has no single-operator exception. Types that need no specialty stay
+   under the role permission and decision-service's own separation of duties. With the switch
+   off nothing is read and nothing changes.
+7. **Signed approver identity (owner decision 2026-12-23).** The approver is checked by
+   `user_id` through `approver_id(identity)`, which takes a plain id, the JWT `UserSchema` or the
+   signed approver identity (`verified_approver(request)`, being prepared in #2016: `user_id`,
+   `role`). No second identity mechanism is built here. Hook points for the carrier: the platform
+   `decision_review._approver_identity(user)` returns `verified_approver(request)` (and refuses a
+   user_id or tenant that differs from the JWT); decision-service's
+   `_specialist_separation_of_duties(..., reviewed_by)` receives that identity's `user_id` in
+   place of `X-Reviewed-By`; `rbac.load_specialties` accepts any object with `tenant_id` and
+   `user_id`.
 
 ## Alternatives considered
 
@@ -85,6 +129,7 @@ The owner chose (2026-12-23):
   (owner/writer sahool-platform), the platform shrink-ratchet identity exception
   (`docs/architecture/platform_shrink_ratchet.json`), the regenerated
   `tenant_guc_scope_baseline.json` provenance, and the ADR index `docs/adr/README.md`.
+- Until #2016 lands, the approver is the JWT user (platform) and `X-Reviewed-By` (decision-service).
 - Open PRs call the helpers where they approve (listed in the carrier hand-off): #2003 second
   water-quality approval, #2004 manual-irrigation approval, #2006 soil-moisture calibration approval.
 

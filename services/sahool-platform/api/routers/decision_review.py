@@ -17,9 +17,10 @@ from __future__ import annotations
 from core.authorization import (
     AuthorityRefused,
     Permission,
-    require_distinct_approver,
     require_specialty,
-    specialty_for_decision_type,
+    specialist_approval_problem,
+    specialty_enforcement_requested,
+    specialty_for_decision,
 )
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -33,7 +34,7 @@ from api.irrigation_engineering_workspace import (
     missing_manual_plan_constraints,
 )
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
-from api.routers.rbac import load_specialties, specialty_enforcement_requested
+from api.routers.rbac import load_specialties
 
 router = APIRouter()
 
@@ -125,7 +126,8 @@ async def _require_specialist_approval(decision_id: str, user: UserSchema) -> No
 
     A type that needs no specialty is left to the role permission above and to decision-service's
     own separation of duties (with its single-operator exception). A specialist sign-off has no
-    such exception: it is independent or it is not a sign-off. Unknown creator: refused."""
+    such exception: it is independent or it is not a sign-off. Unknown creator: refused. A decision
+    type outside the policy (shared.security.specialty_authority) is refused, never waved through."""
     from api.decision_service_client import (
         get_decision_agronomic_evidence as ds_get_decision_evidence,
     )
@@ -152,12 +154,21 @@ async def _require_specialist_approval(decision_id: str, user: UserSchema) -> No
         raise HTTPException(
             status_code=503, detail="non-authoritative candidate read — approval not applied"
         )
-    required = specialty_for_decision_type(decision.get("decision_type"))
+    approver = _approver_identity(user)
+    try:
+        required = specialty_for_decision(
+            decision.get("decision_type"), decision.get("decision_value")
+        )
+    except AuthorityRefused as refused:  # a type outside the policy: never "no specialty"
+        raise HTTPException(status_code=403, detail=refused.detail()) from None
     if required is None:
         return
+    problem = specialist_approval_problem(decision, approver)
+    if problem is not None:
+        raise HTTPException(status_code=403, detail=problem.detail())
     try:
         async with tenant_connection(user) as conn:
-            await load_specialties(conn, user)
+            await load_specialties(conn, approver)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001 — a failed grant read never reads as "granted"
@@ -165,10 +176,20 @@ async def _require_specialist_approval(decision_id: str, user: UserSchema) -> No
             status_code=503, detail="specialty grants unavailable — approval not applied"
         ) from exc
     try:
-        require_specialty(user, required)
-        require_distinct_approver(decision.get("created_by"), user.user_id)
+        require_specialty(approver, required)
     except AuthorityRefused as refused:
         raise HTTPException(status_code=403, detail=refused.detail()) from None
+
+
+def _approver_identity(user: UserSchema) -> UserSchema:
+    """The approver whose separation of duties and specialty are checked.
+
+    HOOK (owner decision 2026-12-23, cryptographically signed approver identity): in the
+    permissions carrier this returns ``verified_approver(request)`` from #2016 — the signed
+    (user_id, role) bound to this tenant — instead of the JWT user, and refuses when its user_id
+    or tenant differs from the JWT's. Nothing else here changes: every check takes the identity
+    by ``user_id`` (shared.security.specialty_authority.approver_id)."""
+    return user
 
 
 @router.post("/api/v1/decisions/{decision_id}/review")

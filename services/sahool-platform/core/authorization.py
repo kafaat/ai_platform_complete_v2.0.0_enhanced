@@ -466,9 +466,12 @@ def is_safety_critical_permission(permission: Permission) -> bool:
 from shared.security.specialty_authority import (  # noqa: E402, F401 — re-exported here
     SPECIALTIES,
     AuthorityRefused,
+    approver_id,
     holds_specialty,
     require_distinct_approver,
-    specialty_for_decision_type,
+    specialist_approval_problem,
+    specialty_enforcement_requested,
+    specialty_for_decision,
 )
 from shared.security.specialty_authority import (  # noqa: E402
     require_specialty as _require_specialty_in,
@@ -478,15 +481,16 @@ from shared.security.specialty_authority import (  # noqa: E402
 def has_specialty(user: UserSchema, specialty: str) -> bool:
     """Whether an active ``user`` holds ``specialty`` by a loaded server-side grant.
 
-    Not loaded (``user.specialties is None``), inactive, or an unknown specialty name: False."""
-    if not user.is_active:
+    Not loaded (``user.specialties is None``), inactive, or an unknown specialty name: False.
+    ``user`` may also be the signed approver identity once its specialties are loaded."""
+    if not getattr(user, "is_active", True):
         return False
     return holds_specialty(getattr(user, "specialties", None), specialty)
 
 
 def require_specialty(user: UserSchema, specialty: str) -> None:
     """Raise :class:`AuthorityRefused` unless ``has_specialty(user, specialty)``."""
-    if not user.is_active:
+    if not getattr(user, "is_active", True):
         raise AuthorityRefused("user_inactive", specialty=str(specialty))
     _require_specialty_in(getattr(user, "specialties", None), specialty)
 
