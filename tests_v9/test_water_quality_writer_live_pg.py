@@ -42,7 +42,7 @@ def _run(case):
 
     async def body():
         admin = await asyncpg.connect(ADMIN_URL, statement_cache_size=0)
-        pool = await asyncpg.create_pool(APP_URL, min_size=1, max_size=2)
+        pool = await asyncpg.create_pool(APP_URL, min_size=1, max_size=4)
         flags = await pool.fetchrow(
             "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
         )
@@ -58,10 +58,14 @@ def _run(case):
             transport=httpx.ASGITransport(app=platform_main.app), base_url="http://platform"
         )
 
-        def act(tenant, role="agronomist"):
+        def act(tenant, role="agronomist", user_id=None):
             acting["user"] = UserSchema(
-                user_id=str(uuid.uuid4()), tenant_id=tenant, role=UserRole(role), name_ar="u"
+                user_id=user_id or str(uuid.uuid4()),
+                tenant_id=tenant,
+                role=UserRole(role),
+                name_ar="u",
             )
+            return acting["user"].user_id
 
         async def seed(tenant):
             project, source, field = uuid.uuid4(), uuid.uuid4(), f"wat11-{uuid.uuid4().hex[:8]}"
@@ -280,5 +284,249 @@ def test_a_decision_grade_sample_needs_decision_approve(monkeypatch):
         assert resp.json()["detail"] == {
             "error": "water_quality_decision_grade_needs_decision_approve"
         }
+
+    _run(case)
+
+
+# ── DECISION-02: approval by risk (docs/adr/ADR-0045). The seeded source's limit is 3 dS/m. ──
+
+
+def _certified(sampled, ec, **extra):
+    return {
+        "sampled_at": sampled.isoformat(),
+        "quality": "certified",
+        "ec_ds_m": str(ec),
+        "laboratory": "Synthetic Lab",
+        "report_ref": f"WQ-{uuid.uuid4().hex[:8]}",
+        **extra,
+    }
+
+
+def _gate(binding):
+    from api.canonical_well_capability import evaluate_water_salinity_gate
+
+    return evaluate_water_salinity_gate(
+        maximum_allowed_ec_ds_m=binding["maximum_allowed_ec_ds_m"],
+        water_quality=binding["water_quality"],
+        require_decision_grade=True,
+        non_decision_grade_sample_present=binding["non_decision_grade_sample_present"],
+        pending_hazard_present=binding["pending_hazard_present"],
+    )
+
+
+async def _decision_grade_count(admin, source):
+    return await admin.fetchval(
+        "SELECT count(*) FROM irrigation_water_quality_samples"
+        " WHERE water_source_id = $1 AND quality IN ('certified', 'field_validated')",
+        uuid.UUID(source),
+    )
+
+
+def test_in_limit_needs_one_specialist_out_of_limit_waits_and_blocks_at_once():
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        first = act(tenant)
+        now = datetime.now(UTC)
+        routine = await _post(client, source, _certified(now - timedelta(days=3), "1.8"))
+        assert routine.status_code == 201, routine.text
+        assert routine.json()["decision_grade"] is True
+        assert routine.json()["pending_second_approval"] is False
+        [binding] = await read(tenant, field)
+        assert binding["water_quality_sample_id"] == routine.json()["sample_id"]
+        assert _gate(binding)["status"] == "clear"
+
+        hazard = await _post(client, source, _certified(now - timedelta(days=1), "4.5"))
+        assert hazard.status_code == 201, hazard.text
+        out = hazard.json()
+        assert out["decision_grade"] is False and out["quality"] == "measured"
+        assert out["pending_second_approval"] is True
+        assert out["risk_reasons"] == ["result_outside_approved_limits"]
+        [binding] = await read(tenant, field)
+        # Not decision-grade: the reader still selects the older in-limit sample ...
+        assert binding["water_quality_sample_id"] == routine.json()["sample_id"]
+        assert binding["pending_hazard_present"] is True
+        # ... but the preventive stop does not wait for the second approval.
+        verdict = _gate(binding)
+        assert verdict["status"] == "blocked"
+        assert verdict["blocking_reasons"] == ["WATER_QUALITY_HAZARD_PENDING_APPROVAL"]
+
+        # The first specialist cannot give the second approval, under any role.
+        approval = {"approves_sample_id": out["sample_id"]}
+        for role in ("agronomist", "manager", "owner"):
+            act(tenant, role=role, user_id=first)
+            same = await _post(client, source, approval)
+            assert same.status_code == 403, same.text
+            assert same.json()["detail"] == {"error": "water_quality_second_approver_must_differ"}
+        assert await _decision_grade_count(admin, source) == 1
+
+        second = act(tenant)
+        approved = await _post(client, source, approval)
+        assert approved.status_code == 201, approved.text
+        body = approved.json()
+        assert body["decision_grade"] is True and body["already_approved"] is False
+        assert (body["first_approver"], body["second_approver"]) == (first, second)
+        assert body["approves_sample_id"] == out["sample_id"]
+        assert body["observed"] == ["ec_ds_m"]
+        [binding] = await read(tenant, field)
+        assert binding["water_quality_sample_id"] == body["sample_id"]
+        assert binding["water_quality"]["ec_ds_m"] == 4.5
+        assert binding["pending_hazard_present"] is False
+        assert _gate(binding)["blocking_reasons"] == ["WATER_SALINITY_LIMIT_EXCEEDED"]
+
+        # Idempotent: approving again, by the same or a third specialist, writes nothing.
+        for user in (second, None):
+            act(tenant, user_id=user)
+            again = await _post(client, source, approval)
+            assert again.status_code == 201, again.text
+            assert again.json()["sample_id"] == body["sample_id"]
+            assert again.json()["already_approved"] is True
+        assert await _decision_grade_count(admin, source) == 2
+
+    _run(case)
+
+
+def test_approval_is_refused_across_tenants_sources_and_for_a_routine_sample():
+    async def case(client, admin, act, seed, read):
+        tenant, other = str(uuid.uuid4()), str(uuid.uuid4())
+        source, _ = await seed(tenant)
+        sibling, _ = await seed(tenant)
+        foreign, _ = await seed(other)
+        act(tenant)
+        now = datetime.now(UTC)
+        routine = (await _post(client, source, _certified(now - timedelta(hours=1), "1"))).json()
+        pending = (await _post(client, source, _certified(now, "6"))).json()
+        assert routine["decision_grade"] is True and pending["pending_second_approval"] is True
+        approval = {"approves_sample_id": pending["sample_id"]}
+        act(other)
+        # The other tenant sees neither the source nor, through its own source, the sample.
+        assert (await _post(client, source, approval)).status_code == 404
+        resp = await _post(client, foreign, approval)
+        assert resp.status_code == 404, resp.text
+        assert resp.json()["detail"] == {"error": "water_quality_sample_not_found"}
+        act(tenant)
+        resp = await _post(client, sibling, approval)
+        assert resp.json()["detail"] == {"error": "water_quality_sample_not_found"}
+        resp = await _post(client, source, {"approves_sample_id": routine["sample_id"]})
+        assert resp.status_code == 409, resp.text
+        resp = await _post(client, source, {**approval, "ec_ds_m": "1"})
+        assert resp.status_code == 422, resp.text
+        assert await _decision_grade_count(admin, source) == 1  # the routine one only
+
+    _run(case)
+
+
+def test_a_second_approval_waits_for_the_first_under_the_source_lock():
+    """Deterministic race: approval A has written but not committed; approval B must wait on
+    the per-source lock and then return A's row, never insert a second decision-grade row."""
+
+    async def case(client, admin, act, seed, read):
+        from api.canonical_well_capability import WaterQualitySampleRequest, record_water_quality
+
+        tenant = str(uuid.uuid4())
+        source, _ = await seed(tenant)
+        act(tenant)
+        pending = (await _post(client, source, _certified(datetime.now(UTC), "7"))).json()
+        req = WaterQualitySampleRequest(approves_sample_id=pending["sample_id"])
+        a, b = await asyncpg.connect(APP_URL), await asyncpg.connect(APP_URL)
+        try:
+            ta, tb = a.transaction(), b.transaction()
+            await ta.start()
+            await tb.start()
+            for conn in (a, b):
+                await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+
+            async def approve(conn, user):
+                return await record_water_quality(
+                    conn,
+                    req,
+                    tenant_id=tenant,
+                    source_id=source,
+                    actor_id=user,
+                    now=datetime.now(UTC),
+                )
+
+            first = await approve(a, str(uuid.uuid4()))
+            racing = asyncio.create_task(approve(b, str(uuid.uuid4())))
+            await asyncio.sleep(0.5)
+            assert not racing.done(), "the second approval did not wait for the source lock"
+            await ta.commit()
+            second = await asyncio.wait_for(racing, 10)
+            await tb.commit()
+        finally:
+            await a.close()
+            await b.close()
+        assert first["already_approved"] is False and second["already_approved"] is True
+        assert second["sample_id"] == first["sample_id"]
+        assert await _decision_grade_count(admin, source) == 1
+
+    _run(case)
+
+
+def test_lifting_a_salinity_block_needs_a_second_specialist():
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        act(tenant)
+        now = datetime.now(UTC)
+        hazard = (await _post(client, source, _certified(now - timedelta(days=2), "5"))).json()
+        act(tenant)
+        await _post(client, source, {"approves_sample_id": hazard["sample_id"]})
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == ["WATER_SALINITY_LIMIT_EXCEEDED"]
+
+        act(tenant)
+        lift = await _post(client, source, _certified(now - timedelta(days=1), "1.1"))
+        assert lift.json()["risk_reasons"] == ["lifts_salinity_block"], lift.text
+        assert lift.json()["decision_grade"] is False
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "blocked"  # one specialist does not lift it
+
+        act(tenant)
+        await _post(client, source, {"approves_sample_id": lift.json()["sample_id"]})
+        [binding] = await read(tenant, field)
+        assert binding["water_quality"]["ec_ds_m"] == 1.1
+        assert _gate(binding)["status"] == "clear"
+
+    _run(case)
+
+
+def test_a_correction_replaces_the_approved_result_only_after_two_approvals():
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        act(tenant)
+        sampled = datetime.now(UTC) - timedelta(days=1)
+        original = (await _post(client, source, _certified(sampled, "2.5"))).json()
+        target = {"corrects_sample_id": original["sample_id"]}
+
+        moved = await _post(client, source, _certified(sampled - timedelta(hours=1), "2", **target))
+        assert moved.status_code == 422, moved.text
+
+        worse = await _post(client, source, _certified(sampled, "5", **target))
+        assert worse.json()["risk_reasons"] == [
+            "corrects_approved_result",
+            "result_outside_approved_limits",
+        ]
+        [binding] = await read(tenant, field)
+        # A correction that raises the risk above the limit blocks at once.
+        assert binding["water_quality_sample_id"] == original["sample_id"]
+        assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_HAZARD_PENDING_APPROVAL"]
+
+        lower = await _post(client, source, _certified(sampled, "1.2", **target))
+        # The pending worse correction blocks the source, so this one also lifts a block.
+        assert lower.json()["risk_reasons"] == ["corrects_approved_result", "lifts_salinity_block"]
+        act(tenant)
+        resp = await _post(client, source, {"approves_sample_id": lower.json()["sample_id"]})
+        assert resp.status_code == 201, resp.text
+        [binding] = await read(tenant, field)
+        assert binding["water_quality_sample_id"] == resp.json()["sample_id"]
+        assert binding["water_quality"]["ec_ds_m"] == 1.2
+        # The worse correction still awaits its second approval and is not older: still blocked.
+        assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_HAZARD_PENDING_APPROVAL"]
+
+        again = await _post(client, source, _certified(sampled, "1.0", **target))
+        assert again.status_code == 409, again.text
+        assert again.json()["detail"] == {"error": "water_quality_sample_already_corrected"}
 
     _run(case)

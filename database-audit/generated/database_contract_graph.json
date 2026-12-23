@@ -18200,6 +18200,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/canonical_well_capability.py",
         "services/sahool-platform/api/irrigation_source_binding.py"
       ],
       "code_writers": [

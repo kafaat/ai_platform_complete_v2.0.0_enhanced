@@ -3913,7 +3913,7 @@
       "function": "delete_schedule",
       "method": "DELETE",
       "path": "/api/v1/irrigation/schedules/{schedule_id}",
-      "line": 462,
+      "line": 460,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation.py::DELETE /api/v1/irrigation/schedules/{schedule_id}::delete_schedule"
@@ -3923,7 +3923,7 @@
       "function": "record_water_quality_sample",
       "method": "POST",
       "path": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
-      "line": 532,
+      "line": 530,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation.py::POST /api/v1/irrigation/water-sources/{source_id}/quality-samples::record_water_quality_sample"
@@ -3933,7 +3933,7 @@
       "function": "irrigation_moisture_decision_endpoint",
       "method": "GET",
       "path": "/api/v1/irrigation/moisture-decision",
-      "line": 483,
+      "line": 481,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation.py::GET /api/v1/irrigation/moisture-decision::irrigation_moisture_decision_endpoint"
@@ -3943,7 +3943,7 @@
       "function": "list_schedules",
       "method": "GET",
       "path": "/api/v1/irrigation/schedules",
-      "line": 412,
+      "line": 410,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation.py::GET /api/v1/irrigation/schedules::list_schedules"
@@ -3953,7 +3953,7 @@
       "function": "irrigation_soil_types_endpoint",
       "method": "GET",
       "path": "/api/v1/irrigation/soil-types",
-      "line": 477,
+      "line": 475,
       "target_owner": "soil-service",
       "owner_type": "system-of-record",
       "route_key": "api/routers/irrigation.py::GET /api/v1/irrigation/soil-types::irrigation_soil_types_endpoint"
@@ -3963,7 +3963,7 @@
       "function": "list_valves",
       "method": "GET",
       "path": "/api/v1/irrigation/valves",
-      "line": 166,
+      "line": 164,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation.py::GET /api/v1/irrigation/valves::list_valves"
@@ -3973,7 +3973,7 @@
       "function": "create_schedule",
       "method": "POST",
       "path": "/api/v1/irrigation/schedules",
-      "line": 318,
+      "line": 316,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation.py::POST /api/v1/irrigation/schedules::create_schedule"
@@ -3983,7 +3983,7 @@
       "function": "set_valve_state",
       "method": "POST",
       "path": "/api/v1/irrigation/valves/{valve_id}/state",
-      "line": 188,
+      "line": 186,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation.py::POST /api/v1/irrigation/valves/{valve_id}/state::set_valve_state"
@@ -3993,7 +3993,7 @@
       "function": "register_valve",
       "method": "POST",
       "path": "/api/v1/irrigation/valves",
-      "line": 108,
+      "line": 106,
       "target_owner": "field-management-service",
       "owner_type": "system-of-record-target",
       "route_key": "api/routers/irrigation.py::POST /api/v1/irrigation/valves::register_valve"
@@ -4003,7 +4003,7 @@
       "function": "irrigation_water_analysis",
       "method": "POST",
       "path": "/api/v1/irrigation/water-analysis",
-      "line": 502,
+      "line": 500,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation.py::POST /api/v1/irrigation/water-analysis::irrigation_water_analysis"
@@ -4053,7 +4053,7 @@
       "function": "irrigation_mpc_hourly_recommendation",
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation",
-      "line": 698,
+      "line": 699,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_mpc.py::POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation::irrigation_mpc_hourly_recommendation"
@@ -4073,7 +4073,7 @@
       "function": "reconcile_irrigation_execution",
       "method": "POST",
       "path": "/api/v1/irrigation/executions/reconcile",
-      "line": 742,
+      "line": 743,
       "target_owner": "sahool-platform",
       "owner_type": "bff-orchestrator",
       "route_key": "api/routers/irrigation_mpc.py::POST /api/v1/irrigation/executions/reconcile::reconcile_irrigation_execution"

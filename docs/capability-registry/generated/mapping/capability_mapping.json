@@ -15,13 +15,13 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8251,
+    "files_scanned": 8252,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2348,
+      "other": 2349,
       "tests": 3007,
       "web": 626
     },
@@ -29,10 +29,10 @@
     "ambiguous_artifacts": 295,
     "files_by_reading": {
       "python_functional": 4558,
-      "raw": 3693
+      "raw": 3694
     },
     "test_dependency_files": 2338,
-    "test_dependency_edges": 7369,
+    "test_dependency_edges": 7371,
     "test_dependency_bounded_files": 1368,
     "test_dependency_unresolved_relations": 22
   },
@@ -14386,7 +14386,7 @@
       "backend": [
         {
           "path": "services/sahool-platform/api/canonical_well_capability.py",
-          "score": 10,
+          "score": 12,
           "signals": [
             "content:water quality",
             "content:Water quality samples"
@@ -14411,47 +14411,47 @@
       ],
       "routes": [
         {
-          "value": "/api/v1/irrigation/moisture-decision @ services/sahool-platform/api/routers/irrigation.py:483",
+          "value": "/api/v1/irrigation/moisture-decision @ services/sahool-platform/api/routers/irrigation.py:481",
           "score": 10
         },
         {
-          "value": "/api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:318",
+          "value": "/api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:316",
           "score": 10
         },
         {
-          "value": "/api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:412",
+          "value": "/api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:410",
           "score": 10
         },
         {
-          "value": "/api/v1/irrigation/schedules/{schedule_id} @ services/sahool-platform/api/routers/irrigation.py:462",
+          "value": "/api/v1/irrigation/schedules/{schedule_id} @ services/sahool-platform/api/routers/irrigation.py:460",
           "score": 10
         },
         {
-          "value": "/api/v1/irrigation/soil-types @ services/sahool-platform/api/routers/irrigation.py:477",
+          "value": "/api/v1/irrigation/soil-types @ services/sahool-platform/api/routers/irrigation.py:475",
           "score": 10
         },
         {
-          "value": "/api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:108",
+          "value": "/api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:106",
           "score": 10
         },
         {
-          "value": "/api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:166",
+          "value": "/api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:164",
           "score": 10
         },
         {
-          "value": "/api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:188",
+          "value": "/api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:186",
           "score": 10
         },
         {
-          "value": "/api/v1/irrigation/water-analysis @ services/sahool-platform/api/routers/irrigation.py:502",
+          "value": "/api/v1/irrigation/water-analysis @ services/sahool-platform/api/routers/irrigation.py:500",
           "score": 10
         },
         {
-          "value": "/api/v1/irrigation/water-sources/{source_id}/quality-samples @ services/sahool-platform/api/routers/irrigation.py:532",
+          "value": "/api/v1/irrigation/water-sources/{source_id}/quality-samples @ services/sahool-platform/api/routers/irrigation.py:530",
           "score": 10
         },
         {
-          "value": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:698",
+          "value": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:699",
           "score": 9
         },
         {
@@ -14459,7 +14459,7 @@
           "score": 9
         },
         {
-          "value": "/api/v1/irrigation/executions/reconcile @ services/sahool-platform/api/routers/irrigation_mpc.py:742",
+          "value": "/api/v1/irrigation/executions/reconcile @ services/sahool-platform/api/routers/irrigation_mpc.py:743",
           "score": 9
         },
         {
@@ -14548,11 +14548,11 @@
           "score": 12
         },
         {
-          "value": "irrigation_schedule.create @ services/sahool-platform/api/routers/irrigation.py:403",
+          "value": "irrigation_schedule.create @ services/sahool-platform/api/routers/irrigation.py:401",
           "score": 10
         },
         {
-          "value": "sahool.irrigation @ services/sahool-platform/api/routers/irrigation.py:61",
+          "value": "sahool.irrigation @ services/sahool-platform/api/routers/irrigation.py:59",
           "score": 10
         },
         {
@@ -14615,6 +14615,15 @@
             "content:water quality",
             "explicit_id"
           ]
+        },
+        {
+          "path": "docs/adr/ADR-0045-water-sample-approval-by-risk.md",
+          "score": 17,
+          "signals": [
+            "content:water quality",
+            "path:water sample",
+            "content:water sample"
+          ]
         }
       ],
       "ambiguous": [],
@@ -14630,7 +14639,7 @@
         "mobile": 0,
         "tests": 5,
         "governance": 0,
-        "other_evidence": 1
+        "other_evidence": 2
       },
       "coverage_dimensions": 5,
       "mapped": true
@@ -56083,7 +56092,7 @@
       "candidates": [
         {
           "capability_id": "IRR-002",
-          "score": 10,
+          "score": 12,
           "signals": [
             "content:water quality",
             "content:Water quality samples"
@@ -77811,12 +77820,17 @@
         {
           "source": "services/sahool-platform/api/__init__.py",
           "kind": "import",
-          "line": 8
+          "line": 9
         },
         {
           "source": "services/sahool-platform/api/canonical_well_capability.py",
           "kind": "import",
-          "line": 8
+          "line": 9
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_source_binding.py",
+          "kind": "import",
+          "line": 303
         }
       ],
       "unresolved": []
@@ -115126,9 +115140,14 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/sahool-platform/api/canonical_well_capability.py",
+          "kind": "import",
+          "line": 306
+        },
+        {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
           "kind": "import",
-          "line": 93
+          "line": 97
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -115138,7 +115157,7 @@
         {
           "source": "services/sahool-platform/core/authorization.py",
           "kind": "import",
-          "line": 256
+          "line": 260
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",

@@ -78,6 +78,8 @@ from core.irrigation_water_analysis import BLEND_ION_FIELDS, compute_blend_water
 from api.canonical_well_capability import (
     AQUIFER_ALLOCATION_UNVERIFIED,
     DECISION_GRADE_SAMPLE_QUALITIES,
+    WQ_ELIGIBLE_SAMPLE_SQL,
+    wq_pending_hazard_sql,
 )
 from api.irrigation_capacity_reservation import (
     PeriodVolumeBudget,
@@ -104,7 +106,10 @@ DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 # result; use id for a stable tie. During the v312 rollout, nullable ion keys are decoded
 # from the selected sample: a missing column is SQL NULL, and observed zeros stay numeric.
 # Keep the tenant, sample selection and salinity evidence in the same statement.
-ACTIVE_BINDINGS_SQL = """
+# DECISION-02: a decision-grade correction replaces the sample it names (WQ_ELIGIBLE_SAMPLE_SQL),
+# and a result above the limit awaiting its second approval, not older than the selected
+# sample, is reported as ``pending_hazard_present`` so the gate blocks without waiting.
+ACTIVE_BINDINGS_SQL = f"""
 SELECT a.water_source_id,
        a.priority,
        a.mixing_ratio,
@@ -120,7 +125,8 @@ SELECT a.water_source_id,
            SELECT 1 FROM irrigation_water_quality_samples any_sample
            WHERE any_sample.tenant_id = a.tenant_id AND any_sample.water_source_id = a.water_source_id
              AND any_sample.sampled_at <= $2
-       ) ELSE false END AS non_decision_grade_sample_present
+       ) ELSE false END AS non_decision_grade_sample_present,
+       {wq_pending_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest.sampled_at")} AS pending_hazard_present
 FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
@@ -128,8 +134,7 @@ LEFT JOIN LATERAL (
     SELECT q.id AS sample_id, q.ec_ds_m, q.sampled_at, q.quality, to_jsonb(q) AS sample
     FROM irrigation_water_quality_samples q
     WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
-      AND q.sampled_at <= $2
-      AND q.quality = ANY($3::text[])
+      AND {WQ_ELIGIBLE_SAMPLE_SQL}
     ORDER BY q.sampled_at DESC, q.ec_ds_m DESC NULLS FIRST, q.id ASC
     LIMIT 1
 ) latest ON true
@@ -261,6 +266,11 @@ def _sample_ion(value: Any) -> float | None:
     return ion
 
 
+def pending_hazard_from_row(row: Any) -> bool:
+    """DECISION-02: a row that cannot prove there is no pending hazard blocks."""
+    return row.get("pending_hazard_present", True) is not False
+
+
 async def resolve_active_bindings(
     conn: Any, field_id: str, *, now: datetime
 ) -> list[dict[str, Any]]:
@@ -294,6 +304,7 @@ async def resolve_active_bindings(
                 "maximum_allowed_ec_ds_m": _float(row["maximum_allowed_ec_ds_m"]),
                 "water_quality": water_quality,
                 "non_decision_grade_sample_present": row["non_decision_grade_sample_present"],
+                "pending_hazard_present": pending_hazard_from_row(row),
             }
         )
     return bindings

@@ -3135,7 +3135,7 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "POST /api/v1/irrigation/water-sources/{source_id}/quality-samples @ services/sahool-platform/api/routers/irrigation.py:533"
+        "POST /api/v1/irrigation/water-sources/{source_id}/quality-samples @ services/sahool-platform/api/routers/irrigation.py:531"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -3197,7 +3197,7 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "POST /api/v1/irrigation/water-sources/{source_id}/quality-samples @ services/sahool-platform/api/routers/irrigation.py:533",
+        "POST /api/v1/irrigation/water-sources/{source_id}/quality-samples @ services/sahool-platform/api/routers/irrigation.py:531",
         "POST /v1/soil/irrigation-water/samples @ services/soil-service/routers/p1_products.py:123"
       ],
       "ui_consumers": [],
@@ -3374,7 +3374,7 @@
         "GET /api/v1/recommendations/{rec_id} @ services/sahool-platform/api/routers/recommendations.py:748",
         "GET /api/v1/weather/action-recommendation @ services/sahool-platform/api/routers/weather.py:2399",
         "POST /api/v1/fields/{field_id}/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:201",
-        "POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:699",
+        "POST /api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:700",
         "POST /api/v1/fields/{field_id}/irrigation/mpc/recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:433",
         "POST /api/v1/irrigation-recommendation @ services/sahool-platform/api/routers/irrigation_recommendation.py:106",
         "POST /api/v1/recommendations/outcomes @ services/sahool-platform/api/routers/recommendations.py:577",
@@ -3476,8 +3476,8 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "DELETE /api/v1/irrigation/schedules/{schedule_id} @ services/sahool-platform/api/routers/irrigation.py:463",
-        "POST /api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:319",
+        "DELETE /api/v1/irrigation/schedules/{schedule_id} @ services/sahool-platform/api/routers/irrigation.py:461",
+        "POST /api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:317",
         "POST /v1/fields/{field_id}/post-execution-observations @ services/vegetation-analysis-service/routers/outcomes.py:43",
         "POST /v1/learning/runtime-schedules @ services/decision-service/main.py:3200"
       ],
@@ -3540,8 +3540,8 @@
         "GET /v1/commands @ services/actuator-service/routers/commands.py:135",
         "GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:161",
         "GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:18",
-        "POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:109",
-        "POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:189",
+        "POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:107",
+        "POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:187",
         "POST /api/v1/learning/activation-commands/{activation_command_id}/claim @ services/sahool-platform/api/routers/decision_review.py:807",
         "POST /api/v1/learning/activation-commands/{activation_command_id}/receipt @ services/sahool-platform/api/routers/decision_review.py:844",
         "POST /api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:879",

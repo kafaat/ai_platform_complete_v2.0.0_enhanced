@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
@@ -31,6 +32,10 @@ WATER_QUALITY_STALE = "WATER_QUALITY_STALE"
 WATER_QUALITY_EC_REQUIRED = "WATER_QUALITY_EC_REQUIRED"
 WATER_QUALITY_TIMESTAMP_INVALID = "WATER_QUALITY_TIMESTAMP_INVALID"
 WATER_QUALITY_NOT_DECISION_GRADE = "WATER_QUALITY_NOT_DECISION_GRADE"
+# DECISION-02 preventive stop: a result above the source's limit, approved by one specialist and
+# awaiting the second, blocks at once. The second approval is needed to lift a block, never to
+# impose one.
+WATER_QUALITY_HAZARD_PENDING_APPROVAL = "WATER_QUALITY_HAZARD_PENDING_APPROVAL"
 
 # H5.1 decision-grade sample-quality tiers for SENSITIVE gates. The canonical trust model has
 # three tiers — estimated / field_validated / laboratory_verified — where a sensitive decision
@@ -194,6 +199,7 @@ def evaluate_water_salinity_gate(
     max_sample_age_days: float = MAX_WATER_QUALITY_AGE_DAYS,
     require_decision_grade: bool = False,
     non_decision_grade_sample_present: bool = False,
+    pending_hazard_present: bool = False,
 ) -> dict[str, Any]:
     """Fail-closed water-salinity verdict bound to a water source.
 
@@ -215,6 +221,10 @@ def evaluate_water_salinity_gate(
     (WATER_QUALITY_REQUIRED) from "only unvalidated samples"
     (WATER_QUALITY_NOT_DECISION_GRADE). Defaults keep the legacy behaviour for
     the well-capability path unchanged.
+
+    DECISION-02: ``pending_hazard_present`` is True when a result above the limit, newer than
+    the decision-grade sample, awaits its second approval. It blocks
+    (WATER_QUALITY_HAZARD_PENDING_APPROVAL) whatever the older sample says.
     """
     now = now or datetime.now(UTC)
     maximum_ec = _number(maximum_allowed_ec_ds_m)
@@ -252,6 +262,8 @@ def evaluate_water_salinity_gate(
                 blockers.append(WATER_QUALITY_NOT_DECISION_GRADE)
             else:
                 blockers.append(WATER_QUALITY_REQUIRED)
+    if pending_hazard_present:
+        blockers.append(WATER_QUALITY_HAZARD_PENDING_APPROVAL)
     return {
         "status": "blocked" if blockers else "clear",
         "blocking_reasons": sorted(set(blockers)),
@@ -476,7 +488,16 @@ def well_capability_to_mpc_constraints(
 #   reach a decision.
 # * A reported SAR that contradicts the reported ions is refused, since one of them is wrong:
 #   SAR = Na / sqrt((Ca + Mg) / 2), all in meq/L.
-# * Append-only: a correction is a new sample. The reader takes the latest eligible sample.
+# * Append-only: a correction is a new sample. The reader takes the latest eligible sample,
+#   and a decision-grade correction replaces the sample it names.
+#
+# DECISION-02 (owner, 2026-12-23; docs/adr/ADR-0045): approval by risk. One specialist
+# certifies a periodic result within the source's limit, as before. A decision-grade result
+# that is outside the limit, that would lift a salinity block, or that corrects an approved
+# result is stored as ``measured`` with ``pending_second_approval`` evidence; it becomes
+# decision-grade only when a second specialist, a different user, approves it through the same
+# route (``approves_sample_id``). A pending result above the limit blocks the gate at once: the
+# second approval lifts blocks, it never delays one.
 WQ_DECISION_GRADE_QUALITIES = frozenset({"field_validated", "certified"})
 WQ_SAMPLED_AT_SKEW = timedelta(minutes=5)
 #: A laboratory sample older than this is a typing error, not an observation.
@@ -505,7 +526,8 @@ def _wq_value() -> Any:
 class WaterQualitySampleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    sampled_at: AwareDatetime
+    #: Required for a sample; absent for an approval, which copies the pending sample.
+    sampled_at: AwareDatetime | None = None
     quality: Literal["estimated", "measured", "field_validated", "certified"] = "measured"
     ec_ds_m: Decimal | None = _wq_value()
     ph: Decimal | None = Field(None, ge=0, le=14, allow_inf_nan=False)
@@ -517,6 +539,10 @@ class WaterQualitySampleRequest(BaseModel):
     magnesium_meq_l: Decimal | None = _wq_value()
     laboratory: str | None = Field(None, min_length=1, max_length=200)
     report_ref: str | None = Field(None, min_length=1, max_length=200)
+    #: DECISION-02: a decision-grade correction of an approved sample of this source.
+    corrects_sample_id: UUID | None = None
+    #: DECISION-02: the second approval of a pending sample of this source; nothing else is sent.
+    approves_sample_id: UUID | None = None
 
 
 def sar_from_ions(sodium: Decimal, calcium: Decimal, magnesium: Decimal) -> Decimal | None:
@@ -529,6 +555,14 @@ def sar_from_ions(sodium: Decimal, calcium: Decimal, magnesium: Decimal) -> Deci
 
 def water_quality_sample_problem(req: WaterQualitySampleRequest, now: datetime) -> str | None:
     """The reason the sample cannot be recorded, or None."""
+    if req.approves_sample_id is not None:
+        # The second specialist approves what the first certified, as stored; values sent with
+        # an approval could silently differ from what the first approver saw.
+        if req.model_fields_set - {"approves_sample_id"}:
+            return "water_quality_approval_carries_no_values"
+        return None
+    if req.sampled_at is None:
+        return "water_quality_sampled_at_required"
     if all(getattr(req, name) is None for name in WQ_OBSERVATIONS):
         return "water_quality_no_observation"
     if req.sampled_at > now + WQ_SAMPLED_AT_SKEW:
@@ -537,6 +571,8 @@ def water_quality_sample_problem(req: WaterQualitySampleRequest, now: datetime) 
         return "water_quality_sampled_at_implausible"
     if req.quality in WQ_DECISION_GRADE_QUALITIES and not (req.laboratory and req.report_ref):
         return "water_quality_decision_grade_needs_laboratory_report"
+    if req.corrects_sample_id is not None and req.quality not in WQ_DECISION_GRADE_QUALITIES:
+        return "water_quality_correction_must_be_decision_grade"
     ions = [getattr(req, name) for name in WQ_IONS]
     if req.sar is not None and all(v is not None for v in ions):
         computed = sar_from_ions(*ions)
@@ -548,7 +584,187 @@ def water_quality_sample_problem(req: WaterQualitySampleRequest, now: datetime) 
     return None
 
 
+# DECISION-02 risk reasons: any one of them needs a second, independent specialist.
+WQ_RISK_OUTSIDE_LIMITS = "result_outside_approved_limits"
+WQ_RISK_LIFTS_BLOCK = "lifts_salinity_block"
+WQ_RISK_CORRECTION = "corrects_approved_result"
+
+
+def water_quality_risk_reasons(
+    req: WaterQualitySampleRequest,
+    *,
+    maximum_ec_ds_m: Decimal | None,
+    source_hazard_blocked: bool,
+) -> list[str]:
+    """Why a decision-grade request needs a second approval; empty means one specialist.
+
+    The only approved limit the schema holds is the source's ``maximum_allowed_ec_ds_m``, and
+    the gate blocks above it, so "outside the limits" is EC above it. A source the gate blocks
+    for salinity (its decision-grade EC, or a pending result, above the limit) is lifted only by
+    an in-limit result, so that result is the lifting of a ban. A source with no limit has no
+    approved limits for a result to leave, and the gate does not use its EC.
+    """
+    if req.quality not in WQ_DECISION_GRADE_QUALITIES:
+        return []
+    reasons = []
+    if req.corrects_sample_id is not None:
+        reasons.append(WQ_RISK_CORRECTION)
+    if maximum_ec_ds_m is not None and req.ec_ds_m is not None:
+        if req.ec_ds_m > maximum_ec_ds_m:
+            reasons.append(WQ_RISK_OUTSIDE_LIMITS)
+        elif source_hazard_blocked:
+            reasons.append(WQ_RISK_LIFTS_BLOCK)
+    return reasons
+
+
+def water_quality_stored_quality(req: WaterQualitySampleRequest, risk_reasons: list[str]) -> str:
+    """A high-risk result waits as ``measured``: never decision-grade on one approval."""
+    if risk_reasons and req.quality in WQ_DECISION_GRADE_QUALITIES:
+        return "measured"
+    return req.quality
+
+
+def water_quality_evidence(
+    req: WaterQualitySampleRequest, actor_id: str, risk_reasons: list[str] | None = None
+) -> dict[str, Any]:
+    record: dict[str, Any] = {"writer": "wat11_water_quality_samples", "recorded_by": actor_id}
+    if req.report_ref:
+        record["report_ref"] = req.report_ref
+    if req.corrects_sample_id is not None:
+        record["corrects_sample_id"] = str(req.corrects_sample_id)
+    if req.quality in WQ_DECISION_GRADE_QUALITIES:
+        # The caller held DECISION_APPROVE: the route checks it before writing.
+        if risk_reasons:
+            record["pending_second_approval"] = True
+            record["proposed_quality"] = req.quality
+            record["first_approver"] = actor_id
+            record["risk_reasons"] = list(risk_reasons)
+        else:
+            record["decision_grade_approved_by"] = actor_id
+    return record
+
+
+def water_quality_approval_problem(
+    pending_evidence: dict[str, Any], approver_id: str
+) -> tuple[int, str] | None:
+    """Why ``approver_id`` cannot give the second approval, or None.
+
+    Independence is by user id: the same user under another role is the same id and is refused.
+    Two accounts of one person cannot be told apart here (no identity link in the schema).
+    """
+    if pending_evidence.get("pending_second_approval") is not True:
+        return 409, "water_quality_sample_not_pending"
+    first = pending_evidence.get("first_approver")
+    if not first or pending_evidence.get("proposed_quality") not in WQ_DECISION_GRADE_QUALITIES:
+        return 409, "water_quality_sample_not_pending"
+    if approver_id in {first, pending_evidence.get("recorded_by")}:
+        return 403, "water_quality_second_approver_must_differ"
+    return None
+
+
+def water_quality_approval_evidence(
+    pending_id: str, pending_evidence: dict[str, Any], approver_id: str
+) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "writer": "wat11_water_quality_samples",
+        "recorded_by": approver_id,
+        "approves_sample_id": pending_id,
+        "first_approver": pending_evidence["first_approver"],
+        "second_approver": approver_id,
+        "risk_reasons": list(pending_evidence.get("risk_reasons") or []),
+    }
+    for key in ("report_ref", "corrects_sample_id"):
+        if pending_evidence.get(key):
+            record[key] = pending_evidence[key]
+    return record
+
+
+def water_quality_observed_columns(req: WaterQualitySampleRequest) -> list[str]:
+    return [name for name in WQ_OBSERVATIONS if getattr(req, name) is not None]
+
+
+WQ_DECISION_GRADE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 WQ_SOURCE_VISIBLE_SQL = "SELECT 1 FROM irrigation_water_sources WHERE id = $1::uuid"
+
+# SQL shared with the binding reader (irrigation_source_binding.ACTIVE_BINDINGS_SQL), so the
+# writer's risk classification and the gate read the same state. Both statements bind $2 to the
+# evaluation instant and $3 to WQ_DECISION_GRADE_QUALITY_LIST.
+#
+# A decision-grade sample ``q`` counts until a decision-grade correction of it exists.
+WQ_ELIGIBLE_SAMPLE_SQL = """q.sampled_at <= $2
+      AND q.quality = ANY($3::text[])
+      AND NOT EXISTS (
+          SELECT 1 FROM irrigation_water_quality_samples c
+          WHERE c.tenant_id = q.tenant_id AND c.water_source_id = q.water_source_id
+            AND c.quality = ANY($3::text[]) AND c.sampled_at <= $2
+            AND c.evidence->>'corrects_sample_id' = q.id::text
+      )"""
+
+
+def wq_pending_hazard_sql(tenant: str, source: str, maximum_ec: str, after: str) -> str:
+    """EXISTS: a result above the limit, not older than ``after`` (the selected decision-grade
+    sample's time; NULL when none), awaits its second approval. Arguments are SQL expressions
+    of the enclosing statement, never input."""
+    return f"""EXISTS (
+    SELECT 1 FROM irrigation_water_quality_samples p
+    WHERE p.tenant_id = {tenant} AND p.water_source_id = {source}
+      AND p.sampled_at <= $2
+      AND p.sampled_at >= COALESCE({after}, '-infinity'::timestamptz)
+      AND p.evidence->>'pending_second_approval' = 'true'
+      AND p.ec_ds_m > {maximum_ec}
+      AND NOT EXISTS (
+          SELECT 1 FROM irrigation_water_quality_samples ap
+          WHERE ap.tenant_id = p.tenant_id AND ap.water_source_id = p.water_source_id
+            AND ap.evidence->>'approves_sample_id' = p.id::text
+      )
+)"""
+
+
+# The source's limit and whether the gate blocks it for salinity now ($1 = source id).
+WQ_SOURCE_STATE_SQL = f"""
+SELECT s.maximum_allowed_ec_ds_m,
+       COALESCE(latest.ec_ds_m > s.maximum_allowed_ec_ds_m, false)
+       OR {wq_pending_hazard_sql("s.tenant_id", "s.id", "s.maximum_allowed_ec_ds_m", "latest.sampled_at")}
+       AS hazard_blocked
+FROM irrigation_water_sources s
+LEFT JOIN LATERAL (
+    SELECT q.ec_ds_m, q.sampled_at
+    FROM irrigation_water_quality_samples q
+    WHERE q.tenant_id = s.tenant_id AND q.water_source_id = s.id
+      AND {WQ_ELIGIBLE_SAMPLE_SQL}
+    ORDER BY q.sampled_at DESC, q.ec_ds_m DESC NULLS FIRST, q.id ASC
+    LIMIT 1
+) latest ON true
+WHERE s.id = $1::uuid
+"""
+
+WQ_CORRECTION_TARGET_SQL = """
+SELECT q.water_source_id, q.sampled_at, q.quality,
+       EXISTS (
+           SELECT 1 FROM irrigation_water_quality_samples c
+           WHERE c.tenant_id = q.tenant_id AND c.water_source_id = q.water_source_id
+             AND c.quality = ANY($2::text[])
+             AND c.evidence->>'corrects_sample_id' = q.id::text
+       ) AS corrected
+FROM irrigation_water_quality_samples q
+WHERE q.id = $1::uuid
+"""
+
+WQ_PENDING_SAMPLE_SQL = """
+SELECT q.water_source_id, q.evidence, to_jsonb(q) AS sample
+FROM irrigation_water_quality_samples q
+WHERE q.id = $1::uuid
+"""
+
+WQ_RETURNING = "id, water_source_id, sampled_at, quality, laboratory, evidence, created_at"
+
+WQ_APPROVAL_OF_SQL = f"""
+SELECT {WQ_RETURNING}, to_jsonb(irrigation_water_quality_samples) AS sample
+FROM irrigation_water_quality_samples
+WHERE water_source_id = $1::uuid AND evidence->>'approves_sample_id' = $2
+ORDER BY created_at, id
+LIMIT 1
+"""
 
 
 def water_quality_insert_sql(columns: list[str]) -> str:
@@ -560,22 +776,149 @@ def water_quality_insert_sql(columns: list[str]) -> str:
         ["$1::uuid", "$2::uuid", "$3", "$4", "$5", "$6::jsonb"]
         + [f"${i}" for i in range(7, 7 + len(columns))]
     )
-    returning = "id, water_source_id, sampled_at, quality, laboratory, created_at"
     return (
         f"INSERT INTO irrigation_water_quality_samples ({', '.join(names)}) "
-        f"VALUES ({params}) RETURNING {returning}"
+        f"VALUES ({params}) RETURNING {WQ_RETURNING}"
     )
 
 
-def water_quality_evidence(req: WaterQualitySampleRequest, actor_id: str) -> dict[str, Any]:
-    record: dict[str, Any] = {"writer": "wat11_water_quality_samples", "recorded_by": actor_id}
-    if req.report_ref:
-        record["report_ref"] = req.report_ref
-    if req.quality in WQ_DECISION_GRADE_QUALITIES:
-        # The caller held DECISION_APPROVE: the route checks it before writing.
-        record["decision_grade_approved_by"] = actor_id
-    return record
+def water_quality_approval_insert_sql(columns: list[str]) -> str:
+    """Copy the pending sample's own values, in SQL, into its decision-grade row: no value is
+    re-sent or re-parsed. ``columns`` must come from WQ_OBSERVATIONS."""
+    unknown = set(columns) - set(WQ_OBSERVATIONS)
+    if unknown:
+        raise ValueError(f"not an observation column: {sorted(unknown)}")
+    names = ["tenant_id", "water_source_id", "sampled_at", "quality", "laboratory", "evidence"]
+    copied = ["tenant_id", "water_source_id", "sampled_at", "$2", "laboratory", "$3::jsonb"]
+    return (
+        f"INSERT INTO irrigation_water_quality_samples ({', '.join(names + columns)}) "
+        f"SELECT {', '.join(copied + columns)} FROM irrigation_water_quality_samples "
+        f"WHERE id = $1::uuid RETURNING {WQ_RETURNING}"
+    )
 
 
-def water_quality_observed_columns(req: WaterQualitySampleRequest) -> list[str]:
-    return [name for name in WQ_OBSERVATIONS if getattr(req, name) is not None]
+def water_quality_lock_key(tenant_id: str, source_id: str) -> int:
+    """Per-source advisory lock: classification, recording and approval of one source run one
+    at a time, so two approvals cannot both write and a lift cannot race a hazard."""
+    digest = hashlib.sha256(f"wat11-water-quality:{tenant_id}:{source_id}".encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
+
+
+class WaterQualityRefused(Exception):
+    def __init__(self, status: int, error: str):
+        super().__init__(error)
+        self.status = status
+        self.error = error
+
+
+def _jsonb(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    return json.loads(value) if value else {}
+
+
+def _wq_response(row: Any, observed: list[str]) -> dict[str, Any]:
+    evidence = _jsonb(row["evidence"])
+    out = {
+        "sample_id": str(row["id"]),
+        "water_source_id": str(row["water_source_id"]),
+        "sampled_at": row["sampled_at"].isoformat(),
+        "quality": row["quality"],
+        "laboratory": row["laboratory"],
+        "decision_grade": row["quality"] in WQ_DECISION_GRADE_QUALITIES,
+        "observed": observed,
+        "created_at": row["created_at"].isoformat(),
+        "pending_second_approval": evidence.get("pending_second_approval") is True,
+        "risk_reasons": list(evidence.get("risk_reasons") or []),
+    }
+    if "approves_sample_id" in evidence:
+        out["approves_sample_id"] = evidence["approves_sample_id"]
+        out["first_approver"] = evidence.get("first_approver")
+        out["second_approver"] = evidence.get("second_approver")
+    return out
+
+
+async def record_water_quality(
+    conn: Any,
+    req: WaterQualitySampleRequest,
+    *,
+    tenant_id: str,
+    source_id: str,
+    actor_id: str,
+    now: datetime,
+) -> dict[str, Any]:
+    """Record a sample, or the second approval of a pending one, under the source lock.
+
+    ``conn`` is tenant-scoped (RLS) and inside a transaction. Raises WaterQualityRefused.
+    """
+    if await conn.fetchval(WQ_SOURCE_VISIBLE_SQL, source_id) is None:
+        raise WaterQualityRefused(404, "water source not found")
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock($1)", water_quality_lock_key(tenant_id, source_id)
+    )
+    # Read under the lock, so the classification sees every earlier write to this source.
+    state = await conn.fetchrow(WQ_SOURCE_STATE_SQL, source_id, now, WQ_DECISION_GRADE_QUALITY_LIST)
+    if req.approves_sample_id is not None:
+        return await _approve(conn, str(req.approves_sample_id), source_id, actor_id)
+
+    if req.corrects_sample_id is not None:
+        target = await conn.fetchrow(
+            WQ_CORRECTION_TARGET_SQL, str(req.corrects_sample_id), WQ_DECISION_GRADE_QUALITY_LIST
+        )
+        if target is None or str(target["water_source_id"]) != source_id:
+            raise WaterQualityRefused(404, "water_quality_correction_target_not_found")
+        if target["quality"] not in WQ_DECISION_GRADE_QUALITIES:
+            raise WaterQualityRefused(409, "water_quality_correction_target_not_approved")
+        if target["corrected"]:
+            raise WaterQualityRefused(409, "water_quality_sample_already_corrected")
+        if target["sampled_at"] != req.sampled_at:
+            raise WaterQualityRefused(422, "water_quality_correction_sampled_at_mismatch")
+
+    risk = water_quality_risk_reasons(
+        req,
+        maximum_ec_ds_m=state["maximum_allowed_ec_ds_m"],
+        source_hazard_blocked=bool(state["hazard_blocked"]),
+    )
+    columns = water_quality_observed_columns(req)
+    row = await conn.fetchrow(
+        water_quality_insert_sql(columns),
+        tenant_id,
+        source_id,
+        req.sampled_at,
+        water_quality_stored_quality(req, risk),
+        req.laboratory,
+        json.dumps(water_quality_evidence(req, actor_id, risk)),
+        *[getattr(req, name) for name in columns],
+    )
+    return _wq_response(row, columns)
+
+
+def _observed_in(sample: Any) -> list[str]:
+    values = _jsonb(sample)
+    return [name for name in WQ_OBSERVATIONS if values.get(name) is not None]
+
+
+async def _approve(conn: Any, pending_id: str, source_id: str, approver_id: str) -> dict[str, Any]:
+    pending = await conn.fetchrow(WQ_PENDING_SAMPLE_SQL, pending_id)
+    # Another tenant's sample is invisible (RLS); another source's is refused the same way.
+    if pending is None or str(pending["water_source_id"]) != source_id:
+        raise WaterQualityRefused(404, "water_quality_sample_not_found")
+    evidence = _jsonb(pending["evidence"])
+    problem = water_quality_approval_problem(evidence, approver_id)
+    if problem is not None:
+        raise WaterQualityRefused(*problem)
+    existing = await conn.fetchrow(WQ_APPROVAL_OF_SQL, source_id, pending_id)
+    if existing is not None:
+        # Approved already: the same decision-grade row, never a second one.
+        return {
+            **_wq_response(existing, _observed_in(existing["sample"])),
+            "already_approved": True,
+        }
+    columns = _observed_in(pending["sample"])
+    row = await conn.fetchrow(
+        water_quality_approval_insert_sql(columns),
+        pending_id,
+        evidence["proposed_quality"],
+        json.dumps(water_quality_approval_evidence(pending_id, evidence, approver_id)),
+    )
+    return {**_wq_response(row, columns), "already_approved": False}

@@ -1343,6 +1343,7 @@ def _salinity_row(*, ec=0.8, quality="certified", sample_id="sample-a", days_old
         "sample_id": sample_id if quality is not None else None,
         "sampled_at": datetime.now(UTC) - timedelta(days=days_old),
         "non_decision_grade_sample_present": False,
+        "pending_hazard_present": False,
     }
 
 

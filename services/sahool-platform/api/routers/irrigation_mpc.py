@@ -478,6 +478,7 @@ async def irrigation_mpc_recommendation(
                 water_quality=b["water_quality"],
                 require_decision_grade=True,
                 non_decision_grade_sample_present=b["non_decision_grade_sample_present"],
+                pending_hazard_present=b.get("pending_hazard_present", False),
             )
             source_verdicts.append(
                 {

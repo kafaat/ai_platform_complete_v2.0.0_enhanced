@@ -4660,7 +4660,7 @@
     "candidates": [
       {
         "capability_id": "IRR-002",
-        "score": 10,
+        "score": 12,
         "signals": [
           "content:water quality",
           "content:Water quality samples"

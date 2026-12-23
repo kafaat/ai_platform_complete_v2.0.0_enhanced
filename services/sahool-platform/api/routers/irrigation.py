@@ -24,11 +24,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.api_models import WaterAnalysisRequest
 from api.canonical_well_capability import (
     WQ_DECISION_GRADE_QUALITIES,
-    WQ_SOURCE_VISIBLE_SQL,
+    WaterQualityRefused,
     WaterQualitySampleRequest,
-    water_quality_evidence,
-    water_quality_insert_sql,
-    water_quality_observed_columns,
+    record_water_quality,
     water_quality_sample_problem,
 )
 from api.command_store import CommandStore
@@ -537,8 +535,9 @@ async def record_water_quality_sample(
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
 ):
     """Append one observed sample to a water source of the caller's tenant. A decision-grade
-    sample also needs DECISION_APPROVE, a laboratory and a report reference."""
-    import json
+    sample also needs DECISION_APPROVE, a laboratory and a report reference. DECISION-02: a
+    high-risk one waits for a second specialist, who approves it here with
+    ``approves_sample_id`` (rules in api.canonical_well_capability)."""
     import uuid
     from datetime import UTC, datetime
 
@@ -549,44 +548,36 @@ async def record_water_quality_sample(
         uuid.UUID(source_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="water source not found") from None
-    if req.quality in WQ_DECISION_GRADE_QUALITIES and not has_permission(
-        user, Permission.DECISION_APPROVE
-    ):
+    decides = req.quality in WQ_DECISION_GRADE_QUALITIES or req.approves_sample_id is not None
+    if decides and not has_permission(user, Permission.DECISION_APPROVE):
         raise HTTPException(
             status_code=403,
             detail={"error": "water_quality_decision_grade_needs_decision_approve"},
         )
-    problem = water_quality_sample_problem(req, datetime.now(UTC))
+    now = datetime.now(UTC)
+    problem = water_quality_sample_problem(req, now)
     if problem is not None:
         raise HTTPException(status_code=422, detail={"error": problem})
-    columns = water_quality_observed_columns(req)
 
     try:
         async with tenant_connection(user) as conn:
 
             async def _work():
-                if await conn.fetchval(WQ_SOURCE_VISIBLE_SQL, source_id) is None:
-                    raise HTTPException(status_code=404, detail="water source not found")
-                row = await conn.fetchrow(
-                    water_quality_insert_sql(columns),
-                    str(user.tenant_id),
-                    source_id,
-                    req.sampled_at,
-                    req.quality,
-                    req.laboratory,
-                    json.dumps(water_quality_evidence(req, str(user.user_id))),
-                    *[getattr(req, name) for name in columns],
-                )
-                return {
-                    "sample_id": str(row["id"]),
-                    "water_source_id": str(row["water_source_id"]),
-                    "sampled_at": row["sampled_at"].isoformat(),
-                    "quality": row["quality"],
-                    "laboratory": row["laboratory"],
-                    "decision_grade": row["quality"] in WQ_DECISION_GRADE_QUALITIES,
-                    "observed": columns,
-                    "created_at": row["created_at"].isoformat(),
-                }
+                try:
+                    return await record_water_quality(
+                        conn,
+                        req,
+                        tenant_id=str(user.tenant_id),
+                        source_id=source_id,
+                        actor_id=str(user.user_id),
+                        now=now,
+                    )
+                except WaterQualityRefused as refused:
+                    if refused.status == 404 and refused.error == "water source not found":
+                        raise HTTPException(status_code=404, detail=refused.error) from None
+                    raise HTTPException(
+                        status_code=refused.status, detail={"error": refused.error}
+                    ) from None
 
             if idem:
                 return await _idempotent(

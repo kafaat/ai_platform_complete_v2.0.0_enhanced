@@ -1,6 +1,7 @@
 """WAT-11 writer rules (api.canonical_well_capability); the HTTP path is measured live in
 tests_v9/test_water_quality_writer_live_pg.py."""
 
+import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -127,3 +128,190 @@ def test_the_sar_tolerance_is_the_larger_of_a_tenth_and_five_percent():
 def test_an_implausibly_old_sample_date_is_refused():
     old = _req(ec_ds_m=Decimal(1), sampled_at=datetime(1, 1, 1, tzinfo=UTC))
     assert wq.water_quality_sample_problem(old, NOW) == "water_quality_sampled_at_implausible"
+
+
+# ── DECISION-02: approval by risk (docs/adr/ADR-0045) ───────────────────────────────────────
+LIMIT = Decimal(3)
+
+
+def _certified(ec="1.8", **kw):
+    kw.setdefault("laboratory", "Lab A")
+    kw.setdefault("report_ref", "R-1")
+    return _req(ec_ds_m=Decimal(ec), quality="certified", **kw)
+
+
+def _risk(req, limit=LIMIT, blocked=False):
+    return wq.water_quality_risk_reasons(req, maximum_ec_ds_m=limit, source_hazard_blocked=blocked)
+
+
+def test_a_periodic_result_within_the_limit_needs_one_specialist():
+    assert _risk(_certified("1.8")) == []
+    assert _risk(_certified("3")) == []  # at the limit: the gate blocks only above it
+    req = _certified("1.8")
+    assert wq.water_quality_stored_quality(req, []) == "certified"
+    assert wq.water_quality_evidence(req, "u1", [])["decision_grade_approved_by"] == "u1"
+
+
+def test_a_result_outside_the_limit_waits_for_a_second_specialist():
+    req = _certified("3.01")
+    reasons = _risk(req)
+    assert reasons == [wq.WQ_RISK_OUTSIDE_LIMITS]
+    assert wq.water_quality_stored_quality(req, reasons) == "measured"
+    evidence = wq.water_quality_evidence(req, "u1", reasons)
+    assert evidence["pending_second_approval"] is True
+    assert evidence["proposed_quality"] == "certified"
+    assert evidence["first_approver"] == "u1"
+    assert evidence["risk_reasons"] == reasons
+    assert "decision_grade_approved_by" not in evidence
+
+
+def test_an_in_limit_result_on_a_blocked_source_is_the_lifting_of_a_ban():
+    assert _risk(_certified("1.0"), blocked=True) == [wq.WQ_RISK_LIFTS_BLOCK]
+    # without EC it lifts nothing: the gate still blocks on the missing EC
+    no_ec = _req(ph=Decimal(7), quality="certified", laboratory="L", report_ref="R")
+    assert _risk(no_ec, blocked=True) == []
+
+
+def test_a_correction_of_an_approved_result_needs_two_and_must_be_decision_grade():
+    target = uuid.uuid4()
+    req = _certified("1.2", corrects_sample_id=target)
+    assert _risk(req) == [wq.WQ_RISK_CORRECTION]
+    assert wq.water_quality_evidence(req, "u1", _risk(req))["corrects_sample_id"] == str(target)
+    worse = _certified("5", corrects_sample_id=target)
+    assert _risk(worse) == [wq.WQ_RISK_CORRECTION, wq.WQ_RISK_OUTSIDE_LIMITS]
+    measured = _req(ec_ds_m=Decimal(1), corrects_sample_id=target)
+    assert (
+        wq.water_quality_sample_problem(measured, NOW)
+        == "water_quality_correction_must_be_decision_grade"
+    )
+
+
+def test_samples_that_decide_nothing_and_sources_without_a_limit_need_one_person():
+    assert _risk(_req(ec_ds_m=Decimal(9))) == []  # measured: recorded, never decides
+    assert _risk(_certified("9"), limit=None) == []
+
+
+def test_an_approval_carries_only_the_pending_sample_id():
+    pending = uuid.uuid4()
+    approval = wq.WaterQualitySampleRequest(approves_sample_id=pending)
+    assert wq.water_quality_sample_problem(approval, NOW) is None
+    for extra in (
+        {"ec_ds_m": Decimal(1)},
+        {"quality": "certified"},
+        {"sampled_at": NOW},
+        {"report_ref": "R"},
+    ):
+        req = wq.WaterQualitySampleRequest(approves_sample_id=pending, **extra)
+        assert (
+            wq.water_quality_sample_problem(req, NOW) == "water_quality_approval_carries_no_values"
+        )
+    # a sample, unlike an approval, needs its time
+    assert (
+        wq.water_quality_sample_problem(wq.WaterQualitySampleRequest(ec_ds_m=Decimal(1)), NOW)
+        == "water_quality_sampled_at_required"
+    )
+
+
+def _pending(first="u1", recorder=None):
+    return {
+        "writer": "wat11_water_quality_samples",
+        "recorded_by": recorder or first,
+        "pending_second_approval": True,
+        "proposed_quality": "certified",
+        "first_approver": first,
+        "risk_reasons": [wq.WQ_RISK_OUTSIDE_LIMITS],
+        "report_ref": "R-1",
+    }
+
+
+def test_the_second_approver_must_be_another_user():
+    assert wq.water_quality_approval_problem(_pending("u1"), "u2") is None
+    same = (403, "water_quality_second_approver_must_differ")
+    assert wq.water_quality_approval_problem(_pending("u1"), "u1") == same
+    assert wq.water_quality_approval_problem(_pending("u1", recorder="u3"), "u3") == same
+
+
+def test_only_a_pending_sample_can_be_approved():
+    not_pending = (409, "water_quality_sample_not_pending")
+    assert wq.water_quality_approval_problem({"recorded_by": "u1"}, "u2") == not_pending
+    bad = {**_pending(), "proposed_quality": "measured"}
+    assert wq.water_quality_approval_problem(bad, "u2") == not_pending
+    assert wq.water_quality_approval_problem({**_pending(), "first_approver": None}, "u2") == (
+        not_pending
+    )
+
+
+def test_the_approval_names_both_specialists_and_the_pending_sample():
+    pending = {**_pending("u1"), "corrects_sample_id": "c-1"}
+    evidence = wq.water_quality_approval_evidence("p-1", pending, "u2")
+    assert evidence == {
+        "writer": "wat11_water_quality_samples",
+        "recorded_by": "u2",
+        "approves_sample_id": "p-1",
+        "first_approver": "u1",
+        "second_approver": "u2",
+        "risk_reasons": [wq.WQ_RISK_OUTSIDE_LIMITS],
+        "report_ref": "R-1",
+        "corrects_sample_id": "c-1",
+    }
+
+
+def test_the_approval_copies_only_observation_columns():
+    sql = wq.water_quality_approval_insert_sql(["ec_ds_m", "sodium_meq_l"])
+    assert "SELECT tenant_id, water_source_id, sampled_at, $2, laboratory, $3::jsonb" in sql
+    assert sql.count("$") == 3
+    with pytest.raises(ValueError):
+        wq.water_quality_approval_insert_sql(["ec_ds_m); DROP TABLE x; --"])
+
+
+def test_the_lock_is_per_tenant_and_source():
+    a = wq.water_quality_lock_key("t1", "s1")
+    assert a == wq.water_quality_lock_key("t1", "s1")
+    assert a != wq.water_quality_lock_key("t2", "s1") and a != wq.water_quality_lock_key("t1", "s2")
+    assert -(2**63) <= a < 2**63
+
+
+def test_a_pending_hazard_blocks_the_gate_without_the_second_approval():
+    clear_sample = {
+        "ec_ds_m": 1.0,
+        "sampled_at": (NOW - timedelta(days=3)).isoformat(),
+        "quality": "certified",
+    }
+    kwargs = {
+        "maximum_allowed_ec_ds_m": 3.0,
+        "water_quality": clear_sample,
+        "now": NOW,
+        "require_decision_grade": True,
+    }
+    assert wq.evaluate_water_salinity_gate(**kwargs)["status"] == "clear"
+    verdict = wq.evaluate_water_salinity_gate(**kwargs, pending_hazard_present=True)
+    assert verdict["status"] == "blocked"
+    assert verdict["blocking_reasons"] == [wq.WATER_QUALITY_HAZARD_PENDING_APPROVAL]
+    # no decision-grade sample at all: still blocked, and the hazard is named
+    none = wq.evaluate_water_salinity_gate(
+        maximum_allowed_ec_ds_m=3.0,
+        water_quality=None,
+        now=NOW,
+        require_decision_grade=True,
+        non_decision_grade_sample_present=True,
+        pending_hazard_present=True,
+    )
+    assert wq.WATER_QUALITY_HAZARD_PENDING_APPROVAL in none["blocking_reasons"]
+
+
+def test_the_reader_fails_closed_on_a_row_without_the_pending_hazard_column():
+    from api.irrigation_source_binding import pending_hazard_from_row
+
+    assert pending_hazard_from_row({}) is True
+    assert pending_hazard_from_row({"pending_hazard_present": None}) is True
+    assert pending_hazard_from_row({"pending_hazard_present": True}) is True
+    assert pending_hazard_from_row({"pending_hazard_present": False}) is False
+
+
+def test_the_reader_and_the_writer_share_the_eligibility_and_hazard_sql():
+    from api.irrigation_source_binding import ACTIVE_BINDINGS_SQL
+
+    assert wq.WQ_ELIGIBLE_SAMPLE_SQL in ACTIVE_BINDINGS_SQL
+    assert wq.WQ_ELIGIBLE_SAMPLE_SQL in wq.WQ_SOURCE_STATE_SQL
+    assert "pending_second_approval" in ACTIVE_BINDINGS_SQL
+    assert "AS pending_hazard_present" in ACTIVE_BINDINGS_SQL

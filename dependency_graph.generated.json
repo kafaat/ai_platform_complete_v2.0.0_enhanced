@@ -1,5 +1,5 @@
 {
-  "edge_count": 1357,
+  "edge_count": 1358,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -5469,6 +5469,16 @@
       "relation": "READS",
       "resource": "db://irrigation_water_ledger_reconciliations",
       "to": "db://irrigation_water_ledger_reconciliations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/canonical_well_capability.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_water_quality_samples",
+      "to": "db://irrigation_water_quality_samples",
       "to_kind": "resource"
     },
     {
@@ -13590,7 +13600,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 743,
+    "READS": 744,
     "ROUTES_TO": 87,
     "WRITES": 455
   },
@@ -13607,8 +13617,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1199,
-      "resolved": 1198,
+      "observed": 1200,
+      "resolved": 1199,
       "unresolved_component_paths": 0
     }
   }

@@ -566,6 +566,7 @@ async def _current_salinity_proof(conn, *, field_id: str, now: datetime) -> dict
                 now=now,
                 require_decision_grade=True,
                 non_decision_grade_sample_present=binding["non_decision_grade_sample_present"],
+                pending_hazard_present=binding.get("pending_hazard_present", False),
             )
             verdicts.append(
                 {

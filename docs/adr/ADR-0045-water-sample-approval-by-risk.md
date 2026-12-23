@@ -1,0 +1,95 @@
+# ADR-0045 — Water quality results are approved by risk: one specialist for routine, two for high risk
+
+- **Status:** Accepted by the owner as DECISION-02 (2026-12-23). The implementation below is
+  proposed with its branch and needs the owner's acceptance before merge.
+- **Date:** 2026-12-23
+- **Scope:** the WAT-11 writer `POST /api/v1/irrigation/water-sources/{source_id}/quality-samples`
+  (`services/sahool-platform/api/routers/irrigation.py`, rules in
+  `services/sahool-platform/api/canonical_well_capability.py`), the source binding reader
+  `ACTIVE_BINDINGS_SQL` (`api/irrigation_source_binding.py`) and the salinity gate
+  `evaluate_water_salinity_gate`.
+- **Origin:** branch `claude/water-sample-two-person-20261223`, stacked on the WAT-11 writer
+  (PR #2001).
+
+## Decision (owner)
+
+| Operation | Approvers |
+|---|---|
+| Recording a sample | one authorized person |
+| A periodic result within the approved limits | one qualified specialist |
+| A result outside the approved limits | two specialists |
+| Changing the water source's usability | two specialists |
+| Correcting an approved result | two specialists |
+| Lifting a ban on a water source | two specialists |
+| Allowing an exception to a restriction | two specialists |
+
+The second approver must not be the same person under another account or role. A preventive
+stop on detecting a hazard never waits for the second approval: two approvals are needed to
+decide high-risk results, above all to allow use again.
+
+## What the schema holds, and how each row maps
+
+- **Approved limits:** the only one is `irrigation_water_sources.maximum_allowed_ec_ds_m` (v170).
+  The gate blocks when the decision-grade EC is above it, so "outside the limits" is EC above
+  it. A source without a limit has no limits to leave and the gate does not use its EC, so its
+  results stay routine. SAR, chloride, boron and pH have no approved limit in the schema.
+- **Usability, ban and exception:** no table or column records them. The only state that stops
+  use of a source today is the salinity gate's block. "Lifting a ban" is therefore an in-limit
+  decision-grade result on a source the gate blocks for salinity (its decision-grade EC above the
+  limit, or a pending result above it). No new table was added; an explicit usability state, ban
+  and exception remain open (below).
+- **Specialist:** a caller holding `DECISION_APPROVE` (owner, manager, agronomist today).
+- **Independence:** a different `user_id`. The same user under another role has the same id and
+  is refused, as is the user who recorded the pending sample.
+
+## Mechanism
+
+No new route, table or migration. The table stays append-only.
+
+1. A decision-grade request (`field_validated` or `certified`) is classified under a per-source
+   advisory transaction lock (`water_quality_lock_key`) against the source's state read by
+   `WQ_SOURCE_STATE_SQL`. Risk reasons: `result_outside_approved_limits`,
+   `lifts_salinity_block`, `corrects_approved_result`.
+2. Without a reason, the row is decision-grade at once (today's behaviour).
+3. With a reason, the row is stored as `measured` with evidence `pending_second_approval`,
+   `proposed_quality`, `first_approver` and `risk_reasons`. The reader does not select it.
+4. A second specialist sends only `{"approves_sample_id": ...}` to the same route. The approval
+   carries no values: the second specialist approves what the first certified, and the row is
+   copied in SQL, so no value is re-typed or re-parsed. Refused: values in the approval (422),
+   a sample of another tenant (invisible under RLS) or another source (404), a sample that is not
+   pending (409), and the first approver or the recorder (403). A repeated approval returns the
+   same decision-grade row (`already_approved: true`); the lock makes concurrent approvals
+   return one row.
+5. A correction names `corrects_sample_id` (a decision-grade, not yet corrected sample of the
+   same source with the same `sampled_at`) and is always two-person. Once approved, the reader
+   skips the corrected sample (`WQ_ELIGIBLE_SAMPLE_SQL`).
+6. **Preventive stop.** The reader reports `pending_hazard_present` when a pending result above
+   the limit, not older than the selected decision-grade sample and not yet approved, exists.
+   Both served gate callers (daily MPC route, runtime orchestrator) pass it, and the gate adds
+   `WATER_QUALITY_HAZARD_PENDING_APPROVAL`. Before this change a newer out-of-limit `measured`
+   sample was invisible to the gate, which kept clearing on the older in-limit sample. A
+   correction that raises EC above the limit therefore blocks at once; one that lowers it takes
+   effect only after the second approval. A reader row without the column fails closed.
+
+## Alternatives considered
+
+- **A separate approvals table or a `pending` quality value.** Rejected: both need a migration
+  (the v170 CHECK has no pending value), and a new table is a second store for one fact.
+- **A second route for approvals.** Rejected: the platform's domain-route budget is full.
+- **The second specialist re-enters the values.** Rejected for now: a mismatch would need its
+  own resolution path, and the approval is of the first specialist's certified result. It can be
+  added later as a stricter check without changing the stored shape.
+- **Block on any newer `measured` sample above the limit, not only pending certified ones.**
+  Not done: any `IRRIGATION_MANAGE` caller could stop irrigation with an unvalidated reading.
+  This is an owner decision (below).
+
+## Remaining scope of DECISION-02
+
+- An explicit water-source usability state, ban and exception (with their two-person lift) do
+  not exist in the schema; only the salinity block exists and is covered.
+- Limits other than EC (SAR, chloride, boron, pH) are not configured anywhere, so results on them
+  are not classified.
+- Two accounts of one person cannot be told apart: there is no identity link between accounts.
+- A pending result cannot be rejected explicitly; it is superseded by a newer two-person result.
+- Whether a bare `measured` result above the limit should also stop use is for the owner.
+- No user interface records or approves samples (WAT-11-WATER-QUALITY-ENTRY-UI).
