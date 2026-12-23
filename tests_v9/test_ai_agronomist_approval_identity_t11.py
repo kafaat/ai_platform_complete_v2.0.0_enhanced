@@ -71,13 +71,13 @@ def test_t11_approve_body_cannot_set_audit_identity(seeded):
     assert approved["deny_reason"] is None
     stored = M._APPROVAL_STORE.get(seeded["id"])
     assert "user_id" not in stored and "session_id" not in stored
-    audit = M._AUDIT_STORE.recent(1)[-1]
+    audit = M._AUDIT_STORE.recent(1, tenant_id="tenant-1")[-1]
     assert audit["outcome"] == "approved" and audit["user_id"] == "user-1"
 
     # The resume audit names the authenticated caller, not anything the body injected.
     resp = client.post("/v1/approvals/resume", json={"approval_id": seeded["id"]}, headers=_AUTH)
     assert resp.status_code == 200
-    resumed = M._AUDIT_STORE.recent(1)[-1]
+    resumed = M._AUDIT_STORE.recent(1, tenant_id="tenant-1")[-1]
     assert resumed["outcome"] == "resumed_for_domain_execution"
     assert resumed["user_id"] == "user-1"
     assert resumed.get("session_id") != "forged-session"
@@ -95,4 +95,4 @@ def test_t11_deny_body_cannot_set_audit_identity(seeded):
     assert "user_id" not in denied and "session_id" not in denied
     assert denied["decided_by"] == "user-1" and denied["deny_reason"] == "no"
     assert denied["requested_at"] == seeded["requested_at"]
-    assert M._AUDIT_STORE.recent(1)[-1]["user_id"] == "user-1"
+    assert M._AUDIT_STORE.recent(1, tenant_id="tenant-1")[-1]["user_id"] == "user-1"

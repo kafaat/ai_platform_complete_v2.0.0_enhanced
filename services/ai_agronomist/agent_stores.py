@@ -18,22 +18,46 @@ provider/model/outcome/timestamp for forensic replay.
 from __future__ import annotations
 
 import hashlib
+import heapq
 import json
 import logging
+import math
 import os
+import random
 import secrets
 import threading
+import time
+import uuid
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from copy import deepcopy
 from typing import Any, Protocol, runtime_checkable
+from urllib.parse import quote
 
 logger = logging.getLogger("ai_agronomist.agent_stores")
 
 _APPROVAL_KEY = "sahool:agent:approval:"
 _APPROVAL_PENDING_SET = "sahool:agent:approvals:pending"
+# EVD-03 — the audit trail is one rolling list per tenant: ``_AUDIT_TENANT_PREFIX + <tenant>``.
+# ``_AUDIT_LIST`` is the former shared list. It is no longer appended to; it stays readable, and
+# leaves by the same total bound and expiry as the tenant lists (see ``_AuditLedger``).
 _AUDIT_LIST = "sahool:agent:audit"
+_AUDIT_TENANT_PREFIX = "sahool:agent:audit:"
+# Records with no tenant_id go to their own list. Percent-encoding writes ``%`` only before two
+# hex digits, so ``%none`` cannot be the encoding of any tenant id (``~`` could: quote keeps it).
+_AUDIT_UNSCOPED = "%none"
+# Approval decisions (approve, deny, resume) have their own list per tenant, so that no volume of
+# tool calls trims them. An encoded id holds no ``:``, so it cannot name one of these lists.
+_AUDIT_DECISIONS = "%approval:"
+DECISION_AUDIT_OUTCOMES = frozenset(
+    {"approved", "denied", "resumed_for_domain_execution", "resumed_for_scouting_draft"}
+)
+# Size accounting of every audit list (JSON, see ``_AuditLedger``). No tenant id encodes to it.
+AUDIT_LEDGER_KEY = _AUDIT_TENANT_PREFIX + "%ledger"
+# Held (with an expiry) by the one writer that measures lists the ledger has not counted.
+AUDIT_MEASURING_KEY = _AUDIT_TENANT_PREFIX + "%measuring"
+_APPROVAL_CONFIRM_ATTEMPTS = 3  # reads after a lost reply before the outcome is called unknown
 _DEFAULT_TTL_S = 7 * 24 * 3600  # pending approvals expire after a week if never decided.
 SCOUTING_DRAFT_FIELD = "scouting_draft"
 SCOUTING_DRAFT_SEAL_FIELD = "scouting_draft_seal"
@@ -41,20 +65,69 @@ SCOUTING_DRAFT_FIELDS = (SCOUTING_DRAFT_FIELD, SCOUTING_DRAFT_SEAL_FIELD)
 SCOUTING_DRAFT_ISSUER = "field-management-service"
 
 # The audit trail is a rolling window: only the newest records are kept (both backends),
-# and bulky ``result``/``params`` values are replaced by a digest summary.
-_DEFAULT_AUDIT_MAX_RECORDS = 10_000
+# and a bulky value (``result``, ``params``) is replaced by a digest summary.
+DEFAULT_AUDIT_MAX_RECORDS = 1_000  # per tenant
 AUDIT_FIELD_MAX_BYTES = 2048
-_AUDIT_BOUNDED_FIELDS = ("result", "params")
+# All audit lists together. ``sahool-redis-state`` holds 256 MiB, never evicts, and also holds
+# the JWT revocations: a cap per tenant alone let ~29 tenants fill it (ADR-0054).
+DEFAULT_AUDIT_MAX_TOTAL_BYTES = 16 * 1024 * 1024
+# A list with no append for this long is dropped, and the loss counted and logged. Redis's own
+# expiry comes a day later: it only cleans up when no advisor is left to do it.
+DEFAULT_AUDIT_TTL_S = 90 * 24 * 3600
+_AUDIT_REDIS_EXPIRY_MARGIN_S = 24 * 3600
+# What one list is charged beyond its records. Redis needs a few hundred bytes; the rest limits
+# how many lists (so how large a ledger) the total bound admits: under 4,096 at the default.
+_AUDIT_LIST_OVERHEAD = 4096
+# Records per read. Every reply with records is at most one page, so its buffer on the server
+# (which counts toward ``maxmemory``) stays small whatever the length of a list. The ledger is
+# read whole: about 70 bytes per list, for each writer (measured limits: ADR-0054).
+_AUDIT_PAGE = 64
+# One append reads at most this many pages of records to drop, and half as many after each lost
+# race; what is still over the bound goes in the next appends.
+_AUDIT_TRIM_PAGES = 8
+# An append gives up after this long, plus at most one socket timeout for a command in flight.
+_AUDIT_APPEND_BUDGET_S = 5.0
+_AUDIT_MEASURE_BUDGET_S = 0.5  # per append; the next claim holder goes on from there
+_AUDIT_MEASURE_CLAIM_S = 10  # the claim of a writer that died is free again after this
+_AUDIT_DROP_REASONS = ("tenant_cap", "total_bytes", "expired")
 
 
-def _audit_max_records(explicit: int | None = None) -> int:
+def audit_tenant(record_or_tenant: dict[str, Any] | str | None) -> str:
+    """The tenant that owns an audit record (``""`` when the record names none)."""
+    if isinstance(record_or_tenant, dict):
+        record_or_tenant = record_or_tenant.get("tenant_id")
+    return str(record_or_tenant or "").strip()
+
+
+def audit_key(tenant_id: str | None, *, decisions: bool = False) -> str:
+    """Redis list holding one tenant's audit trail (``decisions``: its approval decisions).
+
+    The tenant id is percent-encoded (``:``, ``*`` and ``%`` included), so no tenant id can
+    name another tenant's list or the unscoped one, and no key nests under another. An id that
+    is not valid Unicode (a lone surrogate) has no encoding: ``InvalidAuditTenantError``.
+    """
+    tenant = audit_tenant(tenant_id)
+    prefix = _AUDIT_TENANT_PREFIX + (_AUDIT_DECISIONS if decisions else "")
+    if not tenant:
+        return prefix + _AUDIT_UNSCOPED
+    try:
+        return prefix + quote(tenant, safe="-_.")
+    except UnicodeEncodeError:
+        raise InvalidAuditTenantError("audit tenant id is not valid Unicode") from None
+
+
+def _positive_setting(explicit: int | None, env_name: str, default: int) -> int:
     if explicit is not None and explicit > 0:
         return int(explicit)
     try:
-        value = int(os.getenv("SAHOOL_AGENT_AUDIT_MAX_RECORDS", ""))
+        value = int(os.getenv(env_name, ""))
     except ValueError:
-        return _DEFAULT_AUDIT_MAX_RECORDS
-    return value if value > 0 else _DEFAULT_AUDIT_MAX_RECORDS
+        return default
+    return value if value > 0 else default
+
+
+def _now() -> float:
+    return time.time()
 
 
 def _bounded_value(value: Any) -> Any:
@@ -76,12 +149,276 @@ def _bounded_value(value: Any) -> Any:
 
 
 def summarize_audit_record(record: dict[str, Any]) -> dict[str, Any]:
-    """Copy of ``record`` with bulky tool ``result``/``params`` reduced to a summary."""
-    out = dict(record)
-    for key in _AUDIT_BOUNDED_FIELDS:
-        if key in out:
-            out[key] = _bounded_value(out[key])
-    return out
+    """Copy of ``record`` with every bulky value (``result``, ``params``) reduced to a summary.
+
+    ``tenant_id`` stays as it is: it names the list, and ``audit_key`` has already accepted it.
+    """
+    return {k: v if k == "tenant_id" else _bounded_value(v) for k, v in record.items()}
+
+
+class InvalidAuditTenantError(ValueError):
+    """The tenant id cannot name an audit list; nothing was read or written."""
+
+
+class AuditWriteContendedError(RuntimeError):
+    """The append gave up within its time budget; this record is not known to be written."""
+
+
+def _audit_record_charge(payload: bytes | str) -> int:
+    """Bytes one stored record is charged: an upper bound of what Redis allocates for it."""
+    size = len(payload if isinstance(payload, bytes) else payload.encode("utf-8"))
+    return size + size // 4 + 64  # allocator size classes round up by at most a quarter
+
+
+#: ``read(key, start, end)`` -> stored records, oldest first, ``end`` inclusive (``LRANGE``).
+_AuditReader = Callable[[str, int, int], "list[Any]"]
+
+
+def _is_decision_list(name: str) -> bool:
+    return name.startswith(":" + _AUDIT_DECISIONS)
+
+
+def _list_charge(name: str) -> int:
+    return _AUDIT_LIST_OVERHEAD + 4 * len(_AUDIT_LIST + name)
+
+
+def _stored_count(value: Any) -> int:
+    """A counter from a stored ledger; 0 when it is not one."""
+    return value if type(value) is int and value >= 0 else 0
+
+
+class _AuditLedger:
+    """Size of every audit list, so that all of them together have one byte limit.
+
+    ``lists`` maps the part of the key after ``sahool:agent:audit`` (``""`` is the former shared
+    list) to ``[records, charged bytes, last append]``. The counted records are always the
+    **oldest** ones of the list. ``open`` names the lists that hold more after those: a list the
+    ledger did not know (the shared one at the first deploy, any list after the ledger was lost)
+    is counted page by page by one writer (``RedisAuditStore._measure``). Until that is done its
+    new records are not counted one by one and nothing is trimmed from it.
+
+    ``plan`` accounts one append and returns how many of its oldest records each list loses:
+
+    - ``expired``: a list with no append for the TTL is dropped;
+    - ``tenant_cap``: the writer's own list keeps its newest ``max_records``;
+    - ``total_bytes``: while the sum is over the limit the largest list loses its oldest records,
+      so a tenant below the others' share is never trimmed for their volume. Lists of approval
+      decisions lose records only when no other list has any left to lose.
+
+    ``dropped`` counts every lost record by reason, ``decisions_dropped`` those among them that
+    were approval decisions, and ``not_written`` the appends that failed. All are stored.
+    """
+
+    def __init__(self, raw: Any = None) -> None:
+        self.lists: dict[str, list[Any]] = {}
+        self.open: set[str] = set()
+        self.dropped = dict.fromkeys(_AUDIT_DROP_REASONS, 0)
+        self.decisions_dropped = 0
+        self.not_written = 0
+        #: Why stored lists are being counted again; ``None`` when the ledger was read.
+        self.rebuilt: str | None = None if raw else "missing"
+        self.recounted = False
+        if raw:
+            try:
+                self._load(json.loads(raw))
+            except (ArithmeticError, AttributeError, LookupError, TypeError, ValueError):
+                self.rebuilt = "unreadable"
+                self.lists, self.open = {}, set()
+
+    def _load(self, data: Any) -> None:
+        dropped = data.get("dropped")
+        if isinstance(dropped, dict):
+            self.dropped = {r: _stored_count(dropped.get(r)) for r in _AUDIT_DROP_REASONS}
+        self.decisions_dropped = _stored_count(data.get("decisions_dropped"))
+        self.not_written = _stored_count(data.get("not_written"))
+        for name, (count, size, at) in data["lists"].items():
+            entry = [int(count), int(size), float(at)]
+            if min(entry) < 0 or not math.isfinite(entry[2]):
+                raise ValueError("an impossible size")
+            self.lists[name] = entry
+        self.open = {str(name) for name in data.get("open", [])} & self.lists.keys()
+
+    def to_json(self) -> str:
+        return json.dumps(
+            {
+                "lists": self.lists,
+                "open": sorted(self.open),
+                "dropped": self.dropped,
+                "decisions_dropped": self.decisions_dropped,
+                "not_written": self.not_written,
+            },
+            separators=(",", ":"),
+        )
+
+    def usage(self) -> dict[str, Any]:
+        return {
+            "lists": len(self.lists),
+            "records": sum(entry[0] for entry in self.lists.values()),
+            "bytes": sum(entry[1] for entry in self.lists.values()),
+            "being_measured": len(self.open),
+            "dropped": dict(self.dropped),
+            "decisions_dropped": self.decisions_dropped,
+            "not_written": self.not_written,
+        }
+
+    def counted(self, name: str) -> tuple[int, int]:
+        """Records and bytes counted so far; an unknown list starts with its fixed charge."""
+        entry = self.lists.get(name)
+        if entry is None:
+            return 0, _list_charge(name)
+        return entry[0], entry[1]
+
+    def _count_stored(
+        self, name: str, read: _AuditReader, now: float, measured: dict[str, tuple[int, int]]
+    ) -> None:
+        """Count records stored after the counted ones, reading at most one page.
+
+        For a list seen for the first time, for the former shared list (an old version of the
+        service may still append to it), and with ``measured`` for a list being measured.
+        """
+        entry = self.lists.get(name)
+        ahead = measured.get(name) if entry is None or name in self.open else None
+        if ahead is None and (name in self.open or (entry is not None and name)):
+            return
+        count, size = ahead or self.counted(name)
+        page = read(_AUDIT_LIST + name, count, count + _AUDIT_PAGE - 1)
+        count += len(page)
+        size += sum(_audit_record_charge(r) for r in page)
+        if not count:
+            return
+        self.recounted |= entry is None
+        self.lists[name] = [count, size, now if page or entry is None else entry[2]]
+        if len(page) == _AUDIT_PAGE:
+            self.open.add(name)
+        else:
+            self.open.discard(name)
+
+    def plan(
+        self,
+        key: str,
+        payload: bytes,
+        read: _AuditReader,
+        *,
+        measured: dict[str, tuple[int, int]],
+        trim_pages: int,
+        max_records: int,
+        max_total: int,
+        ttl_s: int,
+        now: float,
+    ) -> dict[str, int]:
+        lists = self.lists
+        own = key[len(_AUDIT_LIST) :]
+        lost: dict[str, int] = {}
+        heads: dict[str, deque[int]] = {}
+        pages_left = trim_pages
+        charge = _audit_record_charge(payload)
+        written = False  # the record being written is in the count of its list
+
+        def forget(name: str, count: int, reason: str) -> None:
+            lost[name] = lost.get(name, 0) + count
+            self.dropped[reason] += count
+            if _is_decision_list(name):
+                self.decisions_dropped += count
+
+        def drop_oldest(name: str, reason: str) -> bool:
+            """False when this append has read enough; the next one goes on."""
+            nonlocal pages_left
+            entry = lists[name]
+            head = heads.setdefault(name, deque())
+            if not head:
+                if not pages_left:
+                    return False
+                pages_left -= 1
+                start = lost.get(name, 0)
+                stored = read(_AUDIT_LIST + name, start, start + _AUDIT_PAGE - 1)
+                head.extend(_audit_record_charge(r) for r in stored)
+            if head:
+                forget(name, 1, reason)
+                entry[0] -= 1
+                entry[1] -= head.popleft()
+            else:  # nothing is stored although records are counted: expired by Redis, or deleted
+                kept = int(written and name == own)
+                forget(name, entry[0] - kept, "expired")
+                entry[:2] = kept, _list_charge(name) + kept * charge
+            if entry[0] <= 0:
+                del lists[name]
+            return True
+
+        for entry in lists.values():  # a time ahead of the clock would never expire
+            entry[2] = min(entry[2], now)
+        for name in [n for n, e in lists.items() if e[2] + ttl_s <= now and n not in self.open]:
+            forget(name, lists.pop(name)[0], "expired")
+        for name in {"", own, *measured}:
+            if name not in lost:  # what is stored there is the expired list, trimmed below
+                self._count_stored(name, read, now, measured)
+
+        if own in self.open:
+            lists[own][2] = now  # counted when the measuring gets there
+        else:
+            while own in lists and lists[own][0] >= max_records and drop_oldest(own, "tenant_cap"):
+                pass
+            count, size = self.counted(own)
+            lists[own] = [count + 1, size + charge, now]
+            written = True
+
+        more = True
+        while more and (total := sum(e[1] for e in lists.values())) > max_total:
+            # The record being written is never the one dropped for it.
+            victims = [n for n, e in lists.items() if n != own or e[0] > 1]
+            victims = [n for n in victims if not _is_decision_list(n)] or victims
+            if not victims:
+                break
+            largest = heapq.nlargest(
+                2, victims, key=lambda n: (lists[n][1], n == own, -lists[n][2])
+            )
+            victim = largest[0]
+            if victim in self.open:
+                break  # it loses its share once it is measured; smaller lists do not pay for it
+            enough = lists[largest[1]][1] if len(largest) > 1 else 0
+            size = lists[victim][1]
+            while more and total > max_total and size >= enough:
+                more = drop_oldest(victim, "total_bytes")
+                count, left = lists[victim][:2] if victim in lists else (0, 0)
+                total -= size - left
+                size = left
+                if count <= int(victim == own):
+                    break
+        return {_AUDIT_LIST + name: count for name, count in lost.items()}
+
+
+def _log_audit_changes(dropped: dict[str, int], decisions: int, ledger: _AuditLedger) -> None:
+    """Say what one append changed, from the counters before it. The stored ones are exact.
+
+    A tenant at its cap loses one record on every append, so that alone is logged for the first
+    record and then once per hundred. A lost approval decision is always an error of its own.
+    """
+    usage = ledger.usage()
+    if ledger.rebuilt and (ledger.recounted or ledger.rebuilt == "unreadable"):
+        logger.warning(
+            "the agent audit ledger was %s: a stored list is counted again when it is next written"
+            " to, and until then only its Redis expiry bounds it (%d lists being measured)",
+            ledger.rebuilt,
+            usage["being_measured"],
+        )
+    now = ledger.dropped
+    lost = {reason: now[reason] - dropped[reason] for reason in _AUDIT_DROP_REASONS}
+    cap_milestone = dropped["tenant_cap"] == 0 or (
+        now["tenant_cap"] // 100 > dropped["tenant_cap"] // 100
+    )
+    if lost["total_bytes"] or lost["expired"] or (lost["tenant_cap"] and cap_milestone):
+        logger.warning(
+            "agent audit records dropped: %s (since the ledger began: %s; %d lists, %d bytes)",
+            " ".join(f"{reason}={count}" for reason, count in lost.items()),
+            " ".join(f"{reason}:{count}" for reason, count in now.items()),
+            usage["lists"],
+            usage["bytes"],
+        )
+    if ledger.decisions_dropped > decisions:
+        logger.error(
+            "%d of the dropped audit records were approval decisions (%d since the ledger began)",
+            ledger.decisions_dropped - decisions,
+            ledger.decisions_dropped,
+        )
 
 
 class ApprovalExistsError(Exception):
@@ -176,8 +513,18 @@ class ApprovalStore(Protocol):
 
 @runtime_checkable
 class AuditStore(Protocol):
+    """Append-only audit trail, kept as one rolling window per tenant.
+
+    Every stored record gets an ``audit_id`` and a ``recorded_at``. A record that already names
+    its ``audit_id`` is written once: another append with that id finds it and does nothing.
+    ``recent`` returns the newest records of one tenant only (``tenant_id=None``: records that
+    named no tenant). No call returns another tenant's records. ``usage`` reports the size of
+    the whole trail, how many old records were dropped, by reason, and how many were not written.
+    """
+
     def append(self, record: dict[str, Any]) -> None: ...
-    def recent(self, limit: int = 100) -> list[dict[str, Any]]: ...
+    def recent(self, limit: int = 100, *, tenant_id: str | None = None) -> list[dict[str, Any]]: ...
+    def usage(self) -> dict[str, Any]: ...
 
 
 # ── in-memory (default) ─────────────────────────────────────────────────────
@@ -223,16 +570,124 @@ class InMemoryApprovalStore:
             return [deepcopy(v) for v in self._d.values() if _status_is_pending(v)]
 
 
-class InMemoryAuditStore:
-    def __init__(self, max_records: int | None = None) -> None:
-        self._max = _audit_max_records(max_records)
-        self._l: deque[dict[str, Any]] = deque(maxlen=self._max)
+class _AuditLimits:
+    """Settings shared by both audit backends (explicit value, then environment, then default)."""
+
+    def __init__(
+        self,
+        max_records: int | None = None,
+        max_total_bytes: int | None = None,
+        ttl_s: int | None = None,
+    ) -> None:
+        self._max = _positive_setting(
+            max_records, "SAHOOL_AGENT_AUDIT_MAX_RECORDS", DEFAULT_AUDIT_MAX_RECORDS
+        )
+        self._max_total = _positive_setting(
+            max_total_bytes, "SAHOOL_AGENT_AUDIT_MAX_TOTAL_BYTES", DEFAULT_AUDIT_MAX_TOTAL_BYTES
+        )
+        self._ttl = _positive_setting(ttl_s, "SAHOOL_AGENT_AUDIT_TTL_SECONDS", DEFAULT_AUDIT_TTL_S)
+
+    def _plan(
+        self,
+        ledger: _AuditLedger,
+        key: str,
+        payload: bytes,
+        read: _AuditReader,
+        measured: dict[str, tuple[int, int]] | None = None,
+        trim_pages: int = _AUDIT_TRIM_PAGES,
+    ) -> dict[str, int]:
+        return ledger.plan(
+            key,
+            payload,
+            read,
+            measured=measured or {},
+            trim_pages=trim_pages,
+            max_records=self._max,
+            max_total=self._max_total,
+            ttl_s=self._ttl,
+            now=_now(),
+        )
+
+
+def _audit_entry(record: dict[str, Any]) -> tuple[str, str, bytes, bool]:
+    """(key, audit id, stored bytes, whether the caller chose the id) of one record."""
+    decisions = record.get("outcome") in DECISION_AUDIT_OUTCOMES
+    key = audit_key(audit_tenant(record), decisions=decisions)
+    chosen = str(record.get("audit_id") or "")
+    audit_id = chosen or uuid.uuid4().hex
+    stamped = {**record, "audit_id": audit_id, "recorded_at": round(_now(), 3)}
+    payload = json.dumps(summarize_audit_record(stamped), ensure_ascii=False, default=str)
+    return key, audit_id, payload.encode("utf-8"), bool(chosen)
+
+
+def _holds_audit(read: _AuditReader, key: str, audit_id: str, *, pages: int | None = None) -> bool:
+    """The list holds a record with this id (its newest ``pages`` pages, or all of it)."""
+    needle = json.dumps(audit_id, ensure_ascii=False).encode("utf-8")
+    end = -1
+    while pages is None or pages > 0:
+        page = read(key, end - _AUDIT_PAGE + 1, end)
+        for raw in page:
+            raw = raw if isinstance(raw, bytes) else raw.encode("utf-8")
+            if needle in raw and json.loads(raw).get("audit_id") == audit_id:
+                return True
+        if len(page) < _AUDIT_PAGE:
+            return False
+        end -= _AUDIT_PAGE
+        pages = None if pages is None else pages - 1
+    return False
+
+
+def _merged(*parts: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """The newest records of one tenant's lists, in the order they were written."""
+    records = [record for part in parts for record in part]
+    return sorted(records, key=lambda r: float(r.get("recorded_at") or 0))[-limit:]
+
+
+class InMemoryAuditStore(_AuditLimits):
+    """The Redis store's lists and limits, in process memory."""
+
+    def __init__(
+        self,
+        max_records: int | None = None,
+        max_total_bytes: int | None = None,
+        ttl_s: int | None = None,
+    ) -> None:
+        super().__init__(max_records, max_total_bytes, ttl_s)
+        self._by_key: dict[str, list[bytes]] = {}
+        self._ledger = _AuditLedger()
+        self._lock = threading.Lock()
+
+    def _read(self, key: str, start: int, end: int) -> list[bytes]:
+        """``LRANGE``: ``end`` is inclusive and negative positions count from the newest."""
+        records = self._by_key.get(key, [])
+        start = max(start + len(records), 0) if start < 0 else start
+        end = end + len(records) if end < 0 else end
+        return records[start : max(end + 1, 0)]
 
     def append(self, record: dict[str, Any]) -> None:
-        self._l.append(summarize_audit_record(record))
+        key, audit_id, payload, chosen = _audit_entry(record)
+        with self._lock:
+            if chosen and _holds_audit(self._read, key, audit_id):
+                return
+            before = dict(self._ledger.dropped), self._ledger.decisions_dropped
+            for name, count in self._plan(self._ledger, key, payload, self._read).items():
+                del self._by_key[name][:count]
+                if not self._by_key[name]:
+                    del self._by_key[name]
+            self._by_key.setdefault(key, []).append(payload)
+            _log_audit_changes(*before, self._ledger)
 
-    def recent(self, limit: int = 100) -> list[dict[str, Any]]:
-        return [dict(r) for r in list(self._l)[-max(0, limit) :]]
+    def recent(self, limit: int = 100, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        keys = [audit_key(tenant_id, decisions=decisions) for decisions in (False, True)]
+        if limit <= 0:
+            return []
+        with self._lock:
+            parts = [self._by_key.get(key, [])[-limit:] for key in keys]
+        return _merged(*([json.loads(r) for r in part] for part in parts), limit=limit)
+
+    def usage(self) -> dict[str, Any]:
+        with self._lock:
+            return self._ledger.usage()
 
 
 # ── redis (gated scaffold; fail-safe) ───────────────────────────────────────
@@ -279,30 +734,40 @@ class RedisApprovalStore:
     ) -> bool:
         """``True`` only if this call moved the record; ``False`` on a lost race or a mismatch.
 
-        Redis errors (connection, NOPERM) propagate: the caller cannot tell whether it decided.
+        When the reply to ``EXEC`` is lost the record is read again: this call's own record there
+        means it was committed, and an unchanged one means it was not and is tried again. Redis
+        errors (connection, NOPERM) propagate: the caller cannot tell whether it decided.
         """
         aid = str(approval_id or "")
         key = _APPROVAL_KEY + aid
         payload = json.dumps(new_record, ensure_ascii=False)
-        with self._c.pipeline(transaction=True) as pipe:
-            try:
-                pipe.watch(key)
-                raw = pipe.get(key)
-                stored = json.loads(raw) if raw else None
-                if not _transition_allowed(stored, aid, tenant_id, expected_status, new_record):
-                    pipe.unwatch()
-                    return False
-                pipe.multi()
-                # XX: an expired record is not recreated. KEEPTTL: the original expiry stays.
-                pipe.set(key, payload, xx=True, keepttl=True)
-                if _status_is_pending(new_record):
-                    pipe.sadd(_APPROVAL_PENDING_SET, aid)
-                else:
-                    pipe.srem(_APPROVAL_PENDING_SET, aid)
-                replies = pipe.execute()
-            except _watch_error_types():
-                return False
-        return bool(replies and replies[0])
+        reply_lost = False
+        for _ in range(_APPROVAL_CONFIRM_ATTEMPTS):
+            with self._c.pipeline(transaction=True) as pipe:
+                try:
+                    pipe.watch(key)
+                    raw = pipe.get(key)
+                    stored = json.loads(raw) if raw else None
+                    if reply_lost and stored == json.loads(payload):
+                        pipe.unwatch()
+                        return True
+                    if not _transition_allowed(stored, aid, tenant_id, expected_status, new_record):
+                        pipe.unwatch()
+                        return False
+                    pipe.multi()
+                    # XX: an expired record is not recreated. KEEPTTL: the original expiry stays.
+                    pipe.set(key, payload, xx=True, keepttl=True)
+                    if _status_is_pending(new_record):
+                        pipe.sadd(_APPROVAL_PENDING_SET, aid)
+                    else:
+                        pipe.srem(_APPROVAL_PENDING_SET, aid)
+                    replies = pipe.execute()
+                    return bool(replies and replies[0])
+                except _watch_error_types() as exc:
+                    if _lost_the_race(exc):
+                        return False
+                    reply_lost = True
+        raise ApprovalWriteUnconfirmedError(aid)
 
     def get(self, approval_id: str) -> dict[str, Any] | None:
         raw = self._c.get(_APPROVAL_KEY + str(approval_id or ""))
@@ -330,22 +795,209 @@ class _NoWatchError(Exception):
     """Placeholder that is never raised (redis-py absent)."""
 
 
-class RedisAuditStore:
-    def __init__(self, client: Any, max_records: int | None = None) -> None:
+def _lost_the_race(exc: BaseException) -> bool:
+    """``EXEC`` was refused because a watched key changed: nothing of this caller was written.
+
+    redis-py raises the same ``WatchError`` when the connection fails under ``WATCH``, with
+    another message ("A ConnectionError occurred while watching ..."). ``EXEC`` may then have been
+    committed and only its reply lost, so any other wording counts as unknown.
+    """
+    return str(exc).startswith("Watched variable changed")
+
+
+class RedisAuditStore(_AuditLimits):
+    """Rolling lists per tenant (``audit_key``), all of them inside one byte limit.
+
+    A record, the trims it causes and the ledger (``_AuditLedger``) are written in one ``MULTI``
+    under a ``WATCH`` on the ledger; a writer that loses the race plans again from the new
+    ledger. The threads of one process take turns, so only processes compete for the ledger.
+    When the reply to ``EXEC`` is lost, the record's ``audit_id`` tells whether it was written.
+
+    No list is ever read whole: stored lists the ledger does not know are counted page by page
+    by the one writer that holds ``AUDIT_MEASURING_KEY``, while the others go on writing.
+
+    The former shared list ``_AUDIT_LIST`` is never appended to: ``recent`` returns a tenant's
+    records in it before its new ones until the total bound or the expiry drops them.
+    """
+
+    def __init__(
+        self,
+        client: Any,
+        max_records: int | None = None,
+        max_total_bytes: int | None = None,
+        ttl_s: int | None = None,
+    ) -> None:
+        super().__init__(max_records, max_total_bytes, ttl_s)
         self._c = client
-        self._max = _audit_max_records(max_records)
+        self._turn = threading.Lock()
+        self._failures = 0  # appends of this process that failed since its last successful one
+        self._failures_lock = threading.Lock()
 
     def append(self, record: dict[str, Any]) -> None:
-        payload = json.dumps(summarize_audit_record(record), ensure_ascii=False, default=str)
-        with self._c.pipeline(transaction=True) as pipe:
-            pipe.multi()
-            pipe.rpush(_AUDIT_LIST, payload)
-            pipe.ltrim(_AUDIT_LIST, -self._max, -1)
-            pipe.execute()
+        """Write one record, or raise within a bounded time; a failure is counted in ``usage``."""
+        key, audit_id, payload, chosen = _audit_entry(record)
+        deadline = time.monotonic() + _AUDIT_APPEND_BUDGET_S
+        try:
+            if not self._turn.acquire(timeout=_AUDIT_APPEND_BUDGET_S):
+                raise AuditWriteContendedError("other threads kept the audit store busy")
+            try:
+                self._append(key, audit_id, payload, chosen, deadline)
+            finally:
+                self._turn.release()
+        except Exception as exc:
+            with self._failures_lock:
+                self._failures += 1
+            logger.error("an agent audit record was not written: %s", type(exc).__name__)
+            raise
 
-    def recent(self, limit: int = 100) -> list[dict[str, Any]]:
-        raw = self._c.lrange(_AUDIT_LIST, -max(0, limit), -1) or []
-        return [json.loads(r) for r in raw]
+    def _append(
+        self, key: str, audit_id: str, payload: bytes, maybe_stored: bool, deadline: float
+    ) -> None:
+        find = maybe_stored  # look through the whole list before the next attempt
+        claim = _MeasuringClaim(self._c)
+        attempt = failures = 0
+        try:
+            while time.monotonic() < deadline:
+                if find:
+                    if _holds_audit(self._c.lrange, key, audit_id):
+                        self._settle(failures)  # 0, or what the attempt that was written stored
+                        return
+                    find = False
+                with self._c.pipeline(transaction=True) as pipe:
+                    try:
+                        pipe.watch(AUDIT_LEDGER_KEY)
+                        ledger = _AuditLedger(pipe.get(AUDIT_LEDGER_KEY))
+                        if maybe_stored and _holds_audit(pipe.lrange, key, audit_id, pages=1):
+                            return  # written since the search above
+                        before = dict(ledger.dropped), ledger.decisions_dropped
+                        trims = self._plan(
+                            ledger,
+                            key,
+                            payload,
+                            pipe.lrange,
+                            claim.measured(),
+                            max(_AUDIT_TRIM_PAGES >> attempt, 1),
+                        )
+                        if ledger.open and claim.take():
+                            pipe.unwatch()
+                            claim.measure(ledger.open)
+                            continue
+                        failures = self._failures  # stored with this record
+                        ledger.not_written += failures
+                        pipe.multi()
+                        for name, count in trims.items():
+                            pipe.ltrim(name, count, -1)
+                        pipe.rpush(key, payload)
+                        pipe.expire(key, self._ttl + _AUDIT_REDIS_EXPIRY_MARGIN_S)
+                        pipe.set(AUDIT_LEDGER_KEY, ledger.to_json())
+                        pipe.execute()
+                    except _watch_error_types() as exc:
+                        if _lost_the_race(exc):
+                            failures = 0
+                        else:
+                            maybe_stored = find = True
+                    else:
+                        self._settle(failures)
+                        _log_audit_changes(*before, ledger)
+                        return
+                attempt += 1
+                time.sleep(random.uniform(0, 0.002 * min(attempt, 20)))  # noqa: S311 — jitter
+        finally:
+            claim.release()
+        raise AuditWriteContendedError("the audit ledger kept changing; record not written")
+
+    def _settle(self, failures: int) -> None:
+        with self._failures_lock:
+            self._failures -= failures
+
+    def _former_records(self, tenant: str, limit: int) -> list[dict[str, Any]]:
+        """The newest ``limit`` records of one tenant in the former shared list."""
+        found: list[dict[str, Any]] = []
+        end = -1
+        while len(found) < limit:
+            page = self._c.lrange(_AUDIT_LIST, end - _AUDIT_PAGE + 1, end) or []
+            found += [r for r in map(json.loads, reversed(page)) if audit_tenant(r) == tenant]
+            if len(page) < _AUDIT_PAGE:
+                break
+            end -= _AUDIT_PAGE
+        return found[:limit][::-1]
+
+    def recent(self, limit: int = 100, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        keys = [audit_key(tenant_id, decisions=decisions) for decisions in (False, True)]
+        if limit <= 0:
+            return []
+        parts = [[json.loads(r) for r in self._c.lrange(key, -limit, -1) or []] for key in keys]
+        return _merged(self._former_records(audit_tenant(tenant_id), limit), *parts, limit=limit)
+
+    def usage(self) -> dict[str, Any]:
+        """Lists, records, charged bytes, and the records dropped or not written so far."""
+        usage = _AuditLedger(self._c.get(AUDIT_LEDGER_KEY)).usage()
+        usage["not_written"] += self._failures
+        return usage
+
+
+class _MeasuringClaim:
+    """Counting stored lists the ledger does not know, by one writer at a time.
+
+    The claim is a key with an expiry, so a writer that dies while measuring blocks the others
+    for at most ``_AUDIT_MEASURE_CLAIM_S``. What is counted (the oldest records of a list and
+    their charge) stays true as long as nothing is trimmed from that list, and nothing is while it
+    is being measured: only the claim holder can finish it. It goes into the ledger with the
+    holder's own record, and the next holder goes on from there.
+    """
+
+    def __init__(self, client: Any) -> None:
+        self._c = client
+        self._until: float | None = None
+        self._asked = False
+        self._found: dict[str, tuple[int, int]] = {}
+
+    def _held(self) -> bool:
+        return self._until is not None and time.monotonic() < self._until
+
+    def take(self) -> bool:
+        """Ask once per append; ``False`` when another writer is measuring."""
+        if self._asked:
+            return False
+        self._asked = True
+        until = time.monotonic() + _AUDIT_MEASURE_CLAIM_S
+        if self._c.set(AUDIT_MEASURING_KEY, "1", nx=True, ex=_AUDIT_MEASURE_CLAIM_S):
+            self._until = until
+        return self._held()
+
+    def measured(self) -> dict[str, tuple[int, int]]:
+        return self._found if self._held() else {}
+
+    def measure(self, names: set[str]) -> None:
+        """Count on from the stored ledger for a bounded time; a failure costs no audit record."""
+        try:
+            self._measure(names)
+        except Exception as exc:  # noqa: BLE001 — the lists stay open for the next holder
+            logger.warning("measuring the agent audit lists stopped: %s", type(exc).__name__)
+
+    def _measure(self, names: set[str]) -> None:
+        stop = time.monotonic() + _AUDIT_MEASURE_BUDGET_S
+        # Read again under the claim: the previous holder may have finished a list meanwhile.
+        ledger = _AuditLedger(self._c.get(AUDIT_LEDGER_KEY))
+        for name in sorted(names | ledger.open):
+            if name in ledger.lists and name not in ledger.open:
+                continue
+            count, size = ledger.counted(name)
+            while True:  # at least one page, so every claim holder gets further
+                page = self._c.lrange(_AUDIT_LIST + name, count, count + _AUDIT_PAGE - 1)
+                count += len(page)
+                size += sum(_audit_record_charge(r) for r in page)
+                self._found[name] = count, size
+                if len(page) < _AUDIT_PAGE:
+                    break
+                if time.monotonic() >= stop:
+                    return
+
+    def release(self) -> None:
+        """Let the next writer measure now rather than at the expiry (best effort)."""
+        if self._held():
+            with suppress(Exception):
+                self._c.set(AUDIT_MEASURING_KEY, "0", xx=True, px=1)
 
 
 def _production_mode() -> bool:
