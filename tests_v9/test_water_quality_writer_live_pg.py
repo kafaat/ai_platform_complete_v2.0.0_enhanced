@@ -1159,3 +1159,93 @@ def test_m7_a_corrected_late_result_no_longer_blocks():
         assert _gate(binding)["status"] == "clear"
 
     _run(case)
+
+
+# ── Fourth review of #2003 at c39bee6e: N-a (stale `now`), N-b (cost of the instants) ─────────
+
+
+def test_s1_a_stale_caller_clock_cannot_hide_a_hazard_from_the_writer():
+    """N-a (attack S1): L in-limit at b+5min, a hazard at b+4m59s approved by two specialists
+    (the reader blocks LATE_RESULT_UNRECONCILED). One specialist's in-limit R is then classified
+    with a caller clock 2 s stale: the writer reads the database clock under the lock and
+    counts every row dated after its start, so R is a lift and the reader stays blocked."""
+
+    async def case(client, admin, act, seed, read):
+        from api.canonical_well_capability import WaterQualitySampleRequest, record_water_quality
+
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        b = datetime.now(UTC)
+        act(tenant)
+        await _post(client, source, _certified(b - timedelta(days=2), "1.5"))
+        act(tenant)
+        ahead = await _post(client, source, _certified(b + timedelta(minutes=5), "1.0"))
+        assert ahead.json()["risk_reasons"] == [], ahead.text
+        act(tenant)
+        p = (
+            await _post(client, source, _certified(b + timedelta(minutes=4, seconds=59), "6"))
+        ).json()
+        act(tenant)
+        await _post(client, source, {"approves_sample_id": p["sample_id"]})
+        at = b + timedelta(minutes=6)
+        [binding] = await read(tenant, field, at=at)
+        assert _gate(binding, at=at)["blocking_reasons"] == [
+            "WATER_QUALITY_LATE_RESULT_UNRECONCILED"
+        ]
+        conn = await asyncpg.connect(APP_URL)
+        try:
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+                r = await record_water_quality(
+                    conn,
+                    WaterQualitySampleRequest(**_certified(b - timedelta(minutes=1), "1.1")),
+                    tenant_id=tenant,
+                    source_id=source,
+                    actor_id=str(uuid.uuid4()),
+                    now=b - timedelta(seconds=2),
+                )
+        finally:
+            await conn.close()
+        assert r["decision_grade"] is False and r["risk_reasons"] == ["lifts_salinity_block"]
+        [binding] = await read(tenant, field, at=at)
+        assert _gate(binding, at=at)["status"] == "blocked"
+
+    _run(case)
+
+
+def test_a_flood_of_readings_in_the_window_does_not_slow_the_writer():
+    """N-b: 4000 unvalidated readings dated inside the skew window (anyone with
+    IRRIGATION_MANAGE can write them) add no instants to the writer's classification, so one
+    certified write stays well under half a second."""
+    import json
+    import time
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, _ = await seed(tenant)
+        n = datetime.now(UTC)
+        rows = [
+            (
+                uuid.UUID(tenant),
+                uuid.UUID(source),
+                n + timedelta(microseconds=62_500 * i + 1),
+                "measured",
+                json.dumps({"writer": "flood", "recorded_by": "m"}),
+                1.0 + (i % 5),
+            )
+            for i in range(4000)
+        ]
+        await admin.executemany(
+            "INSERT INTO irrigation_water_quality_samples"
+            " (tenant_id, water_source_id, sampled_at, quality, evidence, ec_ds_m)"
+            " VALUES ($1, $2, $3, $4, $5::jsonb, $6)",
+            rows,
+        )
+        act(tenant)
+        started = time.perf_counter()
+        resp = await _post(client, source, _certified(n - timedelta(hours=1), "1"))
+        elapsed = time.perf_counter() - started
+        assert resp.status_code == 201, resp.text
+        assert elapsed < 0.5, elapsed
+
+    _run(case)

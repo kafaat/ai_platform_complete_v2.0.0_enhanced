@@ -162,6 +162,15 @@ No new route, table or migration. The table stays append-only.
     only when no two writes interleaved. A dedicated column with a sequence would be the
     stronger form and needs a migration; it is left to the owner.
 
+18. **The writer's clock and its instants** (fourth review of #2003, N-a and N-b). The route's
+    `now` is taken before the pool wait and the lock, so it can be stale. The writer reads
+    `clock_timestamp()` under the lock and starts from the earlier of the two clocks; it checks
+    every instant a decision-grade or pending certified row is dated after that start, with no
+    upper bound, plus the horizon (the later clock plus the skew) and the new sample's time.
+    Readings that are not decision-grade do not enter the writer's state, so they add no
+    instants: 4000 of them inside the window cost about 0.01 s per write, against 11 s before.
+    A flood of decision-grade rows still adds instants; it needs `DECISION_APPROVE`.
+
 ## Alternatives considered
 
 - **A separate approvals table or a `pending` quality value.** Rejected: both need a migration

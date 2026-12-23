@@ -816,9 +816,15 @@ def wq_late_hazard_sql(tenant: str, source: str, maximum_ec: str, latest_id: str
 
 # Every instant in (now, horizon] at which a sample of the source is dated: the writer checks
 # the block state at each of them and at both ends ($1 source, $2 now, $3 horizon; RLS scopes).
+# Only rows that can change the writer's block state mark an instant: decision-grade rows
+# (evidence, approved results, approvals, corrections) and pending certified results. Readings
+# that are not decision-grade do not enter the writer's state, so a flood of them adds no work
+# (re-review of #2003, N-b). No upper bound: every such row dated after the start counts, so a
+# stale or late start cannot leave one out (N-a). ($1 source, $2 start, $3 qualities.)
 WQ_STATE_INSTANTS_SQL = """
 SELECT DISTINCT sampled_at FROM irrigation_water_quality_samples
-WHERE water_source_id = $1::uuid AND sampled_at > $2 AND sampled_at <= $3
+WHERE water_source_id = $1::uuid AND sampled_at > $2
+  AND (quality = ANY($3::text[]) OR evidence->>'pending_second_approval' = 'true')
 """
 
 # The source's limit and whether the gate blocks it for salinity at $2 ($1 = source id). Only a
@@ -973,17 +979,23 @@ async def record_water_quality(
         "SELECT pg_advisory_xact_lock($1)", water_quality_lock_key(tenant_id, source_id)
     )
     # Read under the lock, so the classification sees every earlier write to this source.
-    # Classify over every instant the new sample could matter at: from now to the horizon
-    # covering every sampled_at the writer accepts (up to the clock skew ahead), and at each
-    # sample dated in between. The source is routine only if it is clear at all of them, so
-    # the writer is never looser than the reader at any instant (re-review of #2003, F1/N1).
-    horizon = max(now + WQ_SAMPLED_AT_SKEW, req.sampled_at or now)
-    instants = {now, horizon}
-    if req.sampled_at is not None and now < req.sampled_at <= horizon:
+    # Classify over every instant the new sample could matter at, so the writer is never looser
+    # than the reader at any instant (re-review of #2003, F1/N1/N-a). The start is the earlier
+    # of the caller's clock and the database clock read now, under the lock: a caller's `now`
+    # taken before the pool wait and the lock cannot hide a row written meanwhile. From there:
+    # every instant a row that can change the block is dated at (no upper bound), the horizon
+    # covering every sampled_at the writer accepts, and the new sample's own time.
+    db_now = await conn.fetchval("SELECT clock_timestamp()")
+    start = min(now, db_now)
+    horizon = max(now, db_now) + WQ_SAMPLED_AT_SKEW
+    instants = {start, horizon}
+    if req.sampled_at is not None and req.sampled_at > start:
         instants.add(req.sampled_at)
     instants.update(
         row["sampled_at"]
-        for row in await conn.fetch(WQ_STATE_INSTANTS_SQL, source_id, now, horizon)
+        for row in await conn.fetch(
+            WQ_STATE_INSTANTS_SQL, source_id, start, WQ_DECISION_GRADE_QUALITY_LIST
+        )
     )
     states = [
         await conn.fetchrow(WQ_SOURCE_STATE_SQL, source_id, at, WQ_DECISION_GRADE_QUALITY_LIST)
