@@ -9,6 +9,7 @@ binds them to the tenant and field, and says absence as absence.
 import asyncio
 
 import pytest
+from api import field_context as reader
 from api.routers import field_ai_context as ctx
 from fastapi import HTTPException
 
@@ -105,7 +106,7 @@ def test_the_pack_model_and_payload_carry_the_outcomes_block():
     assert "outcomes_context" in ctx.FieldAiContextPack.model_fields
     src = inspect.getsource(ctx.field_ai_context_pack)
     assert '"outcomes_context": outcomes' in src
-    assert "_optional_outcomes(field_id, str(user.tenant_id))" in src
+    assert "_optional_outcomes(field_id, tenant_id)" in inspect.getsource(ctx._owner_reads)
 
 
 def test_the_outcome_set_has_a_fingerprint_that_changes_with_its_content(monkeypatch):
@@ -174,7 +175,7 @@ def test_a_stalled_owner_times_out_as_its_own_reason(monkeypatch):
         await asyncio.sleep(3600)
 
     monkeypatch.setattr(client, "decision_get_json", stalled)
-    monkeypatch.setattr(ctx, "_OUTCOMES_READ_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(reader, "_OUTCOMES_READ_TIMEOUT_S", 0.05)
 
     async def bounded():
         return await asyncio.wait_for(ctx._optional_outcomes("f1", "t1"), timeout=2)
@@ -185,22 +186,14 @@ def test_a_stalled_owner_times_out_as_its_own_reason(monkeypatch):
 
 
 def test_the_outcomes_bound_is_short_against_the_advisor_budget():
-    assert 0 < ctx._OUTCOMES_READ_TIMEOUT_S <= 5
+    assert 0 < reader._OUTCOMES_READ_TIMEOUT_S <= 5
 
 
 def test_the_pack_reads_outcomes_beside_imagery_and_weather(monkeypatch):
     """A slow outcome owner adds no time beyond the slowest of the imagery and weather reads."""
-    from contextlib import asynccontextmanager
-    from types import SimpleNamespace
+    import inspect
 
     log = []
-
-    @asynccontextmanager
-    async def conn(_user):
-        yield None
-
-    async def none_block(*_a, **_k):
-        return {"available": False, "total": 0}, None
 
     async def imagery(*_a, **_k):
         log.append("imagery-start")
@@ -208,58 +201,26 @@ def test_the_pack_reads_outcomes_beside_imagery_and_weather(monkeypatch):
         log.append("imagery-end")
         return {"available": False, "per_indicator": {}, "total_dates": 0}, None
 
-    async def outcomes(*_a, **_k):
-        log.append("outcomes-start")
+    async def outcomes(field_id, tenant_id):
+        log.append(("outcomes-start", field_id, tenant_id))
         await asyncio.sleep(0.2)
-        log.append("outcomes-end")
         return {"available": False, "total": 0, "unavailable_reason": "outcome_owner_timeout"}, (
             "timeout"
         )
 
-    async def profile(*_a, **_k):
-        return {"field_id": "f1"}, None
-
-    async def none_value(*_a, **_k):
-        return None
-
-    async def empty_lab(*_a, **_k):
-        return {}
-
-    monkeypatch.setattr(ctx, "tenant_connection", conn)
-    monkeypatch.setattr(ctx, "_fetch_field_profile", profile)
-    monkeypatch.setattr(ctx, "_optional_active_season", lambda *_a: _pair(None))
-    for name in ("_optional_events", "_optional_drawings", "_optional_alerts"):
-        monkeypatch.setattr(ctx, name, none_block)
-    monkeypatch.setattr(ctx, "_optional_recommendations", none_block)
-    monkeypatch.setattr(ctx, "load_tenant_ai_policy_row", none_value)
-    monkeypatch.setattr(ctx.lab_store, "read_approved_soil_lab", empty_lab)
-    monkeypatch.setattr(ctx, "compose_advisor_crop_reference", lambda *_a: {})
     monkeypatch.setattr(ctx, "_optional_imagery_timeline", imagery)
     monkeypatch.setattr(ctx, "_optional_outcomes", outcomes)
-    monkeypatch.setattr(ctx, "build_ai_policy_envelope", lambda *_a: {"enabled": False})
-    user = SimpleNamespace(tenant_id="t1")
-
-    pack = asyncio.run(
-        ctx.field_ai_context_pack(
-            "f1",
-            days=730,
-            include_weather=False,
-            include_imagery=True,
-            include_events=False,
-            user=user,
+    warnings: list[str] = []
+    *_, block = asyncio.run(
+        ctx._owner_reads(
+            "f1", "t1", 730, None, {}, warnings, include_imagery=True, include_weather=False
         )
     )
-    assert log.index("outcomes-start") < log.index("imagery-end"), log
-    assert pack.outcomes_context["unavailable_reason"] == "outcome_owner_timeout"
-    assert "timeout" in pack.readiness["warnings"]
-
-
-async def _pair_coro(value):
-    return value, None
-
-
-def _pair(value):
-    return _pair_coro(value)
+    assert log.index(("outcomes-start", "f1", "t1")) < log.index("imagery-end"), log
+    assert block["unavailable_reason"] == "outcome_owner_timeout"
+    assert warnings == ["timeout"]
+    # The handler takes the block, and the warnings, from this one function.
+    assert "outcomes = await _owner_reads(" in inspect.getsource(ctx.field_ai_context_pack)
 
 
 def test_the_outcomes_block_is_redacted_with_the_pack_and_its_evidence_survives():

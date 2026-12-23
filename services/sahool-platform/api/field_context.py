@@ -22,6 +22,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import logging
 from collections.abc import Callable
@@ -1234,3 +1236,134 @@ def summarize_field_context_ar(pack: dict[str, Any]) -> str:
     else:
         parts.append("الطقس التاريخي غير متاح لهذا الحقل حالياً.")
     return " ".join(parts)
+
+
+# ─── the outcomes block of the AI context pack (CL-01, CL-04), read from decision-service ───
+# Bound the optional outcomes read on its own. decision_get_json defaults to 20 s and the advisor
+# gives the whole field-state fetch 30 s, so a stalled outcome owner must not spend that budget.
+_OUTCOMES_READ_TIMEOUT_S = 4.0
+
+
+def _source_provenance(
+    source: str,
+    status: str,
+    *,
+    table: str | None = None,
+    service: str | None = None,
+    total: int | None = None,
+    confidence: float | None = None,
+    generated_at: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "source": source,
+        "table": table,
+        "service": service,
+        "status": status,
+        "total": total,
+        "confidence": confidence,
+        "generated_at": generated_at or datetime.now(UTC).isoformat(),
+    }
+
+
+_OUTCOME_SUMMARY_KEYS = (
+    "sample_count",
+    "unique_decisions",
+    "evaluated_count",
+    "success_count",
+    "success_rate",
+    "by_kind",
+)
+
+
+def _outcome_summary_well_formed(summary: dict[str, Any]) -> bool:
+    """The owner's numbers as types the pack can carry; anything else degrades only this block."""
+    for key in ("sample_count", "unique_decisions", "evaluated_count", "success_count"):
+        value = summary.get(key)
+        if value is not None and (type(value) is not int or value < 0):
+            return False
+    rate = summary.get("success_rate")
+    if rate is not None and (
+        isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 1
+    ):
+        return False
+    by_kind = summary.get("by_kind")
+    if by_kind is None:
+        return True
+    return isinstance(by_kind, dict) and all(type(v) is int and v >= 0 for v in by_kind.values())
+
+
+async def _optional_outcomes(field_id: str, tenant_id: str) -> tuple[dict[str, Any], str | None]:
+    """Close the loop: what happened after this field's past recommendations (CL-01).
+
+    Read through decision-service's /v1/outcomes/reconciled, the same owner path the season
+    projection uses (routers/seasons.py); the platform reads no outcome table and recomputes no
+    rate. The payload must be bound to this tenant and field, or it is not used. Absence is said
+    as absence: an unreachable owner or an owner without a store is ``available: False`` with the
+    reason, never an empty success.
+    """
+    from api.decision_service_client import decision_get_json
+
+    unavailable = {
+        "available": False,
+        "total": 0,
+        "source_authority": "decision-service",
+        "causal_claim_permitted": False,
+        "learning_auto_adjust_permitted": False,
+    }
+    try:
+        payload = await asyncio.wait_for(
+            decision_get_json(
+                "/v1/outcomes/reconciled",
+                tenant_id=tenant_id,
+                params={"field_id": field_id},
+                timeout_s=_OUTCOMES_READ_TIMEOUT_S,
+            ),
+            timeout=_OUTCOMES_READ_TIMEOUT_S,
+        )
+    except TimeoutError:
+        return {**unavailable, "unavailable_reason": "outcome_owner_timeout"}, (
+            "انتهت مهلة جلب نتائج التوصيات السابقة من سجلّ القرار"
+        )
+    except Exception as exc:  # noqa: BLE001 — the owner is optional for the pack
+        reason = getattr(exc, "detail", None) or type(exc).__name__
+        return {**unavailable, "unavailable_reason": "outcome_owner_unreachable"}, (
+            f"تعذّر جلب نتائج التوصيات السابقة: {reason}"
+        )
+    if not (
+        isinstance(payload, dict)
+        and str(payload.get("tenant_id")) == tenant_id
+        and str(payload.get("field_id")) == field_id
+        and isinstance(payload.get("outcome_reconciliation"), dict)
+    ):
+        return {**unavailable, "unavailable_reason": "outcome_payload_not_bound"}, (
+            "نتائج التوصيات السابقة غير مرتبطة بهذا الحقل والمستأجر؛ لم تُستخدم"
+        )
+    recon = payload["outcome_reconciliation"]
+    if recon.get("source") != "store":
+        return {**unavailable, "unavailable_reason": "outcome_store_unavailable"}, None
+    summary = {k: recon.get(k) for k in _OUTCOME_SUMMARY_KEYS}
+    if not _outcome_summary_well_formed(summary):
+        return {**unavailable, "unavailable_reason": "outcome_payload_malformed"}, (
+            "نتائج التوصيات السابقة وصلت بصيغة غير صالحة؛ لم تُستخدم"
+        )
+    total = int(summary["sample_count"] or 0)
+    # CL-04: a fingerprint of the outcome set the answer rests on: field_id, the six summary keys
+    # and by_source (tenant_id is bound above, not hashed). Two sets that share a count differ.
+    canonical = json.dumps(
+        {"field_id": field_id, "summary": summary, "by_source": recon.get("by_source")},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+    return {
+        **unavailable,
+        "available": True,
+        "summary": summary,
+        "total": total,
+        "evidence_fingerprint": hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16],
+        "provenance": [
+            _source_provenance(
+                "reconciled_outcomes", "available", service="decision-service", total=total
+            )
+        ],
+    }, None
