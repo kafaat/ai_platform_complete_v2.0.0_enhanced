@@ -545,7 +545,8 @@ async def record_water_quality_sample(
     from core.authorization import has_permission
 
     try:
-        uuid.UUID(source_id)
+        # One spelling per source: the lock key, the comparisons and the idempotency digest.
+        source_id = str(uuid.UUID(source_id))
     except ValueError:
         raise HTTPException(status_code=404, detail="water source not found") from None
     decides = (

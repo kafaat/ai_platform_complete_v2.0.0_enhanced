@@ -78,13 +78,7 @@ from core.irrigation_water_analysis import BLEND_ION_FIELDS, compute_blend_water
 from api.canonical_well_capability import (
     AQUIFER_ALLOCATION_UNVERIFIED,
     DECISION_GRADE_SAMPLE_QUALITIES,
-    WQ_ELIGIBLE_SAMPLE_SQL,
-    WQ_EVIDENCE_ORDER_SQL,
-    WQ_SALINITY_EVIDENCE_SQL,
-    wq_late_hazard_sql,
-    wq_pending_hazard_sql,
-    wq_stop_review_sql,
-    wq_unvalidated_hazard_sql,
+    wq_source_state_sql,
 )
 from api.irrigation_capacity_reservation import (
     PeriodVolumeBudget,
@@ -104,60 +98,41 @@ from api.lexicographic_irrigation_mpc import DECISION_DEPTH_PLACES
 # Sorted for a deterministic bound parameter (list, not set — asyncpg binds text[]).
 DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 
-# Resolve active bindings and their evidence in one tenant-scoped statement. The lateral lookup
-# can use the (tenant_id, water_source_id, sampled_at) index and retains the latest eligible sample
-# observed no later than the evaluation instant, even if its EC is missing. For equal sample times,
-# prefer missing EC, then highest EC, so conflicting evidence cannot select a less restrictive
-# result; use id for a stable tie. During the v312 rollout, nullable ion keys are decoded
+# Resolve active bindings and their evidence in one tenant-scoped statement, over the
+# (tenant_id, water_source_id, sampled_at) index. The latest eligible sample observed no later than
+# the evaluation instant is kept even if its EC is missing. For equal sample times, prefer missing
+# EC, then highest EC, so conflicting evidence cannot select a less restrictive result; id breaks
+# a stable tie. During the v312 rollout, nullable ion keys are decoded
 # from the selected sample: a missing column is SQL NULL, and observed zeros stay numeric.
 # Keep the tenant, sample selection and salinity evidence in the same statement.
-# DECISION-02: a decision-grade correction replaces the sample it names (WQ_ELIGIBLE_SAMPLE_SQL).
-# Three hazards block without waiting (canonical_well_capability): a certified result above the
-# limit awaiting its second approval, an unvalidated reading above it, and an approved result
-# above it other than the latest evidence (``latest_ec``). Only salinity evidence (EC present)
-# written after a hazard clears it: evidence written before, even dated after, never does.
+# DECISION-02: which samples count (corrections, rejections) and the three hazards that block
+# without waiting come from one definition shared with the writer (wq_source_state_sql).
 ACTIVE_BINDINGS_SQL = f"""
 SELECT a.water_source_id,
        a.priority,
        a.mixing_ratio,
        s.maximum_allowed_ec_ds_m,
-       latest.sample_id,
+       latest.id AS sample_id,
        latest.ec_ds_m,
        latest.sampled_at,
        latest.quality,
        ions.sodium_meq_l,
        ions.calcium_meq_l,
        ions.magnesium_meq_l,
-       CASE WHEN latest.quality IS NULL THEN EXISTS (
-           SELECT 1 FROM irrigation_water_quality_samples any_sample
-           WHERE any_sample.tenant_id = a.tenant_id AND any_sample.water_source_id = a.water_source_id
-             AND any_sample.sampled_at <= $2
-       ) ELSE false END AS non_decision_grade_sample_present,
-       {wq_pending_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m")} AS pending_hazard_present,
-       {wq_unvalidated_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m")} AS unvalidated_hazard_present,
-       {wq_late_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.id")} AS late_hazard_present,
-       {wq_stop_review_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m")} AS stop_review_recorders
+       latest.id IS NULL AND state.any_sample AS non_decision_grade_sample_present,
+       state.pending_hazard AS pending_hazard_present,
+       state.unvalidated_hazard AS unvalidated_hazard_present,
+       state.late_hazard AS late_hazard_present,
+       state.stop_review_recorders
 FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
-LEFT JOIN LATERAL (
-    SELECT q.id AS sample_id, q.ec_ds_m, q.sampled_at, q.quality, to_jsonb(q) AS sample
-    FROM irrigation_water_quality_samples q
-    WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
-      AND {WQ_ELIGIBLE_SAMPLE_SQL}
-    ORDER BY q.sampled_at DESC, q.ec_ds_m DESC NULLS FIRST, q.id ASC
-    LIMIT 1
-) latest ON true
-LEFT JOIN LATERAL (
-    SELECT q.id
-    FROM irrigation_water_quality_samples q
-    WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
-      AND {WQ_ELIGIBLE_SAMPLE_SQL}
-      AND {WQ_SALINITY_EVIDENCE_SQL}
-    ORDER BY {WQ_EVIDENCE_ORDER_SQL}
-    LIMIT 1
-) latest_ec ON true
-LEFT JOIN LATERAL jsonb_to_record(latest.sample) AS ions(
+CROSS JOIN LATERAL (
+    {wq_source_state_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m")}
+) state
+LEFT JOIN irrigation_water_quality_samples latest
+  ON latest.id = state.latest_id AND latest.tenant_id = a.tenant_id
+LEFT JOIN LATERAL jsonb_to_record(to_jsonb(latest)) AS ions(
     sodium_meq_l numeric, calcium_meq_l numeric, magnesium_meq_l numeric
 ) ON true
 WHERE a.field_id = $1

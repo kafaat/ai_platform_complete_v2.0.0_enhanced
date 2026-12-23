@@ -31,6 +31,7 @@ import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -448,6 +449,9 @@ async def irrigation_mpc_recommendation(
     # لكلّ مصدر نشِط تُقيَّم البوّابة على عيّنة **قرار-درجة** (estimated/measured مرفوضة)؛ ECw>الحدّ
     # أو لا عيّنة قرار-درجة أو عيّنة قديمة ⇒ blocked. الخلط: تُحجب التوصية إن حُجِب أيّ مصدر.
     salinity_provenance: dict | None = None
+    # Recorders under review, by source, only for a caller who may approve samples (the review is
+    # theirs, ADR-0045 item 20). The verdicts, which enter the stored decision, carry the count.
+    stop_review: dict = {}
     bindings = await _active_field_source_bindings(user, field_id)
     if bindings is None:
         return {
@@ -483,6 +487,11 @@ async def irrigation_mpc_recommendation(
                 late_hazard_present=b.get("late_hazard_present", False),
                 stop_review_recorders=b.get("stop_review_recorders"),
             )
+            recorders = gate["stop_review_recorders"]
+            if recorders and has_permission(user, Permission.DECISION_APPROVE):
+                stop_review.setdefault("stop_review_recorders", {})[b["water_source_id"]] = (
+                    recorders
+                )
             source_verdicts.append(
                 {
                     "water_source_id": b["water_source_id"],
@@ -495,7 +504,7 @@ async def irrigation_mpc_recommendation(
                     "water_ec_ds_m": gate["water_ec_ds_m"],
                     "maximum_allowed_ec_ds_m": gate["maximum_allowed_ec_ds_m"],
                     "water_quality_tier": gate["water_quality_tier"],
-                    "stop_review_recorders": gate["stop_review_recorders"],
+                    "stop_review_count": len(recorders),
                 }
             )
             if gate["status"] == "blocked":
@@ -515,6 +524,7 @@ async def irrigation_mpc_recommendation(
                     "تعذّر إثبات أن ملوحة ماء الريّ ضمن الحدّ المسموح لمصدر "
                     "مرتبط بالحقل. راجع سبب الحجب لكل مصدر قبل إصدار التوصية."
                 ),
+                **stop_review,
             }
         salinity_provenance = {
             "mode": "server_bound_sources",
@@ -667,6 +677,7 @@ async def irrigation_mpc_recommendation(
             "depletion_confidence": canonical.depletion_confidence,
             "canonical_limitations": list(canonical.limitations),
         },
+        **stop_review,
     }
     if aquifer is not None:
         out["facts_provenance"]["aquifer_allocation"] = {

@@ -271,6 +271,29 @@ def test_the_lock_is_per_tenant_and_source():
     assert -(2**63) <= a < 2**63
 
 
+def test_the_lock_key_and_the_people_ignore_how_an_id_is_spelled():
+    """B2 of the review at 9a111992: an upper-case source id took another lock."""
+    tenant, source, person = (str(uuid.uuid4()) for _ in range(3))
+    for spell in (str.upper, "{{{}}}".format, "urn:uuid:{}".format, lambda u: u.replace("-", "")):
+        assert wq.water_quality_lock_key(spell(tenant), spell(source)) == (
+            wq.water_quality_lock_key(tenant, source)
+        )
+        assert wq.water_quality_approval_problem(_pending(person), spell(person)) == (
+            403,
+            "water_quality_second_approver_must_differ",
+        )
+    assert wq.water_quality_id(" u1 ") == "u1" and wq.water_quality_id(None) == ""
+
+
+def test_a_nul_character_is_refused_before_the_database():
+    for kw in ({"laboratory": "a\x00"}, {"report_ref": "\x00"}):
+        assert wq.water_quality_sample_problem(_req(ec_ds_m=Decimal(1), **kw), NOW) == (
+            "water_quality_text_has_nul"
+        )
+    reject = wq.WaterQualitySampleRequest(rejects_sample_id=uuid.uuid4(), reason="a\x00b")
+    assert wq.water_quality_sample_problem(reject, NOW) == "water_quality_text_has_nul"
+
+
 def test_a_pending_hazard_blocks_the_gate_without_the_second_approval():
     clear_sample = {
         "ec_ds_m": 1.0,
@@ -308,13 +331,26 @@ def test_the_reader_fails_closed_on_a_row_without_the_pending_hazard_column():
     assert pending_hazard_from_row({"pending_hazard_present": False}) is False
 
 
-def test_the_reader_and_the_writer_share_the_eligibility_and_hazard_sql():
+def test_the_reader_and_the_writer_share_one_state_query():
+    """B1 of the review at 9a111992: which samples count was copied into six queries, and five
+    missed that a rejected correction corrects nothing. There is one definition now."""
     from api.irrigation_source_binding import ACTIVE_BINDINGS_SQL
 
-    assert wq.WQ_ELIGIBLE_SAMPLE_SQL in ACTIVE_BINDINGS_SQL
-    assert wq.WQ_ELIGIBLE_SAMPLE_SQL in wq.WQ_SOURCE_STATE_SQL
-    assert "pending_second_approval" in ACTIVE_BINDINGS_SQL
-    assert "AS pending_hazard_present" in ACTIVE_BINDINGS_SQL
+    limit = "s.maximum_allowed_ec_ds_m"
+    assert wq.wq_source_state_sql("a.tenant_id", "a.water_source_id", limit) in ACTIVE_BINDINGS_SQL
+    assert wq.wq_source_state_sql("s.tenant_id", "s.id", limit) in wq.WQ_SOURCE_STATE_SQL
+    assert wq.wq_source_state_sql("t.tenant_id", "t.water_source_id", limit) in (
+        wq.WQ_REJECTION_TARGET_SQL
+    )
+    for sql in (
+        ACTIVE_BINDINGS_SQL,
+        wq.WQ_SOURCE_STATE_SQL,
+        wq.WQ_REJECTION_TARGET_SQL,
+        wq.WQ_CORRECTION_TARGET_SQL,
+    ):
+        assert sql.count("'corrects_sample_id'") == 1 and sql.count("'second_rejecter'") == 1
+    for name in ("pending", "unvalidated", "late"):
+        assert f"state.{name}_hazard AS {name}_hazard_present" in ACTIVE_BINDINGS_SQL
 
 
 def test_an_unvalidated_reading_above_the_limit_blocks_the_gate():
@@ -334,12 +370,12 @@ def test_an_unvalidated_reading_above_the_limit_blocks_the_gate():
     assert verdict["blocking_reasons"] == [wq.WATER_QUALITY_UNVALIDATED_HAZARD]
 
 
-def test_the_reader_reports_unvalidated_hazards_and_fails_closed_without_the_column():
-    from api.irrigation_source_binding import ACTIVE_BINDINGS_SQL, pending_hazard_from_row
+def test_the_writer_state_leaves_out_readings_and_a_missing_column_fails_closed():
+    from api.irrigation_source_binding import pending_hazard_from_row
 
-    assert "AS unvalidated_hazard_present" in ACTIVE_BINDINGS_SQL
     # the writer's lift classification counts only specialists' results
-    assert "unvalidated" not in wq.WQ_SOURCE_STATE_SQL and " u." not in wq.WQ_SOURCE_STATE_SQL
+    outer = wq.WQ_SOURCE_STATE_SQL.split("CROSS JOIN LATERAL")[0]
+    assert "unvalidated" not in outer and "state.latest_above OR state.pending_hazard" in outer
     assert pending_hazard_from_row({}, "unvalidated_hazard_present") is True
     assert (
         pending_hazard_from_row({"unvalidated_hazard_present": False}, "unvalidated_hazard_present")
@@ -347,28 +383,8 @@ def test_the_reader_reports_unvalidated_hazards_and_fails_closed_without_the_col
     )
 
 
-def test_only_samples_carrying_ec_bound_the_salinity_state():
-    """Review of #2003: an EC-less decision-grade sample is no salinity evidence."""
-    from api.irrigation_source_binding import ACTIVE_BINDINGS_SQL
-
-    assert f"AND {wq.WQ_SALINITY_EVIDENCE_SQL}" in wq.WQ_SOURCE_STATE_SQL
-    assert ACTIVE_BINDINGS_SQL.count(f"AND {wq.WQ_SALINITY_EVIDENCE_SQL}") == 1
-    assert "(latest_ec.id IS NULL OR h.id <> latest_ec.id)" in ACTIVE_BINDINGS_SQL
-    # only evidence carrying EC clears a hazard, in the reader and in the writer
-    for sql in (ACTIVE_BINDINGS_SQL, wq.WQ_SOURCE_STATE_SQL):
-        assert "AND r.ec_ds_m IS NOT NULL" in sql
-
-
-def test_the_writer_and_the_reader_share_the_evidence_order_and_the_late_result_rule():
-    from api.irrigation_source_binding import ACTIVE_BINDINGS_SQL
-
-    assert wq.WQ_EVIDENCE_ORDER_SQL == "q.sampled_at DESC, q.ec_ds_m DESC, q.id ASC"
-    assert f"ORDER BY {wq.WQ_EVIDENCE_ORDER_SQL}" in wq.WQ_SOURCE_STATE_SQL
-    assert f"ORDER BY {wq.WQ_EVIDENCE_ORDER_SQL}" in ACTIVE_BINDINGS_SQL
-    assert "AS late_hazard_present" in ACTIVE_BINDINGS_SQL
-    written_after = f"{wq.wq_recorded_sql('r')} > {wq.wq_recorded_sql('h')}"
-    assert written_after in wq.WQ_SOURCE_STATE_SQL and written_after in ACTIVE_BINDINGS_SQL
-    assert "(latest.id IS NULL OR h.id <> latest.id)" in wq.WQ_SOURCE_STATE_SQL
+def test_equal_times_resolve_to_the_highest_ec_and_a_late_result_blocks():
+    assert wq.WQ_EVIDENCE_ORDER_SQL == "j.sampled_at DESC, j.ec_ds_m DESC, j.id ASC"
     verdict = wq.evaluate_water_salinity_gate(
         maximum_allowed_ec_ds_m=3.0,
         water_quality={"ec_ds_m": 1.0, "sampled_at": NOW.isoformat(), "quality": "certified"},
@@ -381,7 +397,7 @@ def test_the_writer_and_the_reader_share_the_evidence_order_and_the_late_result_
 
 def test_writes_are_ordered_by_a_stamp_taken_at_insert_not_by_the_transaction_start():
     """N2: created_at is the transaction start; the writer stamps recorded_at with
-    clock_timestamp() at insert, under the per-source lock, and the hazards compare that."""
+    clock_timestamp() at insert, and the hazards compare that."""
     assert wq.WQ_RECORDED_AT_SQL == "jsonb_build_object('recorded_at', clock_timestamp())"
     assert f"$6::jsonb || {wq.WQ_RECORDED_AT_SQL}" in wq.water_quality_insert_sql(["ec_ds_m"])
     assert f"$3::jsonb || {wq.WQ_RECORDED_AT_SQL}" in wq.water_quality_approval_insert_sql(
@@ -459,6 +475,9 @@ def test_only_a_late_above_limit_specialist_result_can_be_rejected():
     assert wq.water_quality_rejection_problem(approved_pending, source_id="s") == not_late
     reading = _target(quality="measured")
     assert wq.water_quality_rejection_problem(reading, source_id="s") == not_late
+    # an approved result dated after the latest evidence is the coming block, not late
+    ahead = _target(sampled_at=NOW + timedelta(minutes=4))
+    assert wq.water_quality_rejection_problem(ahead, source_id="s") == not_late
 
 
 def test_the_stop_review_flag_never_blocks():
@@ -473,3 +492,64 @@ def test_the_stop_review_flag_never_blocks():
     assert verdict["status"] == "clear"
     assert verdict["stop_review_recorders"] == ["u1", "u9"]
     assert (wq.WQ_STOP_REVIEW_MIN_COUNT, wq.WQ_STOP_REVIEW_WINDOW_HOURS) == (3, 24)
+
+
+@pytest.mark.parametrize("role", ["agronomist", "viewer"])
+@pytest.mark.parametrize("hazard", [True, False])
+def test_the_daily_route_stops_for_a_flagged_recorder_and_names_it_to_specialists_only(
+    monkeypatch, role, hazard
+):
+    """The review list neither suppresses nor adds a stop, and the stored decision's verdicts
+    carry the count, never the ids."""
+    import asyncio
+    import json
+    from types import SimpleNamespace
+
+    from api.routers import irrigation_mpc as route
+    from core.canonical_schemas import UserRole
+
+    recorder = str(uuid.uuid4())
+    sample = {
+        "ec_ds_m": 1.0,
+        "sampled_at": (datetime.now(UTC) - timedelta(days=1)).isoformat(),
+        "quality": "certified",
+    }
+    binding = {
+        "water_source_id": "s1",
+        "priority": 1,
+        "mixing_ratio": None,
+        "maximum_allowed_ec_ds_m": 3.0,
+        "water_quality": sample,
+        "non_decision_grade_sample_present": False,
+        "pending_hazard_present": False,
+        "unvalidated_hazard_present": hazard,
+        "late_hazard_present": False,
+        "stop_review_recorders": [recorder],
+    }
+
+    async def owned(user, field_id):
+        return True
+
+    async def bindings(user, field_id):
+        return [binding]
+
+    seen = {}
+
+    async def canonical(user, field_id, horizon_days):
+        seen["passed_the_gate"] = True
+        return {"status": "blocked", "reason": "stop here"}
+
+    monkeypatch.setattr(route, "_field_belongs_to_tenant", owned)
+    monkeypatch.setattr(route, "_active_field_source_bindings", bindings)
+    monkeypatch.setattr(route, "_source_canonical_water", canonical)
+    user = SimpleNamespace(tenant_id="t", role=UserRole(role), is_active=True)
+    out = asyncio.run(
+        route.irrigation_mpc_recommendation("f", route.RecommendationRequest(), user=user)
+    )
+    assert ("passed_the_gate" in seen) is not hazard
+    if hazard:
+        [verdict] = out["source_verdicts"]
+        assert verdict["blocking_reasons"] == [wq.WATER_QUALITY_UNVALIDATED_HAZARD]
+        assert verdict["stop_review_count"] == 1 and recorder not in json.dumps(verdict)
+        named = {"s1": [recorder]} if role == "agronomist" else None
+        assert out.get("stop_review_recorders") == named

@@ -37,10 +37,12 @@ WATER_QUALITY_NOT_DECISION_GRADE = "WATER_QUALITY_NOT_DECISION_GRADE"
 # impose one.
 WATER_QUALITY_HAZARD_PENDING_APPROVAL = "WATER_QUALITY_HAZARD_PENDING_APPROVAL"
 # DECISION-02 (owner, 2026-12-23): an unvalidated (estimated/measured) reading above the limit
-# also stops use of the source until a specialist validates it with a newer decision-grade sample.
+# also stops use of the source until a specialist's decision-grade EC result, taken at the same
+# time or later, is written after it.
 WATER_QUALITY_UNVALIDATED_HAZARD = "WATER_QUALITY_UNVALIDATED_HAZARD"
-# An approved result above the limit that arrived after the latest salinity evidence, although
-# sampled before it, blocks until a decision-grade EC result recorded after it reconciles it.
+# An approved result above the limit, other than the latest salinity evidence, blocks until a
+# decision-grade EC result written after it reconciles it. One whose correction was rejected
+# counts again from that rejection.
 WATER_QUALITY_LATE_RESULT_UNRECONCILED = "WATER_QUALITY_LATE_RESULT_UNRECONCILED"
 
 # H5.1 decision-grade sample-quality tiers for SENSITIVE gates. The canonical trust model has
@@ -231,15 +233,13 @@ def evaluate_water_salinity_gate(
     (WATER_QUALITY_NOT_DECISION_GRADE). Defaults keep the legacy behaviour for
     the well-capability path unchanged.
 
-    DECISION-02: ``pending_hazard_present`` is True when a result above the limit, newer than
-    the decision-grade sample, awaits its second approval. It blocks
-    (WATER_QUALITY_HAZARD_PENDING_APPROVAL) whatever the older sample says.
-    ``unvalidated_hazard_present`` is True when an estimated/measured reading above the limit
-    is newer than the decision-grade sample; it blocks (WATER_QUALITY_UNVALIDATED_HAZARD) until a
-    specialist records a newer decision-grade result. ``late_hazard_present`` is True when an
-    approved result above the limit was recorded after the latest salinity evidence although
-    sampled before it, and no decision-grade EC result was recorded after it
-    (WATER_QUALITY_LATE_RESULT_UNRECONCILED).
+    DECISION-02, as wq_source_state_sql decides them: ``pending_hazard_present`` when a certified
+    result above the limit awaits its second approval (WATER_QUALITY_HAZARD_PENDING_APPROVAL);
+    ``unvalidated_hazard_present`` when no specialist has validated an estimated/measured reading
+    above it (WATER_QUALITY_UNVALIDATED_HAZARD); ``late_hazard_present`` when an approved result
+    above it, other than the latest evidence, is not reconciled
+    (WATER_QUALITY_LATE_RESULT_UNRECONCILED). Each blocks whatever the selected sample says.
+    ``stop_review_recorders`` only passes through to the verdict.
     """
     now = now or datetime.now(UTC)
     maximum_ec = _number(maximum_allowed_ec_ds_m)
@@ -577,8 +577,20 @@ def sar_from_ions(sodium: Decimal, calcium: Decimal, magnesium: Decimal) -> Deci
     return sodium / (divalent / 2).sqrt()
 
 
+def water_quality_id(value: Any) -> str:
+    """One spelling per id, for the lock key and for comparing people: a UUID in its canonical
+    form (upper case, braces, ``urn:uuid:`` and no dashes are the same id), else the text."""
+    text = str(value or "").strip()
+    try:
+        return str(UUID(text))
+    except ValueError:
+        return text
+
+
 def water_quality_sample_problem(req: WaterQualitySampleRequest, now: datetime) -> str | None:
     """The reason the sample cannot be recorded, or None."""
+    if any("\x00" in (text or "") for text in (req.laboratory, req.report_ref, req.reason)):
+        return "water_quality_text_has_nul"  # PostgreSQL text and jsonb cannot store it
     if req.approves_sample_id is not None:
         # The second specialist approves what the first certified, as stored; values sent with
         # an approval could silently differ from what the first approver saw.
@@ -689,7 +701,8 @@ def water_quality_approval_problem(
     first = pending_evidence.get("first_approver")
     if not first or pending_evidence.get("proposed_quality") not in WQ_DECISION_GRADE_QUALITIES:
         return 409, "water_quality_sample_not_pending"
-    if approver_id in {first, pending_evidence.get("recorded_by")}:
+    earlier = {water_quality_id(first), water_quality_id(pending_evidence.get("recorded_by"))}
+    if water_quality_id(approver_id) in earlier:
         return 403, "water_quality_second_approver_must_differ"
     return None
 
@@ -719,250 +732,204 @@ WQ_DECISION_GRADE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 WQ_SOURCE_VISIBLE_SQL = "SELECT 1 FROM irrigation_water_sources WHERE id = $1::uuid"
 
 
-# SQL shared with the binding reader (irrigation_source_binding.ACTIVE_BINDINGS_SQL), so the
-# writer's risk classification and the gate read the same state. Both statements bind $2 to the
-# evaluation instant and $3 to WQ_DECISION_GRADE_QUALITY_LIST.
-#
-def wq_not_rejected_sql(alias: str) -> str:
-    """NOT EXISTS: a confirmed rejection (two specialists) of the row ``alias``. A rejected
-    result is no evidence and no hazard; the row itself stays as it was recorded."""
-    return f"""NOT EXISTS (
-          SELECT 1 FROM irrigation_water_quality_samples rj
-          WHERE rj.tenant_id = {alias}.tenant_id AND rj.water_source_id = {alias}.water_source_id
-            AND rj.evidence->>'rejects_sample_id' = {alias}.id::text
-            AND (rj.evidence->>'second_rejecter') IS NOT NULL
-      )"""
-
-
-# A decision-grade sample ``q`` counts until a decision-grade correction or a confirmed
-# rejection of it exists.
-WQ_ELIGIBLE_SAMPLE_SQL = f"""q.sampled_at <= $2
-      AND q.quality = ANY($3::text[])
-      AND NOT EXISTS (
-          SELECT 1 FROM irrigation_water_quality_samples c
-          WHERE c.tenant_id = q.tenant_id AND c.water_source_id = q.water_source_id
-            AND c.quality = ANY($3::text[]) AND c.sampled_at <= $2
-            AND c.evidence->>'corrects_sample_id' = q.id::text
-      )
-      AND {wq_not_rejected_sql("q")}"""
+# SQL shared by the binding reader (irrigation_source_binding.ACTIVE_BINDINGS_SQL) and the
+# writer, so the writer's classification and the gate read one state from one definition.
+# Every statement binds $2 to the evaluation instant and $3 to WQ_DECISION_GRADE_QUALITY_LIST.
+# ``tenant``, ``source`` and ``maximum_ec`` are SQL expressions of the enclosing statement,
+# never input. The samples of a source are read once and every rule is a set or window
+# operation over them, with no join, so the cost is one sort and does not depend on the
+# planner's row estimates (review of #2003 at 9a111992, N2).
 
 
 def wq_recorded_sql(alias: str) -> str:
     """When a row was written, in write order. The writer stamps ``recorded_at`` with
-    clock_timestamp() under the per-source lock, so it orders writes as they happened;
-    ``created_at`` is the transaction start (v170 DEFAULT NOW()), which a transaction that
-    started earlier but wrote later would get wrong (re-review of #2003, N2). Rows from before
-    this stamp fall back to created_at."""
+    clock_timestamp() at insert, which orders writes as they happened; ``created_at`` is the
+    transaction start (v170 DEFAULT NOW()), which a transaction that started earlier but wrote
+    later would get wrong (re-review of #2003, N2). Rows from before this stamp fall back to
+    created_at. Decision-grade, approval and rejection rows are stamped under the per-source
+    lock; an unvalidated reading takes no lock (record_water_quality)."""
     return f"COALESCE(({alias}.evidence->>'recorded_at')::timestamptz, {alias}.created_at)"
 
 
-def _wq_reconciled_sql(target: str, sampled: str) -> str:
-    """EXISTS r: decision-grade salinity evidence (EC present, not corrected away, taken by the
-    evaluation instant $2) written after ``target`` and satisfying ``sampled`` (a condition on
-    r.sampled_at versus the target's). Evidence written before a hazard never clears it, so a
-    sample cannot be placed ahead of a hazard to hide it (re-review of #2003, N1)."""
-    return f"""EXISTS (
-          SELECT 1 FROM irrigation_water_quality_samples r
-          WHERE r.tenant_id = {target}.tenant_id AND r.water_source_id = {target}.water_source_id
-            AND r.quality = ANY($3::text[]) AND r.sampled_at <= $2
-            AND r.ec_ds_m IS NOT NULL
-            AND {sampled}
-            AND {wq_recorded_sql("r")} > {wq_recorded_sql(target)}
-            AND {wq_not_rejected_sql("r")}
-            AND NOT EXISTS (
-                SELECT 1 FROM irrigation_water_quality_samples rc
-                WHERE rc.tenant_id = r.tenant_id AND rc.water_source_id = r.water_source_id
-                  AND rc.quality = ANY($3::text[]) AND rc.sampled_at <= $2
-                  AND rc.evidence->>'corrects_sample_id' = r.id::text
-            )
-      )"""
+def wq_judged_samples_ctes(tenant: str, source: str) -> str:
+    """The CTE ``judged``: every sample of one source with what decides whether it counts.
+
+    The only definition of these, for the reader and the writer:
+
+    * ``rejected``: two specialists rejected it. It is no evidence and no hazard, and it
+      corrects nothing.
+    * ``corrected``: a live correction replaces it, that is a decision-grade sample that names
+      it and is not rejected itself. When a correction is rejected, the sample it corrected
+      counts again (review of #2003 at 9a111992, B1), and ``reinstated`` is the time of that
+      rejection.
+    * ``approved``: a second specialist approved it (pending samples only).
+    * ``evidence``: decision-grade salinity evidence, a sample that carries EC. One without EC
+      (pH only, say) stays decision-grade for its own parameters but neither lifts a salinity
+      block nor validates a reading (review of #2003).
+    * ``awaiting``: a certified result awaiting its second approval.
+
+    A correction has its target's sampled_at (the writer enforces it), so these do not depend
+    on the evaluation instant.
+    """
+    return f"""samples AS MATERIALIZED (
+        SELECT q.id, q.id::text AS key, q.sampled_at, q.quality, q.ec_ds_m,
+               q.quality = ANY($3::text[]) AS decision_grade,
+               q.evidence->>'pending_second_approval' IS NOT DISTINCT FROM 'true' AS pending,
+               q.evidence->>'recorded_by' AS recorder,
+               q.evidence->>'corrects_sample_id' AS corrects,
+               q.evidence->>'approves_sample_id' AS approves,
+               CASE WHEN q.evidence->>'second_rejecter' IS NOT NULL
+                    THEN q.evidence->>'rejects_sample_id' END AS rejects,
+               {wq_recorded_sql("q")} AS recorded
+        FROM irrigation_water_quality_samples q
+        WHERE q.tenant_id = {tenant} AND q.water_source_id = {source}
+    ),
+    marks AS MATERIALIZED (
+        SELECT COALESCE(jsonb_object_agg(rejects, recorded ORDER BY recorded)
+                        FILTER (WHERE rejects IS NOT NULL), '{{}}') AS rejected,
+               COALESCE(jsonb_object_agg(approves, true)
+                        FILTER (WHERE approves IS NOT NULL), '{{}}') AS approved
+        FROM samples
+    ),
+    corrections AS MATERIALIZED (
+        SELECT COALESCE(jsonb_object_agg(c.corrects, true)
+                        FILTER (WHERE NOT m.rejected ? c.key), '{{}}') AS live,
+               COALESCE(jsonb_object_agg(c.corrects, m.rejected->c.key
+                                         ORDER BY (m.rejected->>c.key)::timestamptz)
+                        FILTER (WHERE m.rejected ? c.key), '{{}}') AS dropped
+        FROM samples c CROSS JOIN marks m
+        WHERE c.decision_grade AND c.corrects IS NOT NULL
+    ),
+    judged AS MATERIALIZED (
+        SELECT s.id, s.sampled_at, s.quality, s.ec_ds_m, s.decision_grade, s.pending,
+               s.recorder, s.recorded,
+               m.rejected ? s.key AS rejected,
+               m.approved ? s.key AS approved,
+               k.live ? s.key AS corrected,
+               (k.dropped->>s.key)::timestamptz AS reinstated,
+               s.decision_grade AND s.ec_ds_m IS NOT NULL
+                   AND NOT m.rejected ? s.key AND NOT k.live ? s.key AS evidence,
+               s.pending AND NOT m.rejected ? s.key AND NOT m.approved ? s.key AS awaiting
+        FROM samples s CROSS JOIN marks m CROSS JOIN corrections k
+    )"""
 
 
-def wq_pending_hazard_sql(tenant: str, source: str, maximum_ec: str) -> str:
-    """EXISTS: a certified result above the limit awaits its second approval and no salinity
-    evidence sampled after it was written after it. Arguments are SQL expressions of the
-    enclosing statement, never input."""
-    return f"""EXISTS (
-    SELECT 1 FROM irrigation_water_quality_samples p
-    WHERE p.tenant_id = {tenant} AND p.water_source_id = {source}
-      AND p.sampled_at <= $2
-      AND p.evidence->>'pending_second_approval' = 'true'
-      AND p.ec_ds_m > {maximum_ec}
-      AND {wq_not_rejected_sql("p")}
-      AND NOT EXISTS (
-          SELECT 1 FROM irrigation_water_quality_samples ap
-          WHERE ap.tenant_id = p.tenant_id AND ap.water_source_id = p.water_source_id
-            AND ap.evidence->>'approves_sample_id' = p.id::text
-      )
-      AND NOT {_wq_reconciled_sql("p", "r.sampled_at > p.sampled_at")}
-)"""
-
-
-def wq_salinity_evidence_set_sql(tenant: str, source: str) -> str:
-    """The salinity evidence of a source as of $2 (decision-grade, EC present, not corrected
-    or rejected away): its times and write stamps, for matching many readings in one pass."""
-    return f"""SELECT r.sampled_at, {wq_recorded_sql("r")} AS recorded
-        FROM irrigation_water_quality_samples r
-        WHERE r.tenant_id = {tenant} AND r.water_source_id = {source}
-          AND r.quality = ANY($3::text[]) AND r.sampled_at <= $2
-          AND r.ec_ds_m IS NOT NULL
-          AND {wq_not_rejected_sql("r")}
-          AND NOT EXISTS (
-              SELECT 1 FROM irrigation_water_quality_samples rc
-              WHERE rc.tenant_id = r.tenant_id AND rc.water_source_id = r.water_source_id
-                AND rc.quality = ANY($3::text[]) AND rc.sampled_at <= $2
-                AND rc.evidence->>'corrects_sample_id' = r.id::text
-          )"""
-
-
-def wq_unvalidated_hazard_sql(tenant: str, source: str, maximum_ec: str) -> str:
-    """EXISTS: an estimated/measured reading above the limit (not a pending certified result)
-    that no specialist has validated: no salinity evidence taken at the same time or later was
-    written after it. The evidence is gathered once, so a flood of readings costs one pass.
-    Arguments are SQL expressions of the enclosing statement."""
-    return f"""EXISTS (
-    WITH evidence AS MATERIALIZED (
-        {wq_salinity_evidence_set_sql(tenant, source)}
-    )
-    SELECT 1 FROM irrigation_water_quality_samples u
-    WHERE u.tenant_id = {tenant} AND u.water_source_id = {source}
-      AND u.sampled_at <= $2
-      AND NOT (u.quality = ANY($3::text[]))
-      AND u.evidence->>'pending_second_approval' IS DISTINCT FROM 'true'
-      AND u.ec_ds_m > {maximum_ec}
-      AND NOT EXISTS (
-          SELECT 1 FROM evidence
-          WHERE evidence.sampled_at >= u.sampled_at
-            AND evidence.recorded > {wq_recorded_sql("u")}
-      )
-)"""
-
-
-# Only a decision-grade sample that carries EC is salinity evidence: one without EC (pH only,
-# say) stays decision-grade for its own parameters but neither lifts a salinity block nor
-# validates an unvalidated reading (review of #2003). Both statements bound hazards by it.
-WQ_SALINITY_EVIDENCE_SQL = "q.ec_ds_m IS NOT NULL"
 # The latest salinity evidence: newest sampled_at, and at equal times the highest EC, so
 # conflicting results taken together resolve toward the block (review of #2003, M4).
-WQ_EVIDENCE_ORDER_SQL = "q.sampled_at DESC, q.ec_ds_m DESC, q.id ASC"
-
+WQ_EVIDENCE_ORDER_SQL = "j.sampled_at DESC, j.ec_ds_m DESC, j.id ASC"
 
 # DECISION-02 (owner, 2026-12-23): the preventive stop is never prevented or delayed; its abuse
-# is monitored. A recorder whose unvalidated above-limit readings on one source, dated within
-# the window, were cleared by a specialist's in-limit result at least this many times is
-# flagged for review by a specialist and the owner. The flag never changes a verdict.
+# is monitored. A recorder with at least this many unvalidated above-limit readings on one
+# source, written within the window and since cleared by a specialist's in-limit result, is
+# listed for review by a specialist and the owner. The window is over the write time, so a
+# backdated reading counts. The list never changes a verdict.
 WQ_STOP_REVIEW_MIN_COUNT = 3
 WQ_STOP_REVIEW_WINDOW_HOURS = 24
 
 
-def wq_stop_review_sql(tenant: str, source: str, maximum_ec: str) -> str:
-    """The recorders to review (text[], sorted; empty when none). The in-limit specialist
-    results that can clear a reading are gathered once (they are few) and every reading in the
-    window is matched against them, so a flood of readings costs one pass, not one scan each.
-    Arguments are SQL expressions of the enclosing statement, never input."""
-    window = f"$2 - make_interval(hours => {int(WQ_STOP_REVIEW_WINDOW_HOURS)})"
-    return f"""COALESCE((
-    WITH cleared_by AS MATERIALIZED (
-        SELECT r.sampled_at, {wq_recorded_sql("r")} AS recorded
-        FROM irrigation_water_quality_samples r
-        WHERE r.tenant_id = {tenant} AND r.water_source_id = {source}
-          AND r.quality = ANY($3::text[]) AND r.sampled_at <= $2 AND r.sampled_at > {window}
-          AND r.ec_ds_m IS NOT NULL AND r.ec_ds_m <= {maximum_ec}
-          AND {wq_not_rejected_sql("r")}
-          AND NOT EXISTS (
-              SELECT 1 FROM irrigation_water_quality_samples rc
-              WHERE rc.tenant_id = r.tenant_id AND rc.water_source_id = r.water_source_id
-                AND rc.quality = ANY($3::text[]) AND rc.sampled_at <= $2
-                AND rc.evidence->>'corrects_sample_id' = r.id::text
-          )
+def wq_source_state_sql(tenant: str, source: str, maximum_ec: str) -> str:
+    """One row: what the samples of a source say at $2, for the reader and the writer.
+
+    Evidence clears a hazard only if it was written after it, so a sample cannot be placed
+    ahead of a hazard to hide it (re-review of #2003, N1).
+
+    * ``pending_hazard``: a certified result above the limit awaits its second approval and no
+      evidence sampled after it was written after it.
+    * ``unvalidated_hazard``: an estimated/measured reading above the limit and no evidence
+      taken at the same time or later was written after it.
+    * ``late_hazard``: approved evidence above the limit, other than the latest, and no
+      evidence was written after it. For one that counts again because its correction was
+      rejected, "after it" means after that rejection: what was written in between was judged
+      against the correction, so it does not clear the original (B1).
+    * ``later_block``: a sample dated after $2 blocks the source when its time comes. Evidence
+      above the limit blocks at its own time (it is then the latest, or ties at the highest
+      EC), and so does a result awaiting approval; hazards dated earlier only get cleared as
+      time passes. So the source is blocked at some instant from $2 on exactly when it is
+      blocked at $2 or this is true, and the writer needs no list of instants.
+    """
+    order = "ORDER BY j.sampled_at DESC GROUPS BETWEEN UNBOUNDED PRECEDING AND"
+    return f"""WITH {wq_judged_samples_ctes(tenant, source)},
+    visible AS MATERIALIZED (
+        SELECT j.*,
+               max(j.recorded) FILTER (WHERE j.evidence)
+                   OVER ({order} 1 PRECEDING) AS evidence_after,
+               max(j.recorded) FILTER (WHERE j.evidence)
+                   OVER ({order} CURRENT ROW) AS evidence_from,
+               max(j.recorded) FILTER (WHERE j.evidence AND j.ec_ds_m <= {maximum_ec})
+                   OVER ({order} CURRENT ROW) AS in_limit_from,
+               max(j.recorded) FILTER (WHERE j.evidence) OVER () AS last_evidence
+        FROM judged j
+        WHERE j.sampled_at <= $2
+    ),
+    latest AS MATERIALIZED (
+        SELECT j.id FROM visible j
+        WHERE j.decision_grade AND NOT j.rejected AND NOT j.corrected
+        ORDER BY j.sampled_at DESC, j.ec_ds_m DESC NULLS FIRST, j.id ASC
+        LIMIT 1
+    ),
+    latest_ec AS MATERIALIZED (
+        SELECT j.id, j.sampled_at, j.ec_ds_m FROM visible j
+        WHERE j.evidence
+        ORDER BY {WQ_EVIDENCE_ORDER_SQL}
+        LIMIT 1
     )
-    SELECT array_agg(f.recorder ORDER BY f.recorder) FROM (
-        SELECT u.evidence->>'recorded_by' AS recorder
-        FROM irrigation_water_quality_samples u
-        WHERE u.tenant_id = {tenant} AND u.water_source_id = {source}
-          AND u.sampled_at <= $2 AND u.sampled_at > {window}
-          AND NOT (u.quality = ANY($3::text[]))
-          AND u.evidence->>'pending_second_approval' IS DISTINCT FROM 'true'
-          AND u.ec_ds_m > {maximum_ec}
-          AND EXISTS (
-              SELECT 1 FROM cleared_by
-              WHERE cleared_by.sampled_at >= u.sampled_at
-                AND cleared_by.recorded > {wq_recorded_sql("u")}
-          )
-        GROUP BY 1
-        HAVING count(*) >= {int(WQ_STOP_REVIEW_MIN_COUNT)}
-    ) f
-), ARRAY[]::text[])"""
+    SELECT (SELECT id FROM latest) AS latest_id,
+           (SELECT id FROM latest_ec) AS latest_ec_id,
+           (SELECT sampled_at FROM latest_ec) AS latest_ec_sampled_at,
+           COALESCE((SELECT ec_ds_m FROM latest_ec) > {maximum_ec}, false) AS latest_above,
+           EXISTS (SELECT 1 FROM visible) AS any_sample,
+           EXISTS (
+               SELECT 1 FROM visible v
+               WHERE v.awaiting AND v.ec_ds_m > {maximum_ec}
+                 AND (v.evidence_after IS NULL OR v.evidence_after <= v.recorded)
+           ) AS pending_hazard,
+           EXISTS (
+               SELECT 1 FROM visible v
+               WHERE NOT v.decision_grade AND NOT v.pending AND v.ec_ds_m > {maximum_ec}
+                 AND (v.evidence_from IS NULL OR v.evidence_from <= v.recorded)
+           ) AS unvalidated_hazard,
+           EXISTS (
+               SELECT 1 FROM visible v
+               WHERE v.evidence AND v.ec_ds_m > {maximum_ec}
+                 AND v.id <> (SELECT id FROM latest_ec)
+                 AND v.last_evidence <= GREATEST(v.recorded, v.reinstated)
+           ) AS late_hazard,
+           EXISTS (
+               SELECT 1 FROM judged v
+               WHERE v.sampled_at > $2 AND v.ec_ds_m > {maximum_ec}
+                 AND (v.evidence OR v.awaiting)
+           ) AS later_block,
+           ARRAY(
+               SELECT v.recorder FROM visible v
+               WHERE NOT v.decision_grade AND NOT v.pending AND v.ec_ds_m > {maximum_ec}
+                 AND v.recorded > $2 - make_interval(hours => {int(WQ_STOP_REVIEW_WINDOW_HOURS)})
+                 AND v.in_limit_from > v.recorded
+                 AND btrim(v.recorder) <> ''
+               GROUP BY v.recorder
+               HAVING count(*) >= {int(WQ_STOP_REVIEW_MIN_COUNT)}
+               ORDER BY v.recorder
+           ) AS stop_review_recorders"""
 
 
-def wq_late_hazard_sql(tenant: str, source: str, maximum_ec: str, latest_id: str) -> str:
-    """EXISTS: an approved (decision-grade) result above the limit, other than the latest
-    salinity evidence (``latest_id``), not corrected away, that no salinity evidence written
-    after it has reconciled. Every such later result was classified while this block stood,
-    so it needed two specialists. Arguments are SQL expressions of the enclosing statement."""
-    return f"""EXISTS (
-    SELECT 1 FROM irrigation_water_quality_samples h
-    WHERE h.tenant_id = {tenant} AND h.water_source_id = {source}
-      AND h.sampled_at <= $2
-      AND h.quality = ANY($3::text[])
-      AND {wq_not_rejected_sql("h")}
-      AND h.ec_ds_m > {maximum_ec}
-      AND ({latest_id} IS NULL OR h.id <> {latest_id})
-      AND NOT EXISTS (
-          SELECT 1 FROM irrigation_water_quality_samples hc
-          WHERE hc.tenant_id = h.tenant_id AND hc.water_source_id = h.water_source_id
-            AND hc.quality = ANY($3::text[]) AND hc.sampled_at <= $2
-            AND hc.evidence->>'corrects_sample_id' = h.id::text
-      )
-      AND NOT {_wq_reconciled_sql("h", "true")}
-)"""
-
-
-# Every instant in (now, horizon] at which a sample of the source is dated: the writer checks
-# the block state at each of them and at both ends ($1 source, $2 now, $3 horizon; RLS scopes).
-# Only rows that can change the writer's block state mark an instant: decision-grade rows
-# (evidence, approved results, approvals, corrections) and pending certified results. Readings
-# that are not decision-grade do not enter the writer's state, so a flood of them adds no work
-# (re-review of #2003, N-b). No upper bound: every such row dated after the start counts, so a
-# stale or late start cannot leave one out (N-a). ($1 source, $2 start, $3 qualities.)
-WQ_STATE_INSTANTS_SQL = """
-SELECT DISTINCT sampled_at FROM irrigation_water_quality_samples
-WHERE water_source_id = $1::uuid AND sampled_at > $2
-  AND (quality = ANY($3::text[]) OR evidence->>'pending_second_approval' = 'true')
-"""
-
-# The source's limit and whether the gate blocks it for salinity at $2 ($1 = source id). Only a
-# specialist's result (decision-grade or pending) makes a block whose lifting needs two people;
-# an unvalidated reading is cleared by one specialist's newer in-limit result (owner decision).
+# The source's limit and whether a specialist's result (decision-grade or pending) blocks it at
+# $2 or at any later instant ($1 = source id). Lifting such a block needs two people; an
+# unvalidated reading is cleared by one specialist's newer in-limit result (owner decision), so
+# it is not part of this state.
 WQ_SOURCE_STATE_SQL = f"""
 SELECT s.maximum_allowed_ec_ds_m,
-       COALESCE(latest.ec_ds_m > s.maximum_allowed_ec_ds_m, false)
-       OR {wq_pending_hazard_sql("s.tenant_id", "s.id", "s.maximum_allowed_ec_ds_m")}
-       OR {wq_late_hazard_sql("s.tenant_id", "s.id", "s.maximum_allowed_ec_ds_m", "latest.id")}
+       state.latest_above OR state.pending_hazard OR state.late_hazard OR state.later_block
        AS hazard_blocked
 FROM irrigation_water_sources s
-LEFT JOIN LATERAL (
-    SELECT q.id, q.ec_ds_m, q.sampled_at
-    FROM irrigation_water_quality_samples q
-    WHERE q.tenant_id = s.tenant_id AND q.water_source_id = s.id
-      AND {WQ_ELIGIBLE_SAMPLE_SQL}
-      AND {WQ_SALINITY_EVIDENCE_SQL}
-    ORDER BY {WQ_EVIDENCE_ORDER_SQL}
-    LIMIT 1
-) latest ON true
+CROSS JOIN LATERAL (
+    {wq_source_state_sql("s.tenant_id", "s.id", "s.maximum_allowed_ec_ds_m")}
+) state
 WHERE s.id = $1::uuid
 """
 
-WQ_CORRECTION_TARGET_SQL = """
-SELECT q.water_source_id, q.sampled_at, q.quality,
-       EXISTS (
-           SELECT 1 FROM irrigation_water_quality_samples c
-           WHERE c.tenant_id = q.tenant_id AND c.water_source_id = q.water_source_id
-             AND c.quality = ANY($2::text[])
-             AND c.evidence->>'corrects_sample_id' = q.id::text
-       ) AS corrected
-FROM irrigation_water_quality_samples q
-WHERE q.id = $1::uuid
+# ($1 target, $2 source, $3 qualities, $4 tenant.)
+WQ_CORRECTION_TARGET_SQL = f"""
+WITH {wq_judged_samples_ctes("$4::uuid", "$2::uuid")}
+SELECT sampled_at, quality, corrected FROM judged WHERE id = $1::uuid
 """
 
 WQ_PENDING_SAMPLE_SQL = """
@@ -979,7 +946,7 @@ WQ_RETURNING = "id, water_source_id, sampled_at, quality, laboratory, evidence, 
 WQ_REJECTION_TARGET_SQL = f"""
 SELECT t.id, t.water_source_id, t.quality, t.ec_ds_m, t.sampled_at, t.evidence,
        s.maximum_allowed_ec_ds_m,
-       latest.id AS latest_id, latest.sampled_at AS latest_sampled_at,
+       state.latest_ec_id AS latest_id, state.latest_ec_sampled_at AS latest_sampled_at,
        EXISTS (
            SELECT 1 FROM irrigation_water_quality_samples ap
            WHERE ap.tenant_id = t.tenant_id AND ap.water_source_id = t.water_source_id
@@ -987,15 +954,9 @@ SELECT t.id, t.water_source_id, t.quality, t.ec_ds_m, t.sampled_at, t.evidence,
        ) AS approved
 FROM irrigation_water_quality_samples t
 JOIN irrigation_water_sources s ON s.id = t.water_source_id AND s.tenant_id = t.tenant_id
-LEFT JOIN LATERAL (
-    SELECT q.id, q.sampled_at
-    FROM irrigation_water_quality_samples q
-    WHERE q.tenant_id = t.tenant_id AND q.water_source_id = t.water_source_id
-      AND {WQ_ELIGIBLE_SAMPLE_SQL}
-      AND q.ec_ds_m IS NOT NULL
-    ORDER BY q.sampled_at DESC, q.ec_ds_m DESC, q.id ASC
-    LIMIT 1
-) latest ON true
+CROSS JOIN LATERAL (
+    {wq_source_state_sql("t.tenant_id", "t.water_source_id", "s.maximum_allowed_ec_ds_m")}
+) state
 WHERE t.id = $1::uuid
 """
 
@@ -1015,7 +976,7 @@ LIMIT 1
 """
 
 
-# Stamped at insert, under the per-source lock: the write order wq_recorded_sql compares.
+# Stamped at insert: the write order wq_recorded_sql compares.
 WQ_RECORDED_AT_SQL = "jsonb_build_object('recorded_at', clock_timestamp())"
 
 
@@ -1090,8 +1051,10 @@ def water_quality_rejection_problem(target: Any, *, source_id: str) -> tuple[int
 
 def water_quality_lock_key(tenant_id: str, source_id: str) -> int:
     """Per-source advisory lock: classification, recording and approval of one source run one
-    at a time, so two approvals cannot both write and a lift cannot race a hazard."""
-    digest = hashlib.sha256(f"wat11-water-quality:{tenant_id}:{source_id}".encode()).digest()
+    at a time, so two approvals cannot both write and a lift cannot race a hazard. The key is
+    over the canonical ids: another spelling of the same UUID takes the same lock."""
+    ids = f"{water_quality_id(tenant_id)}:{water_quality_id(source_id)}"
+    digest = hashlib.sha256(f"wat11-water-quality:{ids}".encode()).digest()
     return int.from_bytes(digest[:8], "big", signed=True)
 
 
@@ -1138,42 +1101,39 @@ async def record_water_quality(
     actor_id: str,
     now: datetime,
 ) -> dict[str, Any]:
-    """Record a sample, or the second approval of a pending one, under the source lock.
+    """Record a sample, an approval or a rejection.
 
     ``conn`` is tenant-scoped (RLS) and inside a transaction. Raises WaterQualityRefused.
     """
+    source_id = water_quality_id(source_id)
     if await conn.fetchval(WQ_SOURCE_VISIBLE_SQL, source_id) is None:
         raise WaterQualityRefused(404, "water source not found")
+    decides = (
+        req.quality in WQ_DECISION_GRADE_QUALITIES
+        or req.approves_sample_id is not None
+        or req.rejects_sample_id is not None
+        or req.corrects_sample_id is not None
+    )
+    if not decides:
+        # An estimated/measured reading decides nothing, so nothing is classified; above the
+        # limit it is a preventive stop, which waits for nobody (owner): no lock either. Its
+        # write stamp needs none: evidence stamped before it never clears it.
+        return await _insert_sample(conn, req, tenant_id, source_id, actor_id, [])
+    if not water_quality_id(actor_id) and (
+        req.approves_sample_id is not None or req.rejects_sample_id is not None
+    ):
+        raise WaterQualityRefused(403, "water_quality_specialist_identity_required")
     await conn.execute(
         "SELECT pg_advisory_xact_lock($1)", water_quality_lock_key(tenant_id, source_id)
     )
-    # Read under the lock, so the classification sees every earlier write to this source.
-    # Classify over every instant the new sample could matter at, so the writer is never looser
-    # than the reader at any instant (re-review of #2003, F1/N1/N-a). The start is the earlier
-    # of the caller's clock and the database clock read now, under the lock: a caller's `now`
-    # taken before the pool wait and the lock, or a clock running ahead, cannot skip a row.
-    # The state changes only where a decision-grade or pending certified row is dated, so it is
-    # checked at the start and at each such instant after it, with no upper bound; that covers
-    # every sampled_at the writer accepts (up to the clock skew ahead) and any row beyond it.
-    db_now = await conn.fetchval("SELECT clock_timestamp()")
-    start = min(now, db_now)
-    instants = {start}
-    instants.update(
-        row["sampled_at"]
-        for row in await conn.fetch(
-            WQ_STATE_INSTANTS_SQL, source_id, start, WQ_DECISION_GRADE_QUALITY_LIST
-        )
-    )
-    states = [
-        await conn.fetchrow(WQ_SOURCE_STATE_SQL, source_id, at, WQ_DECISION_GRADE_QUALITY_LIST)
-        for at in sorted(instants)
-    ]
-    state = {
-        "maximum_allowed_ec_ds_m": states[0]["maximum_allowed_ec_ds_m"],
-        "hazard_blocked": any(bool(st["hazard_blocked"]) for st in states),
-    }
     if req.approves_sample_id is not None:
         return await _approve(conn, str(req.approves_sample_id), source_id, actor_id)
+    # Read under the lock, so every earlier decision on this source is seen (re-review of #2003,
+    # N-a). The state starts at the earlier of the caller's clock and the database clock read
+    # now: a caller's `now` taken before the pool wait and the lock, or a clock running ahead,
+    # cannot skip a row, and WQ_SOURCE_STATE_SQL covers every instant from there on, so the
+    # writer is never looser than the reader at any instant.
+    db_now = await conn.fetchval("SELECT clock_timestamp()")
     if req.rejects_sample_id is not None:
         return await _reject(
             conn, req, tenant_id=tenant_id, source_id=source_id, actor_id=actor_id, now=db_now
@@ -1181,9 +1141,14 @@ async def record_water_quality(
 
     if req.corrects_sample_id is not None:
         target = await conn.fetchrow(
-            WQ_CORRECTION_TARGET_SQL, str(req.corrects_sample_id), WQ_DECISION_GRADE_QUALITY_LIST
+            WQ_CORRECTION_TARGET_SQL,
+            str(req.corrects_sample_id),
+            source_id,
+            WQ_DECISION_GRADE_QUALITY_LIST,
+            tenant_id,
         )
-        if target is None or str(target["water_source_id"]) != source_id:
+        # Another tenant's or another source's sample is not among this source's samples.
+        if target is None:
             raise WaterQualityRefused(404, "water_quality_correction_target_not_found")
         if target["quality"] not in WQ_DECISION_GRADE_QUALITIES:
             raise WaterQualityRefused(409, "water_quality_correction_target_not_approved")
@@ -1192,11 +1157,28 @@ async def record_water_quality(
         if target["sampled_at"] != req.sampled_at:
             raise WaterQualityRefused(422, "water_quality_correction_sampled_at_mismatch")
 
+    state = await conn.fetchrow(
+        WQ_SOURCE_STATE_SQL, source_id, min(now, db_now), WQ_DECISION_GRADE_QUALITY_LIST
+    )
     risk = water_quality_risk_reasons(
         req,
         maximum_ec_ds_m=state["maximum_allowed_ec_ds_m"],
         source_hazard_blocked=bool(state["hazard_blocked"]),
     )
+    if not risk and not water_quality_id(actor_id):
+        # It would be decision-grade at once, approved by nobody.
+        raise WaterQualityRefused(403, "water_quality_specialist_identity_required")
+    return await _insert_sample(conn, req, tenant_id, source_id, actor_id, risk)
+
+
+async def _insert_sample(
+    conn: Any,
+    req: WaterQualitySampleRequest,
+    tenant_id: str,
+    source_id: str,
+    actor_id: str,
+    risk: list[str],
+) -> dict[str, Any]:
     columns = water_quality_observed_columns(req)
     row = await conn.fetchrow(
         water_quality_insert_sql(columns),
@@ -1216,20 +1198,27 @@ def _observed_in(sample: Any) -> list[str]:
     return [name for name in WQ_OBSERVATIONS if values.get(name) is not None]
 
 
+async def _confirmed_rejection(conn: Any, source_id: str, sample_id: str) -> Any | None:
+    rows = await conn.fetch(WQ_REJECTIONS_OF_SQL, source_id, sample_id)
+    return next((r for r in rows if _jsonb(r["evidence"]).get("second_rejecter")), None)
+
+
 async def _approve(conn: Any, pending_id: str, source_id: str, approver_id: str) -> dict[str, Any]:
     pending = await conn.fetchrow(WQ_PENDING_SAMPLE_SQL, pending_id)
     # Another tenant's sample is invisible (RLS); another source's is refused the same way.
     if pending is None or str(pending["water_source_id"]) != source_id:
         raise WaterQualityRefused(404, "water_quality_sample_not_found")
     evidence = _jsonb(pending["evidence"])
-    rejected = await conn.fetch(WQ_REJECTIONS_OF_SQL, source_id, pending_id)
-    if any(_jsonb(r["evidence"]).get("second_rejecter") for r in rejected):
+    if await _confirmed_rejection(conn, source_id, pending_id) is not None:
         raise WaterQualityRefused(409, "water_quality_sample_rejected")
     problem = water_quality_approval_problem(evidence, approver_id)
     if problem is not None:
         raise WaterQualityRefused(*problem)
     existing = await conn.fetchrow(WQ_APPROVAL_OF_SQL, source_id, pending_id)
     if existing is not None:
+        if await _confirmed_rejection(conn, source_id, str(existing["id"])) is not None:
+            # Two specialists rejected the approved result: approving again revives nothing.
+            raise WaterQualityRefused(409, "water_quality_sample_rejected")
         # Approved already: the same decision-grade row, never a second one.
         return {
             **_wq_response(existing, _observed_in(existing["sample"])),
@@ -1269,8 +1258,9 @@ async def _reject(
 ) -> dict[str, Any]:
     """DECISION-02 (owner, 2026-12-23): two independent specialists reject a late above-limit
     result. The first request is pending and the block stays; a second, different user confirms
-    it and only that result stops counting (wq_not_rejected_sql). Nothing else is lifted, and
-    the rejected row is never modified. Runs under the per-source lock (record_water_quality).
+    it and only that result stops counting (wq_judged_samples_ctes): when it was a correction,
+    the sample it corrected counts again. Nothing else is lifted, and the rejected row is never
+    modified. Runs under the per-source lock (record_water_quality).
     """
     target_id = str(req.rejects_sample_id)
     target = await conn.fetchrow(
@@ -1291,7 +1281,7 @@ async def _reject(
     }
     if rejections:
         first = _jsonb(rejections[0]["evidence"])
-        if actor_id == first.get("first_rejecter"):
+        if water_quality_id(actor_id) == water_quality_id(first.get("first_rejecter")):
             # The same user under another role is the same id: independence is refused.
             raise WaterQualityRefused(403, "water_quality_second_rejecter_must_differ")
         record.update(
