@@ -345,3 +345,14 @@ def test_the_reader_reports_unvalidated_hazards_and_fails_closed_without_the_col
         pending_hazard_from_row({"unvalidated_hazard_present": False}, "unvalidated_hazard_present")
         is False
     )
+
+
+def test_only_samples_carrying_ec_bound_the_salinity_state():
+    """Review of #2003: an EC-less decision-grade sample is no salinity evidence."""
+    from api.irrigation_source_binding import ACTIVE_BINDINGS_SQL
+
+    assert f"AND {wq.WQ_SALINITY_EVIDENCE_SQL}" in wq.WQ_SOURCE_STATE_SQL
+    assert ACTIVE_BINDINGS_SQL.count(f"AND {wq.WQ_SALINITY_EVIDENCE_SQL}") == 1
+    assert '"latest_ec.sampled_at")' not in ACTIVE_BINDINGS_SQL  # rendered, not a literal
+    assert ACTIVE_BINDINGS_SQL.count("COALESCE(latest_ec.sampled_at,") == 2
+    assert "COALESCE(latest.sampled_at," not in ACTIVE_BINDINGS_SQL

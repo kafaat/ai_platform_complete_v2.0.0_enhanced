@@ -745,6 +745,11 @@ def wq_unvalidated_hazard_sql(tenant: str, source: str, maximum_ec: str, after: 
 )"""
 
 
+# Only a decision-grade sample that carries EC is salinity evidence: one without EC (pH only,
+# say) stays decision-grade for its own parameters but neither lifts a salinity block nor
+# validates an unvalidated reading (review of #2003). Both statements bound hazards by it.
+WQ_SALINITY_EVIDENCE_SQL = "q.ec_ds_m IS NOT NULL"
+
 # The source's limit and whether the gate blocks it for salinity now ($1 = source id). Only a
 # specialist's result (decision-grade or pending) makes a block whose lifting needs two people;
 # an unvalidated reading is cleared by one specialist's newer in-limit result (owner decision).
@@ -759,7 +764,8 @@ LEFT JOIN LATERAL (
     FROM irrigation_water_quality_samples q
     WHERE q.tenant_id = s.tenant_id AND q.water_source_id = s.id
       AND {WQ_ELIGIBLE_SAMPLE_SQL}
-    ORDER BY q.sampled_at DESC, q.ec_ds_m DESC NULLS FIRST, q.id ASC
+      AND {WQ_SALINITY_EVIDENCE_SQL}
+    ORDER BY q.sampled_at DESC, q.ec_ds_m DESC, q.id ASC
     LIMIT 1
 ) latest ON true
 WHERE s.id = $1::uuid

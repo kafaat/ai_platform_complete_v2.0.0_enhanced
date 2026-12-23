@@ -79,6 +79,7 @@ from api.canonical_well_capability import (
     AQUIFER_ALLOCATION_UNVERIFIED,
     DECISION_GRADE_SAMPLE_QUALITIES,
     WQ_ELIGIBLE_SAMPLE_SQL,
+    WQ_SALINITY_EVIDENCE_SQL,
     wq_pending_hazard_sql,
     wq_unvalidated_hazard_sql,
 )
@@ -112,6 +113,8 @@ DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 # sample, is reported as ``pending_hazard_present`` so the gate blocks without waiting. An
 # unvalidated (estimated/measured) reading above the limit newer than the selected sample is
 # ``unvalidated_hazard_present``: it blocks until a specialist's newer decision-grade result.
+# Both hazards are bounded by the latest decision-grade sample that carries EC (``latest_ec``),
+# not by ``latest``: a sample without EC is no salinity evidence (review of #2003).
 ACTIVE_BINDINGS_SQL = f"""
 SELECT a.water_source_id,
        a.priority,
@@ -129,8 +132,8 @@ SELECT a.water_source_id,
            WHERE any_sample.tenant_id = a.tenant_id AND any_sample.water_source_id = a.water_source_id
              AND any_sample.sampled_at <= $2
        ) ELSE false END AS non_decision_grade_sample_present,
-       {wq_pending_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest.sampled_at")} AS pending_hazard_present,
-       {wq_unvalidated_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest.sampled_at")} AS unvalidated_hazard_present
+       {wq_pending_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.sampled_at")} AS pending_hazard_present,
+       {wq_unvalidated_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.sampled_at")} AS unvalidated_hazard_present
 FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
@@ -142,6 +145,15 @@ LEFT JOIN LATERAL (
     ORDER BY q.sampled_at DESC, q.ec_ds_m DESC NULLS FIRST, q.id ASC
     LIMIT 1
 ) latest ON true
+LEFT JOIN LATERAL (
+    SELECT q.sampled_at
+    FROM irrigation_water_quality_samples q
+    WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
+      AND {WQ_ELIGIBLE_SAMPLE_SQL}
+      AND {WQ_SALINITY_EVIDENCE_SQL}
+    ORDER BY q.sampled_at DESC
+    LIMIT 1
+) latest_ec ON true
 LEFT JOIN LATERAL jsonb_to_record(latest.sample) AS ions(
     sodium_meq_l numeric, calcium_meq_l numeric, magnesium_meq_l numeric
 ) ON true

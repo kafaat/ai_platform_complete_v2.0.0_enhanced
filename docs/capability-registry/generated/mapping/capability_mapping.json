@@ -32,7 +32,7 @@
       "raw": 3694
     },
     "test_dependency_files": 2338,
-    "test_dependency_edges": 7371,
+    "test_dependency_edges": 7374,
     "test_dependency_bounded_files": 1368,
     "test_dependency_unresolved_relations": 22
   },
@@ -115140,9 +115140,19 @@
       "unbounded_reasons": [],
       "edges": [
         {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 692
+        },
+        {
           "source": "services/sahool-platform/api/canonical_well_capability.py",
           "kind": "import",
           "line": 306
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+          "kind": "import",
+          "line": 692
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
@@ -115153,6 +115163,11 @@
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
           "line": 40
+        },
+        {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 732
         },
         {
           "source": "services/sahool-platform/core/authorization.py",

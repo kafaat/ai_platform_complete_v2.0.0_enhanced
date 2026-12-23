@@ -80,6 +80,37 @@ No new route, table or migration. The table stays append-only.
    pending certified one), so `WQ_SOURCE_STATE_SQL` does not count unvalidated readings. A reader
    row without this column also fails closed.
 
+8. **Salinity evidence is a decision-grade sample that carries EC** (independent review of
+   #2003, finding 1). Before this, one specialist could lift a two-person block in two posts: a
+   certified sample with pH only became the latest decision-grade sample, the writer's block
+   state read its missing EC as "not above the limit", and the same specialist's next in-limit
+   EC result was then routine. Now `WQ_SOURCE_STATE_SQL` and the hazard bounds in
+   `ACTIVE_BINDINGS_SQL` (`latest_ec`) use only the latest decision-grade sample whose EC is not
+   NULL (`WQ_SALINITY_EVIDENCE_SQL`). A decision-grade sample without EC is still recorded and
+   stays decision-grade for its own parameters: it is read as the latest sample, its ions feed
+   the blend summary, and with a configured limit the gate blocks on its missing EC
+   (`WATER_QUALITY_EC_REQUIRED`). It neither lifts a salinity block nor validates an
+   unvalidated reading. The validation boundary is inclusive, as item 7 says: a decision-grade
+   result with EC taken at the same time as the reading, or later, validates it.
+
+9. **Time and order rules** (owner's review, WQ-04 and WQ-05). Evidence is ordered by
+   `sampled_at`, never by insertion order: a result recorded late with an older `sampled_at`
+   neither becomes the latest evidence nor changes the writer's block state, so it cannot drop
+   a block (an in-limit one is still classified `lifts_salinity_block`). Ties are resolved
+   toward the block: among decision-grade samples with EC at the same `sampled_at`, the reader
+   and the writer both take the highest EC; a pending certified result at the same time as the
+   latest evidence still blocks (`>=`); an unvalidated reading is validated by a decision-grade
+   result with EC taken at the same time or later (`>`, the owner's "until a specialist
+   validates it"). Only EC has an approved limit in the schema, so no other parameter can make
+   or lift a block, and the EC-less defect has no counterpart there.
+10. **Acceptance tests** (live, PostgreSQL 16, NOBYPASSRLS role, through the route), in
+    `tests_v9/test_water_quality_writer_live_pg.py`: WQ-01 the review's sequence; WQ-02 an
+    EC-less sample after a pending or unvalidated warning; WQ-03 a second approval without
+    `DECISION_APPROVE`; WQ-04 the same-time boundary; WQ-05 late rows with older times; WQ-06
+    the lock race between two specialists; WQ-07 the block reaching the daily MPC route and the
+    runtime orchestrator's salinity proof. Manual irrigation is outside this change: it joins
+    after DECISION-01.
+
 ## Alternatives considered
 
 - **A separate approvals table or a `pending` quality value.** Rejected: both need a migration
