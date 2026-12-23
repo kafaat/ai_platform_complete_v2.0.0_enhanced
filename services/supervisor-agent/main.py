@@ -166,7 +166,7 @@ skill_libraries = {
     "remote_sensing": RemoteSensingSkill(mcp_client),
     "crop_model": CropModelSkill(mcp_client),
     "market": MarketSkill(mcp_client),
-    "advisory": AdvisorySkill(mcp_client, owner_state_loader=_fetch_field_state),
+    "advisory": AdvisorySkill(mcp_client),
 }
 
 router = HierarchicalRouter(skill_libraries)

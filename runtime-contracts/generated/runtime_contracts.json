@@ -2750,11 +2750,11 @@
       },
       "configuration": [
         "AGRIAI_ENGINE_URL",
+        "AI_AGRONOMIST_TIMEOUT_S",
+        "AI_AGRONOMIST_URL",
         "BRAIN_DIRECT_SATELLITE_FETCH_ENABLED",
         "GUARDRAILS_URL",
         "JWT_PUBLIC_KEY",
-        "LOCAL_AI_RAG_TIMEOUT_S",
-        "LOCAL_AI_RAG_URL",
         "MCP_MARKET_URL",
         "MCP_SENTINEL_HUB_URL",
         "MCP_WEATHER_URL",
