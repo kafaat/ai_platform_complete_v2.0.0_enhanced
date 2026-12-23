@@ -266,5 +266,5 @@ def _row() -> dict:
         "payload": {"value": 1},
         "occurred_at": datetime.now(UTC),
         "retry_count": 0,
-        "nats_subject": "sahool.soil.observation.recorded",
+        "nats_subject": "sahool.events.soil.observation.recorded",
     }

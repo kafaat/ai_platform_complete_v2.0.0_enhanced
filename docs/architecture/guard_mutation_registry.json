@@ -2252,11 +2252,11 @@
           "why": "OUTBOX-EVENT-INTEGRITY-01: a batch may hold a run of one aggregate; publishing the rest after an earlier row failed puts a later event before it."
         },
         {
-          "expect": "test_an_uncovered_subject_dies_only_after_every_attempt_said_so",
-          "find": "    return spent, \"failed\" if spent >= max_retries else \"pending\"\n",
-          "replace": "    return max_retries, \"failed\"  # mutated: one failed attempt is final\n",
+          "expect": "test_an_uncovered_subject_is_held_and_never_counted",
+          "find": "    if _subject_not_covered(exc):\n        return None\n",
+          "replace": "    # mutated: an uncovered subject counts toward the dead letter\n",
           "test": "tests_v9/test_outbox_event_integrity.py",
-          "why": "OUTBOX-EVENT-INTEGRITY-01: one \"not covered\" answer is not proof. A stream re-created with narrower subjects for a moment would dead-letter the healthy backlog at once. Live: test_a_stream_recreated_too_narrow_for_a_moment_loses_nothing."
+          "why": "OUTBOX-EVENT-INTEGRITY-01: the declared stream takes every event subject, so an uncovered one is a topology fault. Counting it dead-lettered 10 of 60 healthy events when the stream was narrowed for 100 s. Live: test_a_stream_narrowed_for_longer_than_every_attempt_holds_and_loses_nothing."
         },
         {
           "expect": "test_the_claim_takes_only_a_ready_prefix_of_each_aggregate",
@@ -3229,7 +3229,7 @@
           "find": "            if _may_be_uncovered(exc) and await _subject_coverage(jetstream, subject) is False:",
           "replace": "            if False:  # mutated: an uncovered subject is held as an outage",
           "test": "tests_v9/test_outbox_event_integrity.py",
-          "why": "C-F180-03 N1: a subject no stream covers was classified as an outage and stopped the whole relay at the lowest row (live: 50 events, 0 stored after 30 s). Live: test_an_uncovered_subject_dead_letters_with_its_reason_and_the_rest_flow."
+          "why": "C-F180-03 N1: a subject no stream covers was classified as an outage and stopped the whole relay at the lowest row (live: 50 events, 0 stored after 30 s). Live: test_an_uncovered_subject_waits_an_invalid_one_dies_and_the_rest_flow."
         },
         {
           "expect": "test_the_publisher_tells_an_uncovered_subject_from_an_outage",

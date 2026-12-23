@@ -35,6 +35,7 @@ from api.event_bus import (  # noqa: E402
     OUTCOME_BROKER_UNAVAILABLE,
     OUTCOME_PUBLISHED,
     OUTCOME_SKIPPED,
+    OUTCOME_SUBJECT_HELD,
     OutboxWorker,
     failure_disposition,
     outbox_envelope,
@@ -43,8 +44,10 @@ from api.event_bus import (  # noqa: E402
 
 from shared import broker_url  # noqa: E402
 from shared.broker_url import (  # noqa: E402
+    InvalidEventSubjectError,
     SubjectNotCoveredError,
     broker_unavailable,
+    is_event_subject,
     make_jetstream_publisher,
 )
 
@@ -149,6 +152,15 @@ def test_v318_indexes_the_held_rows_by_aggregate_and_writes_the_key():
     assert "INSERT INTO event_outbox (event_id, nats_subject, aggregate_key)" in body
 
 
+def test_v318_is_one_transaction_with_a_bounded_wait_for_its_locks():
+    """Live: test_v318_that_cannot_take_its_locks_changes_nothing_and_can_run_again."""
+    lines = [ln.split("--", 1)[0].strip() for ln in V318.read_text(encoding="utf-8").splitlines()]
+    code = [ln for ln in lines if ln]
+    assert code[0] == "BEGIN;" and code[-1] == "COMMIT;", (code[0], code[-1])
+    assert code[1] == "SET LOCAL lock_timeout = '15s';", code[1]
+    assert code.count("BEGIN;") == code.count("COMMIT;") == 1 and "ROLLBACK;" not in code
+
+
 def test_v318_refuses_an_event_type_that_is_not_a_dotted_name():
     body = _v318_function_body()
     check = body.index("EVENT_TYPE_INVALID")
@@ -241,8 +253,9 @@ class _Nc:
 async def test_the_publisher_merges_trace_headers_and_the_msg_id_wins():
     js = _Js()
     publish = make_jetstream_publisher(_Nc(js))
-    await publish("s", b"{}", msg_id="ev-1", headers={"Nats-Msg-Id": "forged", "A": "b"})
-    await publish("s", b"{}")
+    subject = "sahool.events.field.created"
+    await publish(subject, b"{}", msg_id="ev-1", headers={"Nats-Msg-Id": "forged", "A": "b"})
+    await publish(subject, b"{}")
     assert js.calls == [{"Nats-Msg-Id": "ev-1", "A": "b"}, None]
 
 
@@ -266,12 +279,18 @@ def test_a_poison_failure_still_walks_toward_the_dead_letter():
     ]
 
 
-def test_an_uncovered_subject_dies_only_after_every_attempt_said_so():
-    """A stream re-created with narrower subjects for a moment must cost nothing, so one
-    "not covered" is an ordinary failed attempt, never an immediate dead letter."""
+def test_an_uncovered_subject_is_held_and_never_counted():
+    """The declared stream takes every event subject: one the live stream refuses is a topology
+    fault. Counting it dead-lettered healthy events once the fault outlived the attempts."""
     uncovered = SubjectNotCoveredError("SUBJECT_NOT_COVERED: the sahool stream does not take x")
-    assert failure_disposition(uncovered, 0, 5) == (1, "pending")
-    assert failure_disposition(uncovered, 4, 5) == (5, "failed")
+    assert [failure_disposition(uncovered, n, 5) for n in range(5)] == [None] * 5
+    assert not broker_unavailable(uncovered), "it would pause the whole relay"
+
+
+def test_a_subject_that_is_not_an_event_subject_still_dies():
+    invalid = InvalidEventSubjectError("SUBJECT_INVALID: 'x' is not an event subject")
+    assert failure_disposition(invalid, 0, 5) == (1, "pending")
+    assert failure_disposition(invalid, 4, 5) == (5, "failed")
 
 
 def test_the_outage_pause_doubles_and_is_bounded():
@@ -281,6 +300,18 @@ def test_the_outage_pause_doubles_and_is_bounded():
         worker.outage_streak = streak
         pauses.append(worker.outage_pause())
     assert pauses == [0.0, 1.0, 2.0, 4.0, 4.0, 4.0]
+
+
+def test_a_refused_subject_is_checked_again_after_a_bounded_doubling_pause(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(event_bus, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    worker = OutboxWorker(None, _noop, poll_interval_sec=1.0, outage_pause_max_sec=4.0)
+    for pause in (1.0, 2.0, 4.0, 4.0, 4.0):
+        worker._hold_subject("sahool.events.a.b")
+        clock[0] += pause - 0.01
+        assert worker.subjects_on_hold() == ["sahool.events.a.b"], pause
+        clock[0] += 0.02
+        assert worker.subjects_on_hold() == [], f"not checked again after {pause}s"
 
 
 async def _noop(subject, payload, msg_id=None, headers=None):  # pragma: no cover
@@ -319,6 +350,33 @@ def test_an_outage_stops_the_batch_and_gives_the_rest_back():
     assert relay.outage_streak == 1
 
 
+def test_rows_held_back_before_an_outage_are_given_back_with_the_rest():
+    """Without them their aggregate stays leased to this relay until the lease runs out."""
+    relay = _Batch({1: None, 3: OUTCOME_BROKER_UNAVAILABLE})
+    assert asyncio.run(relay._send_batch(_batch_of("a", "a", "b", "c"), "tok")) == 3
+    assert relay.attempted == [1, 3]
+    assert sorted(relay.released) == [2, 4]
+
+
+def test_a_refused_subject_holds_its_own_events_and_their_aggregates_only():
+    """Row 1 is refused: 2 is the same subject elsewhere, 3 follows 1, 5 follows 2. The other
+    aggregate flows and the relay is not paused."""
+    rows = _batch_of("a", "b", "a", "c", "b")
+    for row in (rows[0], rows[1]):
+        row["nats_subject"] = "sahool.events.equipment.created"
+    relay = _Batch({1: OUTCOME_SUBJECT_HELD})
+    relay.outage_streak = 3
+    asyncio.run(relay._send_batch(rows, "tok"))
+    assert relay.attempted == [1, 4]
+    assert relay.released == [2, 3, 5]
+    assert relay.subjects_on_hold() == ["sahool.events.equipment.created"]
+    assert relay.outage_streak == 0, "the stream answered, so this is no outage"
+
+    relay.outcomes = {}
+    asyncio.run(relay._send_batch(rows[:1], "tok"))
+    assert relay.subjects_on_hold() == [], "a delivered subject stayed on hold"
+
+
 def test_a_publish_after_an_outage_resets_the_pause():
     relay = _Batch({})
     relay.outage_streak = 4
@@ -351,6 +409,8 @@ def test_the_claim_takes_only_a_ready_prefix_of_each_aggregate(keyed):
     held = sql[sql.index("WITH held AS (") : sql.index("), prefix AS (")]
     assert "WHERE o.status IN ('pending', 'failed') AND o.retry_count < $1" in held, held
     assert "o.lease_until IS NULL OR o.lease_until <= NOW()" in held
+    # A row of a held subject is not ready: it and its successors wait, and take no batch place.
+    assert "AND NOT (o.nats_subject = ANY ($6::text[])) AS ready" in held
     from_events = "e.tenant_id::text || ':' || e.entity_type || ':' || e.entity_id"
     if keyed:
         # A row whose key was never written (an emitter in flight across v318) is read with
@@ -445,8 +505,8 @@ _NO_RESPONSE = _named("NoStreamResponseError")
 async def test_the_publisher_tells_an_uncovered_subject_from_an_outage(
     monkeypatch, failure, described, uncovered
 ):
-    """Only the ``sahool`` stream saying "I exist and I do not take this subject" blames the
-    event. Every other answer, or none, is an outage: hold, spend nothing."""
+    """Only the ``sahool`` stream saying "I exist and I do not take this subject" holds that
+    subject alone. Every other answer, or none, is an outage: the whole relay waits."""
     monkeypatch.setattr(broker_url, "STREAM_INFO_TIMEOUT_SECONDS", 0.05)
     js = _SilentJs(failure, described)
     publish = make_jetstream_publisher(_Nc(js))
@@ -455,6 +515,57 @@ async def test_the_publisher_tells_an_uncovered_subject_from_an_outage(
     assert js.asked == ["sahool"], "coverage is asked of the stream itself, nothing else"
     assert isinstance(caught.value, SubjectNotCoveredError) is uncovered, caught.value
     assert broker_unavailable(caught.value) is not uncovered
+
+
+@pytest.mark.asyncio
+async def test_a_silent_stream_costs_seconds_not_the_lease():
+    """With the shipped bound: a relay waiting for a description that never comes would hold its
+    batch past the 60 s lease, and another relay would publish the same rows again."""
+    publish = make_jetstream_publisher(_Nc(_SilentJs(_NO_RESPONSE, "silent")))
+    with pytest.raises(Exception) as caught:
+        await asyncio.wait_for(publish("sahool.events.field.updated", b"{}"), timeout=5)
+    assert type(caught.value).__name__ == "NoStreamResponseError", caught.value
+
+
+@pytest.mark.parametrize(
+    "subject,valid",
+    [
+        ("sahool.events.field.created", True),
+        ("sahool.events.irrigation.valve.state_changed", True),
+        ("sahool.events.x", True),
+        ("sahool.events", False),
+        ("sahool.eventsx.field", False),
+        ("sahool.soil.recorded", False),
+        ("other.events.field.created", False),
+        ("sahool.events.", False),
+        ("sahool.events..created", False),
+        ("sahool.events.*", False),
+        ("sahool.events.field.>", False),
+        ("sahool.events.field created", False),
+        ("sahool.events.field\r\nPUB x", False),
+        ("", False),
+    ],
+)
+def test_what_an_event_subject_is(subject, valid):
+    assert is_event_subject(subject) is valid
+
+
+def test_every_event_type_of_the_catalogue_gives_a_subject_the_declared_stream_takes():
+    """Why an uncovered event subject can only be the stream's fault."""
+    from shared.nats_stream_contract import STREAM_SPEC, _subject_covered
+
+    subjects = [f"sahool.events.{t.value}" for t in event_bus.EventType]
+    assert len(subjects) > 50
+    assert [s for s in subjects if not is_event_subject(s)] == []
+    assert [s for s in subjects if not _subject_covered(STREAM_SPEC["subjects"], s)] == []
+
+
+@pytest.mark.asyncio
+async def test_a_subject_that_is_no_event_subject_never_reaches_the_broker():
+    js = _Js()
+    with pytest.raises(InvalidEventSubjectError, match="SUBJECT_INVALID"):
+        await make_jetstream_publisher(_Nc(js))("sahool.events.a b", b"{}")
+    assert js.calls == []
 
 
 @pytest.mark.asyncio

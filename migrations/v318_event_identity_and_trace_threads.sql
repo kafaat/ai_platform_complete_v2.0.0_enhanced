@@ -48,7 +48,8 @@
 -- readers of both tables wait too, for as long as the backfill and the index build of the
 -- held rows last. Measured (sent/held rows): 0/30k 0.4 s, 1M/30k 0.8 s, 2M/30k 1.5 s,
 -- 1M/300k 8.9 s, 0/1M about 41 s; re-applying 0.01 to 0.11 s. The cost follows the held
--- rows: apply it when the backlog is small.
+-- rows: apply it when the backlog is small. It waits at most 15 s for each lock (new readers
+-- queue behind it meanwhile); past that it fails, nothing of it stays, and it can be run again.
 --   * Existing rows keep their historical dedup_key values: the new keys carry a ':cmd:'
 --     marker and never collide with the old date-shaped ones.
 --
@@ -56,6 +57,7 @@
 -- No grant is changed; EXECUTE on a new function defaults to PUBLIC as for v18's.
 
 BEGIN;
+SET LOCAL lock_timeout = '15s';
 
 ALTER TABLE events ADD COLUMN IF NOT EXISTS correlation_id TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS causation_id TEXT;

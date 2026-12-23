@@ -11,11 +11,13 @@ Identity: two legitimate "open" events on one day are two events, one command em
 one, one command that causes two transitions is two; an idempotent route that writes nothing
 emits nothing. Delivery: a crash after PubAck is stored once; a 90 s broker outage
 (``OUTBOX_OUTAGE_SECONDS``) and a ``sahool`` stream that is away while other streams exist lose
-nothing and spend no attempt; a poison event and a subject the stream does not take
-dead-letter with their reason while the rest flow, also with the platform's own permissions
-from ``nats/nats.conf``. Order per aggregate holds with two relays, a lost lease, a locked row,
+nothing and spend no attempt; a stream narrowed for longer than every attempt
+(``OUTBOX_NARROWED_SECONDS``, 100 s) holds the events it stopped taking and nothing else; a
+poison event and a subject that is no event subject dead-letter with their reason while the rest
+flow, also with the platform's own permissions from ``nats/nats.conf``. Order per aggregate holds with two relays, a lost lease, a locked row,
 a row without its aggregate key and a relay hung inside its claim, whose delay to the others is
-bounded. v318 fills the key of the held rows and the code still works on a database without it.
+bounded. v318 fills the key of the held rows, leaves nothing behind when it cannot take its
+locks, and the code still works on a database without it.
 
 The relay drains every tenant's held rows, so this module refuses a database that already
 holds someone else's events: run it on a dedicated database (the CI step creates one).
@@ -40,6 +42,7 @@ import sys  # noqa: E402
 import time  # noqa: E402
 import uuid  # noqa: E402
 from pathlib import Path  # noqa: E402
+from urllib.parse import urlsplit  # noqa: E402
 
 import pytest  # noqa: E402
 
@@ -59,6 +62,8 @@ ADMIN_DSN = os.getenv("TEST_DATABASE_ADMIN_URL", "")
 APP_DSN = os.getenv("TEST_DATABASE_URL", "")
 NATS_BIN = os.getenv("NATS_SERVER_BIN") or shutil.which("nats-server")
 OUTAGE_SECONDS = float(os.getenv("OUTBOX_OUTAGE_SECONDS", "90"))
+#: Well past the minute in which five attempts of the backoff used to dead-letter an event.
+NARROWED_SECONDS = float(os.getenv("OUTBOX_NARROWED_SECONDS", "100"))
 MAX_RETRIES = 5  # OUTBOX_MAX_RETRIES: the dead letter the backlog signal reports
 
 
@@ -378,6 +383,14 @@ def test_same_day_opens_are_two_events_a_command_is_one_and_the_threads_reach_na
             c2 = await s.emit(tenant, "valve-1", closed, command_id=str(command))
             assert c1.event_id and c2.was_duplicate and c2.event_id is None, (c1, c2)
 
+            # The emitter writes the key itself: the backfill of v318 only sees older rows.
+            keys = await s.admin.fetch(
+                "SELECT o.aggregate_key FROM event_outbox o JOIN events e USING (event_id) "
+                "WHERE e.tenant_id = $1::uuid",
+                tenant,
+            )
+            assert [r["aggregate_key"] for r in keys] == [f"{tenant}:equipment:valve-1"] * 3, keys
+
             await s.drain(s.worker(), tenant)
             stored = await s.stored(tenant)
             ids = [body["event_id"] for _h, body in stored]
@@ -591,42 +604,61 @@ def test_two_relays_with_failures_keep_order_per_aggregate(tmp_path, monkeypatch
     asyncio.run(case())
 
 
-def test_an_uncovered_subject_dead_letters_with_its_reason_and_the_rest_flow(
-    tmp_path, short_backoff
-):
+def test_an_uncovered_subject_waits_an_invalid_one_dies_and_the_rest_flow(tmp_path, short_backoff):
     """With the platform's own permissions: the ``sahool`` stream exists and does not take the
     subject. STREAM.NAMES and STREAM.LIST are denied to this credential, so a check that needs
-    them never answers, never dead-letters, and stalls every healthy event behind a timeout."""
+    them never answers and stalls every healthy event behind a timeout. The uncovered events, six
+    full batches older than anything else, take no place in the claim; a row whose subject is no
+    event subject at all walks to the dead letter and frees its aggregate."""
 
     async def case():
         async with _Stack(_Broker(tmp_path, repo_permissions=True)) as s:
             await s.js.delete_stream("sahool")
             await s.js.add_stream(name="sahool", subjects=["sahool.events.irrigation.>"])
             tenant = str(uuid.uuid4())
-            bad = await s.emit(tenant, "pump-x", {"n": 0}, event="EQUIPMENT_CREATED")
-            after = await s.emit(tenant, "pump-x", {"state": "open"})
+            waiting = [
+                (await s.emit(tenant, f"pump-{n}", {"n": n}, event="EQUIPMENT_CREATED")).event_id
+                for n in range(300)
+            ]
+            waiting.append((await s.emit(tenant, "pump-0", {"state": "open"})).event_id)
+            invalid = await s.emit(tenant, "valve-i", {"n": 0})
+            await s.admin.execute(
+                "UPDATE event_outbox SET nats_subject = 'sahool.events.no subject' "
+                "WHERE event_id = $1::uuid",
+                invalid.event_id,
+            )
+            after_invalid = await s.emit(tenant, "valve-i", {"n": 1})
             worker = s.worker(poll_interval_sec=0.1)
             async with s.running(worker):
                 for n in range(40):
                     await s.emit(tenant, f"valve-{n}", {"n": n})
                     await asyncio.sleep(0.25)
                 rows = await s.settled(
-                    tenant, lambda rs: all(r["status"] != "pending" for r in rs), timeout=20
+                    tenant,
+                    lambda rs: sum(r["status"] == "pending" for r in rs) == len(waiting),
+                    timeout=20,
                 )
             by_id = {str(r["event_id"]): r for r in rows}
-            dead = by_id.pop(bad.event_id)
-            assert (dead["status"], dead["retry_count"]) == ("failed", MAX_RETRIES), dead
-            assert "SUBJECT_NOT_COVERED" in (dead["last_error"] or ""), dead
+            held = [by_id.pop(e) for e in waiting]
+            assert all((r["status"], r["retry_count"]) == ("pending", 0) for r in held), held
+            assert all(r["claim_token"] is None for r in held), "a held row stayed leased"
+            tried = [r["last_error"] for r in held if r["last_error"]]
+            assert tried and all(e.startswith("SUBJECT_NOT_COVERED") for e in tried), tried
+            assert len(tried) < 20, f"{len(tried)} rows were tried one by one"
             assert worker.outage_streak == 0, "an uncovered subject paused the relay"
-            assert by_id.pop(after.event_id)["status"] == "sent", rows
+            dead = by_id.pop(invalid.event_id)
+            assert (dead["status"], dead["retry_count"]) == ("failed", MAX_RETRIES), dead
+            assert "SUBJECT_INVALID" in (dead["last_error"] or ""), dead
+            assert by_id.pop(after_invalid.event_id)["status"] == "sent", rows
             assert len(by_id) == 40 and all(r["status"] == "sent" for r in by_id.values()), rows
             delays = sorted(
                 (r["sent_at"] - r["created_at"]).total_seconds() for r in by_id.values()
             )
             print(f"healthy delay p50 {delays[20]:.2f}s max {delays[-1]:.2f}s")  # noqa: T201
             assert delays[-1] < 1.5, (
-                f"healthy events waited behind the uncovered one: {delays[-5:]}"
+                f"healthy events waited behind the uncovered ones: {delays[-5:]}"
             )
+            await s.discard(tenant)
 
     asyncio.run(case())
 
@@ -666,28 +698,81 @@ def test_a_missing_stream_beside_another_one_holds_the_backlog_and_loses_nothing
     asyncio.run(case())
 
 
-def test_a_stream_recreated_too_narrow_for_a_moment_loses_nothing(tmp_path):
-    """The stream comes back without the event's subject and is corrected three seconds later:
-    "not covered" is counted, not final, so nothing dies (the five attempts span a minute)."""
+def test_a_stream_narrowed_for_longer_than_every_attempt_holds_and_loses_nothing(tmp_path):
+    """The owner's condition: a healthy event is not dead-lettered by a transient outage. The
+    stream's subjects are narrowed for ``NARROWED_SECONDS`` and corrected. Every valid event type
+    fits the declared ``sahool.>``, so the events it stops taking are held, not blamed: no attempt
+    is spent for any duration, their aggregates keep their order, and everything else flows."""
+    _platform_path()
+    from api.event_bus import outbox_backlog
 
     async def case():
-        async with _Stack(_Broker(tmp_path)) as s:
-            await s.js.delete_stream("sahool")
-            await s.js.add_stream(name="sahool", subjects=["sahool.dlq.>"])
+        async with _Stack(_Broker(tmp_path, repo_permissions=True)) as s:
+            await s.js.update_stream(name="sahool", subjects=["sahool.events.irrigation.>"])
             tenant = str(uuid.uuid4())
-            emitted = [(await s.emit(tenant, f"v-{n % 4}", {"n": n})).event_id for n in range(20)]
-            async with s.running(s.worker(poll_interval_sec=0.2)):
-                await asyncio.sleep(3.0)
-                rows = await s.rows(tenant)
-                assert all(r["status"] == "pending" for r in rows), rows
-                assert any("SUBJECT_NOT_COVERED" in (r["last_error"] or "") for r in rows), rows
-                await s.js.delete_stream("sahool")
-                await s.js.add_stream(name="sahool", subjects=["sahool.>"])
-                rows = await s.settled(
-                    tenant, lambda rs: all(r["status"] == "sent" for r in rs), timeout=30
+            emitted: dict[str, list[str]] = {}
+            blocked: set[str] = set()
+
+            async def emit(entity, *, uncovered=False):
+                ev = await s.emit(
+                    tenant, entity, {"n": len(emitted)}, event="EQUIPMENT_CREATED" * uncovered
                 )
-            assert all(r["status"] == "sent" for r in rows), rows
-            assert sorted(b["event_id"] for _h, b in await s.stored(tenant)) == sorted(emitted)
+                emitted.setdefault(entity, []).append(ev.event_id)
+                return ev.event_id
+
+            # 60 events: 5 aggregates the stream takes, 5 whose third and later events wait
+            # behind one it does not take.
+            for n in range(6):
+                for a in range(5):
+                    await emit(f"valve-{a}")
+                    event_id = await emit(f"pump-{a}", uncovered=n in (2, 4))
+                    if n >= 2:
+                        blocked.add(event_id)
+            assert sum(map(len, emitted.values())) == 60 and len(blocked) == 20
+
+            workers = [s.worker(poll_interval_sec=0.2) for _ in range(2)]
+            async with s.running(*workers):
+                started = time.monotonic()
+                while (elapsed := time.monotonic() - started) < NARROWED_SECONDS:
+                    await emit("valve-0")
+                    await asyncio.sleep(5)
+                    rows = {str(r["event_id"]): r for r in await s.rows(tenant)}
+                    wrong = [
+                        r
+                        for r in rows.values()
+                        if r["retry_count"]
+                        or r["status"] != ("pending" if str(r["event_id"]) in blocked else "sent")
+                    ]
+                    assert not wrong, f"after {elapsed:.0f}s of narrowed subjects: {wrong}"
+                delays = [
+                    (rows[e]["sent_at"] - rows[e]["created_at"]).total_seconds()
+                    for e in emitted["valve-0"][6:]
+                ]
+                assert max(delays) < 1.5, f"healthy events waited behind the held ones: {delays}"
+                reasons = {r["last_error"] for r in rows.values() if r["last_error"]}
+                assert reasons and all(r.startswith("SUBJECT_NOT_COVERED") for r in reasons), (
+                    reasons
+                )
+                assert all(w.outage_streak == 0 for w in workers), "one subject paused the relay"
+                backlog = await outbox_backlog(s.admin, flag_enabled=True)
+                # The uncovered rows themselves (two per pump), not what waits behind them.
+                assert (backlog["held"], backlog["held_subject_not_covered"]) == (20, 10), backlog
+                assert backlog["dead_letter"] == 0, backlog
+
+                await s.js.update_stream(name="sahool", subjects=["sahool.>"])
+                rows = await s.settled(
+                    tenant, lambda rs: all(r["status"] == "sent" for r in rs), timeout=40
+                )
+            assert all((r["status"], r["retry_count"]) == ("sent", 0) for r in rows), rows
+            assert all(r["last_error"] is None for r in rows), rows
+            assert (await outbox_backlog(s.admin, flag_enabled=True))[
+                "held_subject_not_covered"
+            ] == 0
+            stored = await s.stored(tenant)
+            assert len(stored) == len(rows) == sum(map(len, emitted.values()))
+            for entity, expected in emitted.items():
+                got = [b["event_id"] for _h, b in stored if b["entity_id"] == entity]
+                assert got == expected, f"{entity} lost, duplicated or out of order: {got}"
 
     asyncio.run(case())
 
@@ -1073,6 +1158,32 @@ def test_the_code_emits_and_claims_on_a_database_without_v318(tmp_path, monkeypa
                 ids[2],  # the second event of v-0: its successor waits, v-1 does not
             )
             assert await worker._claimable_ids(admin) == [ids[0], ids[1], ids[3], ids[5]]
+            # v318 is then applied under the running platform: "no v318" is an answer to ask
+            # again, not one to keep, for the emitter and for the relay.
+            assert not await event_bus._outbox_has_aggregate_key(admin)
+            await admin.execute(_v318().replace("\nBEGIN;", "\n").replace("\nCOMMIT;", "\n"))
+            assert not await event_bus._outbox_has_aggregate_key(admin), "asked on every claim"
+            monkeypatch.setattr(event_bus, "_EMIT_THREADS_RECHECK_SECONDS", 0.0)
+            assert await event_bus._outbox_has_aggregate_key(admin), "the relay kept the old answer"
+            out = await bus.emit(
+                event_bus.EventType.IRRIGATION_VALVE_STATE_CHANGED,
+                "equipment",
+                "v-9",
+                tenant,
+                {"n": 9},
+                correlation_id="journey-10",
+            )
+            stored = await admin.fetchval(
+                "SELECT correlation_id FROM events WHERE event_id = $1::uuid", out.event_id
+            )
+            assert stored == "journey-10", "the emitter kept the old answer"
+            assert await worker._claimable_ids(admin) == [
+                ids[0],
+                ids[1],
+                ids[3],
+                ids[5],
+                ids[5] + 1,
+            ]
             await tx.rollback()
         finally:
             await admin.close()
@@ -1127,6 +1238,112 @@ def test_a_command_that_causes_two_transitions_is_two_events(tmp_path):
             assert [e.was_duplicate for e in scoped] == [False, False, True], scoped
             await s.drain(s.worker(), tenant)
             assert len(await s.stored(tenant)) == 4
+
+    asyncio.run(case())
+
+
+def test_one_command_that_corrects_two_operations_is_two_trueup_events(tmp_path):
+    """The true-up names its operation: without it the second correction of one command on one
+    field is taken for a replay of the first, and its event is lost."""
+    _platform_path()
+    from api.event_bus import EventBus
+    from api.trueup import TrueUpEngine, TrueUpInput
+
+    async def case():
+        async with _Stack(_Broker(tmp_path)) as s:
+            tenant, command, first, second = (str(uuid.uuid4()) for _ in range(4))
+            await s.admin.execute(
+                """INSERT INTO commands (command_id, command_type, actor_id, tenant_id, payload,
+                                         source, status)
+                   VALUES ($1::uuid, 'trueup.apply', 'tester', $2::uuid, '{}'::jsonb, 'web',
+                           'succeeded')""",
+                command,
+                tenant,
+            )
+            engine = TrueUpEngine(s.pool, EventBus(s.pool))
+            for operation in (first, second, first):  # the third is the first, replayed
+                result = await engine.apply(
+                    TrueUpInput(f"field-{tenant}", operation, 1050.0, 14.0, 1000.0),
+                    crop="wheat",
+                    measured_yield_kg_ha=3000.0,
+                    actor_id="tester",
+                    tenant_id=tenant,
+                    command_id=command,
+                )
+                assert result.status.value == "applied", result
+            rows = await s.rows(tenant)
+            operations = [json.loads(r["payload"])["operation_id"] for r in rows]
+            assert operations == [first, second], operations
+            await s.discard(tenant)
+
+    asyncio.run(case())
+
+
+def test_v318_that_cannot_take_its_locks_changes_nothing_and_can_run_again(tmp_path):
+    """Applied with psql as the manifest runner does, on a schema put back before v318, while a
+    session reads ``event_outbox``: the first ALTER has already changed ``events`` when the
+    second one gives up, and nothing of it may stay."""
+    dsn = urlsplit(ADMIN_DSN)
+    undo = (
+        "DROP FUNCTION emit_event_with_threads(text, text, text, uuid, jsonb, text, text, uuid, "
+        "timestamptz, text, text, text);"
+        "ALTER TABLE event_outbox DROP COLUMN aggregate_key;"
+        "ALTER TABLE events DROP COLUMN correlation_id, DROP COLUMN causation_id;"
+    )
+
+    async def apply() -> tuple[int, str, float]:
+        started = time.monotonic()
+        proc = await asyncio.create_subprocess_exec(
+            *("psql", "-h", dsn.hostname, "-p", str(dsn.port), "-U", dsn.username),
+            *("-d", dsn.path.lstrip("/"), "-v", "ON_ERROR_STOP=1", "-q"),
+            *("-f", "migrations/v318_event_identity_and_trace_threads.sql"),
+            cwd=ROOT,
+            env={**os.environ, "PGPASSWORD": dsn.password or ""},
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        out, _ = await asyncio.wait_for(proc.communicate(), 60)
+        return proc.returncode, out.decode(), time.monotonic() - started
+
+    async def schema(conn) -> tuple:
+        return tuple(
+            await conn.fetchrow(
+                """SELECT
+                    (SELECT array_agg(attrelid::regclass || '.' || attname ORDER BY 1) FROM pg_attribute
+                      WHERE attrelid IN ('events'::regclass, 'event_outbox'::regclass)
+                        AND attnum > 0 AND NOT attisdropped),
+                    (SELECT array_agg(indexname ORDER BY 1) FROM pg_indexes
+                      WHERE tablename IN ('events', 'event_outbox')),
+                    (SELECT array_agg(pg_get_functiondef(oid) ORDER BY 1) FROM pg_proc
+                      WHERE proname IN ('emit_event', 'emit_event_with_threads',
+                                        'trg_lifecycle_transition_emit_event'))"""
+            )
+        )
+
+    async def case():
+        admin, reader = await asyncpg.connect(ADMIN_DSN), await asyncpg.connect(ADMIN_DSN)
+        try:
+            with_v318 = await schema(admin)
+            await admin.execute(undo)
+            await admin.execute(_v18_emit_event())
+            before = await schema(admin)
+            assert before != with_v318
+            tx = reader.transaction()
+            await tx.start()
+            await reader.fetchval("SELECT count(*) FROM event_outbox")
+            code, out, took = await apply()
+            assert code != 0 and "lock timeout" in out, (code, out)
+            assert 14 < took < 40, f"gave up after {took:.1f}s"
+            assert await schema(admin) == before, "a failed v318 left part of itself behind"
+            await tx.rollback()
+            code, out, _ = await apply()
+            assert code == 0, out
+            assert await schema(admin) == with_v318
+        finally:
+            await reader.close()
+            await admin.execute(_v318())  # idempotent: the other cases need it whatever happened
+            await admin.close()
 
     asyncio.run(case())
 

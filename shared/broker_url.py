@@ -90,14 +90,35 @@ def broker_unavailable(exc: BaseException) -> bool:
     return any(klass.__name__ in BROKER_UNAVAILABLE_ERRORS for klass in type(exc).__mro__)
 
 
-class SubjectNotCoveredError(RuntimeError):
-    """The live ``sahool`` stream answered, and its subjects do not include this one.
+class InvalidEventSubjectError(ValueError):
+    """The subject is not an event subject (``is_event_subject``): no correct stream takes it.
 
-    The event's own fault, not an outage: the relay counts it as an ordinary failed attempt, so
-    the row reaches the dead letter with this reason only after the stream gave the same answer
-    on every attempt of the backoff (about a minute). A stream re-created with narrower subjects
-    and corrected inside that time therefore costs nothing (ADR-0050 section 5).
+    The event's own fault, whatever state the broker is in, so it counts toward the dead letter.
     """
+
+
+class SubjectNotCoveredError(RuntimeError):
+    """The live ``sahool`` stream answered, and it does not take this valid event subject.
+
+    A topology fault, not the event's: the declared stream takes every event subject, so the
+    live one has been narrowed. The relay holds that subject's rows for as long as it lasts and
+    spends no attempt; the rest flows (ADR-0050 section 6).
+    """
+
+
+def is_event_subject(subject: str) -> bool:
+    """Is ``subject`` one an event may be published on (pure)?
+
+    Exactly: a literal NATS subject inside ``sahool.events.>`` (``PLATFORM_EVENT_SUBJECT``, which
+    the declared stream covers and the platform's credential may publish). Literal means at least
+    one token after ``sahool.events``, no empty token, no whitespace or control character, and no
+    ``*`` or ``>`` token. Every type ``emit_event`` accepts since v318 gives such a subject.
+    """
+    from shared.nats_stream_contract import PLATFORM_EVENT_SUBJECT, _subject_covered
+
+    tokens = subject.split(".")
+    literal = all(t and t not in ("*", ">") and t.isprintable() and " " not in t for t in tokens)
+    return literal and _subject_covered([PLATFORM_EVENT_SUBJECT], subject)
 
 
 #: How long the relay waits for the stream's own description before calling it "no answer".
@@ -177,6 +198,8 @@ def make_jetstream_publisher(nats_conn):
         msg_id: str | None = None,
         headers: dict[str, str] | None = None,
     ) -> None:
+        if not is_event_subject(subject):
+            raise InvalidEventSubjectError(f"SUBJECT_INVALID: {subject!r} is not an event subject")
         # OUTBOX-EVENT-INTEGRITY-01: the relay's trace headers (correlation, causation,
         # schema version) travel with the message; ``msg_id`` always wins the Msg-Id slot.
         merged = {k: str(v) for k, v in (headers or {}).items() if v is not None}
@@ -188,8 +211,8 @@ def make_jetstream_publisher(nats_conn):
             else:
                 ack = await jetstream.publish(subject, payload)
         except Exception as exc:
-            # No PubAck is either the broker or its stream being away (an outage) or a stream
-            # that does not take this subject (this event's own fault). Ask the stream which.
+            # No PubAck is either the broker or its stream being away (everything waits) or a
+            # stream that does not take this subject (only its events wait). Ask the stream which.
             if _may_be_uncovered(exc) and await _subject_coverage(jetstream, subject) is False:
                 raise SubjectNotCoveredError(
                     f"SUBJECT_NOT_COVERED: the sahool stream does not take {subject}"

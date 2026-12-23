@@ -202,6 +202,11 @@ async def _w301_event_relay_gauges() -> list[str]:
             backlog["held"],
         ),
         *_gauge(
+            "sahool_platform_outbox_held_subject_not_covered",
+            "Held event_outbox rows whose subject the live sahool stream does not take",
+            backlog["held_subject_not_covered"],
+        ),
+        *_gauge(
             "sahool_platform_outbox_dead_letter",
             "event_outbox rows that exhausted their attempts",
             backlog["dead_letter"],

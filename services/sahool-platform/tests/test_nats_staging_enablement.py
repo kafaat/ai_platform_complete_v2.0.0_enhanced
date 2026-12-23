@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -462,6 +463,25 @@ def test_backlog_with_flag_on_reports_draining_and_dead_letter_and_scope():
     assert out["scope"] == "tenant_scoped_undercount" and "RLS" in text, out
 
 
+def test_backlog_says_when_held_events_wait_for_the_streams_subjects():
+    from api.event_bus import outbox_backlog_summary
+
+    out = outbox_backlog_summary(
+        {
+            "held": 20,
+            "held_subject_not_covered": 10,
+            "dead_letter": 0,
+            "oldest_held_age_seconds": 5.0,
+            "sees_all_tenants": True,
+        },
+        flag_enabled=True,
+    )
+    assert out["held_subject_not_covered"] == 10, out
+    text = " | ".join(out["warnings"])
+    assert "10 held event(s) have a subject the live sahool stream does not take" in text, text
+    assert "sahool.events" not in text, "/readyz is unauthenticated: no subject names"
+
+
 def test_empty_backlog_has_no_warnings():
     from api.event_bus import outbox_backlog_summary
 
@@ -506,6 +526,7 @@ def client(monkeypatch):
     backlog = {
         "status": "ok",
         "held": 4,
+        "held_subject_not_covered": 3,
         "dead_letter": 1,
         "oldest_held_age_seconds": 12.5,
         "scope": "all_tenants",
@@ -615,6 +636,7 @@ def test_metrics_expose_backlog_dead_letter_and_flag_gauges(client, monkeypatch)
     text = client.get("/metrics").text
     for line in (
         "sahool_platform_outbox_held 4",
+        "sahool_platform_outbox_held_subject_not_covered 3",
         "sahool_platform_outbox_dead_letter 1",
         "sahool_platform_outbox_oldest_held_age_seconds 12.5",
         "sahool_platform_outbox_backlog_all_tenants 1",
@@ -624,6 +646,41 @@ def test_metrics_expose_backlog_dead_letter_and_flag_gauges(client, monkeypatch)
         "sahool_platform_up 1",
     ):
         assert line in text.splitlines(), f"missing gauge line {line!r}"
+
+
+def test_outbox_alerts_and_panels_read_gauges_the_platform_exposes(client):
+    """The outbox alerts read two counters that no code emitted, so held events alerted nobody."""
+    import yaml
+
+    root = Path(__file__).resolve().parents[3]
+    gauge = re.compile(r"\bsahool_\w*(?:outbox|nats)\w*")
+    groups = yaml.safe_load((root / "prometheus/alerts.yml").read_text(encoding="utf-8"))["groups"]
+    rules = {r["alert"]: r["expr"] for g in groups for r in g["rules"] if "alert" in r}
+    alerts = {
+        name: set(gauge.findall(rules[name]))
+        for name in (
+            "SahoolOutboxBacklogGrowing",
+            "SahoolOutboxSubjectNotCovered",
+            "SahoolOutboxPublishFailures",
+        )
+    }
+    assert alerts == {
+        "SahoolOutboxBacklogGrowing": {
+            "sahool_platform_outbox_oldest_held_age_seconds",
+            "sahool_platform_nats_publishers_enabled",
+        },
+        "SahoolOutboxSubjectNotCovered": {"sahool_platform_outbox_held_subject_not_covered"},
+        "SahoolOutboxPublishFailures": {"sahool_platform_outbox_dead_letter"},
+    }
+    read = {m for expr in rules.values() for m in gauge.findall(expr)}
+    for path in sorted((root / "grafana/dashboards/json").glob("*.json")):
+        for panel in json.loads(path.read_text(encoding="utf-8")).get("panels", []):
+            for target in panel.get("targets", []):
+                read.update(gauge.findall(target.get("expr", "")))
+    exposed = {
+        ln.split()[0] for ln in client.get("/metrics").text.splitlines() if ln and ln[0] != "#"
+    }
+    assert read <= exposed, f"nothing emits {sorted(read - exposed)}"
 
 
 async def test_backlog_probe_without_a_pool_is_disabled_not_zero(monkeypatch):

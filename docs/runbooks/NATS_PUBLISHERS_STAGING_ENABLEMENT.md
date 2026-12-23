@@ -119,6 +119,7 @@
 | `sahool_platform_nats_preflight_passed` | 1، إلّا لحظاتِ إعادة تشغيل الوسيط (انظر تحت الجدول) |
 | `sahool_platform_outbox_held` | ينزل إلى ما يقارب الصفر ويبقى قريباً منه |
 | `sahool_platform_outbox_oldest_held_age_seconds` | ثوانٍ لا دقائق بعد التصريف |
+| `sahool_platform_outbox_held_subject_not_covered` | 0. غيرُ الصفر: مواضيعُ الدفق الحيّ أضيق من المُعلَن (انظر `stream_does_not_cover_platform_events` تحت) |
 | `sahool_platform_outbox_dead_letter` | 0. أيُّ زيادة تستوجب الفحص |
 | `sahool_platform_outbox_backlog_all_tenants` | 1 |
 | `sahool_platform_outbox_backlog_probe_ok` | 1 |
@@ -137,11 +138,13 @@
 شغّل `python -m shared.nats_stream_contract plan` (و`preflight`) قبل أيّ إجراء:
 
 - `stream_info`: يجمع ثلاث حالات: دفقٌ مفقود، أو رفضُ صلاحيّة، أو مهلةُ 3 ثوانٍ لاستدعاءٍ بطيء. **فقط إن ثبت أنّ
-  الدفق مفقود** يفشل كلّ نشر، فتنتقل الصفوف المحتجزة إلى الرسائل الميتة خلال دقيقة تقريباً (5 محاولات بتراجعٍ
-  أُسّيّ) ويبقى `/readyz` 200. افحص `sahool_platform_outbox_dead_letter` فوراً، ثمّ أعِد `FEATURE_NATS_PUBLISHERS`
-  إلى false أو أنشئ الدفق بالخطوة 2 (`apply`). أمّا المهلة فوسيطٌ بطيء، والرفض صلاحيّاتٌ تغيّرت: لا تُعِد التجهيز لهما.
-- `stream_does_not_cover_platform_events`: مواضيع الدفق لم تعد تغطّي `sahool.events.*`، فالنشر لا يجد مستجيباً
-  ويفشل، وتنتقل الصفوف إلى الرسائل الميتة كما في الدفق المفقود. صحّح المواضيع بقرار مالك (`apply` لا يعدّل دفقاً قائماً).
+  الدفق مفقود** يفشل كلّ نشر، فتبقى الصفوف محتجزة بلا محاولة محسوبة مهما طال (ADR-0050) ويرتفع
+  `sahool_platform_outbox_oldest_held_age_seconds` ويبقى `/readyz` 200. أنشئ الدفق بالخطوة 2 (`apply`) فتُصرَّف
+  بترتيبها. أمّا المهلة فوسيطٌ بطيء، والرفض صلاحيّاتٌ تغيّرت: لا تُعِد التجهيز لهما.
+- `stream_does_not_cover_platform_events`: مواضيع الدفق لم تعد تغطّي `sahool.events.*`، فتُحتجز
+  أحداثُ المواضيع التي لا يأخذها وحدها (وما بعدها في الكيان نفسه) بلا محاولة محسوبة، ويمضي غيرُها. يعدّها
+  `outbox.held_subject_not_covered` في `/readyz` والمقياسُ الذي يقابله، ويُسمّي السجلُّ الموضوع. صحّح المواضيع بقرار
+  مالك (`apply` لا يعدّل دفقاً قائماً) فتُصرَّف بترتيبها خلال نحو 15 ثانية.
 - `consumer_missing`: مستهلكٌ دائمٌ مطلوبٌ مفقود، **أو** رُفض الاستعلام عنه، أو تجاوز مهلة 3 ثوانٍ (الفحص لا يميّز بينها):
   أحد مستهلكي عامل التعلّم، أو مستهلك الإشعارات (`notif_domain_events` / `notif_domain_events_queue_v1`). شغّل
   `preflight` بهويّة المنصّة (الخطوة 4) واقرأ السجلّ الكامل قبل إعادة تشغيل أيّ شيء. إن ثبت أنّه مفقود: النشر ينجح

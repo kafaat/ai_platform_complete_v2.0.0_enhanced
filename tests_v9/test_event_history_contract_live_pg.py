@@ -5,7 +5,7 @@ Four event-contract defects were only visible against the real schema:
 * C-13: the history query ordered ``occurred_at ASC, seq ASC`` with ``LIMIT 100``, so a
   stream longer than the limit returned its *oldest* events, and replay declared a full
   rebuild from a 10000-row read with no continuation.
-* C-14: ``emit_event`` dedups on ``(tenant, type, entity, hash(payload), day)``; TASK_UPDATED
+* C-14: ``emit_event`` deduped on ``(tenant, type, entity, hash(payload), day)`` until v318; TASK_UPDATED
   carried only ``{status, field_id}``, so two real note edits on one day became one event.
 * C-17: ``events.schema_version`` (INT) was not selected; replay assumed ``"1.0"``.
 * C-18: the outbox worker read ``correlation_id`` only when ``payload`` was a dict, but

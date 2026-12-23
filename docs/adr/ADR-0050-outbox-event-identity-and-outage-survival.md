@@ -7,7 +7,7 @@
 - **Scope:** `migrations/v318_event_identity_and_trace_threads.sql`,
   `services/sahool-platform/api/event_bus.py` (`EventBus.emit`, `OutboxWorker`),
   `shared/broker_url.py` (`broker_unavailable`, `make_jetstream_publisher`).
-- **Origin:** branch `claude/outbox-event-integrity-20261223` (no PR number yet).
+- **Origin:** branch `claude/outbox-event-integrity-20261223` (PR #2013).
 
 ## Context
 
@@ -48,10 +48,11 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
    publishes `schema_version`, `correlation_id`, `causation_id` in the envelope and as the headers
    `Sahool-Schema-Version`, `Sahool-Correlation-Id`, `Sahool-Causation-Id`, plus
    `Sahool-Event-Id`, beside `Nats-Msg-Id`.
-3. **Outage is not poison.** A failure that means the broker is unreachable (timeouts, connection
-   errors, nats-py's connection family, JetStream "no responders"/503) keeps the row's
+3. **A transient fault is not poison.** A failure that means the broker is unreachable (timeouts,
+   connection errors, nats-py's connection family, JetStream "no responders"/503) keeps the row's
    `retry_count` and status, releases its lease and the rest of the batch, and pauses the relay with
-   a doubling pause bounded at 15 s. Only event-specific failures count toward the dead letter.
+   a doubling pause bounded at 15 s. A stream that does not take a valid event subject is held too,
+   for that subject alone (decision 6). Only event-specific failures count toward the dead letter.
 4. **Order per aggregate, at backlog scale** (review C-F180-03 B1). The order is that of
    `outbox_id`, the sequence value taken when the event is emitted, not the commit order: if two
    transactions emit for one aggregate without locking a common row and the later number commits
@@ -72,15 +73,25 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
    the relay gives its turn up and polls again. Only ids cross the wire inside it; payloads are
    read after it commits and nothing is published under it. Measured with a relay hung inside its
    claim: the other one claimed after 5.04 s (before: never).
-6. **"Not covered" is an attempt, not a verdict.** Only the `sahool` stream's own description
-   (`STREAM.INFO.sahool`, the one the platform's credential may ask) can say that it does not take
-   a subject. No stream, no answer, a refusal or a timeout is an outage: the row is held and spends
-   nothing, whatever other streams exist. When the stream exists and its subjects exclude the
-   event's, the publisher raises `SubjectNotCoveredError` and the row walks the ordinary five
-   attempts (4-8-16-32 s between them), then dies with `SUBJECT_NOT_COVERED` as its reason. A
-   stream that is re-created too narrow and corrected within about a minute therefore loses
-   nothing; after it, the rows are in the dead letter and can be requeued. The relay is not paused
-   and other aggregates flow.
+6. **An uncovered subject is a topology fault: hold it, and only it.** The declared stream takes
+   `sahool.>`, which contains every subject an event can have, so a live stream that refuses one
+   has been narrowed; the event is healthy. Only the `sahool` stream's own description
+   (`STREAM.INFO.sahool`, the one the platform's credential may ask) can say so. No stream, no
+   answer, a refusal or a timeout is an outage (decision 3), whatever other streams exist.
+   - *Hold.* The row keeps its `retry_count` and status for any duration, with
+     `SUBJECT_NOT_COVERED` in `last_error`. The relay leaves that subject's rows out of the claim
+     until its next check, with the same doubling pause (at most 15 s): they and what follows them
+     in their aggregates wait in order, take no place in a batch, and every other aggregate and
+     subject flows. Delivery resumes by itself once the stream takes the subject again.
+   - *Visible.* `outbox.held_subject_not_covered` and a warning in `/readyz`, the gauge
+     `sahool_platform_outbox_held_subject_not_covered`, the alert `SahoolOutboxSubjectNotCovered`,
+     and a log line that names the subject at each hold and at its return.
+   - *The event's own fault* is a subject that is no event subject at all: not a literal NATS
+     subject (an empty token, a space or control character, a `*` or `>` token) or outside
+     `sahool.events.>` (`shared.broker_url.is_event_subject`). No correct stream takes it and the
+     platform may not publish it, so it is refused before the broker is asked, counts attempts and
+     dead-letters with `SUBJECT_INVALID`. `emit_event` cannot produce one since v318, which
+     checks the type; a row written before it, or by hand, can hold one.
 
 ## Alternatives considered
 
@@ -103,16 +114,24 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
 - **Dead-letter an uncovered subject at the first answer (the second draft).** Rejected by the
   review: any other stream in the account made a two-second gap of `sahool` read as "not
   covered", and 200 of 200 healthy events died in it.
+- **Count an uncovered subject as an ordinary failed attempt (the third draft).** Rejected by the
+  second review: it only moved the limit. With the stream's subjects narrowed for 100 s, 10 of 60
+  healthy events were in the dead letter; 40 s cost nothing.
+- **Pause the whole relay for an uncovered subject.** Rejected: one narrowed subject would stop
+  every other aggregate.
 - **Make v18 skip its `CREATE` when the 11-argument form exists.** Rejected: v18 is history and its
   text is pinned by tests; a stable wrapper signature makes the re-run harmless instead.
 
 ## Consequences and limits
 
-- **Deliberate change (review C-F180-03 N2):** same-day identical-payload suppression is gone for
-  callers that pass no command id. `command_id` is a foreign key to `commands`, so a request id or
-  an `Idempotency-Key` cannot stand in for it without a commands row; no date dedup is
-  reinstated. Every caller therefore owns its replays; all 59 sites were read (appendix) and the
-  ones that emitted without a write were corrected.
+- **Deliberate contract change (review C-F180-03 N2):** the same `emit_event` call without a
+  command id, repeated on the same day, used to return NULL and now returns a second event; with
+  the same command id it still returns NULL, on any day. Both halves are pinned by
+  `tests_v9/test_entity_id_text.py`, which asserted the old answer. `command_id` is a foreign key
+  to `commands`, so a request id or an `Idempotency-Key` cannot stand in for it without a commands
+  row; no date dedup is reinstated. Every caller therefore owns its replays; all 59 sites were
+  read (appendix), the ones that emitted without a write were corrected, and the direct SQL
+  callers were read too (end of the appendix).
 - No stream at all is held, not dead-lettered, and the relay pauses; the W3-01 preflight remains
   what prevents starting without a stream.
 - `Nats-Msg-Id` dedup holds only inside the stream's 120 s duplicate window; outside it the
@@ -131,7 +150,8 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
   readers of both tables as well as writers, for as long as the backfill and the index of the held
   rows take. Measured (sent/held rows): 0/30k 0.4 s, 1M/30k 0.8 s, 2M/30k 1.5 s, 1M/300k 8.9 s,
   0/1M about 41 s; re-applying it 0.01-0.11 s. The cost follows the held rows, so apply it when the
-  backlog is small.
+  backlog is small. It waits at most 15 s for each lock (`SET LOCAL lock_timeout`, as the other
+  recent migrations do); past that it fails, leaves the schema as it was, and can be run again.
 - A manifest re-run puts v18's `emit_event` back until v318 runs again. `EventBus.emit` is not
   affected (it calls `emit_event_with_threads`); a direct caller of the 9-argument form has v18's
   day-shaped dedup for those seconds, and its rows lack the key, which the relay computes.
@@ -139,7 +159,14 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
   own five-attempt dead letter that also counts outages; it is not changed here.
 - Rollout: code before v318 keeps emitting through the 9-argument form (threads not stored); the
   relay reads the aggregate from `events` until `aggregate_key` exists, and with `NULL` threads;
-  nothing is lost in either order. Old and new producers and relays side by side: 0 out of order.
+  nothing is lost or duplicated in either order.
+- **Stop the old relays before starting the new ones if order matters during the upgrade.** An old
+  relay does not take the claim lock or keep the ready prefix, so while one runs beside new ones
+  it can publish a later event over an earlier one. Out of order, measured by the review: 5 of 800, 6 of 1,200 and 56 of
+  2,400 events with old and new relays side by side, always overtaken by an event the old relay
+  sent; `main`'s relays alone 188 of 800; new relays only, 0. Nothing was lost or duplicated in
+  any of them. Events emitted while no relay runs are held and published in order afterwards. Old
+  producers beside new relays do not break the order: the relay computes the key they do not write.
 
 ## Appendix: `_emit_domain_event` call sites without a command id
 
@@ -149,10 +176,17 @@ read for what happens when the same request arrives twice.
 | What a repeated request does | Sites (`api/routers/` unless named) |
 |---|---|
 | **Emitted although nothing was written; corrected here (8).** The event now goes with the row the statement returned, or the row is locked first | decision_record `persist_decision_if_enabled`, `record_decision` · execution_lineage `link_lineage_ref` · calibration `set_region_override`, `_append_calibration_audit` (an identical override, or deleting one that does not exist) · fields `update_season` SEASON_UPDATED (nothing to update), `delete_field` and the merge's FIELD_DELETED (two deletes at once) |
-| **Emits only on a transition or a changed row (21)** | alerts FIELD_STATE_CHANGED, `acknowledge_alert` · calibration `apply_region_adaptation_from_evidence` · decision_dispatch `record_execution_outcome` · fields FIELD_STATE_CHANGED (3 sites), FIELD_UPDATED, OFFLINE_MERGE_AUTO, FIELD_GEOMETRY_CHANGED on update, `revert_field_geometry`, the split's FIELD_DELETED, SEASON_CLOSED (2 sites) · harvest_traceability CUSTODY_EVENT_RECORDED · irrigation IRRIGATION_VALVE_STATE_CHANGED · notifications `upsert_notification_delivery` · soil_sampling `_refresh_field_state`, `transition_lab_sample` · tasks TASK_UPDATED, `create_field_task_from_work_order` |
+| **Emits only on a transition or a changed row (20)** | alerts FIELD_STATE_CHANGED, `acknowledge_alert` · calibration `apply_region_adaptation_from_evidence` · decision_dispatch `record_execution_outcome` · fields FIELD_STATE_CHANGED (3 sites), FIELD_UPDATED, OFFLINE_MERGE_AUTO, FIELD_GEOMETRY_CHANGED on update, `revert_field_geometry`, the split's FIELD_DELETED, SEASON_CLOSED (2 sites) · harvest_traceability CUSTODY_EVENT_RECORDED · notifications `upsert_notification_delivery` · soil_sampling `_refresh_field_state`, `transition_lab_sample` · tasks TASK_UPDATED, `create_field_task_from_work_order` |
 | **Writes a new row each time, refuses the repeat, or returns the stored answer before the write (26)** | `api/platform_runtime.py` ALERT_CREATED · agro_intelligence WORK_ORDER_CREATED · alerts ALERT_CREATED · decision_dispatch `execute_dispatch_endpoint` · equipment (3 sites) · farms · fields FIELD_CREATED, FIELD_GEOMETRY_CHANGED on create, SEASON_CREATED, the activity event, CROP_ROTATION_ADDED · harvest_traceability HARVEST_LOT_CREATED · inventory (2 sites) · irrigation IRRIGATION_VALVE_REGISTERED, IRRIGATION_SCHEDULE_CREATED · master_data · recommendations · soil_sampling SOIL_SAMPLE_RECORDED · weather (4 sites) · yield_map_ingestion |
+| **Emits on every request unless it carries an `Idempotency-Key` (1)** | irrigation IRRIGATION_VALVE_STATE_CHANGED (`set_valve_state`): it writes the state without comparing it to the stored one, so setting an open valve to open is a second event; only the stored answer of the same key suppresses a repeat |
 | **The request itself is the event (3)** | fields FIELD_IMAGERY_REFRESH_REQUESTED, FIELD_IMAGERY_BACKFILL_REQUESTED · internal_service AI_SUGGESTION |
 | **Left as it is (1)** | decision_record `record_outcome`: it could emit without a row only if the outcome row were deleted between two statements, and outcome rows are not deleted |
 
 A row of the third kind that a client creates twice is two rows and two events; suppressing that
 is the route's idempotency, not the outbox's.
+
+Direct SQL callers of `emit_event` without a command id, for the same question: `learning_feedback`
+(two sites), `irrigation_engineering` reconciliation, `persisted_canonical_repositories`,
+`irrigation_closed_loop_runtime` and `irrigation_execution_request_port` emit only after a row they
+inserted, or read the stored record or intent back first under a row or advisory lock. None relied
+on the same-day dedup.
