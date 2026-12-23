@@ -407,7 +407,7 @@
       "wiring_disposition": "consumed"
     },
     {
-      "capability_count": 20,
+      "capability_count": 21,
       "component_id": "soil-service",
       "domain": "soil",
       "status": {
@@ -519,7 +519,7 @@
       "wiring_disposition": "consumed"
     }
   ],
-  "fingerprint": "44ef4dbaadde6bafc877710baca76fd1426c8afbe36ac320b814b0387b779512",
+  "fingerprint": "a0cc04c2f05c9fc43c7f479215d72356f732c813dec444c91b64e3cb48f9b775",
   "note": "static declaration only — configured/activated require live readiness; the UI must degrade on live /readyz, never on this file alone",
   "schema": "sahool.runtime_capability_manifest.v1"
 }

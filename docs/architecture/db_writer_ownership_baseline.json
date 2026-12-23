@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "92935a7d8ba54accfaf6118bf76eaf6ec657adce",
+  "measured_on": "154495438bba7926521a52aa30dc63dcc0e42285",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -80,7 +80,6 @@
       "soil_readings::sahool-platform",
       "soil_reclamation_assessments::sahool-platform",
       "soil_reclamation_economics::sahool-platform",
-      "soil_regional_calibrations::sahool-platform",
       "soil_runtime_certification_evidence::sahool-platform",
       "soil_runtime_certification_runs::sahool-platform",
       "soil_salinity_products::sahool-platform",
@@ -483,6 +482,7 @@
       },
       "soil_regional_calibrations": {
         "measured_readers": [
+          "sahool-platform",
           "soil-service"
         ],
         "table_name_value_sites": [

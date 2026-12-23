@@ -1,5 +1,5 @@
 {
-  "edge_count": 1355,
+  "edge_count": 1359,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -6612,6 +6612,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/water_ledger_inputs.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observations",
+      "to": "db://soil_observations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/water_ledger_inputs.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_regional_calibrations",
+      "to": "db://soil_regional_calibrations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/farm_ledger_amounts.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -8053,6 +8073,26 @@
     },
     {
       "evidence": "services/soil-service/p4_store.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_regional_calibrations",
+      "to": "db://soil_regional_calibrations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/routers/p5_certification.py",
+      "from": "soil-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_regional_calibrations",
+      "to": "db://soil_regional_calibrations",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/soil-service/test_soil_sensor_calibration_live_pg.py",
       "from": "soil-service",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13570,7 +13610,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 742,
+    "READS": 746,
     "ROUTES_TO": 87,
     "WRITES": 454
   },
@@ -13587,8 +13627,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1197,
-      "resolved": 1196,
+      "observed": 1201,
+      "resolved": 1200,
       "unresolved_component_paths": 0
     }
   }

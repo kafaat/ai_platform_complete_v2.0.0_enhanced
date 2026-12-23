@@ -305,7 +305,7 @@ async def _evaluate_owner_calibration(artifact, t):
 # ─── SM-03: field calibration of a soil-moisture probe (candidate, then approved) ───────────────
 # Stored in soil_regional_calibrations (v165) under product_type soil_moisture_sensor_linear, one
 # row per version: approving writes a new approved row and leaves the candidate as it was. The
-# platform's water balance applies only an approved version (api/soil_moisture_calibration.py).
+# platform's water balance applies only an approved version (api/water_ledger_inputs.py).
 
 
 async def _sensor_calibration(calibration_id: str, tenant_id: str):

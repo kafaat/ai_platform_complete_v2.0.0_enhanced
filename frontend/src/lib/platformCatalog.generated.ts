@@ -14,13 +14,13 @@ export interface CatalogComponent {
   capabilityCount: number;
 }
 
-export const PLATFORM_CATALOG_FINGERPRINT = '44ef4dbaadde6bafc877710baca76fd1426c8afbe36ac320b814b0387b779512';
+export const PLATFORM_CATALOG_FINGERPRINT = 'a0cc04c2f05c9fc43c7f479215d72356f732c813dec444c91b64e3cb48f9b775';
 
 export const PLATFORM_CATALOG_COUNTS = {
   "backend_components": 33,
-  "capabilities": 849,
+  "capabilities": 850,
   "capabilities_approval_gated": 6,
-  "capabilities_field_scoped": 100,
+  "capabilities_field_scoped": 101,
   "capabilities_idempotent": 77,
   "capabilities_season_scoped": 10,
   "capabilities_tenant_scoped": 482,
@@ -29,9 +29,9 @@ export const PLATFORM_CATALOG_COUNTS = {
   "duplicate_groups_classified": 12,
   "indicator_products": 34,
   "ownership_conflicts": 0,
-  "route_rows": 1185,
+  "route_rows": 1187,
   "ui_waivers": 54,
-  "unique_method_path": 1062
+  "unique_method_path": 1064
 } as const;
 
 export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
@@ -297,7 +297,7 @@ export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
     "wiringDisposition": "consumed"
   },
   {
-    "capabilityCount": 20,
+    "capabilityCount": 21,
     "domain": "soil",
     "id": "soil-service",
     "tested": true,

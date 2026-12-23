@@ -2323,10 +2323,10 @@
     },
     {
       "kind": "router",
-      "line": 16,
+      "line": 21,
       "module": "services.soil-service.routers.p5_certification",
       "node_id": "services.soil-service.routers.p5_certification:router",
-      "route_count": 5,
+      "route_count": 7,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -3387,7 +3387,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "ebfb19033378ef8d265c5e6a564106b1dd378930a8ced280ca132cbc6a8b93aa",
+  "inventory_sha256": "d4836ce11de2a4f881519f34e2121210b088780a2080a20ae9aac34459baec66",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -5593,10 +5593,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 16,
+      "line": 21,
       "module": "services.soil-service.routers.p5_certification",
       "node_id": "services.soil-service.routers.p5_certification:router",
-      "route_count": 5,
+      "route_count": 7,
       "safe_to_delete": false,
       "symbol": "router"
     },

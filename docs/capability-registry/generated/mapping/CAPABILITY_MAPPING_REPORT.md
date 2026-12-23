@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **47**
-- Files scanned: **8249**
+- Files scanned: **8255**
 - Ambiguous artifacts queued: **294**
-- Unmapped artifacts queued: **3930**
+- Unmapped artifacts queued: **3933**
 
 ## Capability coverage
 
@@ -90,7 +90,7 @@
 | SOIL-002 | soil | 13 | 32 | 14 | 12 | 3 | 1 | 10 | 7 |
 | SOIL-003 | soil | 4 | 3 | 15 | 0 | 0 | 1 | 3 | 5 |
 | SOIL-004 | soil | 3 | 6 | 7 | 0 | 0 | 0 | 0 | 3 |
-| SOIL-005 | soil | 7 | 0 | 0 | 8 | 0 | 0 | 2 | 3 |
+| SOIL-005 | soil | 8 | 0 | 0 | 9 | 0 | 0 | 4 | 3 |
 | WX-001 | weather | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | WX-002 | weather | 15 | 21 | 6 | 38 | 8 | 1 | 23 | 7 |
 | WX-003 | weather | 2 | 6 | 4 | 0 | 0 | 0 | 1 | 4 |

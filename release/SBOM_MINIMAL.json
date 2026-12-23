@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05bfe4619777ac9c3de31c55718524124cd217cb1faa93a5a639b6bbffb2aebf"
+          "content": "3cbb68a708560e8418386ae87d343ffa806f62c302d04aa73ecab3c4929939ee"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -29365,7 +29365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0509b6436b82bb2bb6f7bc9679089f88209c75d61e507a06b11ac3d28a3b6fe9"
+          "content": "b4ab69de63631ac1fe94ba4aa1a20ba6e7e4d9c128e3b273ffe03df93f981450"
         }
       ],
       "name": "services/sahool-platform/api/phase_runtime_workers.py",
@@ -31625,7 +31625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9a58f7117030ccd2bf3d07d97812e02cfefba7430030c3156e32d3ff0b1b5739"
+          "content": "6b3ddd73f128ce90b0e347f0f937f597587297ce1eda7f2248b3854217b5920e"
         }
       ],
       "name": "services/sahool-platform/api/water_ledger_auto.py",
@@ -31645,7 +31645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7d6a97afdad3386b3db10356e2326e70360914a65b1b006e878a1148481e2f2c"
+          "content": "d2e291218f4d9fe22df0f5c7b1d96860d4ae1cb8a1dd173e6326148eeb6b05c2"
         }
       ],
       "name": "services/sahool-platform/api/water_ledger_inputs.py",
@@ -40395,6 +40395,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "cdea60f221b1024c76eb18ecdde21510fa3e259468bf39005e5196dadb37ff98"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_soil_moisture_calibration.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "0fee919043e89091257018b9e9db7edf761f9cf883a0ea0a44097d1d10d8b890"
         }
       ],
@@ -41135,7 +41145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0ccfe3ef15b9a55e373bbf74f72560d56ce54550f5943b3a766759310cf2cef6"
+          "content": "d1b3507ade3c9438f332aea5801d6a7c05c63c14a1bfc9d9a1a4a4863ee7c052"
         }
       ],
       "name": "services/sahool-platform/tests/test_water_ledger_inputs.py",
@@ -42305,7 +42315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f9f942882788e42bd4d8d15d176e62e1cd16f96a85e4333eb879880fee84cd4e"
+          "content": "2551a1df080d595d5dfea453851368a44c2433cac33797306e57435d7879992b"
         }
       ],
       "name": "services/soil-service/routers/p5_certification.py",
@@ -42349,6 +42359,16 @@
         }
       ],
       "name": "services/soil-service/routers/soil_profile.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ce847d08be352cf87cf6ac80a5e380b0281d36be666790e28b702cb568031869"
+        }
+      ],
+      "name": "services/soil-service/sensor_calibration.py",
       "type": "file"
     },
     {
@@ -42959,6 +42979,16 @@
         }
       ],
       "name": "services/soil-service/test_soil_sampling_plan_origin.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "925458a17a67f8fcba6313bfa863a9f73f0aa9357657b17501ff9a45a5952579"
+        }
+      ],
+      "name": "services/soil-service/test_soil_sensor_calibration_live_pg.py",
       "type": "file"
     },
     {

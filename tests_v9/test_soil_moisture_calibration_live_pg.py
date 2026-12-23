@@ -40,9 +40,9 @@ ZONE = {"field_capacity": 0.30, "wilting_point": 0.15, "taw_mm": 90.0, "raw_mm":
 def _module():
     if str(PLATFORM) not in sys.path:
         sys.path.insert(0, str(PLATFORM))
-    from api import soil_moisture_calibration
+    from api import water_ledger_inputs
 
-    return soil_moisture_calibration
+    return water_ledger_inputs
 
 
 def _payload(**over):

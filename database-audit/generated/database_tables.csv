@@ -314,7 +314,7 @@ soil_lab_tests,v50_soil_lab_tests.sql,54,True,True,True,True,True,,1,1,1,False,F
 soil_learning_attributions,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,4,4
 soil_learning_datasets,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,3,2
 soil_observation_supersessions,v159_soil_observation_supersession_current_pointer.sql,164,True,True,True,True,True,,0,0,0,False,False,4,3
-soil_observations,v155_soil_observations_profiles.sql,160,True,True,True,True,True,,0,0,0,False,False,6,4
+soil_observations,v155_soil_observations_profiles.sql,160,True,True,True,True,True,,0,0,0,False,False,7,4
 soil_outcome_records,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,1,4
 soil_production_certifications,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,0,0
 soil_profile_current,v159_soil_observation_supersession_current_pointer.sql,164,True,True,True,True,True,,0,0,0,False,False,4,2
@@ -325,7 +325,7 @@ soil_reclamation_assessments,v163_soil_p3_assessment_products.sql,168,True,True,
 soil_reclamation_economics,v163_soil_p3_assessment_products.sql,168,True,True,False,False,True,,0,0,0,False,True,0,0
 soil_reconciliation_checkpoints,v157_soil_projection_jobs_reconciliation.sql,162,True,True,True,True,True,,0,0,0,False,False,0,0
 soil_reconciliation_deferrals,v231_soil_reconciliation_deferrals.sql,228,True,True,True,True,True,,1,1,1,True,False,0,0
-soil_regional_calibrations,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,1,0
+soil_regional_calibrations,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,4,0
 soil_runtime_certification_evidence,v166_soil_p6_runtime_certification.sql,171,True,True,True,True,True,,0,0,0,False,False,0,0
 soil_runtime_certification_runs,v166_soil_p6_runtime_certification.sql,171,True,True,True,True,True,,0,0,0,False,False,0,0
 soil_salinity_products,v162_soil_p2_spatial_products.sql,167,True,True,False,False,True,,0,0,0,False,True,0,0

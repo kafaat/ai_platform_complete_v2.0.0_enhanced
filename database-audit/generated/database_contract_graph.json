@@ -22041,6 +22041,7 @@
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/freshness_store.py",
+        "services/sahool-platform/api/water_ledger_inputs.py",
         "services/soil-service/p1_store.py",
         "services/soil-service/p4_measurements.py",
         "services/soil-service/soil_store.py",
@@ -22376,7 +22377,10 @@
     },
     {
       "code_readers": [
-        "services/soil-service/p4_store.py"
+        "services/sahool-platform/api/water_ledger_inputs.py",
+        "services/soil-service/p4_store.py",
+        "services/soil-service/routers/p5_certification.py",
+        "services/soil-service/test_soil_sensor_calibration_live_pg.py"
       ],
       "code_writers": [],
       "created_in": "v165_soil_p5_validation_calibration_certification.sql",

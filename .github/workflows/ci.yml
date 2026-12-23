@@ -1625,7 +1625,8 @@ jobs:
             services/soil-service/test_soil_p5_history.py \
             services/soil-service/test_p4_owner_measurement_pg.py \
             services/soil-service/test_soil_p5_dataset_readback.py \
-            services/soil-service/test_soil_p4_learning_owner.py
+            services/soil-service/test_soil_p4_learning_owner.py \
+            services/soil-service/test_soil_sensor_calibration_live_pg.py
       - name: IRR-F01 fresh-schema certification (Gate A + Gate B1)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test

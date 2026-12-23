@@ -143,7 +143,7 @@ def test_an_approved_version_cannot_be_approved_again(sc):
 
 def test_the_soil_service_and_the_water_balance_agree_on_the_product_type(sc):
     sys.path.insert(0, str(ROOT / "services/sahool-platform"))
-    from api.soil_moisture_calibration import PRODUCT_TYPE, calibration_problem
+    from api.water_ledger_inputs import PRODUCT_TYPE, calibration_problem
 
     assert sc.PRODUCT_TYPE == PRODUCT_TYPE
     cand = sc.candidate(calibration_id="smc_1", field_id="f1", request=_request(), now=NOW)

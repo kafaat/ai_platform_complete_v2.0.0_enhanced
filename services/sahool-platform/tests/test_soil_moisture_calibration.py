@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from api.soil_moisture_calibration import (
+from api.water_ledger_auto import compute_daily_ledger_entry
+from api.water_ledger_inputs import (
     PRODUCT_TYPE,
     apply_calibration,
     balance_disagreement,
@@ -12,7 +13,6 @@ from api.soil_moisture_calibration import (
     irrigation_response,
     select_calibration,
 )
-from api.water_ledger_auto import compute_daily_ledger_entry
 
 pytestmark = pytest.mark.unit
 

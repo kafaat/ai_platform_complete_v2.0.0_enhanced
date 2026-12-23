@@ -129,6 +129,7 @@ DEC-003,api,POST /v1/approvals/approve @ services/ai_agronomist/main.py:201,2,ap
 DEC-003,api,POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42,2,applied
 DEC-003,api,POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:891,3,applied
 DEC-003,api,POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2550,3,applied
+DEC-003,api,POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:364,2,applied
 DEC-003,api,POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:91,2,applied
 DEC-003,mobile,mobile/sahool_app/lib/features/tasks/presentation/inspection_review_panel.dart,2,applied
 DEC-003,service,services/decision-service/main.py,10,applied
@@ -282,8 +283,10 @@ DEC-009,api,POST /api/v1/calibration/{region}/override @ services/sahool-platfor
 DEC-009,api,POST /api/v1/calibration/{region}/propose-values @ services/sahool-platform/api/routers/calibration.py:435,2,applied
 DEC-009,api,POST /api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:609,2,applied
 DEC-009,api,POST /v1/learning/evaluation-runs @ services/decision-service/main.py:2412,3,applied
-DEC-009,api,POST /v1/soil/calibrations/build @ services/soil-service/routers/p5_certification.py:52,2,applied
-DEC-009,api,POST /v1/soil/calibrations/{calibration_id}/evaluate @ services/soil-service/routers/p5_certification.py:125,2,applied
+DEC-009,api,POST /v1/soil/calibrations/build @ services/soil-service/routers/p5_certification.py:57,2,applied
+DEC-009,api,POST /v1/soil/calibrations/{calibration_id}/evaluate @ services/soil-service/routers/p5_certification.py:130,2,applied
+DEC-009,api,POST /v1/soil/fields/{field_id}/sensor-calibrations @ services/soil-service/routers/p5_certification.py:346,2,applied
+DEC-009,api,POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:364,2,applied
 DEC-009,service,services/decision-service/main.py,10,applied
 DEC-009,test,services/decision-service/tests/test_wx11_1_calibration_dataset.py,3,applied
 DEC-009,test,services/sahool-platform/tests/test_calibration_audit_endpoint.py,3,applied
@@ -292,8 +295,10 @@ DEC-009,test,services/sahool-platform/tests/test_calibration_override_endpoints.
 DEC-009,test,services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py,3,applied
 DEC-009,test,services/sahool-platform/tests/test_nutrient_calibration.py,3,applied
 DEC-009,test,services/sahool-platform/tests/test_prediction_calibration.py,3,applied
+DEC-009,test,services/sahool-platform/tests/test_soil_moisture_calibration.py,3,applied
 DEC-009,test,services/soil-service/test_soil_p5_calibration_evaluation_owner.py,3,applied
 DEC-009,test,services/soil-service/test_soil_p5_calibration_owner_readback.py,3,applied
+DEC-009,test,services/soil-service/test_soil_sensor_calibration_live_pg.py,3,applied
 DEC-009,test,tests_v9/test_adaptive_calibration.py,3,applied
 DEC-009,test,tests_v9/test_calibration.py,3,applied
 DEC-009,test,tests_v9/test_calibration_audit_events.py,3,applied
@@ -301,6 +306,8 @@ DEC-009,test,tests_v9/test_calibration_audit_migration.py,3,applied
 DEC-009,test,tests_v9/test_calibration_candidate_product_wiring.py,3,applied
 DEC-009,test,tests_v9/test_calibration_ingest.py,3,applied
 DEC-009,test,tests_v9/test_calibration_override.py,3,applied
+DEC-009,test,tests_v9/test_soil_moisture_calibration_live_pg.py,3,applied
+DEC-009,test,tests_v9/test_soil_sensor_calibration.py,3,applied
 DEC-009,ui,frontend/src/services/api/calibration.ts,2,applied
 DEC-010,api,POST /api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:879,2,applied
 DEC-010,api,POST /api/v1/learning/activation-requests @ services/sahool-platform/api/routers/decision_review.py:705,4,applied
@@ -844,7 +851,7 @@ FM-003,api,POST /v1/fields/{field_id}/soil/sampling-plans @ services/soil-servic
 FM-003,api,POST /v1/fields/{field_id}/soil/soilgrids-spatial @ services/soil-service/routers/p1_products.py:34,4,applied
 FM-003,api,POST /v1/fields/{field_id}/soil/terrain-derivatives @ services/soil-service/routers/p2_products.py:69,4,applied
 FM-003,api,POST /v1/fields/{field_id}/soil/texture-probability @ services/soil-service/routers/p2_products.py:87,4,applied
-FM-003,api,POST /v1/fields/{field_id}/soil/validations @ services/soil-service/routers/p5_certification.py:37,4,applied
+FM-003,api,POST /v1/fields/{field_id}/soil/validations @ services/soil-service/routers/p5_certification.py:42,4,applied
 FM-003,api,POST /v1/fields/{field_id}/soil/verifications @ services/soil-service/routers/p4_workflow.py:113,4,applied
 FM-003,api,POST /v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2602,2,applied
 FM-003,api,POST /v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2643,2,applied
@@ -862,6 +869,8 @@ FM-003,api,POST /v1/learning/rollout-plans/{rollout_plan_id}/receipt @ services/
 FM-003,api,POST /v1/learning/runtime-schedules @ services/decision-service/main.py:3200,2,applied
 FM-003,api,POST /v1/reports/weekly-field-insights @ services/vegetation-analysis-service/routers/insights.py:45,2,applied
 FM-003,api,POST /v1/segment @ services/field-segmentation/main.py:602,2,applied
+FM-003,api,POST /v1/soil/fields/{field_id}/sensor-calibrations @ services/soil-service/routers/p5_certification.py:346,4,applied
+FM-003,api,POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:364,4,applied
 FM-003,api,PUT /api/v1/fields/{field_id} @ services/sahool-platform/api/routers/fields.py:1171,4,applied
 FM-003,mobile,mobile/sahool_app/lib/core/widgets/form_fields.dart,2,applied
 FM-003,mobile,mobile/sahool_app/lib/core/widgets/ops_date_field.dart,2,applied
@@ -1676,16 +1685,21 @@ INT-002,test,tests_v9/test_outbox_requires_jetstream_ack.py,3,applied
 INT-003,api,POST /v1/phase9/autonomy/iot/dispatch/preview @ services/sahool-platform/api/phase9_autonomous_farm_os.py:217,2,applied
 INT-003,api,POST /v1/phase9/autonomy/iot/dispatch/simulate @ services/sahool-platform/api/phase9_autonomous_farm_os.py:230,2,applied
 INT-003,api,POST /v1/phase9/autonomy/iot/telemetry/verify @ services/sahool-platform/api/phase9_autonomous_farm_os.py:251,2,applied
+INT-003,api,POST /v1/soil/fields/{field_id}/sensor-calibrations @ services/soil-service/routers/p5_certification.py:346,2,applied
+INT-003,api,POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:364,2,applied
 INT-003,mobile,mobile/sahool_app/lib/features/devices/presentation/widgets/sensor_chart.dart,2,applied
 INT-003,service,services/actuator-service/main.py,10,applied
 INT-003,test,services/sahool-platform/tests/test_sensor_intake.py,3,applied
 INT-003,test,services/sahool-platform/tests/test_water_twin_sensor_join.py,3,applied
+INT-003,test,services/soil-service/test_soil_sensor_calibration_live_pg.py,3,applied
 INT-003,test,tests/runtime/test_phase9_iot_execution_runtime.py,3,applied
 INT-003,test,tests_v9/test_iot_devices.py,3,applied
 INT-003,test,tests_v9/test_mqtt_acl_template.py,3,applied
 INT-003,test,tests_v9/test_mqtt_anonymous_off_guard.py,3,applied
 INT-003,test,tests_v9/test_sensor_confidence_shape.py,3,applied
 INT-003,test,tests_v9/test_sensor_telemetry_consumer_reachability.py,3,applied
+INT-003,test,tests_v9/test_soil_sensor_calibration.py,3,applied
+INT-003,test,tests_v9/test_water_ledger_calibrated_sensor_live_pg.py,3,applied
 IRR-001,service,services/sahool-platform/api/main.py,10,applied
 IRR-001,test,services/sahool-platform/tests/test_canonical_well_capability.py,3,applied
 IRR-002,api,POST /v1/soil/irrigation-water/samples @ services/soil-service/routers/p1_products.py:123,2,applied

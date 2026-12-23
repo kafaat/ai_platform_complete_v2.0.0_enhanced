@@ -14328,6 +14328,26 @@
     },
     {
       "approval_required": false,
+      "capability_id": "soil-service.soil.fields.field_id",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /v1/soil/fields/{field_id}/sensor-calibrations",
+        "POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
+      "owner": "soil-service",
+      "producer": "soil-service",
+      "required_context": [
+        "field"
+      ]
+    },
+    {
+      "approval_required": false,
       "capability_id": "soil-service.soil.ingest",
       "consumers": [
         "frontend"
@@ -17989,9 +18009,9 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 849,
+    "capabilities": 850,
     "capabilities_approval_gated": 6,
-    "capabilities_field_scoped": 100,
+    "capabilities_field_scoped": 101,
     "capabilities_idempotent": 77,
     "capabilities_season_scoped": 10,
     "capabilities_tenant_scoped": 482,
@@ -18000,9 +18020,9 @@
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1185,
+    "route_rows": 1187,
     "ui_waivers": 54,
-    "unique_method_path": 1062
+    "unique_method_path": 1064
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18264,7 +18284,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "44ef4dbaadde6bafc877710baca76fd1426c8afbe36ac320b814b0387b779512",
+  "fingerprint": "a0cc04c2f05c9fc43c7f479215d72356f732c813dec444c91b64e3cb48f9b775",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18318,14 +18338,14 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1355,
+      "edge_count": 1359,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 65,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 742,
+        "READS": 746,
         "ROUTES_TO": 87,
         "WRITES": 454
       }

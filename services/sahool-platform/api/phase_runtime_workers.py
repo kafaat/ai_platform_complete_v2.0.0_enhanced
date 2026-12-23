@@ -619,11 +619,6 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
     from zoneinfo import ZoneInfo
 
     from api.soil_enrichment import extract_texture, latest_lab_texture_row
-    from api.soil_moisture_calibration import (
-        balance_disagreement,
-        calibrated_sensor_prior,
-        irrigation_response,
-    )
     from api.water_ledger_auto import (
         AUTO_CREATED_BY,
         compute_daily_ledger_entry,
@@ -635,10 +630,13 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
     from api.water_ledger_inputs import (
         RAIN_RECONCILE_WINDOW_DAYS,
         RAIN_SOURCE_FORECAST,
+        balance_disagreement,
+        calibrated_sensor_prior,
         daily_kc,
         et0_product_is_reference,
         et0_weather_inputs,
         field_elevation_m,
+        irrigation_response,
         ledger_root_zone,
         observed_rain_by_date,
         rain_provenance,

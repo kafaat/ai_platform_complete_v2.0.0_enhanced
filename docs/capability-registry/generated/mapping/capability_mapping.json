@@ -15,25 +15,25 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8249,
+    "files_scanned": 8255,
     "files_by_kind": {
-      "backend": 1349,
+      "backend": 1350,
       "database": 400,
       "governance": 92,
       "mobile": 429,
       "other": 2348,
-      "tests": 3005,
+      "tests": 3010,
       "web": 626
     },
-    "unmapped_artifacts": 3930,
+    "unmapped_artifacts": 3933,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4556,
+      "python_functional": 4562,
       "raw": 3693
     },
-    "test_dependency_files": 2336,
-    "test_dependency_edges": 7363,
-    "test_dependency_bounded_files": 1366,
+    "test_dependency_files": 2341,
+    "test_dependency_edges": 7376,
+    "test_dependency_bounded_files": 1370,
     "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
@@ -1859,7 +1859,7 @@
           "score": 14
         },
         {
-          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1066",
+          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1110",
           "score": 12
         },
         {
@@ -1871,19 +1871,19 @@
           "score": 12
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:573",
+          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:574",
           "score": 12
         },
         {
-          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:446",
+          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:447",
           "score": 12
         },
         {
-          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:512",
+          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:513",
           "score": 12
         },
         {
-          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:291",
+          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:292",
           "score": 12
         },
         {
@@ -9296,7 +9296,7 @@
           "score": 10
         },
         {
-          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1066",
+          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1110",
           "score": 9
         },
         {
@@ -9312,19 +9312,19 @@
           "score": 9
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:573",
+          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:574",
           "score": 9
         },
         {
-          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:446",
+          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:447",
           "score": 9
         },
         {
-          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:512",
+          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:513",
           "score": 9
         },
         {
-          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:291",
+          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:292",
           "score": 9
         }
       ],
@@ -33340,6 +33340,14 @@
           ]
         },
         {
+          "path": "services/sahool-platform/api/water_ledger_inputs.py",
+          "score": 12,
+          "signals": [
+            "content:field capacity",
+            "content:wilting point"
+          ]
+        },
+        {
           "path": "services/soil-service/p1_products.py",
           "score": 12,
           "signals": [
@@ -33420,6 +33428,10 @@
           "score": 9
         },
         {
+          "value": "crop_kc.stage @ services/sahool-platform/tests/test_water_ledger_inputs.py:213",
+          "score": 8
+        },
+        {
           "value": "soil-profile.v1 @ shared/contracts/soil/soil_profile_snapshot.v1.schema.json:243",
           "score": 8
         }
@@ -33427,6 +33439,14 @@
       "web": [],
       "mobile": [],
       "tests": [
+        {
+          "path": "services/sahool-platform/tests/test_soil_moisture_calibration.py",
+          "score": 12,
+          "signals": [
+            "content:field capacity",
+            "content:wilting point"
+          ]
+        },
         {
           "path": "tests_v9/test_soil_hydraulic_projection_live_pg.py",
           "score": 12,
@@ -33438,6 +33458,14 @@
         {
           "path": "tests_v9/test_soil_jsonb_stores_live_pg.py",
           "score": 9,
+          "signals": [
+            "content:field capacity",
+            "content:wilting point"
+          ]
+        },
+        {
+          "path": "services/sahool-platform/tests/test_water_ledger_inputs.py",
+          "score": 8,
           "signals": [
             "content:field capacity",
             "content:wilting point"
@@ -33460,13 +33488,13 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 7,
+        "backend": 8,
         "routes": 0,
         "database": 0,
-        "events": 8,
+        "events": 9,
         "web": 0,
         "mobile": 0,
-        "tests": 2,
+        "tests": 4,
         "governance": 0,
         "other_evidence": 1
       },
@@ -33792,7 +33820,7 @@
           "score": 10
         },
         {
-          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1066",
+          "value": "decision.water_deficit @ services/sahool-platform/api/phase_runtime_workers.py:1110",
           "score": 10
         },
         {
@@ -33812,7 +33840,7 @@
           "score": 10
         },
         {
-          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:573",
+          "value": "sahool.actuator.dispatch.requested @ services/sahool-platform/api/phase_runtime_workers.py:574",
           "score": 10
         },
         {
@@ -33820,15 +33848,15 @@
           "score": 10
         },
         {
-          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:446",
+          "value": "sahool.model.promotion.requested @ services/sahool-platform/api/phase_runtime_workers.py:447",
           "score": 10
         },
         {
-          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:512",
+          "value": "sahool.model.rollback.requested @ services/sahool-platform/api/phase_runtime_workers.py:513",
           "score": 10
         },
         {
-          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:291",
+          "value": "sahool.plugin.execution.requested @ services/sahool-platform/api/phase_runtime_workers.py:292",
           "score": 10
         },
         {
@@ -43300,10 +43328,6 @@
       "kind": "backend"
     },
     {
-      "path": "services/sahool-platform/api/water_ledger_inputs.py",
-      "kind": "backend"
-    },
-    {
       "path": "services/sahool-platform/api/water_twin.py",
       "kind": "backend"
     },
@@ -46044,10 +46068,6 @@
       "kind": "tests"
     },
     {
-      "path": "services/sahool-platform/tests/test_water_ledger_inputs.py",
-      "kind": "tests"
-    },
-    {
       "path": "services/sahool-platform/tests/test_water_twin_sensor_join.py",
       "kind": "tests"
     },
@@ -46348,6 +46368,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/soil-service/sensor_calibration.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/soil-service/soil_science.py",
       "kind": "backend"
     },
@@ -46549,6 +46573,10 @@
     },
     {
       "path": "services/soil-service/test_soil_router_decomposition_guard.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/soil-service/test_soil_sensor_calibration_live_pg.py",
       "kind": "tests"
     },
     {
@@ -50636,6 +50664,10 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_soil_moisture_calibration_live_pg.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_soil_moisture_eligibility_policy.py",
       "kind": "tests"
     },
@@ -50661,6 +50693,10 @@
     },
     {
       "path": "tests_v9/test_soil_script_entrypoint.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_soil_sensor_calibration.py",
       "kind": "tests"
     },
     {
@@ -51113,6 +51149,10 @@
     },
     {
       "path": "tests_v9/test_water_ledger_age_limit.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_water_ledger_calibrated_sensor_live_pg.py",
       "kind": "tests"
     },
     {
@@ -76303,6 +76343,24 @@
       "unresolved": []
     },
     {
+      "test": "services/sahool-platform/tests/test_soil_moisture_calibration.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/water_ledger_auto.py",
+          "kind": "import",
+          "line": 6
+        },
+        {
+          "source": "services/sahool-platform/api/water_ledger_inputs.py",
+          "kind": "import",
+          "line": 7
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "services/sahool-platform/tests/test_soil_p3_proxy_exact_path_witness.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -77666,22 +77724,22 @@
         {
           "source": "services/sahool-platform/api/canonical_root_zone_profile.py",
           "kind": "import",
-          "line": 128
+          "line": 130
         },
         {
           "source": "services/sahool-platform/api/phase_runtime_workers.py",
           "kind": "source_read",
-          "line": 199
+          "line": 201
         },
         {
           "source": "services/sahool-platform/api/season_simulation.py",
           "kind": "import",
-          "line": 378
+          "line": 380
         },
         {
           "source": "services/sahool-platform/api/water_balance.py",
           "kind": "import",
-          "line": 413
+          "line": 415
         },
         {
           "source": "services/sahool-platform/api/water_ledger_auto.py",
@@ -77696,7 +77754,7 @@
         {
           "source": "services/weather-service/et0.py",
           "kind": "loader",
-          "line": 225
+          "line": 227
         }
       ],
       "unresolved": []
@@ -80191,6 +80249,24 @@
           "source": "services/soil-service/plan_origin.py",
           "kind": "import",
           "line": 24
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/soil-service/test_soil_sensor_calibration_live_pg.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/water_ledger_inputs.py",
+          "kind": "import",
+          "line": 91
+        },
+        {
+          "source": "services/soil-service/main.py",
+          "kind": "import",
+          "line": 16
         }
       ],
       "unresolved": []
@@ -94623,7 +94699,7 @@
         {
           "source": "services/sahool-platform/api/water_ledger_auto.py",
           "kind": "import",
-          "line": 256
+          "line": 257
         },
         {
           "source": "services/sahool-platform/api/water_ledger_compute.py",
@@ -103782,7 +103858,7 @@
         {
           "source": "scripts/architecture/build_platform_catalog.py",
           "kind": "loader",
-          "line": 344
+          "line": 348
         },
         {
           "source": "scripts/architecture/build_platform_catalog.py",
@@ -111057,6 +111133,24 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_soil_moisture_calibration_live_pg.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 43
+        },
+        {
+          "source": "services/sahool-platform/api/water_ledger_inputs.py",
+          "kind": "import",
+          "line": 43
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_soil_moisture_eligibility_policy.py",
       "bounded": false,
       "unbounded_reasons": [
@@ -111353,6 +111447,29 @@
           "source": "services/soil-service/soilgrids_client.py",
           "kind": "loader",
           "line": 28
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_soil_sensor_calibration.py",
+      "bounded": true,
+      "unbounded_reasons": [],
+      "edges": [
+        {
+          "source": "services/sahool-platform/api/water_ledger_inputs.py",
+          "kind": "import",
+          "line": 146
+        },
+        {
+          "source": "services/soil-service/sensor_calibration.py",
+          "kind": "loader",
+          "line": 20
+        },
+        {
+          "source": "services/soil-service/sensor_calibration.py",
+          "kind": "source_read",
+          "line": 21
         }
       ],
       "unresolved": []
@@ -114822,6 +114939,36 @@
           "source": "shared/contracts/soil/moisture_policy.py",
           "kind": "import",
           "line": 29
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_water_ledger_calibrated_sensor_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "conftest.py",
+          "kind": "import",
+          "line": 63
+        },
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 63
+        },
+        {
+          "source": "services/sahool-platform/api/water_ledger_inputs.py",
+          "kind": "import",
+          "line": 63
+        },
+        {
+          "source": "tests_v9/test_water_ledger_et0_provenance_live_pg.py",
+          "kind": "import",
+          "line": 22
         }
       ],
       "unresolved": []

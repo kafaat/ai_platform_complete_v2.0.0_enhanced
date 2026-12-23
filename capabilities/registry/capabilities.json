@@ -455,7 +455,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "apis": 249,
+        "apis": 251,
         "tests": 186,
         "mobile_consumers": 49
       }
@@ -5163,6 +5163,7 @@
         "POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42",
         "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:891",
         "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2550",
+        "POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:364",
         "POST /v1/soil/sampling-plans/{plan_id}/approve @ services/soil-service/routers/p1_products.py:91"
       ],
       "ui_consumers": [],
@@ -5250,7 +5251,7 @@
           "path": "migrations/v301_calibration_evidence_review_boundary.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=33, tests=25, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=34, tests=25, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -5685,8 +5686,10 @@
         "POST /api/v1/calibration/{region}/propose-values @ services/sahool-platform/api/routers/calibration.py:435",
         "POST /api/v1/learning/evaluation-runs @ services/sahool-platform/api/routers/decision_review.py:609",
         "POST /v1/learning/evaluation-runs @ services/decision-service/main.py:2412",
-        "POST /v1/soil/calibrations/build @ services/soil-service/routers/p5_certification.py:52",
-        "POST /v1/soil/calibrations/{calibration_id}/evaluate @ services/soil-service/routers/p5_certification.py:125"
+        "POST /v1/soil/calibrations/build @ services/soil-service/routers/p5_certification.py:57",
+        "POST /v1/soil/calibrations/{calibration_id}/evaluate @ services/soil-service/routers/p5_certification.py:130",
+        "POST /v1/soil/fields/{field_id}/sensor-calibrations @ services/soil-service/routers/p5_certification.py:346",
+        "POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:364"
       ],
       "ui_consumers": [
         "frontend/src/services/api/calibration.ts"
@@ -5700,15 +5703,19 @@
         "services/sahool-platform/tests/test_irrigation_calibration_finite_inputs.py",
         "services/sahool-platform/tests/test_nutrient_calibration.py",
         "services/sahool-platform/tests/test_prediction_calibration.py",
+        "services/sahool-platform/tests/test_soil_moisture_calibration.py",
         "services/soil-service/test_soil_p5_calibration_evaluation_owner.py",
         "services/soil-service/test_soil_p5_calibration_owner_readback.py",
+        "services/soil-service/test_soil_sensor_calibration_live_pg.py",
         "tests_v9/test_adaptive_calibration.py",
         "tests_v9/test_calibration.py",
         "tests_v9/test_calibration_audit_events.py",
         "tests_v9/test_calibration_audit_migration.py",
         "tests_v9/test_calibration_candidate_product_wiring.py",
         "tests_v9/test_calibration_ingest.py",
-        "tests_v9/test_calibration_override.py"
+        "tests_v9/test_calibration_override.py",
+        "tests_v9/test_soil_moisture_calibration_live_pg.py",
+        "tests_v9/test_soil_sensor_calibration.py"
       ],
       "runtime": {
         "metrics": [],
@@ -5754,7 +5761,7 @@
           "path": "migrations/v302_irrigation_raw_calibration_activation.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=21, tests=16, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=23, tests=20, ui=1, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -6568,7 +6575,9 @@
       "apis": [
         "POST /v1/phase9/autonomy/iot/dispatch/preview @ services/sahool-platform/api/phase9_autonomous_farm_os.py:217",
         "POST /v1/phase9/autonomy/iot/dispatch/simulate @ services/sahool-platform/api/phase9_autonomous_farm_os.py:230",
-        "POST /v1/phase9/autonomy/iot/telemetry/verify @ services/sahool-platform/api/phase9_autonomous_farm_os.py:251"
+        "POST /v1/phase9/autonomy/iot/telemetry/verify @ services/sahool-platform/api/phase9_autonomous_farm_os.py:251",
+        "POST /v1/soil/fields/{field_id}/sensor-calibrations @ services/soil-service/routers/p5_certification.py:346",
+        "POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve @ services/soil-service/routers/p5_certification.py:364"
       ],
       "ui_consumers": [],
       "mobile_consumers": [
@@ -6577,12 +6586,15 @@
       "tests": [
         "services/sahool-platform/tests/test_sensor_intake.py",
         "services/sahool-platform/tests/test_water_twin_sensor_join.py",
+        "services/soil-service/test_soil_sensor_calibration_live_pg.py",
         "tests/runtime/test_phase9_iot_execution_runtime.py",
         "tests_v9/test_iot_devices.py",
         "tests_v9/test_mqtt_acl_template.py",
         "tests_v9/test_mqtt_anonymous_off_guard.py",
         "tests_v9/test_sensor_confidence_shape.py",
-        "tests_v9/test_sensor_telemetry_consumer_reachability.py"
+        "tests_v9/test_sensor_telemetry_consumer_reachability.py",
+        "tests_v9/test_soil_sensor_calibration.py",
+        "tests_v9/test_water_ledger_calibrated_sensor_live_pg.py"
       ],
       "runtime": {
         "metrics": [],
@@ -6616,7 +6628,7 @@
           "path": "services/actuator-service/mqtt_transport.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=3, tests=8, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=5, tests=11, ui=0, mobile=1. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": "5",
