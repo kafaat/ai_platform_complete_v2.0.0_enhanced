@@ -5,7 +5,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 101,
+      "line": 178,
       "method": "GET",
       "path": "/runtime-identity",
       "function": "runtime_evidence_identity"
@@ -13,7 +13,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 275,
+      "line": 533,
       "method": "POST",
       "path": "/v1/recommend",
       "function": "recommend"
@@ -21,7 +21,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 340,
+      "line": 605,
       "method": "POST",
       "path": "/v1/simulate",
       "function": "simulate"
@@ -29,7 +29,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 353,
+      "line": 619,
       "method": "POST",
       "path": "/v1/plan",
       "function": "plan"
@@ -37,7 +37,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 369,
+      "line": 639,
       "method": "POST",
       "path": "/v1/replay/verify",
       "function": "replay_verify"

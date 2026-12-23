@@ -21,7 +21,7 @@
     "architecture_domain": "simulation-experimental",
     "component_kind": "service",
     "python_files": 18,
-    "python_loc": 2740,
+    "python_loc": 3026,
     "tests": 5,
     "routes": 9,
     "main": "services/agriai-engine/main.py",

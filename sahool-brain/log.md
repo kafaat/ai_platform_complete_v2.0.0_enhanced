@@ -12682,3 +12682,28 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 **إيصالات أخرى في الفترة (رسائل جلسة المختبر).** `1998-v1` راسب بخطر منخفض (Security Scan وحده؛ إصلاح ساعة اختبارات حلقة الري سليم: نافذة 21:00–21:02 UTC تعيد الإخفاقات الثلاثة) ثمّ `1998-v2` ناجح؛ `2000-v1` راسب (بصمات release لم يُعَد توليدها) ثمّ `2000-v2` ناجح؛ `main-4acde0a9-post-v1` و`main-f3ad039e-post-v1` و`main-86a20e66-post-v1` ناجحة بخطر منخفض.
 
 **ما ليس مسجَّلاً فجوةً.** الحدود أعلاه، وعيب الساعة في اختبار الري قبل [#1998](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/1998): لم تُسجَّل في `gaps/registry.md` لأنّ المالك لم يقرّر تسجيلها. لا تغيير في حالة أيّ فجوة. والاستثناء المؤقّت لـpillow ينتهي 2027-01-05، ويُسقط حارس انتهاء الإعفاءات البناء بعده إن لم يُجدَّد أو يُزَل.
+
+## 2026-12-23 — AI-N01 (الحامل C-AI-SCIENCE): تصليب محرّك AgriAI على `main` عند `c7701008`، التزامٌ محلّيّ بلا دفع
+
+الفرع المحلّيّ `claude/agriai-hardening-20261223`. القرار [ADR-0056](../docs/adr/ADR-0056-agriai-engine-bounds-isolation-execution-truth.md)، وهو مقترح. ما أُصلح:
+
+- سقوف المدخلات والأفق، و422 مُسمّى بلا صدى المدخل.
+- عزل المحاكاة: خيوطٌ محدودة بفتحات تُحرَّر عند انتهاء الخيط، ومهلة 504 بلا توصية جزئيّة.
+- 422 لكلّ مسار `ValueError` في مراحل مدخلات المُنادي.
+- قاعدة جاهزيّة/تنفيذ واحدة: الإنتاج يرفض PCSE غير المُثبَت كما يقول `/readyz`.
+- مصدر نسخة واحد.
+- `/v1/replay/verify` يقول `proves_prior_output=false`، وردود المحاكاة والخطّة والتوصية تحمل `engine_version` و`output_hash`.
+
+الفجوات في `gaps/registry.md`:
+
+- `AGRIAI-UNBOUNDED-INPUTS-AND-BLOCKING-SIMULATION-01`
+- `AGRIAI-VALUEERROR-PATHS-BARE-500-01`
+- `AGRIAI-READINESS-EXECUTION-SPLIT-01`
+- `AGRIAI-VERSION-SKEW-01`
+- `AGRIAI-REPLAY-VERIFY-OVERCLAIMS-PRIOR-OUTPUT-01`: fixed في الفرع.
+- `AGRIAI-GATEWAY-ROUTE-GRANTS-COMPUTE-WITHOUT-FARM-AUTHZ-01`: مفتوحة، وإزالة المسار مقترحة لقرار المالك أو الجسر.
+
+لم يُنفَّذ:
+
+- معايرة WOFOST (AGR-06، SIM-GOLDEN-01): عملٌ علميّ يحتاج بيانات حقل وحصاد محلّيّة.
+- أيّ تغيير في المصادقة.

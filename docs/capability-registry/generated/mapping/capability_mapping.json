@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 47,
-    "files_scanned": 8249,
+    "files_scanned": 8251,
     "files_by_kind": {
       "backend": 1349,
       "database": 400,
       "governance": 92,
       "mobile": 429,
-      "other": 2348,
-      "tests": 3005,
+      "other": 2349,
+      "tests": 3006,
       "web": 626
     },
-    "unmapped_artifacts": 3930,
+    "unmapped_artifacts": 3931,
     "ambiguous_artifacts": 294,
     "files_by_reading": {
-      "python_functional": 4556,
-      "raw": 3693
+      "python_functional": 4557,
+      "raw": 3694
     },
-    "test_dependency_files": 2336,
-    "test_dependency_edges": 7361,
+    "test_dependency_files": 2337,
+    "test_dependency_edges": 7362,
     "test_dependency_bounded_files": 1366,
     "test_dependency_unresolved_relations": 22
   },
@@ -23073,7 +23073,7 @@
           "score": 8
         },
         {
-          "value": "/health @ services/agriai-engine/main.py:62",
+          "value": "/health @ services/agriai-engine/main.py:135",
           "score": 8
         },
         {
@@ -23081,7 +23081,7 @@
           "score": 8
         },
         {
-          "value": "/healthz @ services/agriai-engine/main.py:57",
+          "value": "/healthz @ services/agriai-engine/main.py:130",
           "score": 8
         },
         {
@@ -23089,11 +23089,11 @@
           "score": 8
         },
         {
-          "value": "/metrics @ services/agriai-engine/main.py:93",
+          "value": "/metrics @ services/agriai-engine/main.py:170",
           "score": 8
         },
         {
-          "value": "/readyz @ services/agriai-engine/main.py:67",
+          "value": "/readyz @ services/agriai-engine/main.py:140",
           "score": 8
         },
         {
@@ -23101,7 +23101,7 @@
           "score": 8
         },
         {
-          "value": "/runtime-identity @ services/agriai-engine/main.py:100",
+          "value": "/runtime-identity @ services/agriai-engine/main.py:177",
           "score": 8
         },
         {
@@ -23145,19 +23145,19 @@
           "score": 8
         },
         {
-          "value": "/v1/plan @ services/agriai-engine/main.py:352",
+          "value": "/v1/plan @ services/agriai-engine/main.py:618",
           "score": 8
         },
         {
-          "value": "/v1/recommend @ services/agriai-engine/main.py:274",
+          "value": "/v1/recommend @ services/agriai-engine/main.py:532",
           "score": 8
         },
         {
-          "value": "/v1/replay/verify @ services/agriai-engine/main.py:368",
+          "value": "/v1/replay/verify @ services/agriai-engine/main.py:638",
           "score": 8
         },
         {
-          "value": "/v1/simulate @ services/agriai-engine/main.py:339",
+          "value": "/v1/simulate @ services/agriai-engine/main.py:604",
           "score": 8
         },
         {
@@ -23509,6 +23509,10 @@
         },
         {
           "value": "soil.sample.recorded @ services/sahool-platform/api/event_replay.py:531",
+          "score": 8
+        },
+        {
+          "value": "weather.daily @ services/agriai-engine/main.py:356",
           "score": 8
         },
         {
@@ -25003,7 +25007,7 @@
         "backend": 63,
         "routes": 43,
         "database": 5,
-        "events": 82,
+        "events": 83,
         "web": 39,
         "mobile": 5,
         "tests": 97,
@@ -47553,6 +47557,10 @@
     },
     {
       "path": "tests_v9/test_agriai_engine_features_20260702.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_agriai_engine_hardening_adr0056.py",
       "kind": "tests"
     },
     {
@@ -85046,6 +85054,22 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_agriai_engine_hardening_adr0056.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "directory_reference",
+        "dynamic_loader"
+      ],
+      "edges": [
+        {
+          "source": "services/agriai-engine/main.py",
+          "kind": "loader",
+          "line": 60
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_agronomic_replay_shape.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -92742,7 +92766,7 @@
         {
           "source": "services/agriai-engine/main.py",
           "kind": "source_read",
-          "line": 128
+          "line": 138
         },
         {
           "source": "services/edge-inference/main.py",

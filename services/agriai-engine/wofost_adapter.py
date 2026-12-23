@@ -96,6 +96,54 @@ def sim_pcse_integration_verified() -> bool:
     }
 
 
+def production_mode() -> bool:
+    """``AGRIAI_PRODUCTION_MODE`` — القراءة الوحيدة المشتركة بين ``/readyz`` و``simulate``."""
+    return os.getenv("AGRIAI_PRODUCTION_MODE", "0").lower() in {"1", "true", "yes", "on"}
+
+
+# أوضاع التنفيذ الأربعة (AGR-03، ADR-0056). مصدرٌ واحد يقرؤه ``/readyz`` ويُطبّقه ``simulate``
+# ويُوسَم به كلّ مخرَج، فلا تقول الجاهزيّة شيئاً ويفعل التنفيذ غيره.
+EXECUTION_PCSE_VERIFIED = "pcse_verified"
+EXECUTION_PCSE_UNVERIFIED = "pcse_unverified_development"
+EXECUTION_FALLBACK = "deterministic_fallback_development"
+EXECUTION_UNAVAILABLE = "unavailable"
+
+
+def execution_mode() -> dict[str, Any]:
+    """الحقيقة الواحدة للجاهزيّة والتنفيذ: أيّ محرّكٍ سيُشغَّل الآن، أو لماذا لا يُشغَّل شيء.
+
+    - الراية مشعلة: pcse غائبة ⇒ ``unavailable``؛ التكامل مُثبَت ⇒ ``pcse_verified``؛ غير مُثبَت ⇒
+      ``pcse_unverified_development`` في التطوير وحده، و**رفضٌ في الإنتاج** (كان ``simulate`` يُشغّل
+      PCSE غير المُثبَت في الإنتاج بينما ``/readyz`` يُعلن 503).
+    - الراية مطفأة: إنتاج ⇒ ``unavailable``؛ تطوير ⇒ البديل الحتميّ الموسوم.
+
+    ``refusal`` هو نصّ ``RuntimeError`` الذي يرفعه ``simulate`` حرفيّاً (503 في main)، و``None``
+    حين يُسمَح بالتنفيذ. لا يستورد pcse (``pcse_available`` بلا استيراد)؛ فشلُ أوّل استيراد فعليّ
+    يُسقط ``pcse_available`` فيتبعه هذا الوضع في الطلب التالي.
+    """
+    production = production_mode()
+    if sim_pcse_enabled():
+        if not pcse_available():
+            return {
+                "mode": EXECUTION_UNAVAILABLE,
+                "refusal": "simulation_unavailable:pcse_unavailable",
+            }
+        if sim_pcse_integration_verified():
+            return {"mode": EXECUTION_PCSE_VERIFIED, "refusal": None}
+        if production:
+            return {
+                "mode": EXECUTION_UNAVAILABLE,
+                "refusal": "agriai_production_simulation_unavailable:pcse_integration_unverified",
+            }
+        return {"mode": EXECUTION_PCSE_UNVERIFIED, "refusal": None}
+    if production:
+        return {
+            "mode": EXECUTION_UNAVAILABLE,
+            "refusal": "agriai_production_simulation_unavailable:sim_pcse_disabled",
+        }
+    return {"mode": EXECUTION_FALLBACK, "refusal": None}
+
+
 def scientific_path_status() -> dict[str, Any]:
     """حالة صادقة للمسار العلميّ PCSE/WOFOST — بلا مبالغة.
 
@@ -105,7 +153,10 @@ def scientific_path_status() -> dict[str, Any]:
     importable = pcse_available()
     enabled = sim_pcse_enabled()
     verified = sim_pcse_integration_verified()
+    execution = execution_mode()
     return {
+        "execution_mode": execution["mode"],
+        "execution_refusal": execution["refusal"],
         "pcse_importable": importable,
         "pcse_enabled": enabled,
         "integration_verified": verified,
@@ -626,8 +677,6 @@ def simulate(
     soil = soil or {}
     agromanagement = agromanagement or {}
 
-    production_mode = os.getenv("AGRIAI_PRODUCTION_MODE", "0").lower() in {"1", "true", "yes", "on"}
-
     # ── SIM-PCSE-01: الراية الحاكمة (default-off) هي بوّابة PCSE الوحيدة ──
     if sim_pcse_enabled():
         # المحرّك العلميّ مُنخرِط: المحصول المدعوم بالاسم **بوّابة صلبة** (لا معاملات مقترَضة) —
@@ -635,9 +684,11 @@ def simulate(
         sim_crop = sim_crop_registry.get(_crop_name(crop))
         if sim_crop is None:
             raise RuntimeError("sim_pcse_unsupported_crop:" + _crop_name(crop))
-        # المحرّك قبل المدخلات: غيابُه يحكم الجواب (503) أيّاً كانت المدخلات.
-        if not pcse_available():
-            raise RuntimeError("simulation_unavailable:pcse_unavailable")
+        # المحرّك قبل المدخلات: غيابُه — أو تكاملٌ غير مُثبَت في الإنتاج — يحكم الجواب (503)
+        # أيّاً كانت المدخلات، بالقاعدة نفسها التي يقرؤها ``/readyz`` (AGR-03).
+        execution = execution_mode()
+        if execution["refusal"] is not None:
+            raise RuntimeError(execution["refusal"])
         try:
             pcse_ns = _load_pcse()
         except Exception as exc:  # noqa: BLE001 - مثبَّتة لكن لا تُستورَد ⇒ غير متاحة، باسمها
@@ -650,12 +701,16 @@ def simulate(
             raise RuntimeError("pcse_simulation_failed") from exc
     else:
         # الراية مطفأة ⇒ **السلوك الصادق القائم يبقى**: إنتاج بلا محرّك ⇒ fail-closed؛ تطوير ⇒ بديل حتميّ.
-        if production_mode:
-            raise RuntimeError("agriai_production_simulation_unavailable:sim_pcse_disabled")
+        execution = execution_mode()
+        if execution["refusal"] is not None:
+            raise RuntimeError(execution["refusal"])
         # المحرّك موجود (تطوير) لكنّ معاملات المحصول ليست له أن يخترعها ⇒ 422 باسم الناقص.
         require_fallback_crop_params(crop)
         result = _fallback_simulate(crop, weather, soil, agromanagement)
 
     # «لا غلّة بلا عدم يقين»: كلّ مخرَج simulate يحمل نطاقاً نموذجيّاً (نقطة مصحوبة بحدود).
     result["yield_interval"] = _yield_uncertainty(result, crop, weather, soil, agromanagement)
+    # وسم التنفيذ من المصدر نفسه الذي يقرؤه ``/readyz`` (AGR-03): المُنادي يرى أيّ وضعٍ أنتج الرقم.
+    result["execution_mode"] = execution["mode"]
+    result["integration_verified"] = execution["mode"] == EXECUTION_PCSE_VERIFIED
     return result

@@ -7,7 +7,7 @@ DEC-001,api,GET /api/v1/fields/{field_id}/evidence-graph/latest @ services/sahoo
 DEC-001,api,GET /api/v1/fields/{field_id}/evidence-graph/nodes @ services/sahool-platform/api/routers/field_intelligence.py:706,2,applied
 DEC-001,api,GET /api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:639,2,applied
 DEC-001,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/retention @ services/scout-ingest-service/evidence_retention_api.py:90,2,applied
-DEC-001,api,GET /runtime-identity @ services/agriai-engine/main.py:101,2,applied
+DEC-001,api,GET /runtime-identity @ services/agriai-engine/main.py:178,2,applied
 DEC-001,api,GET /runtime-identity @ services/raster-service/main.py:64,2,applied
 DEC-001,api,GET /runtime-identity @ services/sahool-platform/api/routers/platform_health.py:26,2,applied
 DEC-001,api,GET /runtime-identity @ services/soil-service/main.py:220,2,applied
