@@ -473,7 +473,7 @@ services:
       --user sahool-platform-denylist on ">${REDIS_PLATFORM_DENYLIST_PASSWORD:?REDIS_PLATFORM_DENYLIST_PASSWORD required}" resetkeys resetchannels -@all +ping +exists +setex ~sahool:jti:revoked:* "(+get %R~sahool:user:token_floor:*)"
       --user sahool-actuator-service-denylist on ">${REDIS_ACTUATOR_DENYLIST_PASSWORD:?REDIS_ACTUATOR_DENYLIST_PASSWORD required}" resetkeys resetchannels -@all +ping +exists ~sahool:jti:revoked:* "(+get %R~sahool:user:token_floor:*)"
       --user sahool-guardrails-engine on ">${REDIS_GUARDRAILS_PASSWORD:?REDIS_GUARDRAILS_PASSWORD required}" resetkeys resetchannels -@all +ping
-      --user sahool-ai-agronomist on ">${REDIS_AI_AGRONOMIST_PASSWORD:?REDIS_AI_AGRONOMIST_PASSWORD required}" resetkeys resetchannels -@all +ping +get +set +sadd +srem +smembers +rpush +lrange +ltrim +watch +multi +exec +unwatch +waitaof ~sahool:agent:approval:* ~sahool:agent:approvals:pending ~sahool:agent:audit ~sahool:agent:request:*
+      --user sahool-ai-agronomist on ">${REDIS_AI_AGRONOMIST_PASSWORD:?REDIS_AI_AGRONOMIST_PASSWORD required}" resetkeys resetchannels -@all +ping +get +set +sadd +srem +smembers +rpush +lrange +ltrim +watch +multi +exec +unwatch +waitaof ~sahool:agent:approval:* ~sahool:agent:approvals:pending ~sahool:agent:audit ~sahool:agent:audit:* ~sahool:agent:request:*
     volumes:
     - redis-state-data:/data
     networks:

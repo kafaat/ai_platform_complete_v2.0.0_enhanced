@@ -258,7 +258,9 @@ def test_invalid_scouting_owner_and_wrong_human_leave_request_pending(draft_work
     assert lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request, headers={}).status_code == 403
     assert lab.store.get(lab.request.approval_id) is None
     assert lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request).status_code == 200
-    previous_audit = lab.audit.recent()
+    tenant = str(lab.request.scope.tenant_id)
+    previous_audit = lab.audit.recent(tenant_id=tenant)
+    assert previous_audit, "the owner's request is audited under its tenant"
 
     different_scope = lab.request.scope.model_copy(update={"anomaly_version": 2})
     different_request = lab.request.model_copy(update={"scope": different_scope})
@@ -270,7 +272,7 @@ def test_invalid_scouting_owner_and_wrong_human_leave_request_pending(draft_work
     headers["Authorization"] = lab.identity_headers("other-reviewer")["Authorization"]
     assert lab.review("approve", headers=headers).status_code == 403
     assert lab.store.get(lab.request.approval_id)["status"] == "pending"
-    assert lab.audit.recent() == previous_audit
+    assert lab.audit.recent(tenant_id=tenant) == previous_audit
 
 
 def test_denied_and_legacy_requests_cannot_issue_scouting_grants(draft_workflow):

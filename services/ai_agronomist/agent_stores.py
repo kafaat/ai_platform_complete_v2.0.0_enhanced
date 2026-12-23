@@ -28,12 +28,20 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from copy import deepcopy
 from typing import Any, Protocol, runtime_checkable
+from urllib.parse import quote
 
 logger = logging.getLogger("ai_agronomist.agent_stores")
 
 _APPROVAL_KEY = "sahool:agent:approval:"
 _APPROVAL_PENDING_SET = "sahool:agent:approvals:pending"
+# EVD-03 — the audit trail is one rolling list per tenant: ``_AUDIT_TENANT_PREFIX + <tenant>``.
+# ``_AUDIT_LIST`` is the former shared list. It is no longer appended to; it stays readable and
+# loses its oldest entry on every append until it is empty (see ``RedisAuditStore.append``).
 _AUDIT_LIST = "sahool:agent:audit"
+_AUDIT_TENANT_PREFIX = "sahool:agent:audit:"
+# Records with no tenant_id go to their own list. Percent-encoding writes ``%`` only before two
+# hex digits, so ``%none`` cannot be the encoding of any tenant id (``~`` could: quote keeps it).
+_AUDIT_UNSCOPED = "%none"
 _DEFAULT_TTL_S = 7 * 24 * 3600  # pending approvals expire after a week if never decided.
 SCOUTING_DRAFT_FIELD = "scouting_draft"
 SCOUTING_DRAFT_SEAL_FIELD = "scouting_draft_seal"
@@ -45,6 +53,23 @@ SCOUTING_DRAFT_ISSUER = "field-management-service"
 _DEFAULT_AUDIT_MAX_RECORDS = 10_000
 AUDIT_FIELD_MAX_BYTES = 2048
 _AUDIT_BOUNDED_FIELDS = ("result", "params")
+
+
+def audit_tenant(record_or_tenant: dict[str, Any] | str | None) -> str:
+    """The tenant that owns an audit record (``""`` when the record names none)."""
+    if isinstance(record_or_tenant, dict):
+        record_or_tenant = record_or_tenant.get("tenant_id")
+    return str(record_or_tenant or "").strip()
+
+
+def audit_key(tenant_id: str | None) -> str:
+    """Redis list holding one tenant's audit trail.
+
+    The tenant id is percent-encoded (``:``, ``*`` and ``%`` included), so no tenant id can
+    name another tenant's list or the unscoped one, and no key nests under another.
+    """
+    tenant = audit_tenant(tenant_id)
+    return _AUDIT_TENANT_PREFIX + (quote(tenant, safe="-_.") if tenant else _AUDIT_UNSCOPED)
 
 
 def _audit_max_records(explicit: int | None = None) -> int:
@@ -176,8 +201,14 @@ class ApprovalStore(Protocol):
 
 @runtime_checkable
 class AuditStore(Protocol):
+    """Append-only audit trail, kept as one rolling window per tenant.
+
+    ``recent`` returns the newest records of one tenant only (``tenant_id=None``: records that
+    named no tenant). No call returns another tenant's records.
+    """
+
     def append(self, record: dict[str, Any]) -> None: ...
-    def recent(self, limit: int = 100) -> list[dict[str, Any]]: ...
+    def recent(self, limit: int = 100, *, tenant_id: str | None = None) -> list[dict[str, Any]]: ...
 
 
 # ── in-memory (default) ─────────────────────────────────────────────────────
@@ -224,15 +255,25 @@ class InMemoryApprovalStore:
 
 
 class InMemoryAuditStore:
+    """One bounded deque per tenant, keyed like the Redis lists (``audit_key``)."""
+
     def __init__(self, max_records: int | None = None) -> None:
         self._max = _audit_max_records(max_records)
-        self._l: deque[dict[str, Any]] = deque(maxlen=self._max)
+        self._by_key: dict[str, deque[dict[str, Any]]] = {}
+        self._lock = threading.Lock()
 
     def append(self, record: dict[str, Any]) -> None:
-        self._l.append(summarize_audit_record(record))
+        summary = summarize_audit_record(record)
+        key = audit_key(audit_tenant(record))
+        with self._lock:
+            self._by_key.setdefault(key, deque(maxlen=self._max)).append(summary)
 
-    def recent(self, limit: int = 100) -> list[dict[str, Any]]:
-        return [dict(r) for r in list(self._l)[-max(0, limit) :]]
+    def recent(self, limit: int = 100, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        with self._lock:
+            records = list(self._by_key.get(audit_key(tenant_id), ()))
+        return [dict(r) for r in records[-limit:]]
 
 
 # ── redis (gated scaffold; fail-safe) ───────────────────────────────────────
@@ -331,21 +372,40 @@ class _NoWatchError(Exception):
 
 
 class RedisAuditStore:
+    """One rolling list per tenant (``audit_key``), each capped at ``max_records``.
+
+    One tenant's volume trims only its own list. Total size is bounded by the number of tenants
+    times the cap. The former shared list ``_AUDIT_LIST`` is read-only: each append also drops
+    its oldest entry (``LTRIM 1 -1``, a no-op once empty, and Redis removes an empty list), so
+    the old entries leave at the rate the shared window used to drop them and nothing is
+    deleted in bulk. Until then ``recent`` returns a tenant's old entries before its new ones.
+    """
+
     def __init__(self, client: Any, max_records: int | None = None) -> None:
         self._c = client
         self._max = _audit_max_records(max_records)
 
     def append(self, record: dict[str, Any]) -> None:
         payload = json.dumps(summarize_audit_record(record), ensure_ascii=False, default=str)
+        key = audit_key(audit_tenant(record))
         with self._c.pipeline(transaction=True) as pipe:
             pipe.multi()
-            pipe.rpush(_AUDIT_LIST, payload)
-            pipe.ltrim(_AUDIT_LIST, -self._max, -1)
+            pipe.rpush(key, payload)
+            pipe.ltrim(key, -self._max, -1)
+            pipe.ltrim(_AUDIT_LIST, 1, -1)
             pipe.execute()
 
-    def recent(self, limit: int = 100) -> list[dict[str, Any]]:
-        raw = self._c.lrange(_AUDIT_LIST, -max(0, limit), -1) or []
-        return [json.loads(r) for r in raw]
+    def recent(self, limit: int = 100, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        tenant = audit_tenant(tenant_id)
+        legacy = [
+            record
+            for record in (json.loads(r) for r in self._c.lrange(_AUDIT_LIST, 0, -1) or [])
+            if audit_tenant(record) == tenant
+        ]
+        raw = self._c.lrange(audit_key(tenant), -limit, -1) or []
+        return (legacy + [json.loads(r) for r in raw])[-limit:]
 
 
 def _production_mode() -> bool:

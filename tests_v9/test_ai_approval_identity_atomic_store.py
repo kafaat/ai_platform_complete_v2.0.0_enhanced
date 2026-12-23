@@ -383,7 +383,7 @@ def test_api_lost_race_is_409_and_writes_no_success_audit(api):
     assert resp.status_code == 409
     assert resp.json()["detail"] == "approval_state_changed"
     assert M._APPROVAL_STORE.get(rec["id"])["status"] == AP.STATUS_DENIED
-    assert M._AUDIT_STORE.recent(10) == []
+    assert M._AUDIT_STORE.recent(10, tenant_id="tenant-A") == []
 
 
 @pytest.mark.parametrize("path", ["/v1/approvals/approve", "/v1/approvals/deny"])
@@ -399,7 +399,7 @@ def test_api_store_failure_is_503_before_any_success_audit(api, path):
     resp = client.post(path, json={"approval": {"id": rec["id"]}}, headers=_AUTH)
     assert resp.status_code == 503
     assert resp.json()["detail"] == "approval_store_unavailable"
-    assert M._AUDIT_STORE.recent(10) == []
+    assert M._AUDIT_STORE.recent(10, tenant_id="tenant-A") == []
 
 
 # ── compose: the ACL grants exactly what agent_stores.py calls ───────────────
