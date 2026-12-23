@@ -1613,7 +1613,7 @@
   {
     "service": "guardrails-engine",
     "file": "services/guardrails-engine/routers/health.py",
-    "line": 47,
+    "line": 52,
     "method": "GET",
     "path": "/metrics",
     "handler": "metrics_endpoint",
@@ -1622,7 +1622,7 @@
   {
     "service": "guardrails-engine",
     "file": "services/guardrails-engine/routers/health.py",
-    "line": 55,
+    "line": 60,
     "method": "GET",
     "path": "/runtime-identity",
     "handler": "runtime_identity",
@@ -1838,7 +1838,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1146,
+    "line": 1185,
     "method": "POST",
     "path": "/v1/query",
     "handler": "query_endpoint",
@@ -1847,7 +1847,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1163,
+    "line": 1202,
     "method": "POST",
     "path": "/v1/ingest",
     "handler": "ingest_endpoint",
@@ -1856,7 +1856,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1224,
+    "line": 1263,
     "method": "GET",
     "path": "/healthz",
     "handler": "healthz",
@@ -1865,7 +1865,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1242,
+    "line": 1281,
     "method": "GET",
     "path": "/health",
     "handler": "legacy_health",
@@ -1874,7 +1874,7 @@
   {
     "service": "local-ai-rag",
     "file": "services/local-ai-rag/main.py",
-    "line": 1247,
+    "line": 1286,
     "method": "GET",
     "path": "/readyz",
     "handler": "readyz",
@@ -5537,7 +5537,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_ai_context.py",
-    "line": 578,
+    "line": 601,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/ai-context-pack",
     "handler": "field_ai_context_pack",
@@ -7724,7 +7724,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 265,
+    "line": 224,
     "method": "POST",
     "path": "/api/v1/recommendations",
     "handler": "recommendations",
@@ -7733,7 +7733,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 296,
+    "line": 255,
     "method": "POST",
     "path": "/api/v1/recommendations/for-field",
     "handler": "recommendations_for_field",
@@ -7742,7 +7742,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 437,
+    "line": 396,
     "method": "GET",
     "path": "/api/v1/recommendations/engines",
     "handler": "recommendation_engines",
@@ -7751,7 +7751,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 484,
+    "line": 443,
     "method": "POST",
     "path": "/api/v1/recommendations/economic-adaptation",
     "handler": "economic_adaptation_endpoint",
@@ -7760,7 +7760,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 502,
+    "line": 461,
     "method": "GET",
     "path": "/api/v1/recommendations/capacity-profiles",
     "handler": "capacity_profiles_endpoint",
@@ -7769,7 +7769,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 510,
+    "line": 469,
     "method": "POST",
     "path": "/api/v1/recommendations/candidates",
     "handler": "generate_crop_candidates",
@@ -7778,7 +7778,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 620,
+    "line": 579,
     "method": "POST",
     "path": "/api/v1/recommendations/outcomes",
     "handler": "record_recommendation_outcome",
@@ -7787,7 +7787,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/recommendations.py",
-    "line": 791,
+    "line": 750,
     "method": "GET",
     "path": "/api/v1/recommendations/{rec_id}",
     "handler": "get_recommendation",
@@ -8354,7 +8354,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/tasks.py",
-    "line": 71,
+    "line": 133,
     "method": "GET",
     "path": "/api/v1/tasks",
     "handler": "list_tasks",
@@ -8363,7 +8363,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/tasks.py",
-    "line": 146,
+    "line": 208,
     "method": "PATCH",
     "path": "/api/v1/tasks/{task_id}",
     "handler": "update_task",
@@ -8795,7 +8795,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2756,
+    "line": 2712,
     "method": "POST",
     "path": "/api/v1/weather/recommendations/from-operation-plan",
     "handler": "weather_recommendation_from_operation_plan",
@@ -8804,7 +8804,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/weather.py",
-    "line": 2857,
+    "line": 2813,
     "method": "GET",
     "path": "/api/v1/weather/tile-series/{z}/{x}/{y}",
     "handler": "weather_tile_series",

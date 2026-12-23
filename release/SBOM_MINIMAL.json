@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d7f9bc62b3b6e7efde4126404611fa1b87b3d8356f00815303b052f93d76de54"
+          "content": "6d023d090ddb366a87f785079779e62441ddcab3e5e405a4249f68bc943efc69"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -6495,6 +6495,26 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "faae9d421226425f0a1cccacf1c019df20ab0fdc97ce80313f22f617e91c832d"
+        }
+      ],
+      "name": "frontend/src/sections/ChatbotAccessibility.behavior.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "469307ebb5e4e54f968368961c53ac1b327e201f2bc21798eba472f165c54128"
+        }
+      ],
+      "name": "frontend/src/sections/ChatbotAccessibility.static.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "1d4c7eb03f6496a54f0782bfd0f4661eb90f6fd3060332ce0fb3c096645691a8"
         }
       ],
@@ -6585,7 +6605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c2f30cadbfc9ca27c64ee0c1b9f5760c9ed64c7099b95bab9e884fcbfdebbad8"
+          "content": "64deddb54e31a32f340dfa88dbc021386b7600ad9a8120dc5c0af2f1b34cfeed"
         }
       ],
       "name": "frontend/src/sections/ChatbotPage.tsx",
@@ -19965,7 +19985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5aae7688059012d956268c22e3d64f968000a8ecae0bc101d8314824eddc70b5"
+          "content": "4328e90fec4227103bf5dac1c76cbed26309c51a436dd23b805f34dfb67a628f"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -20319,6 +20339,16 @@
         }
       ],
       "name": "services/ai_agronomist/test_ai_field_memory_v49.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d83df4fb93bdcce0cce5941d1e144c25112ab3656f855102707ba04a2b217187"
+        }
+      ],
+      "name": "services/ai_agronomist/test_ai_outcome_loop.py",
       "type": "file"
     },
     {
@@ -23005,7 +23035,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f4c410cc7b9e33375f5a8859d66009f26fd57bc6f03717d55bf64c8a55176bf0"
+          "content": "c010f96904c14bf3886a231d01fe47535975d25aa68a02b5dd0d1b2e6faba250"
         }
       ],
       "name": "services/guardrails-engine/routers/health.py",
@@ -23305,7 +23335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b3545e4ea0692c15f6a1b1a27cae2610050c8ade76de590ac0763d3f60c70ca4"
+          "content": "9c9ab3aef9c9d51442bc7c129200d8fdf5d70d0be0b85dc78feb47fb7b0ba9bc"
         }
       ],
       "name": "services/local-ai-rag/main.py",
@@ -28395,7 +28425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "130aa60b55c6abb40b6a3482c13a0809d9a8b5e6df8e7c83d2bcd4feb7680833"
+          "content": "eff6d0e029e54e2fd9a0988a983477efa3d126a7dacaf627bbae6aafc061edc2"
         }
       ],
       "name": "services/sahool-platform/api/farm_scope.py",
@@ -28485,7 +28515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "74d807e6c8c13744962d4aa420a488408b33fc188d10643b316d84e2239548ca"
+          "content": "d889c45b4134c39b9713d49eb2dbff93effaecfabb08bb984e3207a8bbde613a"
         }
       ],
       "name": "services/sahool-platform/api/field_context.py",
@@ -30245,7 +30275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "53bd1a10a660cc1e030fb18715487b04d1c8458f273fe2b057ca5a86bd243af4"
+          "content": "d8c133cec1685528ca13f5b32af9754c390793ae08762b6ed5980aa30ddeba8d"
         }
       ],
       "name": "services/sahool-platform/api/routers/field_ai_context.py",
@@ -30915,7 +30945,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8d3320340f8861bab855cb78fd338e9cf14609a85de6c79b4bd2f604739596b8"
+          "content": "1f42b6855240fc027615c0f7725b1dfa29b640e305af8967c635cb14ecf9ec02"
         }
       ],
       "name": "services/sahool-platform/api/routers/recommendations.py",
@@ -31145,7 +31175,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5f4949d06adc1a432ef66231d9da40dbcbec03f4d0b18ad250b39d6a90cd9c77"
+          "content": "70888466d6f3a663d8a8a1601ce08e1dacb862f6ee59d20a7e287fadd017d357"
         }
       ],
       "name": "services/sahool-platform/api/routers/tasks.py",
@@ -31245,7 +31275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b67b573bd8f94ac49b0bc423b0802077bd075bdf1019b4a6532d605536c2d0da"
+          "content": "ad5b6c9c7e5cfece3a4bd1f6e272b068e907d3918fc82a52d93c31b4dfa44686"
         }
       ],
       "name": "services/sahool-platform/api/routers/weather.py",
@@ -37305,7 +37335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "258ef3738a89d0878539de089ebba60b79c205502e2e60a01e87a5e9ef19420f"
+          "content": "5c463bc8f635a5d0c173d312d233eff1b9246239bfd3f10ba23e0dfeb1b38976"
         }
       ],
       "name": "services/sahool-platform/tests/test_event_catalog_completeness.py",
@@ -37679,6 +37709,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_field_aggregate_ports.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3d67bafb1aa0d59101a5c227b2bab8b3847e5a13c97ba90e29475e44db66f636"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_field_ai_context_outcomes_loop.py",
       "type": "file"
     },
     {
@@ -41475,7 +41515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d377fa61a2559373a73449d622e5bb317a53f98e04dec60b4abf68cf7d44fd0b"
+          "content": "9d2d69ed99913abf55eea5e30d079c7b6acf555cb3debb385c158ad5ea1a65c2"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_save_requires_recommended_window.py",

@@ -4002,6 +4002,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/farm_scope.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/field_aggregate_ports.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -4433,16 +4443,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/phenology.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://fields",
-      "to": "db://fields",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/recommendations.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",

@@ -15,8 +15,8 @@ services/indicators-service/main.py,healthz,/healthz,114,True,True,True,ok
 services/indicators-service/main.py,ready,/readyz,135,True,True,True,ok
 services/knowledge-graph/main.py,healthz,/healthz,196,True,True,True,ok
 services/knowledge-graph/main.py,readyz,/readyz,218,True,True,True,ok
-services/local-ai-rag/main.py,healthz,/healthz,1224,True,True,True,ok
-services/local-ai-rag/main.py,readyz,/readyz,1247,True,True,True,ok
+services/local-ai-rag/main.py,healthz,/healthz,1263,True,True,True,ok
+services/local-ai-rag/main.py,readyz,/readyz,1286,True,True,True,ok
 services/rag-retrieval/main.py,healthz,/healthz,229,True,True,True,ok
 services/rag-retrieval/main.py,readyz,/readyz,295,True,True,True,ok
 services/remote-sensing-workspace-bff/main.py,healthz,/healthz,49,True,True,True,ok
