@@ -151,6 +151,10 @@ class UserSchema:
     created_at: str = ""
     last_login_at: str | None = None
     id_uuid: str | None = None
+    # F180-N04 (ADR-0052): professional specialties, separate from the role. Set only by
+    # api.routers.rbac.load_specialties from server-side grants (v317, keyed by the JWT sub);
+    # never from a token claim or a header. None = not loaded, which grants nothing.
+    specialties: frozenset[str] | None = None
     schema_version: str = SCHEMA_VERSIONS["User"]
 
     @staticmethod

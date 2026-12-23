@@ -887,6 +887,31 @@ class DecisionReviewIn(BaseModel):
     self_approval_reason: str | None = Field(default=None, max_length=500)
 
 
+async def _specialist_separation_of_duties(tenant: str, decision_id: str, reviewed_by: str) -> None:
+    """F180-N04 (ADR-0052): the same rule as the platform BFF, applied by the owner itself, so a
+    caller that reaches this route directly gets no weaker check. Only while
+    SAHOOL_SPECIALTY_ENFORCE is on (default off). A decision type outside the policy is refused;
+    a type that needs a specialty may not be approved by its creator, nor when the creator is
+    unknown, and has no single-operator exception. Holding the specialty is checked by the
+    platform, which owns the grants (v317).
+
+    HOOK: ``reviewed_by`` is the X-Reviewed-By the platform forwards; in the permissions carrier it
+    becomes the user_id of the signed approver identity (``verified_approver``, #2016)."""
+    from shared.security.specialty_authority import (
+        specialist_approval_problem,
+        specialty_enforcement_requested,
+    )
+
+    if not specialty_enforcement_requested():
+        return
+    evidence = await get_decision_agronomic_evidence(tenant_id=tenant, decision_id=decision_id)
+    if evidence.get("status") == "not_found":
+        raise HTTPException(status_code=404, detail="decision candidate not found")
+    problem = specialist_approval_problem(evidence.get("decision") or {}, reviewed_by)
+    if problem is not None:
+        raise HTTPException(status_code=403, detail=problem.detail())
+
+
 @app.post("/v1/decisions/{decision_id}/review")
 async def review_candidate(
     decision_id: str,
@@ -938,6 +963,9 @@ async def review_candidate(
             detail="decision-service is not the system-of-record (mirror mode) — review "
             "unavailable until SoR cutover",
         )
+
+    if payload.action == "approve":
+        await _specialist_separation_of_duties(tenant, decision_id, reviewed_by)
 
     new_state = "approved" if payload.action == "approve" else "rejected"
     result = await review_decision(
