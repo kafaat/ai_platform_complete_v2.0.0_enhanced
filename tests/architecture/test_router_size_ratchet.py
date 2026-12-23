@@ -67,7 +67,7 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 2994 → 2852 (orphan remediation 2026-12-01): the unused tile-interpolation helper removed.
     # 2852 → 2850: safe cache diagnostics and explicit cache ownership reuse compact blocks.
     # 2850 → 2822 (permissions carrier, 2026-12-23): the weather-plan task goes to its owner
-    # through api.weather_task_owner.
+    # through api.routers.tasks.
     "services/sahool-platform/api/routers/weather.py": 2822,
     # 1712 → 1675 (#1135) → 1673: date/cloud aggregation moved to raster_available_dates.
     # 1673 → 1668 (unified 2026-10-27): pixel sampling moved to raster_field_runtime and

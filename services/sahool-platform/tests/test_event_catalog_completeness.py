@@ -222,16 +222,28 @@ def test_the_platform_relays_what_the_task_owner_records():
     """The relayed events count as produced only while the platform's relay runs after each write."""
     assert _relayed_members() == {"TASK_CREATED", "TASK_UPDATED"}
     routers = _PLATFORM_ROOT / "api" / "routers"
-    calls = {
-        name: sum(
-            isinstance(node, ast.Await)
+
+    def awaited(name: str, callee: str) -> list[str]:
+        """The functions of a router that await ``callee``, once per call."""
+        tree = ast.parse((routers / name).read_text(encoding="utf-8"))
+        return sorted(
+            fn.name
+            for fn in tree.body
+            if isinstance(fn, ast.AsyncFunctionDef)
+            for node in ast.walk(fn)
+            if isinstance(node, ast.Await)
             and isinstance(node.value, ast.Call)
-            and _callee_name(node.value.func) == "relay_after_owner_write"
-            for node in ast.walk(ast.parse((routers / name).read_text(encoding="utf-8")))
+            and _callee_name(node.value.func) == callee
         )
-        for name in ("tasks.py", "weather.py")
-    }
-    assert calls == {"tasks.py": 2, "weather.py": 1}
+
+    relayed = awaited("tasks.py", "relay_after_owner_write")
+    assert len(relayed) == 3 and "create_weather_task" in relayed, relayed
+    # The weather plan writes its task through that one function, so its event is relayed too.
+    assert awaited("weather.py", "create_weather_task") == [
+        "weather_create_task_from_operation_plan"
+    ]
+    for owner_write in ("owner_create_task", "relay_after_owner_write"):
+        assert awaited("weather.py", owner_write) == []
 
 
 def test_scanner_sees_known_emitters_of_every_shape():

@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from pydantic import BaseModel, Field
 
 from api.platform_runtime import require_permission
+from api.routers.tasks import create_weather_task
 from api.service_token_auth import _require_service_token
 from api.weather_advice import (  # noqa: E402 — moved out (router size ratchet)
     _operation_plan_save_refusal,
@@ -40,7 +41,6 @@ from api.weather_service_client import (
     get_weather_tile_series,
     observed_degraded_reasons,
 )
-from api.weather_task_owner import create_weather_task
 from shared.contracts.soil.moisture_policy import MODELLED_SURFACE_MOISTURE_SOURCE as _SM_SRC
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_DRY_M3M3 as _SM_DRY
 from shared.contracts.soil.moisture_policy import SURFACE_MOISTURE_WET_M3M3 as _SM_WET
