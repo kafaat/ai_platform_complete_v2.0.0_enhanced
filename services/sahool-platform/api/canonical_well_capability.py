@@ -39,6 +39,9 @@ WATER_QUALITY_HAZARD_PENDING_APPROVAL = "WATER_QUALITY_HAZARD_PENDING_APPROVAL"
 # DECISION-02 (owner, 2026-12-23): an unvalidated (estimated/measured) reading above the limit
 # also stops use of the source until a specialist validates it with a newer decision-grade sample.
 WATER_QUALITY_UNVALIDATED_HAZARD = "WATER_QUALITY_UNVALIDATED_HAZARD"
+# An approved result above the limit that arrived after the latest salinity evidence, although
+# sampled before it, blocks until a decision-grade EC result recorded after it reconciles it.
+WATER_QUALITY_LATE_RESULT_UNRECONCILED = "WATER_QUALITY_LATE_RESULT_UNRECONCILED"
 
 # H5.1 decision-grade sample-quality tiers for SENSITIVE gates. The canonical trust model has
 # three tiers — estimated / field_validated / laboratory_verified — where a sensitive decision
@@ -204,6 +207,7 @@ def evaluate_water_salinity_gate(
     non_decision_grade_sample_present: bool = False,
     pending_hazard_present: bool = False,
     unvalidated_hazard_present: bool = False,
+    late_hazard_present: bool = False,
 ) -> dict[str, Any]:
     """Fail-closed water-salinity verdict bound to a water source.
 
@@ -231,7 +235,10 @@ def evaluate_water_salinity_gate(
     (WATER_QUALITY_HAZARD_PENDING_APPROVAL) whatever the older sample says.
     ``unvalidated_hazard_present`` is True when an estimated/measured reading above the limit
     is newer than the decision-grade sample; it blocks (WATER_QUALITY_UNVALIDATED_HAZARD) until a
-    specialist records a newer decision-grade result.
+    specialist records a newer decision-grade result. ``late_hazard_present`` is True when an
+    approved result above the limit was recorded after the latest salinity evidence although
+    sampled before it, and no decision-grade EC result was recorded after it
+    (WATER_QUALITY_LATE_RESULT_UNRECONCILED).
     """
     now = now or datetime.now(UTC)
     maximum_ec = _number(maximum_allowed_ec_ds_m)
@@ -273,6 +280,8 @@ def evaluate_water_salinity_gate(
         blockers.append(WATER_QUALITY_HAZARD_PENDING_APPROVAL)
     if unvalidated_hazard_present:
         blockers.append(WATER_QUALITY_UNVALIDATED_HAZARD)
+    if late_hazard_present:
+        blockers.append(WATER_QUALITY_LATE_RESULT_UNRECONCILED)
     return {
         "status": "blocked" if blockers else "clear",
         "blocking_reasons": sorted(set(blockers)),
@@ -749,6 +758,38 @@ def wq_unvalidated_hazard_sql(tenant: str, source: str, maximum_ec: str, after: 
 # say) stays decision-grade for its own parameters but neither lifts a salinity block nor
 # validates an unvalidated reading (review of #2003). Both statements bound hazards by it.
 WQ_SALINITY_EVIDENCE_SQL = "q.ec_ds_m IS NOT NULL"
+# The latest salinity evidence: newest sampled_at, and at equal times the highest EC, so
+# conflicting results taken together resolve toward the block (review of #2003, M4).
+WQ_EVIDENCE_ORDER_SQL = "q.sampled_at DESC, q.ec_ds_m DESC, q.id ASC"
+
+
+def wq_late_hazard_sql(tenant: str, source: str, maximum_ec: str, latest_created: str) -> str:
+    """EXISTS: an approved (decision-grade) result above the limit, recorded after the latest
+    salinity evidence (``latest_created``: its created_at) although sampled no later than it,
+    that no decision-grade EC result recorded after it has reconciled. Every such later result
+    was classified while this block stood, so it needed two specialists. Arguments are SQL
+    expressions of the enclosing statement, never input."""
+    return f"""EXISTS (
+    SELECT 1 FROM irrigation_water_quality_samples h
+    WHERE h.tenant_id = {tenant} AND h.water_source_id = {source}
+      AND h.sampled_at <= $2
+      AND h.quality = ANY($3::text[])
+      AND h.ec_ds_m > {maximum_ec}
+      AND h.created_at > {latest_created}
+      AND NOT EXISTS (
+          SELECT 1 FROM irrigation_water_quality_samples hc
+          WHERE hc.tenant_id = h.tenant_id AND hc.water_source_id = h.water_source_id
+            AND hc.quality = ANY($3::text[]) AND hc.sampled_at <= $2
+            AND hc.evidence->>'corrects_sample_id' = h.id::text
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM irrigation_water_quality_samples r
+          WHERE r.tenant_id = h.tenant_id AND r.water_source_id = h.water_source_id
+            AND r.quality = ANY($3::text[]) AND r.sampled_at <= $2
+            AND r.ec_ds_m IS NOT NULL AND r.created_at > h.created_at
+      )
+)"""
+
 
 # The source's limit and whether the gate blocks it for salinity now ($1 = source id). Only a
 # specialist's result (decision-grade or pending) makes a block whose lifting needs two people;
@@ -757,15 +798,16 @@ WQ_SOURCE_STATE_SQL = f"""
 SELECT s.maximum_allowed_ec_ds_m,
        COALESCE(latest.ec_ds_m > s.maximum_allowed_ec_ds_m, false)
        OR {wq_pending_hazard_sql("s.tenant_id", "s.id", "s.maximum_allowed_ec_ds_m", "latest.sampled_at")}
+       OR {wq_late_hazard_sql("s.tenant_id", "s.id", "s.maximum_allowed_ec_ds_m", "latest.created_at")}
        AS hazard_blocked
 FROM irrigation_water_sources s
 LEFT JOIN LATERAL (
-    SELECT q.ec_ds_m, q.sampled_at
+    SELECT q.ec_ds_m, q.sampled_at, q.created_at
     FROM irrigation_water_quality_samples q
     WHERE q.tenant_id = s.tenant_id AND q.water_source_id = s.id
       AND {WQ_ELIGIBLE_SAMPLE_SQL}
       AND {WQ_SALINITY_EVIDENCE_SQL}
-    ORDER BY q.sampled_at DESC, q.ec_ds_m DESC, q.id ASC
+    ORDER BY {WQ_EVIDENCE_ORDER_SQL}
     LIMIT 1
 ) latest ON true
 WHERE s.id = $1::uuid
@@ -890,7 +932,12 @@ async def record_water_quality(
         "SELECT pg_advisory_xact_lock($1)", water_quality_lock_key(tenant_id, source_id)
     )
     # Read under the lock, so the classification sees every earlier write to this source.
-    state = await conn.fetchrow(WQ_SOURCE_STATE_SQL, source_id, now, WQ_DECISION_GRADE_QUALITY_LIST)
+    # Classify at a horizon covering every sampled_at the writer accepts (up to the clock skew
+    # ahead of now), so no hazard dated in that window is hidden (review of #2003, F1).
+    horizon = max(now + WQ_SAMPLED_AT_SKEW, req.sampled_at or now)
+    state = await conn.fetchrow(
+        WQ_SOURCE_STATE_SQL, source_id, horizon, WQ_DECISION_GRADE_QUALITY_LIST
+    )
     if req.approves_sample_id is not None:
         return await _approve(conn, str(req.approves_sample_id), source_id, actor_id)
 

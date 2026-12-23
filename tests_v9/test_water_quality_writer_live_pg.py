@@ -93,12 +93,12 @@ def _run(case):
             )
             return str(source), field
 
-        async def read(tenant, field):
+        async def read(tenant, field, at=None):
             from api.irrigation_source_binding import resolve_active_bindings
 
             async with pool.acquire() as conn, conn.transaction():
                 await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
-                return await resolve_active_bindings(conn, field, now=datetime.now(UTC))
+                return await resolve_active_bindings(conn, field, now=at or datetime.now(UTC))
 
         try:
             await case(client, admin, act, seed, read)
@@ -302,16 +302,18 @@ def _certified(sampled, ec, **extra):
     }
 
 
-def _gate(binding):
+def _gate(binding, at=None):
     from api.canonical_well_capability import evaluate_water_salinity_gate
 
     return evaluate_water_salinity_gate(
+        now=at,
         maximum_allowed_ec_ds_m=binding["maximum_allowed_ec_ds_m"],
         water_quality=binding["water_quality"],
         require_decision_grade=True,
         non_decision_grade_sample_present=binding["non_decision_grade_sample_present"],
         pending_hazard_present=binding["pending_hazard_present"],
         unvalidated_hazard_present=binding["unvalidated_hazard_present"],
+        late_hazard_present=binding["late_hazard_present"],
     )
 
 
@@ -801,5 +803,115 @@ def test_a_second_approval_needs_decision_approve(monkeypatch):
             "error": "water_quality_decision_grade_needs_decision_approve"
         }
         assert await _decision_grade_count(admin, source) == 0
+
+    _run(case)
+
+
+# ── Re-review of #2003 at 0a4f4ff3: F1 (future-dated hazards), M4 (ties), note (a) ──────────
+
+
+# ── Re-review of #2003 at 0a4f4ff3: F1 (future-dated hazards), M4 (ties), note (a) ──────────
+
+
+@pytest.mark.parametrize("approve_first", [False, True])
+def test_a_hazard_dated_within_the_clock_skew_is_not_lifted_by_one_specialist(approve_first):
+    """F1: X certifies EC 6 at now+2min; Z certifies EC 1 at now+4min. Z must wait for a second
+    specialist, and at now+5min the gate still blocks, whether or not X was already approved."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        act(tenant)
+        await _post(client, source, _certified(now - timedelta(days=2), "1.5"))
+        x = await _post(client, source, _certified(now + timedelta(minutes=2), "6"))
+        assert x.status_code == 201 and x.json()["pending_second_approval"] is True, x.text
+        if approve_first:
+            act(tenant)
+            approved = await _post(client, source, {"approves_sample_id": x.json()["sample_id"]})
+            assert approved.status_code == 201, approved.text
+        act(tenant)
+        z = await _post(client, source, _certified(now + timedelta(minutes=4), "1"))
+        assert z.status_code == 201, z.text
+        assert z.json()["decision_grade"] is False
+        assert z.json()["risk_reasons"] == ["lifts_salinity_block"]
+        later = now + timedelta(minutes=5)
+        [binding] = await read(tenant, field, at=later)
+        assert _gate(binding, at=later)["status"] == "blocked", binding
+
+    _run(case)
+
+
+def test_the_highest_ec_wins_at_equal_times_in_the_writer_and_the_reader():
+    """M4: a validated block at T and a two-person in-limit result also at T: the block stays in
+    the reader, and one specialist's later in-limit result is still a lift."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        t = datetime.now(UTC) - timedelta(days=2)
+        act(tenant)
+        block = (await _post(client, source, _certified(t, "5"))).json()
+        act(tenant)
+        await _post(client, source, {"approves_sample_id": block["sample_id"]})
+        act(tenant)
+        same = (await _post(client, source, _certified(t, "1"))).json()
+        assert same["risk_reasons"] == ["lifts_salinity_block"]
+        act(tenant)
+        await _post(client, source, {"approves_sample_id": same["sample_id"]})
+        [binding] = await read(tenant, field)
+        assert binding["water_quality"]["ec_ds_m"] == 5.0
+        assert _gate(binding)["status"] == "blocked"
+        act(tenant)
+        later = await _post(client, source, _certified(t + timedelta(days=1), "1.2"))
+        assert later.json()["risk_reasons"] == ["lifts_salinity_block"], later.text
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "blocked"
+
+    _run(case)
+
+
+def test_an_approved_late_result_above_the_limit_blocks_until_reconciled():
+    """Note (a): a lab result above the limit sampled before a newer one-person in-limit result,
+    but approved after it, blocks until a decision-grade EC result recorded after it (two
+    specialists, since it is a lift) reconciles it."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        act(tenant)
+        await _post(client, source, _certified(now - timedelta(days=5), "1.5"))
+        newer = (await _post(client, source, _certified(now - timedelta(days=1), "1.2"))).json()
+        assert newer["decision_grade"] is True and newer["risk_reasons"] == []
+        # The lab result arrives afterwards, sampled before the newer result: it waits for its
+        # second approval and, being older than the newest evidence, does not block yet.
+        act(tenant)
+        old_lab = (await _post(client, source, _certified(now - timedelta(days=3), "5.5"))).json()
+        assert old_lab["pending_second_approval"] is True
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "clear"
+        act(tenant)
+        await _post(client, source, {"approves_sample_id": old_lab["sample_id"]})
+        [binding] = await read(tenant, field)
+        assert binding["water_quality"]["ec_ds_m"] == 1.2  # still the newest evidence
+        assert binding["late_hazard_present"] is True
+        assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_LATE_RESULT_UNRECONCILED"]
+        first = act(tenant)
+        # Reconciled by a result sampled between the two, so it never becomes the newest
+        # evidence: only its recording after the late result clears the block.
+        fresh = await _post(client, source, _certified(now - timedelta(days=2), "1.1"))
+        assert fresh.json()["risk_reasons"] == ["lifts_salinity_block"], fresh.text
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "blocked"
+        act(tenant, user_id=first)
+        same = await _post(client, source, {"approves_sample_id": fresh.json()["sample_id"]})
+        assert same.status_code == 403
+        act(tenant)
+        await _post(client, source, {"approves_sample_id": fresh.json()["sample_id"]})
+        [binding] = await read(tenant, field)
+        assert binding["late_hazard_present"] is False
+        assert binding["water_quality"]["ec_ds_m"] == 1.2
+        assert _gate(binding)["status"] == "clear"
 
     _run(case)

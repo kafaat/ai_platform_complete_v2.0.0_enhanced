@@ -356,3 +356,21 @@ def test_only_samples_carrying_ec_bound_the_salinity_state():
     assert '"latest_ec.sampled_at")' not in ACTIVE_BINDINGS_SQL  # rendered, not a literal
     assert ACTIVE_BINDINGS_SQL.count("COALESCE(latest_ec.sampled_at,") == 2
     assert "COALESCE(latest.sampled_at," not in ACTIVE_BINDINGS_SQL
+
+
+def test_the_writer_and_the_reader_share_the_evidence_order_and_the_late_result_rule():
+    from api.irrigation_source_binding import ACTIVE_BINDINGS_SQL
+
+    assert wq.WQ_EVIDENCE_ORDER_SQL == "q.sampled_at DESC, q.ec_ds_m DESC, q.id ASC"
+    assert f"ORDER BY {wq.WQ_EVIDENCE_ORDER_SQL}" in wq.WQ_SOURCE_STATE_SQL
+    assert f"ORDER BY {wq.WQ_EVIDENCE_ORDER_SQL}" in ACTIVE_BINDINGS_SQL
+    assert "AS late_hazard_present" in ACTIVE_BINDINGS_SQL
+    assert "h.created_at > latest.created_at" in wq.WQ_SOURCE_STATE_SQL
+    verdict = wq.evaluate_water_salinity_gate(
+        maximum_allowed_ec_ds_m=3.0,
+        water_quality={"ec_ds_m": 1.0, "sampled_at": NOW.isoformat(), "quality": "certified"},
+        now=NOW,
+        require_decision_grade=True,
+        late_hazard_present=True,
+    )
+    assert verdict["blocking_reasons"] == [wq.WATER_QUALITY_LATE_RESULT_UNRECONCILED]

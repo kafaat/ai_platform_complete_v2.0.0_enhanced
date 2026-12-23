@@ -480,6 +480,7 @@ async def irrigation_mpc_recommendation(
                 non_decision_grade_sample_present=b["non_decision_grade_sample_present"],
                 pending_hazard_present=b.get("pending_hazard_present", False),
                 unvalidated_hazard_present=b.get("unvalidated_hazard_present", False),
+                late_hazard_present=b.get("late_hazard_present", False),
             )
             source_verdicts.append(
                 {

@@ -111,6 +111,32 @@ No new route, table or migration. The table stays append-only.
     runtime orchestrator's salinity proof. Manual irrigation is outside this change: it joins
     after DECISION-01.
 
+11. **Classification horizon** (re-review of #2003, F1). The writer accepts `sampled_at` up to
+    `WQ_SAMPLED_AT_SKEW` (5 minutes) ahead of its clock, so it classifies at
+    `max(now + WQ_SAMPLED_AT_SKEW, sampled_at)`: a hazard dated inside that window is part of
+    the block state, and an in-limit result dated after it is a lift needing two specialists.
+    The reader evaluates at its own instant; a future-dated hazard takes effect when its time
+    arrives (at most 5 minutes), and nothing written in the meantime can lift it alone.
+12. **One evidence order** (re-review, M4). The writer's block state and the reader's salinity
+    evidence share `WQ_EVIDENCE_ORDER_SQL` (newest `sampled_at`, then highest EC); the reader's
+    selected sample also takes the highest EC at equal times. A two-person in-limit result taken
+    at the same time as a validated block does not lift it; a newer result or a two-person
+    correction of the blocking sample does.
+13. **Late approved results** (re-review, note a). Ordering by `sampled_at` alone let an
+    above-limit lab result, sampled before a newer one-person in-limit result but approved after
+    it, never block. Now an approved result above the limit that was recorded after the latest
+    salinity evidence, although sampled no later than it, blocks
+    (`WATER_QUALITY_LATE_RESULT_UNRECONCILED`, `wq_late_hazard_sql`, in the writer's state and
+    the reader) until a decision-grade EC result recorded after it reconciles it. That result is
+    classified while the block stands, so it needs two specialists. Only approved (decision-
+    grade) late results count: a late pending or unvalidated result sampled before the newest
+    evidence does not describe the current water and does not block.
+14. **EC-less corrections** (re-review, note b). A two-person correction that replaces a
+    blocking sample with one that has no EC removes the salinity block (the evidence it rested
+    on is corrected away by two people); the gate then blocks on the missing EC
+    (`WATER_QUALITY_EC_REQUIRED`), which is a data gap, not a salinity block, and one
+    specialist's in-limit EC result clears it. This is a stated limit for the owner.
+
 ## Alternatives considered
 
 - **A separate approvals table or a `pending` quality value.** Rejected: both need a migration

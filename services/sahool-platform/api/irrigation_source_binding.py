@@ -79,7 +79,9 @@ from api.canonical_well_capability import (
     AQUIFER_ALLOCATION_UNVERIFIED,
     DECISION_GRADE_SAMPLE_QUALITIES,
     WQ_ELIGIBLE_SAMPLE_SQL,
+    WQ_EVIDENCE_ORDER_SQL,
     WQ_SALINITY_EVIDENCE_SQL,
+    wq_late_hazard_sql,
     wq_pending_hazard_sql,
     wq_unvalidated_hazard_sql,
 )
@@ -133,7 +135,8 @@ SELECT a.water_source_id,
              AND any_sample.sampled_at <= $2
        ) ELSE false END AS non_decision_grade_sample_present,
        {wq_pending_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.sampled_at")} AS pending_hazard_present,
-       {wq_unvalidated_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.sampled_at")} AS unvalidated_hazard_present
+       {wq_unvalidated_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.sampled_at")} AS unvalidated_hazard_present,
+       {wq_late_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.created_at")} AS late_hazard_present
 FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
@@ -146,12 +149,12 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) latest ON true
 LEFT JOIN LATERAL (
-    SELECT q.sampled_at
+    SELECT q.sampled_at, q.created_at
     FROM irrigation_water_quality_samples q
     WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
       AND {WQ_ELIGIBLE_SAMPLE_SQL}
       AND {WQ_SALINITY_EVIDENCE_SQL}
-    ORDER BY q.sampled_at DESC
+    ORDER BY {WQ_EVIDENCE_ORDER_SQL}
     LIMIT 1
 ) latest_ec ON true
 LEFT JOIN LATERAL jsonb_to_record(latest.sample) AS ions(
@@ -324,6 +327,7 @@ async def resolve_active_bindings(
                 "unvalidated_hazard_present": pending_hazard_from_row(
                     row, "unvalidated_hazard_present"
                 ),
+                "late_hazard_present": pending_hazard_from_row(row, "late_hazard_present"),
             }
         )
     return bindings
