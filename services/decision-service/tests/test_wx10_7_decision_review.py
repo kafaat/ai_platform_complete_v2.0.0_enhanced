@@ -68,6 +68,8 @@ async def _seed_candidate(
     tenant: str = TENANT,
     with_digest: bool = True,
     created_by: str | None = None,
+    decision_type: str = "crop_decision_candidate",
+    value: dict | None = None,
 ) -> None:
     conn = await _connect()
     try:
@@ -78,15 +80,16 @@ async def _seed_candidate(
             INSERT INTO decision_record
               (decision_id, tenant_id, decision_type, stage, decision_value,
                review_state, candidate_lineage_id, decision_value_digest, created_by)
-            VALUES ($1, $2::uuid, 'crop_decision_candidate', 'candidate', $3::jsonb,
+            VALUES ($1, $2::uuid, $7, 'candidate', $3::jsonb,
                     'pending_approval', $4, $5, $6)
             """,
             decision_id,
             tenant,
-            json.dumps(_value(lineage)),
+            json.dumps(_value(lineage) if value is None else value),
             lineage,
             _digest(lineage) if with_digest else None,
             created_by,
+            decision_type,
         )
     finally:
         await conn.close()
@@ -559,3 +562,96 @@ def test_endpoint_self_review_is_403_in_production_by_default(monkeypatch):
         "/v1/decisions/dec_sod3/review", json=_body(idempotency_key="http-sod3"), headers=_HDR
     )
     assert r.status_code == 403, r.text
+
+
+# ── F180-N04 (ADR-0052): the specialist refusal, inside the transition's transaction ──────────
+@pytest.fixture
+def specialists(monkeypatch):
+    monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "1")
+    monkeypatch.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "false")
+
+
+@pytest.mark.parametrize("separation", ["true", "false"])
+@pytest.mark.parametrize(
+    ("decision_type", "created_by", "value", "code"),
+    [
+        ("irrigation_plan", "U-Rev ", None, "sod_self_approval_refused"),
+        ("soil_execution", None, None, "sod_recorder_unknown"),
+        ("drone_release", "u-two", None, "specialty_policy_unknown_decision_type"),
+        (
+            "recommendation",
+            "u-rev",
+            {"operation_type": "herbicide_spot"},
+            "sod_self_approval_refused",
+        ),
+    ],
+)
+def test_a_specialist_approval_is_refused_by_the_transaction_itself(
+    specialists, monkeypatch, separation, decision_type, created_by, value, code
+):
+    """Whatever the separation-of-duties switch says; the row stays pending, nothing is written."""
+    monkeypatch.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", separation)
+    _run(
+        _seed_candidate(
+            "dec_spec",
+            "cand/lin-1",
+            created_by=created_by,
+            decision_type=decision_type,
+            value=value,
+        )
+    )
+    res = _run(_review("dec_spec", idempotency_key="spec-1"))
+    assert (res["status"], res["reason"], res["detail"]["error"]) == ("forbidden", code, code)
+    assert _run(_fetch_record("dec_spec"))["review_state"] == "pending_approval"
+    assert _run(_counts("dec_spec")) == (0, 0)
+
+
+def test_only_the_independent_specialist_wins_a_race_with_the_creator(specialists):
+    async def _race(n):
+        decision = f"dec_spec_race{n}"
+        await _seed_candidate(
+            decision, "cand/lin-1", created_by="u-maker", decision_type="irrigation_plan"
+        )
+        return await asyncio.gather(
+            _review(decision, reviewed_by="u-maker", idempotency_key=f"spec-m{n}"),
+            _review(decision, reviewed_by="u-other", idempotency_key=f"spec-o{n}"),
+        )
+
+    for n in range(10):
+        maker, other = _run(_race(n))
+        assert maker["status"] == "forbidden", maker
+        assert (other["status"], other["reviewed_by"]) == ("ok", "u-other")
+
+
+@pytest.mark.parametrize(
+    ("case", "decision_type", "created_by", "options"),
+    [
+        ("independent", "irrigation_plan", "u-maker", {}),
+        ("no_specialty", "crop_twin", "u-rev", {}),
+        (
+            "rejection",
+            "irrigation_plan",
+            "u-rev",
+            {"action": "reject", "new_state": "rejected"},
+        ),
+    ],
+)
+def test_the_specialist_rule_refuses_nothing_else(
+    specialists, case, decision_type, created_by, options
+):
+    decision = f"dec_spec_{case}"
+    _run(
+        _seed_candidate(decision, "cand/lin-1", created_by=created_by, decision_type=decision_type)
+    )
+    res = _run(_review(decision, idempotency_key=f"spec-{case}", **options))
+    assert res["status"] == "ok", res
+
+
+def test_the_specialist_rule_is_off_by_default(specialists, monkeypatch):
+    monkeypatch.delenv("SAHOOL_SPECIALTY_ENFORCE")
+    _run(
+        _seed_candidate(
+            "dec_spec_off", "cand/lin-1", created_by="u-rev", decision_type="irrigation_plan"
+        )
+    )
+    assert _run(_review("dec_spec_off", idempotency_key="spec-off"))["status"] == "ok"

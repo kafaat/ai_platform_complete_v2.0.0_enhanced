@@ -7,8 +7,10 @@ into the receiver that really checks it:
 * a decision review carries the approver's own access token from the platform to decision-service,
   in a header of its own (``Authorization`` on that hop is the service credential), and
   decision-service verifies it again instead of trusting ``X-Reviewed-By``;
-* the specialist refusal holds inside the transition's transaction;
 * the platform's two assertion channels still consume nonces in the one store it has.
+
+The fourth join, the specialist refusal inside the transition's transaction, needs a database and is
+proven in services/decision-service/tests/test_wx10_7_decision_review.py on real PostgreSQL.
 """
 
 from __future__ import annotations
@@ -389,123 +391,3 @@ def test_the_platform_approver_is_the_signed_user_of_the_request(platform_path, 
     with pytest.raises(HTTPException) as refused:
         _approver_identity(_request(None), user)
     assert refused.value.status_code == 401
-
-
-# ── the specialist refusal is part of the transition's transaction ───────────────────────────
-class _Transaction:
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_exc):
-        return False
-
-
-class _Connection:
-    """Answers the reads of ``review_decision``; any write is recorded as a transition."""
-
-    def __init__(self, candidate):
-        self.candidate, self.statements = candidate, []
-
-    def transaction(self):
-        return _Transaction()
-
-    async def execute(self, sql, *_a):
-        self.statements.append(sql)
-
-    async def close(self):
-        return None
-
-    async def fetchrow(self, sql, *_a):
-        self.statements.append(sql)
-        if "SELECT created_by, decision_type" in sql:
-            return self.candidate
-        return None
-
-    @property
-    def transitioned(self) -> bool:
-        return any("UPDATE decision_record" in s for s in self.statements)
-
-
-def _review_in_transaction(monkeypatch, *, decision_type, created_by, action="approve", value=None):
-    pytest.importorskip("asyncpg")
-    monkeypatch.syspath_prepend(str(ROOT / "services" / "decision-service"))
-    monkeypatch.delitem(sys.modules, "persistence", raising=False)
-    persistence = _load(
-        "carrier_persistence", ROOT / "services" / "decision-service" / "persistence.py"
-    )
-    connection = _Connection(
-        {
-            "created_by": created_by,
-            "decision_type": decision_type,
-            "decision_value": json.dumps(value or {}),
-        }
-    )
-
-    async def connect():
-        return connection
-
-    monkeypatch.setattr(persistence, "_connect", connect)
-    result = asyncio.run(
-        persistence.review_decision(
-            tenant_id=TENANT,
-            decision_id="dec_1",
-            action=action,
-            new_state="approved" if action == "approve" else "rejected",
-            reason="checked",
-            reviewed_by="U-One",
-            candidate_lineage_id="lin",
-            idempotency_key="k1",
-            policy_version="rev/1",
-            decision_value_digest="a" * 64,
-        )
-    )
-    return result, connection
-
-
-@pytest.mark.parametrize("separation", ["true", "false"])
-@pytest.mark.parametrize(
-    ("decision_type", "created_by", "value", "code"),
-    [
-        ("irrigation_plan", "u-one", None, "sod_self_approval_refused"),
-        ("soil_execution", None, None, "sod_recorder_unknown"),
-        ("drone_release", "u-two", None, "specialty_policy_unknown_decision_type"),
-        (
-            "recommendation",
-            "u-one",
-            {"operation_type": "herbicide_spot"},
-            "sod_self_approval_refused",
-        ),
-    ],
-)
-def test_the_transaction_refuses_a_specialist_approval_by_itself(
-    monkeypatch, separation, decision_type, created_by, value, code
-):
-    """Whatever the tenant's own separation-of-duties switch and single-operator exception say."""
-    monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "1")
-    monkeypatch.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", separation)
-    monkeypatch.setenv("DECISION_SELF_APPROVAL_TENANTS", TENANT)
-    result, connection = _review_in_transaction(
-        monkeypatch, decision_type=decision_type, created_by=created_by, value=value
-    )
-    assert (result["status"], result["reason"]) == ("forbidden", code)
-    assert result["detail"]["error"] == code
-    assert not connection.transitioned
-
-
-def test_the_transaction_lets_the_independent_and_the_non_specialist_through(monkeypatch):
-    monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "1")
-    monkeypatch.setenv("DECISION_REQUIRE_SEPARATION_OF_DUTIES", "false")
-    for kind, creator in (("irrigation_plan", "u-two"), ("crop_twin", "u-one")):
-        _, connection = _review_in_transaction(monkeypatch, decision_type=kind, created_by=creator)
-        assert connection.transitioned, kind
-    # A rejection and the switched-off policy read no candidate for the specialist rule.
-    _, connection = _review_in_transaction(
-        monkeypatch, decision_type="irrigation_plan", created_by="u-one", action="reject"
-    )
-    assert connection.transitioned
-    monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "0")
-    _, connection = _review_in_transaction(
-        monkeypatch, decision_type="irrigation_plan", created_by="u-one"
-    )
-    assert connection.transitioned
-    assert not any("SELECT created_by, decision_type" in s for s in connection.statements)
