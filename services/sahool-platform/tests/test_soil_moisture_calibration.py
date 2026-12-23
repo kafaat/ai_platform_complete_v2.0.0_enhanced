@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -11,6 +12,7 @@ from api.water_ledger_inputs import (
     PRODUCT_TYPE,
     MeasuredStart,
     RainInput,
+    Withdrawal,
     anchor_not_before,
     apply_calibration,
     balance_disagreement,
@@ -287,6 +289,7 @@ def _water(mm, reported_by=None, created_by="water-balance-auto", rain_mm=0.0):
     return {
         "irrigation_mm": mm,
         "irrigation_reported_by": reported_by,
+        "irrigation_source": None,
         "created_by": created_by,
         "rain_mm": rain_mm,
         "decision": "auto:daily_balance",
@@ -300,6 +303,7 @@ def _valves(open_runs=0, runs_mm=0.0, last_stop=None):
         "last_stop": last_stop,
         "open_run": "valve_run:open" if open_runs else None,
         "last_run": "valve_run:last" if last_stop is not None else None,
+        "no_volume_runs": 0,
     }
 
 
@@ -422,6 +426,31 @@ def test_a_refusal_names_the_run_behind_it(case, refusal):
     assert window.refusal == refusal and bool(window.why_not) == bool(refusal)
 
 
+@pytest.mark.parametrize(
+    "case,unbooked",
+    [
+        ({"valve_runs": _valves(open_runs=1)}, True),
+        ({"measured_runs": [_measured("b", booked=False)]}, True),
+        ({"valve_runs": _valves(runs_mm=12.0)}, True),  # a run the row does not have
+        ({"water": _water(12.0)}, False),  # a figure the runs do not explain: the row has it
+        ({"valve_runs": {**_valves(last_stop=9), "no_volume_runs": 1}}, True),
+        ({"valve_runs": _valves(last_stop=9)}, False),
+        ({"farm_irrigation": "farm_operation:x"}, True),
+        (
+            {
+                "farm_irrigation": "farm_operation:x",
+                "water": {**_water(12.0, "farmer-1"), "irrigation_source": "farm_ledger"},
+            },
+            False,
+        ),
+        ({"water": _water(0.0, rain_mm=20.0)}, False),
+    ],
+)
+def test_the_window_says_whether_the_days_row_lacks_the_water(case, unbooked):
+    args = {"water": _water(0.0), "valve_runs": _valves(), "measured_runs": [], **case}
+    assert anchor_not_before(**args).unbooked is unbooked
+
+
 def test_the_run_that_stopped_last_is_named_with_its_stop():
     window = anchor_not_before(
         water=_water(15.0, "as_applied:a"), valve_runs=_valves(last_stop=9), measured_runs=[B, A]
@@ -441,6 +470,7 @@ def test_two_sums_in_another_order_are_the_same_water():
 # ── a stored day that starts from a measurement keeps it when it is rebuilt ──
 DAY = date(2026, 12, 20)
 READ_AT = datetime(2026, 12, 19, 17, 0, tzinfo=UTC)  # 20:00 in Aden, the day before
+START = MeasuredStart(57.0, 10.2, READ_AT, "obs-1")
 
 
 def _entry(k, *, start, etc=5.0, rain=0.0, irrigation=0.0, anchored=False, taw=90.0, **row):
@@ -454,7 +484,7 @@ def _entry(k, *, start, etc=5.0, rain=0.0, irrigation=0.0, anchored=False, taw=9
         rain_mm=rain,
         irrigation_mm=irrigation,
         prior_from_calibrated_sensor=anchored,
-        calibrated_sensor_notes=[MeasuredStart(start, 10.2, READ_AT).note()] if anchored else [],
+        calibrated_sensor_notes=[replace(START, depletion_mm=start).note()] if anchored else [],
     )
     return {
         "ledger_date": DAY + timedelta(days=k),
@@ -516,7 +546,23 @@ def test_a_clamped_row_is_rebuilt_from_the_stored_start_not_from_its_balance(
 
 @pytest.mark.parametrize(
     "note",
-    ["", ";calibrated_start:x:1:y", ";calibrated_start:57.0:1.0:2026-12-19T20:00:00"],
+    [
+        "",
+        ";calibrated_start",
+        ";calibrated_start:a measured start",
+        ";calibrated_start:x:1.0:obs-1:2026-12-19T17:00:00+00:00",
+        ";calibrated_start:nan:1.0:obs-1:2026-12-19T17:00:00+00:00",
+        ";calibrated_start:inf:1.0:obs-1:2026-12-19T17:00:00+00:00",
+        ";calibrated_start:57.0:nan:obs-1:2026-12-19T17:00:00+00:00",
+        ";calibrated_start:57.0:inf:obs-1:2026-12-19T17:00:00+00:00",
+        ";calibrated_start:57.0:1.0:obs-1:2026-12-19T17:00:00",  # no time zone
+        ";calibrated_start:57.0:1.0:obs-1:2026-12-19T17:00:00+00",  # cut short
+        ";calibrated_start:57.0:1.0:obs-1",
+        ";calibrated_start:57.0:1.0::2026-12-19T17:00:00+00:00",  # which reading?
+        ";calibrated_start:57.0:1.0:obs%:2026-12-19T17:00:00+00:00",  # not an encoded id
+        # the format before the observation was stored
+        ";calibrated_start:57.0:1.0:2026-12-19T17:00:00+00:00",
+    ],
 )
 def test_an_anchored_row_without_a_readable_start_is_not_rebuilt(note):
     decision = "auto:prior_depletion_from_calibrated_sensor" + note
@@ -524,6 +570,33 @@ def test_an_anchored_row_without_a_readable_start_is_not_rebuilt(note):
     assert measured_start(rows[2]) is None
     updates, _ = _rebuild(rows, _archive(d0=10.0, dm1=0.0))
     assert set(updates) == {DAY - timedelta(days=1)}
+
+
+@pytest.mark.parametrize(
+    "observation_id", ["sob_0f", "lab:7;calibrated_start:1", "100%", "a b/é:حقل", "%3A"]
+)
+def test_the_observation_behind_the_start_is_read_back_whatever_its_id(observation_id):
+    """``observation_id`` is free text (v155); ``:`` and ``;`` are the notes' own separators."""
+    start = replace(START, observation_id=observation_id)
+    row = _entry(0, start=57.0, decision="auto:prior_depletion_from_calibrated_sensor;")
+    row["decision"] += start.note()
+    assert measured_start(row) == start
+    assert ";" not in start.note() and start.note().count(":") == START.note().count(":")
+
+
+def test_the_archives_rain_for_the_day_keeps_what_the_probe_said_about_the_day_before():
+    """N-1 was watered and is not touched: the comparison with it stands, and its rain is known."""
+    rows = [
+        _entry(-1, start=13.0, irrigation=8.0, rain_source="reanalysis"),
+        _entry(0, start=57.0, anchored=True),
+    ]
+    updates, _ = _rebuild(rows, _archive(d0=10.0))
+    assert updates[DAY]["decision"].removeprefix("auto:").split(";") == [
+        "prior_depletion_from_calibrated_sensor",
+        START.note(),
+        "calibrated_sensor_disagrees_with_balance",
+        "irrigation_response_less_than_booked",
+    ]
 
 
 def test_late_rain_on_the_readings_day_withdraws_the_anchor_and_says_so():
@@ -535,6 +608,46 @@ def test_late_rain_on_the_readings_day_withdraws_the_anchor_and_says_so():
     assert "calibrated_sensor_anchor_withdrawn:57.0:rain_time_unknown" in row["decision"]
     assert "prior_depletion_from_calibrated_sensor" not in row["decision"]
     assert "calibrated_start" not in row["decision"]
+    # The day before now has that rain in its balance: nothing is missing from this one.
+    assert "irrigation_unknown_inherited" not in row["decision"]
+
+
+#: N-1 as computed (15.0 mm), then what was written on its row since, and the pass's reason.
+_EDITED = {"irrigation_mm": 12.0, "irrigation_reported_by": "farmer-1"}
+
+
+@pytest.mark.parametrize(
+    "written,withdrawal,missing",
+    [
+        (_EDITED, Withdrawal("irrigation_time_unknown"), True),
+        ({"rain_mm": 20.0, "rain_source": None}, None, True),  # the row itself says it
+        # The same water, and the balance computed from it (a booking rebuilds its day).
+        ({**_EDITED, "depletion_mm": 3.0}, Withdrawal("irrigation_time_unknown"), False),
+        ({"rain_mm": 20.0, "rain_source": None, "depletion_mm": 0.0}, None, False),
+        # Water the row does not have at all.
+        ({}, Withdrawal("irrigation_not_booked:as_applied_run:a", True), True),
+        ({}, Withdrawal("no_sensor_reading:reading_not_after_irrigation_stop:r", True), True),
+        ({}, Withdrawal("no_sensor_reading:reading_not_after_irrigation_stop:r"), False),
+        # A balance nobody can compute again is not known to hold it.
+        ({**_EDITED, "taw_mm": None}, Withdrawal("irrigation_time_unknown"), True),
+        # Not about water, whatever else the day lacks.
+        (_EDITED, Withdrawal("no_sensor_reading:reading_superseded", True), False),
+    ],
+)
+def test_a_withdrawn_day_is_an_upper_bound_when_its_start_lacks_the_water(
+    written, withdrawal, missing
+):
+    rows = [
+        _entry(-2, start=5.0),
+        _entry(-1, start=10.0, **written),
+        _entry(0, start=57.0, anchored=True),
+    ]
+    updates, _ = _rebuild(rows, {}, withdrawn={DAY: withdrawal} if withdrawal else None)
+    row = updates[DAY]
+    assert row["depletion_mm"] == rows[1]["depletion_mm"] + 5.0
+    assert "calibrated_sensor_anchor_withdrawn:57.0:" in row["decision"]
+    assert row["applied_water_status"] == ("inherited_unknown" if missing else "recorded")
+    assert row["confidence"] == (0.4 if missing else 0.7)
 
 
 @pytest.mark.parametrize(
@@ -552,7 +665,16 @@ def test_rain_on_a_readings_day_that_cannot_take_it_still_ends_the_anchor(before
     updates, _ = _rebuild(rows, _archive(dm1=20.0))
     assert "calibrated_sensor_anchor_withdrawn:57.0:rain_time_unknown" in updates[DAY]["decision"]
     assert updates[DAY]["depletion_mm"] == (62.0 if start is None else start + 5.0)
+    assert updates[DAY]["applied_water_status"] == "inherited_unknown"  # it lacks that rain
     assert _rebuild(rows, _archive(dm1=0.0))[0] == {}
+
+
+def test_rain_on_a_readings_day_older_than_the_window_is_missing_from_the_next():
+    """That day keeps its forecast, and its balance agrees with it: only the archive knows."""
+    rows = [_entry(-2, start=5.0), _entry(-1, start=10.0), _entry(0, start=57.0, anchored=True)]
+    updates, _ = _rebuild(rows, _archive(dm1=20.0), window_days=3)
+    assert set(updates) == {DAY} and updates[DAY]["depletion_mm"] == 20.0
+    assert updates[DAY]["applied_water_status"] == "inherited_unknown"
 
 
 def test_a_persons_own_dry_day_is_not_overruled_by_the_archive():
@@ -563,7 +685,9 @@ def test_a_persons_own_dry_day_is_not_overruled_by_the_archive():
 
 def test_a_withdrawn_anchor_with_nothing_before_it_is_marked_not_hidden():
     rows = [_entry(0, start=57.0, anchored=True)]
-    updates, carry = _rebuild(rows, {}, withdrawn={DAY: "irrigation_not_booked:as_applied_run:a"})
+    updates, carry = _rebuild(
+        rows, {}, withdrawn={DAY: Withdrawal("irrigation_not_booked:as_applied_run:a", True)}
+    )
     row = updates[DAY]
     assert row["depletion_mm"] == 62.0 == carry and row["confidence"] == 0.4
     assert row["applied_water_status"] == "inherited_unknown"
@@ -633,7 +757,7 @@ def test_water_that_stopped_before_the_reading_leaves_the_next_days_start_alone(
     # The probe is compared again, with the day before as the booking left it: 7 mm, not 45.
     assert updates[DAY]["decision"].removeprefix("auto:").split(";") == [
         "prior_depletion_from_calibrated_sensor",
-        MeasuredStart(57.0, 10.2, READ_AT).note(),
+        START.note(),
         "calibrated_sensor_disagrees_with_balance",
         "irrigation_response_less_than_booked",
     ]

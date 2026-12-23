@@ -364,9 +364,19 @@ class _Season(_World):
         self.live[field] = live
         return field
 
-    async def read(self, field, when, value=25.0):
+    async def read(self, field, when, value=25.0, **over):
         return await _reading(
-            self.admin, self.tenant, field, observed_at=when.isoformat(), value=value
+            self.admin, self.tenant, field, observed_at=when.isoformat(), value=value, **over
+        )
+
+    async def correct(self, field, reading, when, value):
+        """A replacement reading and its link, as ``soil_store.persist_observation`` stores them."""
+        await self.admin.execute(
+            "INSERT INTO soil_observation_supersessions (tenant_id, superseded_observation_id,"
+            " replacement_observation_id, reason) VALUES ($1::uuid, $2, $3, 'correction')",
+            self.tenant,
+            reading,
+            await self.read(field, when, value),
         )
 
     async def at(self, moment, call):
@@ -586,6 +596,120 @@ async def test_the_reading_itself_is_asked_about_again_not_another_of_its_day(mo
         assert _start(rows[deleted][_D1]) == 57.0 and not _stated(rows[deleted][_D1])
 
 
+@pytest.mark.parametrize(
+    "minutes,other_probe",
+    [(0, False), (1, True), (1, False)],
+    ids=["the-same-instant", "another-probe-at-that-instant", "a-minute-later"],
+)
+async def test_a_superseded_reading_does_not_stay_because_another_has_its_instant(
+    monkeypatch, minutes, other_probe
+):
+    """25 % (57.0 mm) corrected to 40 % (field capacity: 0 mm), before, during and after N.
+
+    What is asked about again is the observation the day was anchored on, not its time.
+    """
+    async with _Season(monkeypatch) as w:
+        before, during, late = [await w.start() for _ in range(3)]
+        # The id is free text up to 80 characters: the note must carry any of them back.
+        first = {
+            field: await w.read(
+                field, _clock(_D0, 20), observation_id=f"obs:{uuid.uuid4().hex[:8]}:;%3A/ حقل"
+            )
+            for field in (before, during, late)
+        }
+
+        async def correct(field):
+            if other_probe:
+                await w.read(field, _clock(_D0, 20), 24.0, source_id="probe-8")
+            await w.correct(field, first[field], _clock(_D0, 20, minutes), 40.0)
+
+        await w.run(_D0)
+        await correct(before)
+        await w.run(_D1, 6)
+        anchored = (await w.rows())[late][_D1]
+        assert _start(anchored) == 57.0
+        await correct(during)
+        await w.run(_D1, 18)
+        await correct(late)
+        await w.run(_D2)
+        rows = await w.rows()
+        etc = anchored["etc_mm"]
+        # Known while N is still today: N starts from the replacement.
+        for field in (before, during):
+            assert _start(rows[field][_D1]) == 0.0 and not _stated(rows[field][_D1])
+            assert rows[field][_D1]["depletion_mm"] == pytest.approx(etc, abs=0.011)
+        # Known when N is past: the start goes, with its reason, and N follows the day before. A
+        # past day is not anchored anew: the root zone it was computed with is not stored.
+        day = rows[late][_D1]
+        assert _stated(day) == [
+            "calibrated_sensor_anchor_withdrawn:57.0:no_sensor_reading:reading_superseded"
+        ]
+        assert _start(day) is None
+        assert day["depletion_mm"] == pytest.approx(
+            rows[late][_D0]["depletion_mm"] + etc, abs=0.011
+        )
+        assert "irrigation_unknown_inherited" not in _notes(day)  # no water is missing
+
+
+async def test_a_start_withdrawn_for_water_its_balance_lacks_reads_as_an_upper_bound(monkeypatch):
+    """What reached N-1 after N was anchored: in its balance, in its row alone, or in neither."""
+    from api.water_ledger_auto import applied_water_status
+
+    async with _Season(monkeypatch) as w:
+
+        async def edit(field, what):
+            await w.admin.execute(
+                f"UPDATE water_ledger SET {what} WHERE field_id = $1 AND ledger_date = $2",
+                field,
+                _D0,
+            )
+
+        async def farm(field):
+            name = f"op-{uuid.uuid4().hex[:10]}"
+            await w.admin.execute(
+                "INSERT INTO farm_operation_ledger (operation_id, tenant_id, field_id,"
+                " operation_type, operation_date, status)"
+                " VALUES ($1, $2::uuid, $3, 'irrigation', $4, 'completed')",
+                name,
+                w.tenant,
+                field,
+                _D0,
+            )
+
+        live = w.live
+        events = {
+            "edited irrigation": lambda f: edit(
+                f, "irrigation_mm = 12, irrigation_reported_by = 'farmer-1'"
+            ),
+            "edited rain": lambda f: edit(f, "rain_mm = 20, rain_source = NULL"),
+            "late valve run": lambda f: live[f].valve(_clock(_D0, 21), _clock(_D0, 22), mm=12),
+            "no volume": lambda f: live[f].valve(_clock(_D0, 21), _clock(_D0, 22), mm=None),
+            "farm irrigation": farm,
+            # Booked on N-1 with its balance rebuilt: N lacks none of it.
+            "booked run": lambda f: w.irrigate(f, _clock(_D0, 21), _clock(_D1, 14)),
+        }
+        fields = {name: await w.start() for name in events}
+        for field in fields.values():
+            await w.read(field, _clock(_D0, 20))
+            await live[field].valve(_clock(_D1, 6), _clock(_D1, 7), mm=3)  # N's own is recorded
+        await w.run(_D0)
+        await w.run(_D1)
+        for name, field in fields.items():
+            assert applied_water_status(_notes((await w.rows())[field][_D1])) == "recorded"
+            await events[name](field)
+        await w.run(_D2)
+        rows = await w.rows()
+        for name, field in fields.items():
+            day = rows[field][_D1]
+            assert _stated(day)[0].startswith("calibrated_sensor_anchor_withdrawn:57.0:"), name
+            assert day["depletion_mm"] == pytest.approx(
+                rows[field][_D0]["depletion_mm"] + day["etc_mm"] - 3, abs=0.011
+            ), name
+            assert applied_water_status(_notes(day)) == (
+                "recorded" if name == "booked run" else "inherited_unknown"
+            ), (name, day["decision"])
+
+
 async def test_forecast_rain_withholds_the_anchor_until_the_archive_says_dry(monkeypatch):
     async with _Season(monkeypatch) as w:
         field = await w.start()
@@ -702,9 +826,22 @@ async def test_a_missing_table_costs_the_anchor_not_the_days_row(monkeypatch, ta
         )
         await w.admin.execute(f'GRANT ALL ON {table} TO "{w.role}"')
         await w.run(_D1, 18)
-        assert _start((await w.rows())[field][_D1]) == (57.0 if calibrated else None)
-        # A failed read later is no evidence against the stored measurement.
+        measured = (await w.rows())[field][_D1]
+        assert _start(measured) == (57.0 if calibrated else None)
+        # A failed read later is no evidence against the stored measurement: not on that day ...
         await w.admin.execute(f'REVOKE ALL ON {table} FROM "{w.role}"')
+        for hour in (20, 21):
+            await w.run(_D1, hour)
+            row = (await w.rows())[field][_D1]
+            assert row["depletion_mm"] == measured["depletion_mm"]
+            if calibrated:
+                failed = "calibrated_sensor_not_checked:sensor_read_failed:"
+                assert _notes(row)[:3] == [
+                    *_notes(measured)[:2],
+                    f"{failed}InsufficientPrivilegeError",
+                ]
+                assert set(_notes(row)) - {_notes(row)[2]} == set(_notes(measured))
+        # ... and not on the next one.
         await w.run(_D2)
         rows = (await w.rows())[field]
         assert _start(rows[_D1]) == (57.0 if calibrated else None)

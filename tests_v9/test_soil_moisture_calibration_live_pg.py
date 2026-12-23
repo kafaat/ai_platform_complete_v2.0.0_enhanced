@@ -87,15 +87,17 @@ async def _reading(
     unit="%",
     quality="uncalibrated",
     received_after=60,
+    source_id="probe-7",
+    observation_id=None,
 ):
-    observation_id = f"obs-{uuid.uuid4().hex[:12]}"
+    observation_id = observation_id or f"obs-{uuid.uuid4().hex[:12]}"
     await admin.execute(
         "INSERT INTO soil_observations (observation_id, contract_version, tenant_id, field_id,"
         " property, value_json, unit, depth_from_cm, depth_to_cm, observed_at, received_at,"
         " source_type, source_id, quality_status, confidence, idempotency_key)"
         " VALUES ($1, 'soil-observation.v1', $2::uuid, $3, 'soil_moisture', $4::jsonb, $6,"
         " 10, 30, $5::timestamptz, $5::timestamptz + make_interval(secs => $8), 'sensor',"
-        " 'probe-7', $7, 0.4, $1)",
+        " $9, $7, 0.4, $1)",
         observation_id,
         tenant,
         field,
@@ -104,6 +106,7 @@ async def _reading(
         unit,
         quality,
         received_after,
+        source_id,
     )
     return observation_id
 
@@ -1007,9 +1010,38 @@ async def test_rain_nobody_recorded_is_named_beside_the_anchor(row, unknown):
             await live.row(**row)
         dr, trace = await live.prior()
         assert dr == 57.0
-        start = f"calibrated_start:57.0:10.2:{trace['day_notes'][0].split(':', 3)[3]}"
-        assert datetime.fromisoformat(start.split(":", 3)[3]) == _at("18:00")
+        start = f"calibrated_start:57.0:10.2:{trace['observation_id']}:"
+        start += trace["day_notes"][0].split(":", 4)[4]
+        assert datetime.fromisoformat(start.split(":", 4)[4]) == _at("18:00")
         assert trace["day_notes"] == [start] + ["calibrated_day_rain_unknown"] * unknown
+
+
+async def test_a_failed_read_keeps_the_start_and_what_it_said_of_the_rain(monkeypatch):
+    """The stored start of today stays, still beside its unknown rain; without one, no anchor."""
+
+    async def fails(*_args):
+        raise RuntimeError("read failed")
+
+    async with _Measured() as live:
+        _dr, first = await live.prior()
+        monkeypatch.setattr(_module(), "_calibrated_sensor_prior", fails)
+        dr, trace = await live.prior()
+        assert (dr, trace["refusal"]) == (None, "sensor_read_failed:RuntimeError")
+        await live.admin.execute(
+            "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, decision, created_by)"
+            " VALUES ($1::uuid, $2, $3, $4, 'water-balance-auto')",
+            live.tenant,
+            live.field,
+            LEDGER_DAY,
+            "auto:prior_depletion_from_calibrated_sensor;" + ";".join(first["day_notes"]),
+        )
+        dr, trace = await live.prior()
+        assert (dr, trace["uncertainty_mm"]) == (57.0, 10.2)
+        assert trace["day_notes"] == [
+            first["day_notes"][0],
+            "calibrated_sensor_not_checked:sensor_read_failed:RuntimeError",
+            "calibrated_day_rain_unknown",
+        ]
 
 
 # ── the farm operations ledger: a day, no time ──
@@ -1053,6 +1085,21 @@ async def test_a_farm_irrigation_of_yesterday_gives_no_anchor(farm):
         name = await _farm(live, **farm)
         dr, trace = await live.prior()
         assert (dr, trace["refusal"]) == (None, f"irrigation_time_unknown:farm_operation:{name}")
+
+
+async def test_the_field_named_only_on_the_water_record_is_the_one_watered():
+    """The operation names no field, or another: the record says where the water went."""
+    for operation_field in (None, "another-field"):
+        async with _Measured() as live:
+            name = await _farm(live, water=(6.0, None))
+            await live.admin.execute("SET session_replication_role = replica")
+            await live.admin.execute(
+                "UPDATE farm_operation_ledger SET field_id = $2 WHERE operation_id = $1",
+                name,
+                operation_field,
+            )
+            _dr, trace = await live.prior()
+            assert trace["refusal"] == f"irrigation_time_unknown:farm_operation:{name}"
 
 
 async def test_a_farm_operation_that_put_no_water_here_yesterday_is_out():
