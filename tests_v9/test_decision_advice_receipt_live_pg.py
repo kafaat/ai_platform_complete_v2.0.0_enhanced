@@ -1040,7 +1040,7 @@ def test_no_persisted_receipt_no_stored_approval(monkeypatch, status, reason):
             assert withheld["retryable"] is True
             assert withheld["retry_with"] == "new_idempotency_key"
             # The tool audit never says a pending approval exists.
-            outcomes = [r["outcome"] for r in app._AUDIT_STORE._l]
+            outcomes = [r["outcome"] for r in app._AUDIT_STORE.recent(tenant_id=w.a)]
             assert outcomes == ["failed"], outcomes
 
             # The owner is back: the same key replays, a new key stores the approval.

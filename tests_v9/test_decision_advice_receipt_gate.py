@@ -653,12 +653,13 @@ async def test_an_approval_from_either_tool_loop_waits_for_the_receipt(
             return httpx.Response(code, json={"persisted": True, "receipt_id": RECEIPT})
         if path.endswith("/chat/completions"):
             model_calls.append(path)
-            message = {"content": "waiting for a person"}
+            message, finish = {"content": "waiting for a person"}, "stop"
             if len(model_calls) == 1 and requested_by == "model":
                 function = {"name": "schedule_irrigation", "arguments": json.dumps(params)}
                 call = {"id": "tc-1", "type": "function", "function": function}
-                message = {"content": None, "tool_calls": [call]}
-            return httpx.Response(200, json={"choices": [{"message": message}]})
+                message, finish = {"content": None, "tool_calls": [call]}, "tool_calls"
+            choice = {"message": message, "finish_reason": finish}
+            return httpx.Response(200, json={"choices": [choice]})
         return httpx.Response(200, json={"annotations": [], "edges": []})
 
     owner_http(handler)

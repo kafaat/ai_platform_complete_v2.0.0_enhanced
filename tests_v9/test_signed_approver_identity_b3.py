@@ -32,6 +32,7 @@ from services.ai_agronomist import agent_stores as S  # noqa: E402
 from services.ai_agronomist import main as M  # noqa: E402
 from shared.security import gateway_deps as G  # noqa: E402
 from shared.security.tenant_assertion_headers import tenant_assertion_headers  # noqa: E402
+from tests_v9.advisor_receipt_support import owner_verifies, with_receipt  # noqa: E402
 from tests_v9.conftest import make_token  # noqa: E402
 
 TENANT_A = "11111111-1111-1111-1111-111111111111"
@@ -90,8 +91,9 @@ def test_a_forged_user_header_does_not_get_around_self_approval(client):
     assert M._APPROVAL_STORE.get("apr_1")["status"] == "pending"
 
 
-def test_the_signed_approver_is_the_approver_of_record(client):
-    M._APPROVAL_STORE.create(_record(requested_by="farmer-9"))
+def test_the_signed_approver_is_the_approver_of_record(client, monkeypatch):
+    owner_verifies(monkeypatch)
+    M._APPROVAL_STORE.create(with_receipt(_record(requested_by="farmer-9")))
     r = _approve(client, _bearer("expert-1", "expert"))
     assert r.status_code == 200, r.text
     stored = M._APPROVAL_STORE.get("apr_1")
