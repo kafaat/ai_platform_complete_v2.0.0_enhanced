@@ -9,6 +9,7 @@ creates with one key give one task and one event; a rolled-back transaction leav
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import os
 import uuid
@@ -17,9 +18,22 @@ from datetime import UTC, datetime
 import pytest
 
 pytestmark = [pytest.mark.integration]
-asyncpg = pytest.importorskip("asyncpg")
+
+# Switch read before any import (test_certification_switch_precedes_importorskip): on the
+# certifying CI step a missing dependency or an unset database fails the run, not a skip.
+_CERTIFICATION_REQUIRED = os.getenv("FIELD_TASK_AUTHORITY_CERTIFICATION_REQUIRED") == "1"
+asyncpg = (
+    importlib.import_module("asyncpg")
+    if _CERTIFICATION_REQUIRED
+    else pytest.importorskip("asyncpg")
+)
 ADMIN = os.getenv("TEST_DATABASE_ADMIN_URL") or ""
 APP = os.getenv("TEST_DATABASE_URL") or ""
+if _CERTIFICATION_REQUIRED and not (ADMIN and APP):
+    raise RuntimeError(
+        "FIELD_TASK_AUTHORITY_CERTIFICATION_REQUIRED=1 needs TEST_DATABASE_ADMIN_URL and"
+        " TEST_DATABASE_URL (the restricted role)"
+    )
 pytestmark.append(
     pytest.mark.skipif(not (ADMIN and APP), reason="declared skip (not a pass): no database")
 )
@@ -320,18 +334,29 @@ def test_the_relay_reads_pending_events_per_tenant_and_an_ack_is_idempotent():
                     c, tenant, req, "k-" + uuid.uuid4().hex, fa.request_digest(req), None
                 ),
             )
+            second = _create(field, priority=1)
+            await _tx(
+                tenant,
+                lambda c: fa.store_create(
+                    c, tenant, second, "k-" + uuid.uuid4().hex, fa.request_digest(second), None
+                ),
+            )
             mine = await _tx(tenant, fa.store_pending_events)
             theirs = await _tx(other, fa.store_pending_events)
             ids = [uuid.UUID(e["event_id"]) for e in mine]
-            first = await _tx(tenant, lambda c: fa.store_ack_events(c, ids))
-            again = await _tx(tenant, lambda c: fa.store_ack_events(c, ids))
+            # An ack marks only the events it names: the other pending event stays pending.
+            first = await _tx(tenant, lambda c: fa.store_ack_events(c, ids[:1]))
+            partial = [e["event_id"] for e in await _tx(tenant, fa.store_pending_events)]
+            again = await _tx(tenant, lambda c: fa.store_ack_events(c, ids[:1]))
+            rest = await _tx(tenant, lambda c: fa.store_ack_events(c, ids))
             left = await _tx(tenant, fa.store_pending_events)
-            return len(mine), theirs, first, again, left
+            return len(mine), theirs, first, partial, again, rest, left, [str(i) for i in ids]
         finally:
             await admin.close()
 
-    count, theirs, first, again, left = run(go())
-    assert (count, theirs, first, again, left) == (1, [], 1, 0, [])
+    count, theirs, first, partial, again, rest, left, ids = run(go())
+    assert (count, theirs, first, again, rest, left) == (2, [], 1, 0, 1, [])
+    assert partial == ids[1:]
 
 
 assert datetime.now(UTC)

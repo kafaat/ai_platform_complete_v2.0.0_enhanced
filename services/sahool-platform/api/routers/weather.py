@@ -2705,6 +2705,7 @@ async def weather_create_task_from_operation_plan(
                 raise HTTPException(status_code=refused.status, detail=refused.detail) from None
             except field_task_owner.TaskOwnerUnavailable as unavailable:
                 raise HTTPException(status_code=503, detail=str(unavailable)) from None
+            await field_task_owner.relay_after_owner_write(str(user.tenant_id))
             task = _row_to_task(field_task_owner.owner_task_row(created["task"])).model_dump()
             # رابط الخطّ الزمني: نُدِيم سبب الطقس (نافذة + درجة + مصدر) في decision_record
             # ضمن **نفس** المعاملة (RLS) ليظهر «لماذا أُنشئت المهمّة» في خطّ الحقل الزمني.

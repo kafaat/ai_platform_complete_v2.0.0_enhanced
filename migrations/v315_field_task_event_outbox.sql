@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS field_task_event_outbox (
 );
 CREATE INDEX IF NOT EXISTS idx_field_task_event_outbox_pending
     ON field_task_event_outbox (created_at) WHERE delivered_at IS NULL;
+-- Every read is one tenant's (RLS): the relay's pending scan and the ack lead with tenant_id
+-- (v206 warns on a tenant table with no index that starts with tenant_id).
+CREATE INDEX IF NOT EXISTS idx_field_task_event_outbox_tenant_pending
+    ON field_task_event_outbox (tenant_id, created_at) WHERE delivered_at IS NULL;
 
 ALTER TABLE field_task_event_outbox ENABLE ROW LEVEL SECURITY;
 ALTER TABLE field_task_event_outbox FORCE ROW LEVEL SECURITY;

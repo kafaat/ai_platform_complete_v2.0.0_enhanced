@@ -362,8 +362,24 @@ def _conflict(exc: TaskConflict) -> HTTPException:
     return HTTPException(status, {"code": exc.code, **{k: str(v) for k, v in exc.detail.items()}})
 
 
+#: The only caller of these routes. Other callers of this service (vegetation, video, the BFF,
+#: local-ai-rag) hold the same service token, but none of them may create or change a task, ack
+#: the platform's events or name the acting user. In production the tenant assertion binds
+#: ``X-Service-Name`` to the signing caller, so the name cannot be borrowed.
+TASK_AUTHORITY_CALLERS = frozenset({"sahool-platform"})
+
+
 def build_router(require_tenant: Callable[..., str], connect: Connect) -> APIRouter:
     router = APIRouter(prefix="/internal/field-tasks")
+
+    def require_platform_tenant(
+        tenant: str = Depends(require_tenant),
+        x_service_name: str | None = Header(None, alias="X-Service-Name"),
+    ) -> str:
+        """The tenant, once the caller is checked and is the platform (403 otherwise)."""
+        if (x_service_name or "").strip() not in TASK_AUTHORITY_CALLERS:
+            raise HTTPException(403, "caller may not use the field task authority")
+        return tenant
 
     @router.post("/tasks")
     async def create_task(
@@ -371,7 +387,7 @@ def build_router(require_tenant: Callable[..., str], connect: Connect) -> APIRou
         response: Response,
         idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
         x_service_name: str | None = Header(None, alias="X-Service-Name"),
-        tenant: str = Depends(require_tenant),
+        tenant: str = Depends(require_platform_tenant),
     ):
         key = (idempotency_key or "").strip()
         if not 16 <= len(key) <= 128:
@@ -397,7 +413,7 @@ def build_router(require_tenant: Callable[..., str], connect: Connect) -> APIRou
         task_id: UUID,
         req: TaskUpdateRequest,
         x_service_name: str | None = Header(None, alias="X-Service-Name"),
-        tenant: str = Depends(require_tenant),
+        tenant: str = Depends(require_platform_tenant),
     ):
         tid = str(UUID(tenant))
         actor = (x_service_name or "").strip() or None
@@ -414,7 +430,7 @@ def build_router(require_tenant: Callable[..., str], connect: Connect) -> APIRou
         return {"written": written, "task": task}
 
     @router.get("/events")
-    async def pending_events(limit: int = 100, tenant: str = Depends(require_tenant)):
+    async def pending_events(limit: int = 100, tenant: str = Depends(require_platform_tenant)):
         """For the platform relay (PR-2): this tenant's undelivered task events."""
         tid = str(UUID(tenant))
         limit = max(1, min(int(limit), 500))
@@ -425,7 +441,7 @@ def build_router(require_tenant: Callable[..., str], connect: Connect) -> APIRou
         return {"events": events}
 
     @router.post("/events/ack")
-    async def ack_events(req: EventAck, tenant: str = Depends(require_tenant)):
+    async def ack_events(req: EventAck, tenant: str = Depends(require_platform_tenant)):
         """The relay wrote these events into the platform's events table."""
         tid = str(UUID(tenant))
         try:

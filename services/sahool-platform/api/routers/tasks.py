@@ -221,6 +221,7 @@ async def update_task(
                     raise HTTPException(status_code=refused.status, detail=detail) from None
                 except TaskOwnerUnavailable as unavailable:
                     raise HTTPException(status_code=503, detail=str(unavailable)) from None
+                await relay_after_owner_write(str(user.tenant_id))
                 return _row_to_task(owner_task_row(out["task"]), user).model_dump(mode="json")
 
             if idem:
@@ -400,6 +401,7 @@ async def create_field_task_from_work_order(user: UserSchema, work_order_id: str
             raise HTTPException(status_code=refused.status, detail=refused.detail) from None
         except TaskOwnerUnavailable as unavailable:
             raise HTTPException(status_code=503, detail=str(unavailable)) from None
+        await relay_after_owner_write(str(user.tenant_id))
         task_id = created["task"]["task_id"]
         await conn.execute(
             "UPDATE work_orders SET payload = COALESCE(payload, '{}'::jsonb) "
@@ -576,6 +578,34 @@ async def owner_create_task(tenant_id: str, body: dict, idempotency_key: str) ->
 async def owner_update_task(tenant_id: str, task_id: str, body: dict) -> dict:
     path = f"{OWNER_TASKS_PATH}/{task_id}"
     return await _owner_call("PATCH", path, tenant_id, body=body)
+
+
+#: How long a relay after a write waits for a pool connection; the request holds one already.
+RELAY_ACQUIRE_TIMEOUT_S = 2.0
+
+
+async def relay_after_owner_write(tenant_id: str) -> dict | None:
+    """Relay the tenant's owner events right after the platform's own write, best-effort.
+
+    The owner has committed the task and its outbox row before it answered, so the relay does not
+    depend on the request's transaction: it runs on its own connection and transaction, and a
+    rollback of the request cannot drop an event the owner already acknowledged. A failure is
+    logged and never fails the request; the outbox stays the source, and the tenant's next write
+    relays whatever is still pending (``relay_task_events`` moves every undelivered event).
+    """
+    import logging
+
+    tenant = str(tenant_id)
+    try:
+        pool = get_pool()
+        async with pool.acquire(timeout=RELAY_ACQUIRE_TIMEOUT_S) as conn, conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+            return await relay_task_events(conn, tenant)
+    except Exception as exc:  # noqa: BLE001 - best-effort by design, the outbox keeps the event
+        logging.getLogger(__name__).warning(
+            "field task event relay deferred for tenant %s: %s", tenant, type(exc).__name__
+        )
+        return None
 
 
 async def relay_task_events(conn, tenant_id: str, *, limit: int = 100) -> dict:
