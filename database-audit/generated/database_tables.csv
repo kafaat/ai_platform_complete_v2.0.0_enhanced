@@ -122,7 +122,7 @@ field_lifecycle_transitions,v10_command_store_lifecycle.sql,12,False,False,True,
 field_state,v53_field_state_projection.sql,57,True,True,True,True,True,,1,2,2,True,False,3,2
 field_state_snapshots,v60_event_snapshots.sql,65,True,True,False,False,True,,0,0,0,False,True,1,1
 field_submissions,v204_field_forms.sql,209,True,True,True,True,True,,1,1,1,True,False,1,1
-field_task_event_outbox,v315_field_task_event_outbox.sql,297,True,True,True,True,True,,1,1,1,True,False,2,1
+field_task_event_outbox,v315_field_task_event_outbox.sql,299,True,True,True,True,True,,1,1,1,True,False,2,1
 field_tasks,v9_new_tables.sql,3,True,True,False,False,True,,2,2,2,True,True,18,4
 field_weather_overlay,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,1,0
 fields,v9_foundation.sql,1,True,True,False,False,True,,2,2,2,True,True,92,14
@@ -345,6 +345,7 @@ tenant_ai_policies,v124_tenant_ai_policies.sql,130,True,True,True,True,True,,0,0
 training_datasets,v119_phase10_continuous_learning.sql,125,True,True,True,True,True,,1,1,1,False,False,0,1
 trueup_calibrations,v12_trueup_sharing.sql,15,True,True,True,False,True,,1,1,1,False,True,2,1
 usage_metering_records,v121_marketplace_ecosystem.sql,127,True,True,True,True,True,,0,0,0,False,False,0,1
+user_specialty_events,v317_user_specialty_grants.sql,300,True,True,True,True,True,,3,3,3,True,False,1,1
 users,v9_foundation.sql,1,True,True,False,False,True,,0,0,0,False,True,21,11
 vri_as_applied_variances,v180_governed_vri_prescription.sql,185,True,True,True,True,True,,1,1,1,True,False,0,0
 vri_machine_translation_artifacts,v180_governed_vri_prescription.sql,185,True,True,True,True,True,,1,1,1,True,False,0,0

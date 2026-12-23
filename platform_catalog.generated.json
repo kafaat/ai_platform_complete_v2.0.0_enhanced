@@ -9720,6 +9720,40 @@
     },
     {
       "approval_required": false,
+      "capability_id": "sahool-platform.internal.market.sales-listings",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /internal/market/sales-listings"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
+      "owner": "sahool-platform",
+      "producer": "sahool-platform",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
+      "capability_id": "sahool-platform.internal.notifications.delivery",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "POST /internal/notifications/delivery/attempts"
+      ],
+      "idempotency_required": false,
+      "kind": "command",
+      "owner": "sahool-platform",
+      "producer": "sahool-platform",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
       "capability_id": "sahool-platform.introduction.candidates",
       "consumers": [
         "frontend"
@@ -15757,7 +15791,7 @@
       "aliases": [
         "sahool-auth"
       ],
-      "authority_kind": "stateless_compute",
+      "authority_kind": "system_of_record",
       "canonical_name": "auth",
       "component_id": "auth",
       "component_kind": "service",
@@ -15779,7 +15813,9 @@
       ],
       "domain": "identity",
       "owns": {
-        "tables": []
+        "tables": [
+          "auth_audit_log"
+        ]
       },
       "runtime": {
         "compose_reachable": true,
@@ -15792,7 +15828,7 @@
       },
       "source_path": "services/auth",
       "sources": {
-        "db_ownership": false,
+        "db_ownership": true,
         "service_inventory": "auth",
         "ui_contract": "ui"
       },
@@ -16522,6 +16558,7 @@
         "services": [
           "auth",
           "erp-bridge",
+          "sahool-platform",
           "weather-service"
         ]
       },
@@ -17354,6 +17391,7 @@
           "tenant_ai_policies",
           "trueup_calibrations",
           "user_consent",
+          "user_specialty_events",
           "users",
           "variety_trials",
           "vri_as_applied_variances",
@@ -17639,7 +17677,7 @@
       },
       "consumes": {
         "services": [
-          "local-ai-rag",
+          "ai_agronomist",
           "mcp_servers"
         ]
       },
@@ -18009,7 +18047,7 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 850,
+    "capabilities": 852,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 100,
     "capabilities_idempotent": 79,
@@ -18020,9 +18058,9 @@
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1189,
+    "route_rows": 1191,
     "ui_waivers": 54,
-    "unique_method_path": 1066
+    "unique_method_path": 1068
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18284,7 +18322,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "ba0b0831a86d51b12886865e5fd9c2ed9bdfd292cbde07602496132f908be190",
+  "fingerprint": "21a3cc486b6753f35fc89068013d1b88e289a8fd732fd18b7d87a7d1b7157a09",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18338,14 +18376,14 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1362,
+      "edge_count": 1363,
       "failures": [],
       "passed": true,
       "relation_counts": {
-        "CALLS": 66,
+        "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 747,
+        "READS": 746,
         "ROUTES_TO": 87,
         "WRITES": 455
       }

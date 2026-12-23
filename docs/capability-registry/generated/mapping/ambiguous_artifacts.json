@@ -739,6 +739,30 @@
     ]
   },
   {
+    "path": "docs/adr/ADR-0053-signed-tenant-on-internal-paths-and-server-farm-scope.md",
+    "kind": "other",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 18,
+        "signals": [
+          "path:farm",
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "SEC-002",
+        "score": 17,
+        "signals": [
+          "path:signed tenant",
+          "content:signed tenant",
+          "content:tenant assertion"
+        ]
+      }
+    ]
+  },
+  {
     "path": "docs/architecture/GIS_CLOUD_NATIVE_BEST_PRACTICES_PHASE4.md",
     "kind": "other",
     "candidates": [
@@ -2823,6 +2847,29 @@
     ]
   },
   {
+    "path": "migrations/v315_field_task_event_outbox.sql",
+    "kind": "database",
+    "candidates": [
+      {
+        "capability_id": "OPS-001",
+        "score": 14,
+        "signals": [
+          "path:field task",
+          "content:field task"
+        ]
+      },
+      {
+        "capability_id": "SEC-001",
+        "score": 11,
+        "signals": [
+          "content:rls",
+          "content:row level security",
+          "content:tenant isolation"
+        ]
+      }
+    ]
+  },
+  {
     "path": "migrations/v58_field_boundary_quality.sql",
     "kind": "database",
     "candidates": [
@@ -3531,7 +3578,7 @@
       },
       {
         "capability_id": "SEC-002",
-        "score": 9,
+        "score": 10,
         "signals": [
           "content:signed tenant",
           "content:tenant assertion"

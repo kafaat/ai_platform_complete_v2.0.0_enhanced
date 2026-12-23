@@ -6,29 +6,29 @@
     },
     {
       "path": "docs/architecture/platform_extraction_map.json",
-      "sha256": "0af68139fea6bd5b0ee518a86646e34c5ed2a5c2b1bc0c6454c65486aa8a5d27"
+      "sha256": "af9e59f00830aea3411e0dcafebb802a3e7021e600b78beb6649c4eaab5c00a5"
     },
     {
       "path": "docs/architecture/generated/platform_route_budget_inventory.json",
-      "sha256": "5d2b51f9fe6961f79c9f3964b48885cad9f097b032e2deac7c2da6f6d7391c70"
+      "sha256": "f11a93ea5ca355041cc484641a4a632f97823f49a614c1b192c09a66dd40b2b4"
     },
     {
       "path": "docs/architecture/generated/platform_route_ownership_inventory.json",
-      "sha256": "48dc28ac97978f6a71252cf194625538420feeec765f55e20ec44d74debf8e55"
+      "sha256": "bc260afaa14863061257776b98504d200a4ed4c4174abfb449c34dd49133cc4a"
     }
   ],
   "schema_version": "sahool.platform-route-governance-attestation.v1",
   "statement": {
     "api_route_declarations": 4,
-    "budget_inventory_sha256": "c31b6b340578fda7339e73833c6cb4a150dfdff7facd2b4fa63de028b1b12640",
+    "budget_inventory_sha256": "c7f57e560d11789c88a8818f0031922c16323e7d1737e2ca60051ab765f7b3cc",
     "classification_sha256": "c8a152411892b5aa921e717ade91f6235f80e62da01cad148bda7de686b6971f",
-    "domain_budget_routes": 620,
+    "domain_budget_routes": 622,
     "domain_route_budget": 623,
-    "full_ownership_surface": 628,
+    "full_ownership_surface": 630,
     "infrastructure_routes": 4,
-    "map_sha256": "0af68139fea6bd5b0ee518a86646e34c5ed2a5c2b1bc0c6454c65486aa8a5d27",
-    "ownership_inventory_sha256": "63fe250b98e6520957f24d75f54c0ca3c09c9652eb0b73f9fae4d72a11b6ba67",
-    "raw_routes": 624
+    "map_sha256": "af9e59f00830aea3411e0dcafebb802a3e7021e600b78beb6649c4eaab5c00a5",
+    "ownership_inventory_sha256": "e474bf6f377dd8cc2e861854017aae0fac1948d93289e4e27f846e1a3b4b99b0",
+    "raw_routes": 626
   },
-  "statement_sha256": "5a8caf959acf98ceb9630eb581e15db1672c5d3387971393ae14cfc7c7ff8eff"
+  "statement_sha256": "dabbbbb6cee8f0237fde73e08b935705965de3a7c5e278551f2e88894202ad68"
 }

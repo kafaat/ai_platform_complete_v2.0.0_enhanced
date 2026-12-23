@@ -299,7 +299,10 @@
       "v310_staging_ownership_sync.sql",
       "v311_imagery_tracking_snapshot.sql",
       "v312_water_quality_sample_ions.sql",
+      "v313_notification_delivery_claims.sql",
+      "v314_auth_audit_log.sql",
       "v315_field_task_event_outbox.sql",
+      "v317_user_specialty_grants.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
@@ -2495,10 +2498,46 @@
       "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
-      "line": 28,
+      "line": 29,
+      "name": "auth_audit_log_policy",
+      "source": "v314_auth_audit_log.sql",
+      "table": "auth_audit_log"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 32,
       "name": "tenant_isolation",
       "source": "v315_field_task_event_outbox.sql",
       "table": "field_task_event_outbox"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 49,
+      "name": "user_specialty_tenant",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 53,
+      "name": "user_specialty_read",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 57,
+      "name": "user_specialty_owner_insert",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
     },
     {
       "has_using": false,
@@ -4747,10 +4786,46 @@
       "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
-      "line": 28,
+      "line": 29,
+      "name": "auth_audit_log_policy",
+      "source": "v314_auth_audit_log.sql",
+      "table": "auth_audit_log"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 32,
       "name": "tenant_isolation",
       "source": "v315_field_task_event_outbox.sql",
       "table": "field_task_event_outbox"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 49,
+      "name": "user_specialty_tenant",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 53,
+      "name": "user_specialty_read",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 57,
+      "name": "user_specialty_owner_insert",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
     },
     {
       "has_using": false,
@@ -8984,7 +9059,25 @@
     {
       "action": "drop",
       "in_manifest_projection": true,
-      "line": 27,
+      "line": 28,
+      "name": "auth_audit_log_policy",
+      "source": "v314_auth_audit_log.sql",
+      "table": "auth_audit_log"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 29,
+      "name": "auth_audit_log_policy",
+      "source": "v314_auth_audit_log.sql",
+      "table": "auth_audit_log"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 31,
       "name": "tenant_isolation",
       "source": "v315_field_task_event_outbox.sql",
       "table": "field_task_event_outbox"
@@ -8994,10 +9087,64 @@
       "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
-      "line": 28,
+      "line": 32,
       "name": "tenant_isolation",
       "source": "v315_field_task_event_outbox.sql",
       "table": "field_task_event_outbox"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 48,
+      "name": "user_specialty_tenant",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 49,
+      "name": "user_specialty_tenant",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 52,
+      "name": "user_specialty_read",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
+      "action": "create",
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 53,
+      "name": "user_specialty_read",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
+      "action": "drop",
+      "in_manifest_projection": true,
+      "line": 56,
+      "name": "user_specialty_owner_insert",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
+      "action": "create",
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 57,
+      "name": "user_specialty_owner_insert",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
     },
     {
       "action": "drop",
@@ -9360,6 +9507,8 @@
       "v307_r27_owner_write_functions.sql",
       "v310_staging_ownership_sync.sql",
       "v311_imagery_tracking_snapshot.sql",
+      "v314_auth_audit_log.sql",
+      "v317_user_specialty_grants.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
@@ -9411,6 +9560,7 @@
       "v307_r27_owner_write_functions.down.sql",
       "v309_weather_registration_per_tenant.down.sql",
       "v310_staging_ownership_sync.down.sql",
+      "v317_user_specialty_grants.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -9720,7 +9870,10 @@
       "v310_staging_ownership_sync.sql",
       "v311_imagery_tracking_snapshot.sql",
       "v312_water_quality_sample_ions.sql",
+      "v313_notification_delivery_claims.sql",
+      "v314_auth_audit_log.sql",
       "v315_field_task_event_outbox.sql",
+      "v317_user_specialty_grants.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
@@ -9852,6 +10005,7 @@
       "v307_r27_owner_write_functions.sql",
       "v310_staging_ownership_sync.sql",
       "v311_imagery_tracking_snapshot.sql",
+      "v317_user_specialty_grants.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
@@ -9878,20 +10032,20 @@
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 301,
+    "manifest_entries": 304,
     "manifest_missing_count": 0,
-    "policies": 250,
-    "policy_declarations": 250,
+    "policies": 254,
+    "policy_declarations": 254,
     "production_certified": false,
-    "rls_enabled": 238,
-    "rls_forced": 221,
+    "rls_enabled": 240,
+    "rls_forced": 223,
     "runtime_verified": false,
-    "sql_files": 341,
-    "surviving_policies": 243,
-    "tables": 370,
+    "sql_files": 345,
+    "surviving_policies": 247,
+    "tables": 372,
     "tenant_column_unknown": 0,
     "tenant_rls_gaps": 139,
-    "tenant_tables": 353,
+    "tenant_tables": 355,
     "unlisted_sql_count": 0
   },
   "surviving_policies": [
@@ -10002,6 +10156,15 @@
       "name": "audit_log_policy",
       "source": "v87_audit_log_tenant.sql",
       "table": "audit_log"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 29,
+      "name": "auth_audit_log_policy",
+      "source": "v314_auth_audit_log.sql",
+      "table": "auth_audit_log"
     },
     {
       "has_using": true,
@@ -10745,7 +10908,7 @@
       "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
-      "line": 28,
+      "line": 32,
       "name": "tenant_isolation",
       "source": "v315_field_task_event_outbox.sql",
       "table": "field_task_event_outbox"
@@ -11903,6 +12066,33 @@
       "table": "trueup_calibrations"
     },
     {
+      "has_using": false,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 57,
+      "name": "user_specialty_owner_insert",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
+      "has_using": true,
+      "has_with_check": false,
+      "in_manifest_projection": true,
+      "line": 53,
+      "name": "user_specialty_read",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
+      "has_using": true,
+      "has_with_check": true,
+      "in_manifest_projection": true,
+      "line": 49,
+      "name": "user_specialty_tenant",
+      "source": "v317_user_specialty_grants.sql",
+      "table": "user_specialty_events"
+    },
+    {
       "has_using": true,
       "has_with_check": true,
       "in_manifest_projection": true,
@@ -12639,7 +12829,6 @@
         "services/sahool-platform/core/tenant_audit.py"
       ],
       "code_writers": [
-        "services/auth/main.py",
         "services/sahool-platform/api/routers/break_glass.py",
         "services/sahool-platform/core/tenant_audit.py",
         "services/sahool-platform/tests/test_break_glass.py"
@@ -12674,6 +12863,35 @@
       "tenant_id_add_declarations": [
         "v87_audit_log_tenant.sql"
       ],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
+    },
+    {
+      "code_readers": [],
+      "code_writers": [
+        "services/auth/main.py"
+      ],
+      "created_in": "v314_auth_audit_log.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 298,
+      "policy_count": 1,
+      "policy_declaration_count": 1,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 1,
+      "table": "auth_audit_log",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 11,
+          "source": "v314_auth_audit_log.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
       "tenant_rls_gap": false,
       "write_policy_with_check": true
     },
@@ -13726,7 +13944,6 @@
     },
     {
       "code_readers": [
-        "services/mcp_servers/market_server.py",
         "services/sahool-platform/api/routers/harvest_traceability.py"
       ],
       "code_writers": [
@@ -15940,7 +16157,7 @@
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
       "has_tenant_id_at_initial_create": true,
-      "manifest_position": 297,
+      "manifest_position": 299,
       "policy_count": 1,
       "policy_declaration_count": 1,
       "rls_enabled": true,
@@ -16405,7 +16622,6 @@
     },
     {
       "code_readers": [
-        "services/mcp_servers/market_server.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/routers/harvest_traceability.py"
       ],
@@ -18875,7 +19091,6 @@
         "services/sahool-platform/api/routers/harvest_traceability.py"
       ],
       "code_writers": [
-        "services/mcp_servers/market_server.py",
         "services/sahool-platform/api/routers/harvest_traceability.py"
       ],
       "created_in": "v9_market.sql",
@@ -19517,7 +19732,8 @@
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/notifications.py",
-        "services/sahool-platform/tests/test_notification_delivery_transitions.py"
+        "services/sahool-platform/tests/test_notification_delivery_transitions.py",
+        "shared/notification_delivery_state.py"
       ],
       "created_in": "v83_notification_delivery.sql",
       "has_tenant_id": true,
@@ -22989,6 +23205,37 @@
       "tenant_id_add_declarations": [],
       "tenant_rls_gap": false,
       "write_policy_with_check": false
+    },
+    {
+      "code_readers": [
+        "services/sahool-platform/api/routers/rbac.py"
+      ],
+      "code_writers": [
+        "services/sahool-platform/api/routers/rbac.py"
+      ],
+      "created_in": "v317_user_specialty_grants.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 300,
+      "policy_count": 3,
+      "policy_declaration_count": 3,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 3,
+      "table": "user_specialty_events",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 25,
+          "source": "v317_user_specialty_grants.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": true
     },
     {
       "code_readers": [
