@@ -290,3 +290,34 @@ def test_explicit_empty_owner_store_is_distinct_from_absence(monkeypatch):
     block, warn = _run()
     assert block["available"] is True and block["total"] == 0
     assert block["summary"]["success_rate"] is None and warn is None
+
+
+def test_outcome_owner_and_imagery_reads_must_overlap(monkeypatch):
+    """Both owner reads must start before either can finish; no sleep-based ordering."""
+    async def run():
+        imagery_started = asyncio.Event()
+        outcomes_started = asyncio.Event()
+
+        async def imagery(*_a, **_k):
+            imagery_started.set()
+            await asyncio.wait_for(outcomes_started.wait(), timeout=1)
+            return {"available": False, "per_indicator": {}, "total_dates": 0}, None
+
+        async def outcomes(field_id, tenant_id):
+            assert (field_id, tenant_id) == ("f1", "t1")
+            outcomes_started.set()
+            await asyncio.wait_for(imagery_started.wait(), timeout=1)
+            return {"available": False, "total": 0, "unavailable_reason": "outcome_owner_timeout"}, (
+                "timeout"
+            )
+
+        monkeypatch.setattr(ctx, "_optional_imagery_timeline", imagery, raising=False)
+        monkeypatch.setattr(ctx, "_optional_outcomes", outcomes, raising=False)
+        warnings = []
+        *_, block = await ctx._owner_reads(
+            "f1", "t1", 730, None, {}, warnings, include_imagery=True, include_weather=False
+        )
+        assert block["unavailable_reason"] == "outcome_owner_timeout"
+        assert warnings == ["timeout"]
+
+    asyncio.run(run())
