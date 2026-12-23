@@ -31,7 +31,6 @@
         "SAT-002:declared_above_evidence:evidence-maturity",
         "SAT-007:declared_above_evidence:evidence-maturity",
         "SAT-008:declared_above_evidence:evidence-maturity",
-        "SEC-002:declared_above_evidence:evidence-maturity",
         "SEC-003:declared_above_evidence:evidence-maturity",
         "SEC-008:declared_above_evidence:evidence-maturity",
         "SOIL-004:declared_above_evidence:evidence-maturity",
@@ -120,6 +119,12 @@
       "decision": "Ratchet retirement proposed 2026-12-01 in draft #1714; no capability promotion or production acceptance.",
       "retired": {
         "OPS-007:declared_above_evidence:evidence-maturity": "The official regeneration on 4306a68b reports this exact identity as stale (run 46597754613, job 142471026718). The restricted-role PostgreSQL test test_approved_inspection_creates_one_durable_planned_maintenance passed on that SHA (job 142471027136) after failing on 453bfdde. Declared maturity/evidence and runtime/production certification remain unchanged. Recheck on final SHA; independent acceptance pending."
+      }
+    },
+    {
+      "decision": "Ratchet lowered 2026-12-23 in the permissions carrier: the stale entry is retired, no promotion.",
+      "retired": {
+        "SEC-002:declared_above_evidence:evidence-maturity": "The carrier adds tests_v9/test_internal_tenant_assertion_live_pg.py (integration, its own CI step), which checks on live PostgreSQL that the asserted tenant is the tenant RLS scopes to. Assessed maturity rose 1 -> 3 and equals the declared 3; declared is unchanged, and runtime and production stay unverified."
       }
     }
   ],

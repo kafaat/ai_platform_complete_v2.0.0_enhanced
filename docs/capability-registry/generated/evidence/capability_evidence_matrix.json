@@ -2023,6 +2023,7 @@
         "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
         "tests_v9/test_feasibility_stored_schedule_live_pg.py",
         "tests_v9/test_ledger_scope_tuple_consistency.py",
+        "tests_v9/test_server_farm_scope_live_pg.py",
         "tests_v9/test_weather_replay_http_live_pg.py",
         "tests_v9/test_weather_save_point_in_field_live_pg.py",
         "tests_v9/test_yield_server_features_live_pg.py"
@@ -2241,6 +2242,11 @@
         },
         {
           "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_orchestrator_and_api.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_phase9_autonomous_farm_os_api.py",
           "signal": "filename:test_"
         },
@@ -2252,6 +2258,11 @@
         {
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_prediction_calibration.py",
+          "signal": "filename:test_"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_recommendation_bridge.py",
           "signal": "filename:test_"
         },
         {
@@ -2425,6 +2436,11 @@
           "signal": "pytest.mark.integration"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_server_farm_scope_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_sim_golden.py",
           "signal": "pytest.mark.unit"
@@ -2493,9 +2509,11 @@
         "services/sahool-platform/tests/test_learn_from_harvest.py",
         "services/sahool-platform/tests/test_learning.py",
         "services/sahool-platform/tests/test_learning_summary_reconciled_outcomes.py",
+        "services/sahool-platform/tests/test_orchestrator_and_api.py",
         "services/sahool-platform/tests/test_phase9_autonomous_farm_os_api.py",
         "services/sahool-platform/tests/test_planned_vs_executed_lifecycle.py",
         "services/sahool-platform/tests/test_prediction_calibration.py",
+        "services/sahool-platform/tests/test_recommendation_bridge.py",
         "services/sahool-platform/tests/test_regional_bulletin_route.py",
         "services/sahool-platform/tests/test_reports.py",
         "services/sahool-platform/tests/test_simple_farm_book.py",
@@ -11840,6 +11858,7 @@
         "tests_v9/test_rs_anomaly_pg_isolation_integration.py",
         "tests_v9/test_scouting_draft_receipts_rls_live_pg.py",
         "tests_v9/test_soil_runtime_certification_integration.py",
+        "tests_v9/test_specialty_grants_live_pg.py",
         "tests_v9/test_v197_external_submissions_rls_live.py",
         "tests_v9/test_v198_ingest_resolver_owner_live.py",
         "tests_v9/test_v237_tenant_isolation_live_pg.py",
@@ -12262,6 +12281,11 @@
           "signal": "pytest.mark.integration"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_specialty_grants_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_tenant_guc_name_convergence_guard.py",
           "signal": "pytest.mark.unit"
@@ -12418,9 +12442,11 @@
       ]
     },
     {
-      "assessed_maturity": 1,
+      "assessed_maturity": 3,
       "assessment_reasons": [
         "repository_implementation_present",
+        "exposed_surface_and_test_evidence",
+        "api_unit_and_integration_evidence",
         "runtime_not_verified_caps_maturity_at_3",
         "production_not_certified_caps_maturity_below_5"
       ],
@@ -12447,7 +12473,7 @@
       "declared_maturity": 3,
       "domain": "security",
       "evidence": {
-        "api": false,
+        "api": true,
         "backend": true,
         "database": false,
         "documentation": true,
@@ -12462,7 +12488,7 @@
       },
       "evidence_records": [
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "api"
         },
@@ -12522,7 +12548,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 5,
+      "evidence_score": 6,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
@@ -12533,8 +12559,8 @@
         "tests_v9/test_internal_tenant_assertion_live_pg.py"
       ],
       "learning_linked": false,
-      "maturity_alignment": "declared_above_evidence",
-      "maturity_delta": -2,
+      "maturity_alignment": "aligned",
+      "maturity_delta": 0,
       "production_certified": false,
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
@@ -12542,6 +12568,11 @@
         {
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_edge_segmentation_proxy_authorization.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_internal_tenant_assertion_f180_n06.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -12561,16 +12592,29 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_permissions_carrier_wiring.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_service_tenant_assertion.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "tests_v9/test_signed_approver_identity_b3.py",
           "signal": "pytest.mark.unit"
         }
       ],
       "title": "Signed tenant assertion",
       "unit_test_paths": [
         "services/sahool-platform/tests/test_edge_segmentation_proxy_authorization.py",
+        "tests_v9/test_internal_tenant_assertion_f180_n06.py",
         "tests_v9/test_internal_tenant_assertion_w0_05.py",
         "tests_v9/test_local_ai_rag_upload_field_scope.py",
-        "tests_v9/test_service_tenant_assertion.py"
+        "tests_v9/test_permissions_carrier_wiring.py",
+        "tests_v9/test_service_tenant_assertion.py",
+        "tests_v9/test_signed_approver_identity_b3.py"
       ]
     },
     {
@@ -16022,10 +16066,10 @@
   "source_mapping": "docs/capability-registry/generated/mapping/capability_mapping.json",
   "source_registry": "docs/capability-registry/generated/capability_registry.json",
   "summary": {
-    "aligned": 39,
-    "average_assessed_maturity": 2.19,
+    "aligned": 40,
+    "average_assessed_maturity": 2.21,
     "capability_count": 81,
-    "declared_above_evidence": 34,
+    "declared_above_evidence": 33,
     "evidence_above_declared": 8,
     "production_certified": 0,
     "promotion_preconditions_satisfied": 0,
