@@ -1389,6 +1389,11 @@ async def review_decision(
         # Only this function writes the self-approval audit marker; a caller may not forge one.
         return {"status": "invalid", "reason": "reason may not carry the self-approval marker"}
 
+    from shared.security.specialty_authority import (
+        specialist_approval_problem,
+        specialty_enforcement_requested,
+    )
+
     conn = await _connect()
     try:
         async with conn.transaction():
@@ -1399,21 +1404,41 @@ async def review_decision(
             # not refused here. The verdict is computed before the idempotency lookup because an
             # exception approval persists its audit marker in the hashed reason; the refusal is
             # applied after it, so a recorded review still replays as before.
+            #
+            # A specialist approval (F180-N04, ADR-0052; only while SAHOOL_SPECIALTY_ENFORCE is
+            # on) is judged here too, on the row this transaction sees: its creator may never
+            # approve it, an unknown creator or decision type is refused, and the
+            # single-operator exception does not apply.
             verdict: dict[str, Any] | None = None
-            if separation_of_duties_required():
+            specialist_refusal = None
+            specialist = action == "approve" and specialty_enforcement_requested()
+            if separation_of_duties_required() or specialist:
                 candidate = await conn.fetchrow(
                     "SELECT created_by, decision_type, decision_value FROM decision_record "
                     "WHERE decision_id = $1 AND tenant_id = $2::uuid AND stage = 'candidate'",
                     decision_id,
                     tenant_id,
                 )
-                if candidate is not None and same_actor(candidate["created_by"], reviewed_by):
-                    value = candidate["decision_value"]
-                    if isinstance(value, str):
-                        try:
-                            value = json.loads(value)
-                        except ValueError:
-                            value = None
+                value = candidate["decision_value"] if candidate is not None else None
+                if isinstance(value, str):
+                    try:
+                        value = json.loads(value)
+                    except ValueError:
+                        value = None
+                if candidate is not None and specialist:
+                    specialist_refusal = specialist_approval_problem(
+                        {
+                            "decision_type": candidate["decision_type"],
+                            "decision_value": value,
+                            "created_by": candidate["created_by"],
+                        },
+                        reviewed_by,
+                    )
+                if (
+                    candidate is not None
+                    and separation_of_duties_required()
+                    and same_actor(candidate["created_by"], reviewed_by)
+                ):
                     verdict = evaluate_self_approval(
                         tenant_id=tenant_id,
                         action=action,
@@ -1460,7 +1485,13 @@ async def review_decision(
                     return _reviewed(existing, replay=True)
                 return {"status": "conflict", "reason": "idempotency_key_payload_mismatch"}
 
-            # (1b) The separation-of-duties refusal (computed in step 0).
+            # (1b) The specialist refusal, then the separation-of-duties one (computed in step 0).
+            if specialist_refusal is not None:
+                return {
+                    "status": "forbidden",
+                    "reason": specialist_refusal.code,
+                    "detail": specialist_refusal.detail(),
+                }
             if verdict is not None and not verdict["allowed"]:
                 return {
                     "status": "forbidden",

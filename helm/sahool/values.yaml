@@ -21,6 +21,12 @@ global:
     platformTenantAssertionKeyId: sahool-platform-tenant-assertion-key-id
     # Platform-only Redis ACL credential for consuming signed-assertion nonces.
     platformTenantAssertionRedisUrl: sahool-platform-tenant-assertion-redis-url
+    # F180-N06 (ADR-0053): one signing key per receiving hop, held by the receiver and its
+    # callers, and each receiver's own Redis ACL credential for consuming nonces.
+    knowledgeGraphTenantAssertionKey: sahool-knowledge-graph-tenant-assertion-key
+    knowledgeGraphTenantAssertionRedisUrl: sahool-knowledge-graph-tenant-assertion-redis-url
+    ragRetrievalTenantAssertionKey: sahool-rag-retrieval-tenant-assertion-key
+    ragRetrievalTenantAssertionRedisUrl: sahool-rag-retrieval-tenant-assertion-redis-url
     # Shared store for ai-agronomist approvals and agent audit (services/ai_agronomist/agent_stores.py).
     agentRedisUrl: sahool-agent-redis-url
     # Shared Redis for sahool-platform: the JWT denylist is fail-closed in production
@@ -163,6 +169,7 @@ workloads:
       PLATFORM_TENANT_ASSERTION_KEY: platformTenantAssertionKey
       PLATFORM_TENANT_ASSERTION_KEY_ID: platformTenantAssertionKeyId
       PLATFORM_TENANT_ASSERTION_REDIS_URL: platformTenantAssertionRedisUrl
+      RAG_RETRIEVAL_TENANT_ASSERTION_KEY: ragRetrievalTenantAssertionKey
       SAHOOL_AGENT_TOKEN: agentToken
       REDIS_URL: redisUrl
       # W3-09: bearer for sahool-decision-service. In production every decision call
@@ -235,6 +242,10 @@ workloads:
     secretEnv:
       PLATFORM_TENANT_ASSERTION_KEY: platformTenantAssertionKey
       PLATFORM_TENANT_ASSERTION_KEY_ID: platformTenantAssertionKeyId
+      # Verifies the gateway user's token (tenant, signed approver); signs to graph and retrieval.
+      JWT_PUBLIC_KEY: jwtPublicKey
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY: knowledgeGraphTenantAssertionKey
+      RAG_RETRIEVAL_TENANT_ASSERTION_KEY: ragRetrievalTenantAssertionKey
       SAHOOL_AGENT_TOKEN: agentToken
       SAHOOL_AGENT_REDIS_URL: agentRedisUrl
   sahool-rag-retrieval:
@@ -251,6 +262,9 @@ workloads:
       SERVICE_NAME: sahool-rag-retrieval
     secretEnv:
       SAHOOL_AGENT_TOKEN: agentToken
+      JWT_PUBLIC_KEY: jwtPublicKey
+      RAG_RETRIEVAL_TENANT_ASSERTION_KEY: ragRetrievalTenantAssertionKey
+      RAG_RETRIEVAL_TENANT_ASSERTION_REDIS_URL: ragRetrievalTenantAssertionRedisUrl
   sahool-knowledge-graph:
     enabled: true
     image: sahool/knowledge-graph:2026.06.26-rc.15
@@ -267,6 +281,9 @@ workloads:
       SERVICE_NAME: sahool-knowledge-graph
     secretEnv:
       SAHOOL_AGENT_TOKEN: agentToken
+      JWT_PUBLIC_KEY: jwtPublicKey
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY: knowledgeGraphTenantAssertionKey
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_REDIS_URL: knowledgeGraphTenantAssertionRedisUrl
   sahool-guardrails-engine:
     enabled: true
     image: sahool/guardrails-engine:2026.06.26-rc.15
@@ -387,8 +404,11 @@ workloads:
       # does not wait for a database. The SoR cutover is a separate, gated decision.
       DECISION_SERVICE_SOR_ENABLED: "false"
       DECISION_REQUIRE_AUTH_TOKEN: "true"
+      DECISION_REQUIRE_SIGNED_APPROVER: "true"
     secretEnv:
       DECISION_SERVICE_AUTH_TOKEN: decisionServiceAuthToken
+      # The signed approver of a review (X-Approver-Authorization, ADR-0053) is verified here.
+      JWT_PUBLIC_KEY: jwtPublicKey
   # W3-09: owner of fields and field_tasks. Its internal routes need the service token AND
   # a per-request tenant assertion (HMAC, replay-checked in Redis) from a caller in
   # FIELD_SERVICE_ALLOWED_CALLERS, so it is reachable namespace-wide; its callers

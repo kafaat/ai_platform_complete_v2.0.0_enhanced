@@ -345,10 +345,18 @@ class VerifiedIdentity:
     signed: bool
 
 
-def signed_identity(request: Request) -> VerifiedIdentity | None:
+# Where ``Authorization`` already carries a service credential (platform → decision-service, whose
+# middleware compares it with DECISION_SERVICE_AUTH_TOKEN), the caller forwards the user's access
+# token in this header instead. Same token, same verifier: only the place differs.
+APPROVER_TOKEN_HEADER = "X-Approver-Authorization"
+
+
+def signed_identity(
+    request: Request, *, token_header: str = "Authorization"
+) -> VerifiedIdentity | None:
     """The identity in the request's access token, or ``None`` when there is no token or this
     service cannot verify one. A token that does not verify is 401."""
-    token = _bearer_token(request.headers.get("authorization"))
+    token = _bearer_token(request.headers.get(token_header))
     if token is None:
         return None
     claims = _token_claims(token)
@@ -362,14 +370,16 @@ def signed_identity(request: Request) -> VerifiedIdentity | None:
     )
 
 
-def verified_approver(request: Request, *, tenant: str | None = None) -> VerifiedIdentity:
+def verified_approver(
+    request: Request, *, tenant: str | None = None, token_header: str = "Authorization"
+) -> VerifiedIdentity:
     """The approver of a decision in ``tenant``: the signed identity, never the headers when one
     exists. 401 in production without a signed identity; 403 when it names another tenant (the
     route's tenant, or the ``X-Tenant-Id`` it was sent with).
 
     Reused by every human-decision route (advisor approvals here; in the carrier the water and
     calibration approvals of #2003, #2004, #2006 and #2011)."""
-    identity = signed_identity(request)
+    identity = signed_identity(request, token_header=token_header)
     header_tenant = (request.headers.get("x-tenant-id") or "").strip() or None
     if identity is not None:
         for expected in (tenant, header_tenant):

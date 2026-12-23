@@ -191,3 +191,36 @@ farm are fixed:
   to expect `frozenset()`, a refused `authorize(..., farm_id=...)` and `farm_access == []`. Every
   caller that acts on a farm loads the scope first (sections 2 and 4).
 - The four approval paths listed in section 3 call `verified_approver`.
+
+## Carrier wiring (C-F180-06, 2026-12-23)
+
+The section above is done in the carrier, with two differences from its text, both found while
+wiring:
+
+1. **The approver's token has its own header on the decision-service hop.** `Authorization`
+   there is the service credential (`_service_token_guard` compares it with
+   `DECISION_SERVICE_AUTH_TOKEN`), so it cannot carry the user. The platform forwards the user's
+   access token in `X-Approver-Authorization`, and `verified_approver(..., token_header=...)`
+   verifies it with the same verifier. `X-Reviewed-By` may only repeat the signed user; one that
+   contradicts it is 403. `DECISION_REQUIRE_SIGNED_APPROVER` (on in compose and Helm, and implied by
+   production) makes a review without it 401. It is a switch of its own because
+   decision-service does not receive `SAHOOL_ENV` in compose, and passing it would change
+   unrelated behaviour (startup authentication, worker assertions).
+2. **The platform keeps one nonce store for its two channels.** `api/service_token_auth.py` uses the
+   shared receiver, but not its default store lookup: `EDGE_SYNC` has no store of its own, so the
+   default would answer 503 on `/v1/edge/sync` in production. Both channels consume nonces in
+   `PLATFORM_TENANT_ASSERTION_REDIS_URL`, as before.
+
+Also wired: the Helm chart (it deploys the same services with `SAHOOL_ENV=production` and passed none
+of these keys), one Redis ACL user per new receiver (`sahool-knowledge-graph` db 7,
+`sahool-rag-retrieval` db 8), and the three operator probes that search rag-retrieval directly.
+The advisor's own hop key stays optional: it has no service caller, and gateway users prove their
+tenant with their access token.
+
+**Not covered:** `POST /v1/learning/activation-requests/{id}/review` in decision-service still takes
+its reviewer from `X-Reviewed-By`; the owner decision covers decision approvals.
+
+**Before deployment** (each is a refusal if missed, never a widening): the two hop keys and two Redis
+passwords; `JWT_PUBLIC_KEY` reachable by the advisor, the graph and decision-service; v313, v314, v315
+and v317 applied; and farm grants filled in (`scripts/ops/farm_access_backfill.py`), since a non-owner
+without a grant now reaches no farm on any path.

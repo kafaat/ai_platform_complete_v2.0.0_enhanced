@@ -13,15 +13,16 @@ from __future__ import annotations
 
 import hmac
 import os
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
 
 from fastapi import Header, HTTPException, Request
 
-from shared.security.service_tenant_assertion import (
-    TenantAssertionError,
-    verify_tenant_assertion,
+from shared.security.gateway_deps import (
+    AssertionChannel,
+    claim_assertion_once,
+    request_path,
 )
+from shared.security.gateway_deps import verify_request_tenant as _verify_request_tenant
 
 
 def _require_service_token(x_agent_token: str | None = Header(None, alias="X-Agent-Token")) -> None:
@@ -52,37 +53,8 @@ def _require_service_token(x_agent_token: str | None = Header(None, alias="X-Age
 # outside the allowlist, a wrong tenant, an expired or replayed assertion are 403.
 # (Kept in this module: the platform's module count is a ratchet.)
 
-MIN_KEY_LENGTH = 32
-
-
-@dataclass(frozen=True)
-class AssertionChannel:
-    """One signed channel: its key variables and the callers allowed on it."""
-
-    name: str
-    key_env: str
-    allowed_env: str
-    default_allowed: tuple[str, ...]
-
-    def keys(self) -> dict[str, str]:
-        """``<PREFIX>_KEY`` (+ ``_KEY_ID``) and, during rotation, ``<PREFIX>_PREVIOUS_KEY``
-        (+ ``_PREVIOUS_KEY_ID``). A key shorter than 32 characters counts as absent."""
-        prefix = self.key_env.removesuffix("_KEY")
-        keys: dict[str, str] = {}
-        current = os.getenv(f"{prefix}_KEY", "")
-        if len(current) >= MIN_KEY_LENGTH:
-            keys[os.getenv(f"{prefix}_KEY_ID", "current")] = current
-        previous = os.getenv(f"{prefix}_PREVIOUS_KEY", "")
-        if len(previous) >= MIN_KEY_LENGTH:
-            keys[os.getenv(f"{prefix}_PREVIOUS_KEY_ID", "previous")] = previous
-        return keys
-
-    def allowed_callers(self) -> frozenset[str]:
-        raw = os.getenv(self.allowed_env)
-        if raw is None:
-            return frozenset(self.default_allowed)
-        return frozenset(s.strip() for s in raw.split(",") if s.strip())
-
+# The receiver itself is ``shared.security.gateway_deps`` (ADR-0053): one implementation for the
+# platform and the services that adopted the same assertion.
 
 PLATFORM_INTERNAL = AssertionChannel(
     name="platform-internal",
@@ -99,30 +71,13 @@ EDGE_SYNC = AssertionChannel(
 )
 
 
-def _production() -> bool:
-    return os.getenv("SAHOOL_ENV", "development").strip().lower() in {"production", "prod"}
-
-
 def _claim_once(replay_key: str) -> None:
-    """Consume the nonce once. Production has no in-process fallback (it would not be shared
-    between workers); outside production an unset store only skips replay detection.
+    """Consume the nonce once, for both channels, in ``PLATFORM_TENANT_ASSERTION_REDIS_URL``.
 
-    A dedicated URL, not ``REDIS_URL``: the platform's cache user may not SET (redis ACL matrix,
-    user ``sahool-platform-assertion``)."""
-    redis_url = os.getenv("PLATFORM_TENANT_ASSERTION_REDIS_URL", "")
-    if not redis_url:
-        if _production():
-            raise HTTPException(503, "tenant_assertion_replay_store_unavailable")
-        return
-    try:
-        import redis
-
-        client = redis.Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
-        first = client.set(replay_key, "1", nx=True, ex=70)
-    except Exception as exc:  # noqa: BLE001 — store down ⇒ cannot prove freshness ⇒ closed
-        raise HTTPException(503, "tenant_assertion_replay_store_unavailable") from exc
-    if not first:
-        raise HTTPException(403, "tenant_assertion_replayed")
+    One store for the platform, not one per channel (EDGE_SYNC has no store of its own), and not
+    ``REDIS_URL``: the platform's cache user may not SET (redis ACL matrix, user
+    ``sahool-platform-assertion``)."""
+    claim_assertion_once(PLATFORM_INTERNAL, replay_key)
 
 
 def verify_request_tenant(
@@ -132,46 +87,17 @@ def verify_request_tenant(
     path: str,
     headers: Mapping[str, str],
     tenant_id: str,
-    claim_once=_claim_once,
+    claim_once: Callable[[str], None] = _claim_once,
 ) -> str:
-    """Return ``tenant_id`` only when the request carries a valid assertion for it.
-
-    ``tenant_id`` is the tenant the route is about to act for (query, body or header); the
-    assertion must name exactly that tenant, the caller in ``X-Service-Name``, and this request.
-    """
-    keys = channel.keys()
-    if not keys:
-        raise HTTPException(503, f"{channel.name}_tenant_assertion_unavailable")
-    assertion = headers.get("x-tenant-assertion") or ""
-    if not assertion:
-        raise HTTPException(401, "tenant_assertion_required")
-    caller = headers.get("x-service-name") or ""
-    if caller not in channel.allowed_callers():
-        raise HTTPException(403, "caller_not_allowed")
-    if not tenant_id:
-        raise HTTPException(403, "tenant_required")
-    try:
-        claims = verify_tenant_assertion(
-            assertion,
-            keys,
-            caller,
-            str(tenant_id),
-            expected_method=method,
-            expected_path=path,
-            expected_request_id=headers.get("x-request-id") or "",
-        )
-    except TenantAssertionError as exc:
-        raise HTTPException(403, f"invalid_tenant_assertion:{exc}") from None
-    claim_once(claims.replay_key)
-    return str(tenant_id)
-
-
-def request_path(request: Request) -> str:
-    """The path exactly as the caller sent and signed it (still percent-encoded)."""
-    raw = request.scope.get("raw_path")
-    if isinstance(raw, (bytes, bytearray)) and raw:
-        return bytes(raw).decode("latin-1")
-    return request.url.path
+    """:func:`shared.security.gateway_deps.verify_request_tenant` on the platform's replay store."""
+    return _verify_request_tenant(
+        channel,
+        method=method,
+        path=path,
+        headers=headers,
+        tenant_id=tenant_id,
+        claim_once=claim_once,
+    )
 
 
 def verify_channel_tenant(channel: AssertionChannel, request: Request, tenant_id: str) -> str:

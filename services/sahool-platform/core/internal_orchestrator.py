@@ -200,7 +200,10 @@ def orchestrate_recommendation(
     # 1. AUTHORIZATION — قبل أيّ حساب (Fail fast)
     perm = Permission.PESTICIDE_APPROVE if is_pesticide else Permission.RECOMMENDATION_REQUEST
     auth_decision = deny_unloaded_farm_scope(
-        authorize(user, perm, resource_tenant_id=tenant_id, farm_id=farm_id), user, farm_id
+        # An empty farm_id is a request without a farm, like None (ADR-0053, section 4).
+        authorize(user, perm, resource_tenant_id=tenant_id, farm_id=farm_id or None),
+        user,
+        farm_id,
     )
 
     rec_id = f"rec_{tenant_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
