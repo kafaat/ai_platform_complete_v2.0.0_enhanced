@@ -7,7 +7,11 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from api.irrigation_closed_loop_runtime import plan_verified_chain_recompute
-from api.water_ledger_auto import AUTO_CREATED_BY, compute_daily_ledger_entry
+from api.water_ledger_auto import (
+    AUTO_CREATED_BY,
+    compute_daily_ledger_entry,
+    ledger_chain_applied_water_status,
+)
 from api.water_ledger_inputs import (
     PRODUCT_TYPE,
     MeasuredStart,
@@ -304,7 +308,11 @@ def _valves(open_runs=0, runs_mm=0.0, last_stop=None):
         "open_run": "valve_run:open" if open_runs else None,
         "last_run": "valve_run:last" if last_stop is not None else None,
         "no_volume_runs": 0,
+        "unbooked_earlier_runs": 0,
     }
+
+
+_LOST = {**_valves(last_stop=9), "unbooked_earlier_runs": 1}
 
 
 def _measured(name="a", mm=10.0, stopped_at=8, booked=True, corrected=False):
@@ -431,6 +439,9 @@ def test_a_refusal_names_the_run_behind_it(case, refusal):
     [
         ({"valve_runs": _valves(open_runs=1)}, True),
         ({"measured_runs": [_measured("b", booked=False)]}, True),
+        ({"measured_runs": [_measured("b", stopped_at=None)]}, True),
+        ({"measured_runs": [_measured("b", corrected=True)]}, True),
+        ({"measured_runs": [_measured("b", mm=None)]}, True),
         ({"valve_runs": _valves(runs_mm=12.0)}, True),  # a run the row does not have
         ({"water": _water(12.0)}, False),  # a figure the runs do not explain: the row has it
         ({"valve_runs": {**_valves(last_stop=9), "no_volume_runs": 1}}, True),
@@ -444,6 +455,20 @@ def test_a_refusal_names_the_run_behind_it(case, refusal):
             False,
         ),
         ({"water": _water(0.0, rain_mm=20.0)}, False),
+        # Another day's run that no figure holds, or one without a volume: lacking whatever the
+        # reason that comes first.
+        ({"valve_runs": _LOST}, True),
+        ({"valve_runs": _LOST, "water": _water(0.0, rain_mm=20.0)}, True),
+        ({"valve_runs": _LOST, "water": _water(12.0)}, True),
+        ({"valve_runs": {**_LOST, "runs_mm": 12.0}, "water": _water(12.0, "farmer-1")}, True),
+        (
+            {
+                "valve_runs": _LOST,
+                "farm_irrigation": "farm_operation:x",
+                "water": {**_water(12.0, "farmer-1"), "irrigation_source": "farm_ledger"},
+            },
+            True,
+        ),
     ],
 )
 def test_the_window_says_whether_the_days_row_lacks_the_water(case, unbooked):
@@ -630,8 +655,12 @@ _EDITED = {"irrigation_mm": 12.0, "irrigation_reported_by": "farmer-1"}
         ({}, Withdrawal("no_sensor_reading:reading_not_after_irrigation_stop:r"), False),
         # A balance nobody can compute again is not known to hold it.
         ({**_EDITED, "taw_mm": None}, Withdrawal("irrigation_time_unknown"), True),
-        # Not about water, whatever else the day lacks.
-        (_EDITED, Withdrawal("no_sensor_reading:reading_superseded", True), False),
+        # An edit of any size, beyond the rounding of a stored balance.
+        ({"irrigation_mm": 0.05}, Withdrawal("irrigation_time_unknown"), True),
+        ({"etc_mm": 5.004}, Withdrawal("irrigation_time_unknown"), False),
+        # Withdrawn for the reading itself: only water known to be missing is said.
+        ({}, Withdrawal("no_sensor_reading:reading_superseded", True), True),
+        (_EDITED, Withdrawal("no_sensor_reading:reading_superseded"), False),
     ],
 )
 def test_a_withdrawn_day_is_an_upper_bound_when_its_start_lacks_the_water(
@@ -648,6 +677,88 @@ def test_a_withdrawn_day_is_an_upper_bound_when_its_start_lacks_the_water(
     assert "calibrated_sensor_anchor_withdrawn:57.0:" in row["decision"]
     assert row["applied_water_status"] == ("inherited_unknown" if missing else "recorded")
     assert row["confidence"] == (0.4 if missing else 0.7)
+
+
+def _withdraw(rows, observed=None, why="irrigation_time_unknown", unbooked=False):
+    updates, _ = _rebuild(rows, observed or {}, withdrawn={DAY: Withdrawal(why, unbooked)})
+    return updates[DAY]
+
+
+def test_the_balance_of_the_day_before_is_computed_again_from_its_own_start():
+    """Not from an older day's, and not from what its start was before this pass."""
+    anchored = _entry(0, start=57.0, anchored=True)
+    booked = {"irrigation_mm": 12.0, "depletion_mm": 3.0}  # 10 + 5 - 12: only from 10 mm
+    # N-1 follows a missing day: what it started from is not stored, so 3.0 proves nothing.
+    after_a_gap = [
+        _entry(-4, start=5.0),
+        _entry(-3, start=10.0),
+        _entry(-1, start=10.0, **booked),
+        anchored,
+    ]
+    assert _withdraw(after_a_gap)["applied_water_status"] == "inherited_unknown"
+    # The first row the pass reads: nothing before it, so the same answer.
+    assert _withdraw(after_a_gap[2:])["applied_water_status"] == "inherited_unknown"
+    # N-2 changes in this pass (the archive has 10 mm): N-1 is rebuilt from the new N-2.
+    rebuilt = [_entry(-3, start=5.0), _entry(-2, start=10.0), _entry(-1, start=15.0), anchored]
+    row = _withdraw(rebuilt, _archive(dm2=10.0))
+    assert row["depletion_mm"] == pytest.approx(15.0 - 9.84 + 5.0 + 5.0, abs=0.01)
+    assert row["applied_water_status"] == "recorded"
+
+
+def test_a_row_that_already_says_it_lacks_water_says_it_once():
+    rows = [_entry(-1, start=10.0), _entry(0, start=57.0, anchored=True)]
+    rows[1]["decision"] += ";irrigation_unknown_inherited"
+    assert _withdraw(rows, unbooked=True)["decision"].count("irrigation_unknown_inherited") == 1
+    assert _withdraw(rows[1:])["decision"].count("irrigation_unknown_inherited") == 1
+
+
+def test_water_found_missing_after_the_start_went_is_said_then():
+    """N was withdrawn earlier and reads as complete; the pass finds water N-1 does not have."""
+    rows = [_entry(-2, start=5.0), _entry(-1, start=10.0), _entry(0, start=15.0)]
+    rows[2]["decision"] = "auto:calibrated_sensor_anchor_withdrawn:57.0:irrigation_after_reading"
+    assert _rebuild(rows, {}, withdrawn={DAY: Withdrawal(None, False)})[0] == {}
+    updates, carry = _rebuild(rows, {}, withdrawn={DAY: Withdrawal(None, True)})
+    assert set(updates) == {DAY} and carry == updates[DAY]["depletion_mm"] == 20.0
+    assert updates[DAY]["applied_water_status"] == "inherited_unknown"
+    assert updates[DAY]["confidence"] == 0.4
+
+
+@pytest.mark.parametrize("found,said", [(None, True), (Withdrawal(None), False)])
+def test_the_not_checked_note_goes_only_when_the_day_was_checked(found, said):
+    note = "calibrated_sensor_not_checked:sensor_read_failed:X"
+    rows = [
+        _entry(-2, start=5.0),
+        _entry(-1, start=50.0),
+        _entry(0, start=57.0, anchored=True),
+        _entry(1, start=62.0),
+    ]
+    rows[2]["decision"] += ";" + note
+    withdrawn = {DAY: found} if found else {}
+    # Checked alone, or while the archive's rain for N rewrites the row anyway.
+    for observed in ({}, _archive(d0=10.0)):
+        updates, _ = _rebuild(rows, observed, withdrawn=withdrawn)
+        if DAY not in updates:
+            assert said and not observed
+            continue
+        assert (note in updates[DAY]["decision"]) is said
+        assert updates[DAY]["confidence"] == (0.4 if said else 0.7)
+        assert measured_start(updates[DAY]) == START
+
+
+def test_a_balance_of_unknown_direction_is_no_known_beginning():
+    """Its zero is not exact, unlike the zero of a balance that only lacks water."""
+    rows = [_entry(0, start=0.0, etc=0.0, anchored=True)]
+    row = _withdraw(rows, why="no_sensor_reading:reading_superseded", unbooked=True)
+    assert row["depletion_mm"] == 0.0 and row["applied_water_status"] == "recorded"
+    assert row["decision"].endswith(";depletion_direction_unknown")
+    assert "calibrated_sensor_anchor_withdrawn:0.0:no_sensor_reading" in row["decision"]
+    head = _entry(1, start=0.0)
+    assert ledger_chain_applied_water_status([head, row]) == "inherited_unknown"
+    lacks = {**row, "decision": "auto:irrigation_unknown_inherited"}
+    assert ledger_chain_applied_water_status([head, lacks]) == "recorded"
+    # A balance to start from arrives before it: the row is computed, and says so no longer.
+    updates, _ = _rebuild([_entry(-1, start=5.0), {**rows[0], **row}], _archive(d0=0.0))
+    assert "direction_unknown" not in updates[DAY]["decision"]
 
 
 @pytest.mark.parametrize(

@@ -868,3 +868,263 @@ async def test_an_open_run_is_stated_every_day_until_its_close_arrives(monkeypat
         await live.receipt(run, "completed", _clock(_D0 - dt.timedelta(days=1), 7))
         await w.run(_D2, 18)
         assert _start((await w.rows())[field][_D2]) == 57.0
+
+
+# ── what an independent review of the worker found after the first version ──
+_UPPER = "irrigation_unknown_inherited"
+_WITHDRAWN = "calibrated_sensor_anchor_withdrawn:"
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "soil_regional_calibrations",
+        "soil_observations",
+        "farm_water_records",
+        "irrigation_manual_executions",
+    ],
+)
+async def test_a_failed_read_keeps_no_start_that_the_day_before_now_refuses(monkeypatch, table):
+    """The pass stores the archive's rain for N-1, or finds late water there, and then cannot
+    read the probe. N does not keep a start that what it can read already rules out."""
+    async with _Season(monkeypatch) as w:
+        rain, late, early, corrected, dry = [await w.start() for _ in range(5)]
+        fields = (rain, late, early, corrected, dry)
+        read = {field: await w.read(field, _clock(_D0, 20)) for field in fields}
+        for field in fields:
+            await w.live[field].valve(_clock(_D1, 1), _clock(_D1, 2), mm=3)
+        await w.run(_D0)
+        await w.run(_D1, 6)
+        first = await w.rows()
+        assert {_start(first[f][_D1]) for f in fields} == {57.0}
+        assert {first[f][_D1]["confidence"] for f in fields} == {0.7}
+        w.archive_mm[(w.latitude[rain], _D0)] = 20.0
+        await w.irrigate(late, _clock(_D0, 19, 40), _clock(_D1, 7))  # stopped as the probe read
+        await w.irrigate(early, _clock(_D0, 6), _clock(_D1, 7))
+        await w.correct(corrected, read[corrected], _clock(_D0, 21), 40.0)
+
+        await w.admin.execute(f'REVOKE ALL ON {table} FROM "{w.role}"')
+        await w.run(_D1, 18)
+        rows = await w.rows()
+        failed = "calibrated_sensor_not_used:sensor_read_failed:InsufficientPrivilegeError"
+        # The runs explain the water of N-1, and the probe's own row says it was corrected: each
+        # is known only while its table can be read.
+        gone = {rain: "rain_time_unknown", late: "", corrected: "", early: ""}
+        if table != "irrigation_manual_executions":
+            del gone[early]
+        if table == "soil_observations":
+            del gone[corrected]
+        for field, why in gone.items():
+            day = rows[field][_D1]
+            assert _start(day) is None, day["decision"]
+            if table == "soil_observations" and field == rain:  # refused before the probe is read
+                assert _stated(day) == ["calibrated_sensor_not_used:rain_time_unknown"]
+            else:
+                assert _stated(day)[0].startswith(f"{_WITHDRAWN}57.0:{why}")
+                assert _stated(day)[1:] == [failed]
+            assert day["depletion_mm"] == pytest.approx(
+                rows[field][_D0]["depletion_mm"] + day["etc_mm"] - 3, abs=0.011
+            )
+        assert rows[rain][_D0]["depletion_mm"] == 0.0
+        for field in {early, corrected, dry} - set(gone):
+            day = rows[field][_D1]
+            assert _start(day) == 57.0 and not _stated(day)
+            # Kept, unchecked: less certain than a day whose evidence was read.
+            assert day["confidence"] == 0.4 and "calibrated_sensor_not_checked:" in day["decision"]
+            assert day["depletion_mm"] == first[field][_D1]["depletion_mm"]
+        await w.run(_D1, 20)
+        again = await w.rows()
+        for field in fields:
+            for key in ("depletion_mm", "confidence", "decision"):
+                assert again[field][_D1][key] == rows[field][_D1][key]
+
+
+async def test_a_day_not_checked_is_checked_by_the_next_good_pass(monkeypatch):
+    async with _Season(monkeypatch) as w:
+        field, wet = [await w.start() for _ in range(2)]
+        for f in (field, wet):
+            await w.read(f, _clock(_D0, 20))
+            await w.live[f].valve(_clock(_D1, 1), _clock(_D1, 2), mm=3)
+        await w.run(_D0)
+        await w.run(_D1, 6)
+        before = (await w.rows())[field][_D1]
+        await w.admin.execute(f'REVOKE ALL ON soil_observations FROM "{w.role}"')
+        await w.run(_D1, 18)
+        await w.run(_D2, 6)  # still unreadable: still not checked
+        for f in (field, wet):
+            day = (await w.rows())[f][_D1]
+            assert _start(day) == 57.0 and day["confidence"] == 0.4
+            assert "calibrated_sensor_not_checked:sensor_read_failed:" in day["decision"]
+        await w.irrigate(wet, _clock(_D0, 21), _clock(_D2, 7))
+        await w.admin.execute(f'GRANT ALL ON soil_observations TO "{w.role}"')
+        for hour in (12, 13):
+            await w.run(_D2, hour)
+            rows = await w.rows()
+            day = rows[field][_D1]
+            assert (day["decision"], day["confidence"]) == (before["decision"], 0.7)
+            assert day["depletion_mm"] == before["depletion_mm"]
+            # The start did not hold: nothing is left to check.
+            assert _stated(rows[wet][_D1]) and "not_checked" not in rows[wet][_D1]["decision"]
+
+
+async def test_a_run_across_midnight_that_no_row_has_makes_the_next_start_an_upper_bound(
+    monkeypatch,
+):
+    """23:00 of N-2 to 21:00 of N-1, stored after N was anchored.
+
+    The worker books a run on the day it started, and only while that day is today: this one is
+    in the row of neither day. One whose start day reports the water is not missing.
+    """
+    before = _D0 - dt.timedelta(days=1)
+    async with _Season(monkeypatch) as w:
+        lost, booked, part, untold = [await w.start() for _ in range(4)]
+        for field in (lost, booked, part, untold):
+            await w.read(field, _clock(_D0, 20))
+            await w.live[field].valve(_clock(_D1, 6), _clock(_D1, 7), mm=3)
+        await w.run(_D0)
+        await w.run(_D1)
+        for field in (lost, booked, part, untold):
+            mm = None if field == untold else 30  # no volume: no figure can hold it
+            await w.live[field].valve(_clock(before, 23), _clock(_D0, 21), mm=mm)
+        for field in (part, untold):
+            await w.live[field].valve(_clock(before, 5), _clock(before, 6), mm=30)
+        for field in (booked, part, untold):
+            await w.admin.execute(
+                "UPDATE water_ledger SET irrigation_mm = 30 WHERE field_id = $1"
+                " AND ledger_date = $2",
+                field,
+                before,
+            )
+        await w.run(_D2)
+        rows = await w.rows()
+        for field, missing in ((lost, True), (booked, False), (part, True), (untold, True)):
+            assert rows[field][_D0]["irrigation_mm"] == 0.0  # it is in no figure of N-1
+            day = rows[field][_D1]
+            assert _stated(day)[0].startswith(
+                f"{_WITHDRAWN}57.0:no_sensor_reading:reading_not_after_irrigation_stop:valve_run:"
+            )
+            assert (_UPPER in _notes(day)) is missing
+            assert day["confidence"] == (0.4 if missing else 0.7)
+
+
+async def test_two_late_events_say_the_same_of_the_day_in_either_order(monkeypatch):
+    """Water no row has, and what withdraws the start by itself: together or a pass apart."""
+    async with _Season(monkeypatch) as w:
+        reading = {}
+
+        async def lost(field, now):  # recorded without a volume, before the reading
+            await w.live[field].valve(_clock(_D0, 9), _clock(_D0, 10), mm=None)
+
+        async def booked(field, now):
+            await w.irrigate(field, _clock(_D0, 21), now)
+
+        async def corrected(field, now):
+            await w.correct(field, reading[field], _clock(_D0, 21), 30.0)
+
+        plan = {}
+        for other in (booked, corrected):
+            for passes in ((lost, other), (other, lost), ((lost, other),), ((other, lost),)):
+                plan[await w.start()] = (other, passes)
+        alone = {await w.start(): other for other in (booked, corrected)}
+        for field in (*plan, *alone):
+            reading[field] = await w.read(field, _clock(_D0, 20))
+            await w.live[field].valve(_clock(_D1, 6), _clock(_D1, 7), mm=3)
+        await w.run(_D0)
+        await w.run(_D1)
+        for turn, hour in enumerate((6, 9)):
+            now = _clock(_D2, hour - 1)
+            for field, (_other, passes) in plan.items():
+                step = passes[turn] if turn < len(passes) else ()
+                for event in step if isinstance(step, tuple) else (step,):
+                    await event(field, now)
+            if turn == 0:
+                for field, event in alone.items():
+                    await event(field, now)
+            await w.run(_D2, hour)
+        rows = await w.rows()
+        for other in (booked, corrected):
+            same = [rows[field][_D1] for field, (which, _) in plan.items() if which is other]
+            assert {(d["depletion_mm"], d["confidence"]) for d in same} == {
+                (same[0]["depletion_mm"], 0.4)
+            }
+            assert all(_notes(d).count(_UPPER) == 1 and _start(d) is None for d in same)
+        for field in alone:  # nothing is missing from its balance
+            assert _UPPER not in _notes(rows[field][_D1]) and rows[field][_D1]["confidence"] == 0.7
+        await w.run(_D2, 12)
+        for field, days in (await w.rows()).items():
+            for key in ("depletion_mm", "confidence", "decision", "updated_at"):  # not rewritten
+                assert days[_D1][key] == rows[field][_D1][key]
+
+
+@pytest.mark.parametrize("first,replacement", [(40.0, 25.0), (25.0, 40.0)])
+async def test_a_first_row_whose_reading_was_wrong_does_not_say_which_way(
+    monkeypatch, first, replacement
+):
+    """0.0 mm corrected to 57.0 is no upper bound; 57.0 corrected to 0.0 is the other case."""
+    async with _Season(monkeypatch) as w:
+        wrong, wet = [await w.start() for _ in range(2)]
+        reading = {}
+        for field in (wrong, wet):
+            await w.admin.execute("DELETE FROM water_ledger WHERE field_id = $1", field)
+            reading[field] = await w.read(field, _clock(_D0, 20), first)
+            await w.live[field].valve(_clock(_D1, 6), _clock(_D1, 7), mm=3)
+        await w.run(_D1)
+        start = {40.0: 0.0, 25.0: 57.0}[first]
+        before = (await w.rows())[wrong][_D1]
+        assert _start(before) == start
+        await w.correct(wrong, reading[wrong], _clock(_D0, 21), replacement)
+        await w.live[wet].valve(_clock(_D0, 21), _clock(_D0, 22), mm=None)
+        for hour in (6, 12):
+            await w.run(_D2, hour)
+            rows = await w.rows()
+            for field, note, other in (
+                (wrong, "depletion_direction_unknown", _UPPER),
+                (wet, _UPPER, "depletion_direction_unknown"),  # water only lowers it
+            ):
+                day = rows[field][_D1]
+                assert day["depletion_mm"] == before["depletion_mm"] and day["confidence"] == 0.4
+                assert note in _notes(day) and other not in _notes(day)
+                assert _stated(day)[0].startswith(f"{_WITHDRAWN}{start}:no_sensor_reading:")
+
+
+async def test_a_calibration_deleted_during_the_day_says_why_the_start_went(monkeypatch):
+    async with _Season(monkeypatch) as w:
+        field, never = await w.start(), await w.start(calibrated=False)
+        await w.read(field, _clock(_D0, 20), 40.0)
+        await w.run(_D0)
+        await w.run(_D1, 6)
+        assert _start((await w.rows())[field][_D1]) == 0.0
+        await w.admin.execute("DELETE FROM soil_regional_calibrations WHERE field_id = $1", field)
+        for hour in (12, 18):
+            await w.run(_D1, hour)
+            rows = await w.rows()
+            day = rows[field][_D1]
+            assert _stated(day) == [f"{_WITHDRAWN}0.0:no_calibration"] and _start(day) is None
+            assert day["depletion_mm"] == pytest.approx(
+                rows[field][_D0]["depletion_mm"] + day["etc_mm"], abs=0.011
+            )
+            assert not _stated(rows[never][_D1])
+
+
+async def test_another_tenants_correction_does_not_withdraw_the_start(monkeypatch):
+    """The link's foreign keys are on the observation alone; the reading keeps to its tenant."""
+    async with _Season(monkeypatch) as w:
+        field = await w.start()
+        reading = await w.read(field, _clock(_D0, 20))
+        await w.run(_D0)
+        stranger = str(uuid.uuid4())
+        await w.admin.execute(
+            "INSERT INTO soil_observation_supersessions (tenant_id, superseded_observation_id,"
+            " replacement_observation_id, reason) VALUES ($1::uuid, $2, $3, 'correction')",
+            stranger,
+            reading,
+            await w.read(field, _clock(_D0, 5), 40.0),
+        )
+        try:
+            await w.run(_D1)
+            await w.run(_D2)
+            assert _start((await w.rows())[field][_D1]) == 57.0
+        finally:
+            await w.admin.execute(
+                "DELETE FROM soil_observation_supersessions WHERE tenant_id = $1::uuid", stranger
+            )
