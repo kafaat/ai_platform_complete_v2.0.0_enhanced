@@ -24,11 +24,18 @@ PLATFORM = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
 APP_URL = os.getenv("TEST_DATABASE_URL", "").strip()
 ADMIN_URL = os.getenv("TEST_DATABASE_ADMIN_URL", "").strip() or APP_URL
 
-asyncpg = pytest.importorskip("asyncpg")
-httpx = pytest.importorskip("httpx")
-
-
+# Switch read before any import: on a certifying runner a missing dependency must fail the
+# module, not importorskip it into a green skip (certification-switch-before-importorskip).
 CERTIFICATION_REQUIRED = os.getenv("WATER_QUALITY_WRITER_CERTIFICATION_REQUIRED") == "1"
+
+try:
+    import asyncpg
+    import httpx
+except ImportError:
+    if CERTIFICATION_REQUIRED:
+        raise
+    asyncpg = pytest.importorskip("asyncpg")
+    httpx = pytest.importorskip("httpx")
 
 
 def _skip_or_fail(reason: str) -> None:
