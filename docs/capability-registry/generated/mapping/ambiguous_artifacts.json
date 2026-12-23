@@ -3587,6 +3587,28 @@
     ]
   },
   {
+    "path": "services/ai_agronomist/main.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "DEC-003",
+        "score": 9,
+        "signals": [
+          "content:decision approval",
+          "content:Human approval"
+        ]
+      },
+      {
+        "capability_id": "OPS-003",
+        "score": 8,
+        "signals": [
+          "content:Scouting",
+          "dedup:Scouting=scouting"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/ai_agronomist/vra_prescription_engine.py",
     "kind": "backend",
     "candidates": [
@@ -6707,6 +6729,45 @@
           "content:rls",
           "content:tenant isolation",
           "content:Tenant RLS"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_decision_advice_receipt_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "SOIL-002",
+        "score": 12,
+        "signals": [
+          "content:sampling plan",
+          "content:Soil sampling",
+          "dedup:Soil sampling=soil sampling"
+        ]
+      },
+      {
+        "capability_id": "OPS-002",
+        "score": 12,
+        "signals": [
+          "content:work order",
+          "content:Work orders"
+        ]
+      },
+      {
+        "capability_id": "SEC-002",
+        "score": 10,
+        "signals": [
+          "content:signed tenant",
+          "content:tenant assertion"
+        ]
+      },
+      {
+        "capability_id": "SEC-001",
+        "score": 9,
+        "signals": [
+          "content:rls",
+          "content:row level security"
         ]
       }
     ]

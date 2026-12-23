@@ -4,12 +4,12 @@
 
 ## Summary
 
-- Python files parsed: **2464**
+- Python files parsed: **2468**
 - FastAPI-style route handlers: **1108**
-- Static function-call edges: **142547**
+- Static function-call edges: **143244**
 - Registration/dynamic-import edges (not tool executions): **1190**
-- Unresolved decorator applications for review: **2360**
-- Dead-code candidates: **705**
+- Unresolved decorator applications for review: **2366**
+- Dead-code candidates: **704**
 - Duplicate function groups: **68**
 - Automatic deletions: **0**
 
@@ -17,7 +17,7 @@
 
 | Owner | Symbol | Kind | File | Line |
 |---|---|---|---|---:|
-| `ai-agronomist` | `_confidence_from_payloads` | function | `services/ai_agronomist/ai_evidence_runtime.py` | 447 |
+| `ai-agronomist` | `_confidence_from_payloads` | function | `services/ai_agronomist/ai_evidence_runtime.py` | 449 |
 | `raster-service` | `_scene_band_mapping` | function | `services/raster-service/raster_main_compat_exports.py` | 92 |
 | `raster-service` | `_bbox_from_geom` | function | `services/raster-service/raster_main_compat_exports.py` | 97 |
 | `raster-service` | `_evict_field_layers` | function | `services/raster-service/raster_main_runtime.py` | 46 |

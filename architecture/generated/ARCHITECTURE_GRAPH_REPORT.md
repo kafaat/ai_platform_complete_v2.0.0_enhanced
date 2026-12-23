@@ -5,9 +5,9 @@ Repository-derived evidence only; runtime activation is not implied.
 ## Summary
 
 - Nodes: 114
-- Edges: 210
+- Edges: 211
 - Shared contract references (excluded from service cycles): 12
-- Code-reference edges: 58
+- Code-reference edges: 59
 - Compose dependency edges: 140
 - Orphan nodes: 8
 - Strongly connected components: 0
