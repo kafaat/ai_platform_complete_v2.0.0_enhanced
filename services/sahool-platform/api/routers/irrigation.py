@@ -548,7 +548,11 @@ async def record_water_quality_sample(
         uuid.UUID(source_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="water source not found") from None
-    decides = req.quality in WQ_DECISION_GRADE_QUALITIES or req.approves_sample_id is not None
+    decides = (
+        req.quality in WQ_DECISION_GRADE_QUALITIES
+        or req.approves_sample_id is not None
+        or req.rejects_sample_id is not None
+    )
     if decides and not has_permission(user, Permission.DECISION_APPROVE):
         raise HTTPException(
             status_code=403,
@@ -569,6 +573,8 @@ async def record_water_quality_sample(
                         req,
                         tenant_id=str(user.tenant_id),
                         source_id=source_id,
+                        # Identity seam for the permissions carrier (owner decision 1): the
+                        # route's user_id until the signed approver identity replaces it.
                         actor_id=str(user.user_id),
                         now=now,
                     )

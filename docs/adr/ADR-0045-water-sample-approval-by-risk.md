@@ -163,13 +163,37 @@ No new route, table or migration. The table stays append-only.
     stronger form and needs a migration; it is left to the owner.
 
 18. **The writer's clock and its instants** (fourth review of #2003, N-a and N-b). The route's
-    `now` is taken before the pool wait and the lock, so it can be stale. The writer reads
-    `clock_timestamp()` under the lock and starts from the earlier of the two clocks; it checks
-    every instant a decision-grade or pending certified row is dated after that start, with no
-    upper bound, plus the horizon (the later clock plus the skew) and the new sample's time.
-    Readings that are not decision-grade do not enter the writer's state, so they add no
-    instants: 4000 of them inside the window cost about 0.01 s per write, against 11 s before.
-    A flood of decision-grade rows still adds instants; it needs `DECISION_APPROVE`.
+    `now` is taken before the pool wait and the lock, so it can be stale (or a caller's clock
+    can run ahead). The writer reads `clock_timestamp()` under the lock and starts from the
+    earlier of the two clocks. The block state changes only where a decision-grade or pending
+    certified row is dated, so it checks the start and every such instant after it, with no
+    upper bound; that covers every `sampled_at` the writer accepts and any row beyond. Readings
+    that are not decision-grade do not enter the writer's state, so they add no instants: 4000
+    of them in the window cost about 0.01 to 0.05 s per write, against 11 s before. A flood of
+    decision-grade rows still adds instants; it needs `DECISION_APPROVE`. The reader's
+    unvalidated-reading check and the abuse monitor (item 20) gather the salinity evidence once
+    and match the readings against it, so the reader reads such a flood in about 0.05 s.
+19. **Rejecting a late result** (owner decision 3, 2026-12-23). Two independent specialists can
+    reject a late above-limit result through the same route, with
+    `{"rejects_sample_id": ..., "reason": ...}` and nothing else (`DECISION_APPROVE` required;
+    reason 1 to 500 characters). Late means an approved above-limit result that is not the
+    latest salinity evidence, or a pending certified one sampled before it; the latest evidence
+    itself (a validated block) is not late (409), nor is an unvalidated reading. The first
+    request is a pending rejection and the block stays; a second, different user (same
+    `user_id` under any role: 403) confirms it. Each request is a new row (`estimated`, no
+    observation, so never evidence nor hazard) with the reason; the rejected row is never
+    modified. Once confirmed, only that result stops counting (`wq_not_rejected_sql`: not
+    evidence, not a hazard, not approvable); every other hazard on the source stays. Repeats
+    and concurrent confirmations return the one confirmation, under the per-source lock.
+    **Identity seam:** the specialists are identified by `actor_id`, the route's `user_id`
+    (`routers/irrigation.py`, the `actor_id=` argument of `record_water_quality`); the
+    permissions carrier replaces it with the signed approver identity (owner decision 1).
+20. **Abuse monitoring of the preventive stop** (owner decision 2). The stop is never prevented
+    or delayed. A recorder whose unvalidated above-limit readings on one source, dated within
+    `WQ_STOP_REVIEW_WINDOW_HOURS` (24), were cleared by a specialist's in-limit result at least
+    `WQ_STOP_REVIEW_MIN_COUNT` (3) times is listed in the reader's `stop_review_recorders` and the
+    gate's verdict (also in the daily MPC route's source verdicts) for review by a specialist
+    and the owner. The list never adds a blocking reason.
 
 ## Alternatives considered
 

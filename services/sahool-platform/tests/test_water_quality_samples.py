@@ -390,3 +390,86 @@ def test_writes_are_ordered_by_a_stamp_taken_at_insert_not_by_the_transaction_st
     assert wq.wq_recorded_sql("r") == (
         "COALESCE((r.evidence->>'recorded_at')::timestamptz, r.created_at)"
     )
+
+
+# ── Owner decisions of 2026-12-23: rejection of late results, stop-abuse review ─────────────
+
+
+def test_a_rejection_carries_only_its_target_and_a_reason():
+    target = uuid.uuid4()
+    ok = wq.WaterQualitySampleRequest(rejects_sample_id=target, reason="lab mislabelled vial")
+    assert wq.water_quality_sample_problem(ok, NOW) is None
+    for bad, error in (
+        ({}, "water_quality_rejection_needs_reason"),
+        ({"reason": "   "}, "water_quality_rejection_needs_reason"),
+        ({"reason": "x", "ec_ds_m": Decimal(1)}, "water_quality_rejection_carries_no_values"),
+        ({"reason": "x", "sampled_at": NOW}, "water_quality_rejection_carries_no_values"),
+    ):
+        req = wq.WaterQualitySampleRequest(rejects_sample_id=target, **bad)
+        assert wq.water_quality_sample_problem(req, NOW) == error, bad
+    with pytest.raises(ValidationError):
+        wq.WaterQualitySampleRequest(rejects_sample_id=target, reason="x" * 501)
+    stray = _req(ec_ds_m=Decimal(1), reason="why")
+    assert wq.water_quality_sample_problem(stray, NOW) == "water_quality_reason_only_for_rejection"
+
+
+def _target(**kw):
+    row = {
+        "id": "t",
+        "water_source_id": "s",
+        "quality": "certified",
+        "ec_ds_m": Decimal(6),
+        "sampled_at": NOW - timedelta(days=3),
+        "evidence": {},
+        "maximum_allowed_ec_ds_m": Decimal(3),
+        "latest_id": "l",
+        "latest_sampled_at": NOW - timedelta(days=1),
+        "approved": False,
+    }
+    row.update(kw)
+    return row
+
+
+def test_only_a_late_above_limit_specialist_result_can_be_rejected():
+    assert wq.water_quality_rejection_problem(_target(), source_id="s") is None
+    not_late = (409, "water_quality_rejection_target_not_late")
+    assert wq.water_quality_rejection_problem(_target(latest_id="t"), source_id="s") == not_late
+    assert wq.water_quality_rejection_problem(_target(ec_ds_m=Decimal(3)), source_id="s") == (
+        not_late
+    )
+    assert (
+        wq.water_quality_rejection_problem(_target(maximum_allowed_ec_ds_m=None), source_id="s")
+        == not_late
+    )
+    assert wq.water_quality_rejection_problem(_target(), source_id="other") == (
+        404,
+        "water_quality_sample_not_found",
+    )
+    pending = {"pending_second_approval": True}
+    assert (
+        wq.water_quality_rejection_problem(
+            _target(quality="measured", evidence=pending), source_id="s"
+        )
+        is None
+    )
+    # a pending result not older than the latest evidence is a current hazard, not late
+    same_time = _target(quality="measured", evidence=pending, sampled_at=NOW - timedelta(days=1))
+    assert wq.water_quality_rejection_problem(same_time, source_id="s") == not_late
+    approved_pending = _target(quality="measured", evidence=pending, approved=True)
+    assert wq.water_quality_rejection_problem(approved_pending, source_id="s") == not_late
+    reading = _target(quality="measured")
+    assert wq.water_quality_rejection_problem(reading, source_id="s") == not_late
+
+
+def test_the_stop_review_flag_never_blocks():
+    sample = {"ec_ds_m": 1.0, "sampled_at": NOW.isoformat(), "quality": "certified"}
+    verdict = wq.evaluate_water_salinity_gate(
+        maximum_allowed_ec_ds_m=3.0,
+        water_quality=sample,
+        now=NOW,
+        require_decision_grade=True,
+        stop_review_recorders=["u9", "u1"],
+    )
+    assert verdict["status"] == "clear"
+    assert verdict["stop_review_recorders"] == ["u1", "u9"]
+    assert (wq.WQ_STOP_REVIEW_MIN_COUNT, wq.WQ_STOP_REVIEW_WINDOW_HOURS) == (3, 24)

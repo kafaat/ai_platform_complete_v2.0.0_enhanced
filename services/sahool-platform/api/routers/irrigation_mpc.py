@@ -481,6 +481,7 @@ async def irrigation_mpc_recommendation(
                 pending_hazard_present=b.get("pending_hazard_present", False),
                 unvalidated_hazard_present=b.get("unvalidated_hazard_present", False),
                 late_hazard_present=b.get("late_hazard_present", False),
+                stop_review_recorders=b.get("stop_review_recorders"),
             )
             source_verdicts.append(
                 {
@@ -494,6 +495,7 @@ async def irrigation_mpc_recommendation(
                     "water_ec_ds_m": gate["water_ec_ds_m"],
                     "maximum_allowed_ec_ds_m": gate["maximum_allowed_ec_ds_m"],
                     "water_quality_tier": gate["water_quality_tier"],
+                    "stop_review_recorders": gate["stop_review_recorders"],
                 }
             )
             if gate["status"] == "blocked":

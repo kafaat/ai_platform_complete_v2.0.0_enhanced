@@ -318,6 +318,7 @@ def _gate(binding, at=None):
         pending_hazard_present=binding["pending_hazard_present"],
         unvalidated_hazard_present=binding["unvalidated_hazard_present"],
         late_hazard_present=binding["late_hazard_present"],
+        stop_review_recorders=binding["stop_review_recorders"],
     )
 
 
@@ -1216,13 +1217,13 @@ def test_s1_a_stale_caller_clock_cannot_hide_a_hazard_from_the_writer():
 def test_a_flood_of_readings_in_the_window_does_not_slow_the_writer():
     """N-b: 4000 unvalidated readings dated inside the skew window (anyone with
     IRRIGATION_MANAGE can write them) add no instants to the writer's classification, so one
-    certified write stays well under half a second."""
+    certified write stays well under half a second, and the reader stays under it too."""
     import json
     import time
 
     async def case(client, admin, act, seed, read):
         tenant = str(uuid.uuid4())
-        source, _ = await seed(tenant)
+        source, field = await seed(tenant)
         n = datetime.now(UTC)
         rows = [
             (
@@ -1247,5 +1248,325 @@ def test_a_flood_of_readings_in_the_window_does_not_slow_the_writer():
         elapsed = time.perf_counter() - started
         assert resp.status_code == 201, resp.text
         assert elapsed < 0.5, elapsed
+        # The reader, with its abuse monitor, also reads the flood in one pass: a specialist's
+        # later in-limit result clears every reading and flags the recorder.
+        act(tenant)
+        later = await _post(client, source, _certified(n + timedelta(minutes=4, seconds=30), "1"))
+        assert later.json()["decision_grade"] is True, later.text
+        at = n + timedelta(minutes=5)
+        started = time.perf_counter()
+        [binding] = await read(tenant, field, at=at)
+        elapsed = time.perf_counter() - started
+        assert elapsed < 0.5, elapsed
+        assert binding["stop_review_recorders"] == ["m"]
+        assert _gate(binding, at=at)["status"] == "clear"
+
+    _run(case)
+
+
+# ── Owner decisions of 2026-12-23: rejection of late results by two; stop-abuse review ──────
+
+
+async def _make_late(client, act, tenant, source, now):
+    """A late approved above-limit result behind a newer in-limit one: the reader blocks
+    LATE_RESULT_UNRECONCILED."""
+    act(tenant)
+    await _post(client, source, _certified(now - timedelta(days=1), "1.2"))
+    act(tenant)
+    lab = (await _post(client, source, _certified(now - timedelta(days=3), "5.5"))).json()
+    act(tenant)
+    approved = (await _post(client, source, {"approves_sample_id": lab["sample_id"]})).json()
+    return lab, approved
+
+
+def test_two_specialists_reject_a_late_result_and_nothing_else_is_lifted():
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        _, late = await _make_late(client, act, tenant, source, now)
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_LATE_RESULT_UNRECONCILED"]
+        before = await admin.fetchrow(
+            "SELECT to_jsonb(q) AS row FROM irrigation_water_quality_samples q WHERE id = $1",
+            uuid.UUID(late["sample_id"]),
+        )
+        reject = {"rejects_sample_id": late["sample_id"], "reason": "vial mislabelled at lab"}
+        first = act(tenant)
+        resp = await _post(client, source, reject)
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["rejection_confirmed"] is False
+        assert resp.json()["decision_grade"] is False
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "blocked"  # one rejection lifts nothing
+        for role in ("agronomist", "manager", "owner"):
+            act(tenant, role=role, user_id=first)
+            again = await _post(client, source, reject)
+            assert again.status_code == 403, again.text
+            assert again.json()["detail"] == {"error": "water_quality_second_rejecter_must_differ"}
+        second = act(tenant)
+        resp = await _post(client, source, {**reject, "reason": "confirmed with the lab"})
+        assert resp.status_code == 201, resp.text
+        body = resp.json()
+        assert body["rejection_confirmed"] is True and body["already_rejected"] is False
+        assert (body["first_rejecter"], body["second_rejecter"]) == (first, second)
+        [binding] = await read(tenant, field)
+        assert binding["late_hazard_present"] is False
+        assert _gate(binding)["status"] == "clear"
+        after = await admin.fetchrow(
+            "SELECT to_jsonb(q) AS row FROM irrigation_water_quality_samples q WHERE id = $1",
+            uuid.UUID(late["sample_id"]),
+        )
+        assert after["row"] == before["row"]  # the original record is untouched
+        for user in (second, None):
+            act(tenant, user_id=user)
+            idem = await _post(client, source, reject)
+            assert idem.status_code == 201 and idem.json()["already_rejected"] is True
+            assert idem.json()["sample_id"] == body["sample_id"]
+        count = await admin.fetchval(
+            "SELECT count(*) FROM irrigation_water_quality_samples"
+            " WHERE evidence->>'rejects_sample_id' = $1",
+            late["sample_id"],
+        )
+        assert count == 2
+
+    _run(case)
+
+
+def test_a_rejection_lifts_only_its_own_result():
+    """Another hazard on the same source (an unvalidated reading above the limit, then a
+    pending certified result) still blocks after the late result is rejected."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        _, late = await _make_late(client, act, tenant, source, now)
+        act(tenant, role="manager")
+        await _post(client, source, {"sampled_at": now.isoformat(), "ec_ds_m": "4.4"})
+        reject = {"rejects_sample_id": late["sample_id"], "reason": "wrong source label"}
+        act(tenant)
+        await _post(client, source, reject)
+        act(tenant)
+        assert (await _post(client, source, reject)).json()["rejection_confirmed"] is True
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_UNVALIDATED_HAZARD"]
+
+    _run(case)
+
+
+def test_a_rejection_is_refused_outside_its_scope():
+    import core.authorization as authorization
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        other, _ = await seed(tenant)
+        now = datetime.now(UTC)
+        act(tenant)
+        block = (await _post(client, source, _certified(now - timedelta(days=1), "5"))).json()
+        act(tenant)
+        validated = (await _post(client, source, {"approves_sample_id": block["sample_id"]})).json()
+        reason = "should not be rejectable"
+        # A validated block that is the latest evidence is not late.
+        resp = await _post(
+            client, source, {"rejects_sample_id": validated["sample_id"], "reason": reason}
+        )
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["detail"] == {"error": "water_quality_rejection_target_not_late"}
+        resp = await _post(
+            client, other, {"rejects_sample_id": validated["sample_id"], "reason": reason}
+        )
+        assert resp.status_code == 404
+        resp = await _post(client, source, {"rejects_sample_id": validated["sample_id"]})
+        assert resp.status_code == 422
+        act(tenant, role="worker")
+        resp = await _post(
+            client, source, {"rejects_sample_id": validated["sample_id"], "reason": reason}
+        )
+        assert resp.status_code == 403
+        real = authorization.has_permission
+        authorization.has_permission = lambda user, perm: (
+            False if perm == authorization.Permission.DECISION_APPROVE else real(user, perm)
+        )
+        try:
+            act(tenant)
+            resp = await _post(
+                client, source, {"rejects_sample_id": validated["sample_id"], "reason": reason}
+            )
+            assert resp.status_code == 403
+            assert resp.json()["detail"] == {
+                "error": "water_quality_decision_grade_needs_decision_approve"
+            }
+        finally:
+            authorization.has_permission = real
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == ["WATER_SALINITY_LIMIT_EXCEEDED"]
+
+    _run(case)
+
+
+def test_a_rejected_pending_late_result_stops_blocking_and_cannot_be_approved():
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        act(tenant)
+        await _post(client, source, _certified(now - timedelta(days=1), "1.2"))
+        act(tenant)
+        lab = (await _post(client, source, _certified(now - timedelta(days=3), "5.5"))).json()
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_HAZARD_PENDING_APPROVAL"]
+        reject = {"rejects_sample_id": lab["sample_id"], "reason": "sample from another well"}
+        act(tenant)
+        await _post(client, source, reject)
+        act(tenant)
+        assert (await _post(client, source, reject)).json()["rejection_confirmed"] is True
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "clear"
+        act(tenant)
+        resp = await _post(client, source, {"approves_sample_id": lab["sample_id"]})
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["detail"] == {"error": "water_quality_sample_rejected"}
+
+    _run(case)
+
+
+def test_two_concurrent_confirmations_write_one_rejection():
+    async def case(client, admin, act, seed, read):
+        from api.canonical_well_capability import WaterQualitySampleRequest, record_water_quality
+
+        tenant = str(uuid.uuid4())
+        source, _ = await seed(tenant)
+        now = datetime.now(UTC)
+        _, late = await _make_late(client, act, tenant, source, now)
+        act(tenant)
+        reject = {"rejects_sample_id": late["sample_id"], "reason": "duplicate lab entry"}
+        await _post(client, source, reject)
+        a, b = await asyncpg.connect(APP_URL), await asyncpg.connect(APP_URL)
+        try:
+            ta, tb = a.transaction(), b.transaction()
+            await ta.start()
+            await tb.start()
+            for conn in (a, b):
+                await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+
+            async def confirm(conn):
+                return await record_water_quality(
+                    conn,
+                    WaterQualitySampleRequest(**reject),
+                    tenant_id=tenant,
+                    source_id=source,
+                    actor_id=str(uuid.uuid4()),
+                    now=datetime.now(UTC),
+                )
+
+            first = await confirm(a)
+            racing = asyncio.create_task(confirm(b))
+            await asyncio.sleep(0.5)
+            assert not racing.done(), "the second confirmation did not wait for the lock"
+            await ta.commit()
+            second = await asyncio.wait_for(racing, 10)
+            await tb.commit()
+        finally:
+            await a.close()
+            await b.close()
+        assert first["already_rejected"] is False and second["already_rejected"] is True
+        assert second["sample_id"] == first["sample_id"]
+        confirmations = await admin.fetchval(
+            "SELECT count(*) FROM irrigation_water_quality_samples"
+            " WHERE evidence->>'rejects_sample_id' = $1"
+            " AND (evidence->>'second_rejecter') IS NOT NULL",
+            late["sample_id"],
+        )
+        assert confirmations == 1
+
+    _run(case)
+
+
+def test_repeated_cleared_stops_flag_the_recorder_and_every_stop_still_applies():
+    """Abuse monitoring: the same recorder's unvalidated above-limit readings on one source,
+    each cleared by a specialist's in-limit result, flag the recorder at the third within 24
+    hours. Every reading stops the source at once, flagged or not."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        act(tenant)
+        await _post(client, source, _certified(now - timedelta(hours=40), "1.5"))
+        recorder = str(uuid.uuid4())
+        # Two cleared stops dated more than 24 hours ago do not count toward the window.
+        for hours in (32, 28):
+            act(tenant, role="manager", user_id=recorder)
+            old = now - timedelta(hours=hours)
+            await _post(client, source, {"sampled_at": old.isoformat(), "ec_ds_m": "4.8"})
+            act(tenant)
+            await _post(client, source, _certified(old + timedelta(minutes=30), "1.4"))
+        for i in range(4):
+            taken = now - timedelta(hours=18 - 4 * i)
+            act(tenant, role="manager", user_id=recorder)
+            resp = await _post(client, source, {"sampled_at": taken.isoformat(), "ec_ds_m": "4.8"})
+            assert resp.status_code == 201, resp.text
+            [binding] = await read(tenant, field)
+            verdict = _gate(binding)
+            assert "WATER_QUALITY_UNVALIDATED_HAZARD" in verdict["blocking_reasons"], i
+            assert verdict["stop_review_recorders"] == ([recorder] if i >= 3 else []), i
+            act(tenant)
+            cleared = await _post(client, source, _certified(taken + timedelta(minutes=30), "1.4"))
+            assert cleared.json()["decision_grade"] is True, cleared.text
+            [binding] = await read(tenant, field)
+            verdict = _gate(binding)
+            assert verdict["status"] == "clear"
+            assert verdict["stop_review_recorders"] == ([recorder] if i >= 2 else []), i
+        # The flag is readable on the served path and changes no verdict.
+        await admin.execute(
+            "INSERT INTO fields (field_id, name, tenant_id) VALUES ($1, $1, $2::uuid)",
+            field,
+            tenant,
+        )
+        resp = await client.post(f"/api/v1/fields/{field}/irrigation/mpc/recommendation", json={})
+        assert resp.json().get("reason") != "water_salinity_gate_blocked", resp.text
+
+    _run(case)
+
+
+def test_a_caller_clock_running_ahead_cannot_skip_a_block_between():
+    """N-a, the other direction: a pending hazard at db+1min cleared by two specialists at
+    db+2min. One specialist's in-limit result classified with a caller clock 3 minutes ahead
+    still sees the block at db+1min (the start is the earlier clock), so it is a lift."""
+
+    async def case(client, admin, act, seed, read):
+        from api.canonical_well_capability import WaterQualitySampleRequest, record_water_quality
+
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        b = datetime.now(UTC)
+        act(tenant)
+        await _post(client, source, _certified(b - timedelta(days=2), "1.5"))
+        act(tenant)
+        await _post(client, source, _certified(b + timedelta(minutes=1), "6"))
+        act(tenant)
+        clear = (await _post(client, source, _certified(b + timedelta(minutes=2), "1.0"))).json()
+        act(tenant)
+        await _post(client, source, {"approves_sample_id": clear["sample_id"]})
+        middle = b + timedelta(minutes=1, seconds=30)
+        [binding] = await read(tenant, field, at=middle)
+        assert _gate(binding, at=middle)["status"] == "blocked"
+        conn = await asyncpg.connect(APP_URL)
+        try:
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+                x = await record_water_quality(
+                    conn,
+                    WaterQualitySampleRequest(**_certified(b + timedelta(minutes=4), "1.1")),
+                    tenant_id=tenant,
+                    source_id=source,
+                    actor_id=str(uuid.uuid4()),
+                    now=b + timedelta(minutes=3),
+                )
+        finally:
+            await conn.close()
+        assert x["risk_reasons"] == ["lifts_salinity_block"], x
 
     _run(case)

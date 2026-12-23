@@ -83,6 +83,7 @@ from api.canonical_well_capability import (
     WQ_SALINITY_EVIDENCE_SQL,
     wq_late_hazard_sql,
     wq_pending_hazard_sql,
+    wq_stop_review_sql,
     wq_unvalidated_hazard_sql,
 )
 from api.irrigation_capacity_reservation import (
@@ -134,7 +135,8 @@ SELECT a.water_source_id,
        ) ELSE false END AS non_decision_grade_sample_present,
        {wq_pending_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m")} AS pending_hazard_present,
        {wq_unvalidated_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m")} AS unvalidated_hazard_present,
-       {wq_late_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.id")} AS late_hazard_present
+       {wq_late_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.id")} AS late_hazard_present,
+       {wq_stop_review_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m")} AS stop_review_recorders
 FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
@@ -326,6 +328,7 @@ async def resolve_active_bindings(
                     row, "unvalidated_hazard_present"
                 ),
                 "late_hazard_present": pending_hazard_from_row(row, "late_hazard_present"),
+                "stop_review_recorders": list(row.get("stop_review_recorders") or []),
             }
         )
     return bindings
