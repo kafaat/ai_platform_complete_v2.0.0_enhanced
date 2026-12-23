@@ -173,22 +173,29 @@ async def update_task(
         async with tenant_connection(user) as conn:
 
             async def _work():
-                task = await _apply()
-                # G3 (F-D09): الإغلاق يقول هل سُجِّلت نتيجة — ضمن المعاملة نفسها (409 يُرجِعها).
+                await _refuse_invisible_task()
+                # G3 (F-D09): the close says whether an outcome was recorded. The owner commits its
+                # write in its own transaction, which a refusal here cannot roll back, so
+                # everything the platform can refuse comes first: a conflicting outcome is a 409
+                # with nothing changed and nothing published. The outcome itself is in this
+                # transaction, so an owner refusal takes it back too.
+                outcome = {}
                 if req.status == "completed":
-                    task.update(await _record_task_outcome(conn, user, task_id, req))
-                return task
+                    outcome = await _record_task_outcome(conn, user, task_id, req)
+                return {**await _apply(), **outcome}
 
-            async def _apply():
-                # DATA-01 PR-2: the owner (field-management-service) writes the change under the
-                # shared transition rule and records TASK_UPDATED in its outbox. The platform
-                # first checks, as the caller, that the task is visible and, under a farm scope,
-                # writable: the owner writes as a service and does not know the user's scope.
+            async def _refuse_invisible_task():
+                # As the caller: visible and, under a farm scope, writable. The owner writes as a
+                # service and does not know the user's scope.
                 visible = "SELECT 1 FROM field_tasks WHERE task_id::TEXT = $1"
                 if user.farm_scope_loaded:
                     visible += " AND public.sc_field_writable(field_id::text)"
                 if not await conn.fetchval(visible, task_id):
                     raise HTTPException(status_code=404, detail=_TASK_NOT_FOUND)
+
+            async def _apply():
+                # DATA-01 PR-2: the owner (field-management-service) writes the change under the
+                # shared transition rule and records TASK_UPDATED in its outbox.
                 body = {
                     key: value
                     for key, value in req.model_dump(
@@ -473,7 +480,7 @@ async def _record_task_outcome(conn, user: UserSchema, task_id: str, req) -> dic
 # field-management-service owns ``field_tasks`` and keeps each task change's domain event in its
 # outbox (v315). The platform no longer writes the table: it creates and updates tasks through the
 # owner's routes, and :func:`relay_task_events` moves the owner's outbox rows into the platform's
-# ``events`` table, idempotently (the event's id is the outbox row's id), then acks them.
+# ``events`` table, once per outbox row (``payload.owner_event_id``), then acks them after its commit.
 #
 # Every call carries the shared service token and a tenant assertion signed as ``sahool-platform``
 # (``FIELD_SERVICE_TENANT_ASSERTION_KEY``), like the other callers of that service. Any failure is
@@ -575,32 +582,41 @@ async def owner_create_task(tenant_id: str, body: dict, idempotency_key: str) ->
     return await _owner_call("POST", OWNER_TASKS_PATH, tenant_id, body=body, key=idempotency_key)
 
 
+async def stored_owner_task(conn, tenant_id: str, idempotency_key: str):
+    """The task the owner stored under ``idempotency_key`` (a row of ``_TASK_COLS``), or None."""
+    return await conn.fetchrow(
+        f"SELECT {_TASK_COLS} FROM field_tasks"
+        " WHERE tenant_id = $1::uuid AND scouting_idempotency_key = $2",
+        str(tenant_id),
+        idempotency_key,
+    )
+
+
 async def owner_update_task(tenant_id: str, task_id: str, body: dict) -> dict:
     path = f"{OWNER_TASKS_PATH}/{task_id}"
     return await _owner_call("PATCH", path, tenant_id, body=body)
 
 
-#: How long a relay after a write waits for a pool connection; the request holds one already.
+#: How long a relay waits for a pool connection; the request that triggers it holds one already.
 RELAY_ACQUIRE_TIMEOUT_S = 2.0
+#: How long a relay waits for another relay of the same tenant (or any other lock) before it gives
+#: up; its events stay pending at the owner.
+RELAY_LOCK_TIMEOUT_MS = 2000
 
 
 async def relay_after_owner_write(tenant_id: str) -> dict | None:
     """Relay the tenant's owner events right after the platform's own write, best-effort.
 
     The owner has committed the task and its outbox row before it answered, so the relay does not
-    depend on the request's transaction: it runs on its own connection and transaction, and a
-    rollback of the request cannot drop an event the owner already acknowledged. A failure is
-    logged and never fails the request; the outbox stays the source, and the tenant's next write
-    relays whatever is still pending (``relay_task_events`` moves every undelivered event).
+    depend on the request's transaction: it uses its own connection, and a rollback of the request
+    cannot drop an event. A failure is logged and never fails the request; the outbox stays the
+    source, and the tenant's next write relays the oldest pending events again.
     """
     import logging
 
     tenant = str(tenant_id)
     try:
-        pool = get_pool()
-        async with pool.acquire(timeout=RELAY_ACQUIRE_TIMEOUT_S) as conn, conn.transaction():
-            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
-            return await relay_task_events(conn, tenant)
+        return await relay_task_events(tenant)
     except Exception as exc:  # noqa: BLE001 - best-effort by design, the outbox keeps the event
         logging.getLogger(__name__).warning(
             "field task event relay deferred for tenant %s: %s", tenant, type(exc).__name__
@@ -608,44 +624,106 @@ async def relay_after_owner_write(tenant_id: str) -> dict | None:
         return None
 
 
-async def relay_task_events(conn, tenant_id: str, *, limit: int = 100) -> dict:
-    """Copy the tenant's pending owner events into ``events``, then ack them at the owner.
+async def relay_task_events(tenant_id: str, *, limit: int = 100) -> dict:
+    """Copy up to ``limit`` of the tenant's pending owner events into ``events``, commit, then ack.
 
-    Each event goes through the platform's own ``EventBus.emit`` (``emit_event``), so it reaches
-    every consumer a task event reached before. Its dedup key is fixed: the payload carries the
-    owner's event id and ``occurred_at`` is the owner's commit time, so a relay that crashed after
-    inserting and before acking inserts nothing the second time (``was_duplicate``).
+    The order is the contract: the owner is told "delivered" only after the platform's commit, so
+    a failed commit leaves the event pending. The relay therefore owns its transaction and takes
+    no connection from its caller, whose open transaction would make the commit a savepoint; and
+    no pool connection is held during the two calls to the owner.
+
+    A crash or an ack that fails after the commit makes the same event come back; it is found by
+    its owner event id (:func:`_write_owner_events`), not written again, and acked. An event that
+    cannot be written is ``failed``: logged, not acked, and the others go through without it.
     """
-    from datetime import datetime
-
-    from api.event_bus import EventBus, EventSource, EventType
-    from api.platform_runtime import get_pool
-
-    pending = (await _owner_call("GET", OWNER_EVENTS_PATH, tenant_id, params={"limit": limit}))[
+    tenant = str(tenant_id)
+    pool = get_pool()
+    pending = (await _owner_call("GET", OWNER_EVENTS_PATH, tenant, params={"limit": limit}))[
         "events"
     ]
     if not pending:
-        return {"relayed": 0, "duplicates": 0, "acknowledged": 0}
-    bus = EventBus(get_pool(), conn=conn)
-    written = duplicates = 0
-    for event in pending:
-        emitted = await bus.emit(
-            event_type=EventType[event["event_type"]],
-            entity_type="task",
-            entity_id=event["task_id"],
-            tenant_id=str(tenant_id),
-            payload={
-                **event["payload"],
-                "owner_event_id": event["event_id"],
-                "task_updated_at": event["task_updated_at"],
-            },
-            source=EventSource.SYSTEM,
-            actor_id=event.get("actor_ref") or OWNER_CALLER,
-            occurred_at=datetime.fromisoformat(event["created_at"]),
+        return {"relayed": 0, "duplicates": 0, "failed": 0, "acknowledged": 0}
+    async with pool.acquire(timeout=RELAY_ACQUIRE_TIMEOUT_S) as conn, conn.transaction():
+        await conn.execute(
+            "SELECT set_config('app.current_tenant', $1, true), set_config('lock_timeout', $2, true)",
+            tenant,
+            f"{RELAY_LOCK_TIMEOUT_MS}ms",
         )
-        duplicates += emitted.was_duplicate
-        written += not emitted.was_duplicate
-    acked = await _owner_call(
-        "POST", OWNER_ACK_PATH, tenant_id, body={"event_ids": [e["event_id"] for e in pending]}
+        written, failed = await _write_owner_events(conn, tenant, pending)
+    # Committed. Only now may the owner drop these events from its pending list.
+    stored = [e["event_id"] for e in pending if e["event_id"] not in failed]
+    acknowledged = 0
+    if stored:
+        answer = await _owner_call("POST", OWNER_ACK_PATH, tenant, body={"event_ids": stored})
+        acknowledged = answer["acknowledged"]
+    return {
+        "relayed": written,
+        "duplicates": len(stored) - written,
+        "failed": len(failed),
+        "acknowledged": acknowledged,
+    }
+
+
+async def _write_owner_events(conn, tenant: str, pending: list[dict]) -> tuple[int, set[str]]:
+    """Write each owner event that ``events`` does not hold yet: (how many, ids that failed).
+
+    An owner event's identity is its outbox row id, kept in ``payload.owner_event_id``. It is
+    checked here, not left to ``emit_event``: v18 deduplicates on the payload and the calendar day,
+    v318 only on a command id, and the owner's id is not a command. The tenant's advisory lock is
+    held until the commit, so a concurrent relay reads ``events`` after this one's rows are there.
+    The read goes through the ``(entity_type, entity_id, ...)`` index. Each event has its own
+    savepoint, so one that is refused takes back only itself.
+    """
+    import logging
+    from datetime import datetime
+
+    from api.event_bus import EventBus, EventSource, EventType
+
+    # A statement of its own: under READ COMMITTED the check below then sees every relay that
+    # held the lock before.
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"field-task-relay:{tenant}"
     )
-    return {"relayed": written, "duplicates": duplicates, "acknowledged": acked["acknowledged"]}
+    present = {
+        row["owner_event_id"]
+        for row in await conn.fetch(
+            "SELECT payload->>'owner_event_id' AS owner_event_id FROM events"
+            " WHERE entity_type = 'task' AND entity_id = ANY($1::text[]) AND tenant_id = $2::uuid"
+            " AND payload->>'owner_event_id' = ANY($3::text[])",
+            list({e["task_id"] for e in pending}),
+            tenant,
+            [e["event_id"] for e in pending],
+        )
+    }
+    bus = EventBus(get_pool(), conn=conn)
+    written, failed = 0, set()
+    for event in pending:
+        if event["event_id"] in present:
+            continue
+        try:
+            async with conn.transaction():
+                emitted = await bus.emit(
+                    event_type=EventType[event["event_type"]],
+                    entity_type="task",
+                    entity_id=event["task_id"],
+                    tenant_id=tenant,
+                    payload={
+                        **event["payload"],
+                        "owner_event_id": event["event_id"],
+                        "task_updated_at": event["task_updated_at"],
+                    },
+                    source=EventSource.SYSTEM,
+                    actor_id=event.get("actor_ref") or OWNER_CALLER,
+                    occurred_at=datetime.fromisoformat(event["created_at"]),
+                )
+        except Exception as exc:  # noqa: BLE001 - this event stays pending; the rest go on
+            failed.add(event["event_id"])
+            logging.getLogger(__name__).error(
+                "field task event %s of tenant %s not relayed, left pending: %s",
+                event["event_id"],
+                tenant,
+                type(exc).__name__,
+            )
+            continue
+        written += not emitted.was_duplicate
+    return written, failed

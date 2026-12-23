@@ -18,6 +18,19 @@ The owner writes each committed task change and one row in its own `field_task_e
 (v315) in the same transaction (`TASK_CREATED` / `TASK_UPDATED`, unique per task version). A
 platform relay (PR-2) moves the rows into `events` idempotently and marks them delivered.
 
+The relay writes, commits, and only then acks. An ack inside the platform's open transaction loses
+the event when the commit fails, because the owner no longer offers it. A failure after the commit
+brings the same row back, so the relay recognises it by the outbox row's id
+(`payload.owner_event_id`) under a per-tenant advisory lock. `emit_event` can't do that: v18
+deduplicates on the payload and the calendar day, v318 only on a command id, and
+`events.command_id` refers to `commands`. No new column or index is needed: the check reads the
+`(entity_type, entity_id, ...)` index.
+An event the platform can't write stays pending and is counted and logged; the others go through.
+
+The owner commits its write on its own, so a platform route that calls it makes its own refusals
+and writes first and the owner call last. A 409 or a failure on the platform side then leaves the
+task unchanged and publishes nothing, and an owner refusal rolls the platform's part back.
+
 ## Alternatives
 
 - **The platform emits after the owner's reply:** simplest, but a crash between the two loses

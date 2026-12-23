@@ -252,12 +252,21 @@ async def readyz(response: Response):
     production = os.getenv("SAHOOL_ENV", "development").strip().lower() in {"production", "prod"}
     assertion_key = os.getenv("FIELD_SERVICE_TENANT_ASSERTION_KEY", "")
     redis_url = os.getenv("FIELD_SERVICE_ASSERTION_REDIS_URL", "")
-    database, replay_store = await asyncio.gather(
+    database, task_event_outbox, replay_store = await asyncio.gather(
         database_ready(DATABASE_URL, table="fields", columns=_FIELD_COLUMNS),
+        # v315: every task create and change writes here in its own transaction, and no other
+        # service writes tasks. Without the table each of them answers 503.
+        database_ready(
+            DATABASE_URL,
+            table="field_task_event_outbox",
+            columns="event_id, tenant_id, task_id, event_type, task_updated_at, payload,"
+            " actor_ref, created_at, delivered_at, attempts",
+        ),
         redis_ready(redis_url) if production or redis_url else _optional_replay_store(),
     )
     dependencies = {
         "database": database,
+        "task_event_outbox": task_event_outbox,
         "service_token": bool(os.getenv("SAHOOL_AGENT_TOKEN", "").strip()),
         "caller_allowlist": bool(_ALLOWED_CALLERS) if production else True,
         "tenant_assertion": len(assertion_key) >= 32 if production else True,

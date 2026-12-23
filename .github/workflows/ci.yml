@@ -2183,14 +2183,16 @@ jobs:
         run: pytest -v -m integration -rs tests_v9/test_field_task_on_api_field_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # DATA-01 (ADR-0044): field-management-service's task authority writes each task and its
       # outbox event in one transaction, and an ack marks only the events it names; as the
-      # restricted NOBYPASSRLS role. The switch turns any skip into a failure.
+      # restricted NOBYPASSRLS role. The platform's relay then writes each owner event once and acks
+      # it after its own commit, with v18's emit_event and with v318's. The switch turns any skip
+      # into a failure.
       - name: Field task owner authority and outbox (DATA-01, restricted role)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
           FIELD_TASK_AUTHORITY_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs services/field-management-service/test_fm_task_authority_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs services/field-management-service/test_fm_task_authority_live_pg.py tests_v9/test_field_task_relay_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # G14: governed learning proposals are listed and reviewed under RLS, never another tenant's.
       - name: Governed learning proposals are reviewed under RLS (G14, real-PG)
         env:
