@@ -64,11 +64,12 @@ def test_the_sql_guard_has_one_clause_per_live_status_and_none_for_delivered():
     "path",
     [
         "services/sahool-platform/api/routers/notifications.py",
-        "agents/notification/agent.py",
+        "shared/notification_delivery_state.py",
     ],
 )
 def test_every_writer_of_the_table_builds_its_guard_from_the_shared_rule(path):
-    """A writer that inlines its own WHERE would drift from the other one again."""
+    """A writer that inlines its own WHERE would drift from the other one again. Since DW-01
+    the platform is the only writer; its claim and report statements live in the shared module."""
     tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
     calls = [
         n
@@ -83,7 +84,10 @@ def test_every_writer_of_the_table_builds_its_guard_from_the_shared_rule(path):
         f"{path} spells out its own transition clause: a second copy of the rule can drift "
         "from shared/notification_delivery_state.py, the drift the #1468 lab follow-up closed"
     )
-    if path.startswith("agents/"):
-        # One outcome write in the agent, and it is the guarded constant.
-        assert source.count("UPDATE notification_delivery") == 1
-        assert "_DELIVERY_UPDATE_SQL = (" in source
+
+
+def test_the_agent_no_longer_writes_the_table():
+    """DW-01: the notification agent claims and reports through the platform, never in SQL."""
+    source = (ROOT / "agents/notification/agent.py").read_text(encoding="utf-8")
+    for statement in ("UPDATE notification_delivery", "INSERT INTO notification_delivery"):
+        assert statement not in source, statement

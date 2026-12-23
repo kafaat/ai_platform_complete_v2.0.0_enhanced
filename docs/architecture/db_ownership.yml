@@ -91,6 +91,12 @@ tables:
     writers: [sahool-platform]
     readers: []
     source: "migrations/v9_auth_improvements.sql"
+  # DW-03: auth's own append-only audit (v314).
+  auth_audit_log:
+    owner: auth
+    writers: [auth]
+    readers: []
+    source: "migrations/v314_auth_audit_log.sql"
   automation_rules:
     owner: sahool-platform
     writers: [sahool-platform]
@@ -197,7 +203,7 @@ tables:
   custody_chain_events:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: [mcp_servers]  # v278: the market server sums a lot's sales before listing it
+    readers: []  # DW-02: the remainder check moved into the platform with the listing write
     source: "migrations/v65_harvest_traceability.sql, migrations/v278_harvest_custody_integrity.sql"
   decision_policies:
     owner: agriai-engine
@@ -778,7 +784,7 @@ tables:
   harvest_lots:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: [mcp_servers]  # v278: a sales listing is checked against the lot it names
+    readers: []  # DW-02: the lot lock moved into the platform with the listing write
     source: "migrations/v65_harvest_traceability.sql, migrations/v278_harvest_custody_integrity.sql"
   imagery_automation_fields:
     owner: raster-service

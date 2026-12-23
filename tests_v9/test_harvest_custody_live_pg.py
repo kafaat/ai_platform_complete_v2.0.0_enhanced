@@ -8,9 +8,10 @@ NOBYPASSRLS application role, never a fake connection:
   events cannot be deleted, and a field with lots cannot be deleted (ON DELETE RESTRICT, which
   used to be CASCADE and erased the chain);
 * the platform's field guard (``api.field_context.refuse_if_fields_have_harvest_lots``) answers 409 before the DELETE;
-* the market MCP server's ``tool_create_sales_listing`` with ``harvest_lot_id``: a listing up to
-  the lot's remainder passes, beyond it 409, custody sales and active listings both count, a sold
-  lot is refused and another tenant's lot is 404 (RLS).
+* creating a market listing with ``harvest_lot_id`` (the platform's internal route, which the
+  market MCP server calls; DW-02): a listing up to the lot's remainder passes, beyond it 409,
+  custody sales and active listings both count, a sold lot is refused and another tenant's lot
+  is 404 (RLS).
 
 Negative controls disable each v278 trigger inside a rolled-back owner transaction and show the
 refused write then passes, so the refusals measured here come from v278. Rows are seeded by the
@@ -325,56 +326,43 @@ def test_the_platform_field_guard_answers_409_before_the_delete():
 
 # ── market listings are checked against the lot ─────────────────────────────────────────────
 @pytest.fixture()
-def market():
-    path_before = list(sys.path)
-    shared_before = {
-        k: v for k, v in sys.modules.items() if k == "shared" or k.startswith("shared.")
-    }
-    for p in (str(ROOT), str(MCP_DIR)):
-        if p in sys.path:
-            sys.path.remove(p)
-        sys.path.insert(0, p)
-    for name in [n for n in sys.modules if n == "shared" or n.startswith("shared.")]:
-        mod_file = getattr(sys.modules.get(name), "__file__", "") or ""
-        if mod_file and str(MCP_DIR) not in mod_file:
-            sys.modules.pop(name, None)
-    os.environ.setdefault("JWT_SECRET", secrets.token_hex(32))  # importable config only
+def market(monkeypatch):
+    """DW-02: the platform creates listings (POST /internal/market/sales-listings); the market
+    MCP server only calls it. The route's handler runs here in-process on the live database,
+    its signed-tenant check stubbed (covered by tests_v9/test_internal_tenant_assertion_w0_05.py)."""
+    if str(PLATFORM) not in sys.path:
+        sys.path.insert(0, str(PLATFORM))
+    os.environ.setdefault("JWT_SECRET", secrets.token_hex(32))
     try:
-        ms = importlib.import_module("market_server")
+        import api.main as main
+        import api.routers.harvest_traceability as route
     except Exception:
         if _CERTIFICATION_REQUIRED:
             raise
-        pytest.skip("market_server not importable here")
-    saved = ms.get_pool
-    try:
-        yield ms
-    finally:
-        ms.get_pool = saved
-        sys.path[:] = path_before
-        for k in [k for k in sys.modules if k == "shared" or k.startswith("shared.")]:
-            sys.modules.pop(k, None)
-        sys.modules.update(shared_before)
+        pytest.skip("platform not importable here")
+    monkeypatch.setattr(route, "verify_platform_internal_tenant", lambda _request, tenant: tenant)
+    return main, route
 
 
-def _listing(ms, tenant: str, lot_id: str, qty: float):
+def _listing(market, tenant: str, lot_id: str, qty: float):
+    main, route = market
+
     async def go():
         pool = await asyncpg.create_pool(DSN, min_size=1, max_size=2)
-
-        async def _pool():
-            return pool
-
-        ms.get_pool = _pool
+        saved = main._DB_POOL
+        main._DB_POOL = pool
         try:
-            return await ms.tool_create_sales_listing(
-                {
-                    "tenant_id": tenant,
-                    "crop_type": "wheat",
-                    "quantity_kg": qty,
-                    "price_per_kg_usd": 0.5,
-                    "harvest_lot_id": lot_id,
-                }
+            req = route.MarketListingCreateRequest(
+                tenant_id=tenant,
+                crop_type="wheat",
+                quantity_kg=qty,
+                price_per_kg_usd=0.5,
+                harvest_lot_id=lot_id,
             )
+            out = await route.internal_create_market_listing(req, None)
+            return {**out, "harvest_lot_id": lot_id}
         finally:
+            main._DB_POOL = saved
             await pool.close()
 
     return _run(go())
@@ -444,8 +432,7 @@ def test_a_custody_sale_respects_active_listings_and_fulfils_its_own():
     other = _run(_seed(T1, lot_kg=10))
 
     async def seed_listing(lot_id: str, qty: float) -> dict:
-        # The market server writes listings; the owner seeds them here so this test imports only
-        # the platform (the market fixture's ``shared`` package shadows the repository's).
+        # Seeded by the schema owner so this test measures only the custody sale path.
         admin = await asyncpg.connect(ADMIN_DSN)
         try:
             lid = await admin.fetchval(
@@ -540,3 +527,38 @@ def test_before_v278_a_custody_sale_reserves_nothing_and_naming_a_listing_is_503
             await admin.close()
 
     _run(go())
+
+
+def test_concurrent_listings_cannot_both_take_the_same_remainder(market):
+    """DW-02 keeps the lot lock in the owner's transaction: of eight concurrent 300 kg listings
+    on a 1000 kg lot, exactly three fit."""
+    main, route = market
+    s = _run(_seed(T1, lot_kg=1000))
+
+    async def go():
+        pool = await asyncpg.create_pool(DSN, min_size=8, max_size=8)
+        saved = main._DB_POOL
+        main._DB_POOL = pool
+
+        async def one():
+            req = route.MarketListingCreateRequest(
+                tenant_id=T1,
+                crop_type="wheat",
+                quantity_kg=300,
+                price_per_kg_usd=0.5,
+                harvest_lot_id=s["lot_id"],
+            )
+            try:
+                await route.internal_create_market_listing(req, None)
+                return 200
+            except HTTPException as exc:
+                return exc.status_code
+
+        try:
+            return await asyncio.gather(*(one() for _ in range(8)))
+        finally:
+            main._DB_POOL = saved
+            await pool.close()
+
+    codes = _run(go())
+    assert sorted(codes) == [200, 200, 200, 409, 409, 409, 409, 409], codes

@@ -24,6 +24,7 @@ indicators-service,raster-service,code-reference,services/indicators-service/obs
 indicators-service,raster-service,code-reference,services/indicators-service/observation_timeline.py
 local-ai-rag,rag-retrieval,code-reference,services/local-ai-rag/main.py
 mcp-servers,erp-bridge,code-reference,services/mcp_servers/market_server.py
+mcp-servers,platform,code-reference,services/mcp_servers/market_server.py
 mcp-servers,raster-service,code-reference,services/mcp_servers/sentinel_hub_server.py
 mcp-servers,weather-service,code-reference,services/mcp_servers/weather_server.py
 model-registry-adapter,decision-service,code-reference,services/model-registry-adapter/runtime.py

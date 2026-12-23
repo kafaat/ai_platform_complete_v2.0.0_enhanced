@@ -13,12 +13,11 @@ on a stand-in connection; this module runs the real statement and is that file's
 - a receipt for the same alert key in another tenant never touches this tenant's row;
 - a late ``sent`` racing a ``delivered`` never leaves the row behind ``delivered``.
 
-The table's second writer, the notification agent (``agents/notification/agent.py``), builds its
-outcome ``UPDATE`` from the same rule (``shared/notification_delivery_state.py``). Its cases run
-that SQL for every (current, wanted, reason) pair, and its real ``_deliver_channel`` as the
-restricted role: a repeated failure with the same reason writes nothing, a new reason is written,
-and a ``queued`` replay of the agent's push-fallback row (which carries a note) is a replay, not
-a 409.
+The notification agent (``agents/notification/agent.py``) no longer writes the table (DW-01): it
+claims a row through ``/internal/notifications/delivery/attempts``, sends, and reports through
+the same route (claim columns: v313). Its cases run the report SQL for every pair the agent can
+report, the claim's exclusion, lapse, holder and tenant checks, and the agent's real
+``_deliver_channel`` wired to those routes as the restricted role.
 
 The handler runs under a throwaway NOBYPASSRLS role created from the superuser DSN of the
 shared Integration step. That step sets ``NOTIFICATION_DELIVERY_CERTIFICATION_REQUIRED=1``, so a
@@ -316,11 +315,12 @@ def test_a_repeated_status_after_a_round_trip_is_still_its_own_event(monkeypatch
     _run(case, monkeypatch)
 
 
-# ── the second writer: the notification agent obeys the same rule ────────────
+# ── DW-01: the agent no longer writes the table; the platform claims and reports for it ──
 #
-# Lab follow-up on #1468: the state machine lived in the route's statement while
-# agents/notification/agent.py updated the table directly. Both now build their guard from
-# shared/notification_delivery_state.py; these cases run the agent's real SQL and handler.
+# Lab follow-up on #1468 left two writers obeying one rule. DW-01 leaves one writer: the agent
+# calls POST /internal/notifications/delivery/attempts (claim, then report), and the claim columns (v313)
+# replace the row lock it held across the provider call. These cases run the routes' real SQL
+# as the restricted role, and the agent's real `_deliver_channel` wired to those routes.
 
 
 def _agent():
@@ -336,48 +336,256 @@ def _agent():
     return module
 
 
-def test_the_agent_update_writes_exactly_what_the_shared_rule_allows(monkeypatch):
-    """Every (current, wanted, reason) pair: the agent's guarded UPDATE writes iff the rule says so."""
+def _wire(agent, notifications, monkeypatch):
+    """The agent's platform call goes to the route handlers in-process (signature checked
+    elsewhere: tests_v9/test_internal_tenant_assertion_w0_05.py)."""
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(notifications, "verify_platform_internal_tenant", lambda _r, t: t)
+
+    async def call(tenant, action, body):
+        try:
+            if action == "claim":
+                req = notifications.DeliveryClaimRequest(**body)
+                return await notifications.claim_notification_delivery(req, None)
+            req = notifications.DeliveryReportRequest(**body)
+            return await notifications.report_notification_delivery(req, None)
+        except HTTPException as exc:
+            if exc.status_code == 409:
+                raise agent.DeliveryUnavailable(str(exc.detail)) from exc
+            raise
+
+    monkeypatch.setattr(agent, "_platform_delivery_call", call)
+
+
+async def _claim(notifications, tenant, key, seconds=120):
+    req = notifications.DeliveryClaimRequest(
+        tenant_id=tenant, alert_key=key, channel="push", claim_seconds=seconds
+    )
+    return await notifications.claim_notification_delivery(req, None)
+
+
+async def _report(notifications, tenant, key, token, status, error=None):
+    req = notifications.DeliveryReportRequest(
+        tenant_id=tenant,
+        alert_key=key,
+        channel="push",
+        claim_token=token,
+        status=status,
+        error=error,
+    )
+    return await notifications.report_notification_delivery(req, None)
+
+
+def test_the_report_writes_exactly_what_the_shared_rule_allows(monkeypatch):
+    """Every (current, wanted, reason) pair the agent can report: written iff the rule says so,
+    and the claim is released whether or not it was written."""
+    from fastapi import HTTPException
+
     from shared.notification_delivery_state import is_written
 
-    agent = _agent()
-
     async def case(live, notifications):
+        monkeypatch.setattr(notifications, "verify_platform_internal_tenant", lambda _r, t: t)
         wrong = {}
-        for current in STATUSES:
-            for wanted in STATUSES:
+        for current in ("queued", "failed"):  # the rows a claim can be taken on
+            for wanted in ("sent", "failed"):
                 for same_reason in (True, False):
-                    stored = "timeout" if current == "failed" else None
+                    stored = "provider_delivery_failed" if current == "failed" else None
                     asked = stored if same_reason else "offline"
                     asked = asked if wanted == "failed" else None
-                    key = f"agent:{current}:{wanted}:{same_reason}"
+                    key = f"report:{current}:{wanted}:{same_reason}"
                     await live.seed(live.tenant_a, key, current, stored)
+                    claim = await _claim(notifications, live.tenant_a, key)
+                    assert claim["claimed"], claim
                     before = await live.row(live.tenant_a, key)
-                    written = await live.owner.fetchval(
-                        agent._DELIVERY_UPDATE_SQL, live.tenant_a, key, "push", wanted, asked
-                    )
+                    try:
+                        out = await _report(
+                            notifications, live.tenant_a, key, claim["claim_token"], wanted, asked
+                        )
+                        written = out["written"]
+                    except HTTPException as exc:
+                        written = None if exc.status_code == 409 else exc
                     after = await live.row(live.tenant_a, key)
                     expected = is_written(current, wanted, stored, asked)
+                    free = await live.owner.fetchval(
+                        "SELECT claim_token IS NULL FROM notification_delivery "
+                        "WHERE tenant_id=$1::uuid AND alert_key=$2",
+                        live.tenant_a,
+                        key,
+                    )
                     got = (
-                        written == wanted,
+                        bool(written),
                         after["updated_at"] > before["updated_at"],
                         after["status"] == (wanted if expected else current),
+                        free,
                     )
-                    if got != (expected, expected, True):
+                    if got != (expected, expected, True, True):
                         wrong[(current, wanted, same_reason)] = (got, expected)
-        assert not wrong, f"(returned, rewritten, status ok) vs rule, per case: {wrong}"
+        assert not wrong, f"(written, rewritten, status ok, claim freed) per case: {wrong}"
+
+    _run(case, monkeypatch)
+
+
+def test_a_held_claim_blocks_a_second_attempt_until_it_lapses(monkeypatch):
+    """The claim does what the row lock did, and a crashed holder does not block forever."""
+
+    async def case(live, notifications):
+        monkeypatch.setattr(notifications, "verify_platform_internal_tenant", lambda _r, t: t)
+        key = "claim:held"
+        first = await _claim(notifications, live.tenant_a, key, seconds=5)
+        second = await _claim(notifications, live.tenant_a, key)
+        assert first["claimed"] and not second["claimed"] and second["held"]
+        # Simulate the first holder crashing: its claim lapses.
+        await live.owner.execute(
+            "UPDATE notification_delivery SET claimed_until = now() - interval '1 second' "
+            "WHERE tenant_id=$1::uuid AND alert_key=$2",
+            live.tenant_a,
+            key,
+        )
+        third = await _claim(notifications, live.tenant_a, key)
+        assert third["claimed"] and third["claim_token"] != first["claim_token"]
+
+    _run(case, monkeypatch)
+
+
+def test_two_concurrent_claims_give_one_holder(monkeypatch):
+    async def case(live, notifications):
+        monkeypatch.setattr(notifications, "verify_platform_internal_tenant", lambda _r, t: t)
+        key = "claim:race"
+        results = await asyncio.gather(
+            *(_claim(notifications, live.tenant_a, key) for _ in range(4))
+        )
+        assert sum(1 for r in results if r["claimed"]) == 1, results
+
+    _run(case, monkeypatch)
+
+
+def test_only_the_claim_holder_can_report(monkeypatch):
+    from fastapi import HTTPException
+
+    async def case(live, notifications):
+        monkeypatch.setattr(notifications, "verify_platform_internal_tenant", lambda _r, t: t)
+        key = "claim:stolen"
+        claim = await _claim(notifications, live.tenant_a, key)
+        before = await live.row(live.tenant_a, key)
+        with pytest.raises(HTTPException) as exc:
+            await _report(notifications, live.tenant_a, key, str(uuid.uuid4()), "sent")
+        assert (exc.value.status_code, exc.value.detail) == (
+            409,
+            "notification_delivery_claim_lost",
+        ), exc.value.detail
+        assert (await live.row(live.tenant_a, key))["status"] == before["status"] == "queued"
+        # A wrong token neither writes nor frees the holder's claim.
+        still = await live.owner.fetchval(
+            "SELECT claim_token::text FROM notification_delivery "
+            "WHERE tenant_id=$1::uuid AND alert_key=$2",
+            live.tenant_a,
+            key,
+        )
+        assert still == claim["claim_token"], "a wrong-token report released the holder's claim"
+        # The tenant boundary: the same key and token in another tenant finds no claim.
+        with pytest.raises(HTTPException):
+            await _report(notifications, live.tenant_b, key, claim["claim_token"], "sent")
+
+    _run(case, monkeypatch)
+
+
+def test_the_report_statement_alone_refuses_a_token_that_holds_no_claim(monkeypatch):
+    """Each claim layer alone: REPORT_SQL itself, without the handler's Python comparison in
+    front of it, writes nothing for a wrong token, as the restricted role under RLS."""
+    from shared.notification_delivery_state import REPORT_SQL
+
+    async def case(live, notifications):
+        from api.platform_runtime import tenant_connection
+
+        monkeypatch.setattr(notifications, "verify_platform_internal_tenant", lambda _r, t: t)
+        key = "claim:sql-only"
+        claim = await _claim(notifications, live.tenant_a, key)
+        before = await live.row(live.tenant_a, key)
+        async with tenant_connection(_user(live.tenant_a)) as conn:
+            wrong = await conn.fetchrow(
+                REPORT_SQL, live.tenant_a, key, "push", str(uuid.uuid4()), "sent", None
+            )
+        assert wrong is None, "REPORT_SQL wrote for a token that holds no claim"
+        after = await live.owner.fetchrow(
+            "SELECT status, updated_at, claim_token::text AS t FROM notification_delivery "
+            "WHERE tenant_id=$1::uuid AND alert_key=$2",
+            live.tenant_a,
+            key,
+        )
+        assert (after["status"], after["updated_at"], after["t"]) == (
+            "queued",
+            before["updated_at"],
+            claim["claim_token"],
+        )
+        async with tenant_connection(_user(live.tenant_a)) as conn:
+            right = await conn.fetchrow(
+                REPORT_SQL, live.tenant_a, key, "push", claim["claim_token"], "sent", None
+            )
+        assert right is not None and right["status"] == "sent"
+
+    _run(case, monkeypatch)
+
+
+def test_a_claim_token_and_its_expiry_are_set_and_cleared_together(monkeypatch):
+    """v313's ck_notification_delivery_claim_pair: a token without an expiry (a claim that
+    never lapses) or an expiry without a token is refused by the table, whoever writes."""
+
+    async def case(live, notifications):
+        key = "claim:pair"
+        await live.seed(live.tenant_a, key, "queued")
+        refused = {}
+        for label, assignment in (
+            ("token only", "claim_token = gen_random_uuid()"),
+            ("expiry only", "claimed_until = now() + interval '1 minute'"),
+        ):
+            try:
+                await live.owner.execute(
+                    f"UPDATE notification_delivery SET {assignment} "
+                    "WHERE tenant_id=$1::uuid AND alert_key=$2",
+                    live.tenant_a,
+                    key,
+                )
+                refused[label] = None
+            except asyncpg.CheckViolationError as exc:
+                refused[label] = exc.constraint_name
+        assert refused == dict.fromkeys(refused, "ck_notification_delivery_claim_pair"), refused
+
+    _run(case, monkeypatch)
+
+
+def test_a_receipt_that_arrives_during_the_claim_wins_and_frees_the_claim(monkeypatch):
+    """A `delivered` receipt (user route) lands while the agent sends; the agent's `sent` is
+    refused (409) and the claim is still released, so the next attempt sees delivered."""
+    from fastapi import HTTPException
+
+    async def case(live, notifications):
+        monkeypatch.setattr(notifications, "verify_platform_internal_tenant", lambda _r, t: t)
+        key = "claim:late"
+        claim = await _claim(notifications, live.tenant_a, key)
+        await _post(notifications, live.tenant_a, key, "delivered")
+        with pytest.raises(HTTPException) as exc:
+            await _report(notifications, live.tenant_a, key, claim["claim_token"], "sent")
+        assert exc.value.status_code == 409
+        row = await live.owner.fetchrow(
+            "SELECT status, claim_token FROM notification_delivery "
+            "WHERE tenant_id=$1::uuid AND alert_key=$2",
+            live.tenant_a,
+            key,
+        )
+        assert row["status"] == "delivered" and row["claim_token"] is None
+        again = await _claim(notifications, live.tenant_a, key)
+        assert not again["claimed"] and again["status"] == "delivered"
 
     _run(case, monkeypatch)
 
 
 def test_the_agent_repeats_a_failure_without_rewriting_and_records_a_new_reason(monkeypatch):
-    """The real `_deliver_channel`, as the restricted role, on rows the route or the agent wrote."""
+    """The real `_deliver_channel`, through the platform's routes, as the restricted role."""
     agent = _agent()
 
     async def case(live, notifications):
-        # The agent's own get_pool() returns its module pool when one is set: hand it the
-        # live NOBYPASSRLS pool, so the handler runs unchanged against PostgreSQL.
-        monkeypatch.setattr(agent, "_pool", live.pool)
+        _wire(agent, notifications, monkeypatch)
 
         async def ok():
             return True
@@ -407,7 +615,8 @@ def test_the_agent_repeats_a_failure_without_rewriting_and_records_a_new_reason(
         row = await live.row(live.tenant_a, agent._delivery_key(other))
         assert (row["status"], row["error"]) == ("failed", "provider_delivery_failed")
 
-        # queued (a push-fallback row with its note), now sent: written, the note cleared.
+        # queued (a push-fallback row with its note), now sent: written, the note cleared,
+        # and the written transition is an event like the route's.
         queued = data("queued-then-sent")
         await live.seed(
             live.tenant_a,
@@ -418,6 +627,7 @@ def test_the_agent_repeats_a_failure_without_rewriting_and_records_a_new_reason(
         await agent._deliver_channel(queued, "push", ok)
         row = await live.row(live.tenant_a, agent._delivery_key(queued))
         assert (row["status"], row["error"]) == ("sent", None)
+        assert await live.events(row["delivery_id"]) == ["sent"]
 
         # delivered stays delivered: the provider is not called and nothing is written.
         done = data("delivered")
@@ -432,6 +642,12 @@ def test_the_agent_repeats_a_failure_without_rewriting_and_records_a_new_reason(
         await agent._deliver_channel(done, "push", spy)
         after = await live.row(live.tenant_a, agent._delivery_key(done))
         assert not called and after["updated_at"] == before["updated_at"]
+
+        # The push fallback records a queued row with its note and sends nothing.
+        fallback = data("fallback")
+        await agent._deliver_channel(fallback, "push", reason="mobile_push_disabled")
+        row = await live.row(live.tenant_a, agent._delivery_key(fallback))
+        assert (row["status"], row["error"]) == ("queued", "mobile_push_disabled")
 
     _run(case, monkeypatch)
 
@@ -450,3 +666,16 @@ def test_a_queued_replay_of_an_agent_fallback_row_is_a_replay_not_409(monkeypatc
         assert await live.events(after["delivery_id"]) == []
 
     _run(case, monkeypatch)
+
+
+def test_the_attempt_route_needs_the_service_token_and_a_signed_tenant():
+    """The one route the agent writes through is closed without both credentials."""
+    from fastapi.testclient import TestClient
+
+    main, _notifications = _platform()
+    client = TestClient(main.app)
+    body = {
+        "action": "claim",
+        "payload": {"tenant_id": str(uuid.uuid4()), "alert_key": "k", "channel": "push"},
+    }
+    assert client.post("/internal/notifications/delivery/attempts", json=body).status_code == 403

@@ -3156,6 +3156,10 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v313_notification_delivery_claims.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },

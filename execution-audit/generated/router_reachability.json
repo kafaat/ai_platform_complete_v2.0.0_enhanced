@@ -1342,10 +1342,10 @@
     },
     {
       "kind": "router",
-      "line": 45,
+      "line": 49,
       "module": "services.sahool-platform.api.routers.harvest_traceability",
       "node_id": "services.sahool-platform.api.routers.harvest_traceability:router",
-      "route_count": 5,
+      "route_count": 6,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -1585,10 +1585,10 @@
     },
     {
       "kind": "router",
-      "line": 48,
+      "line": 56,
       "module": "services.sahool-platform.api.routers.notifications",
       "node_id": "services.sahool-platform.api.routers.notifications:router",
-      "route_count": 4,
+      "route_count": 5,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -3387,7 +3387,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "ebfb19033378ef8d265c5e6a564106b1dd378930a8ced280ca132cbc6a8b93aa",
+  "inventory_sha256": "7b07c6e064978d111184b30f78ff46363f485db1745a1e7926ac1b55c8d0db35",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4573,10 +4573,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 45,
+      "line": 49,
       "module": "services.sahool-platform.api.routers.harvest_traceability",
       "node_id": "services.sahool-platform.api.routers.harvest_traceability:router",
-      "route_count": 5,
+      "route_count": 6,
       "safe_to_delete": false,
       "symbol": "router"
     },
@@ -4843,10 +4843,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 48,
+      "line": 56,
       "module": "services.sahool-platform.api.routers.notifications",
       "node_id": "services.sahool-platform.api.routers.notifications:router",
-      "route_count": 4,
+      "route_count": 5,
       "safe_to_delete": false,
       "symbol": "router"
     },

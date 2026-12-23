@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "582f21911d30c11e964ec4bffb093923bf438ec4b517aa3d13d4669990c080e1"
+          "content": "150f64a13a20b1f991c83b255b4b282b1164c96291a2507125f1e3455322c511"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a206de1e23d997fc02f875d661e894ee8f9044f0857f20acfb7215aed1c8f743"
+          "content": "ee704b4554d4533ee127d8717555c00722739cc5d3599c1700da54fed3e182fa"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -9135,7 +9135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "89760215c1f4b87fe45feb9e7d9e995d06265dbc142df9b2abcc4b1383d7def8"
+          "content": "b32e5725776284c00e3b4af0e4d912ea9edfe4d11e3195b243645d96e5a90afe"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9235,7 +9235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5fae6670c0253fa7063b68f5105d6a85a58da883bd4b44d3d651f402bb6a413d"
+          "content": "48d0562c39b9c3134c04e80bbc9a47bc0a92628091c0339d594f25581f01eea9"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11769,6 +11769,26 @@
         }
       ],
       "name": "migrations/v312_water_quality_sample_ions.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6e7f7db32b66fe8250492f9a853345477dcd1a7d987de307994e5b4224d6da0f"
+        }
+      ],
+      "name": "migrations/v313_notification_delivery_claims.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d6f3c35776bb2f9f0d70645c0118056f373a00e073a1b0d6f7a57212b19c5b1a"
+        }
+      ],
+      "name": "migrations/v314_auth_audit_log.sql",
       "type": "file"
     },
     {
@@ -20365,7 +20385,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5a10b6ee0dc8db5222c04481791bda0404b51bd97c4d728bbd8b42b23a522d08"
+          "content": "fe90e464479fe69c4d401d7af7f695eabacfe0c41b9330758df64acc29457738"
         }
       ],
       "name": "services/auth/main.py",
@@ -23305,7 +23325,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b73b5feb111c9d12d26607e56827f35d885a3b7bef0715b9e7a446bebdaeca38"
+          "content": "35a08ae0c5b6526ac30c868af5ab9ee773a95cda6dad38f44a78f684f060a9bc"
         }
       ],
       "name": "services/mcp_servers/market_server.py",
@@ -30345,7 +30365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1c6f024d32d8a1426865b443f1f4f56930e2da34e7738753ceed8250ff9eddef"
+          "content": "3aeee1d83b2d4d915243e611c2a98246e2475255fe518f842be97aa2643f52cb"
         }
       ],
       "name": "services/sahool-platform/api/routers/harvest_traceability.py",
@@ -30615,7 +30635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9032602823deb3f550372f19cd0016f18f7cf9e1b26d6783ea2cf5889799ad08"
+          "content": "239e35c792e083859b49d366b11f0b103c6e4f9c3e67ab75ce98a800dea2d01d"
         }
       ],
       "name": "services/sahool-platform/api/routers/notifications.py",
@@ -31345,7 +31365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d6491fa55041093e245a7009377801e0cff3e57b1aebc2783837a239f83f1733"
+          "content": "abcb42566a16f57fe1acbfe486dcfa67256a12f15332058d63a23b8cde658551"
         }
       ],
       "name": "services/sahool-platform/api/service_token_auth.py",
@@ -39295,7 +39315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "948a1d9125598f086bae00a9d5d776a0bef98e00e3a94ba708c6eb042fe99af0"
+          "content": "b51f0e4d092ac294a2c643580c12fb727e1a3091e1b8277e389f749ac0dad3b8"
         }
       ],
       "name": "services/sahool-platform/tests/test_p2_6_platform_route_budget_reduction.py",
@@ -43095,7 +43115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "42b7af000005c2905a4afe4bf3ae50d1650232c09245bfe73879370ef2cb33dc"
+          "content": "39bf20cc79a0f5b14d678df8ee74d5d98fb67b85d2bdaff7a7e894fc5205953e"
         }
       ],
       "name": "services/supervisor-agent/answer_provenance.py",
@@ -43115,7 +43135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9a9043d81dfa5e8efca60744f96737d8ec9eaab2f537b16ff9c64198352d3007"
+          "content": "0c551aee7ee42e3c709f2b8a9f9f40d04d6e79f0095c5d26cab016bd4e4b70f5"
         }
       ],
       "name": "services/supervisor-agent/main.py",
@@ -43215,7 +43235,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2181711b1fa2f0fc676259c7b8341e76e3de285660858edc60da3535b19db243"
+          "content": "26d827a8d0b109c992e6349e2fe0748f244dcad109eb79968b3a876598e77190"
         }
       ],
       "name": "services/supervisor-agent/skills/advisory_skill.py",
@@ -43255,7 +43275,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a4909f095dab4622698d0e6e687026ef2e19a10b768909a9a6a625552efc178b"
+          "content": "c30a4831e5007a535249a98d19a02da9a5973b3f249be1bb0098b0bdd70f2dc6"
         }
       ],
       "name": "services/supervisor-agent/test_ai_orchestration_forensic.py",
@@ -46485,7 +46505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "79493e32f8e64de6f1ed415735db511ce2a68ae5cd1f73d96b80e365d77d8934"
+          "content": "49658ba74814df4a56c98214c7d5a564ed35f95a3e02f5cc2a478f4eedeef018"
         }
       ],
       "name": "shared/notification_delivery_state.py",

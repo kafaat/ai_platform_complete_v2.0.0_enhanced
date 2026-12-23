@@ -942,11 +942,11 @@
         ]
       },
       {
-        "capability_id": "SEC-005",
+        "capability_id": "SAT-001",
         "score": 8,
         "signals": [
-          "content:audit event",
-          "content:audit log"
+          "content:cdse",
+          "content:stac"
         ]
       }
     ]
@@ -2795,6 +2795,29 @@
         "signals": [
           "content:rls",
           "content:row level security"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "migrations/v314_auth_audit_log.sql",
+    "kind": "database",
+    "candidates": [
+      {
+        "capability_id": "SEC-005",
+        "score": 14,
+        "signals": [
+          "path:audit log",
+          "content:audit log"
+        ]
+      },
+      {
+        "capability_id": "SEC-001",
+        "score": 12,
+        "signals": [
+          "content:rls",
+          "content:row level security",
+          "content:Tenant RLS"
         ]
       }
     ]

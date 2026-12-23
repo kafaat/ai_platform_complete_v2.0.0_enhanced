@@ -1928,6 +1928,18 @@ jobs:
           HARVEST_CUSTODY_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_harvest_custody_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # DW-03 (v314, ADR-0043): auth's own audit table. The auth helper writes through a real
+      # pool as the restricted role; FORCE RLS, WITH CHECK (and its tenantless arm), the user_id
+      # arm of USING, append-only, the security_invoker read view and the loss counter are each
+      # measured. The flag turns any skip, or an app role that bypasses RLS, into a failure; the
+      # owner URL seeds and reads only.
+      - name: Auth audit log single writer (DW-03, v314, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          AUTH_AUDIT_LOG_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_auth_audit_log_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # Carrier C3 (#1757, #1758, #1763): the harvest lot list filters season/status in SQL
       # before LIMIT/OFFSET, and automation re-reads the current persisted commissioning
       # certificate (no fall-back to an older pass, no request-supplied snapshot). Both drive the

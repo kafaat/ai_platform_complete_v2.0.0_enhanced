@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import time
+from datetime import UTC
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -151,13 +152,9 @@ async def test_poison_message_retained_before_termination(agent, monkeypatch):
 
 
 class Connection:
-    """Stand-in for the receipt table. The guarded UPDATE is answered with the shared rule
-    (``is_written``), the Python mirror of the SQL the agent sends; the live module
-    ``test_notification_delivery_transitions_live_pg.py`` runs that SQL on PostgreSQL."""
+    """A read-only connection for the preferences query; the agent writes no receipts."""
 
     def __init__(self):
-        self.statuses = {}
-        self.errors = {}
         self.contexts = []
 
     async def __aenter__(self):
@@ -170,34 +167,53 @@ class Connection:
         return self
 
     async def execute(self, sql, *args):
-        if sql.startswith("SELECT set_config"):
-            self.contexts.append(args)
-        elif sql.startswith("INSERT"):
-            if args[:3] not in self.statuses:
-                self.statuses[args[:3]] = "queued"
-                self.errors[args[:3]] = args[3]
-        elif sql.startswith("UPDATE"):
-            raise AssertionError("the outcome write must be the guarded UPDATE … RETURNING")
+        assert sql.startswith("SELECT set_config"), "the agent must not write through its pool"
+        self.contexts.append(args)
 
-    async def fetchval(self, sql, *args):
-        if sql.startswith("UPDATE"):
-            from shared.notification_delivery_state import is_written
 
-            assert "RETURNING status" in sql and "IS DISTINCT FROM $5" in sql
-            key, wanted, error = args[:3], args[3], args[4]
-            if not is_written(self.statuses[key], wanted, self.errors[key], error):
-                return None
-            self.statuses[key], self.errors[key] = wanted, error
-            return wanted
-        return self.statuses.get(args)
+class Platform:
+    """Stand-in for the platform's delivery-attempt route (DW-01: the platform alone writes
+    ``notification_delivery``). Report is answered with the shared rule (``is_written``); the
+    live module ``test_notification_delivery_transitions_live_pg.py`` runs the route's SQL on
+    PostgreSQL."""
+
+    def __init__(self):
+        self.statuses = {}
+        self.errors = {}
+        self.claims = {}
+        self.tenants = []
+        self.calls = []
+
+    async def call(self, tenant, action, body):
+        from shared.notification_delivery_state import is_written
+
+        self.tenants.append(tenant)
+        self.calls.append(action)
+        key = (body["tenant_id"], body["alert_key"], body["channel"])
+        assert body["tenant_id"] == tenant
+        if action == "claim":
+            if key not in self.statuses:
+                self.statuses[key], self.errors[key] = "queued", body.get("reason")
+            status = self.statuses[key]
+            if body["record_only"] or status in {"sent", "delivered"} or key in self.claims:
+                return {"claimed": False, "status": status, "held": key in self.claims}
+            self.claims[key] = f"claim-{len(self.calls)}"
+            return {"claimed": True, "status": status, "claim_token": self.claims[key]}
+        assert action == "report" and self.claims.pop(key) == body["claim_token"]
+        if is_written(self.statuses[key], body["status"], self.errors[key], body["error"]):
+            self.statuses[key], self.errors[key] = body["status"], body["error"]
+        return {"written": True, "status": self.statuses[key]}
+
+
+def _install(agent, monkeypatch):
+    platform = Platform()
+    monkeypatch.setattr(agent, "_platform_delivery_call", platform.call)
+    return platform
 
 
 @pytest.mark.asyncio
 async def test_partial_channel_failure_retries_only_failed_receipt(agent, monkeypatch):
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    conn = _install(agent, monkeypatch)
     data = {"tenant_id": TENANT, "user_id": 7, "event_id": "event-1"}
     email, push = AsyncMock(return_value=True), AsyncMock(return_value=False)
     await agent._deliver_channel(data, "email", email)
@@ -209,12 +225,13 @@ async def test_partial_channel_failure_retries_only_failed_receipt(agent, monkey
     email.assert_awaited_once()
     assert push.await_count == 2
     assert set(conn.statuses.values()) == {"sent"}
-    assert all(context == (TENANT, "7") for context in conn.contexts)
+    assert set(conn.tenants) == {TENANT}
+    assert not conn.claims, "every claim was reported"
 
 
 @pytest.mark.asyncio
-async def test_no_database_cannot_claim_record_or_provider_success(agent, monkeypatch):
-    monkeypatch.setattr(agent, "get_pool", AsyncMock(return_value=None))
+async def test_no_platform_credentials_cannot_claim_record_or_provider_success(agent, monkeypatch):
+    monkeypatch.delenv("PLATFORM_TENANT_ASSERTION_KEY", raising=False)
     sender = AsyncMock(return_value=True)
     with pytest.raises(agent.DeliveryUnavailable):
         await agent._deliver_channel({"tenant_id": TENANT}, "push", sender)
@@ -317,10 +334,7 @@ async def test_one_failing_channel_does_not_block_the_healthy_ones(agent, monkey
     planned channel is attempted, the failures are raised together afterwards (so
     JetStream redelivers), and the receipts already ``sent`` are skipped on retry.
     """
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    conn = _install(agent, monkeypatch)
     monkeypatch.setattr(agent.manager, "send_to_user", AsyncMock())
     monkeypatch.setattr(
         agent,
@@ -366,10 +380,7 @@ async def test_one_failing_channel_does_not_block_the_healthy_ones(agent, monkey
 @pytest.mark.asyncio
 async def test_logical_event_republication_sends_once_across_stream_sequences(agent, monkeypatch):
     """C03: distinct broker messages for one logical event share the durable receipt."""
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    conn = _install(agent, monkeypatch)
     sender = AsyncMock(return_value=True)
     event = {"tenant_id": TENANT, "user_id": "7", "event_id": "logical-1"}
     await agent._deliver_channel({**event, "_delivery_id": "sahool:12"}, "email", sender)
@@ -381,10 +392,7 @@ async def test_logical_event_republication_sends_once_across_stream_sequences(ag
 @pytest.mark.asyncio
 async def test_broker_redelivery_without_event_identity_sends_once(agent, monkeypatch):
     """Legacy messages still deduplicate by their stable stream identity."""
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    _install(agent, monkeypatch)
     sender = AsyncMock(return_value=True)
     event = {"tenant_id": TENANT, "user_id": "7", "_delivery_id": "sahool:12"}
     await agent._deliver_channel(event, "email", sender)
@@ -397,10 +405,7 @@ async def test_broker_redelivery_without_event_identity_sends_once(agent, monkey
 @pytest.mark.asyncio
 async def test_logical_event_receipts_isolate_tenant_user_and_channel(agent, monkeypatch):
     """A sent receipt never suppresses a different tenant, recipient, or channel."""
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    conn = _install(agent, monkeypatch)
     sender = AsyncMock(return_value=True)
     event = {"tenant_id": TENANT, "user_id": "7", "event_id": "logical-1", "_delivery_id": "s:1"}
     await agent._deliver_channel(event, "email", sender)
@@ -473,10 +478,7 @@ def test_email_html_escapes_event_supplied_text(agent):
 
 @pytest.mark.asyncio
 async def test_telegram_html_escapes_event_supplied_text(agent, monkeypatch):
-    conn = Connection()
-    monkeypatch.setattr(
-        agent, "get_pool", AsyncMock(return_value=SimpleNamespace(acquire=lambda: conn))
-    )
+    _install(agent, monkeypatch)
     monkeypatch.setattr(agent.manager, "send_to_user", AsyncMock())
     monkeypatch.setattr(
         agent,
@@ -506,3 +508,133 @@ async def test_telegram_html_escapes_event_supplied_text(agent, monkeypatch):
     assert text.startswith("<b>&lt;a href='x'&gt;t&lt;/a&gt;</b>\n")
     assert "1 &lt; 2 &amp; 3 &gt; 2" in text
     assert "• &lt;i&gt;k&lt;/i&gt;: &lt;b&gt;v&lt;/b&gt;" in text
+
+
+# ── DW-01: the platform's attempt route (claim/report), without a database ───────────────────
+PLATFORM = ROOT / "services" / "sahool-platform"
+
+
+@pytest.fixture
+def notifications_router():
+    import sys
+
+    if str(PLATFORM) not in sys.path:
+        sys.path.insert(0, str(PLATFORM))
+    import api.main  # noqa: F401 - the router's models are rebuilt by the app import
+    from api.routers import notifications
+
+    return notifications
+
+
+@pytest.mark.parametrize(
+    ("action", "payload"),
+    [
+        ("claim", {"tenant_id": TENANT, "channel": "push"}),  # no alert_key
+        ("report", {}),
+        # The claim duration cap: an attempt may hold a row for at most ten minutes.
+        ("claim", {"tenant_id": TENANT, "alert_key": "k", "channel": "push", "claim_seconds": 601}),
+        ("claim", {"tenant_id": TENANT, "alert_key": "k", "channel": "push", "claim_seconds": 4}),
+    ],
+)
+async def test_a_malformed_attempt_payload_is_422_not_500(notifications_router, action, payload):
+    """The payload is validated inside the handler; a pydantic error escaping it was a 500."""
+    from fastapi import HTTPException
+
+    req = notifications_router.DeliveryAttemptRequest(action=action, payload=payload)
+    with pytest.raises(HTTPException) as exc:
+        await notifications_router.notification_delivery_attempt(req, request=None)
+    assert exc.value.status_code == 422, exc.value.detail
+    assert all(e["loc"][:2] == ["body", "payload"] for e in exc.value.detail), exc.value.detail
+
+
+async def test_the_python_claim_check_refuses_a_wrong_token_on_its_own(
+    notifications_router, monkeypatch
+):
+    """Each claim layer alone: here the SQL layer is stubbed to accept any token, so only the
+    handler's own comparison stands between a stale/forged token and a write. Its live twin,
+    with the SQL layer alone, is in test_notification_delivery_transitions_live_pg.py."""
+    from contextlib import asynccontextmanager
+    from datetime import datetime
+
+    from fastapi import HTTPException
+
+    N = notifications_router
+    held = "00000000-0000-0000-0000-0000000000aa"
+    sent: list[str] = []
+
+    class Conn:
+        async def fetchrow(self, sql, *args):
+            sent.append(sql)
+            if "FOR UPDATE" in sql:
+                return {"status": "queued", "error": None, "claim_token": held}
+            # A report statement that does not check the token: it writes for anyone.
+            return {"delivery_id": 1, "status": "sent", "updated_at": datetime.now(UTC)}
+
+        async def execute(self, sql, *args):
+            sent.append(sql)
+
+    @asynccontextmanager
+    async def connection(_actor):
+        yield Conn()
+
+    events = AsyncMock()
+    monkeypatch.setattr(N, "tenant_connection", connection)
+    monkeypatch.setattr(N, "verify_platform_internal_tenant", lambda _r, t: t)
+    monkeypatch.setattr(N, "_emit_domain_event", events)
+    req = N.DeliveryReportRequest(
+        tenant_id=TENANT,
+        alert_key="k",
+        channel="push",
+        claim_token="00000000-0000-0000-0000-0000000000bb",
+        status="sent",
+    )
+    with pytest.raises(HTTPException) as exc:
+        await N.report_notification_delivery(req, None)
+    assert (exc.value.status_code, exc.value.detail) == (409, "notification_delivery_claim_lost")
+    assert N._REPORT_SQL not in sent, "the report statement ran for a token that holds no claim"
+    assert not any(s.lstrip().upper().startswith("UPDATE") for s in sent), sent
+    events.assert_not_awaited()
+
+    # The holder's own token goes through the same stub: the refusal above is the check, not
+    # the stub.
+    sent.clear()
+    out = await N.report_notification_delivery(req.model_copy(update={"claim_token": held}), None)
+    assert out == {"written": True, "status": "sent"}, out
+
+
+async def test_the_agent_cannot_report_delivered(notifications_router, monkeypatch):
+    """`delivered` is the user's receipt (the public route), never the agent's report: refused
+    with 422 before any statement, even when the claim token is the holder's."""
+    from contextlib import asynccontextmanager
+    from datetime import datetime
+
+    from fastapi import HTTPException
+
+    N = notifications_router
+    held = "00000000-0000-0000-0000-0000000000aa"
+    sent: list[str] = []
+
+    class Conn:
+        async def fetchrow(self, sql, *args):
+            sent.append(sql)
+            if "FOR UPDATE" in sql:
+                return {"status": "queued", "error": None, "claim_token": held}
+            return {"delivery_id": 1, "status": args[4], "updated_at": datetime.now(UTC)}
+
+        async def execute(self, sql, *args):
+            sent.append(sql)
+
+    @asynccontextmanager
+    async def connection(_actor):
+        yield Conn()
+
+    monkeypatch.setattr(N, "tenant_connection", connection)
+    monkeypatch.setattr(N, "verify_platform_internal_tenant", lambda _r, t: t)
+    monkeypatch.setattr(N, "_emit_domain_event", AsyncMock())
+    req = N.DeliveryReportRequest(
+        tenant_id=TENANT, alert_key="k", channel="push", claim_token=held, status="delivered"
+    )
+    with pytest.raises(HTTPException) as exc:
+        await N.report_notification_delivery(req, None)
+    assert (exc.value.status_code, exc.value.detail) == (422, "agent_reports_sent_or_failed_only")
+    assert sent == [], sent
