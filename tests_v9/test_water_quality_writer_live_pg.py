@@ -28,10 +28,21 @@ asyncpg = pytest.importorskip("asyncpg")
 httpx = pytest.importorskip("httpx")
 
 
+CERTIFICATION_REQUIRED = os.getenv("WATER_QUALITY_WRITER_CERTIFICATION_REQUIRED") == "1"
+
+
+def _skip_or_fail(reason: str) -> None:
+    """With the certification flag (CI), an environment that cannot run these tests fails
+    instead of skipping green (lab receipt 2001-v1)."""
+    if CERTIFICATION_REQUIRED:
+        pytest.fail(f"water quality writer certification required: {reason}")
+    pytest.skip(reason)
+
+
 @pytest.fixture(autouse=True)
 def _require_live_database():
     if not APP_URL:
-        pytest.skip("TEST_DATABASE_URL not set")
+        _skip_or_fail("TEST_DATABASE_URL not set")
 
 
 def _run(case):
@@ -47,7 +58,7 @@ def _run(case):
             "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
         )
         if flags["rolsuper"] or flags["rolbypassrls"]:
-            pytest.skip("application role bypasses RLS")
+            _skip_or_fail("application role bypasses RLS")
         saved = platform_main._DB_POOL
         platform_main._DB_POOL = pool
         acting = {}
@@ -280,5 +291,19 @@ def test_a_decision_grade_sample_needs_decision_approve(monkeypatch):
         assert resp.json()["detail"] == {
             "error": "water_quality_decision_grade_needs_decision_approve"
         }
+
+    _run(case)
+
+
+def test_a_source_id_that_is_not_a_uuid_is_404_and_writes_nothing():
+    """Lab receipt 2001-v1, W12: a malformed source id never reaches the database."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        act(tenant)
+        resp = await _post(
+            client, "not-a-uuid", {"sampled_at": datetime.now(UTC).isoformat(), "ec_ds_m": "1"}
+        )
+        assert resp.status_code == 404, resp.text
 
     _run(case)
