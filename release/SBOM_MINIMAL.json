@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "582f21911d30c11e964ec4bffb093923bf438ec4b517aa3d13d4669990c080e1"
+          "content": "150765c3dbf78049e3f714e777a73a1c112a36c96aec7b693b8a3904b5d5a2c8"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -19585,7 +19585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a0a32afaa7a3d89d939ce12e0737d669abc0f4d10ee1ffe4db922bb0e72016b7"
+          "content": "6d9f3a156441f7992599378843fdbd0895265d4fe493725489b9d5d6f6f024cb"
         }
       ],
       "name": "services/agriai-engine/agronomic_adapters.py",
@@ -19595,7 +19595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb9609083b64080e4d7246dfb1e02cb251ea65a837fd4e86604781f7c8f2748d"
+          "content": "4d6e903d935f319bc0d5d87af1395042024461e34bd274ed37062ffcad40059b"
         }
       ],
       "name": "services/agriai-engine/agronomic_context.py",
@@ -19615,7 +19615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "16cfb2bf7dee8f4fa6f5d69a16053a23f9848b1e02869cb6e19486da4c59721f"
+          "content": "0f2cd0e2084e3909bdff9ce4dce0d5a6b2c9bfd488a912c0050de111620e7e71"
         }
       ],
       "name": "services/agriai-engine/evidence_bundle.py",
@@ -19635,7 +19635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e664a7592041037110c234b3700227c082869032b54d1b2e7c99d28d1f45e45a"
+          "content": "3d3a3b323c9e10143c2e855809743b982cde140932f45d7248ec997ab3340548"
         }
       ],
       "name": "services/agriai-engine/main.py",
@@ -19735,7 +19735,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3fb18b895a790f4a4e96568c2c690431da0010f24b7c2934b22f28d24a90618a"
+          "content": "edba7986cbab59d065a26458008df8b94c469edec11983c186e9f38b6f0911eb"
         }
       ],
       "name": "services/agriai-engine/pcse_inputs.py",
@@ -19745,7 +19745,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "48f4df71911dfabab75574377ff6252d3d180e0cef9f040891c4513486718d09"
+          "content": "266739ee1cb82338552e1ed266b44375cdfd1129d93c19820fba7d485079f881"
         }
       ],
       "name": "services/agriai-engine/profit_planner.py",
@@ -19759,6 +19759,16 @@
         }
       ],
       "name": "services/agriai-engine/replay.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "15dd8657fb003706b21216d333fd894ad1cdd8efba173e9640194d65ee1118c8"
+        }
+      ],
+      "name": "services/agriai-engine/request_guard.py",
       "type": "file"
     },
     {
@@ -19855,7 +19865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3ff4f64fb1d85a89405873524ee24edcd4ac4d97052fa8a71b535779f64720f8"
+          "content": "f48d58d7cc66dff1f94f92fc7ffb11d77230d90a98807299b2032dd97442c5f0"
         }
       ],
       "name": "services/agriai-engine/wofost_adapter.py",

@@ -1,22 +1,25 @@
-"""SAHOOL v9.1.0 — services/agriai-engine/main.py
+"""SAHOOL agriai-engine — main.py (النسخة في ``replay.SERVICE_VERSION`` وحدها)
 Agricultural AI Engine — crop recommendations and yield optimization.
 
-المنطق كلّه في وحدات صرفة (بلا FastAPI) قابلة للاختبار في طبقة الوحدات:
+المنطق في وحدات صرفة (بلا FastAPI) قابلة للاختبار في طبقة الوحدات:
   evidence_bundle · replay · wofost_adapter · profit_planner
-المعالِجات هنا رفيعة: تجميع أدلّة ⇒ محاكاة ⇒ تخطيط ربح ⇒ توصية مع بصمتَي أدلّة/إعادة.
+و``request_guard`` يحرس الجسم قبل النماذج. المعالِجات هنا: تجميع أدلّة ⇒ محاكاة ⇒ تخطيط ربح ⇒
+توصية مع بصمتَي أدلّة/إعادة، والعمل المتناسب مع حجم المدخل يجري في خيطٍ لا في الحلقة.
 """
 
 import asyncio
 import logging
 import math
 import os
+import re
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -36,6 +39,7 @@ import agronomic_context as ac  # noqa: E402
 import evidence_bundle as eb  # noqa: E402
 import profit_planner as pp  # noqa: E402
 import replay as rp  # noqa: E402
+import request_guard as rg  # noqa: E402
 import wofost_adapter as wa  # noqa: E402
 
 logging.basicConfig(
@@ -55,6 +59,7 @@ STRICT_AGRONOMIC_CONTEXT = os.getenv(
 # ── حدود المدخلات (AGR-01/02، ADR-0056) ──
 # المحرّك أداة حوسبة داخليّة: كلّ مرشّح موسمُ محاكاةٍ كامل، وكلّ قاموسٍ حرّ يُبصَم ويُطبَّع
 # بالكامل. بلا سقوف كان طلبٌ واحد يحمل آلاف المرشّحين أو قاموساً بعمق آلاف المستويات.
+# هذه سقوف **الحقل الواحد**؛ مجموعُ الطلب (بايتات وقيم) في ``request_guard`` ويُفرَض قبلها.
 # MAX_CANDIDATES: قائمةُ محاصيل يوازن بينها المزارع لحقلٍ واحد في موسم؛ عشرون تفوق قوائم
 # المرشّحين في هذا المستودع (المُشرف يرسل مرشّحاً واحداً) وتبقى تحت مهلة الطلب بمحاكاةٍ حتميّة.
 MAX_CANDIDATES = 20
@@ -64,6 +69,7 @@ MAX_CONTAINER_ITEMS = 1000  # يتّسع لسلسلة يوميّة بطول ال
 MAX_PAYLOAD_NODES = 20_000  # قيمٌ في الحقل الواحد (≈ 731 يوماً × 12 متغيّراً + هامش)
 MAX_STRING_CHARS = 4096
 MAX_NAME_CHARS = 128
+MAX_INT_BITS = 1023  # أكبر عرضٍ يتّسع له float دون OverflowError
 # الأفق الأقصى للمحاكاة: موسمان (سنتان كبيسة). WOFOST يحاكي حملةً واحدة؛ ما زاد ليس طلباً زراعيّاً.
 MAX_SIMULATION_DAYS = 731
 
@@ -87,7 +93,10 @@ def _env_number(name: str, default: float, low: float, high: float) -> float:
 # عميل المُشرف (20 ث في crop_model_skill.py) كي يصله سببٌ مُسمّى لا انقطاع.
 SIMULATION_TIMEOUT_S = _env_number("AGRIAI_SIMULATION_TIMEOUT_S", 10.0, 0.01, 120.0)
 REQUEST_DEADLINE_S = _env_number("AGRIAI_REQUEST_DEADLINE_S", 18.0, 0.01, 120.0)
-MAX_CONCURRENT_SIMULATIONS = int(_env_number("AGRIAI_MAX_CONCURRENT_SIMULATIONS", 2, 1, 16))
+_slots = _env_number("AGRIAI_MAX_CONCURRENT_SIMULATIONS", 2, 1, 16)
+if _slots != int(_slots):
+    raise RuntimeError(f"AGRIAI_MAX_CONCURRENT_SIMULATIONS must be a whole number, got {_slots}")
+MAX_CONCURRENT_SIMULATIONS = int(_slots)
 _SLOT_POLL_S = 0.005
 # الفتحة تُحجَز قبل الإرسال وتُحرَّر عند **انتهاء الخيط** لا عند انقضاء المهلة: خيطٌ لا يُلغى
 # يبقى يشغل فتحته، فلا تتراكم محاكاةٌ متروكة فوق الحدّ.
@@ -95,6 +104,9 @@ _SIM_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_SIMULATIONS)
 _SIM_EXECUTOR = ThreadPoolExecutor(
     max_workers=MAX_CONCURRENT_SIMULATIONS, thread_name_prefix="agriai-sim"
 )
+# عدُّ القيم والتطبيع والبصم وتسلسل الردّ: بايثون صرف يتناسب مع حجم المدخل، فلا يعمل في الحلقة.
+# عاملٌ واحد قصداً: خيطان لا يسرّعان بايثون صرفاً، والواحد يحدّ النسخ المؤقّتة الحيّة معاً.
+_INPUT_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="agriai-inputs")
 
 
 @asynccontextmanager
@@ -184,8 +196,18 @@ def runtime_evidence_identity():
 # ── نماذج التحقّق ──
 
 
+def _check_text(value: str) -> str:
+    """نصٌّ لا يُرمَّز UTF-8 (نصف زوجٍ بديل ``\\ud800`` يقبله JSON) كان يُسقط البصمة أو الردّ لاحقاً."""
+    if not value.isascii():
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("text_not_utf8") from exc
+    return value
+
+
 def _check_json_bounds(value: Any) -> Any:
-    """يرفض قيمةً حرّة الشكل تتجاوز سقوف العمق/الحجم/النصّ أو تحمل رقماً غير منتهٍ.
+    """يرفض قيمةً حرّة الشكل تتجاوز سقوف العمق/الحجم/النصّ أو تحمل رقماً أو نصّاً لا يُمثَّل.
 
     تكراريّ بمكدّس (لا عودية) ويتوقّف عند أوّل تجاوز. ``ValueError`` ⇒ 422 من Pydantic باسم السقف.
     """
@@ -202,20 +224,28 @@ def _check_json_bounds(value: Any) -> Any:
             if len(node) > MAX_CONTAINER_ITEMS:
                 raise ValueError(f"container_too_large:max_{MAX_CONTAINER_ITEMS}_entries")
             children = node.values() if isinstance(node, dict) else node
-            if isinstance(node, dict) and any(len(str(k)) > MAX_STRING_CHARS for k in node):
-                raise ValueError(f"key_too_long:max_{MAX_STRING_CHARS}_chars")
+            if isinstance(node, dict):
+                for key in node:
+                    if len(key) > MAX_STRING_CHARS:
+                        raise ValueError(f"key_too_long:max_{MAX_STRING_CHARS}_chars")
+                    _check_text(key)
             stack.extend((child, depth + 1) for child in children)
         elif isinstance(node, str):
             if len(node) > MAX_STRING_CHARS:
                 raise ValueError(f"string_too_long:max_{MAX_STRING_CHARS}_chars")
-        elif isinstance(node, float) and not math.isfinite(node):
-            raise ValueError("non_finite_number")
+            _check_text(node)
+        elif isinstance(node, float):
+            if not math.isfinite(node):
+                raise ValueError("non_finite_number")
+        elif isinstance(node, int) and node.bit_length() > MAX_INT_BITS:
+            # عددٌ صحيح خارج مدى float: ``float(node)`` في المُحوِّلات يرفع OverflowError.
+            raise ValueError("number_out_of_range")
     return value
 
 
 BoundedDict = Annotated[dict[str, Any], AfterValidator(_check_json_bounds)]
 BoundedValue = Annotated[Any, AfterValidator(_check_json_bounds)]
-Name = Annotated[str, Field(max_length=MAX_NAME_CHARS)]
+Name = Annotated[str, Field(max_length=MAX_NAME_CHARS), AfterValidator(_check_text)]
 
 
 class EvidenceItemIn(BaseModel):
@@ -286,11 +316,54 @@ AGENT_TOKEN = os.getenv("SAHOOL_AGENT_TOKEN", "")
 def _require_service_token(x_agent_token: str = Header(None)) -> None:
     if not AGENT_TOKEN:
         raise HTTPException(503, "SAHOOL_AGENT_TOKEN غير مضبوط — معطّل بأمان")
-    if not service_token_ok(x_agent_token, AGENT_TOKEN):
+    # ``compare_digest`` يرفع TypeError على نصٍّ غير ASCII: توكنٌ خاطئ هو 401 لا 500.
+    if not (x_agent_token or "").isascii() or not service_token_ok(x_agent_token, AGENT_TOKEN):
         raise HTTPException(401, "توكن خدمة غير صالح")
 
 
+# موعد الطلب يبدأ عند قبول التوكن، فيشمل قراءة الجسم وعدّه لا المحاكاة وحدها.
+_REQUEST_DEADLINE_AT: ContextVar[float | None] = ContextVar("agriai_request_deadline", default=None)
+
+
+def _begin_request() -> float:
+    deadline = asyncio.get_running_loop().time() + REQUEST_DEADLINE_S
+    _REQUEST_DEADLINE_AT.set(deadline)
+    return deadline
+
+
+def _request_deadline() -> float:
+    """موعد الطلب المطلق على ساعة الحلقة: قراءة الجسم والتحضير وكلّ المحاكاة تتقاسمه."""
+    deadline = _REQUEST_DEADLINE_AT.get()
+    return _begin_request() if deadline is None else deadline
+
+
+async def _run_blocking(fn: Callable[..., Any], *args: Any, deadline: float) -> Any:
+    """يُنفّذ عملاً على المدخلات خارج الحلقة وضمن موعد الطلب؛ انقضاؤه ⇒ 504 مُسمّى.
+
+    العمل نفسه محدودٌ بسقوف الطلب، فلا خيطَ يبقى بلا نهاية بعد 504؛ وما لم يبدأ بعدُ يُلغى.
+    """
+    future = _INPUT_EXECUTOR.submit(fn, *args)
+    remaining = deadline - asyncio.get_running_loop().time()
+    try:
+        return await asyncio.wait_for(asyncio.wrap_future(future), timeout=max(0.0, remaining))
+    except TimeoutError as exc:
+        raise HTTPException(
+            504, {"error": "request_timeout", "reason": "request_deadline_exceeded"}
+        ) from exc
+
+
+# كلّ مسارٍ بجسم يُعلَن بعد هذا السطر محروس: توكنٌ قبل قراءة الجسم، وسقوفٌ قبل تحليله، وتحقّقٌ خارج
+# الحلقة. وفحصُ التوكن داخل كلّ معالِج باقٍ عمداً: لا يعتمد مسارٌ على صنف المسار وحده.
+app.router.route_class = rg.guarded_route_class(
+    authorize=_require_service_token, begin_request=_begin_request, run_blocking=_run_blocking
+)
+
+
 # ── مساعدات رفيعة تربط النماذج بالوحدات الصرفة ──
+
+
+# رمزٌ مُصنَّف: كلمتان فأكثر بشرطة سفليّة، ثمّ نهاية النصّ أو ``:`` والتفصيل.
+_TYPED_REASON = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?::|\Z)")
 
 
 @contextmanager
@@ -298,7 +371,8 @@ def _caller_input_stage(stage: str) -> Iterator[None]:
     """يحوّل ``ValueError`` (ومعه أخطاء الشكل) من معالجة مدخلات المُنادي إلى 422 مُسمّى.
 
     المُحوِّلات (``agronomic_adapters``)، وتطبيع السياق (``agronomic_context``)، وحزمة الأدلّة
-    (``evidence_bundle``) ترفع ``ValueError`` برموزٍ مُصنَّفة — كانت تتسرّب 500 عارية. ``TypeError``
+    (``evidence_bundle``) ترفع ``ValueError`` برموزٍ مُصنَّفة — كانت تتسرّب 500 عارية. ما لا يبدأ
+    برمز (نصُّ بايثون مثل ``could not convert string``) يصير ``invalid_<stage>``. و``TypeError``
     و``AttributeError`` هنا صنفُ «شكلٍ غير متوقّع» (قائمةٌ حيث يُنتظر قاموس) فيُسمّيان بالمرحلة
     دون نصّ الاستثناء الداخليّ. يُطبَّق على مراحل المدخلات وحدها، لا على المحاكاة.
     """
@@ -307,7 +381,7 @@ def _caller_input_stage(stage: str) -> Iterator[None]:
     except HTTPException:
         raise
     except ValueError as exc:
-        reason = str(exc)[:200] or type(exc).__name__
+        reason = str(exc)[:200] if _TYPED_REASON.match(str(exc)) else f"invalid_{stage}"
         raise HTTPException(
             422, {"error": "inputs_invalid", "stage": stage, "reason": reason}
         ) from exc
@@ -337,9 +411,19 @@ def _context_inputs(
 
 def _iso_day(value: Any) -> date | None:
     try:
-        return date.fromisoformat(str(value)[:10])
+        return date.fromisoformat(str(value).strip()[:10])
     except ValueError:
         return None
+
+
+def _days(value: Any) -> float:
+    """مدّةٌ بالأيّام رقماً أو نصّاً رقميّاً؛ ما لا يُقرأ رقماً ليس مدّةً (0) وPCSE يرفضه باسمه."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return 0.0
+    try:
+        return float(value)
+    except ValueError:
+        return 0.0
 
 
 def _check_horizon(weather: Any, agromanagement: Any) -> None:
@@ -354,12 +438,7 @@ def _check_horizon(weather: Any, agromanagement: Any) -> None:
     daily = weather.get("daily")
     if isinstance(daily, list) and len(daily) > MAX_SIMULATION_DAYS:
         exceeded = "weather.daily"
-    duration = management.get("max_duration_days")
-    if (
-        isinstance(duration, (int, float))
-        and not isinstance(duration, bool)
-        and duration > MAX_SIMULATION_DAYS
-    ):
+    if _days(management.get("max_duration_days")) > MAX_SIMULATION_DAYS:
         exceeded = "agromanagement.max_duration_days"
     start = _iso_day(management.get("planting_date"))
     end = _iso_day(management.get("harvest_date"))
@@ -401,11 +480,6 @@ def _build_bundle(
         return eb.assemble_bundle(
             items, context={"unverified_inputs": {"ndvi": ndvi, "soil_ph": soil_ph}}
         )
-
-
-def _request_deadline() -> float:
-    """موعد الطلب المطلق على ساعة الحلقة: كلّ المحاكاة في الطلب تتقاسمه."""
-    return asyncio.get_running_loop().time() + REQUEST_DEADLINE_S
 
 
 def _release_simulation_slot(_future: Future) -> None:
@@ -453,14 +527,17 @@ async def _run_simulation(
         future = _SIM_EXECUTOR.submit(
             wa.simulate, crop=crop, weather=weather, soil=soil, agromanagement=agromanagement
         )
-    except BaseException:
+    except RuntimeError as exc:
+        # المنفّذ مُغلَق (إيقاف الخدمة): لا خيط سيُحرّر الفتحة، فتُحرَّر هنا.
         _SIM_SLOTS.release()
-        raise
+        raise HTTPException(
+            503, {"error": "simulation_unavailable", "reason": "simulation_executor_unavailable"}
+        ) from exc
     future.add_done_callback(_release_simulation_slot)
     remaining = deadline - loop.time()
     budget = max(0.0, min(SIMULATION_TIMEOUT_S, remaining))
     try:
-        return await asyncio.wait_for(asyncio.wrap_future(future), timeout=budget)
+        result = await asyncio.wait_for(asyncio.wrap_future(future), timeout=budget)
     except TimeoutError as exc:
         reason = (
             "request_deadline_exceeded"
@@ -484,21 +561,40 @@ async def _run_simulation(
         # (supervisor) «المحرّك غير متاح» من عطل عابر. الرمز المُصنَّف وحده يُعاد (ثوابت المُحوِّل
         # + اسم المحصول المُرسَل)؛ استثناء PCSE الداخليّ يبقى في ``__cause__`` لا في الجسم.
         raise HTTPException(503, {"error": "simulation_unavailable", "reason": str(exc)}) from exc
+    if not all(_finite_numbers(result)):
+        # يُفحَص هنا قبل المُخطِّط: كان ``profit_planner`` يعدّ غلّةً لانهائيّة «مدخلاً ناقصاً».
+        raise HTTPException(
+            503, {"error": "simulation_output_invalid", "reason": "non_finite_output"}
+        )
+    return result
 
 
-def _stamp_output(result: dict[str, Any]) -> dict[str, Any]:
-    """يُلحق نسخة المحرّك وبصمة الردّ (AGR-05) كي يقارن المُنادي ردّاً محفوظاً لاحقاً.
+def _finite_numbers(node: Any) -> Iterator[bool]:
+    """مخرَج المُحوِّل صغيرٌ ومعلوم الشكل: ``False`` لكلّ float غير منتهٍ فيه."""
+    if isinstance(node, dict):
+        node = list(node.values())
+    if isinstance(node, list):
+        for child in node:
+            yield from _finite_numbers(child)
+    elif isinstance(node, float):
+        yield math.isfinite(node)
 
-    رقمٌ غير منتهٍ في المخرَج عطلُ محرّك لا خطأ مُنادٍ ⇒ 503 مُسمّى، لا ردّ بلا بصمة.
+
+def _respond(result: dict[str, Any]) -> JSONResponse:
+    """يُلحق نسخة المحرّك وبصمة الردّ (AGR-05) ويُسلسله — في الخيط لا في الحلقة.
+
+    مخرَج المحاكاة فُحص منتهياً في ``_run_simulation``، فما لا ينتهي هنا حسابُ الربح وحده: سعرٌ أو
+    كلفةٌ منتهيان يفيض جداؤهما عن float ⇒ 422، لا ردّ بلا بصمة.
     """
     result["engine_version"] = rp.ENGINE_VERSION
     try:
         result["output_hash"] = rp.compute_output_hash(result)
     except ValueError as exc:
         raise HTTPException(
-            503, {"error": "simulation_output_invalid", "reason": "non_finite_output"}
+            422,
+            {"error": "inputs_invalid", "stage": "economics", "reason": "economics_out_of_range"},
         ) from exc
-    return result
+    return JSONResponse(result)
 
 
 async def _candidates_to_plan(
@@ -524,48 +620,77 @@ async def _candidates_to_plan(
                 "price_per_kg": c.price_per_kg,
                 "costs": c.costs,
                 "provenance": sim["provenance"],
+                "execution_mode": sim.get("execution_mode"),
+                "integration_verified": sim.get("integration_verified") is True,
             }
         )
     return plan_inputs
 
 
-@app.post("/v1/recommend")
-async def recommend(req: RecommendRequest, x_agent_token: str = Header(None)):
-    """توصية مُدقَّقة: أدلّة ⇒ محاكاة ⇒ تخطيط ربح، مع بصمتَي evidence_hash + replay_hash."""
-    _require_service_token(x_agent_token)
-    deadline = _request_deadline()
+def _plan_with_labels(plan_inputs: list[dict[str, Any]], evidence_hash: str) -> dict[str, Any]:
+    """خطّةٌ تحمل وسم أضعف مرشّحٍ فيها؛ ولكلّ مرشّحٍ وسمُه في ``ranked``/``insufficient``."""
+    plan = pp.plan_profit(plan_inputs, evidence_hash=evidence_hash)
+    return {**plan, **wa.weakest_execution(plan_inputs)}
 
+
+class _Prepared(NamedTuple):
+    """مدخلات الطلب بعد التحقّق والتطبيع والبصم — كلُّها محسوبةٌ في الخيط."""
+
+    context_validation: dict[str, Any]
+    crop: dict[str, Any]
+    weather: dict[str, Any]
+    soil: dict[str, Any]
+    management: dict[str, Any]
+    bundle: dict[str, Any]
+    evidence_hash: str
+
+
+def _snapshot_ndvi(context: dict[str, Any]) -> tuple[bool, Any]:
+    """(وُجد؟، القيمة) من ``vegetation_snapshot.indices.ndvi.value``؛ شكلٌ آخر ⇒ 422 لا 500."""
+    with _caller_input_stage("vegetation_snapshot"):
+        indices = (context.get("vegetation_snapshot") or {}).get("indices") or {}
+        item = indices.get("ndvi") or {}
+        return "value" in item.keys(), item.get("value")
+
+
+def _prepare(
+    req: "SimulateRequest | PlanRequest | RecommendRequest",
+    *,
+    crop: dict[str, Any] | None = None,
+) -> _Prepared:
     context_validation = _validated_context(req.agronomic_context)
-    crop_input, weather_input, soil_input, management_input = _context_inputs(
-        req.agronomic_context, {}, req.weather, req.soil, req.agromanagement
+    crop, weather, soil, management = _context_inputs(
+        req.agronomic_context, crop or {}, req.weather, req.soil, req.agromanagement
     )
-    veg = (req.agronomic_context.get("vegetation_snapshot") or {}) if req.agronomic_context else {}
-    ndvi_item = (veg.get("indices") or {}).get("ndvi") or {}
-    ndvi_value = ndvi_item.get("value", req.ndvi)
-    soil_ph_value = (
-        soil_input.get("ph", req.soil_ph) if isinstance(soil_input, dict) else req.soil_ph
-    )
-    bundle = _build_bundle(req.evidence, ndvi=ndvi_value, soil_ph=soil_ph_value)
+    ndvi = soil_ph = None
+    if isinstance(req, RecommendRequest):
+        found, value = _snapshot_ndvi(req.agronomic_context)
+        ndvi = value if found else req.ndvi
+        soil_ph = soil.get("ph", req.soil_ph)
+    bundle = _build_bundle(getattr(req, "evidence", []), ndvi=ndvi, soil_ph=soil_ph)
     with _caller_input_stage("evidence"):
         evidence_hash = eb.bundle_hash(bundle)
-        confidence = eb.compose_confidence(bundle["items"])
+    return _Prepared(context_validation, crop, weather, soil, management, bundle, evidence_hash)
 
-    # مرشّحون صريحون أو مرشّح واحد افتراضيّ من req.crop يُحاكى باسمه. بلا سعر ولا كلفة فهو
-    # «غير كافٍ» في المُخطِّط (fail-closed) لا ربحٌ من أصفار مُفترَضة.
-    candidates = req.candidates or [CandidateIn(name=req.crop, crop={"name": req.crop})]
-    plan_inputs = await _candidates_to_plan(
-        candidates, weather_input, soil_input, management_input, deadline=deadline
-    )
-    plan = pp.plan_profit(plan_inputs, evidence_hash=evidence_hash)
+
+def _recommendation(
+    req: RecommendRequest, prepared: _Prepared, plan_inputs: list[dict[str, Any]]
+) -> JSONResponse:
+    bundle, evidence_hash = prepared.bundle, prepared.evidence_hash
+    context_validation = prepared.context_validation
+    with _caller_input_stage("evidence"):
+        confidence = eb.compose_confidence(bundle["items"])
+    plan = _plan_with_labels(plan_inputs, evidence_hash)
+    labels = wa.weakest_execution(plan_inputs)
 
     # مدخلات إعادة التشغيل: قانونيّة وخالية من الطوابع الحيّة.
     replay_inputs = {
         "field_id": req.field_id,
         "evidence_bundle": bundle,
         "candidates": plan_inputs,
-        "weather": weather_input,
-        "soil": soil_input,
-        "agromanagement": management_input,
+        "weather": prepared.weather,
+        "soil": prepared.soil,
+        "agromanagement": prepared.management,
         "agronomic_context": req.agronomic_context,
         "agronomic_context_hash": context_validation["context_hash"],
     }
@@ -579,20 +704,23 @@ async def recommend(req: RecommendRequest, x_agent_token: str = Header(None)):
     if not evidence_sufficient:
         notes.append("لا أدلّة كافية — الثقة منخفضة عمداً (fail-closed)")
 
-    return _stamp_output(
+    veg = req.agronomic_context.get("vegetation_snapshot") or {}
+    return _respond(
         {
             "field_id": req.field_id,
             "evidence_hash": evidence_hash,
             "replay_hash": envelope["replay_hash"],
-            "engine_version": envelope["engine_version"],
             "evidence_sufficient": evidence_sufficient,
             "confidence": confidence,
             "agronomic_context_validation": context_validation,
             "vegetation_snapshot_hash": veg.get("snapshot_hash"),
+            **labels,
             "plan": plan,
+            # الاختيار نتيجةُ مقارنةٍ بكلّ المرشّحين، فوسمُه وسمُ أضعفهم لا وسمُ الفائز.
             "recommendation": {
                 "crop": plan["best"],
                 "expected_profit": plan["best_expected_profit"],
+                **labels,
             }
             if evidence_sufficient
             else None,
@@ -601,18 +729,32 @@ async def recommend(req: RecommendRequest, x_agent_token: str = Header(None)):
     )
 
 
+@app.post("/v1/recommend")
+async def recommend(req: RecommendRequest, x_agent_token: str = Header(None)):
+    """توصية مُدقَّقة: أدلّة ⇒ محاكاة ⇒ تخطيط ربح، مع بصمتَي evidence_hash + replay_hash."""
+    _require_service_token(x_agent_token)
+    deadline = _request_deadline()
+    prepared = await _run_blocking(_prepare, req, deadline=deadline)
+    # مرشّحون صريحون أو مرشّح واحد افتراضيّ من req.crop يُحاكى باسمه. بلا سعر ولا كلفة فهو
+    # «غير كافٍ» في المُخطِّط (fail-closed) لا ربحٌ من أصفار مُفترَضة.
+    candidates = req.candidates or [CandidateIn(name=req.crop, crop={"name": req.crop})]
+    plan_inputs = await _candidates_to_plan(
+        candidates, prepared.weather, prepared.soil, prepared.management, deadline=deadline
+    )
+    return await _run_blocking(_recommendation, req, prepared, plan_inputs, deadline=deadline)
+
+
 @app.post("/v1/simulate")
 async def simulate(req: SimulateRequest, x_agent_token: str = Header(None)):
     """محاكاة غلّة/كتلة حيويّة/ماء عبر مُحوِّل PCSE/WOFOST (أو البديل الحتميّ)."""
     _require_service_token(x_agent_token)
     deadline = _request_deadline()
-    context_validation = _validated_context(req.agronomic_context)
-    crop, weather, soil, management = _context_inputs(
-        req.agronomic_context, req.crop, req.weather, req.soil, req.agromanagement
+    prepared = await _run_blocking(lambda: _prepare(req, crop=req.crop), deadline=deadline)
+    result = await _run_simulation(
+        prepared.crop, prepared.weather, prepared.soil, prepared.management, deadline=deadline
     )
-    result = await _run_simulation(crop, weather, soil, management, deadline=deadline)
-    result["agronomic_context_validation"] = context_validation
-    return _stamp_output(result)
+    result["agronomic_context_validation"] = prepared.context_validation
+    return await _run_blocking(_respond, result, deadline=deadline)
 
 
 @app.post("/v1/plan")
@@ -620,19 +762,17 @@ async def plan(req: PlanRequest, x_agent_token: str = Header(None)):
     """خطّة ربح مرتّبة من مرشّحين، مع بصمة حزمة الأدلّة الحاكمة."""
     _require_service_token(x_agent_token)
     deadline = _request_deadline()
-    context_validation = _validated_context(req.agronomic_context)
-    crop, weather, soil, management = _context_inputs(
-        req.agronomic_context, {}, req.weather, req.soil, req.agromanagement
-    )
-    bundle = _build_bundle(req.evidence, ndvi=None, soil_ph=None)
-    with _caller_input_stage("evidence"):
-        evidence_hash = eb.bundle_hash(bundle)
+    prepared = await _run_blocking(_prepare, req, deadline=deadline)
     plan_inputs = await _candidates_to_plan(
-        req.candidates, weather, soil, management, deadline=deadline
+        req.candidates, prepared.weather, prepared.soil, prepared.management, deadline=deadline
     )
-    result = pp.plan_profit(plan_inputs, evidence_hash=evidence_hash)
-    result["agronomic_context_validation"] = context_validation
-    return _stamp_output(result)
+
+    def _finish() -> JSONResponse:
+        result = _plan_with_labels(plan_inputs, prepared.evidence_hash)
+        result["agronomic_context_validation"] = prepared.context_validation
+        return _respond(result)
+
+    return await _run_blocking(_finish, deadline=deadline)
 
 
 @app.post("/v1/replay/verify")
@@ -645,12 +785,23 @@ async def replay_verify(req: ReplayVerifyRequest, x_agent_token: str = Header(No
     """
     _require_service_token(x_agent_token)
     engine_version = req.engine_version or rp.ENGINE_VERSION
-    with _caller_input_stage("replay_inputs"):
-        recomputed = rp.compute_replay_hash(req.inputs, engine_version=engine_version)
+
+    def _recompute() -> tuple[str, bool]:
+        with _caller_input_stage("replay_inputs"):
+            return (
+                rp.compute_replay_hash(req.inputs, engine_version=engine_version),
+                rp.verify_replay(req.inputs, req.prior_hash, engine_version=engine_version),
+            )
+
+    recomputed, verified = await _run_blocking(_recompute, deadline=_request_deadline())
     return {
         "check": "input_hash_recomputation",
-        "verified": rp.verify_replay(req.inputs, req.prior_hash, engine_version=engine_version),
+        "verified": verified,
         "proves_prior_output": False,
+        # لا محاكاة هنا ولا رقمَ محرّك: أيُّ وسمٍ داخل ``inputs`` قولُ المُنادي ولا يُنقَل عنه.
+        "execution_mode": wa.EXECUTION_NOT_RUN,
+        "integration_verified": False,
+        "provenance": None,
         "recomputed_hash": recomputed,
         "prior_hash": req.prior_hash,
         "engine_version": engine_version,

@@ -4957,7 +4957,7 @@
         "GET /api/v1/fields/{field_id}/evidence-graph/nodes @ services/sahool-platform/api/routers/field_intelligence.py:706",
         "GET /api/v1/fields/{field_id}/evidence-graph/timeline @ services/sahool-platform/api/routers/field_intelligence.py:639",
         "GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/retention @ services/scout-ingest-service/evidence_retention_api.py:90",
-        "GET /runtime-identity @ services/agriai-engine/main.py:178",
+        "GET /runtime-identity @ services/agriai-engine/main.py:190",
         "GET /runtime-identity @ services/raster-service/main.py:64",
         "GET /runtime-identity @ services/sahool-platform/api/routers/platform_health.py:26",
         "GET /runtime-identity @ services/soil-service/main.py:220",

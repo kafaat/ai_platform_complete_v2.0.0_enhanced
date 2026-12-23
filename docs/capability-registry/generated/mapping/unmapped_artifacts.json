@@ -4948,6 +4948,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/agriai-engine/request_guard.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/agriai-engine/sim_crop_registry.py",
     "kind": "backend"
   },

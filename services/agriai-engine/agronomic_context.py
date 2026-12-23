@@ -50,7 +50,11 @@ def _parse_time(value: Any) -> datetime | None:
             return None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
+    try:
+        return dt.astimezone(UTC)
+    except OverflowError as exc:
+        # تاريخٌ صالح الصياغة لا وجود له بتوقيت UTC (0001-01-01T00:00:00+23:59).
+        raise ValueError("timestamp_out_of_range") from exc
 
 
 def _snapshot_time(snapshot: dict[str, Any]) -> datetime | None:

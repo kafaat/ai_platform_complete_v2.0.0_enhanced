@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 983,
+      "evidence_count": 984,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -129,6 +129,7 @@
         "services/agriai-engine/main.py",
         "services/agriai-engine/profit_planner.py",
         "services/agriai-engine/replay.py",
+        "services/agriai-engine/request_guard.py",
         "services/agriai-engine/tests/test_agriai_engine_static_route_smoke.py",
         "services/agriai-engine/tests/test_agronomic_context_contract.py",
         "services/ai_agronomist/advisor_request.py",
@@ -3827,7 +3828,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 983,
+      "source_evidence_count": 984,
       "target_evidence_count": 641,
       "static_supported": true,
       "runtime_verified": false
@@ -4329,5 +4330,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "79ef5ace49fe3043a1dbe97855ca54b0f180d6fa825ef82d58c33813be97bc37"
+  "content_sha256": "9a8a0b68c7397a665f595cc0a93419dccf945da05545c71ad2da0dd8cae29b71"
 }

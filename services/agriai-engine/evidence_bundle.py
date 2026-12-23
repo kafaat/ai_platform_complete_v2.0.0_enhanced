@@ -53,7 +53,7 @@ def _coerce_strength(value: Any) -> EvidenceStrength:
     try:
         return EvidenceStrength(str(value).lower())
     except ValueError as exc:  # fail-closed: لا نُخمّن قوّة دليل لا نعرفها
-        raise ValueError(f"قوّة دليل غير معروفة: {value!r}") from exc
+        raise ValueError(f"evidence_strength_unknown:{value!r}") from exc
 
 
 def _normalize(obj: Any) -> Any:

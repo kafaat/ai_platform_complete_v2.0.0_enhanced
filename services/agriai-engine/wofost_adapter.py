@@ -26,6 +26,7 @@ import io
 import logging
 import os
 import sys
+import threading
 import types
 from typing import Any
 
@@ -35,6 +36,10 @@ import sim_crop_registry
 SimulationInputError = pcse_inputs.SimulationInputError  # main.py يُحوّله إلى 422
 
 logger = logging.getLogger("agriai-engine.wofost")
+
+# الاستيراد يبدّل ``sys.stdout`` وسجلّات العمليّة كلّها ثمّ يُعيدها: طلبان أوّلان معاً كان ثانيهما
+# يحفظ حالة الأوّل المؤقّتة «أصلاً» فيُعيدها، فيبقى stdout ``StringIO`` والمُسجِّلات معطّلة.
+_PCSE_LOAD_LOCK = threading.Lock()
 
 # ── pcse: وجودُها يُفحَص هنا، واستيرادُها مؤجَّل حتى تنخرط الراية ──
 # مقيس (pcse 6.0.13): ``import pcse`` يستدعي ``logging.config.dictConfig`` بـ
@@ -107,6 +112,33 @@ EXECUTION_PCSE_VERIFIED = "pcse_verified"
 EXECUTION_PCSE_UNVERIFIED = "pcse_unverified_development"
 EXECUTION_FALLBACK = "deterministic_fallback_development"
 EXECUTION_UNAVAILABLE = "unavailable"
+# ردٌّ بلا محاكاة أصلاً: ``/v1/replay/verify``، وخطّةٌ بلا مرشّحين.
+EXECUTION_NOT_RUN = "not_executed"
+
+_MODE_STRENGTH = {
+    EXECUTION_FALLBACK: 1,
+    EXECUTION_PCSE_UNVERIFIED: 2,
+    EXECUTION_PCSE_VERIFIED: 3,
+}
+
+
+def weakest_execution(outputs: list[dict[str, Any]]) -> dict[str, Any]:
+    """وسمُ مجموعة مخرجات = وسمُ أضعفها (AGR-03): لا مزيجَ يُوسَم بأفضل ممّا فيه.
+
+    مخرَجٌ بلا وسمٍ معروف هو الأضعف. ``integration_verified`` صحيحة حين تصحّ لكلّ مخرَج.
+    """
+    if not outputs:
+        return {
+            "execution_mode": EXECUTION_NOT_RUN,
+            "integration_verified": False,
+            "provenance": None,
+        }
+    weakest = min(outputs, key=lambda o: _MODE_STRENGTH.get(str(o.get("execution_mode")), 0))
+    return {
+        "execution_mode": weakest.get("execution_mode"),
+        "integration_verified": all(o.get("integration_verified") is True for o in outputs),
+        "provenance": weakest.get("provenance"),
+    }
 
 
 def execution_mode() -> dict[str, Any]:
@@ -404,15 +436,26 @@ def _load_pcse() -> types.SimpleNamespace:  # pragma: no cover - يتطلّب pc
     (``setup()`` في pcse يُلحِق ``~/.pcse`` ثمّ يستورد منه ``user_settings.py``). ما طبعته pcse
     على stdout (بناء قاعدة العرض) يُعاد عبر المُسجِّل كي لا يكسر سطرٌ خامّ سجلّاتِ JSON. ثرثرة
     INFO من مُسجِّلات ``pcse.*`` (بدء المحصول، الأحداث المؤقّتة) تُرفَع إلى WARNING.
+
+    تحت قفل: مُنادٍ متزامن ينتظر التحميل نفسه، ولا يُعيد محاولة استيرادٍ فشل أمامه.
     """
-    global _PCSE, _PCSE_IMPORT_ERROR
     if _PCSE is not None:
         return _PCSE
+    with _PCSE_LOAD_LOCK:
+        if _PCSE is None:
+            if _PCSE_IMPORT_ERROR is not None:
+                raise RuntimeError(_PCSE_IMPORT_ERROR)
+            _import_pcse()
+        return _PCSE
+
+
+def _import_pcse() -> None:  # pragma: no cover - انظر ``_load_pcse``؛ يُنادى والقفل ممسوك
+    global _PCSE, _PCSE_IMPORT_ERROR
     root = logging.getLogger()
     saved_handlers, saved_level = list(root.handlers), root.level
     saved_disabled = {
         name: lg.disabled
-        for name, lg in logging.Logger.manager.loggerDict.items()
+        for name, lg in list(logging.Logger.manager.loggerDict.items())
         if isinstance(lg, logging.Logger)
     }
     saved_path = list(sys.path)
@@ -437,8 +480,8 @@ def _load_pcse() -> types.SimpleNamespace:  # pragma: no cover - يتطلّب pc
         _PCSE_IMPORT_ERROR = f"{type(exc).__name__}: {exc}"[:300]
         raise
     finally:
-        _restore_host_logging(root, saved_handlers, saved_level, saved_disabled)
         sys.path[:] = saved_path
+        _restore_host_logging(root, saved_handlers, saved_level, saved_disabled)
     logging.getLogger("pcse").setLevel(logging.WARNING)
     if captured.getvalue().strip():
         logger.info("pcse import output: %s", captured.getvalue().strip()[:300])
@@ -527,7 +570,6 @@ def _load_pcse() -> types.SimpleNamespace:  # pragma: no cover - يتطلّب pc
         CropDataProvider=VendoredCropDataProvider,
         WeatherDataProvider=RequestWeatherDataProvider,
     )
-    return _PCSE
 
 
 # مراحل PCSE في مُخرَج الملخّص (تواريخ) ⇐ DVS: الإنبات 0 · الإزهار 1 · النضج 2.
