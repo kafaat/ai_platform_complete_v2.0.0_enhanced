@@ -6,29 +6,29 @@
     },
     {
       "path": "docs/architecture/platform_extraction_map.json",
-      "sha256": "f480a808cee8254435963e166532c6e3917d003d3f2b13219d46d5d2fd0515a3"
+      "sha256": "fd59ef5d27244f8098735b5e0797756bd5be5df71d6a5989cf311325516c6f0b"
     },
     {
       "path": "docs/architecture/generated/platform_route_budget_inventory.json",
-      "sha256": "39d65fd6c158a41fd61e77881f313ef2b59029d7cea8aacedd127b8a5072af50"
+      "sha256": "24786b3addbde7069765377b95f60edce8eb54a7e8166e7f0735591c899ab561"
     },
     {
       "path": "docs/architecture/generated/platform_route_ownership_inventory.json",
-      "sha256": "2adaa703d20fdfdd3de30330dbb63d29e5a00ce6f3e99d0a912be79993f01af2"
+      "sha256": "c54e4864a96a46c179357c75781cacea1f0cdd6efcfe2835aaf295386d1b484e"
     }
   ],
   "schema_version": "sahool.platform-route-governance-attestation.v1",
   "statement": {
     "api_route_declarations": 4,
-    "budget_inventory_sha256": "c40cab8307290cb007c05e92d3de74eb84fa1615e69b906d5b81cad861e1c19d",
+    "budget_inventory_sha256": "924b6b698f35085766f297c03b7f96dd42c1d6b2b54c118accb080aaa8acb7a8",
     "classification_sha256": "c8a152411892b5aa921e717ade91f6235f80e62da01cad148bda7de686b6971f",
-    "domain_budget_routes": 620,
+    "domain_budget_routes": 621,
     "domain_route_budget": 623,
-    "full_ownership_surface": 628,
+    "full_ownership_surface": 629,
     "infrastructure_routes": 4,
-    "map_sha256": "f480a808cee8254435963e166532c6e3917d003d3f2b13219d46d5d2fd0515a3",
-    "ownership_inventory_sha256": "88ea99b3edec32c9f3bc3358b996aa456d74784e41e6f800955149105e816829",
-    "raw_routes": 624
+    "map_sha256": "fd59ef5d27244f8098735b5e0797756bd5be5df71d6a5989cf311325516c6f0b",
+    "ownership_inventory_sha256": "489c7a0ef0b62ee64d494b97fb2332ffd65849f6c8492e3ce245c308169896cf",
+    "raw_routes": 625
   },
-  "statement_sha256": "72edd188d9a18986b812ccda5005d89dcde884e01be109bf21766e3f6afeca05"
+  "statement_sha256": "249fd0cf81c14d3a6d2a4348faf146aca7c1eb8358afa19f27c35c2d3a449886"
 }

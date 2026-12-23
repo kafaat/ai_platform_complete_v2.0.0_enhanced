@@ -1686,11 +1686,15 @@ INT-003,test,tests_v9/test_mqtt_acl_template.py,3,applied
 INT-003,test,tests_v9/test_mqtt_anonymous_off_guard.py,3,applied
 INT-003,test,tests_v9/test_sensor_confidence_shape.py,3,applied
 INT-003,test,tests_v9/test_sensor_telemetry_consumer_reachability.py,3,applied
+IRR-001,api,POST /api/v1/irrigation/water-sources/{source_id}/quality-samples @ services/sahool-platform/api/routers/irrigation.py:533,5,applied
 IRR-001,service,services/sahool-platform/api/main.py,10,applied
 IRR-001,test,services/sahool-platform/tests/test_canonical_well_capability.py,3,applied
+IRR-002,api,POST /api/v1/irrigation/water-sources/{source_id}/quality-samples @ services/sahool-platform/api/routers/irrigation.py:533,5,applied
 IRR-002,api,POST /v1/soil/irrigation-water/samples @ services/soil-service/routers/p1_products.py:123,2,applied
 IRR-002,service,services/sahool-platform/api/main.py,10,applied
 IRR-002,test,services/sahool-platform/tests/test_irrigation_blend_water_quality.py,5,applied
+IRR-002,test,services/sahool-platform/tests/test_water_quality_samples.py,5,applied
+IRR-002,test,tests_v9/test_water_quality_writer_live_pg.py,5,applied
 IRR-003,service,services/sahool-platform/api/main.py,10,applied
 IRR-003,test,services/decision-service/tests/test_context_source_binding.py,3,applied
 IRR-003,test,services/decision-service/tests/test_manual_irrigation_source_binding.py,3,applied
@@ -1741,8 +1745,8 @@ IRR-005,test,tests_v9/test_recommendation_wiring_preconditions.py,3,applied
 IRR-005,test,tests_v9/test_recommendation_work_order_idempotency.py,3,applied
 IRR-005,test,tests_v9/test_v152_recommendation_feedback_deprecation_static.py,3,applied
 IRR-005,test,tests_v9/test_work_order_from_recommendation_rbac.py,3,applied
-IRR-006,api,DELETE /api/v1/irrigation/schedules/{schedule_id} @ services/sahool-platform/api/routers/irrigation.py:454,3,applied
-IRR-006,api,POST /api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:310,3,applied
+IRR-006,api,DELETE /api/v1/irrigation/schedules/{schedule_id} @ services/sahool-platform/api/routers/irrigation.py:463,3,applied
+IRR-006,api,POST /api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:319,3,applied
 IRR-006,api,POST /v1/fields/{field_id}/post-execution-observations @ services/vegetation-analysis-service/routers/outcomes.py:43,2,applied
 IRR-006,api,POST /v1/learning/runtime-schedules @ services/decision-service/main.py:3200,2,applied
 IRR-006,mobile,mobile/sahool_app/lib/core/network/retry_schedule.dart,2,applied
@@ -1764,8 +1768,8 @@ IRR-007,api,GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/age
 IRR-007,api,GET /v1/commands @ services/actuator-service/routers/commands.py:135,3,applied
 IRR-007,api,GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:161,5,applied
 IRR-007,api,GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:18,3,applied
-IRR-007,api,POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:100,3,applied
-IRR-007,api,POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:180,3,applied
+IRR-007,api,POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:109,3,applied
+IRR-007,api,POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:189,3,applied
 IRR-007,api,POST /api/v1/learning/activation-commands/{activation_command_id}/claim @ services/sahool-platform/api/routers/decision_review.py:807,3,applied
 IRR-007,api,POST /api/v1/learning/activation-commands/{activation_command_id}/receipt @ services/sahool-platform/api/routers/decision_review.py:844,3,applied
 IRR-007,api,POST /api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:879,3,applied

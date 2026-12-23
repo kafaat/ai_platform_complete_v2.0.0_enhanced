@@ -894,20 +894,19 @@
         ]
       },
       {
-        "capability_id": "IRR-002",
-        "score": 11,
-        "signals": [
-          "content:water quality",
-          "content:Water quality samples",
-          "content:water sample"
-        ]
-      },
-      {
         "capability_id": "FM-003",
         "score": 11,
         "signals": [
           "content:field boundary",
           "content:field geometry"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 11,
+        "signals": [
+          "content:farm",
+          "content:farms"
         ]
       }
     ]
@@ -4651,6 +4650,28 @@
         "signals": [
           "content:cultivar",
           "content:variety"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/api/canonical_well_capability.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "IRR-002",
+        "score": 10,
+        "signals": [
+          "content:water quality",
+          "content:Water quality samples"
+        ]
+      },
+      {
+        "capability_id": "IRR-009",
+        "score": 9,
+        "signals": [
+          "content:salinity",
+          "content:sodium adsorption ratio"
         ]
       }
     ]

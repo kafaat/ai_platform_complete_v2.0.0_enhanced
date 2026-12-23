@@ -22,6 +22,15 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.api_models import WaterAnalysisRequest
+from api.canonical_well_capability import (
+    WQ_DECISION_GRADE_QUALITIES,
+    WQ_SOURCE_VISIBLE_SQL,
+    WaterQualitySampleRequest,
+    water_quality_evidence,
+    water_quality_insert_sql,
+    water_quality_observed_columns,
+    water_quality_sample_problem,
+)
 from api.command_store import CommandStore
 from api.idempotency import _idem_key, _idempotent, model_digest, request_digest
 from api.irrigation_models import (
@@ -517,3 +526,86 @@ def irrigation_water_analysis(
         }
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+# WAT-11: record an observed water quality sample (rules in api.canonical_well_capability).
+@router.post("/api/v1/irrigation/water-sources/{source_id}/quality-samples", status_code=201)
+async def record_water_quality_sample(
+    source_id: str,
+    req: WaterQualitySampleRequest,
+    idem: str | None = Depends(_idem_key),
+    user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
+):
+    """Append one observed sample to a water source of the caller's tenant. A decision-grade
+    sample also needs DECISION_APPROVE, a laboratory and a report reference."""
+    import json
+    import uuid
+    from datetime import UTC, datetime
+
+    import asyncpg
+    from core.authorization import has_permission
+
+    try:
+        uuid.UUID(source_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="water source not found") from None
+    if req.quality in WQ_DECISION_GRADE_QUALITIES and not has_permission(
+        user, Permission.DECISION_APPROVE
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail={"error": "water_quality_decision_grade_needs_decision_approve"},
+        )
+    problem = water_quality_sample_problem(req, datetime.now(UTC))
+    if problem is not None:
+        raise HTTPException(status_code=422, detail={"error": problem})
+    columns = water_quality_observed_columns(req)
+
+    try:
+        async with tenant_connection(user) as conn:
+
+            async def _work():
+                if await conn.fetchval(WQ_SOURCE_VISIBLE_SQL, source_id) is None:
+                    raise HTTPException(status_code=404, detail="water source not found")
+                row = await conn.fetchrow(
+                    water_quality_insert_sql(columns),
+                    str(user.tenant_id),
+                    source_id,
+                    req.sampled_at,
+                    req.quality,
+                    req.laboratory,
+                    json.dumps(water_quality_evidence(req, str(user.user_id))),
+                    *[getattr(req, name) for name in columns],
+                )
+                return {
+                    "sample_id": str(row["id"]),
+                    "water_source_id": str(row["water_source_id"]),
+                    "sampled_at": row["sampled_at"].isoformat(),
+                    "quality": row["quality"],
+                    "laboratory": row["laboratory"],
+                    "decision_grade": row["quality"] in WQ_DECISION_GRADE_QUALITIES,
+                    "observed": columns,
+                    "created_at": row["created_at"].isoformat(),
+                }
+
+            if idem:
+                return await _idempotent(
+                    CommandStore(get_pool(), conn=conn),
+                    idem,
+                    _work,
+                    command_type="water_quality_sample.record",
+                    actor_id=str(user.user_id),
+                    tenant_id=str(user.tenant_id),
+                    payload={"water_source_id": source_id},
+                    request_digest=model_digest(req),
+                )
+            return await _work()
+    except HTTPException:
+        raise
+    except asyncpg.UndefinedColumnError as exc:
+        # v312 (ion columns) not applied on this database: only a sample with ions is refused.
+        raise HTTPException(
+            status_code=503, detail={"error": "water_quality_ion_columns_not_migrated"}
+        ) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise _db_unavailable("تسجيل عيّنة جودة المياه", exc) from exc

@@ -26,14 +26,14 @@ INT-002,farm_management,Event bus integration,True,5,8,19,2,100,0,0,25,2
 INT-003,irrigation,IoT and sensors,True,2,1,0,0,0,0,0,2,0
 INT-004,precision,External machinery integrations,True,5,5,9,8,12,0,0,3,0
 IRR-001,irrigation,Water source registry,True,2,0,0,14,0,0,0,1,0
-IRR-002,irrigation,Water quality samples,True,5,1,6,14,2,0,0,3,0
+IRR-002,irrigation,Water quality samples,True,5,3,16,14,4,0,0,5,0
 IRR-003,irrigation,Field water-source binding,True,3,1,0,4,0,0,0,3,1
 IRR-004,irrigation,Water balance,True,3,3,1,0,0,0,0,2,0
 IRR-005,irrigation,Irrigation recommendation,True,4,2,2,0,12,0,0,7,0
 IRR-006,irrigation,Irrigation scheduling,True,2,0,0,0,4,0,0,5,0
 IRR-007,irrigation,Pump and valve control,True,2,0,0,1,0,0,0,1,0
 IRR-008,irrigation,Execution verification,True,3,2,0,0,2,0,0,2,0
-IRR-009,irrigation,Water suitability multi-hazard,True,6,9,1,7,4,2,0,14,0
+IRR-009,irrigation,Water suitability multi-hazard,True,6,10,1,7,4,2,0,14,0
 IRR-010,irrigation,Leaching and drainage safety,True,2,3,0,0,0,0,0,2,0
 OPS-001,operations,Task management,True,4,0,0,20,8,0,1,4,0
 OPS-002,operations,Work orders,True,6,4,9,6,4,1,0,8,0

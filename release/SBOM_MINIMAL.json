@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05bfe4619777ac9c3de31c55718524124cd217cb1faa93a5a639b6bbffb2aebf"
+          "content": "10a01856311d3e56ac91cddcf24fb51471afa8977264763cb015e287eaf1f3ca"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -27725,7 +27725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "37bf083a653b2811c2984c22af5126181873f8b618c5137616426735424c657f"
+          "content": "a18f32d1e204d92a56c7358beab4bcdf03587f37a48a806dce2744b676f14f32"
         }
       ],
       "name": "services/sahool-platform/api/canonical_well_capability.py",
@@ -30425,7 +30425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9a560360800f39e642d80649cc58d93bcd77d053609b5887eb0bfa051b158e88"
+          "content": "4d853b43b7e21b5e128a46a5ef7b01ae0069e8362f4979cf9027e0f5e148517b"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation.py",
@@ -39295,7 +39295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "948a1d9125598f086bae00a9d5d776a0bef98e00e3a94ba708c6eb042fe99af0"
+          "content": "b8f0240c6dfec4a56fb204673d263bbb4337a80be315aeea2badd41eccb185b3"
         }
       ],
       "name": "services/sahool-platform/tests/test_p2_6_platform_route_budget_reduction.py",
@@ -41139,6 +41139,16 @@
         }
       ],
       "name": "services/sahool-platform/tests/test_water_ledger_inputs.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a15e513c46b5f1ca8e991e6ffa8aff765351ee4ee0279dd82be564963d0c8b0b"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_water_quality_samples.py",
       "type": "file"
     },
     {

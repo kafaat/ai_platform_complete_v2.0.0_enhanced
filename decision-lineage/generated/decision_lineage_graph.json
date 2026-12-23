@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 983,
+      "evidence_count": 984,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -772,6 +772,7 @@
         "services/sahool-platform/tests/test_w6_farmland_recovery.py",
         "services/sahool-platform/tests/test_w6_farmland_reference.py",
         "services/sahool-platform/tests/test_w6_offline_recovery.py",
+        "services/sahool-platform/tests/test_water_quality_samples.py",
         "services/sahool-platform/tests/test_weather_client_routing_w1_22.py",
         "services/sahool-platform/tests/test_weather_engine_v18_observability.py",
         "services/sahool-platform/tests/test_weather_signal_confidence_reflects_evidence.py",
@@ -1970,7 +1971,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 503,
+      "evidence_count": 505,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2194,6 +2195,7 @@
         "services/sahool-platform/api/boundary_models.py",
         "services/sahool-platform/api/calibration_ingest.py",
         "services/sahool-platform/api/canonical_boundary.py",
+        "services/sahool-platform/api/canonical_well_capability.py",
         "services/sahool-platform/api/confidence_gate.py",
         "services/sahool-platform/api/crop_decision_bridge.py",
         "services/sahool-platform/api/decision_service_client.py",
@@ -2399,6 +2401,7 @@
         "services/sahool-platform/tests/test_w6_farmland_reference.py",
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "services/sahool-platform/tests/test_water_ledger_auto.py",
+        "services/sahool-platform/tests/test_water_quality_samples.py",
         "services/sahool-platform/tests/test_weather_client_routing_w1_22.py",
         "services/sahool-platform/tests/test_wheat_thermal_parameters_contract.py",
         "services/scout-ingest-service/credential_status.py",
@@ -3827,7 +3830,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 983,
+      "source_evidence_count": 984,
       "target_evidence_count": 641,
       "static_supported": true,
       "runtime_verified": false
@@ -4052,7 +4055,7 @@
         "services/soil-service/test_soil_p4_learning_owner.py"
       ],
       "source_evidence_count": 237,
-      "target_evidence_count": 503,
+      "target_evidence_count": 505,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4102,7 +4105,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 503,
+      "source_evidence_count": 505,
       "target_evidence_count": 56,
       "static_supported": true,
       "runtime_verified": false
@@ -4329,5 +4332,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "79ef5ace49fe3043a1dbe97855ca54b0f180d6fa825ef82d58c33813be97bc37"
+  "content_sha256": "f945f4603169f8c8dba1fe990c403dd9cd2edfb1e3d9645a2f04cf6f3fb017f9"
 }

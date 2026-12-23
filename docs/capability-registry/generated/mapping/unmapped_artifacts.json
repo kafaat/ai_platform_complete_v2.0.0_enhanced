@@ -6676,10 +6676,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/canonical_well_capability.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/chat_proxy_reference.py",
     "kind": "backend"
   },
@@ -7361,10 +7357,6 @@
   },
   {
     "path": "services/sahool-platform/api/routers/ipm.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/routers/irrigation.py",
     "kind": "backend"
   },
   {

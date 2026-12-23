@@ -1,12 +1,12 @@
 {
   "counts": {
-    "domain_budget_headroom": 3,
-    "domain_budget_routes": 620,
+    "domain_budget_headroom": 2,
+    "domain_budget_routes": 621,
     "domain_route_budget": 623,
     "infrastructure_routes": 4,
-    "raw_routes": 624
+    "raw_routes": 625
   },
-  "inventory_sha256": "c40cab8307290cb007c05e92d3de74eb84fa1615e69b906d5b81cad861e1c19d",
+  "inventory_sha256": "924b6b698f35085766f297c03b7f96dd42c1d6b2b54c118accb080aaa8acb7a8",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "f480a808cee8254435963e166532c6e3917d003d3f2b13219d46d5d2fd0515a3"
+    "policy_sha256": "fd59ef5d27244f8098735b5e0797756bd5be5df71d6a5989cf311325516c6f0b"
   },
   "routes": [
     {
@@ -66,7 +66,7 @@
     {
       "classification": "domain",
       "function": "delete_schedule",
-      "line": 453,
+      "line": 462,
       "method": "DELETE",
       "path": "/api/v1/irrigation/schedules/{schedule_id}",
       "source": "api/routers/irrigation.py"
@@ -1626,7 +1626,7 @@
     {
       "classification": "domain",
       "function": "irrigation_moisture_decision_endpoint",
-      "line": 474,
+      "line": 483,
       "method": "GET",
       "path": "/api/v1/irrigation/moisture-decision",
       "source": "api/routers/irrigation.py"
@@ -1642,7 +1642,7 @@
     {
       "classification": "domain",
       "function": "list_schedules",
-      "line": 403,
+      "line": 412,
       "method": "GET",
       "path": "/api/v1/irrigation/schedules",
       "source": "api/routers/irrigation.py"
@@ -1650,7 +1650,7 @@
     {
       "classification": "domain",
       "function": "irrigation_soil_types_endpoint",
-      "line": 468,
+      "line": 477,
       "method": "GET",
       "path": "/api/v1/irrigation/soil-types",
       "source": "api/routers/irrigation.py"
@@ -1658,7 +1658,7 @@
     {
       "classification": "domain",
       "function": "list_valves",
-      "line": 157,
+      "line": 166,
       "method": "GET",
       "path": "/api/v1/irrigation/valves",
       "source": "api/routers/irrigation.py"
@@ -3922,7 +3922,7 @@
     {
       "classification": "domain",
       "function": "create_schedule",
-      "line": 309,
+      "line": 318,
       "method": "POST",
       "path": "/api/v1/irrigation/schedules",
       "source": "api/routers/irrigation.py"
@@ -3930,7 +3930,7 @@
     {
       "classification": "domain",
       "function": "register_valve",
-      "line": 99,
+      "line": 108,
       "method": "POST",
       "path": "/api/v1/irrigation/valves",
       "source": "api/routers/irrigation.py"
@@ -3938,7 +3938,7 @@
     {
       "classification": "domain",
       "function": "set_valve_state",
-      "line": 179,
+      "line": 188,
       "method": "POST",
       "path": "/api/v1/irrigation/valves/{valve_id}/state",
       "source": "api/routers/irrigation.py"
@@ -3946,9 +3946,17 @@
     {
       "classification": "domain",
       "function": "irrigation_water_analysis",
-      "line": 493,
+      "line": 502,
       "method": "POST",
       "path": "/api/v1/irrigation/water-analysis",
+      "source": "api/routers/irrigation.py"
+    },
+    {
+      "classification": "domain",
+      "function": "record_water_quality_sample",
+      "line": 532,
+      "method": "POST",
+      "path": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
       "source": "api/routers/irrigation.py"
     },
     {

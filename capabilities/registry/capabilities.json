@@ -3128,13 +3128,15 @@
       "maturity": 3,
       "evidence_level": 3,
       "status": "behavioral_test_linked_runtime_unverified",
-      "confidence": "medium",
+      "confidence": "high",
       "production_certified": false,
       "dependencies": [],
       "services": [
         "services/sahool-platform/api/main.py"
       ],
-      "apis": [],
+      "apis": [
+        "POST /api/v1/irrigation/water-sources/{source_id}/quality-samples @ services/sahool-platform/api/routers/irrigation.py:533"
+      ],
       "ui_consumers": [],
       "mobile_consumers": [],
       "tests": [
@@ -3168,7 +3170,7 @@
           "path": "migrations/v297_hydraulic_source_node_water_source.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=0, tests=1, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=1, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3195,12 +3197,15 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
+        "POST /api/v1/irrigation/water-sources/{source_id}/quality-samples @ services/sahool-platform/api/routers/irrigation.py:533",
         "POST /v1/soil/irrigation-water/samples @ services/soil-service/routers/p1_products.py:123"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
       "tests": [
-        "services/sahool-platform/tests/test_irrigation_blend_water_quality.py"
+        "services/sahool-platform/tests/test_irrigation_blend_water_quality.py",
+        "services/sahool-platform/tests/test_water_quality_samples.py",
+        "tests_v9/test_water_quality_writer_live_pg.py"
       ],
       "runtime": {
         "metrics": [],
@@ -3214,7 +3219,7 @@
           "path": "migrations/v312_water_quality_sample_ions.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=1, tests=1, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=2, tests=3, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3471,8 +3476,8 @@
         "services/sahool-platform/api/main.py"
       ],
       "apis": [
-        "DELETE /api/v1/irrigation/schedules/{schedule_id} @ services/sahool-platform/api/routers/irrigation.py:454",
-        "POST /api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:310",
+        "DELETE /api/v1/irrigation/schedules/{schedule_id} @ services/sahool-platform/api/routers/irrigation.py:463",
+        "POST /api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:319",
         "POST /v1/fields/{field_id}/post-execution-observations @ services/vegetation-analysis-service/routers/outcomes.py:43",
         "POST /v1/learning/runtime-schedules @ services/decision-service/main.py:3200"
       ],
@@ -3535,8 +3540,8 @@
         "GET /v1/commands @ services/actuator-service/routers/commands.py:135",
         "GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:161",
         "GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:18",
-        "POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:100",
-        "POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:180",
+        "POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:109",
+        "POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:189",
         "POST /api/v1/learning/activation-commands/{activation_command_id}/claim @ services/sahool-platform/api/routers/decision_review.py:807",
         "POST /api/v1/learning/activation-commands/{activation_command_id}/receipt @ services/sahool-platform/api/routers/decision_review.py:844",
         "POST /api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:879",

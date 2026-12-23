@@ -5,9 +5,9 @@
 ## Summary
 
 - Capabilities: **81**
-- Average assessed maturity: **2.19 / 5**
-- Aligned: **39**
-- Declared above current evidence: **34**
+- Average assessed maturity: **2.2 / 5**
+- Aligned: **40**
+- Declared above current evidence: **33**
 - Evidence above declared: **8**
 - Runtime verified: **0**
 - Production certified: **0**
@@ -19,7 +19,7 @@
 | decision | 10 | 2.5 | 2.4 | 3 |
 | farm_management | 10 | 2.9 | 2.5 | 3 |
 | gis | 4 | 3.0 | 2.25 | 3 |
-| irrigation | 11 | 2.45 | 1.82 | 6 |
+| irrigation | 11 | 2.45 | 1.91 | 5 |
 | operations | 8 | 2.88 | 2.5 | 2 |
 | precision | 6 | 2.0 | 1.67 | 3 |
 | satellite | 9 | 2.67 | 2.33 | 3 |
