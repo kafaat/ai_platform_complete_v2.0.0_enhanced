@@ -64,6 +64,8 @@ async def send_command(req: main.CommandRequest, claims: dict = Depends(main._ve
             },
         )
     # A4: أمرٌ لا يفهمه البرنامج الثابت ⇒ 422 صريح قبل أيّ عمل، لا 200 بـsent=false.
+    # One canonical form from here on: checked, stored, published and answered alike.
+    req = req.model_copy(update={"command": main._canonical_command(req.command)})
     wire_cmd, wire_reason = main._to_firmware_wire(req.command, req.payload)
     if wire_cmd is None:
         raise HTTPException(
@@ -111,6 +113,7 @@ async def send_command(req: main.CommandRequest, claims: dict = Depends(main._ve
         command_id=queue.command_id,
         tenant_id=tenant_id,
         field_id=device_field_id,
+        publish_by=queue.publish_by,
     )
     delivery_state = cd.state_after_publish(success, main.ACTUATOR_MODE)
     if queue.recorded:
@@ -130,7 +133,7 @@ async def send_command(req: main.CommandRequest, claims: dict = Depends(main._ve
     return {
         "device_id": req.device_id,
         "command": req.command,
-        "sent": success,
+        "sent": bool(success),
         "command_id": queue.command_id,
         "queue_recorded": queue.recorded,
         "delivery_state": delivery_state,

@@ -115,6 +115,16 @@ class _Conn:
     async def execute(self, *_a, **_k):
         return "OK"
 
+    def transaction(self):
+        class _Tx:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc):
+                return False
+
+        return _Tx()
+
 
 class _Pool:
     """حوضٌ بأدنى عقد — الاتّصال المُسلَّم لا يُستعمل: `is_actuation_halted` مُرقَّعة."""
@@ -305,16 +315,6 @@ class _RulesConn(_Conn):
 
     async def fetchval(self, *_a, **_k):
         return None
-
-    def transaction(self):
-        class _Tx:
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_exc):
-                return False
-
-        return _Tx()
 
 
 #: صفّ السجلّ السلطويّ للصمّام: مُشغِّلٌ للمستأجِر في حقل المستشعر (A2 يشترطه).

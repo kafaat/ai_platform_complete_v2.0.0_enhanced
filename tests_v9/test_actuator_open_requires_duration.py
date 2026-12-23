@@ -4,20 +4,20 @@ The rule (ADR-0048): a command that opens water is refused unless ``duration_sec
 number, finite, positive, a whole number of seconds and no more than the firmware ceiling
 (``VALVE_MAX_OPEN_MS`` = 1800 s). A close is never held by this rule, nor by the kill switch.
 
-Measured here, path by path, on the real functions with the broker and the database replaced:
+Measured here on the real functions, with only the broker replaced and no database:
 
 * the shared validator and the wire translation (``_to_firmware_wire``);
 * the MQTT publisher (``send_mqtt_command``): nothing reaches the broker on a refusal, and a
   valid open carries ``payload.duration_ms`` signed into the v2 message (what the firmware reads);
+  a publish whose outcome is unknown is not reported as a failure;
 * the manual route (422 before authorization, the switch, the queue or the broker);
-* the rules engine (``evaluate_rules``): refused before the registry, the switch, the queue and
-  the broker, recorded ``rejected``; and the jsonb ``action_payload`` asyncpg returns as text is
-  decoded (it used to make every rule command raise);
-* compensation (``_compensate``): an inverse OPEN without a duration is refused, recorded;
-* the decision dispatch consumer: refused with a failed receipt, nothing queued or published;
-* decision-service: an opening equipment request without a bounded duration is never queued;
-* the kill switch: an OPEN under an engaged switch is held, a CLOSE is not — not even when the
-  pool cannot lend a connection.
+* the decision dispatch consumer's pure plan step;
+* decision-service: an opening equipment request without a bounded duration is never queued.
+
+Everything that reads or writes the database (the rules engine, compensation, the dispatch
+consumer, the registry and its fallback, the kill switch, the hold of a second OPEN) is measured on
+a live PostgreSQL in ``test_actuator_open_duration_live_pg.py``, with real pools: one with no
+server behind it and one with every connection on loan. There is no stand-in connection here.
 
 Honesty limit: this proves what the server would send. Whether the valve closes is the
 firmware's doing; ``test_firmware_*`` below read its source, they do not run it on a device.
@@ -25,6 +25,7 @@ firmware's doing; ``test_firmware_*`` below read its source, they do not run it 
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import importlib.util
 import json
@@ -256,6 +257,80 @@ async def test_publisher_sends_a_close_with_a_bad_duration_as_valid_json(act, br
     assert "NaN" not in raw
 
 
+class _Stalls(_FakeMQTT):
+    """A broker that stops answering at one step."""
+
+    at = "connect"
+
+    async def _maybe(self, step):
+        if step == self.at:
+            await asyncio.Event().wait()
+
+    async def __aenter__(self):
+        await self._maybe("connect")
+        return self
+
+    async def publish(self, topic, message, qos=0):
+        await super().publish(topic, message, qos)
+        await self._maybe("publish")
+
+    async def __aexit__(self, *_exc):
+        if self.at == "disconnect":
+            raise ConnectionError("the broker went away after its PUBACK")
+        return False
+
+
+async def _send_by(act, command, seconds: float):
+    return await act.send_mqtt_command(
+        "valve-a",
+        command,
+        {"duration_sec": 60} if act._to_firmware_wire(command, {})[0] != "CLOSE" else {},
+        command_id="cmd_t1",
+        tenant_id=TENANT,
+        field_id="field-9",
+        publish_by=asyncio.get_running_loop().time() + seconds,
+    )
+
+
+@pytest.mark.parametrize(
+    ("step", "outcome", "handed_over"),
+    [("connect", False, 0), ("publish", None, 1), ("disconnect", True, 1)],
+)
+async def test_publisher_says_whether_an_open_may_have_reached_the_broker(
+    act, broker, monkeypatch, step, outcome, handed_over
+):
+    """False only when nothing was handed over; None when it was and no confirmation came."""
+    monkeypatch.setattr(act, "MQTTClient", type("_S", (_Stalls,), {"at": step}))
+    assert await asyncio.wait_for(_send_by(act, "open_valve", 0.2), timeout=2) is outcome
+    assert len(broker) == handed_over
+
+
+async def test_an_open_is_not_published_after_its_window_and_a_close_always_is(act, broker):
+    """The hold on the next OPEN counts from the end of this window, so it must be real."""
+    assert await _send_by(act, "open_valve", -0.01) is False
+    assert broker == []
+    assert await _send_by(act, "close_valve", -3600) is True
+    assert [json.loads(raw)["cmd"] for _t, raw in broker] == ["CLOSE"]
+
+
+def test_an_unknown_outcome_stays_queued_and_only_a_known_failure_is_failed(act):
+    after = act.cd.state_after_publish
+    assert [after(sent, "real") for sent in (True, False, None)] == [
+        "published",
+        "publish_failed",
+        "queued",
+    ]
+
+
+def test_sql_strips_exactly_what_python_strips(act):
+    """One canonical form: SQL ``btrim`` strips only the characters it is given."""
+    every_space = {chr(i) for i in range(sys.maxunicode + 1) if chr(i).isspace()}
+    assert set(act._STRIPPED_CHARS) == every_space
+    assert act._canonical_command(f"{act._STRIPPED_CHARS}Open_Valve{act._STRIPPED_CHARS}") == (
+        "open_valve"
+    )
+
+
 # ── 3. the manual route ─────────────────────────────────────────────────────────
 @pytest.mark.parametrize(("payload", "reason"), BAD_DURATIONS)
 async def test_manual_route_refuses_before_any_work(act, broker, monkeypatch, payload, reason):
@@ -277,229 +352,19 @@ async def test_manual_route_refuses_before_any_work(act, broker, monkeypatch, pa
     assert broker == []
 
 
-# ── 4. the rules engine ─────────────────────────────────────────────────────────
-class _Conn:
-    def __init__(self, db):
-        self._db = db
-
-    def transaction(self):
-        class _Tx:
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_exc):
-                return False
-
-        return _Tx()
-
-    async def execute(self, *_a):
-        return "OK"
-
-    async def fetch(self, *_a):
-        return list(self._db.rules)
-
-
-class _DB:
-    def __init__(self, rules, *, broken=False):
-        self.rules = rules
-        self.broken = broken
-
-    def acquire(self):
-        db = self
-
-        class _Ctx:
-            async def __aenter__(self):
-                db.acquired += 1
-                # `broken`: the second loan fails (after the rules were read).
-                if db.broken and db.acquired == 2:
-                    raise ConnectionError("pool exhausted")
-                return _Conn(db)
-
-            async def __aexit__(self, *_exc):
-                return False
-
-        return _Ctx()
-
-    acquired = 0
-
-
-class _SwitchConn:
-    def __init__(self, rows):
-        self._rows = rows
-
-    def transaction(self):
-        return _Conn(None).transaction()
-
-    async def execute(self, *_a):
-        return "OK"
-
-    async def fetch(self, *_a):
-        return self._rows
-
-
-def _rule(command="open_valve", payload="{}", rule_id="rule-1"):
-    return {
-        "rule_id": rule_id,
-        "trigger_operator": ">",
-        "trigger_threshold": 10,
-        "trigger_duration_sec": 0,
-        "action_device": "valve-a",
-        "action_command": command,
-        "action_payload": payload,  # asyncpg returns jsonb as text
-        "max_daily_runs": None,
-        "cooldown_sec": 0,
-        "last_triggered": None,
-        "today_run_count": 0,
-        "last_reset_date": None,
-        "time_window_start": None,
-        "time_window_end": None,
-        "days_of_week": None,
-    }
-
-
-@pytest.fixture
-def rules(act, monkeypatch):
-    trace = SimpleNamespace(sent=[], logs=[], prepared=[], switch=[], registry=[], engaged=False)
-
-    async def send(device, command, payload, **_kw):
-        trace.sent.append((device, command, payload))
-        return True
-
-    async def log(**kw):
-        trace.logs.append(kw)
-
-    async def prepare(**kw):
-        trace.prepared.append(kw)
-        return act._Publication(kw["command_id"], True, True, None)
-
-    async def registry(tenant_id, device_id):
-        trace.registry.append(device_id)
-        return {"device_id": device_id, "tenant_id": TENANT, "type": "actuator", "field_id": "f1"}
-
-    async def switch(_conn, tenant_id, *, field_id=None, valve_id=None, command=None):
-        # The real consultation, on a database that holds an engaged tenant switch or none.
-        from shared.actuation_killswitch import is_actuation_halted as real
-
-        trace.switch.append(command)
-        rows = (
-            [
-                {
-                    "scope": "tenant",
-                    "field_id": None,
-                    "valve_id": None,
-                    "active": True,
-                    "reason": "engaged",
-                    "expires_at": None,
-                }
-            ]
-            if trace.engaged
-            else []
-        )
-        return await real(
-            _SwitchConn(rows), tenant_id, field_id=field_id, valve_id=valve_id, command=command
-        )
-
-    monkeypatch.setattr(act, "send_mqtt_command", send)
-    monkeypatch.setattr(act, "log_command", log)
-    monkeypatch.setattr(act, "_prepare_publication", prepare)
-    monkeypatch.setattr(act, "_registry_device", registry)
-    monkeypatch.setattr(act, "is_actuation_halted", switch)
-    monkeypatch.setattr(act, "FEATURE_AUTOMATION_RULES_ACTUATION", "true")
-    return trace
-
-
-def _json(payload: dict) -> str:
-    return json.dumps(payload, allow_nan=True)
-
-
-@pytest.mark.parametrize(("payload", "reason"), [p for p in BAD_DURATIONS if p[0] != {}])
-async def test_rule_refuses_a_bad_opening_before_any_work(act, rules, monkeypatch, payload, reason):
-    monkeypatch.setattr(act, "_pool", _DB([_rule(payload=_json(payload))]))
-    out = await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    assert out[0]["rejected"] == reason and out[0]["sent"] is False
-    assert rules.sent == [] and rules.prepared == [] and rules.switch == [] and rules.registry == []
-    [logged] = rules.logs
-    assert logged["status"] == "rejected" and logged["payload"]["reason"] == reason
-
-
-async def test_rule_with_an_empty_payload_is_refused(act, rules, monkeypatch):
-    monkeypatch.setattr(act, "_pool", _DB([_rule(payload="{}")]))
-    out = await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    assert out[0]["rejected"] == "open_command_requires_duration_sec"
-    assert rules.sent == [] and rules.prepared == []
-
-
-@pytest.mark.parametrize("raw", ['{"duration_sec": 600}', {"duration_sec": 600}])
-async def test_rule_with_a_bounded_duration_publishes_it(act, rules, monkeypatch, raw):
-    monkeypatch.setattr(act, "_pool", _DB([_rule(payload=raw)]))
-    out = await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    assert out[0]["sent"] is True, out
-    assert rules.sent == [("valve-a", "open_valve", {"duration_sec": 600})]
-    assert rules.prepared[0]["payload"] == {"duration_sec": 600}
-
-
-async def test_rule_with_an_unreadable_payload_is_refused(act, rules, monkeypatch):
-    monkeypatch.setattr(act, "_pool", _DB([_rule(payload="[1, 2]")]))
-    out = await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    assert out[0]["rejected"] == "invalid_action_payload" and rules.sent == []
-
-
-async def test_rule_close_needs_no_duration(act, rules, monkeypatch):
-    monkeypatch.setattr(act, "_pool", _DB([_rule(command="close_valve", payload="{}")]))
-    out = await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    assert out[0]["sent"] is True and rules.sent == [("valve-a", "close_valve", {})]
-
-
-# ── 5/6. the kill switch on the rules path ─────────────────────────────────────
-async def test_rule_open_under_an_engaged_switch_is_held(act, rules, monkeypatch):
-    rules.engaged = True
-    monkeypatch.setattr(act, "_pool", _DB([_rule(payload='{"duration_sec": 60}')]))
-    out = await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    assert out[0]["halted"] is True and rules.sent == [] and rules.prepared == []
-
-
-async def test_rule_close_under_an_engaged_switch_is_sent(act, rules, monkeypatch):
-    rules.engaged = True
-    monkeypatch.setattr(act, "_pool", _DB([_rule(command="close_valve")]))
-    out = await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    assert out[0]["sent"] is True and rules.sent == [("valve-a", "close_valve", {})]
-
-
-async def test_rule_close_is_sent_when_the_pool_cannot_lend_a_connection(act, rules, monkeypatch):
-    """Fail-safe toward closing: the switch's database is unreachable after the rule read."""
-    from shared import actuation_killswitch as ks
-
-    monkeypatch.setattr(act, "is_actuation_halted", ks.is_actuation_halted)
-    monkeypatch.setattr(act, "_pool", _DB([_rule(command="close_valve")], broken=True))
-    await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    assert rules.sent == [("valve-a", "close_valve", {})]
-
-
-async def test_rule_open_is_held_when_the_pool_cannot_lend_a_connection(act, rules, monkeypatch):
-    from shared import actuation_killswitch as ks
-
-    monkeypatch.setattr(act, "is_actuation_halted", ks.is_actuation_halted)
-    monkeypatch.setattr(act, "_pool", _DB([_rule(payload='{"duration_sec": 60}')], broken=True))
-    out = await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    assert out[0]["halted"] is True and rules.sent == []
-
-
-# ── 7. compensation ─────────────────────────────────────────────────────────────
-async def test_compensating_open_without_a_duration_is_refused(act, rules, monkeypatch):
-    monkeypatch.setattr(act, "_pool", _DB([]))
-    prior = [{"device": "valve-a", "command": "close_valve", "payload": {}, "rule_id": "r1"}]
-    await act._compensate(prior, TENANT, "valve-b", "open_valve", field_id="f1")
-    assert rules.sent == [] and rules.prepared == [] and rules.switch == []
-    [logged] = rules.logs
-    assert logged["status"] == "rejected" and logged["command"] == "open_valve"
-    assert logged["payload"]["reason"] == "open_command_requires_duration_sec"
-
-
-async def test_compensating_close_is_sent(act, rules, monkeypatch):
-    monkeypatch.setattr(act, "_pool", _DB([]))
-    prior = [{"device": "valve-a", "command": "open_valve", "payload": {"duration_sec": 60}}]
-    await act._compensate(prior, TENANT, "valve-b", "open_valve", field_id="f1")
-    assert [(d, c) for d, c, _p in rules.sent] == [("valve-a", "close_valve")]
+# ── 4. a rule's payload, as text or as a mapping ────────────────────────────────
+@pytest.mark.parametrize(
+    ("raw", "payload"),
+    [
+        ('{"duration_sec": 600}', {"duration_sec": 600}),
+        ({"duration_sec": 600}, {"duration_sec": 600}),
+        (None, {}),
+        ("[1, 2]", None),
+        ("not json", None),
+    ],
+)
+def test_a_rule_payload_is_decoded_or_refused(act, raw, payload):
+    assert act._rule_action_payload(raw) == payload
 
 
 # ── 8. the decision dispatch consumer ───────────────────────────────────────────
@@ -521,34 +386,6 @@ def _item(payload):
 def test_dispatch_plan_refuses_a_bad_opening(act, payload, reason):
     plan = act._plan_dispatch_execution(_item(payload), allowlist={"low"})
     assert plan == ("unsupported_command", reason)
-
-
-async def test_dispatch_consumer_refuses_with_a_failed_receipt_and_publishes_nothing(
-    act, rules, monkeypatch
-):
-    calls = []
-
-    async def decision(_client, method, path, _tenant, json_body=None):
-        calls.append((method, path, json_body))
-        if path.startswith("/v1/execution-requests/recovery"):
-            return SimpleNamespace(status_code=200, json=lambda: {"items": []})
-        if method == "GET":
-            return SimpleNamespace(status_code=200, json=lambda: {"items": [_item({})]})
-        return SimpleNamespace(status_code=200, json=lambda: {})
-
-    monkeypatch.setattr(act, "_decision_request", decision)
-    monkeypatch.setattr(act, "_pool", _DB([]))
-    monkeypatch.setattr(act, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
-    validate = AsyncMock(return_value=(True, "ok", "f1"))
-    monkeypatch.setattr(act, "_validate_dispatch_device", validate)
-    assert await act.run_dispatch_consumer_once(None, TENANT, allowlist={"low"}) == 1
-    receipt = [b for m, p, b in calls if p.endswith("/receipt")][0]
-    assert receipt["receipt_status"] == "failed"
-    assert receipt["receipt_payload"]["reason"] == (
-        "unsupported_command:open_command_requires_duration_sec"
-    )
-    assert rules.sent == [] and rules.prepared == []
-    validate.assert_not_awaited()
 
 
 # ── 9. decision-service: never queued ───────────────────────────────────────────
@@ -667,76 +504,6 @@ def test_decision_service_create_path_accepts_a_bounded_opening_and_any_close(ds
 
 
 # ══ Close-path safety (F2, case 9, F5) — follow-up to ADR-0048 ═════════════════════════════
-class _FailingPool:
-    """Every loan fails: the registry, the queue and the switch are all unreachable."""
-
-    def acquire(self):
-        class _Ctx:
-            async def __aenter__(self):
-                raise ConnectionError("database down")
-
-            async def __aexit__(self, *_exc):
-                return False
-
-        return _Ctx()
-
-
-class _HangingPool:
-    """An exhausted pool: a loan never returns."""
-
-    def acquire(self):
-        class _Ctx:
-            async def __aenter__(self):
-                await asyncio.Event().wait()
-
-            async def __aexit__(self, *_exc):
-                return False
-
-        return _Ctx()
-
-
-class _RowPool:
-    """A registry that answers with one device row."""
-
-    def __init__(self, row):
-        self.row = row
-
-    def acquire(self):
-        row = self.row
-
-        class _C:
-            def transaction(self):
-                return _Conn(None).transaction()
-
-            async def execute(self, *_a):
-                return "OK"
-
-            async def fetchrow(self, *_a):
-                return row
-
-        class _Ctx:
-            async def __aenter__(self):
-                return _C()
-
-            async def __aexit__(self, *_exc):
-                return False
-
-        return _Ctx()
-
-
-def _actuator_row(tenant=TENANT, *, status="online", seen_ago=10, field="f1"):
-    from datetime import UTC, datetime, timedelta
-
-    return {
-        "device_id": "valve-a",
-        "tenant_id": tenant,
-        "type": "actuator",
-        "field_id": field,
-        "status": status,
-        "last_seen_at": datetime.now(UTC) - timedelta(seconds=seen_ago),
-    }
-
-
 # ── F2: a CLOSE is not refused for liveness, risk or an unreachable registry ──
 def test_dispatch_close_is_not_held_for_its_declared_risk(act):
     close = {"device_id": "valve-a", "command": "close_valve", "risk_level": "high", "payload": {}}
@@ -753,218 +520,41 @@ def test_dispatch_close_is_not_held_for_its_declared_risk(act):
     )
 
 
-@pytest.mark.parametrize(
-    ("row_kw", "reason"),
-    [
-        ({"status": "offline"}, "device_not_online"),
-        ({"seen_ago": 10_000}, "device_telemetry_stale"),
-    ],
-)
-async def test_dispatch_close_is_not_held_for_liveness(act, monkeypatch, row_kw, reason):
-    monkeypatch.setattr(act, "_pool", _RowPool(_actuator_row(**row_kw)))
-    assert await act._validate_dispatch_device(TENANT, "valve-a", None, "close_valve") == (
-        True,
-        f"ok_close:{reason}",
-        "f1",
-    )
-    ok, got, _field = await act._validate_dispatch_device(TENANT, "valve-a", None, "open_valve")
-    assert (ok, got) == (False, reason)
+def test_a_close_bypasses_liveness_and_nothing_else(act):
+    """M10: every refusal of the device gate, by what it says about the device."""
+    from datetime import UTC, datetime, timedelta
 
-
-async def test_dispatch_close_is_not_held_by_an_unreachable_registry(act, monkeypatch):
-    monkeypatch.setattr(act, "_pool", _RowPool(_actuator_row()))
-    assert (await act._validate_dispatch_device(TENANT, "valve-a", None, "open_valve"))[0]
-    monkeypatch.setattr(act, "_pool", _FailingPool())
-    assert await act._validate_dispatch_device(TENANT, "valve-a", None, "close_valve") == (
-        True,
-        "ok_close:device_registry_error",
-        "f1",
-    )
-    assert (await act._validate_dispatch_device(TENANT, "valve-a", None, "open_valve"))[:2] == (
-        False,
-        "device_registry_error",
-    )
-    # The tenant check is not relaxed: another tenant cannot close this device from the cache.
-    other = "22222222-2222-2222-2222-222222222222"
-    assert not (await act._validate_dispatch_device(other, "valve-a", None, "close_valve"))[0]
-    # Nor a device never read: there is no last read to trust.
-    assert not (await act._validate_dispatch_device(TENANT, "valve-z", None, "close_valve"))[0]
-    # A read that shows another owner replaces the cached one.
-    monkeypatch.setattr(act, "_pool", _RowPool(_actuator_row(tenant=other)))
-    await act._validate_dispatch_device(TENANT, "valve-a", None, "close_valve")
-    monkeypatch.setattr(act, "_pool", _FailingPool())
-    assert not (await act._validate_dispatch_device(TENANT, "valve-a", None, "close_valve"))[0]
-
-
-def _close_item():
-    return {
-        "execution_request_id": "req-close",
-        "target_id": "valve-a",
-        "requested_at": "2026-12-23T08:00:00+00:00",
-        "command_payload": {"device_id": "valve-a", "command": "close_valve", "payload": {}},
+    now = datetime.now(UTC)
+    ok = {
+        "tenant_id": TENANT,
+        "type": "actuator",
+        "field_id": "f1",
+        "status": "online",
+        "last_seen_at": now,
     }
-
-
-async def test_dispatch_consumer_sends_a_close_when_the_database_is_down(act, broker, monkeypatch):
-    """M14: the pre-claim switch consultation borrows no connection for a CLOSE."""
-    act._remember_device("valve-a", _actuator_row())
-    receipts = []
-
-    async def decision(_client, method, path, _tenant, json_body=None):
-        if path.startswith("/v1/execution-requests/recovery"):
-            return SimpleNamespace(status_code=200, json=lambda: {"items": []})
-        if method == "GET":
-            return SimpleNamespace(status_code=200, json=lambda: {"items": [_close_item()]})
-        if path.endswith("/receipt"):
-            receipts.append(json_body)
-        return SimpleNamespace(status_code=200, json=lambda: {})
-
-    monkeypatch.setattr(act, "_decision_request", decision)
-    monkeypatch.setattr(act, "_pool", _FailingPool())
-    monkeypatch.setattr(act, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
-    assert await act.run_dispatch_consumer_once(None, TENANT, allowlist={"low"}) == 1
-    [receipt] = receipts
-    assert receipt["receipt_status"] == "accepted", receipt
-    assert receipt["receipt_payload"]["device_validation"] == "ok_close:device_registry_error"
-    assert [json.loads(raw)["cmd"] for _t, raw in broker] == ["CLOSE"]
-
-
-async def test_dispatch_consumer_holds_an_open_when_the_database_is_down(act, broker, monkeypatch):
-    act._remember_device("valve-a", _actuator_row())
-    item = _close_item()
-    item["command_payload"] = {
-        "device_id": "valve-a",
-        "command": "open_valve",
-        "payload": {"duration_sec": 60},
+    identity = {
+        "device_not_found": None,
+        "device_tenant_mismatch": {**ok, "tenant_id": "other"},
+        "device_not_actuator": {**ok, "type": "camera"},
+        "device_field_mismatch": {**ok, "field_id": "f2"},
     }
-
-    async def decision(_client, method, path, _tenant, json_body=None):
-        if path.startswith("/v1/execution-requests/recovery"):
-            return SimpleNamespace(status_code=200, json=lambda: {"items": []})
-        if method == "GET":
-            return SimpleNamespace(status_code=200, json=lambda: {"items": [item]})
-        raise AssertionError("an OPEN was claimed while the kill switch could not be read")
-
-    monkeypatch.setattr(act, "_decision_request", decision)
-    monkeypatch.setattr(act, "_pool", _FailingPool())
-    monkeypatch.setattr(act, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
-    assert await act.run_dispatch_consumer_once(None, TENANT, allowlist={"low"}) == 0
-    assert broker == []
-
-
-async def test_runtime_switch_seam_lends_no_connection_to_a_close(act, monkeypatch):
-    """M4: an exhausted pool cannot hold a CLOSE (an OPEN under it is the pool's problem)."""
-    monkeypatch.setattr(act, "_pool", _HangingPool())
-    answer = await asyncio.wait_for(
-        act._consult_killswitch(TENANT, "f1", "valve-a", command="close_valve"), timeout=1.0
-    )
-    assert answer == (False, None)
-
-
-async def test_manual_switch_seam_lends_no_connection_to_a_close(act, monkeypatch):
-    import routers.commands as router_mod
-
-    monkeypatch.setattr(act, "_pool", _HangingPool())
-    answer = await asyncio.wait_for(
-        router_mod._consult_killswitch(TENANT, "f1", "valve-a", "close_valve"), timeout=1.0
-    )
-    assert answer == (False, None)
-    monkeypatch.setattr(act, "_pool", _FailingPool())
-    halted, _reason = await router_mod._consult_killswitch(TENANT, "f1", "valve-a", "open_valve")
-    assert halted is True, "a failed loan must hold an OPEN (fail closed)"
-
-
-@pytest.fixture
-def manual(act, monkeypatch):
-    import routers.commands as router_mod
-
-    monkeypatch.setattr(act, "FEATURE_MANUAL_ACTUATOR_COMMANDS", "true")
-    monkeypatch.delenv("SAHOOL_ENV", raising=False)
-    monkeypatch.setattr(act, "_revocation_client", lambda: None)
-    return router_mod
-
-
-async def _manual(router_mod, act, command, payload=None, tenant=TENANT):
-    req = act.CommandRequest(device_id="valve-a", command=command, payload=payload or {})
-    return await router_mod.send_command(req, claims={"tenant_id": tenant, "role": "owner"})
-
-
-async def test_manual_close_is_sent_when_the_registry_is_down(act, broker, manual, monkeypatch):
-    act._remember_device("valve-a", _actuator_row())
-    monkeypatch.setattr(act, "_pool", _FailingPool())
-    out = await _manual(manual, act, "close_valve")
-    assert out["sent"] is True and out["command_id"].startswith("safestop_v1_"), out
-    [(_topic, raw)] = broker
-    body = json.loads(raw)
-    assert (body["cmd"], body["field"]) == ("CLOSE", "f1")
-
-
-async def test_manual_open_and_foreign_close_are_refused_when_the_registry_is_down(
-    act, broker, manual, monkeypatch
-):
-    from fastapi import HTTPException
-
-    act._remember_device("valve-a", _actuator_row())
-    monkeypatch.setattr(act, "_pool", _FailingPool())
-    with pytest.raises(HTTPException) as opened:
-        await _manual(manual, act, "open_valve", {"duration_sec": 60})
-    assert opened.value.status_code == 503
-    with pytest.raises(HTTPException) as foreign:
-        await _manual(manual, act, "close_valve", tenant="22222222-2222-2222-2222-222222222222")
-    assert foreign.value.status_code == 503
-    assert broker == []
-
-
-async def test_rule_close_uses_the_last_registry_read_when_it_is_down(act, rules, monkeypatch):
-    act._remember_device("valve-a", _actuator_row())
-
-    async def down(_tenant, _device):
-        raise ConnectionError("registry down")
-
-    monkeypatch.setattr(act, "_registry_device", down)
-    monkeypatch.setattr(
-        act,
-        "_pool",
-        _DB([_rule(command="close_valve"), _rule(rule_id="r2", payload='{"duration_sec": 60}')]),
-    )
-    out = await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    by = {o["command"]: o for o in out}
-    assert by["close_valve"]["sent"] is True
-    assert by["open_valve"]["rejected"] == "device_registry_error"
-    assert [c for _d, c, _p in rules.sent] == ["close_valve"]
-
-
-# ── case 9: a second OPEN while one may still be running ──
-async def test_rule_skips_without_compensating_when_the_valve_is_already_open(
-    act, rules, monkeypatch
-):
-    async def prepare(**kw):
-        rules.prepared.append(kw)
-        if kw["command"] == "open_valve" and kw["payload"].get("duration_sec") == 90:
-            return act._Publication(kw["command_id"], False, False, "device_already_open")
-        return act._Publication(kw["command_id"], True, True, None)
-
-    monkeypatch.setattr(act, "_prepare_publication", prepare)
-    first = _rule(rule_id="r1", payload='{"duration_sec": 60}')
-    second = _rule(rule_id="r2", payload='{"duration_sec": 90}')
-    second["action_device"] = "valve-b"
-    monkeypatch.setattr(act, "_pool", _DB([first, second]))
-    out = await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    assert [o.get("reason") for o in out] == [None, "device_already_open"]
-    # No compensation: the first valve's opening is not undone by the second's refusal.
-    assert [(d, c) for d, c, _p in rules.sent] == [("valve-a", "open_valve")]
-
-
-# ── F5: a refused rule writes one `rejected` row per window, not one per reading ──
-async def test_a_refused_rule_is_recorded_once_per_window(act, rules, monkeypatch):
-    monkeypatch.setattr(act, "_pool", _DB([_rule(payload="{}")]))
-    for _ in range(5):
-        out = await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-        assert out[0]["rejected"] == "open_command_requires_duration_sec"
-    assert len(rules.logs) == 1
-    monkeypatch.setattr(act, "ACTUATOR_DEDUP_WINDOW_SEC", 0.0)
-    await act.evaluate_rules("soil_moisture", 42.0, TENANT, "f1")
-    assert len(rules.logs) == 2, "a window of 0 records every refusal"
+    liveness = {
+        "device_not_online": {**ok, "status": "offline"},
+        "device_last_seen_missing": {**ok, "last_seen_at": None},
+        "device_telemetry_stale": {**ok, "last_seen_at": now - timedelta(days=1)},
+    }
+    for reasons, bypassed in ((identity, False), (liveness, True)):
+        for reason, record in reasons.items():
+            got = act._device_dispatch_gate(
+                record, tenant_id=TENANT, field_id="f1", now=now, stale_seconds=60
+            )
+            assert got == (False, reason)
+            assert act._close_bypass_reason(reason) is bypassed, reason
+    # An offline device of another tenant is refused for its tenant, not for being offline.
+    foreign = {**ok, "tenant_id": "other", "status": "offline"}
+    assert act._device_dispatch_gate(
+        foreign, tenant_id=TENANT, field_id=None, now=now, stale_seconds=60
+    ) == (False, "device_tenant_mismatch")
 
 
 # ── F1: `sahool.actuator.dispatch.requested` carries no command; any consumer must use the rule ──
@@ -975,18 +565,108 @@ _SUBJECT_PRODUCER = "services/sahool-platform/api/phase_runtime_workers.py"
 _SUBJECT_NON_CONSUMERS = {"shared/nats_stream_contract.py"}
 
 
+def _covers(pattern: str, subject: str = _DISPATCH_SUBJECT) -> bool:
+    """NATS matching: ``*`` is one token, a final ``>`` is one or more."""
+    want, have = pattern.split("."), subject.split(".")
+    for i, token in enumerate(want):
+        if token == ">":
+            return i == len(want) - 1 and len(have) > i
+        if i >= len(have) or token not in ("*", have[i]):
+            return False
+    return len(want) == len(have)
+
+
+def _folded(node: ast.AST, names: dict[str, str]) -> str | None:
+    """The string an expression spells: literals, ``+``, f-strings and names bound to a string.
+
+    A part that cannot be read becomes ``*``: a subject built around it may be the one pinned.
+    """
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.Name):
+        return names.get(node.id)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _folded(node.left, names), _folded(node.right, names)
+        return None if left is None and right is None else (left or "*") + (right or "*")
+    if isinstance(node, ast.JoinedStr):
+        return "".join(
+            (_folded(v.value, names) or "*")
+            if isinstance(v, ast.FormattedValue)
+            else str(getattr(v, "value", ""))
+            for v in node.values
+        )
+    return None
+
+
+def _subjects_covering_dispatch(source: str) -> set[str]:
+    """Every subject this module spells that a dispatch message would match.
+
+    A pattern made of wildcards alone (``>``) is also an ordinary operator string, so it counts
+    only inside a ``subscribe`` call or a ``subject``/``subjects``/``filter_subject`` argument.
+    """
+    tree = ast.parse(source)
+    names: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and (text := _folded(node.value, names)) is not None:
+            names.update({t.id: text for t in node.targets if isinstance(t, ast.Name)})
+    found, listening = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            called = getattr(node.func, "attr", getattr(node.func, "id", ""))
+            args = [*node.args] if "subscribe" in called else []
+            args += [k.value for k in node.keywords if "subject" in (k.arg or "")]
+            listening |= {text for a in args for n in ast.walk(a) if (text := _folded(n, names))}
+        text = _folded(node, names)
+        if text and set(text) - set("*>.") and _covers(text):
+            found.add(text)
+    return found | {text for text in listening if _covers(text)}
+
+
+@pytest.mark.parametrize(
+    "consumer",
+    [
+        'await nc.subscribe("sahool.actuator.dispatch.requested", cb=cb)',
+        "await nc.subscribe('sahool.actuator.dispatch.requested')",
+        'await nc.subscribe("sahool.actuator." + "dispatch.requested")',
+        'P = "sahool.actuator"\nnc.subscribe(P + ".dispatch.requested")',
+        'nc.subscribe(f"sahool.{domain}.dispatch.requested")',
+        'nc.subscribe("sahool.*.dispatch.requested")',
+        "nc.subscribe('sahool.actuator.>')",
+        "js.pull_subscribe('sahool.>', durable='d')",
+        "nc.subscribe('*.*.*.requested')",
+        "nc.subscribe('>')",
+        "ConsumerConfig(filter_subject='>')",
+        "ConsumerConfig(filter_subjects=['a.b', '*.>'])",
+    ],
+)
+def test_the_subject_pin_sees_every_spelling(consumer):
+    assert _subjects_covering_dispatch(consumer)
+
+
+@pytest.mark.parametrize(
+    "innocent",
+    [
+        "matched = op == '>' and value > 1",
+        "nc.subscribe('sahool.actuator.receipt.>')",
+        "nc.subscribe('sahool.actuator.*')",
+        "nc.subscribe('sahool.actuator.dispatch.requested.dlq')",
+        "'prose about sahool.actuator.dispatch.requested and what it carries'",
+    ],
+)
+def test_the_subject_pin_does_not_fire_on_other_subjects(innocent):
+    assert _subjects_covering_dispatch(innocent) == set()
+
+
 def test_no_consumer_of_the_dispatch_subject_bypasses_the_duration_rule():
     """The message names a command id, protocol and target, not the command or its duration.
 
     Nothing consumes it today. A consumer added later would have to read the command from the
     dispatch row and publish it: it must then go through the duration rule. This pins that: any
-    production module naming the subject (or a wildcard that covers it) other than its producer
-    must call ``open_duration_refusal``, ``_to_firmware_wire`` or ``send_mqtt_command``.
+    production module that spells the subject, or a wildcard that covers it, other than its
+    producer must call ``open_duration_refusal``, ``_to_firmware_wire`` or ``send_mqtt_command``.
+    Limit: a subject read from configuration or built at run time is not visible to it.
     """
-    names = re.compile(
-        r"sahool\.actuator\.dispatch\.requested|sahool\.actuator\.(>|\*)|sahool\.actuator\.dispatch\.(>|\*)|\"sahool\.>\""
-    )
-    offenders = []
+    offenders, scanned = {}, 0
     for path in ROOT.rglob("*.py"):
         rel = path.relative_to(ROOT).as_posix()
         if (
@@ -1003,13 +683,19 @@ def test_no_consumer_of_the_dispatch_subject_bypasses_the_duration_rule():
             text = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
-        if not names.search(text):
+        scanned += 1
+        if "sahool" not in text and "subscribe" not in text and "subject" not in text:
             continue
-        if not any(
+        named = _subjects_covering_dispatch(text)
+        if named and not any(
             k in text for k in ("open_duration_refusal", "_to_firmware_wire", "send_mqtt_command")
         ):
-            offenders.append(rel)
-    assert offenders == [], f"consume {_DISPATCH_SUBJECT} without the duration rule: {offenders}"
+            offenders[rel] = sorted(named)
+    assert scanned > 100, "the scan lost its tree"
+    for known in (_SUBJECT_PRODUCER, *_SUBJECT_NON_CONSUMERS):
+        text = (ROOT / known).read_text(encoding="utf-8")
+        assert _subjects_covering_dispatch(text), f"the scan no longer sees {known}"
+    assert offenders == {}, f"consume {_DISPATCH_SUBJECT} without the duration rule: {offenders}"
 
 
 def test_the_dispatch_subject_still_carries_no_command():
@@ -1020,45 +706,7 @@ def test_the_dispatch_subject_still_carries_no_command():
     assert keys == {"command_id", "protocol", "target_id"}, keys
 
 
-async def test_publisher_takes_a_close_field_from_the_last_registry_read(act, broker, monkeypatch):
-    """A caller with no field (compensation of a field-less command): the v2 message needs one."""
-    act._remember_device("valve-a", _actuator_row())
-    monkeypatch.setattr(act, "_pool", _FailingPool())
-    sent = await act.send_mqtt_command(
-        "valve-a", "close_valve", {}, command_id="cmd_c1", tenant_id=TENANT, field_id=None
-    )
-    assert sent is True and json.loads(broker[0][1])["field"] == "f1"
-    broker.clear()
-    opened = await act.send_mqtt_command(
-        "valve-a", "open_valve", {"duration_sec": 60}, command_id="cmd_o1", tenant_id=TENANT
-    )
-    assert opened is False and broker == [], "an OPEN must not take its field from the cache"
-
-
 # ── N4: the recorded command is bound to the claimed request's plan ──
-async def test_dispatch_records_the_claimed_plan_id_not_the_requesters(act, rules, monkeypatch):
-    item = _item({"duration_sec": 60, "execution_plan_id": "plan_forged"})
-    item["execution_plan_id"] = "plan_claimed"
-    item["command_payload"]["execution_plan_id"] = "plan_forged_outer"
-
-    async def decision(_client, method, path, _tenant, json_body=None):
-        if path.startswith("/v1/execution-requests/recovery"):
-            return SimpleNamespace(status_code=200, json=lambda: {"items": []})
-        if method == "GET":
-            return SimpleNamespace(status_code=200, json=lambda: {"items": [item]})
-        return SimpleNamespace(status_code=200, json=lambda: {})
-
-    monkeypatch.setattr(act, "_decision_request", decision)
-    monkeypatch.setattr(act, "_pool", _DB([]))
-    monkeypatch.setattr(act, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
-    monkeypatch.setattr(
-        act, "_validate_dispatch_device", AsyncMock(return_value=(True, "ok", "f1"))
-    )
-    assert await act.run_dispatch_consumer_once(None, TENANT, allowlist={"low"}) == 1
-    [prepared] = rules.prepared
-    assert prepared["payload"]["execution_plan_id"] == "plan_claimed"
-
-
 def test_a_request_without_a_plan_id_drops_the_requesters(act):
     assert act._bind_execution_plan({"execution_plan_id": "x", "a": 1}, {}) == {"a": 1}
 

@@ -103,30 +103,69 @@ These changes follow the independent review of #2012.
    - An OPEN never uses the cache and is refused as before.
    - The tenant check is unchanged. A read that shows another owner, or no row, replaces or
      forgets the cached entry.
+   - One registry read, the pool's loan included, is limited to 5 s. An exhausted pool then
+     behaves like an unreachable registry and cannot hold a CLOSE.
+   - The manual route now reads `iot_devices` in a transaction with the tenant context. The table
+     is FORCE RLS and, by default, the service refuses to start on a role that bypasses it, so the earlier read
+     saw no device: every manual command, a CLOSE included, was answered 404.
    - The manual route consults the kill switch through a seam inside `routers/commands.py`. For a
      CLOSE that seam borrows no connection, so an exhausted pool cannot hold the close.
 8. **A second OPEN is refused while the first may still be running.** The code is
-   `device_already_open`.
-   - The firmware lets a second OPEN replace the running duration without restarting the open
-     timer. So, inside the queue transaction, the server refuses an OPEN when the same tenant's
-     device has an OPEN with all of the following:
-     - its state is `published`, `device_acked` or `expired` (an expired OPEN was never acked, so
-       the valve may still have opened);
-     - `published_at + duration_sec` (capped at the ceiling; the ceiling itself if there is no
-       duration) is still in the future;
-     - no CLOSE was sent after it.
-   - A transaction-scoped advisory lock per (tenant, device) serialises concurrent OPENs.
-   - A recovered republish of the same command id is excluded.
+   `device_already_open`. The firmware lets a second OPEN replace the running duration without
+   restarting the open timer, so the server refuses it inside the queue transaction. The rule is:
+   **an unknown state counts as "may be open".**
+   - **What holds.** Every OPEN of the same tenant and device, except one known not to have opened
+     the valve: `publish_failed` (never handed to the broker), `simulated`, `device_rejected` (the
+     device did not know the command), or an untracked row that was refused. `queued` holds: from
+     the queue insert until the outcome is recorded, the message may already be on the wire.
+     `expired` holds, whether or not a publish was recorded.
+   - **How long.** Until the last moment it could have been published, plus its `duration_sec`,
+     capped at the ceiling (the ceiling itself when the stored duration is not a positive number).
+     That last moment is `published_at` when recorded. When it was not recorded, it is the end of
+     the publish window: `OPEN_PUBLISH_WINDOW_SEC` = 30 s after the row was queued. The publisher
+     enforces the window: an OPEN is not handed to the broker after it. A later device ack moves
+     the start to the ack. So the longest hold for a lost outcome is 30 + 1800 s.
+   - **Known failure and unknown outcome are separate.** The publisher answers `False` only when
+     nothing was handed to the broker; the row becomes `publish_failed` and a retry is allowed at
+     once. When the message was handed over and no broker confirmation came, it answers `None`:
+     the row stays `queued`, expires as `publication_unconfirmed`, and holds. Before this, a lost
+     PUBACK was recorded as `publish_failed`.
+   - **What ends it sooner.** Only a CLOSE that the **device** applied (`device_acked`) and that was
+     queued after the OPEN's last possible publish moment. A CLOSE that is queued, published,
+     expired, rejected, failed or simulated does not. See "Why an unacknowledged CLOSE does not
+     release the hold" below.
+   - **Two OPENs at once.** A transaction-scoped advisory lock per (tenant, device) makes the check
+     and the insert one step. It ends with that transaction, before the publish. The lock alone
+     does not keep a second OPEN out: the committed `queued` row does, from then on.
+   - A CLOSE takes no lock and runs no check, so none of this delays or refuses it.
+   - A republish of the same command id is excluded and is classified as itself.
    - The rules path treats this refusal as a skip, not a failure, so it does not compensate.
+   - **One spelling.** Commands are stripped and lower-cased once (`_canonical_command`) before they
+     are checked, stored and published. Before this, Python stripped a tab or a no-break space and
+     SQL `btrim` did not, so `open_valve` followed by a tab opened the valve and was not counted. The
+     query applies the same rule to rows stored earlier.
+
+   **Why an unacknowledged CLOSE does not release the hold.** The delivery contract
+   (`command_delivery.py`, v238) says that `published` is the broker's receipt, not the device's,
+   and that `expired` means the outcome is unknown. Only a signed `applied` ack says the device
+   acted. If a CLOSE is lost and the hold is released, the next OPEN extends a valve that is still
+   open. If a CLOSE did work and its ack is lost, the next OPEN waits at most the rest of the first
+   duration (30 minutes at most). The second error is the safe one. The cost is real: the firmware
+   sends acks at QoS 0, and a device whose acks do not arrive cannot be reopened early after a CLOSE.
+   *Alternatives rejected:* releasing on `published` (the previous behaviour, and the reviewer's
+   reproduction: a CLOSE the device rejected still released); releasing after the CLOSE's ack
+   deadline (no ack is not evidence of closing).
 9. **Refused rule commands are recorded once per window.** The window is the rule's
    `cooldown_sec` or the dedup window, whichever is longer. A refused rule consumes no cooldown,
    so before this change every matching reading wrote another `rejected` row.
 10. **`sahool.actuator.dispatch.requested` is pinned.**
     - The message carries `command_id`, `protocol` and `target_id`, not the command or its
       duration. Nothing consumes it today.
-    - A test fails if a production module other than its producer names the subject (or a
-      wildcard that covers it) without calling the duration rule. A second test fails if the
-      producer starts sending more fields.
+    - A test fails if a production module other than its producer spells the subject, or any NATS
+      wildcard that covers it, without calling the duration rule. It reads string literals in
+      either quote style, concatenation, f-strings and module constants. A subject that comes from
+      configuration is not visible to it. A second test fails if the producer starts sending more
+      fields.
     - The producer (`phase_runtime_workers.py`) is owned by another open PR and is not changed.
 11. **Plan binding (N4).**
     - The dispatch consumer records the claimed request's `execution_plan_id` in the command
@@ -139,8 +178,20 @@ Limits that remain:
 - A manual CLOSE still needs the token's role and revocation checks. In production, an unreachable
   revocation store answers 503.
 - The cache lives in one process. After a restart, a CLOSE through an unreachable registry is
-  refused until the device has been read once. A device moved to another tenant can still be
-  closed from the cache by its former owner until the next successful read.
+  refused until the device has been read once.
+- The cache holds one entry per device id. Under RLS another tenant's read of the device finds no
+  row and evicts the owner's entry. This fails closed: a CLOSE through an unreachable registry is
+  then refused until the owner's next successful read.
+- A device moved to another tenant can still be closed from the cache by its former owner until
+  the next successful read. It cannot be opened from the cache.
 - A CLOSE sent without a queue row (an emergency close while the queue is unavailable) is not in
   the log. A later OPEN is then refused until the earlier OPEN's duration elapses, which is the
   safe direction.
+- The hold compares `published_at` (the service's clock) with the database's clock. A service clock
+  that runs behind cannot move the start before the row was queued (`sent_at`, the database's
+  clock), but it can shorten the hold by up to the publish window. Clocks are assumed synchronised,
+  as the v2 `exp` field already assumes.
+- For an OPEN that was published and never acked, the hold does not add the time the message spent
+  between the broker and the device. The firmware connects with a clean session, so the broker
+  does not keep messages for a device that is offline.
+- An OPEN sent to the device by anything other than this service is not in the log and is not seen.

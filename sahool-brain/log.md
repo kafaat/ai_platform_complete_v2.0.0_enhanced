@@ -12691,3 +12691,11 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 - بناءً على المراجعة المستقلّة لـ#2012: الفرع `claude/valve-close-path-safety-20261223`، بلا دفع. إضافة [ADR-0048](../docs/adr/ADR-0048-valve-open-requires-bounded-duration.md) (البنود 7–11)، وتحديث ACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01 بالإلحاق.
 - N4 من مراجعة #2010: الأمر المسجَّل يحمل `execution_plan_id` من الطلب المُطالَب به، وdecision-service يرفض خطّةً مخالفة (`command_plan_mismatch`).
 - حاجز التوليد: لم يُعَد توليد شيء. وانجراف `api_versioning_inventory` أرقامُ أسطرٍ فقط من `routers/commands.py`.
+
+## 2026-12-23 — #2017 بعد المراجعة المستقلّة: السباق، والمسافات، والإغلاق المرفوض
+
+- الأعطال الثلاثة أُعيد إنتاجها على PostgreSQL 16 بالدور المقيَّد ثمّ أُصلحت: [`actuator_runtime.py`](../services/actuator-service/actuator_runtime.py) و[`command_delivery.py`](../services/actuator-service/command_delivery.py) و[`routers/commands.py`](../services/actuator-service/routers/commands.py). والقرار وسببه في [ADR-0048](../docs/adr/ADR-0048-valve-open-requires-bounded-duration.md) البند 8.
+- درس: قفلُ معاملةٍ يحمي ما بداخلها فقط. إن بقي الأثر (النشر) بعدها، فالصفّ المُلتزَم هو الحارس، ويجب أن يُحسَب في حالته الوسيطة (`queued`).
+- درس: ادّعاءات القاعدة في [`test_actuator_open_requires_duration.py`](../tests_v9/test_actuator_open_requires_duration.py) نُقلت إلى [`test_actuator_open_duration_live_pg.py`](../tests_v9/test_actuator_open_duration_live_pg.py) باتّصالاتٍ حقيقيّة. والاختبار الحيّ كشف 404 على كلّ أمرٍ يدويّ لم تره البدائل.
+- حاجز التوليد: أُعيد توليد أساس `tenant_guc_scope_guard.py` وحده بأمره الموثَّق (`--generate`): تحرّك مرساةٍ واحدة، والدَّين 13 كما كان.
+- وأُعيد ربط مرساة طفرةٍ واحدة في [`guard_mutation_registry.json`](../docs/architecture/guard_mutation_registry.json) بعد زيادة وسيطٍ إلى نداء النشر اليدويّ، وشُغّلت الطفرة فما زالت تُسقِط اختبارها.

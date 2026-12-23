@@ -187,7 +187,7 @@ def _parse_dispatch_command(command):
     payload = command.get("payload")
     if not isinstance(payload, dict):
         payload = {}
-    return device_id, cmd, payload
+    return device_id, _canonical_command(cmd), payload
 
 
 # TRANSPORT-ACK-MISLABELED-AS-EXECUTED-01: أُزيلت `_dispatch_outcome_status` — كانت تُترجم
@@ -362,6 +362,9 @@ def _device_dispatch_verdict(
 # OPEN never does: it still needs a fresh read. A read that shows a different owner, or no row,
 # replaces or forgets the entry, so the tenant check is never relaxed by the cache.
 _DEVICE_CACHE_MAX = 4096
+#: Bound on one registry read, the pool's loan included: an exhausted pool answers like an
+#: unreachable one instead of holding a CLOSE.
+_REGISTRY_READ_TIMEOUT_SEC = 5.0
 _device_cache: dict[str, dict] = {}
 
 
@@ -423,7 +426,7 @@ async def _validate_dispatch_device(
             None,
         )
     try:
-        async with _pool.acquire() as conn:
+        async with asyncio.timeout(_REGISTRY_READ_TIMEOUT_SEC), _pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute(
                     "SELECT set_config('app.current_tenant', $1, true)", str(tenant_id)
@@ -596,6 +599,7 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
                             issued_at=issued_at,
                             tenant_id=tenant_id,
                             field_id=bound_field,
+                            publish_by=queue.publish_by,
                         )
                         if queue.recorded:
                             await log_command(
@@ -624,6 +628,8 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
             }
             if queue is not None and queue.reason:
                 receipt_payload.update(reason=queue.reason, command_id=queue.command_id)
+            elif queue is not None and sent is None:
+                receipt_payload.update(reason=cd.OUTCOME_UNKNOWN, command_id=queue.command_id)
         else:
             receipt_status = "failed"
             receipt_payload = {
@@ -856,12 +862,16 @@ async def _authorize_device_control(
         # لا يمكن التحقّق من ملكيّة الجهاز بلا قاعدة ⇒ ارفض (لا تشغيل أعمى) — إلّا إغلاقاً لجهازٍ معروف.
         return _close_from_cache()
     try:
-        async with _pool.acquire() as conn:
-            row = await conn.fetchrow(
-                "SELECT tenant_id::text AS tenant_id, field_id::text AS field_id "
-                "FROM iot_devices WHERE device_id = $1",
-                device_id,
-            )
+        # iot_devices is FORCE RLS: without the tenant context the restricted role sees no
+        # device at all, and every manual command, a CLOSE included, answered 404.
+        async with asyncio.timeout(_REGISTRY_READ_TIMEOUT_SEC), _pool.acquire() as conn:
+            async with conn.transaction():
+                await _set_tenant(conn, tenant_id)
+                row = await conn.fetchrow(
+                    "SELECT tenant_id::text AS tenant_id, field_id::text AS field_id "
+                    "FROM iot_devices WHERE device_id = $1",
+                    device_id,
+                )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — خطأ قاعدة ⇒ fail-closed (إلّا إغلاقاً لجهازٍ معروف)
@@ -948,9 +958,19 @@ def _duration_field_conflict(payload: dict, duration) -> str | None:
     return None
 
 
+def _canonical_command(command: str | None) -> str:
+    """Pure: the one form of a command that is stored, compared and translated.
+
+    ``str.strip`` removes every Unicode space (tab, NBSP, …). SQL ``btrim`` removes only the
+    characters it is given, so a command stored as it was sent could be OPEN here and unknown
+    to a query. See ``_sql_canonical_command`` for rows stored before this rule.
+    """
+    return str(command or "").strip().lower()
+
+
 def _to_firmware_wire(command: str, payload: dict | None) -> tuple[str | None, str]:
     """دالّة نقيّة: أمرٌ منطقيّ ⇒ ``(wire_cmd, "ok")`` أو ``(None, reason)`` (رفضٌ قبل النشر)."""
-    canon = str(command or "").strip().lower()
+    canon = _canonical_command(command)
     wire = _FIRMWARE_WIRE_COMMANDS.get(canon)
     if wire is None:
         return None, f"unknown_command:{canon or '-'}"
@@ -1118,7 +1138,16 @@ async def send_mqtt_command(
     issued_at: str | None = None,
     tenant_id: str | None = None,
     field_id: str | None = None,
-):
+    publish_by: float | None = None,
+) -> bool | None:
+    """Publish one command. ``True``: the broker confirmed it (or simulation). ``False``: it was
+    **not** handed to the broker. ``None``: it was handed over and no confirmation came, so the
+    device may still have received it; the caller must not record that as a failure.
+
+    ``publish_by`` (event-loop clock, from ``_prepare_publication``) is the last moment an OPEN
+    may be handed over. A later OPEN is dropped: the hold on the next OPEN counts from that
+    moment. A CLOSE has no such limit.
+    """
     # وضع المُشغِّل (الإغلاق المرن): يتفرّع السلوك حسب ACTUATOR_MODE مع حفظ التوقيع/المستدعين.
     if ACTUATOR_MODE == "disabled":
         # لا عمليّة — السلوك الحاليّ عند غياب الوسيط (يُعيد False).
@@ -1187,20 +1216,39 @@ async def send_mqtt_command(
         except cs.SigningError as exc:
             logger.error(f"command to {device_id} not published: {exc} (fail-closed)")
             return False
+    clock = asyncio.get_running_loop().time
+    deadline = None
+    if wire_cmd == "OPEN":
+        deadline = clock() + OPEN_PUBLISH_WINDOW_SEC if publish_by is None else publish_by
+    handed_over = confirmed = False
     try:
         # Inside the try: a malformed broker URL is a failed send (False, logged and
         # receipted by the caller), not an exception that skips the failure record.
         host, port = _parse_mqtt_broker_url(MQTT_BROKER_URL)
-        async with MQTTClient(
-            host, port=port, **_mqtt_auth_kwargs(), **_mqtt_transport_kwargs()
-        ) as client:
+        async with (
+            asyncio.timeout_at(deadline),
+            MQTTClient(
+                host, port=port, **_mqtt_auth_kwargs(), **_mqtt_transport_kwargs()
+            ) as client,
+        ):
+            if deadline is not None and clock() >= deadline:
+                raise TimeoutError("the publish window of this OPEN has ended")
+            handed_over = True
             # QoS 1 (A7): الأمر يُقَرّ من الوسيط؛ لا retain (أمرٌ قديم لا يُعاد على كلّ اشتراك).
             await client.publish(topic, message, qos=1)
+            confirmed = True
             logger.info(f"MQTT → {device_id}: {command}")
-            return True
     except Exception as e:
-        logger.error(f"MQTT failed for {device_id}: {e}")
-        return False
+        if confirmed:
+            # The broker had already confirmed the message; only the disconnect failed.
+            logger.warning(f"MQTT disconnect failed after a publish to {device_id}: {e}")
+        elif handed_over:
+            logger.error(f"MQTT outcome unknown for {device_id} (no broker confirmation): {e}")
+            return None
+        else:
+            logger.error(f"MQTT failed for {device_id}: {e}")
+            return False
+    return True
 
 
 # ══════════════════════════════════════════════════════════════
@@ -1312,7 +1360,7 @@ _INVERSE_COMMANDS = {
 
 def _inverse_command(command: str) -> str | None:
     """يُعيد الأمر العكسيّ المعروف (تعويض)، أو None إن لم يوجد عكس واضح."""
-    return _INVERSE_COMMANDS.get((command or "").strip().lower())
+    return _INVERSE_COMMANDS.get(_canonical_command(command))
 
 
 async def _consult_killswitch(
@@ -1452,6 +1500,7 @@ async def _compensate(
             command_id=queue.command_id,
             tenant_id=tenant_id,
             field_id=done.get("field_id") if is_safe_direction(inv) else None,
+            publish_by=queue.publish_by,
         )
         if queue.recorded:
             await log_command(
@@ -1516,7 +1565,7 @@ async def _registry_device(tenant_id: str, device_id: str) -> dict | None:
     """صفّ الجهاز من السجلّ السلطويّ (iot_devices) تحت RLS المستأجر. خطأ القاعدة يُرفع."""
     if _pool is None:
         raise RuntimeError("device registry unavailable")
-    async with _pool.acquire() as conn:
+    async with asyncio.timeout(_REGISTRY_READ_TIMEOUT_SEC), _pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant_id))
             row = await conn.fetchrow(
@@ -1750,7 +1799,7 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
 
             if matched:
                 device = row["action_device"]
-                cmd = row["action_command"]
+                cmd = _canonical_command(row["action_command"])
                 # asyncpg يُعيد jsonb نصّاً (لا codec على المجمّع): بلا فكّه كان كلُّ أمر قاعدةٍ
                 # يُرمى في `_to_firmware_wire` (str بلا .get) فيُسجَّل فاشلاً ويُطلِق التعويض.
                 payload = _rule_action_payload(row["action_payload"])
@@ -1929,6 +1978,7 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
                             command_id=queue.command_id,
                             tenant_id=tenant_id,
                             field_id=valve_field,
+                            publish_by=queue.publish_by,
                         )
                     except Exception as send_err:
                         logger.error(f"send_mqtt_command raised for {device}: {send_err}")
@@ -1977,7 +2027,8 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
                             "device": device,
                             "command": cmd,
                             "sent": False,
-                            "reason": queue.reason or "publish_failed",
+                            "reason": queue.reason
+                            or (cd.OUTCOME_UNKNOWN if success is None else "publish_failed"),
                         }
                     )
                     # أوقف التسلسل بعد الفشل والتعويض (لا نُكمل أوامر تالية).
@@ -2042,33 +2093,63 @@ async def _set_tenant(conn, tenant_id: str) -> None:
     await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant_id))
 
 
-#: Commands stored for each wire verb (the log keeps the command as it was issued).
+#: An OPEN is handed to the broker within this many seconds of entering the queue, or not at all
+#: (``send_mqtt_command``). So a row whose outcome was never recorded has a last possible publish
+#: moment, and the hold on the next OPEN is bounded. Longer than the client's own connect and
+#: publish timeouts (10 s each).
+OPEN_PUBLISH_WINDOW_SEC = 30.0
+#: Every character ``str.strip`` removes (a test derives the same set).
+_STRIPPED_CHARS = (
+    "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007"
+    "\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+)
+_SQL_STRIPPED_CHARS = "E'" + "".join(f"\\u{ord(c):04X}" for c in _STRIPPED_CHARS) + "'"
+
+
+def _sql_canonical_command(column: str) -> str:
+    """``_canonical_command`` in SQL, for rows stored before commands were canonicalised."""
+    return f"lower(btrim({column}, {_SQL_STRIPPED_CHARS}))"
+
+
+#: Canonical commands of each wire verb.
 _WIRE_ALIASES = (
     [k for k, v in _FIRMWARE_WIRE_COMMANDS.items() if v == "OPEN"],
     [k for k, v in _FIRMWARE_WIRE_COMMANDS.items() if v == "CLOSE"],
 )
-#: An OPEN to this device that reached the wire (published, acked, or expired without an ack:
-#: the device may still have opened) whose duration has not elapsed, with no CLOSE after it.
-#: A legacy OPEN without a numeric duration counts until the firmware ceiling. The same command
-#: id is excluded: a recovered republish of this very OPEN is classified by the insert below.
+#: Is there an OPEN to this device that may still be running? (ADR-0048, addendum item 8.)
+#: Unknown counts as open: every OPEN counts except one known not to have opened the valve
+#: (``publish_failed``, ``simulated``, ``device_rejected``; or an untracked row that was refused).
+#:   * ``sent_by``: the last moment it could have been published. Recorded: ``published_at``.
+#:     Not recorded (queued, or expired from queued): the end of its publish window.
+#:   * It holds until ``sent_by`` (or the device's ack, if later) plus its duration, capped at
+#:     the firmware ceiling; the ceiling when the stored duration is not a positive number.
+#:   * Only a CLOSE queued after ``sent_by`` that the device itself applied ends it sooner. The
+#:     broker accepting a CLOSE, or no ack before its deadline, does not say the valve closed.
+#: The same command id is excluded: the insert below classifies a republish of this very OPEN.
 _STILL_OPEN_SQL = f"""
 SELECT EXISTS (
   SELECT 1 FROM device_commands_log o
+   CROSS JOIN LATERAL (
+     SELECT CASE WHEN o.published_at IS NULL
+                 THEN o.sent_at + make_interval(secs => {OPEN_PUBLISH_WINDOW_SEC})
+                 ELSE GREATEST(o.published_at, o.sent_at) END AS sent_by,
+            CASE WHEN jsonb_typeof(o.payload -> 'duration_sec') = 'number'
+                 THEN (o.payload ->> 'duration_sec')::numeric END AS seconds) t
    WHERE o.tenant_id = $1::uuid AND o.device_id = $2
-     AND lower(btrim(o.command)) = ANY($3::text[])
+     AND {_sql_canonical_command("o.command")} = ANY($3::text[])
      AND o.command_id IS DISTINCT FROM $5
-     AND o.delivery_state IN ('published', 'device_acked', 'expired')
-     AND o.published_at IS NOT NULL
-     AND o.published_at + make_interval(secs => CASE
-           WHEN jsonb_typeof(o.payload -> 'duration_sec') = 'number'
-           THEN LEAST((o.payload ->> 'duration_sec')::double precision, {MAX_OPEN_DURATION_SEC})
-           ELSE {MAX_OPEN_DURATION_SEC} END) > now()
+     AND CASE WHEN o.delivery_state IS NULL
+              THEN o.status NOT IN ('rejected', 'blocked', 'failed')
+              ELSE o.delivery_state NOT IN ('publish_failed', 'simulated', 'device_rejected') END
+     AND GREATEST(t.sent_by, o.device_acked_at) + make_interval(secs => (
+           CASE WHEN t.seconds > 0 THEN LEAST(t.seconds, {MAX_OPEN_DURATION_SEC})
+                ELSE {MAX_OPEN_DURATION_SEC} END)::double precision) > now()
      AND NOT EXISTS (
        SELECT 1 FROM device_commands_log c
         WHERE c.tenant_id = o.tenant_id AND c.device_id = o.device_id
-          AND lower(btrim(c.command)) = ANY($4::text[])
-          AND c.status = 'sent'
-          AND COALESCE(c.published_at, c.sent_at) >= o.published_at))
+          AND {_sql_canonical_command("c.command")} = ANY($4::text[])
+          AND c.delivery_state = 'device_acked'
+          AND c.sent_at >= t.sent_by))
 """
 
 
@@ -2081,6 +2162,8 @@ class _Publication(NamedTuple):
     may_publish: bool
     recorded: bool
     reason: str | None
+    #: Event-loop time after which an OPEN must not be handed to the broker any more.
+    publish_by: float | None = None
 
 
 async def _prepare_publication(
@@ -2097,6 +2180,8 @@ async def _prepare_publication(
     # command. Reserve the separate emergency correlation namespace for stops.
     if not command_id or command_id != command_id.strip() or command_id.startswith("safestop_v1_"):
         return _Publication(command_id, False, False, "invalid_command_id")
+    # Taken before the row exists, so the row's own `sent_at` is never earlier than this.
+    publish_by = asyncio.get_running_loop().time() + OPEN_PUBLISH_WINDOW_SEC
     try:
         # Bound the wait for pool acquisition, statement execution and commit, including
         # on a shutdown command. Cancellation of the caller must still stop publication.
@@ -2123,7 +2208,7 @@ async def _prepare_publication(
         logger.warning("Queue confirmation unavailable for %s (%s)", command_id, type(exc).__name__)
         recorded = False
     if recorded is True:
-        return _Publication(command_id, True, True, None)
+        return _Publication(command_id, True, True, None, publish_by)
     if is_safe_direction(command) and _to_firmware_wire(command, payload)[0] == "CLOSE":
         # An uncertain write might hide a different command under the supplied ID.
         # A separate wire ID keeps this stop's ACK away from that row.
@@ -2167,6 +2252,7 @@ async def record_command_queued(
     if not _pool:
         return False
     now = datetime.now(UTC)
+    command = _canonical_command(command)
     try:
         async with _pool.acquire() as conn:
             async with conn.transaction():
@@ -2176,10 +2262,14 @@ async def record_command_queued(
                     # Case 9 (ADR-0048): the firmware lets a second OPEN replace the running
                     # duration without restarting the open timer, so it could extend an
                     # opening. Refuse an OPEN while the last one may still be running. The lock
-                    # serialises two OPENs to one device; it ends with this transaction.
+                    # makes the check and the insert below one step per device; it ends with this
+                    # transaction, before the publish. From there the committed `queued` row
+                    # itself holds the next OPEN. A CLOSE never takes the lock.
                     await conn.execute(
-                        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                        f"actuator-open|{tenant_id}|{device_id}",
+                        "SELECT pg_advisory_xact_lock(hashtextextended("
+                        "'actuator-open|' || $1::uuid::text || '|' || $2::text, 0))",
+                        tenant_id,
+                        device_id,
                     )
                     if await conn.fetchval(
                         _STILL_OPEN_SQL, tenant_id, device_id, *_WIRE_ALIASES, command_id
@@ -2208,8 +2298,9 @@ async def record_command_queued(
                     # A second statement sees the winner of a concurrent unique-index
                     # conflict under READ COMMITTED. Compare JSONB structurally in SQL.
                     row = await conn.fetchrow(
-                        """SELECT delivery_state, ack_deadline,
-                                  (device_id = $3 AND command = $4 AND payload = $5::jsonb
+                        f"""SELECT delivery_state, ack_deadline,
+                                  (device_id = $3 AND payload = $5::jsonb
+                                   AND {_sql_canonical_command("command")} = $4
                                    AND rule_id IS NOT DISTINCT FROM $6::uuid
                                    AND triggered_by IS NOT DISTINCT FROM $7::text
                                    AND mqtt_topic = $8) AS matches
@@ -2257,7 +2348,13 @@ async def log_command(
     if not _pool:
         return
     now = datetime.now(UTC)
+    command = _canonical_command(command)
     tracked = bool(command_id) and delivery_state is not None
+    if tracked and delivery_state == cd.QUEUED:
+        # The publish outcome is unknown. The row stays queued: an ack cannot settle it, its
+        # deadline makes it `expired` (publication_unconfirmed), and an OPEN keeps its hold.
+        logger.warning("publish outcome unknown for tenant=%s id=%s", tenant_id, command_id)
+        return
     try:
         async with _pool.acquire() as conn:
             async with conn.transaction():

@@ -740,7 +740,9 @@ def test_a5_dispatch_consumer_passes_the_stable_identity_to_the_publisher(act, m
 
     tag = __import__("hashlib").sha256(b"req-9").hexdigest()[:12]
     # R-C2: the tenant is passed so the v2 signature binds it; the payload names no field, so
-    # the publish uses the field the device registry just attested.
+    # the publish uses the field the device registry just attested. The last moment an OPEN may
+    # be handed over (ADR-0048) comes from the queue step of each cycle.
+    assert all(isinstance(kw.pop("publish_by"), float) for kw in captured)
     assert (
         captured
         == [
