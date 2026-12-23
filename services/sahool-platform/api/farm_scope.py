@@ -130,6 +130,27 @@ async def require_server_farm_scope(conn, user) -> None:
     user.farm_scope_loaded = True
 
 
+async def refuse_unwritable_field(conn, user, field_id: str) -> None:
+    """403 when ``user``'s farm scope does not let it write a row of ``field_id``.
+
+    Call it before asking field-management-service to create a task (DATA-01): that service writes
+    with its own connection and knows no farm scope, so v287's ``sc_farm_scope`` on
+    ``field_tasks`` no longer refuses the row (a field with no farm, for a non-owner). Same rule,
+    ``sc_field_writable``, asked before anything is written. Off ``SAHOOL_FARM_SCOPE_ENFORCE``
+    nothing is asked or refused. A field the caller cannot see is the caller's own 404, earlier.
+    """
+    if user.farm_scope_loaded and not await conn.fetchval(
+        "SELECT public.sc_field_writable($1)", field_id
+    ):
+        raise HTTPException(
+            403,
+            {
+                "reason_code": "farm_access_denied",
+                "message_ar": "لا تملك صلاحية الكتابة على مزرعة هذا الحقل؛ لا يُحفَظ شيء.",
+            },
+        )
+
+
 def allowed_on_server_farm(user, permission, farm_id: str | None) -> bool:
     """``permission`` on ``farm_id`` with the farm scope the server gave ``user``.
 
@@ -149,6 +170,8 @@ async def on_the_fields_farm(user, req):
     ``SAHOOL_FARM_SCOPE_ENFORCE`` says; the owner keeps every farm. A legacy field with no farm
     recorded is decided on the farm the request names. No database: the scope stays absent and
     the core refuses a named farm; one that is left out is refused here, except for the owner.
+    A field this tenant does not have is 404, but not for the owner: the request goes on under
+    that ``field_id`` in the owner's own tenant.
     """
     from api import platform_runtime  # it imports this module
 

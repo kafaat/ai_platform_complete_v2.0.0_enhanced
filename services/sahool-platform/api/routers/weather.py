@@ -13,14 +13,14 @@ from datetime import UTC, datetime, timedelta
 from math import atan, degrees, pi, sinh
 from time import monotonic
 from typing import Annotated, Literal
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from core.authorization import Permission
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from api.platform_runtime import require_permission
-from api.routers.tasks import create_weather_task
+from api.routers.tasks import create_weather_task, weather_task_key
 from api.service_token_auth import _require_service_token
 from api.weather_advice import (  # noqa: E402 — moved out (router size ratchet)
     _operation_plan_save_refusal,
@@ -1220,31 +1220,32 @@ def _build_weather_decision_record(
     }
 
 
-async def _persist_weather_decision_record(conn, user, record: dict) -> str | None:
-    """يُدِيم صفّ القرار المشتقّ من الطقس في decision_record ضمن **نفس** معاملة المستأجِر.
+async def _persist_weather_decision_record(
+    conn, user, record: dict, request_key: str | None = None
+) -> str | None:
+    """يُدِيم صفّ القرار المشتقّ من الطقس في decision_record ضمن **نفس** معاملة المستأجِر، وحدثه
+    DECISION_RECORDED معه؛ يظهر في الخطّ الزمني (…/field/{id}/lineage). يُرجِع decision_id.
 
-    يعكس حرفيّاً نمط routers/decision_record.py: INSERT في decision_record (RLS عبر
-    tenant_connection) + حدث DECISION_RECORDED عبر outbox داخل نفس المعاملة. يُربَط
-    بالحقل عبر field_id فيظهر في الخطّ الزمني للحقل (GET …/field/{id}/lineage).
-
-    يُستدعى فقط حين يوجد field_id (لا قرار حقل بلا حقل). يُرجِع decision_id المُدام.
-    لا يكتب جدولاً جديداً ولا يتطلّب هجرة — يعيد استخدام decision_record (v78).
+    ``request_key`` (``weather_task_key``) names the record: a retry or a replay of one request
+    keeps the first one (no second row, event or mirror call), and ``record["why_ar"]`` becomes its
+    stored reason. Strict mode: decision-service commits before the task and keeps one row for the
+    id, so a request that then fails leaves that row without a task; when the retry's forecast
+    differs the first row stays, and its reason is not in the answer (``why_ar`` is None).
     """
     if not record.get("field_id"):
         return None
-    import json as _json
     import logging as _logging
-    from uuid import uuid4 as _uuid4
 
     from api.decision_service_client import record_decision as _mirror_decision_to_service
-    from api.platform_runtime import _emit_domain_event
-
-    decision_id = f"weather-{_uuid4().hex[:16]}"
     from api.decision_sor_mode import (
         assert_platform_may_write_decision_sor,
         get_platform_decision_sor_mode,
     )
+    from api.platform_runtime import _emit_domain_event
 
+    decision_id = f"weather-{uuid4().hex[:16]}"
+    if request_key:  # the column is VARCHAR(40)
+        decision_id = f"weather-{uuid5(NAMESPACE_URL, f'{user.tenant_id}:{request_key}').hex}"
     service_payload = {
         "decision_id": decision_id,
         "field_id": record["field_id"],
@@ -1256,10 +1257,15 @@ async def _persist_weather_decision_record(conn, user, record: dict) -> str | No
     }
     mode = get_platform_decision_sor_mode()
     if mode.strict_decision_service_required:
-        service_result = await _mirror_decision_to_service(
-            service_payload,
-            tenant_id=str(user.tenant_id),
-        )
+        try:
+            service_result = await _mirror_decision_to_service(
+                service_payload, tenant_id=str(user.tenant_id)
+            )
+        except HTTPException as refused:
+            if not request_key or "decision_id_payload_mismatch" not in str(refused.detail):
+                raise
+            record["why_ar"] = None
+            return decision_id
         if not service_result.get("authoritative") or not service_result.get("persisted"):
             raise RuntimeError(
                 "decision-service did not prove authoritative weather-decision persistence"
@@ -1267,40 +1273,34 @@ async def _persist_weather_decision_record(conn, user, record: dict) -> str | No
         return str(service_result.get("decision_id") or decision_id)
 
     assert_platform_may_write_decision_sor("decision_record")
-    await conn.execute(
+    inserted = await conn.fetchval(
         """INSERT INTO decision_record
             (decision_id, tenant_id, field_id, decision_type, region,
              stage, decision_value, confidence, created_by)
            VALUES ($1, $2::uuid, $3, $4, NULL, 'decision', $5::jsonb, $6, $7)
-           ON CONFLICT (decision_id) DO NOTHING""",
+           ON CONFLICT (decision_id) DO NOTHING RETURNING decision_id""",
         decision_id,
         str(user.tenant_id),
         record["field_id"],
         record["decision_type"],
-        _json.dumps(record["decision_value"], ensure_ascii=False, default=str),
+        json.dumps(record["decision_value"], ensure_ascii=False, default=str),
         record["confidence"],
         str(user.user_id),
     )
-    await _emit_domain_event(
-        conn,
-        user,
-        "DECISION_RECORDED",
-        "decision_record",
-        decision_id,
-        {
-            "decision_type": record["decision_type"],
-            "field_id": record["field_id"],
-            "source": "weather_operation_plan",
-            "confidence": record["confidence"],
-        },
-    )
+    if inserted is None:
+        # A replay: the first record, its event and its mirror call stand.
+        record["why_ar"] = await conn.fetchval(
+            "SELECT decision_value->>'why_ar' FROM decision_record WHERE decision_id = $1",
+            decision_id,
+        )
+        return decision_id
+    event = {k: record[k] for k in ("decision_type", "field_id", "confidence")}
+    event["source"] = "weather_operation_plan"
+    await _emit_domain_event(conn, user, "DECISION_RECORDED", "decision_record", decision_id, event)
     # الجسر الانتقاليّ: كتابة decision_record أعلاه موثوقة؛ نعكسها best-effort إلى
     # decision-service — الفشل يُسجَّل ولا يُفشِل مسار خطّة الطقس ولا يفقد بيانات المنصّة.
     try:
-        await _mirror_decision_to_service(
-            service_payload,
-            tenant_id=str(user.tenant_id),
-        )
+        await _mirror_decision_to_service(service_payload, tenant_id=str(user.tenant_id))
     except Exception as e:  # noqa: BLE001 — مِرْآة best-effort: الفشل يُسجَّل ولا يُفشِل الطلب
         _logging.getLogger(__name__).warning(
             "decision-service mirror (weather-decision %s) فشلت — كتابة المنصّة موثوقة: %s",
@@ -2665,22 +2665,22 @@ async def weather_create_task_from_operation_plan(
     draft["estimated_cost_usd"] = req.estimated_cost_usd
 
     try:
-        from api.platform_runtime import (
-            _db_unavailable,
-            _row_to_task,
-            tenant_connection,
-        )
+        from api.farm_scope import refuse_unwritable_field
+        from api.platform_runtime import _row_to_task, tenant_connection
 
         async with tenant_connection(user) as conn:
             # G1: the point comes from the map click; the field must contain it.
             await _refuse_point_outside_field(conn, user, req.field_id, req.lat, req.lon)
+            # The task's owner checks no farm scope, so it is checked here, before any write.
+            await refuse_unwritable_field(conn, user, req.field_id)
             # رابط الخطّ الزمني: نُدِيم سبب الطقس (نافذة + درجة + مصدر) في decision_record
             # ضمن **نفس** المعاملة (RLS) ليظهر «لماذا أُنشئت المهمّة» في خطّ الحقل الزمني.
             decision_record = _build_weather_decision_record(
                 req.field_id, top, model=req.model, target="task"
             )
+            key = weather_task_key(req, idem, draft["recommended_date"])
             weather_decision_id = await _persist_weather_decision_record(
-                conn, user, decision_record
+                conn, user, decision_record, key
             )
             # Last on purpose: the owner commits on its own (see create_weather_task).
             row, replayed = await create_weather_task(conn, user, req, draft, idem)

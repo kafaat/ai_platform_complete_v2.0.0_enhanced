@@ -223,4 +223,33 @@ its reviewer from `X-Reviewed-By`; the owner decision covers decision approvals.
 **Before deployment** (each is a refusal if missed, never a widening): the two hop keys and two Redis
 passwords; `JWT_PUBLIC_KEY` reachable by the advisor, the graph and decision-service; v313, v314, v315
 and v317 applied; and farm grants filled in (`scripts/ops/farm_access_backfill.py`), since a non-owner
-without a grant now reaches no farm on any path.
+without a grant reaches no farm **on the converted paths**: the regional bulletin, the farm book and
+the two recommendation routes.
+
+**The other paths follow `SAHOOL_FARM_SCOPE_ENFORCE`, which is off by default.** With it off a manager
+without a grant still lists every farm and field of the tenant and can create a weather task on a farm
+they were not granted, as before this ADR.
+
+## Follow-up to the carrier's independent review (2026-12-23)
+
+- **Keep `SAHOOL_FARM_SCOPE_ENFORCE` off until this follow-up is deployed.** Tasks are written by their
+  owner, field-management-service, which knows no farm scope. In the carrier alone, with the switch on,
+  a manager could therefore have a task created on a field with no farm, which `sc_farm_scope` (v287)
+  refused while the platform wrote the row itself. `api/farm_scope.py::refuse_unwritable_field` now asks
+  the same database rule (`sc_field_writable`) before anything is written, on the two paths that ask the
+  owner to create a task: `POST /api/v1/weather/tasks/from-operation-plan` and
+  `POST /api/v1/work-orders/from-recommendation` with `create_field_task`. The answer is 403
+  `farm_access_denied`; a field the caller cannot see stays 404. Updating a task already asked it.
+  Whether to switch enforcement on remains the owner's decision.
+- **A field the server cannot find is refused for non-owners only.** On the two recommendation routes a
+  non-owner who names an unknown field, or another tenant's, gets 404. The tenant's owner gets 200, and
+  the recommendation is stored in the owner's own tenant under that `field_id`; nothing of the other
+  tenant is read or written.
+- **One decision record per weather-task request.** Its id is derived from the task's request key, so a
+  retry or a replay answers with the first record. When decision-service owns the record, the same id is
+  its idempotency key: it stores one row, and a later version of the same request is refused there as
+  `decision_id_payload_mismatch`, which the platform reads as "already recorded". Limits: the service is
+  still called on every attempt, and it commits before the task is created, so a request whose task
+  fails and is never retried leaves a decision without a task.
+- **Key rotation in Helm.** Each receiver can take its hop's previous key
+  (`global.optionalSecretRefs`, empty by default), as in compose.

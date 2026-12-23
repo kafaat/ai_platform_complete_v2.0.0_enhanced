@@ -417,12 +417,13 @@ async def create_field_task_from_work_order(user: UserSchema, work_order_id: str
     """F-D06: مهمّة حقل واحدة لكلّ أمر عمل — صريحة، معزولة بالمستأجِر، لا تتكرّر.
 
     الراية مُطفأة ⇒ لا كتابة (``reason="disabled"``). أمر عمل لمستأجِر آخر أو غير موجود ⇒
-    404 (RLS). أمر عمل مغلق (done/verified/cancelled) ⇒ 409. أمر عمل مربوط بمهمّة ⇒ تُعاد
+    404 (RLS). حقل لا يكتب عليه المستخدم تحت نطاق المزرعة ⇒ 403. أمر عمل مغلق (done/verified/cancelled) ⇒ 409. أمر عمل مربوط بمهمّة ⇒ تُعاد
     المهمّة نفسها (``replayed``). قفل الصفّ (FOR UPDATE) يُسلسِل الطلبين المتزامنين فلا
     تُنشأ مهمّتان. لا يُغيّر حالة أمر العمل ولا يُنفّذ شيئاً.
     """
     from core.work_order_from_recommendation import work_order_to_field_task
 
+    from api.farm_scope import refuse_unwritable_field
     from api.platform_runtime import _assert_field_in_tenant
 
     answer = {"requested": True, "created": False, "replayed": False, "task_id": None}
@@ -445,6 +446,7 @@ async def create_field_task_from_work_order(user: UserSchema, work_order_id: str
                 status_code=409, detail={"error": "work_order_closed", "status": wo["status"]}
             )
         await _assert_field_in_tenant(conn, draft["field_id"])
+        await refuse_unwritable_field(conn, user, draft["field_id"])  # the owner checks no farm
         # DATA-01 PR-2: the owner (field-management-service) writes the task and its
         # TASK_CREATED event. One key per work order, so a retry or a concurrent request gets
         # the same task back; the work order's row lock (above) still serializes the link.

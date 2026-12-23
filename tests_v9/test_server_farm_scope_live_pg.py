@@ -15,7 +15,10 @@ role (``TEST_DATABASE_URL``):
 * the owner keeps every farm without any grant;
 * the same with the operator flag on, i.e. the flag no longer decides whether a scope exists;
 * the farm book's reads (entries, monthly report, balances, CSV export) follow the same scope:
-  a worker sees the farm-less entries and its granted farms' entries, the owner every entry.
+  a worker sees the farm-less entries and its granted farms' entries, the owner every entry;
+* a task the platform asks its owner to create (weather plan, work order) is refused before
+  anything is written when the operator flag is on and the caller may not write on the field,
+  as ``sc_farm_scope`` refused the platform's own INSERT; with the flag off nothing changes.
 
 Seeded with ``TEST_DATABASE_ADMIN_URL`` (rows of random tenants, removed afterwards).
 ``SERVER_FARM_SCOPE_CERTIFICATION_REQUIRED=1`` turns a missing dependency or database into a
@@ -163,7 +166,14 @@ class Live:
                     "DELETE FROM farm_ledger_entries WHERE tenant_id = $1::uuid", self.tenant
                 )
             for tenant in (self.tenant, self.other):
-                for table in ("farm_access_grants", "fields", "farms"):
+                for table in (
+                    "farm_access_grants",
+                    "decision_record",
+                    "work_orders",
+                    "field_tasks",
+                    "fields",
+                    "farms",
+                ):
                     await self.admin.execute(
                         f"DELETE FROM {table} WHERE tenant_id = $1::uuid", tenant
                     )
@@ -285,5 +295,133 @@ def test_the_farm_book_reads_follow_the_server_scope(monkeypatch, flag):
         seen = await _book(main, owner)
         assert seen["entries"] == sorted([a, b, none]) and seen["export_rows"] == 3, seen
         assert _total(seen["monthly"]) == a + b + none
+
+    _run(monkeypatch, flag, case)
+
+
+RING = "POLYGON((44.200 15.300, 44.204 15.300, 44.204 15.304, 44.200 15.304, 44.200 15.300))"
+WINDOW = {
+    "operation": "spraying",
+    "recommended": True,
+    "priority": 0.9,
+    "best": {
+        "time": "+3h",
+        "hour_offset": 3,
+        "operation": {
+            "operation": "spraying",
+            "score": 0.9,
+            "suitability": "optimal",
+            "safe": True,
+            "limiting_factors": [],
+        },
+    },
+}
+OK, HIDDEN, REFUSED = 200, (404, None), (403, "farm_access_denied")
+
+
+async def _written(live, field: str) -> tuple[int, ...]:
+    """Rows the two task paths can write for ``field``: tasks, decisions, work orders, events."""
+    count = live.admin.fetchval
+    return (
+        await count("SELECT count(*) FROM field_tasks WHERE field_id = $1", field),
+        await count("SELECT count(*) FROM decision_record WHERE field_id = $1", field),
+        await count("SELECT count(*) FROM work_orders WHERE field_id = $1", field),
+        await count(
+            "SELECT count(*) FROM events WHERE tenant_id = $1::uuid AND payload->>'field_id' = $2",
+            live.tenant,
+            field,
+        ),
+    )
+
+
+async def _ask_for_task(main, live, user, field: str, path: str) -> tuple[object, tuple[int, ...]]:
+    """``(200 or the refusal, rows written)`` of one request that asks for a task on ``field``."""
+    if path == "weather":
+        url = "/api/v1/weather/tasks/from-operation-plan"
+        body = {"field_id": field, "lat": 15.302, "lon": 44.202, "operation": "spraying"}
+        # Each request is its own: this measures who may write, not the replay.
+        body["notes"] = uuid.uuid4().hex
+    else:
+        url = "/api/v1/work-orders/from-recommendation"
+        rec = {"id": f"rec-{uuid.uuid4().hex[:8]}", "action": "irrigation"}
+        body = {"field_id": field, "recommendation": rec, "create_field_task": True}
+    before = await _written(live, field)
+    transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://platform") as client:
+        r = await client.post(
+            url, json=body, headers={"Authorization": f"Bearer {main.create_token(user)}"}
+        )
+    rows = tuple(b - a for a, b in zip(before, await _written(live, field), strict=True))
+    if r.status_code == 200:
+        return OK, rows
+    detail = r.json().get("detail")
+    code = detail.get("reason_code") if isinstance(detail, dict) else None
+    return (r.status_code, None if code == "field_not_found" else code), rows
+
+
+async def _the_task_step_alone_refuses_too(live, user, field: str):
+    """The step called on a stored work order, without the route's own check before it."""
+    from api.routers.tasks import create_field_task_from_work_order
+    from fastapi import HTTPException
+
+    work_order = await live.admin.fetchval(
+        "INSERT INTO work_orders (tenant_id, field_id, wo_type, status, payload) VALUES"
+        " ($1::uuid, $2, 'irrigation', 'planned', '{}'::jsonb) RETURNING work_order_id::text",
+        live.tenant,
+        field,
+    )
+    before = await _written(live, field)
+    with pytest.raises(HTTPException) as refused:
+        await create_field_task_from_work_order(user, work_order)
+    assert refused.value.status_code == 403
+    assert await _written(live, field) == before
+
+
+@pytest.mark.parametrize("path", ["weather", "work-order"])
+@pytest.mark.parametrize("flag", [None, "1"], ids=["flag-off", "flag-on"])
+def test_a_task_is_asked_of_its_owner_only_on_a_field_the_caller_may_write(monkeypatch, flag, path):
+    from tests_v9.field_task_owner_inprocess import install
+
+    main, _farm_scope = _platform()
+    from api.routers import weather as weather_router
+
+    async def plan(**_kwargs):
+        return {"operations": [WINDOW], "recommended_now": [WINDOW], "top_recommendation": WINDOW}
+
+    monkeypatch.setattr(weather_router, "weather_operation_plan", plan)
+    monkeypatch.setenv("WORK_ORDER_FIELD_TASK_LINK_ENABLED", "1")
+    install(monkeypatch, DSN)  # the task's owner, as the restricted role, with no farm scope
+    # What an accepted request writes: the task with its decision, or with its work order.
+    wrote = (1, 1, 0) if path == "weather" else (1, 0, 1)
+
+    async def case(main, live):
+        fields = {key: f"n06-{key}-0-{live.tag}" for key in ("a", "b", "none")}
+        await live.admin.execute(
+            "UPDATE fields SET geom = ST_GeomFromText($1, 4326) WHERE field_id = ANY($2)",
+            RING,
+            list(fields.values()),
+        )
+        await live.grant(f"g-{live.tag}", live.farm_a)
+        people = {
+            "owner": _user(live.tenant, "owner", f"o-{live.tag}"),
+            "granted": _user(live.tenant, "manager", f"g-{live.tag}"),
+            "ungranted": _user(live.tenant, "manager", f"m-{live.tag}"),
+        }
+        expected = {
+            "owner": {"a": OK, "b": OK, "none": OK},
+            "granted": {"a": OK, "b": HIDDEN, "none": REFUSED},
+            "ungranted": {"a": HIDDEN, "b": HIDDEN, "none": REFUSED},
+        }
+        for who, answers in expected.items():
+            for key, answer in answers.items():
+                answer = answer if flag else OK
+                got, rows = await _ask_for_task(main, live, people[who], fields[key], path)
+                assert got == answer, (who, key, got)
+                if answer == OK:
+                    assert rows[:3] == wrote, (who, key, rows)
+                else:
+                    assert rows == (0, 0, 0, 0), (who, key, rows)
+        if flag and path == "work-order":
+            await _the_task_step_alone_refuses_too(live, people["granted"], fields["none"])
 
     _run(monkeypatch, flag, case)

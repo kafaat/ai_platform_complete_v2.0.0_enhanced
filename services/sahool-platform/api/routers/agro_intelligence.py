@@ -293,20 +293,26 @@ async def decision_playbook_endpoint(
     }
 
 
-async def _persist_work_order(user: UserSchema, wo: dict, idem: str | None = None) -> str | None:
+async def _persist_work_order(
+    user: UserSchema, wo: dict, idem: str | None = None, *, needs_field_task: bool = False
+) -> str | None:
     """يُثبّت أمر العمل المُشتقّ (INSERT INTO work_orders) ثمّ يُصدِر WORK_ORDER_CREATED.
 
     persist-first: نُدرِج الصفّ فعليّاً (جدول v75، ضمن سياق RLS عبر tenant_connection
     وWITH CHECK يفرض المستأجِر) ثمّ — **فقط لأنّ صفّاً صار موجوداً** — نُصدِر الحدث عبر
-    الـoutbox ضمن نفس المعاملة (مرآة _persist_recommendation). «لا أحداث مُخترَعة»: لا حدث
-    بلا تثبيت. القيم تُمرَّر كبارامترات ($1…) لا تُدخَل في نصّ الـSQL.
+    الـoutbox ضمن نفس المعاملة (مرآة _persist_recommendation). «لا أحداث مُخترَعة»: لا حدث بلا تثبيت.
 
-    يُرجِع work_order_id (نصّاً) عند النجاح، أو None إن تعذّر التثبيت (best-effort —
-    لا يكسر استجابة المستخدم؛ wo المُشتقّ يبقى مُعاداً).
+    يُرجِع work_order_id، أو None إن تعذّر التثبيت (best-effort). ``needs_field_task``: معه مهمّة حقل
+    ⇒ حقلٌ لا يكتب عليه المستخدم تحت نطاق المزرعة 403 قبل حفظ أيّ شيء.
     """
+    from api.farm_scope import refuse_unwritable_field
+    from api.routers.tasks import work_order_field_task_link_enabled
+
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, wo["field_id"])
+            if needs_field_task and work_order_field_task_link_enabled():
+                await refuse_unwritable_field(conn, user, wo["field_id"])
 
             async def create():
                 row = await conn.fetchrow(
@@ -330,12 +336,7 @@ async def _persist_work_order(user: UserSchema, wo: dict, idem: str | None = Non
                     "WORK_ORDER_CREATED",
                     "work_order",
                     work_order_id,
-                    {
-                        "field_id": wo["field_id"],
-                        "wo_type": wo["wo_type"],
-                        "status": wo["status"],
-                        "recommendation_id": wo.get("recommendation_id"),
-                    },
+                    {k: wo.get(k) for k in ("field_id", "wo_type", "status", "recommendation_id")},
                 )
                 return {"work_order_id": work_order_id}
 
@@ -370,7 +371,6 @@ async def _persist_work_order(user: UserSchema, wo: dict, idem: str | None = Non
             raise
         logger.warning("work_order persistence unavailable: %s", exc.status_code)
         return None
-
     except Exception:  # noqa: BLE001 — تثبيت/تدقيق أفضل-جهد لا يكسر المسار
         logger.warning("work_order persist/audit failed (best-effort)", exc_info=True)
         return None
@@ -397,7 +397,9 @@ async def work_order_from_recommendation_endpoint(
         wo = await _chemical_lineage_gate(user, req, wo)
     work_order_id = None
     if wo is not None:
-        work_order_id = await _persist_work_order(user, wo, idem)
+        work_order_id = await _persist_work_order(
+            user, wo, idem, needs_field_task=req.create_field_task
+        )
     field_task = await _field_task_step(user, work_order_id, req.create_field_task)
     return {
         "inferred": wo is not None,

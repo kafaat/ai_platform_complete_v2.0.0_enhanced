@@ -71,6 +71,18 @@ spec:
                   name: {{ index $.Values.global.secretRefs $secretKey }}
                   key: value
             {{- end }}
+            {{- range $envName, $ref := $svc.optionalSecretEnv }}
+            {{- if not (hasKey $.Values.global.optionalSecretRefs $ref) }}
+            {{- fail (printf "%s: optionalSecretEnv %s -> %s has no global.optionalSecretRefs entry" $name $envName $ref) }}
+            {{- end }}
+            {{- with index $.Values.global.optionalSecretRefs $ref }}
+            - name: {{ $envName }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: value
+            {{- end }}
+            {{- end }}
             {{- if and (eq $name "sahool-auth") $.Values.authEmailRelay.enabled }}
             # The operator-managed relay must present a cert for this internal
             # DNS name; services/auth/main.py uses STARTTLS and SMTP AUTH.

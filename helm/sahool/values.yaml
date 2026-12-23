@@ -51,6 +51,17 @@ global:
     # its replay-store Redis ACL user.
     fieldServiceTenantAssertionKey: sahool-field-service-tenant-assertion-key
     fieldServiceAssertionRedisUrl: sahool-field-service-assertion-redis-url
+  # Secrets a workload reads only while they are named here (workloads.*.optionalSecretEnv).
+  # Empty, the default: the variable is not rendered and no Secret is needed.
+  # Rotation of a tenant-assertion key, during the change only: name the Secret holding the old
+  # key, set the receiver's <PREFIX>_PREVIOUS_KEY_ID to the id callers signed it with ("current"
+  # unless changed), and give the new key another <PREFIX>_KEY_ID on the receiver and its
+  # callers. The two ids must differ, or the old key replaces the new one. Then empty it again.
+  optionalSecretRefs:
+    platformTenantAssertionPreviousKey: ""
+    fieldServiceTenantAssertionPreviousKey: ""
+    knowledgeGraphTenantAssertionPreviousKey: ""
+    ragRetrievalTenantAssertionPreviousKey: ""
 
 namespace:
   create: true
@@ -168,6 +179,9 @@ workloads:
       # احتياط اتّجاه الرياح من MET Norway حين يغيب من Open-Meteo (لا قيمة وهميّة).
       METNO_WIND_FALLBACK_ENABLED: "1"
       METNO_USER_AGENT: "SAHOOL-AgriPlatform/1.0 (https://sahool.ye; ops@sahool.ye)"
+      PLATFORM_TENANT_ASSERTION_PREVIOUS_KEY_ID: previous
+    optionalSecretEnv:
+      PLATFORM_TENANT_ASSERTION_PREVIOUS_KEY: platformTenantAssertionPreviousKey
     secretEnv:
       DATABASE_URL: databaseUrl
       JWT_PUBLIC_KEY: jwtPublicKey
@@ -266,6 +280,9 @@ workloads:
     publicHttpsEgress: true
     env:
       SERVICE_NAME: sahool-rag-retrieval
+      RAG_RETRIEVAL_TENANT_ASSERTION_PREVIOUS_KEY_ID: previous
+    optionalSecretEnv:
+      RAG_RETRIEVAL_TENANT_ASSERTION_PREVIOUS_KEY: ragRetrievalTenantAssertionPreviousKey
     secretEnv:
       SAHOOL_AGENT_TOKEN: agentToken
       JWT_PUBLIC_KEY: jwtPublicKey
@@ -285,6 +302,9 @@ workloads:
     env:
       KG_SQLITE_PATH: /data/kg.sqlite
       SERVICE_NAME: sahool-knowledge-graph
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_PREVIOUS_KEY_ID: previous
+    optionalSecretEnv:
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_PREVIOUS_KEY: knowledgeGraphTenantAssertionPreviousKey
     secretEnv:
       SAHOOL_AGENT_TOKEN: agentToken
       JWT_PUBLIC_KEY: jwtPublicKey
@@ -433,6 +453,9 @@ workloads:
       # (services/field-management-service/main.py readyz).
       FIELD_SERVICE_ALLOWED_CALLERS: vegetation-analysis-service,video-processor,remote-sensing-workspace-bff,sahool-platform
       FIELD_SERVICE_TENANT_ASSERTION_KEY_ID: current
+      FIELD_SERVICE_TENANT_ASSERTION_PREVIOUS_KEY_ID: previous
+    optionalSecretEnv:
+      FIELD_SERVICE_TENANT_ASSERTION_PREVIOUS_KEY: fieldServiceTenantAssertionPreviousKey
     secretEnv:
       # Runtime role sahool_app, as in compose.
       DATABASE_URL: databaseUrl

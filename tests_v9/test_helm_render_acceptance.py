@@ -163,6 +163,61 @@ def test_only_platform_renders_the_assertion_replay_store(overlay: str) -> None:
     assert consumers == [("sahool-platform", expected)]
 
 
+# Each receiver of a signed tenant, and the values key of its previous assertion key.
+PREVIOUS_KEYS = {
+    "sahool-platform": ("PLATFORM", "platformTenantAssertionPreviousKey"),
+    "sahool-field-management": ("FIELD_SERVICE", "fieldServiceTenantAssertionPreviousKey"),
+    "sahool-knowledge-graph": ("KNOWLEDGE_GRAPH", "knowledgeGraphTenantAssertionPreviousKey"),
+    "sahool-rag-retrieval": ("RAG_RETRIEVAL", "ragRetrievalTenantAssertionPreviousKey"),
+}
+
+
+def _previous_key_env(*args: str, overlay: str) -> dict[str, dict[str, dict]]:
+    """``{workload: {variable: its entry}}`` of every ``*_PREVIOUS_KEY[_ID]`` the chart renders."""
+    result = _helm("template", overlay, *args)
+    assert result.returncode == 0, result.stderr
+    found: dict[str, dict[str, dict]] = {}
+    docs = [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+    for workload, deployment in _by_kind(docs, "Deployment").items():
+        for entry in deployment["spec"]["template"]["spec"]["containers"][0].get("env", []):
+            if "_PREVIOUS_KEY" in entry["name"]:
+                found.setdefault(workload, {})[entry["name"]] = entry
+    return found
+
+
+@needs_helm
+@pytest.mark.parametrize("overlay", OVERLAYS)
+def test_a_previous_assertion_key_renders_only_while_its_secret_is_named(overlay: str) -> None:
+    ids = {
+        workload: {f"{prefix}_TENANT_ASSERTION_PREVIOUS_KEY_ID": "previous"}
+        for workload, (prefix, _ref) in PREVIOUS_KEYS.items()
+    }
+    # By default no receiver reads a previous key, and no Secret for one is needed.
+    default = _previous_key_env(overlay=overlay)
+    assert {w: {n: e["value"] for n, e in env.items()} for w, env in default.items()} == ids
+
+    args = []
+    for _prefix, ref in PREVIOUS_KEYS.values():
+        args += ["--set", f"global.optionalSecretRefs.{ref}=old-{ref.lower()}"]
+    rotating = _previous_key_env(*args, overlay=overlay)
+    for workload, (prefix, ref) in PREVIOUS_KEYS.items():
+        name = f"{prefix}_TENANT_ASSERTION_PREVIOUS_KEY"
+        secret = {"name": f"old-{ref.lower()}", "key": "value"}
+        assert rotating[workload].pop(name) == {"name": name, "valueFrom": {"secretKeyRef": secret}}
+    assert rotating == default  # nothing else, and in no other workload
+
+
+@needs_helm
+def test_an_optional_secret_variable_must_name_a_known_reference() -> None:
+    result = _helm(
+        "template",
+        OVERLAYS[0],
+        "--set",
+        "workloads.sahool-rag-retrieval.optionalSecretEnv.X_PREVIOUS_KEY=typo",
+    )
+    assert result.returncode != 0 and "global.optionalSecretRefs" in result.stderr
+
+
 @needs_helm
 @pytest.mark.parametrize("overlay", OVERLAYS)
 def test_the_render_carries_default_deny_and_the_required_secret_names(overlay: str) -> None:
