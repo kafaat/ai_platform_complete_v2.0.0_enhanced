@@ -133,6 +133,66 @@ void main() {
       },
     );
 
+    group('complete (ACTIVITY-LIFECYCLE-CREATE-ONLY-01)', () {
+      FieldActivity planned(FakeActivitiesServer server) {
+        final row = {
+          ...activityJson('act_7', performed: null, scheduled: '2026-10-26'),
+          'version': 1,
+        };
+        server.activities['f1'] = [row];
+        return FieldActivity.fromJson(row);
+      }
+
+      test('online: completes the same row, no second activity', () async {
+        final server = FakeActivitiesServer();
+        final a = planned(server);
+        expect(a.canComplete, isTrue);
+        final r = await server.writer().complete(a);
+        expect(r.isSaved, isTrue);
+        expect(r.value!.id, 'act_7');
+        expect(r.value!.status, 'done');
+        expect(r.value!.version, 2);
+        expect(server.activities['f1'], hasLength(1));
+        final post = server.posts.single;
+        expect(post.path, '/api/v1/fields/f1/activities');
+        expect(post.headers[kIdempotencyHeader], isNotNull);
+        expect((post.data as Map)['activity_id'], 'act_7');
+        expect((post.data as Map)['transition'], 'complete');
+        expect((post.data as Map)['expected_version'], 1);
+        expect((post.data as Map).containsKey('activity_type'), isFalse);
+      });
+
+      test('offline: queued as activity_complete naming the row', () async {
+        final server = FakeActivitiesServer();
+        final outbox = FakeOutbox();
+        final pending = PendingActivities();
+        final r = await server
+            .writer(outbox: outbox, online: false, pending: pending)
+            .complete(planned(server));
+        expect(r.isQueued, isTrue);
+        final op = outbox.ops.single;
+        expect(op.kind, 'activity_complete');
+        expect(op.body['activity_id'], 'act_7');
+        expect(op.body['expected_version'], 1);
+        expect(pending.value, isEmpty, reason: 'no local second activity');
+      });
+
+      test('a device that lost the race gets the 409, not a second row', () async {
+        final server = FakeActivitiesServer();
+        final a = planned(server);
+        expect((await server.writer().complete(a)).isSaved, isTrue);
+        final late = await server.writer().complete(a);
+        expect(late.isFailed, isTrue);
+        expect(server.activities['f1'], hasLength(1));
+      });
+
+      test('done, pending or versionless rows are not completable', () {
+        expect(FieldActivity.fromJson(activityJson('a1')).canComplete, isFalse);
+        final old = activityJson('a2', performed: null);
+        expect(FieldActivity.fromJson(old).canComplete, isFalse);
+      });
+    });
+
     test('a planned activity is queued as activity_create', () async {
       final outbox = FakeOutbox();
       await FakeActivitiesServer().writer(outbox: outbox, online: false).submit(

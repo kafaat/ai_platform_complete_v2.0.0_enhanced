@@ -171,7 +171,16 @@ def test_create_activity_runs_the_phi_gate_before_insert_and_stores_its_result()
     gate = body.index("await activity_details_with_phi_gate(conn, user, field_id, req)")
     assert gate < body.index("INSERT INTO activities")
     assert "json.dumps(details_out)" in body  # ما يُدرَج هو التفاصيل بعد البوّابة
-    assert "details=details_out" in body  # وما يُعاد كذلك
+    # وما يُعاد هو الصفّ المُدرَج نفسه (RETURNING)، لا نسخةٌ مركَّبة بجانبه.
+    assert "RETURNING {agg.ACTIVITY_COLUMNS}" in body
+    assert "agg.activity_lifecycle_view(row)" in body
+
+
+def test_completing_a_planned_harvest_runs_the_phi_gate_before_the_update():
+    """ACTIVITY-LIFECYCLE-CREATE-ONLY-01: إنجاز حصادٍ مُخطَّط على صفّه لا يتجاوز البوّابة."""
+    body = _func_source(PLATFORM / "api/field_aggregate.py", "apply_activity_lifecycle")
+    gate = body.index("await activity_details_with_phi_gate(")
+    assert gate < body.index("UPDATE activities SET")
 
 
 def test_create_harvest_lot_runs_the_phi_gate_before_insert_and_records_it():

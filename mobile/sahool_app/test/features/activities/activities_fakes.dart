@@ -75,6 +75,24 @@ class FakeActivitiesServer {
     final custom = postReply?.call(o);
     if (custom != null) return custom;
     final body = Map<String, dynamic>.from(o.data as Map);
+    if (body['activity_id'] != null) {
+      // أمر دورة حياة (v316): يُحدَّث الصفّ نفسه، ولا يُضاف صفّ.
+      final rows = activities[fid] ?? [];
+      final i = rows.indexWhere((r) => r['activity_id'] == body['activity_id']);
+      if (i < 0) return const FakeReply(404, {'detail': 'x'});
+      if (rows[i]['version'] != body['expected_version']) {
+        return FakeReply(409, {
+          'detail': {'code': 'activity_version_conflict', 'current': rows[i]},
+        });
+      }
+      rows[i] = {
+        ...rows[i],
+        'status': 'done',
+        'performed_on': body['performed_on'],
+        'version': (rows[i]['version'] as int) + 1,
+      };
+      return FakeReply(200, rows[i]);
+    }
     final row = {
       'activity_id': 'act_${++_seq}',
       'field_id': fid,
@@ -85,6 +103,7 @@ class FakeActivitiesServer {
       'scheduled_for': body['scheduled_for'],
       'performed_on': body['performed_on'],
       'status': body['performed_on'] != null ? 'done' : 'planned',
+      'version': 1,
     };
     activities.putIfAbsent(fid, () => []).insert(0, row);
     return FakeReply(201, row);

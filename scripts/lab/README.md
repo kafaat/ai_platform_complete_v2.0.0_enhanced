@@ -111,12 +111,13 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 48. Governed learning proposals are reviewed under RLS (G14, real-PG)
 49. Weather save refuses a point outside the field (G1, real-PG)
 50. Farm ledger deducts a named inventory batch once (G6, real-PG)
-51. Equipment maintenance schedule (real-PG, restricted role)
-52. Feasibility from a stored hourly schedule (real-PG, restricted role)
-53. Owner-bound irrigation graph publication (real-PG, restricted role)
-54. Aquifer budget allocation (restricted role)
-55. Recommendation policy read rolls back to a savepoint (restricted role)
-56. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+51. Activity lifecycle on its own row (v316, restricted role)
+52. Equipment maintenance schedule (real-PG, restricted role)
+53. Feasibility from a stored hourly schedule (real-PG, restricted role)
+54. Owner-bound irrigation graph publication (real-PG, restricted role)
+55. Aquifer budget allocation (restricted role)
+56. Recommendation policy read rolls back to a savepoint (restricted role)
+57. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path

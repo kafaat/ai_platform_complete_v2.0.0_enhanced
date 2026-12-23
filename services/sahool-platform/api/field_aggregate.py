@@ -44,6 +44,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from dataclasses import field as dc_field
+from datetime import date, datetime
 from enum import Enum
 from typing import Any
 
@@ -62,10 +63,16 @@ class FieldCommandType(str, Enum):
 class FieldInvariantError(Exception):
     """انتهاك invariant للحقل — يحمل رسالة عربيّة ورمز HTTP لترجمته في الـendpoint."""
 
-    def __init__(self, message_ar: str, http_status: int):
+    def __init__(self, message_ar: str, http_status: int, code: str | None = None, **extra: Any):
         super().__init__(message_ar)
         self.message_ar = message_ar
         self.http_status = http_status
+        self.code = code
+        self.extra = extra
+
+    def detail(self) -> dict:
+        """جسم HTTPException: الرسالة والرمز وما يلزم العميلَ للمصالحة (مثل الصفّ الحاليّ)."""
+        return {"message_ar": self.message_ar, "code": self.code, **self.extra}
 
 
 @dataclass
@@ -103,9 +110,19 @@ _ACTIVITY_OP_EVENT = {
     "spraying": EventType.PESTICIDE_APPLIED,
 }
 
-# انتقالات دورة حياة النشاط المسموحة (v35: planned|done|skipped). done/skipped نهائيّتان.
+# انتقالات دورة حياة النشاط المسموحة على الصفّ نفسه (v316، ACTIVITY-LIFECYCLE-CREATE-ONLY-01):
+# planned → in_progress → done، وplanned|in_progress → cancelled، وplanned → skipped (قديم).
+# done/skipped/cancelled نهائيّة؛ تعديل فعليّات done تصحيحٌ مسجَّل لا انتقال. يطابق
+# activities_lifecycle_guard في v316 (القاعدة ترفض ما ترفضه هذه الآلة).
 ACTIVITY_TRANSITIONS: frozenset[tuple[str, str]] = frozenset(
-    {("planned", "done"), ("planned", "skipped")}
+    {
+        ("planned", "in_progress"),
+        ("planned", "done"),
+        ("planned", "skipped"),
+        ("planned", "cancelled"),
+        ("in_progress", "done"),
+        ("in_progress", "cancelled"),
+    }
 )
 
 
@@ -154,7 +171,12 @@ def check_activity_transition(current: str, target: str) -> bool:
     if current == target:
         return False
     if (current, target) not in ACTIVITY_TRANSITIONS:
-        raise FieldInvariantError(f"انتقال حالة النشاط غير مسموح: {current} → {target}", 409)
+        raise FieldInvariantError(
+            f"انتقال حالة النشاط غير مسموح: {current} → {target}",
+            409,
+            "activity_transition_refused",
+            current_status=current,
+        )
     return True
 
 
@@ -180,6 +202,475 @@ def merge_activity_actuals(details: dict | None, actuals: dict) -> dict:
             merged[f"planned_{key}"] = previous
         merged[key] = value
     return merged
+
+
+# ─── دورة حياة النشاط على صفّه (v316) ─────────────────────────────────────────
+# أمر دورة الحياة → الحالة المستهدَفة. «correct» ليس انتقالاً: done يبقى done بنسخةٍ أحدث
+# وقيدٍ في سجلّ المدخلات يحمل الفرق.
+LIFECYCLE_TARGET: dict[str, str] = {
+    "start": "in_progress",
+    "complete": "done",
+    "skip": "skipped",
+    "cancel": "cancelled",
+    "correct": "done",
+}
+
+_STOCK_EPSILON = 0.0005  # inventory_batches.quantity NUMERIC(14, 3)
+
+
+def _number(value: Any) -> float | None:
+    """رقم من details/actuals (int/float/Decimal)؛ bool وNone والنصّ ليست كمّيّة."""
+    from decimal import Decimal
+
+    if isinstance(value, bool) or value is None:
+        return None
+    return float(value) if isinstance(value, (int, float, Decimal)) else None
+
+
+def _delta(new: float | None, old: float | None) -> float | None:
+    if new is None and old is None:
+        return None
+    return round((new or 0.0) - (old or 0.0), 6)
+
+
+def journal_totals(journal: list | None) -> tuple[float | None, float | None]:
+    """مجموع ما استهلكه النشاط من سجلّه: (الكمّيّة، الكلفة). None = لم يُسجَّل رقم."""
+    qty = cost = None
+    for entry in journal or []:
+        q, c = _number(entry.get("quantity_delta")), _number(entry.get("cost_delta"))
+        if q is not None:
+            qty = (qty or 0.0) + q
+        if c is not None:
+            cost = (cost or 0.0) + c
+    return qty, cost
+
+
+@dataclass
+class ActivityLifecyclePlan:
+    """أثر أمر دورة الحياة على الصفّ: الأعمدة المكتوبة وقيد السجلّ وحركة المخزون والحدث."""
+
+    status: str
+    noop: bool = False
+    changes: dict = dc_field(default_factory=dict)
+    journal_entry: dict | None = None
+    stock_delta: float | None = None  # موجب = خصم من الدفعة، سالب = إرجاع إليها
+    event: str = EventType.ACTIVITY_RECORDED.name
+
+
+def input_journal_entry(
+    kind: str, details: dict, *, revision: int, actor_id: str, at: str, **delta: Any
+) -> dict:
+    """قيد واحد في سجلّ مدخلات النشاط (append-only في v316)."""
+    return {
+        "kind": kind,
+        "revision": revision,
+        "product_name": details.get("product_name") or details.get("product"),
+        "unit": details.get("unit"),
+        "inventory_batch_id": details.get("inventory_batch_id"),
+        "quantity_delta": delta.get("quantity_delta"),
+        "cost_delta": delta.get("cost_delta"),
+        "reason": delta.get("reason"),
+        "by": actor_id,
+        "at": at,
+        "stock_moved": False,
+    }
+
+
+def completion_entry(details: dict, *, revision: int, actor_id: str, at: str) -> dict:
+    """قيد الإنجاز: الكمّيّة والكلفة الفعليّتان كما في details بعد دمج الفعليّات."""
+    return input_journal_entry(
+        "completion",
+        details,
+        revision=revision,
+        actor_id=actor_id,
+        at=at,
+        quantity_delta=_number(details.get("quantity")),
+        cost_delta=_number(details.get("cost")),
+    )
+
+
+def plan_activity_lifecycle(
+    row: dict, cmd: Any, *, actor_id: str, now: datetime, performed: date | None
+) -> ActivityLifecyclePlan:
+    """نقيّ: يتحقّق من أمر دورة الحياة على لقطة الصفّ ويصف أثره، أو يرفع FieldInvariantError.
+
+    ``cmd`` يحمل transition/expected_version/actuals()/reason. ``performed`` تاريخ التنفيذ
+    المحسوم (للإنجاز والتصحيح). النسخة المتوقَّعة إلزاميّة وتطابق النسخة الحاليّة، وإلّا
+    409 مع الصفّ الحاليّ: جهازان يُنجزان معاً ⇒ إنجاز واحد، والثاني يرى ما سُجِّل.
+    """
+    current, version = row["status"], int(row["version"])
+    if cmd.expected_version != version:
+        raise FieldInvariantError(
+            "تغيّر النشاط منذ قراءته — أعِد التحميل ثمّ حاول",
+            409,
+            "activity_version_conflict",
+            current_status=current,
+            current_version=version,
+        )
+    details = dict(row.get("details") or {})
+    actuals = cmd.actuals()
+    at = now.isoformat()
+    revision = version + 1
+    if cmd.transition == "correct":
+        return _plan_correction(row, cmd, details, actuals, revision, actor_id, at, performed)
+    target = LIFECYCLE_TARGET[cmd.transition]
+    if not check_activity_transition(current, target):
+        return ActivityLifecyclePlan(status=current, noop=True)
+    if target != "done" and (actuals or performed is not None):
+        raise FieldInvariantError(
+            "البدء والإلغاء والتخطّي لا تحمل تاريخ تنفيذ ولا قيماً فعليّة",
+            422,
+            "transition_has_no_execution",
+        )
+    if target == "in_progress":
+        return ActivityLifecyclePlan(
+            status=target, changes={"status": target, "started_at": now, "started_by": actor_id}
+        )
+    if target in ("cancelled", "skipped"):
+        return ActivityLifecyclePlan(
+            status=target,
+            changes={
+                "status": target,
+                "cancelled_at": now,
+                "cancelled_by": actor_id,
+                "status_reason": cmd.reason,
+            },
+        )
+    merged = merge_activity_actuals(details, actuals)
+    entry = completion_entry(merged, revision=revision, actor_id=actor_id, at=at)
+    return ActivityLifecyclePlan(
+        status="done",
+        changes={
+            "status": "done",
+            "performed_on": performed,
+            "completed_at": now,
+            "completed_by": actor_id,
+            "details": merged,
+            "actuals": actuals or None,
+        },
+        journal_entry=entry,
+        stock_delta=entry["quantity_delta"] if merged.get("inventory_batch_id") else None,
+        event=activity_event_for(row["activity_type"], "done").name,
+    )
+
+
+def _plan_correction(row, cmd, details, actuals, revision, actor_id, at, performed):
+    if row["status"] != "done":
+        raise FieldInvariantError(
+            "التصحيح لنشاطٍ مُنفَّذ فقط", 409, "activity_correction_requires_done"
+        )
+    if not cmd.reason:
+        raise FieldInvariantError(
+            "تصحيح فعليّات نشاطٍ مُنفَّذ يتطلّب سبباً مسجَّلاً", 422, "correction_requires_reason"
+        )
+    for src, key in (("actual_unit", "unit"), ("actual_product", "product_name")):
+        if details.get(key) is not None and actuals.get(src) not in (None, details.get(key)):
+            raise FieldInvariantError(
+                "التصحيح يغيّر الكمّيّة أو الكلفة لا هويّة المُدخَل (المنتج/الوحدة)",
+                422,
+                "correction_changes_input_identity",
+            )
+    merged = merge_activity_actuals(details, actuals)
+    q_delta = _delta(_number(merged.get("quantity")), _number(details.get("quantity")))
+    c_delta = _delta(_number(merged.get("cost")), _number(details.get("cost")))
+    moved_date = performed is not None and performed != row.get("performed_on")
+    if not q_delta and not c_delta and not moved_date:
+        raise FieldInvariantError("التصحيح لا يغيّر شيئاً", 422, "correction_changes_nothing")
+    entry = input_journal_entry(
+        "correction",
+        merged,
+        revision=revision,
+        actor_id=actor_id,
+        at=at,
+        quantity_delta=q_delta,
+        cost_delta=c_delta,
+        reason=cmd.reason,
+    )
+    changes = {
+        "details": merged,
+        "actuals": {**(row.get("actuals") or {}), **actuals} or None,
+        "status_reason": cmd.reason,
+    }
+    if moved_date:
+        changes["performed_on"] = performed
+    return ActivityLifecyclePlan(
+        status="done",
+        changes=changes,
+        journal_entry=entry,
+        stock_delta=q_delta if merged.get("inventory_batch_id") else None,
+    )
+
+
+ACTIVITY_COLUMNS = (
+    "activity_id, field_id, season_id, activity_type, title_ar, details, scheduled_for, "
+    "performed_on, status, created_at, version, started_at, started_by, completed_at, "
+    "completed_by, cancelled_at, cancelled_by, status_reason, actuals, input_journal"
+)
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, str):
+        import json
+
+        try:
+            return json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    return value
+
+
+def activity_lifecycle_view(row: Any) -> dict:
+    """الصفّ كما يردّه المساران (إنشاء/دورة حياة/قائمة): ActivitySummary + حقول دورة الحياة."""
+    from api.field_models import ActivityLifecycleSummary
+    from api.platform_runtime import _row_to_activity
+
+    def _ts(name: str) -> str | None:
+        v = row.get(name) if hasattr(row, "get") else None
+        return v.isoformat() if v is not None else None
+
+    base = _row_to_activity(row).model_dump()
+    return ActivityLifecycleSummary(
+        **base,
+        version=row.get("version"),
+        started_at=_ts("started_at"),
+        started_by=row.get("started_by"),
+        completed_at=_ts("completed_at"),
+        completed_by=row.get("completed_by"),
+        cancelled_at=_ts("cancelled_at"),
+        cancelled_by=row.get("cancelled_by"),
+        status_reason=row.get("status_reason"),
+        actuals=_json_value(row.get("actuals")),
+        input_journal=_json_value(row.get("input_journal")) or [],
+    ).model_dump()
+
+
+def stock_movement_enabled() -> bool:
+    """حركة المخزون من النشاط تتبع علم دفتر المزرعة نفسه (F-D11، مُطفأ افتراضاً)."""
+    import os
+
+    from api.feature_registry import is_enabled
+
+    name = "FEATURE_LEDGER_INVENTORY_DEDUCTION"
+    return is_enabled(name, os.getenv(name, ""))
+
+
+async def move_activity_stock(conn, user, activity_id: str, entry: dict, details: dict, idem):
+    """يحرّك دفعة المخزون المسمّاة في details بفرق القيد مرّةً (داخل معاملة الكتابة).
+
+    موجب ⇒ خصم، سالب ⇒ إرجاع. مُطفأ العلم أو بلا دفعة أو بلا فرق ⇒ لا حركة
+    (``stock_moved`` يبقى False). عند التفعيل: ``inventory:manage`` و``Idempotency-Key``
+    إلزاميّان كدفتر المزرعة، والرفض يُرجِع المعاملة كلّها (لا صفّ بلا حركته)."""
+    from core import farm_operations_ledger as ledger_core
+    from fastapi import HTTPException
+
+    delta = _number(entry.get("quantity_delta"))
+    batch_id = details.get("inventory_batch_id")
+    if not batch_id or not delta or abs(delta) < _STOCK_EPSILON or not stock_movement_enabled():
+        return entry
+    refusal = ledger_core.inventory_deduction_refusal(
+        enabled=True, has_batches=True, idempotency_key=idem, status="completed", user=user
+    )
+    if refusal:
+        raise HTTPException(status_code=refusal[0], detail=refusal[1])
+    from decimal import Decimal
+
+    line = ledger_core.InventoryDeductionLine(
+        batch_id,
+        details.get("inventory_item_id"),
+        details.get("unit") or "",
+        Decimal(str(abs(delta))).quantize(Decimal("0.001")),
+    )
+    try:
+        if delta > 0:
+            (receipt,) = await ledger_core.apply_inventory_deduction(
+                conn, tenant_id=str(user.tenant_id), operation_id=activity_id, plan=[line]
+            )
+        else:
+            receipt = await ledger_core.apply_inventory_return(
+                conn, tenant_id=str(user.tenant_id), operation_id=activity_id, line=line
+            )
+    except ledger_core.InventoryDeductionRefused as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
+    return {**entry, "stock_moved": True, "stock_after": receipt["quantity_after"]}
+
+
+async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem, performed):
+    """ينفّذ أمر دورة الحياة على الصفّ نفسه تحت RLS (معاملة tenant_connection).
+
+    قفل الصفّ (FOR UPDATE) ثمّ الخطّة النقيّة ثمّ بوّابة PHI للحصاد ثمّ حركة المخزون ثمّ
+    UPDATE مشروط بالنسخة ثمّ الحدث وإعادة حساب حالة الحقل — كلّها أو لا شيء."""
+    import json
+    from datetime import UTC
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from api.platform_runtime import _emit_domain_event
+
+    row = await conn.fetchrow(
+        f"SELECT {ACTIVITY_COLUMNS} FROM activities "
+        "WHERE activity_id = $1 AND field_id = $2 FOR UPDATE",
+        cmd.activity_id,
+        field_id,
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="العمليّة غير موجودة لهذا الحقل")
+    snapshot = dict(row)
+    snapshot["details"] = _json_value(row["details"]) or {}
+    snapshot["actuals"] = _json_value(row["actuals"])
+    try:
+        plan = plan_activity_lifecycle(
+            snapshot, cmd, actor_id=str(user.user_id), now=datetime.now(UTC), performed=performed
+        )
+    except FieldInvariantError as e:
+        if e.code == "activity_version_conflict":
+            e.extra["current"] = activity_lifecycle_view(row)
+        raise HTTPException(status_code=e.http_status, detail=e.detail()) from e
+    if plan.noop:
+        return activity_lifecycle_view(row)
+    changes = dict(plan.changes)
+    if row["activity_type"] == "harvest" and plan.status == "done" and "details" in changes:
+        from api.field_context import activity_details_with_phi_gate
+
+        phi_details = {**changes["details"], **(cmd.details or {})}
+        changes["details"] = await activity_details_with_phi_gate(
+            conn,
+            user,
+            field_id,
+            SimpleNamespace(
+                activity_type="harvest",
+                details=phi_details,
+                performed_on=(changes.get("performed_on") or row["performed_on"]).isoformat(),
+                scheduled_for=None,
+            ),
+        )
+    journal = list(_json_value(row["input_journal"]) or [])
+    if plan.journal_entry is not None:
+        entry = await move_activity_stock(
+            conn, user, cmd.activity_id, plan.journal_entry, changes.get("details", {}), idem
+        )
+        journal.append(entry)
+        changes["input_journal"] = journal
+    for key in ("details", "actuals", "input_journal"):
+        if key in changes:
+            changes[key] = None if changes[key] is None else json.dumps(changes[key])
+    names = list(changes)
+    casts = {"details": "::jsonb", "actuals": "::jsonb", "input_journal": "::jsonb"}
+    sets = ", ".join(f"{n} = ${i + 3}{casts.get(n, '')}" for i, n in enumerate(names))
+    updated = await conn.fetchrow(
+        f"UPDATE activities SET {sets}, version = version + 1 "
+        f"WHERE activity_id = $1 AND version = $2 RETURNING {ACTIVITY_COLUMNS}",
+        cmd.activity_id,
+        int(row["version"]),
+        *[changes[n] for n in names],
+    )
+    if updated is None:  # لا يحدث تحت FOR UPDATE؛ يبقى 409 لا كتابة صامتة
+        raise HTTPException(status_code=409, detail={"code": "activity_version_conflict"})
+    await _emit_domain_event(
+        conn,
+        user,
+        plan.event,
+        "activity",
+        cmd.activity_id,
+        activity_event_payload(
+            field_id,
+            updated["season_id"],
+            updated["activity_type"],
+            updated["status"],
+            updated["scheduled_for"],
+            updated["performed_on"],
+        ),
+    )
+    from api.field_state_projection import recompute_field_state
+
+    state = await recompute_field_state(conn, field_id)
+    if state["changed"]:
+        await _emit_domain_event(
+            conn,
+            user,
+            "FIELD_STATE_CHANGED",
+            "field",
+            field_id,
+            {
+                "validity": state["state"]["validity"],
+                "execution_mode": state["state"]["execution_mode"],
+                "trigger": "activity.recorded",
+            },
+        )
+    return activity_lifecycle_view(updated)
+
+
+async def create_time_completion(conn, user, activity_id, details, status, idem) -> dict:
+    """نشاطٌ يُسجَّل مُنفَّذاً عند إنشائه إنجازٌ أيضاً: من/متى وقيد إنجاز واحد وحركة مخزونه."""
+    import json
+    from datetime import UTC
+
+    if status != "done":
+        return {"completed_at": None, "completed_by": None, "input_journal": "[]"}
+    now = datetime.now(UTC)
+    entry = completion_entry(details, revision=1, actor_id=str(user.user_id), at=now.isoformat())
+    entry = await move_activity_stock(conn, user, activity_id, entry, details, idem)
+    return {
+        "completed_at": now,
+        "completed_by": str(user.user_id),
+        "input_journal": json.dumps([entry]),
+    }
+
+
+async def activity_lifecycle_command(field_id: str, req: Any, idem, user) -> dict:
+    """أمر دورة الحياة من ``POST …/activities`` (جسم يحمل activity_id): معاملة المستأجر
+    وIdempotency-Key (الإعادة تُرجِع النتيجة المخزَّنة فلا إنجاز ثانٍ ولا خصم ثانٍ)."""
+    import asyncpg
+    from fastapi import HTTPException
+
+    from api import idempotency
+    from api.command_store import CommandStore
+    from api.platform_runtime import (
+        _assert_field_in_tenant,
+        _db_unavailable,
+        get_pool,
+        tenant_connection,
+    )
+
+    dated = req.transition in ("complete", "correct") or req.performed_on or req.executed_at
+    performed = req.execution_date() if dated else None
+    try:
+        async with tenant_connection(user) as conn:
+
+            async def _work():
+                await _assert_field_in_tenant(conn, field_id)
+                return await apply_activity_lifecycle(
+                    conn, user, field_id, req, idem=idem, performed=performed
+                )
+
+            if not idem:
+                return await _work()
+            return await idempotency._idempotent(
+                CommandStore(get_pool(), conn=conn),
+                idem,
+                _work,
+                command_type="activity.lifecycle",
+                actor_id=str(user.user_id),
+                tenant_id=str(user.tenant_id),
+                payload={
+                    "field_id": field_id,
+                    "activity_id": req.activity_id,
+                    "transition": req.transition,
+                },
+                request_digest=idempotency.model_digest(req, field_id),
+            )
+    except HTTPException:
+        raise
+    except asyncpg.CheckViolationError as e:  # حارس v316 في القاعدة: رفضٌ لا عطل
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "activity_lifecycle_refused",
+                "constraint": getattr(e, "constraint_name", None) or str(e).split(":")[0],
+            },
+        ) from e
+    except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق لا 500
+        raise _db_unavailable("تحديث العمليّة", e) from e
 
 
 class FieldAggregate:
