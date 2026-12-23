@@ -36,6 +36,9 @@ WATER_QUALITY_NOT_DECISION_GRADE = "WATER_QUALITY_NOT_DECISION_GRADE"
 # awaiting the second, blocks at once. The second approval is needed to lift a block, never to
 # impose one.
 WATER_QUALITY_HAZARD_PENDING_APPROVAL = "WATER_QUALITY_HAZARD_PENDING_APPROVAL"
+# DECISION-02 (owner, 2026-12-23): an unvalidated (estimated/measured) reading above the limit
+# also stops use of the source until a specialist validates it with a newer decision-grade sample.
+WATER_QUALITY_UNVALIDATED_HAZARD = "WATER_QUALITY_UNVALIDATED_HAZARD"
 
 # H5.1 decision-grade sample-quality tiers for SENSITIVE gates. The canonical trust model has
 # three tiers — estimated / field_validated / laboratory_verified — where a sensitive decision
@@ -200,6 +203,7 @@ def evaluate_water_salinity_gate(
     require_decision_grade: bool = False,
     non_decision_grade_sample_present: bool = False,
     pending_hazard_present: bool = False,
+    unvalidated_hazard_present: bool = False,
 ) -> dict[str, Any]:
     """Fail-closed water-salinity verdict bound to a water source.
 
@@ -225,6 +229,9 @@ def evaluate_water_salinity_gate(
     DECISION-02: ``pending_hazard_present`` is True when a result above the limit, newer than
     the decision-grade sample, awaits its second approval. It blocks
     (WATER_QUALITY_HAZARD_PENDING_APPROVAL) whatever the older sample says.
+    ``unvalidated_hazard_present`` is True when an estimated/measured reading above the limit
+    is newer than the decision-grade sample; it blocks (WATER_QUALITY_UNVALIDATED_HAZARD) until a
+    specialist records a newer decision-grade result.
     """
     now = now or datetime.now(UTC)
     maximum_ec = _number(maximum_allowed_ec_ds_m)
@@ -264,6 +271,8 @@ def evaluate_water_salinity_gate(
                 blockers.append(WATER_QUALITY_REQUIRED)
     if pending_hazard_present:
         blockers.append(WATER_QUALITY_HAZARD_PENDING_APPROVAL)
+    if unvalidated_hazard_present:
+        blockers.append(WATER_QUALITY_UNVALIDATED_HAZARD)
     return {
         "status": "blocked" if blockers else "clear",
         "blocking_reasons": sorted(set(blockers)),
@@ -720,7 +729,25 @@ def wq_pending_hazard_sql(tenant: str, source: str, maximum_ec: str, after: str)
 )"""
 
 
-# The source's limit and whether the gate blocks it for salinity now ($1 = source id).
+def wq_unvalidated_hazard_sql(tenant: str, source: str, maximum_ec: str, after: str) -> str:
+    """EXISTS: an estimated/measured reading above the limit, strictly newer than ``after``
+    (the selected decision-grade sample's time; NULL when none), that is not a pending
+    certified result (those are wq_pending_hazard_sql). A decision-grade sample taken at the same
+    time or later validates it. Arguments are SQL expressions of the enclosing statement."""
+    return f"""EXISTS (
+    SELECT 1 FROM irrigation_water_quality_samples u
+    WHERE u.tenant_id = {tenant} AND u.water_source_id = {source}
+      AND u.sampled_at <= $2
+      AND u.sampled_at > COALESCE({after}, '-infinity'::timestamptz)
+      AND NOT (u.quality = ANY($3::text[]))
+      AND u.evidence->>'pending_second_approval' IS DISTINCT FROM 'true'
+      AND u.ec_ds_m > {maximum_ec}
+)"""
+
+
+# The source's limit and whether the gate blocks it for salinity now ($1 = source id). Only a
+# specialist's result (decision-grade or pending) makes a block whose lifting needs two people;
+# an unvalidated reading is cleared by one specialist's newer in-limit result (owner decision).
 WQ_SOURCE_STATE_SQL = f"""
 SELECT s.maximum_allowed_ec_ds_m,
        COALESCE(latest.ec_ds_m > s.maximum_allowed_ec_ds_m, false)

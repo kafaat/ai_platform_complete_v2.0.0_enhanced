@@ -311,6 +311,7 @@ def _gate(binding):
         require_decision_grade=True,
         non_decision_grade_sample_present=binding["non_decision_grade_sample_present"],
         pending_hazard_present=binding["pending_hazard_present"],
+        unvalidated_hazard_present=binding["unvalidated_hazard_present"],
     )
 
 
@@ -528,5 +529,47 @@ def test_a_correction_replaces_the_approved_result_only_after_two_approvals():
         again = await _post(client, source, _certified(sampled, "1.0", **target))
         assert again.status_code == 409, again.text
         assert again.json()["detail"] == {"error": "water_quality_sample_already_corrected"}
+
+    _run(case)
+
+
+def test_an_unvalidated_reading_above_the_limit_stops_use_until_a_specialist_validates():
+    """Owner decision (DECISION-02 follow-up): a bare measured reading above the limit blocks;
+    one specialist's newer in-limit certified result clears it (no ban to lift)."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        act(tenant)
+        now = datetime.now(UTC)
+        base = (await _post(client, source, _certified(now - timedelta(days=3), "1.5"))).json()
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "clear"
+
+        act(tenant, role="manager")
+        reading = await _post(
+            client, source, {"sampled_at": (now - timedelta(days=2)).isoformat(), "ec_ds_m": "4.2"}
+        )
+        assert reading.status_code == 201 and reading.json()["decision_grade"] is False
+        [binding] = await read(tenant, field)
+        assert binding["water_quality_sample_id"] == base["sample_id"]
+        assert binding["unvalidated_hazard_present"] is True
+        assert binding["pending_hazard_present"] is False
+        assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_UNVALIDATED_HAZARD"]
+
+        # An in-limit reading does not block; an older decision-grade one does not clear it.
+        act(tenant)
+        older = await _post(client, source, _certified(now - timedelta(days=2, hours=1), "1.4"))
+        assert older.json()["decision_grade"] is True, older.text
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["status"] == "blocked"
+
+        # One specialist's newer in-limit result validates the source: not a lift of a ban.
+        act(tenant)
+        newer = await _post(client, source, _certified(now - timedelta(days=1), "1.6"))
+        assert newer.json()["decision_grade"] is True and newer.json()["risk_reasons"] == []
+        [binding] = await read(tenant, field)
+        assert binding["unvalidated_hazard_present"] is False
+        assert _gate(binding)["status"] == "clear"
 
     _run(case)

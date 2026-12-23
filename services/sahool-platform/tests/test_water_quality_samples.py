@@ -315,3 +315,33 @@ def test_the_reader_and_the_writer_share_the_eligibility_and_hazard_sql():
     assert wq.WQ_ELIGIBLE_SAMPLE_SQL in wq.WQ_SOURCE_STATE_SQL
     assert "pending_second_approval" in ACTIVE_BINDINGS_SQL
     assert "AS pending_hazard_present" in ACTIVE_BINDINGS_SQL
+
+
+def test_an_unvalidated_reading_above_the_limit_blocks_the_gate():
+    clear_sample = {
+        "ec_ds_m": 1.0,
+        "sampled_at": (NOW - timedelta(days=3)).isoformat(),
+        "quality": "certified",
+    }
+    verdict = wq.evaluate_water_salinity_gate(
+        maximum_allowed_ec_ds_m=3.0,
+        water_quality=clear_sample,
+        now=NOW,
+        require_decision_grade=True,
+        unvalidated_hazard_present=True,
+    )
+    assert verdict["status"] == "blocked"
+    assert verdict["blocking_reasons"] == [wq.WATER_QUALITY_UNVALIDATED_HAZARD]
+
+
+def test_the_reader_reports_unvalidated_hazards_and_fails_closed_without_the_column():
+    from api.irrigation_source_binding import ACTIVE_BINDINGS_SQL, pending_hazard_from_row
+
+    assert "AS unvalidated_hazard_present" in ACTIVE_BINDINGS_SQL
+    # the writer's lift classification counts only specialists' results
+    assert "unvalidated" not in wq.WQ_SOURCE_STATE_SQL and " u." not in wq.WQ_SOURCE_STATE_SQL
+    assert pending_hazard_from_row({}, "unvalidated_hazard_present") is True
+    assert (
+        pending_hazard_from_row({"unvalidated_hazard_present": False}, "unvalidated_hazard_present")
+        is False
+    )

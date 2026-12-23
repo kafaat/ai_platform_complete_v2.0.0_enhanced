@@ -80,6 +80,7 @@ from api.canonical_well_capability import (
     DECISION_GRADE_SAMPLE_QUALITIES,
     WQ_ELIGIBLE_SAMPLE_SQL,
     wq_pending_hazard_sql,
+    wq_unvalidated_hazard_sql,
 )
 from api.irrigation_capacity_reservation import (
     PeriodVolumeBudget,
@@ -108,7 +109,9 @@ DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 # Keep the tenant, sample selection and salinity evidence in the same statement.
 # DECISION-02: a decision-grade correction replaces the sample it names (WQ_ELIGIBLE_SAMPLE_SQL),
 # and a result above the limit awaiting its second approval, not older than the selected
-# sample, is reported as ``pending_hazard_present`` so the gate blocks without waiting.
+# sample, is reported as ``pending_hazard_present`` so the gate blocks without waiting. An
+# unvalidated (estimated/measured) reading above the limit newer than the selected sample is
+# ``unvalidated_hazard_present``: it blocks until a specialist's newer decision-grade result.
 ACTIVE_BINDINGS_SQL = f"""
 SELECT a.water_source_id,
        a.priority,
@@ -126,7 +129,8 @@ SELECT a.water_source_id,
            WHERE any_sample.tenant_id = a.tenant_id AND any_sample.water_source_id = a.water_source_id
              AND any_sample.sampled_at <= $2
        ) ELSE false END AS non_decision_grade_sample_present,
-       {wq_pending_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest.sampled_at")} AS pending_hazard_present
+       {wq_pending_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest.sampled_at")} AS pending_hazard_present,
+       {wq_unvalidated_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest.sampled_at")} AS unvalidated_hazard_present
 FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
@@ -266,9 +270,9 @@ def _sample_ion(value: Any) -> float | None:
     return ion
 
 
-def pending_hazard_from_row(row: Any) -> bool:
-    """DECISION-02: a row that cannot prove there is no pending hazard blocks."""
-    return row.get("pending_hazard_present", True) is not False
+def pending_hazard_from_row(row: Any, key: str = "pending_hazard_present") -> bool:
+    """DECISION-02: a row that cannot prove there is no pending or unvalidated hazard blocks."""
+    return row.get(key, True) is not False
 
 
 async def resolve_active_bindings(
@@ -305,6 +309,9 @@ async def resolve_active_bindings(
                 "water_quality": water_quality,
                 "non_decision_grade_sample_present": row["non_decision_grade_sample_present"],
                 "pending_hazard_present": pending_hazard_from_row(row),
+                "unvalidated_hazard_present": pending_hazard_from_row(
+                    row, "unvalidated_hazard_present"
+                ),
             }
         )
     return bindings

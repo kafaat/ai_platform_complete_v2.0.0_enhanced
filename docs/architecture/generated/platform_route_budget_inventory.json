@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 625
   },
-  "inventory_sha256": "892f121e06e45a6300c0efdf946ac7f06c2b84b01291bcd66eed5f7bccdfd71d",
+  "inventory_sha256": "84515bb2b9b414de42642f9e219e26e2c3c1c154bbdc6fafc821901d760b1954",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "1b5415ba1e08880af1c790c88f6203865701c0a490ecd058e14f33bfeb5bc1e1"
+    "policy_sha256": "704849ef32338c77c138c64196d7933ca98d4cc1959499f9a1685cfbce7cb754"
   },
   "routes": [
     {
@@ -3610,7 +3610,7 @@
     {
       "classification": "domain",
       "function": "irrigation_mpc_hourly_recommendation",
-      "line": 699,
+      "line": 700,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation",
       "source": "api/routers/irrigation_mpc.py"
@@ -3890,7 +3890,7 @@
     {
       "classification": "domain",
       "function": "reconcile_irrigation_execution",
-      "line": 743,
+      "line": 744,
       "method": "POST",
       "path": "/api/v1/irrigation/executions/reconcile",
       "source": "api/routers/irrigation_mpc.py"

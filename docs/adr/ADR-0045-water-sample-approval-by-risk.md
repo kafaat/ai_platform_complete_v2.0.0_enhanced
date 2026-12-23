@@ -70,6 +70,15 @@ No new route, table or migration. The table stays append-only.
    sample was invisible to the gate, which kept clearing on the older in-limit sample. A
    correction that raises EC above the limit therefore blocks at once; one that lowers it takes
    effect only after the second approval. A reader row without the column fails closed.
+7. **Unvalidated readings (owner, 2026-12-23, answer to this ADR's open question).** An
+   `estimated` or `measured` reading above the limit that is not a pending certified result also
+   stops use of the source: the reader reports `unvalidated_hazard_present` when such a reading is
+   strictly newer than the selected decision-grade sample, and the gate adds
+   `WATER_QUALITY_UNVALIDATED_HAZARD`. One specialist validates it with a decision-grade result
+   taken at the same time or later. That result is not "lifting a ban": the two-person rule
+   applies only to blocks made by a specialist's result (a decision-grade EC above the limit or a
+   pending certified one), so `WQ_SOURCE_STATE_SQL` does not count unvalidated readings. A reader
+   row without this column also fails closed.
 
 ## Alternatives considered
 
@@ -79,9 +88,11 @@ No new route, table or migration. The table stays append-only.
 - **The second specialist re-enters the values.** Rejected for now: a mismatch would need its
   own resolution path, and the approval is of the first specialist's certified result. It can be
   added later as a stricter check without changing the stored shape.
-- **Block on any newer `measured` sample above the limit, not only pending certified ones.**
-  Not done: any `IRRIGATION_MANAGE` caller could stop irrigation with an unvalidated reading.
-  This is an owner decision (below).
+- **Block only on pending certified results, not on unvalidated readings.** Considered first,
+  because any `IRRIGATION_MANAGE` caller can record a reading. The owner chose to block (item 7):
+  a block is never a permission, and one specialist clears it.
+- **Make clearing an unvalidated reading a two-person lift.** Rejected: the owner's decision says
+  a specialist validates it, and the reading carries no specialist's approval to overturn.
 
 ## Remaining scope of DECISION-02
 
@@ -91,5 +102,4 @@ No new route, table or migration. The table stays append-only.
   are not classified.
 - Two accounts of one person cannot be told apart: there is no identity link between accounts.
 - A pending result cannot be rejected explicitly; it is superseded by a newer two-person result.
-- Whether a bare `measured` result above the limit should also stop use is for the owner.
 - No user interface records or approves samples (WAT-11-WATER-QUALITY-ENTRY-UI).
