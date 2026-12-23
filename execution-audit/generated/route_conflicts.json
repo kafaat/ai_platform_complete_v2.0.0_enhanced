@@ -532,7 +532,7 @@
         },
         {
           "function": "metrics_endpoint",
-          "line": 50,
+          "line": 52,
           "method": "GET",
           "module": "services/guardrails-engine/routers/health.py",
           "path": "/metrics",
@@ -906,7 +906,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 58,
+          "line": 60,
           "method": "GET",
           "module": "services/guardrails-engine/routers/health.py",
           "path": "/runtime-identity",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1167,
-  "route_inventory_sha256": "2a679272b17759d0dbd3dc9420835f57bee23307bd19bd6bb1f657cf35959750",
+  "route_inventory_sha256": "e313471185bd0e2a3683df43f69084cb7a7f90575a126df436271eaa864535f6",
   "runtime_verified": false,
   "schema_version": 1
 }

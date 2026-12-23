@@ -1577,7 +1577,7 @@
   {
     "service": "guardrails-engine",
     "file": "services/guardrails-engine/routers/health.py",
-    "line": 50,
+    "line": 52,
     "method": "GET",
     "path": "/metrics",
     "handler": "metrics_endpoint",
@@ -1586,7 +1586,7 @@
   {
     "service": "guardrails-engine",
     "file": "services/guardrails-engine/routers/health.py",
-    "line": 58,
+    "line": 60,
     "method": "GET",
     "path": "/runtime-identity",
     "handler": "runtime_identity",
@@ -5501,7 +5501,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/field_ai_context.py",
-    "line": 655,
+    "line": 601,
     "method": "GET",
     "path": "/api/v1/fields/{field_id}/ai-context-pack",
     "handler": "field_ai_context_pack",
