@@ -23,6 +23,7 @@ from core.regional_bulletin import (
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api import platform_runtime
+from api.farm_scope import FARM_SCOPE_UNAVAILABLE, require_server_farm_scope
 from api.platform_runtime import require_permission, tenant_connection
 
 router = APIRouter()
@@ -55,11 +56,13 @@ def _farm_scope(user: UserSchema) -> list[str] | None:
     """Farms the caller may aggregate over: None means every farm of the tenant.
 
     RLS scopes the query to the tenant (and, under SAHOOL_FARM_SCOPE_ENFORCE, to granted farms).
-    This filter is the same rule in the router, read from ``core.authorization.farm_restriction``
-    so a hydrated scope is exact (an owner keeps every farm whatever its individual grants, a
-    hydrated non-owner without grants gets no farm) and the legacy unhydrated contract stays
-    (empty ``farm_ids_access`` = every farm). Farm-less fields are not farm-scoped (v287) and
-    stay in, which the SQL's ``f.farm_id IS NULL`` keeps."""
+    F180-N06 (ADR-0053): the scope comes from the server only (``require_server_farm_scope``
+    hydrates it inside the connection, whatever the flag), so an absent scope is refused, never
+    read as "every farm": an owner keeps every farm, a non-owner gets exactly its grants and no
+    grant means no farm. Farm-less fields are not farm-scoped (v287) and stay in, which the SQL's
+    ``f.farm_id IS NULL`` keeps."""
+    if not user.farm_scope_loaded:
+        raise HTTPException(status_code=503, detail=FARM_SCOPE_UNAVAILABLE)
     allowed = farm_restriction(user)
     return None if allowed is None else sorted(f for f in allowed if f)
 
@@ -85,6 +88,7 @@ async def regional_bulletin(
         }
     try:
         async with tenant_connection(user) as conn:
+            await require_server_farm_scope(conn, user)
             rows = await conn.fetch(_BULLETIN_SQL, _farm_scope(user))
     except HTTPException:
         raise

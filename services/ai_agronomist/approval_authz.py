@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Header, HTTPException
+from fastapi import HTTPException
 
 from . import approval
 from .agent_stores import SCOUTING_DRAFT_FIELDS, ApprovalStore, is_scoped_draft
@@ -71,12 +71,12 @@ def is_approver_role(x_user_role: str | None) -> bool:
     return (x_user_role or "").strip().lower() in APPROVER_ROLES
 
 
-def require_approver_role(
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
-) -> str:
-    if not is_approver_role(x_user_role):
+def require_approver_role(role: str | None) -> str:
+    """The approver's role, from the signed identity (``gateway_deps.verified_approver``), never
+    from an ``X-User-Role`` header the caller can write (F180 B3)."""
+    if not is_approver_role(role):
         raise HTTPException(status_code=403, detail="approver_role_required")
-    return (x_user_role or "").strip().lower()
+    return (role or "").strip().lower()
 
 
 def visible_pending(

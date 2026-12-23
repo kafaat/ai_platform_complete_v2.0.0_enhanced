@@ -56,6 +56,7 @@ from core.recommendation_bridge import (
     ContextPipelineError,
     EnrichedRecommendation,
     build_provenance,
+    deny_unloaded_farm_scope,
     enforce_pipeline,
 )
 from core.recommendation_engine import Recommendation, generate_recommendation
@@ -198,7 +199,9 @@ def orchestrate_recommendation(
 
     # 1. AUTHORIZATION — قبل أيّ حساب (Fail fast)
     perm = Permission.PESTICIDE_APPROVE if is_pesticide else Permission.RECOMMENDATION_REQUEST
-    auth_decision = authorize(user, perm, resource_tenant_id=tenant_id, farm_id=farm_id)
+    auth_decision = deny_unloaded_farm_scope(
+        authorize(user, perm, resource_tenant_id=tenant_id, farm_id=farm_id), user, farm_id
+    )
 
     rec_id = f"rec_{tenant_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 

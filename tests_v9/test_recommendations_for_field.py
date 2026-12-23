@@ -30,7 +30,15 @@ def test_for_field_chain_builds_validation_and_delivers(tmp_path):
     assert "quality_grade" in validation
     assert "missing_A" in validation
 
-    u = UserSchema(user_id="u1", tenant_id="t1", role=UserRole.AGRONOMIST, name_ar="م")
+    # F180-N06: the route loads the farm scope from the server before the core decides f1.
+    u = UserSchema(
+        user_id="u1",
+        tenant_id="t1",
+        role=UserRole.AGRONOMIST,
+        name_ar="م",
+        farm_ids_access=["f1"],
+        farm_scope_loaded=True,
+    )
     req = ApiRequest(
         user=u,
         payload={

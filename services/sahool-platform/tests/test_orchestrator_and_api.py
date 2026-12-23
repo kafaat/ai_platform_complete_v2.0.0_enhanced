@@ -18,8 +18,16 @@ from core.internal_orchestrator import orchestrate_recommendation, orchestrator_
 
 
 def _user(role=UserRole.AGRONOMIST, tenant="tnt_001", active=True):
+    # F180-N06: a farm is decided on the scope the server loaded; these cases are about other
+    # gates, so the user's loaded scope covers every farm of its tenant.
     return UserSchema(
-        user_id=f"u_{role.value}", tenant_id=tenant, role=role, name_ar="x", is_active=active
+        user_id=f"u_{role.value}",
+        tenant_id=tenant,
+        role=role,
+        name_ar="x",
+        is_active=active,
+        farm_scope_loaded=True,
+        farm_access_all=True,
     )
 
 
@@ -246,3 +254,39 @@ class TestRateLimitEndToEnd:
         r = handle_recommendation_request(req)
         assert r.status_code == 429
         assert "rate_limit" in r.body["error"]
+
+
+class TestOrchestratorFarmScopeFromTheServer:
+    """F180-N06 (ADR-0053): an absent farm scope never grants a farm (it meant every farm)."""
+
+    def _run(self, user, farm_id="frm_01"):
+        return orchestrate_recommendation(
+            user=user,
+            tenant_id="tnt_001",
+            farm_id=farm_id,
+            field_id="fld_03",
+            crop="wheat",
+            validation=_validation(),
+            field_state="ready",
+            current_indicators={"ndvi": 0.55},
+            district_id="al_bayda",
+        )
+
+    def test_an_unloaded_scope_refuses_the_farm(self):
+        for role in (UserRole.AGRONOMIST, UserRole.OWNER):
+            unloaded = UserSchema(user_id="u", tenant_id="tnt_001", role=role, name_ar="x")
+            result = self._run(unloaded)
+            assert not result.delivered
+            assert "F180-N06" in result.reason_ar
+
+    def test_a_loaded_scope_is_exact(self):
+        user = UserSchema(
+            user_id="u",
+            tenant_id="tnt_001",
+            role=UserRole.AGRONOMIST,
+            name_ar="x",
+            farm_ids_access=["frm_01"],
+            farm_scope_loaded=True,
+        )
+        assert self._run(user).delivered
+        assert not self._run(user, "frm_02").delivered

@@ -99,27 +99,28 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 36. Yield estimate from server evidence (W1-08, restricted role)
 37. Edge sync carries the verified tenant per request (W0-07, restricted role)
 38. Internal routes require a tenant assertion (W0-05, restricted role)
-39. Yield estimate is tenant-checked (W0-11, restricted role)
-40. Actuator command delivery state and v2 device acks (v238, R-C2, restricted role)
-41. Field and Water twins read the active season (restricted role)
-42. Field-season state reads its platform sources (restricted role)
-43. Historical weather ingest and replay over HTTP (two tenants, restricted role)
-44. Drawing topology validation and save on PostGIS over HTTP (restricted role)
-45. Canonical observations store (W1-11, v286, restricted role)
-46. Install pinned nats-server for the W3-01 outbox proof
-47. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
-48. Work order creates its field task and records the close outcome (G3, real-PG)
-49. Field task on an API-created field (G3, real-PG)
-50. Field task owner authority and outbox (DATA-01, restricted role)
-51. Governed learning proposals are reviewed under RLS (G14, real-PG)
-52. Weather save refuses a point outside the field (G1, real-PG)
-53. Farm ledger deducts a named inventory batch once (G6, real-PG)
-54. Equipment maintenance schedule (real-PG, restricted role)
-55. Feasibility from a stored hourly schedule (real-PG, restricted role)
-56. Owner-bound irrigation graph publication (real-PG, restricted role)
-57. Aquifer budget allocation (restricted role)
-58. Recommendation policy read rolls back to a savepoint (restricted role)
-59. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+39. Farm scope comes from the server (F180-N06, restricted role)
+40. Yield estimate is tenant-checked (W0-11, restricted role)
+41. Actuator command delivery state and v2 device acks (v238, R-C2, restricted role)
+42. Field and Water twins read the active season (restricted role)
+43. Field-season state reads its platform sources (restricted role)
+44. Historical weather ingest and replay over HTTP (two tenants, restricted role)
+45. Drawing topology validation and save on PostGIS over HTTP (restricted role)
+46. Canonical observations store (W1-11, v286, restricted role)
+47. Install pinned nats-server for the W3-01 outbox proof
+48. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
+49. Work order creates its field task and records the close outcome (G3, real-PG)
+50. Field task on an API-created field (G3, real-PG)
+51. Field task owner authority and outbox (DATA-01, restricted role)
+52. Governed learning proposals are reviewed under RLS (G14, real-PG)
+53. Weather save refuses a point outside the field (G1, real-PG)
+54. Farm ledger deducts a named inventory batch once (G6, real-PG)
+55. Equipment maintenance schedule (real-PG, restricted role)
+56. Feasibility from a stored hourly schedule (real-PG, restricted role)
+57. Owner-bound irrigation graph publication (real-PG, restricted role)
+58. Aquifer budget allocation (restricted role)
+59. Recommendation policy read rolls back to a savepoint (restricted role)
+60. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path
@@ -140,11 +141,11 @@ from `pg_roles`; either of the first two true fails the run. Steps, exit codes,
 switches, suites and role flags are recorded under `ci_certification_steps` in
 `lab_evidence.json`, and the verdict is `PASS` only when all of them pass.
 
-Step 35 downloads nats-server v2.15.0 from github.com into
+Step 45 downloads nats-server v2.15.0 from github.com into
 `/tmp/sahool-nats-server-v2.15.0/` and checks the sha256 that
 `notification-rollout.yml` pins. Without network to github.com, place the release
 tarball there as `nats-server.tar.gz` first: it is used only if it matches that
-digest, otherwise the step fails (and step 36 fails rather than skips).
+digest, otherwise the step fails (and step 46 fails rather than skips).
 
 ## What it does not cover
 

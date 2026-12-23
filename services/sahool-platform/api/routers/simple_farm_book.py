@@ -10,13 +10,14 @@ from datetime import date
 from decimal import Decimal
 
 from core import farm_operations_ledger as ledger_core
-from core.authorization import Permission, authorize
+from core.authorization import Permission, authorize, farm_restriction
 from core.canonical_schemas import UserSchema
 from core.simple_farm_book import entries_csv, monthly_pdf, summarize_entries
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 
 from api.farm_ledger_amounts import BOOK_ENTRY_FIELD, BOOK_ENTRY_LINK_JOIN, BOOK_ENTRY_TASK
+from api.farm_scope import require_server_farm_scope
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
@@ -167,22 +168,33 @@ def _receipt_field_refusal(document_field: str | None, entry_field: str | None) 
     return None if document == entry else "receipt_field_mismatch"
 
 
+def _on_farm(user: UserSchema, permission: Permission, farm_id: str | None) -> bool:
+    """``permission`` on ``farm_id`` with the farm scope the server gave the user.
+
+    F180-N06 (ADR-0053): a farm is decided only on a scope hydrated from the server
+    (``require_server_farm_scope``); an absent scope is a refusal, never "every farm".
+    """
+    if farm_id is not None and not user.farm_scope_loaded:
+        return False
+    return authorize(user, permission, farm_id=farm_id).allowed
+
+
 def _may_link_receipt(user: UserSchema, farm_id: str | None) -> bool:
     """Linking a document is reading it: ``DOCUMENT_VIEW`` on the entry's farm.
 
-    ``authorize`` checks the role and ``farm_ids_access``, so a user limited to other farms
-    cannot attach a document to this farm's book.
+    ``authorize`` checks the role and the server-given farm scope, so a user limited to other
+    farms cannot attach a document to this farm's book.
     """
-    return authorize(user, Permission.DOCUMENT_VIEW, farm_id=farm_id).allowed
+    return _on_farm(user, Permission.DOCUMENT_VIEW, farm_id)
 
 
 def _may_write_on_farm(user: UserSchema, farm_id: str | None) -> bool:
-    """``ACTIVITY_EXECUTE`` on the entry's farm: the role and ``farm_ids_access``.
+    """``ACTIVITY_EXECUTE`` on the entry's farm: the role and the server-given farm scope.
 
     The route dependency checks the role only; a user limited to some farms of the tenant
     could otherwise write entries on every farm.
     """
-    return authorize(user, Permission.ACTIVITY_EXECUTE, farm_id=farm_id).allowed
+    return _on_farm(user, Permission.ACTIVITY_EXECUTE, farm_id)
 
 
 async def _assert_receipt(conn, tenant_id: str, req: SimpleEntryIn, user: UserSchema) -> None:
@@ -440,8 +452,6 @@ async def create_entry(
         raise HTTPException(status_code=422, detail="only_payment_can_settle_entry")
     if req.reverses_entry_id and req.entry_type == "payment":
         raise HTTPException(status_code=422, detail="payment_cannot_be_a_reversal")
-    if not _may_write_on_farm(user, req.farm_id):
-        raise HTTPException(status_code=403, detail="farm_access_denied")
     entry_id = "fbe_" + uuid.uuid4().hex[:18]
     tenant_id = str(user.tenant_id)
     request_digest = hashlib.sha256(
@@ -454,6 +464,10 @@ async def create_entry(
     replayed = False
     try:
         async with tenant_connection(user) as conn:
+            # The farm is authorised on the server-given scope before anything is read.
+            await require_server_farm_scope(conn, user)
+            if not _may_write_on_farm(user, req.farm_id):
+                raise HTTPException(status_code=403, detail="farm_access_denied")
             async with conn.transaction():
                 # Serialize identical operation keys before checking settlement/reversal state.
                 await conn.execute(
@@ -591,6 +605,24 @@ def _entry_filters(
     return " AND ".join(clauses), args
 
 
+_ENTRY_FARM = "(CASE WHEN orig.entry_id IS NULL THEN e.farm_id ELSE orig.farm_id END)"
+
+
+async def _farm_scoped(conn, user: UserSchema, where: str, args: list) -> tuple[str, list]:
+    """Limit a read to the farms the server gives ``user`` (F180-N06, ADR-0053).
+
+    The scope is hydrated from ``farm_access_grants`` whatever the operator flag says; an absent
+    scope never reads as every farm. The owner keeps every farm; any other role sees exactly
+    its granted farms (none: no farm). Farm-less entries are not farm-scoped (v287) and stay.
+    """
+    await require_server_farm_scope(conn, user)
+    allowed = farm_restriction(user)
+    if allowed is None:
+        return where, args
+    args = [*args, sorted(f for f in allowed if f)]
+    return f"{where} AND ({_ENTRY_FARM} IS NULL OR {_ENTRY_FARM} = ANY(${len(args)}::text[]))", args
+
+
 async def _fetch_entries(conn, where: str, args: list, *, limit: int | None = None) -> list[dict]:
     limit_sql = ""
     query_args = list(args)
@@ -644,6 +676,7 @@ async def list_entries(
         date_to=date_to,
     )
     async with tenant_connection(user) as conn:
+        where, args = await _farm_scoped(conn, user, where, args)
         if field_id:
             await _assert_field_in_tenant(conn, field_id)
         items = await _fetch_entries(conn, where, args, limit=2000)
@@ -681,6 +714,7 @@ async def monthly_report(
     args.append(end)
     where += f" AND e.occurred_on<${len(args)}"
     async with tenant_connection(user) as conn:
+        where, args = await _farm_scoped(conn, user, where, args)
         if field_id:
             await _assert_field_in_tenant(conn, field_id)
         entries = await _fetch_entries(conn, where, args)
@@ -718,6 +752,7 @@ async def book_balances(
         date_to=as_of,
     )
     async with tenant_connection(user) as conn:
+        where, args = await _farm_scoped(conn, user, where, args)
         entries = await _fetch_entries(conn, where, args)
     return {
         "as_of": as_of.isoformat() if as_of else None,
@@ -748,6 +783,7 @@ async def export_book(
     args.append(end)
     where += f" AND e.occurred_on<${len(args)}"
     async with tenant_connection(user) as conn:
+        where, args = await _farm_scoped(conn, user, where, args)
         entries = await _fetch_entries(conn, where, args)
     if format == "csv":
         body = entries_csv(entries)

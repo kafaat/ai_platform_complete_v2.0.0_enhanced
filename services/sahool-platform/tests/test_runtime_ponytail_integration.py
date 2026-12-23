@@ -3,7 +3,17 @@ from core.canonical_schemas import UserRole, UserSchema
 
 
 def _user(role=UserRole.AGRONOMIST, tenant="tnt_001"):
-    return UserSchema(user_id="u", tenant_id=tenant, role=role, name_ar="x", is_active=True)
+    # F180-N06: a farm is decided on the scope the server loaded; these cases are about other
+    # gates, so the user's loaded scope covers every farm of its tenant.
+    return UserSchema(
+        user_id="u",
+        tenant_id=tenant,
+        role=role,
+        name_ar="x",
+        is_active=True,
+        farm_scope_loaded=True,
+        farm_access_all=True,
+    )
 
 
 def _validation(**extra):
