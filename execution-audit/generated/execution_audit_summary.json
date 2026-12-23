@@ -4,7 +4,7 @@
   "runtime_verified": false,
   "python_files_parsed": 2456,
   "route_handlers": 1108,
-  "call_edges": 141208,
+  "call_edges": 141209,
   "registration_or_dynamic_import_edges": 1190,
   "unresolved_decorator_edges": 2340,
   "dead_code_candidates": 701,

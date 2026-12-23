@@ -28,7 +28,7 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from api.alert_models import _ALERT_SEVERITIES
 from api.api_models import NotificationPreferences
@@ -466,9 +466,20 @@ async def notification_delivery_attempt(
     One route for both steps, so the agent's write path costs a single entry in the
     platform route budget.
     """
+    model = DeliveryClaimRequest if req.action == "claim" else DeliveryReportRequest
+    try:
+        step = model.model_validate(req.payload)
+    except ValidationError as e:
+        # The payload is validated here, not by FastAPI, so a malformed one is mapped to the
+        # same 422 a malformed body gets, not left to escape as a 500.
+        detail = [
+            {"loc": ["body", "payload", *err["loc"]], "msg": err["msg"], "type": err["type"]}
+            for err in e.errors(include_url=False)
+        ]
+        raise HTTPException(status_code=422, detail=detail) from e
     if req.action == "claim":
-        return await claim_notification_delivery(DeliveryClaimRequest(**req.payload), request)
-    return await report_notification_delivery(DeliveryReportRequest(**req.payload), request)
+        return await claim_notification_delivery(step, request)
+    return await report_notification_delivery(step, request)
 
 
 # ─── بثّ حيّ (WebSocket) — اشتراك مستأجِر + مصادقة داخل القناة (fail-closed) ───────

@@ -30635,7 +30635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fe9017918c0b5a4e19569a8de4166589bce28572d031c5ae92c5407a3c005754"
+          "content": "239e35c792e083859b49d366b11f0b103c6e4f9c3e67ab75ce98a800dea2d01d"
         }
       ],
       "name": "services/sahool-platform/api/routers/notifications.py",

@@ -32,7 +32,7 @@
       "raw": 3696
     },
     "test_dependency_files": 2336,
-    "test_dependency_edges": 7365,
+    "test_dependency_edges": 7369,
     "test_dependency_bounded_files": 1365,
     "test_dependency_unresolved_relations": 22
   },
@@ -87095,12 +87095,12 @@
         {
           "source": "services/auth/main.py",
           "kind": "loader",
-          "line": 95
+          "line": 135
         },
         {
           "source": "tests_v9/service_module.py",
           "kind": "import",
-          "line": 24
+          "line": 28
         }
       ],
       "unresolved": []
@@ -102459,17 +102459,32 @@
         {
           "source": "agents/notification/agent.py",
           "kind": "loader",
-          "line": 24
+          "line": 25
         },
         {
           "source": "agents/notification/agent.py",
           "kind": "source_read",
-          "line": 25
+          "line": 26
+        },
+        {
+          "source": "services/sahool-platform/api/main.py",
+          "kind": "import",
+          "line": 523
+        },
+        {
+          "source": "services/sahool-platform/api/routers/__init__.py",
+          "kind": "import",
+          "line": 524
+        },
+        {
+          "source": "services/sahool-platform/api/routers/notifications.py",
+          "kind": "import",
+          "line": 524
         },
         {
           "source": "shared/notification_delivery_state.py",
           "kind": "import",
-          "line": 187
+          "line": 188
         }
       ],
       "unresolved": []
@@ -102523,6 +102538,11 @@
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
           "line": 94
+        },
+        {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 499
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",

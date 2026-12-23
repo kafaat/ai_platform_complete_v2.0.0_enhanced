@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import time
+from datetime import UTC
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -507,3 +508,133 @@ async def test_telegram_html_escapes_event_supplied_text(agent, monkeypatch):
     assert text.startswith("<b>&lt;a href='x'&gt;t&lt;/a&gt;</b>\n")
     assert "1 &lt; 2 &amp; 3 &gt; 2" in text
     assert "• &lt;i&gt;k&lt;/i&gt;: &lt;b&gt;v&lt;/b&gt;" in text
+
+
+# ── DW-01: the platform's attempt route (claim/report), without a database ───────────────────
+PLATFORM = ROOT / "services" / "sahool-platform"
+
+
+@pytest.fixture
+def notifications_router():
+    import sys
+
+    if str(PLATFORM) not in sys.path:
+        sys.path.insert(0, str(PLATFORM))
+    import api.main  # noqa: F401 - the router's models are rebuilt by the app import
+    from api.routers import notifications
+
+    return notifications
+
+
+@pytest.mark.parametrize(
+    ("action", "payload"),
+    [
+        ("claim", {"tenant_id": TENANT, "channel": "push"}),  # no alert_key
+        ("report", {}),
+        # The claim duration cap: an attempt may hold a row for at most ten minutes.
+        ("claim", {"tenant_id": TENANT, "alert_key": "k", "channel": "push", "claim_seconds": 601}),
+        ("claim", {"tenant_id": TENANT, "alert_key": "k", "channel": "push", "claim_seconds": 4}),
+    ],
+)
+async def test_a_malformed_attempt_payload_is_422_not_500(notifications_router, action, payload):
+    """The payload is validated inside the handler; a pydantic error escaping it was a 500."""
+    from fastapi import HTTPException
+
+    req = notifications_router.DeliveryAttemptRequest(action=action, payload=payload)
+    with pytest.raises(HTTPException) as exc:
+        await notifications_router.notification_delivery_attempt(req, request=None)
+    assert exc.value.status_code == 422, exc.value.detail
+    assert all(e["loc"][:2] == ["body", "payload"] for e in exc.value.detail), exc.value.detail
+
+
+async def test_the_python_claim_check_refuses_a_wrong_token_on_its_own(
+    notifications_router, monkeypatch
+):
+    """Each claim layer alone: here the SQL layer is stubbed to accept any token, so only the
+    handler's own comparison stands between a stale/forged token and a write. Its live twin,
+    with the SQL layer alone, is in test_notification_delivery_transitions_live_pg.py."""
+    from contextlib import asynccontextmanager
+    from datetime import datetime
+
+    from fastapi import HTTPException
+
+    N = notifications_router
+    held = "00000000-0000-0000-0000-0000000000aa"
+    sent: list[str] = []
+
+    class Conn:
+        async def fetchrow(self, sql, *args):
+            sent.append(sql)
+            if "FOR UPDATE" in sql:
+                return {"status": "queued", "error": None, "claim_token": held}
+            # A report statement that does not check the token: it writes for anyone.
+            return {"delivery_id": 1, "status": "sent", "updated_at": datetime.now(UTC)}
+
+        async def execute(self, sql, *args):
+            sent.append(sql)
+
+    @asynccontextmanager
+    async def connection(_actor):
+        yield Conn()
+
+    events = AsyncMock()
+    monkeypatch.setattr(N, "tenant_connection", connection)
+    monkeypatch.setattr(N, "verify_platform_internal_tenant", lambda _r, t: t)
+    monkeypatch.setattr(N, "_emit_domain_event", events)
+    req = N.DeliveryReportRequest(
+        tenant_id=TENANT,
+        alert_key="k",
+        channel="push",
+        claim_token="00000000-0000-0000-0000-0000000000bb",
+        status="sent",
+    )
+    with pytest.raises(HTTPException) as exc:
+        await N.report_notification_delivery(req, None)
+    assert (exc.value.status_code, exc.value.detail) == (409, "notification_delivery_claim_lost")
+    assert N._REPORT_SQL not in sent, "the report statement ran for a token that holds no claim"
+    assert not any(s.lstrip().upper().startswith("UPDATE") for s in sent), sent
+    events.assert_not_awaited()
+
+    # The holder's own token goes through the same stub: the refusal above is the check, not
+    # the stub.
+    sent.clear()
+    out = await N.report_notification_delivery(req.model_copy(update={"claim_token": held}), None)
+    assert out == {"written": True, "status": "sent"}, out
+
+
+async def test_the_agent_cannot_report_delivered(notifications_router, monkeypatch):
+    """`delivered` is the user's receipt (the public route), never the agent's report: refused
+    with 422 before any statement, even when the claim token is the holder's."""
+    from contextlib import asynccontextmanager
+    from datetime import datetime
+
+    from fastapi import HTTPException
+
+    N = notifications_router
+    held = "00000000-0000-0000-0000-0000000000aa"
+    sent: list[str] = []
+
+    class Conn:
+        async def fetchrow(self, sql, *args):
+            sent.append(sql)
+            if "FOR UPDATE" in sql:
+                return {"status": "queued", "error": None, "claim_token": held}
+            return {"delivery_id": 1, "status": args[4], "updated_at": datetime.now(UTC)}
+
+        async def execute(self, sql, *args):
+            sent.append(sql)
+
+    @asynccontextmanager
+    async def connection(_actor):
+        yield Conn()
+
+    monkeypatch.setattr(N, "tenant_connection", connection)
+    monkeypatch.setattr(N, "verify_platform_internal_tenant", lambda _r, t: t)
+    monkeypatch.setattr(N, "_emit_domain_event", AsyncMock())
+    req = N.DeliveryReportRequest(
+        tenant_id=TENANT, alert_key="k", channel="push", claim_token=held, status="delivered"
+    )
+    with pytest.raises(HTTPException) as exc:
+        await N.report_notification_delivery(req, None)
+    assert (exc.value.status_code, exc.value.detail) == (422, "agent_reports_sent_or_failed_only")
+    assert sent == [], sent

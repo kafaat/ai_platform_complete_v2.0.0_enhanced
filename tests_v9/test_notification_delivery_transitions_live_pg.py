@@ -470,11 +470,86 @@ def test_only_the_claim_holder_can_report(monkeypatch):
         before = await live.row(live.tenant_a, key)
         with pytest.raises(HTTPException) as exc:
             await _report(notifications, live.tenant_a, key, str(uuid.uuid4()), "sent")
-        assert exc.value.status_code == 409
+        assert (exc.value.status_code, exc.value.detail) == (
+            409,
+            "notification_delivery_claim_lost",
+        ), exc.value.detail
         assert (await live.row(live.tenant_a, key))["status"] == before["status"] == "queued"
+        # A wrong token neither writes nor frees the holder's claim.
+        still = await live.owner.fetchval(
+            "SELECT claim_token::text FROM notification_delivery "
+            "WHERE tenant_id=$1::uuid AND alert_key=$2",
+            live.tenant_a,
+            key,
+        )
+        assert still == claim["claim_token"], "a wrong-token report released the holder's claim"
         # The tenant boundary: the same key and token in another tenant finds no claim.
         with pytest.raises(HTTPException):
             await _report(notifications, live.tenant_b, key, claim["claim_token"], "sent")
+
+    _run(case, monkeypatch)
+
+
+def test_the_report_statement_alone_refuses_a_token_that_holds_no_claim(monkeypatch):
+    """Each claim layer alone: REPORT_SQL itself, without the handler's Python comparison in
+    front of it, writes nothing for a wrong token, as the restricted role under RLS."""
+    from shared.notification_delivery_state import REPORT_SQL
+
+    async def case(live, notifications):
+        from api.platform_runtime import tenant_connection
+
+        monkeypatch.setattr(notifications, "verify_platform_internal_tenant", lambda _r, t: t)
+        key = "claim:sql-only"
+        claim = await _claim(notifications, live.tenant_a, key)
+        before = await live.row(live.tenant_a, key)
+        async with tenant_connection(_user(live.tenant_a)) as conn:
+            wrong = await conn.fetchrow(
+                REPORT_SQL, live.tenant_a, key, "push", str(uuid.uuid4()), "sent", None
+            )
+        assert wrong is None, "REPORT_SQL wrote for a token that holds no claim"
+        after = await live.owner.fetchrow(
+            "SELECT status, updated_at, claim_token::text AS t FROM notification_delivery "
+            "WHERE tenant_id=$1::uuid AND alert_key=$2",
+            live.tenant_a,
+            key,
+        )
+        assert (after["status"], after["updated_at"], after["t"]) == (
+            "queued",
+            before["updated_at"],
+            claim["claim_token"],
+        )
+        async with tenant_connection(_user(live.tenant_a)) as conn:
+            right = await conn.fetchrow(
+                REPORT_SQL, live.tenant_a, key, "push", claim["claim_token"], "sent", None
+            )
+        assert right is not None and right["status"] == "sent"
+
+    _run(case, monkeypatch)
+
+
+def test_a_claim_token_and_its_expiry_are_set_and_cleared_together(monkeypatch):
+    """v313's ck_notification_delivery_claim_pair: a token without an expiry (a claim that
+    never lapses) or an expiry without a token is refused by the table, whoever writes."""
+
+    async def case(live, notifications):
+        key = "claim:pair"
+        await live.seed(live.tenant_a, key, "queued")
+        refused = {}
+        for label, assignment in (
+            ("token only", "claim_token = gen_random_uuid()"),
+            ("expiry only", "claimed_until = now() + interval '1 minute'"),
+        ):
+            try:
+                await live.owner.execute(
+                    f"UPDATE notification_delivery SET {assignment} "
+                    "WHERE tenant_id=$1::uuid AND alert_key=$2",
+                    live.tenant_a,
+                    key,
+                )
+                refused[label] = None
+            except asyncpg.CheckViolationError as exc:
+                refused[label] = exc.constraint_name
+        assert refused == dict.fromkeys(refused, "ck_notification_delivery_claim_pair"), refused
 
     _run(case, monkeypatch)
 
