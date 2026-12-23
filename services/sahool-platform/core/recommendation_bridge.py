@@ -37,7 +37,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
-from core.authorization import Permission, authorize, is_safety_critical_permission
+from core.authorization import (
+    FARM_SCOPE_NOT_FROM_SERVER_AR,
+    Permission,
+    authorize,
+    is_safety_critical_permission,
+)
 from core.canonical_schemas import UserSchema
 from core.cross_reference_finder import (
     SearchContext,
@@ -131,6 +136,16 @@ def enrich_with_context(
     }
 
 
+def deny_unloaded_farm_scope(decision, user: UserSchema, farm_id: str | None):
+    """F180-N06 (ADR-0053): a farm is decided only on a scope the server loaded
+    (``api.farm_scope.require_server_farm_scope``); an absent scope refuses, never "every farm".
+    ``farm_id`` empty or None is not farm-scoped."""
+    if farm_id and not user.farm_scope_loaded and decision.allowed:
+        decision.allowed = False
+        decision.reason_ar = FARM_SCOPE_NOT_FROM_SERVER_AR
+    return decision
+
+
 def authorize_and_deliver(
     user: UserSchema,
     enriched_rec: dict,
@@ -145,7 +160,12 @@ def authorize_and_deliver(
     # تحديد الصلاحية المطلوبة
     perm = Permission.PESTICIDE_APPROVE if is_pesticide else Permission.RECOMMENDATION_REQUEST
 
-    decision = authorize(user, perm, resource_tenant_id=tenant_id, farm_id=farm_id)
+    decision = deny_unloaded_farm_scope(
+        # An empty farm_id is a request without a farm, like None (ADR-0053, section 4).
+        authorize(user, perm, resource_tenant_id=tenant_id, farm_id=farm_id or None),
+        user,
+        farm_id,
+    )
 
     # توليد rec_id قابل للتتبّع
     rec_id = (

@@ -29,7 +29,7 @@ BASE = os.path.dirname(os.path.dirname(__file__))
 # admin — لها RLS مُنطّق بالمستأجِر مع هروب خدمة (نمط audit_log/v87)، فلا قراءة عابرة للمستأجرين.
 _AUTH_DOMAIN_TABLES = {
     "users",
-    "audit_log",
+    "auth_audit_log",  # DW-03 (v314): auth's own append-only audit; it no longer writes audit_log
     "invitations",
     "mfa_recovery_codes",
     "mfa_audit_events",

@@ -32,13 +32,17 @@ def test_sharing_key_revocation_requires_owner_permission_and_rls_scope():
 
 
 def test_market_reservations_remain_issued_by_the_authoritative_market_owner():
-    market = _source("services/mcp_servers/market_server.py")
-    assert "async def _reserve_from_harvest_lot(" in market
-    assert "FOR UPDATE" in market
-    assert "status = 'active'" in market
+    # DW-02: the platform owns market_sales_listings; the lot lock, the remainder check and the
+    # insert run in its transaction, and the MCP server only calls it.
     custody = _source("services/sahool-platform/api/routers/harvest_traceability.py")
+    assert "async def _reserve_from_harvest_lot(" in custody
+    assert "FOR UPDATE" in custody
+    assert "status = 'active'" in custody
     assert "async def _listing_reservation(" in custody
     assert "reserved_kg=reserved_kg" in custody
+    market = _source("services/mcp_servers/market_server.py")
+    assert "INSERT INTO market_sales_listings" not in market
+    assert "await _platform_create_listing(" in market
 
 
 def test_revoke_capability_handshake_is_fail_closed_for_legacy_backend():

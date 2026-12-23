@@ -396,16 +396,88 @@
           "channels": [],
           "evidence": [
             {
-              "path": "services/sahool-platform/api/service_token_auth.py",
-              "line": 121,
+              "path": "shared/security/gateway_deps.py",
+              "line": 185,
               "needle": "first = client.set(replay_key, \"1\", nx=True, ex=70)",
               "why": "SET NX EX"
             },
             {
-              "path": "services/sahool-platform/api/service_token_auth.py",
-              "line": 112,
-              "needle": "redis_url = os.getenv(\"PLATFORM_TENANT_ASSERTION_REDIS_URL\", \"\")",
+              "path": "shared/security/gateway_deps.py",
+              "line": 166,
+              "needle": "return os.getenv(f\"{self.prefix}_REDIS_URL\", \"\")",
               "why": "client env: PLATFORM_TENANT_ASSERTION_REDIS_URL"
+            },
+            {
+              "path": "shared/security/service_tenant_assertion.py",
+              "line": 33,
+              "needle": "return f\"sahool:tenant-assertion:{digest}\"",
+              "why": "key (replay_key)"
+            }
+          ]
+        },
+        "sahool-knowledge-graph": {
+          "password_env": "REDIS_KNOWLEDGE_GRAPH_PASSWORD",
+          "client_env": "KNOWLEDGE_GRAPH_TENANT_ASSERTION_REDIS_URL",
+          "db": 7,
+          "basis": "derived",
+          "note": "F180-N06 (ADR-0053): replay store for the tenant assertions this service verifies on GET /v1/edges and POST /graphql. Same SET NX EX contract and key prefix as sahool-platform-assertion, on its own db.",
+          "commands": [
+            "ping",
+            "select",
+            "set"
+          ],
+          "keys": [
+            "sahool:tenant-assertion:*"
+          ],
+          "channels": [],
+          "evidence": [
+            {
+              "path": "shared/security/gateway_deps.py",
+              "line": 185,
+              "needle": "first = client.set(replay_key, \"1\", nx=True, ex=70)",
+              "why": "SET NX EX"
+            },
+            {
+              "path": "shared/security/gateway_deps.py",
+              "line": 166,
+              "needle": "return os.getenv(f\"{self.prefix}_REDIS_URL\", \"\")",
+              "why": "client env: KNOWLEDGE_GRAPH_TENANT_ASSERTION_REDIS_URL"
+            },
+            {
+              "path": "shared/security/service_tenant_assertion.py",
+              "line": 33,
+              "needle": "return f\"sahool:tenant-assertion:{digest}\"",
+              "why": "key (replay_key)"
+            }
+          ]
+        },
+        "sahool-rag-retrieval": {
+          "password_env": "REDIS_RAG_RETRIEVAL_PASSWORD",
+          "client_env": "RAG_RETRIEVAL_TENANT_ASSERTION_REDIS_URL",
+          "db": 8,
+          "basis": "derived",
+          "note": "F180-N06 (ADR-0053): replay store for the tenant assertions this service verifies on POST /v1/search and /v1/ingest. Same SET NX EX contract and key prefix as sahool-platform-assertion, on its own db.",
+          "commands": [
+            "ping",
+            "select",
+            "set"
+          ],
+          "keys": [
+            "sahool:tenant-assertion:*"
+          ],
+          "channels": [],
+          "evidence": [
+            {
+              "path": "shared/security/gateway_deps.py",
+              "line": 185,
+              "needle": "first = client.set(replay_key, \"1\", nx=True, ex=70)",
+              "why": "SET NX EX"
+            },
+            {
+              "path": "shared/security/gateway_deps.py",
+              "line": 166,
+              "needle": "return os.getenv(f\"{self.prefix}_REDIS_URL\", \"\")",
+              "why": "client env: RAG_RETRIEVAL_TENANT_ASSERTION_REDIS_URL"
             },
             {
               "path": "shared/security/service_tenant_assertion.py",

@@ -54,6 +54,24 @@ def _vector_size(collection_info: dict) -> int:
     return int(vectors["size"])
 
 
+def _signed_tenant(tenant_id: str) -> dict[str, str]:
+    """The signed tenant rag-retrieval requires (F180-N06, ADR-0053) when its hop key is in the
+    environment; without the key the receiver accepts the bare header in development only."""
+    key = os.getenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY", "")
+    if not key:
+        return {}
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    return tenant_assertion_headers(
+        key=key,
+        key_id=os.getenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID", "current"),
+        service="sahool-platform",
+        tenant_id=tenant_id,
+        method="POST",
+        path="/v1/search",
+    )
+
+
 def run_probe(
     *,
     tenant_id: str,
@@ -105,7 +123,11 @@ def run_probe(
         canonical = _post(
             f"{retrieval_url.rstrip('/')}/v1/search",
             {"tenant_id": tenant_id, "query": query, "final_k": final_k},
-            {"X-Tenant-Id": tenant_id, "X-Agent-Token": service_token},
+            {
+                "X-Tenant-Id": tenant_id,
+                "X-Agent-Token": service_token,
+                **_signed_tenant(tenant_id),
+            },
         ).get("annotations", [])
         d = {
             _fp(str((r.get("payload") or {}).get("page_content") or ""))

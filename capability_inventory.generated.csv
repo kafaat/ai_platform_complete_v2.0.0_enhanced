@@ -119,11 +119,12 @@ erp-bridge.readyz.capabilities,query,erp-bridge,GET /v1/readyz/capabilities,,rou
 erp-bridge.suppliers,query,erp-bridge,GET /v1/suppliers,,route,False
 erp-bridge.sync,command,erp-bridge,POST /v1/sync,,route,False
 erp-bridge.webhook.odoo,command,erp-bridge,POST /v1/webhook/odoo,,route,False
+field-management-service.internal.field-tasks.events,mixed,field-management-service,GET /internal/field-tasks/events|POST /internal/field-tasks/events/ack,,route,False
 field-management-service.internal.field-tasks.farm-book,command,field-management-service,POST /internal/field-tasks/farm-book/entries/{entry_id}/task,,route,False
 field-management-service.internal.field-tasks.fields,mixed,field-management-service,GET /internal/field-tasks/fields/{field_id}/inspection-assignees|GET /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task|GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff|GET /internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-context|GET /internal/field-tasks/fields/{field_id}/verification-assessments/{assessment_id}|GET /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}|POST /internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task|POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept|POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/finding|POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/reassign|POST /internal/field-tasks/fields/{field_id}/tasks/{task_id}/verification-links|POST /internal/field-tasks/fields/{field_id}/verification-deliveries/{delivery_id}/deliver|POST /internal/field-tasks/fields/{field_id}/verification-links/{link_id}/assessments,,route,False
 field-management-service.internal.field-tasks.scouting,mixed,field-management-service,GET /internal/field-tasks/scouting|POST /internal/field-tasks/scouting,,route,False
 field-management-service.internal.field-tasks.scouting-drafts,command,field-management-service,POST /internal/field-tasks/scouting-drafts/requests|POST /internal/field-tasks/scouting-drafts/{approval_id}/persist,,route,False
-field-management-service.internal.field-tasks.tasks,query,field-management-service,GET /internal/field-tasks/tasks/{task_id}/cost-trace,,route,False
+field-management-service.internal.field-tasks.tasks,mixed,field-management-service,GET /internal/field-tasks/tasks/{task_id}/cost-trace|PATCH /internal/field-tasks/tasks/{task_id}|POST /internal/field-tasks/tasks,,route,False
 field-management-service.internal.fields,query,field-management-service,GET /internal/fields,,route,False
 field-management-service.internal.fields.field_id,query,field-management-service,GET /internal/fields/{field_id},,route,False
 field-management-service.internal.scouting-drafts.reviewer-check,command,field-management-service,POST /internal/scouting-drafts/reviewer-check,,route,False
@@ -536,6 +537,8 @@ sahool-platform.indicators.readyz,query,sahool-platform,GET /api/indicators/read
 sahool-platform.indices.coverage-report,query,sahool-platform,GET /api/v1/indices/coverage-report,frontend,route,False
 sahool-platform.internal.events.ai-advice,command,sahool-platform,POST /internal/events/ai-advice,frontend,route,False
 sahool-platform.internal.fields.field_id,query,sahool-platform,GET /internal/fields/{field_id}/state,frontend,route,False
+sahool-platform.internal.market.sales-listings,command,sahool-platform,POST /internal/market/sales-listings,frontend,route,False
+sahool-platform.internal.notifications.delivery,command,sahool-platform,POST /internal/notifications/delivery/attempts,frontend,route,False
 sahool-platform.introduction.candidates,query,sahool-platform,GET /api/v1/introduction/candidates,frontend,route,False
 sahool-platform.introduction.card,query,sahool-platform,GET /api/v1/introduction/card,frontend,route,False
 sahool-platform.introduction.field-fit,command,sahool-platform,POST /api/v1/introduction/field-fit,frontend,route,False

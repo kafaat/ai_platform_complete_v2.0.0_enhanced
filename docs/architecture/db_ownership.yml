@@ -91,6 +91,12 @@ tables:
     writers: [sahool-platform]
     readers: []
     source: "migrations/v9_auth_improvements.sql"
+  # DW-03: auth's own append-only audit (v314).
+  auth_audit_log:
+    owner: auth
+    writers: [auth]
+    readers: []
+    source: "migrations/v314_auth_audit_log.sql"
   automation_rules:
     owner: sahool-platform
     writers: [sahool-platform]
@@ -197,7 +203,7 @@ tables:
   custody_chain_events:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: [mcp_servers]  # v278: the market server sums a lot's sales before listing it
+    readers: []  # DW-02: the remainder check moved into the platform with the listing write
     source: "migrations/v65_harvest_traceability.sql, migrations/v278_harvest_custody_integrity.sql"
   decision_policies:
     owner: agriai-engine
@@ -607,6 +613,12 @@ tables:
     writers: [raster-service]
     readers: [sahool-platform]
     source: "migrations/v60_event_snapshots.sql"
+  field_task_event_outbox:
+    owner: field-management-service
+    writers: [field-management-service]
+    readers: []
+    # DATA-01 PR-1; relayed by PR-2
+    source: "migrations/v315_field_task_event_outbox.sql"
   field_tasks:
     legacy_write_scope:
       status: pending_owner_cutover
@@ -617,21 +629,17 @@ tables:
       observed_writer_sites:
         field-management-service:
         - services/field-management-service/fm_scouting_tasks.py
+        - services/field-management-service/fm_task_authority.py
         - services/field-management-service/fm_task_inspection.py
-        sahool-platform:
-        - services/sahool-platform/api/routers/tasks.py
-        - services/sahool-platform/api/routers/weather.py
       observed_operations:
         services/field-management-service/fm_scouting_tasks.py:
           INSERT: 1
+        services/field-management-service/fm_task_authority.py:  # DATA-01 PR-1: the owner API
+          INSERT: 1
+          UPDATE: 1
         services/field-management-service/fm_task_inspection.py:
           INSERT: 1
           UPDATE: 1
-        services/sahool-platform/api/routers/tasks.py:
-          INSERT: 1
-          UPDATE: 1
-        services/sahool-platform/api/routers/weather.py:
-          INSERT: 1
       closure_criteria:
       - Route platform task updates, weather-plan task creation and optional work-order task creation through owner
         APIs.
@@ -778,7 +786,7 @@ tables:
   harvest_lots:
     owner: sahool-platform
     writers: [sahool-platform]
-    readers: [mcp_servers]  # v278: a sales listing is checked against the lot it names
+    readers: []  # DW-02: the lot lock moved into the platform with the listing write
     source: "migrations/v65_harvest_traceability.sql, migrations/v278_harvest_custody_integrity.sql"
   imagery_automation_fields:
     owner: raster-service
@@ -1316,6 +1324,13 @@ tables:
     writers: [sahool-platform]
     readers: []
     source: "services/sahool-platform/storage/lite_store.py"
+  user_specialty_events:
+    # F180-N04 (v317, ADR-0052): append-only specialty grants keyed by the JWT sub; the platform's
+    # rbac router is the only writer (owner context, enforced by RLS) and the only reader.
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: []
+    source: "migrations/v317_user_specialty_grants.sql"
   users:
     owner: sahool-platform
     writers: [sahool-platform]

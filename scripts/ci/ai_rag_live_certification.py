@@ -80,6 +80,24 @@ class HTTPResult:
     text: str
 
 
+def _signed_tenant(tenant_id: str) -> dict[str, str]:
+    """The signed tenant rag-retrieval requires (F180-N06, ADR-0053) when its hop key is in the
+    environment; without the key the receiver accepts the bare header in development only."""
+    key = os.getenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY", "")
+    if not key:
+        return {}
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    return tenant_assertion_headers(
+        key=key,
+        key_id=os.getenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID", "current"),
+        service="sahool-platform",
+        tenant_id=tenant_id,
+        method="POST",
+        path="/v1/search",
+    )
+
+
 def _request(
     method: str,
     url: str,
@@ -527,7 +545,11 @@ def certify(
         "POST",
         f"{rag_url.rstrip('/')}/v1/search",
         payload={"tenant_id": tenant_id + "-other", "query": hybrid_query, "final_k": 5},
-        headers={"X-Tenant-Id": tenant_id, "X-Agent-Token": os.getenv("SAHOOL_AGENT_TOKEN", "")},
+        headers={
+            "X-Tenant-Id": tenant_id,
+            "X-Agent-Token": os.getenv("SAHOOL_AGENT_TOKEN", ""),
+            **_signed_tenant(tenant_id),
+        },
         timeout_s=timeout_s,
     )
     checks.append(
@@ -543,6 +565,7 @@ def certify(
         headers={
             "X-Tenant-Id": GLOBAL_REFERENCE_TENANT,
             "X-Agent-Token": os.getenv("SAHOOL_AGENT_TOKEN", ""),
+            **_signed_tenant(GLOBAL_REFERENCE_TENANT),
         },
         timeout_s=timeout_s,
     )
@@ -565,7 +588,11 @@ def certify(
             "field_id": field_id,
             "crop": crop,
         },
-        headers={"X-Tenant-Id": tenant_id, "X-Agent-Token": os.getenv("SAHOOL_AGENT_TOKEN", "")},
+        headers={
+            "X-Tenant-Id": tenant_id,
+            "X-Agent-Token": os.getenv("SAHOOL_AGENT_TOKEN", ""),
+            **_signed_tenant(tenant_id),
+        },
         timeout_s=timeout_s,
     )
     annotations = (hybrid.body or {}).get("annotations") if hybrid.status == 200 else None

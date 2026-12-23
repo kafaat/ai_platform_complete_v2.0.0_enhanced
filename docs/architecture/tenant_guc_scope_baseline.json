@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "92935a7d8ba54accfaf6118bf76eaf6ec657adce",
+  "measured_on": "895db21d4dda31d10eaf9f790c453cb292e21437",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "07f249ae11c6f8d3d6315059cf6c5dd6cb60faa2cbd7f04531fcced10f1b85c6",
+  "measurement_input_digest": "68716bdafeb9e9db39152c9887f0c8874f2c2ba2fde24728eeeb582470e6177b",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "cbe15b72aac8879c7e5241c1db9ca810dbbbef5910a671d864163f5ff2872f42",
+  "measurement_basis_digest": "675a37659ff70d96dd40b82c90bc615b7831c977db84275eb058b9d3d45bc034",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -12,7 +12,7 @@
     },
     {
       "path": "agents/notification/agent.py",
-      "sha256": "6f46e3039377d3f7febb19d5a8d70e58084afa461f4b9bc392b88e47940bfe3a"
+      "sha256": "4902de922e45924c27026cf923c52bc65ce79e3b474e42194c8a31f6c3ecb32a"
     },
     {
       "path": "scripts/advisor_ndvi_projection.py",
@@ -68,7 +68,7 @@
     },
     {
       "path": "services/auth/main.py",
-      "sha256": "5a10b6ee0dc8db5222c04481791bda0404b51bd97c4d728bbd8b42b23a522d08"
+      "sha256": "fe90e464479fe69c4d401d7af7f695eabacfe0c41b9330758df64acc29457738"
     },
     {
       "path": "services/decision-service/observation_context.py",
@@ -76,7 +76,7 @@
     },
     {
       "path": "services/decision-service/persistence.py",
-      "sha256": "d01945fae049205fb9b503f3369fd01c2aecbdf0a7fe8d06d153359b8cf65e2a"
+      "sha256": "04d1eeec7b236f383c70a342c1200d1cae722179d841a65669ba16f42b77112b"
     },
     {
       "path": "services/field-management-service/fm_gateway.py",
@@ -87,12 +87,16 @@
       "sha256": "bf6da82335255da04cb19de56cc8ce329b03b9884d8c506346286c941d61232c"
     },
     {
+      "path": "services/field-management-service/fm_task_authority.py",
+      "sha256": "aecf1e3de5292cb6e560f1b2ef8f9ba6cfa2e2ff0d412a52518728c4daf40e42"
+    },
+    {
       "path": "services/field-management-service/fm_verification.py",
       "sha256": "e3489f7ca8d099b7f86f0944e7156a17044d57bf850733cf7769eceab0ff7c5d"
     },
     {
       "path": "services/field-management-service/main.py",
-      "sha256": "6284ad0b7bc2e9ebf9ce1b7eaa2f341672745d9e390f383e6344dfa42b94d662"
+      "sha256": "e5d4803dd252bad62b63119edcd86849a3052813b74a6bff2c27e9545bc0decd"
     },
     {
       "path": "services/guardrails-engine/human_in_loop.py",
@@ -108,7 +112,7 @@
     },
     {
       "path": "services/mcp_servers/market_server.py",
-      "sha256": "b73b5feb111c9d12d26607e56827f35d885a3b7bef0715b9e7a446bebdaeca38"
+      "sha256": "35a08ae0c5b6526ac30c868af5ab9ee773a95cda6dad38f44a78f684f060a9bc"
     },
     {
       "path": "services/mcp_servers/shared/oauth_middleware.py",
@@ -164,7 +168,7 @@
     },
     {
       "path": "services/sahool-platform/api/farm_scope.py",
-      "sha256": "5c1e447ae2d625f5e3a01c2d56a36dd28c50a759e799bdb069e579822484eb37"
+      "sha256": "eff6d0e029e54e2fd9a0988a983477efa3d126a7dacaf627bbae6aafc061edc2"
     },
     {
       "path": "services/sahool-platform/api/imagery_automation.py",
@@ -193,6 +197,10 @@
     {
       "path": "services/sahool-platform/api/routers/break_glass.py",
       "sha256": "608869184437b67c83f24345dd3730aff91015d55545ee5675e292b468adb914"
+    },
+    {
+      "path": "services/sahool-platform/api/routers/tasks.py",
+      "sha256": "70888466d6f3a663d8a8a1601ce08e1dacb862f6ee59d20a7e287fadd017d357"
     },
     {
       "path": "services/sahool-platform/core/tenant_audit.py",
@@ -299,6 +307,7 @@
     "app.current_role",
     "app.current_tenant",
     "app.current_tenant_id",
+    "app.current_user_id",
     "app.current_worker",
     "app.enforce_farm_scope",
     "app.tenant_id",

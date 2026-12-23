@@ -85,14 +85,22 @@ def test_session_permission_projection_uses_canonical_policy(role, active):
 async def test_facade_review_posts_to_review_path(monkeypatch):
     seen = {}
 
-    async def fake_post(path, payload, *, tenant_id=None, reviewed_by=None, timeout_s=20.0):
+    async def fake_post(
+        path, payload, *, tenant_id=None, reviewed_by=None, approver_authorization=None
+    ):
         seen.update(path=path, tenant_id=tenant_id, reviewed_by=reviewed_by, payload=payload)
+        seen["token"] = approver_authorization
         return {"authoritative": True, "persisted": True}
 
     monkeypatch.setattr(client, "decision_post_json", fake_post)
     out = await client.review_decision(
-        "dec_9", {"action": "approve"}, tenant_id="t1", reviewed_by="rev-1"
+        "dec_9",
+        {"action": "approve"},
+        tenant_id="t1",
+        reviewed_by="rev-1",
+        approver_authorization="Bearer user-jwt",
     )
+    assert seen["token"] == "Bearer user-jwt"
     assert out["authoritative"] is True
     assert seen["path"] == "/v1/decisions/dec_9/review"
     assert seen["tenant_id"] == "t1" and seen["reviewed_by"] == "rev-1"

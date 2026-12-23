@@ -36,6 +36,7 @@ shapely==2.0.6
 opentelemetry-sdk==1.45.2
 opentelemetry-exporter-otlp-proto-http==1.45.2
 opentelemetry-instrumentation-fastapi==0.66b2
+PyJWT[crypto]==2.15.0
 
 # --- services/auth/requirements.txt ---
 fastapi==0.136.3
@@ -60,6 +61,7 @@ httpx==0.28.1
 pydantic==2.13.4
 asyncpg==0.30.0
 redis>=5.0.0
+PyJWT[crypto]==2.15.0
 
 # --- services/edge-inference/requirements-common.txt ---
 fastapi==0.136.3
@@ -123,6 +125,8 @@ fastapi==0.136.3
 uvicorn[standard]==0.30.6
 pydantic==2.13.4
 psycopg[binary]==3.3.6
+PyJWT[crypto]==2.15.0
+redis==5.3.1
 
 # --- services/local-ai-rag/requirements.txt ---
 fastapi==0.136.3
@@ -171,6 +175,7 @@ fastapi==0.136.3
 uvicorn[standard]==0.30.6
 pydantic==2.13.4
 PyJWT[crypto]==2.15.0
+redis==5.3.1
 
 # --- services/raster-service/requirements.txt ---
 fastapi==0.136.3

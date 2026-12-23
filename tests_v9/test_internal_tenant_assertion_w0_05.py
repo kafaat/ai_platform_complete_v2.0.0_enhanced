@@ -382,3 +382,92 @@ def test_edge_sync_without_service_headers_still_needs_a_bearer(app_mod):
     with pytest.raises(HTTPException) as exc:
         edge_sync_actor(_edge_request({}), authorization=None)
     assert exc.value.status_code == 401, exc.value.detail
+
+
+# ── DW-01 / DW-02: the two single-writer routes take the tenant only from the assertion ─────
+#
+# Over HTTP and the real handlers. A refusal must happen before any tenant connection opens
+# (the 503 "database not enabled" proof above), so deleting `verify_platform_internal_tenant`
+# from a handler turns each 401/403 below into that 503.
+DELIVERY_PATH = "/internal/notifications/delivery/attempts"
+LISTING_PATH = "/internal/market/sales-listings"
+
+
+def _delivery_body(tenant: str, action: str = "claim"):
+    payload = {"tenant_id": tenant, "alert_key": "dw01-k", "channel": "push"}
+    if action == "report":
+        payload.update(claim_token="00000000-0000-0000-0000-000000000001", status="sent")
+    return {"action": action, "payload": payload}
+
+
+def _listing_body(tenant: str):
+    return {"tenant_id": tenant, "crop_type": "wheat", "quantity_kg": 1, "price_per_kg_usd": 1}
+
+
+_SINGLE_WRITER_ROUTES = [
+    pytest.param(DELIVERY_PATH, "notification-agent", lambda t: _delivery_body(t), id="claim"),
+    pytest.param(
+        DELIVERY_PATH, "notification-agent", lambda t: _delivery_body(t, "report"), id="report"
+    ),
+    pytest.param(LISTING_PATH, "market-mcp", _listing_body, id="listing"),
+]
+
+
+@pytest.mark.parametrize(("path", "service", "body"), _SINGLE_WRITER_ROUTES)
+def test_single_writer_route_refuses_a_body_tenant_the_caller_did_not_sign(
+    client, path, service, body
+):
+    headers = {"X-Agent-Token": TOKEN, **_signed(TENANT_A, path, "POST", service=service)}
+    r = client.post(path, json=body(TENANT_B), headers=headers)
+    assert r.status_code == 403, r.text
+    assert not _reached_db(r), f"tenant B was reached with an assertion for A: {r.text}"
+
+
+@pytest.mark.parametrize(("path", "service", "body"), _SINGLE_WRITER_ROUTES)
+def test_single_writer_route_refuses_an_assertion_signed_for_the_other_route(
+    client, path, service, body
+):
+    other = LISTING_PATH if path == DELIVERY_PATH else DELIVERY_PATH
+    headers = {"X-Agent-Token": TOKEN, **_signed(TENANT_A, other, "POST", service=service)}
+    r = client.post(path, json=body(TENANT_A), headers=headers)
+    assert r.status_code == 403, r.text
+    assert not _reached_db(r), r.text
+
+
+@pytest.mark.parametrize(("path", "service", "body"), _SINGLE_WRITER_ROUTES)
+def test_single_writer_route_with_the_service_token_alone_is_401(client, path, service, body):
+    r = client.post(path, json=body(TENANT_A), headers={"X-Agent-Token": TOKEN})
+    assert r.status_code == 401, r.text
+    assert not _reached_db(r), r.text
+
+
+@pytest.mark.parametrize(("path", "service", "body"), _SINGLE_WRITER_ROUTES)
+def test_single_writer_route_lets_its_own_caller_through_for_the_signed_tenant(
+    client, path, service, body
+):
+    """Pins the platform-internal default allowlist for the two writers (ADR-0043): removing
+    `notification-agent` or `market-mcp` from it turns this 503 into 403 caller_not_allowed."""
+    headers = {"X-Agent-Token": TOKEN, **_signed(TENANT_A, path, "POST", service=service)}
+    r = client.post(path, json=body(TENANT_A), headers=headers)
+    assert _reached_db(r), f"{service} with a valid assertion must reach the DB: {r.text}"
+
+
+def test_platform_internal_default_callers_include_the_two_single_writers(monkeypatch):
+    from api.service_token_auth import PLATFORM_INTERNAL
+
+    monkeypatch.delenv("PLATFORM_INTERNAL_ALLOWED_CALLERS", raising=False)
+    callers = PLATFORM_INTERNAL.allowed_callers()
+    assert {"notification-agent", "market-mcp"} <= callers, callers
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"quantity_kg": 0}, {"quantity_kg": -1}, {"price_per_kg_usd": 0}, {"quantity_kg": "nan"}],
+)
+def test_internal_listing_refuses_a_non_positive_or_non_finite_amount_before_the_db(
+    client, overrides
+):
+    headers = {"X-Agent-Token": TOKEN, **_signed(TENANT_A, LISTING_PATH, "POST", "market-mcp")}
+    r = client.post(LISTING_PATH, json={**_listing_body(TENANT_A), **overrides}, headers=headers)
+    assert r.status_code == 422, r.text
+    assert not _reached_db(r), r.text

@@ -46,7 +46,7 @@ from shared.security.tenant_assertion_headers import (
     TenantAssertionError,
     tenant_assertion_headers,
 )
-from tests_v9.service_module import load_service_main
+from tests_v9.service_module import load_service_main, received_request
 from tests_v9.test_rag_document_revision_withdrawal import Qdrant, pq
 
 pytestmark = pytest.mark.unit
@@ -68,6 +68,8 @@ OWNER = {
 }
 
 _COMPILED = {
+    "RAG_RETRIEVAL_CALLER",
+    "_rag_retrieval_headers",
     "ingest_documents",
     "_bind_field_scope",
     "_document_metadata",
@@ -124,6 +126,8 @@ class Stack:
 
         self.ns = {
             "re": re,
+            # No assertion key: the bare-tenant development hop (signing: the carrier wiring test).
+            "os": types.SimpleNamespace(getenv=lambda _name, default="": default),
             "hashlib": hashlib,
             "unicodedata": unicodedata,
             "Mapping": collections.abc.Mapping,
@@ -192,6 +196,7 @@ class Stack:
         try:
             out = await self.rag.ingest(
                 self.rag.IngestRequest(**body),
+                received_request("/v1/ingest", request.headers),
                 x_tenant_id=request.headers["X-Tenant-Id"],
                 _token=None,
             )
@@ -498,7 +503,10 @@ def test_the_canonical_mixed_revision_guard_is_unchanged(tmp_path):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(
             stack.rag.ingest(
-                stack.rag.IngestRequest(chunks=chunks), x_tenant_id="tenant-a", _token=None
+                stack.rag.IngestRequest(chunks=chunks),
+                received_request("/v1/ingest", {"X-Tenant-Id": "tenant-a"}),
+                x_tenant_id="tenant-a",
+                _token=None,
             )
         )
     assert exc.value.status_code == 422

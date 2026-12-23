@@ -39,8 +39,9 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from shared.fcm import fcm_push_active, send_push
 from shared.nats_stream_contract import STREAM_NAME
 from shared.notification_consumers import SUBSCRIPTIONS, queue_name, validate_queue
-from shared.notification_delivery_state import transition_guard_sql
 from shared.security.access_tokens import access_token_verification_key, verify_access_token
+from shared.security.service_tenant_assertion import TenantAssertionError
+from shared.security.tenant_assertion_headers import tenant_assertion_headers
 from shared.security.trusted_tenant import service_token_ok
 from shared.tracing import configure_tracing
 
@@ -361,70 +362,83 @@ def _delivery_key(data: dict) -> str:
     return f"notification:{identity}:user:{data.get('user_id', '')}"
 
 
-# Channel outcome write, guarded by the one delivery state machine shared with the platform
-# receipt route (shared/notification_delivery_state.py; lab follow-up on #1468). RETURNING
-# tells a written row from a refused or replayed one.
-_DELIVERY_UPDATE_SQL = (
-    "UPDATE notification_delivery SET status=$4, error=$5, updated_at=now() "
-    "WHERE tenant_id=$1::uuid AND alert_key=$2 AND channel=$3 AND "
-    + transition_guard_sql("status", "$4", "error", "$5")
-    + " RETURNING status"
-)
+# DW-01: the platform owns notification_delivery. The agent no longer writes it: it claims a
+# row through the platform, sends, and reports the outcome (one route in
+# services/sahool-platform/api/routers/notifications.py, claim columns in v313). The claim
+# replaces the row lock this function used to hold across the provider call.
+PLATFORM_URL = os.getenv("PLATFORM_URL", "http://sahool-platform:8000")
+PLATFORM_ASSERTION_SERVICE = "notification-agent"
+_ATTEMPTS_PATH = "/internal/notifications/delivery/attempts"
+
+
+async def _platform_delivery_call(tenant: str, action: str, body: dict) -> dict:
+    """One signed call to the platform's delivery routes. Any failure keeps the message owed."""
+    key = os.getenv("PLATFORM_TENANT_ASSERTION_KEY", "")
+    token = os.getenv("SAHOOL_AGENT_TOKEN", "")
+    if not key or not token:
+        raise DeliveryUnavailable("notification_platform_credentials_missing")
+    try:
+        headers = tenant_assertion_headers(
+            key=key,
+            key_id=os.getenv("PLATFORM_TENANT_ASSERTION_KEY_ID", "current"),
+            service=PLATFORM_ASSERTION_SERVICE,
+            tenant_id=tenant,
+            method="POST",
+            path=_ATTEMPTS_PATH,
+        )
+    except TenantAssertionError as exc:
+        raise DeliveryUnavailable("notification_platform_assertion_failed") from exc
+    headers["X-Agent-Token"] = token
+    try:
+        async with httpx.AsyncClient(timeout=10.0, trust_env=False) as client:
+            resp = await client.post(
+                PLATFORM_URL.rstrip("/") + _ATTEMPTS_PATH,
+                json={"action": action, "payload": body},
+                headers=headers,
+            )
+    except httpx.HTTPError as exc:
+        raise DeliveryUnavailable("notification_platform_unreachable") from exc
+    if resp.status_code == 409:
+        raise DeliveryUnavailable(str(resp.json().get("detail") or "notification_receipt_conflict"))
+    if resp.status_code != 200:
+        raise DeliveryUnavailable(f"notification_platform_http_{resp.status_code}")
+    return resp.json()
 
 
 async def _deliver_channel(data: dict, channel: str, send=None, reason: str | None = None) -> None:
-    """Use existing tenant-scoped receipts to skip already successful channels.
+    """Claim the channel's receipt through the platform, send once, and report the outcome.
 
-    The database row lock serializes redeliveries. Provider acceptance followed
-    by a crash before commit can still repeat a send: this is at-least-once, not
-    a claim of exactly-once delivery at external providers.
+    A row already sent or delivered is skipped. A row another attempt holds is retried later
+    (the message stays owed). Provider acceptance followed by a crash before the report can
+    still repeat a send once the claim lapses: this is at-least-once, not exactly-once.
     """
     tenant = data.get("tenant_id")
     if not tenant:
         raise InvalidNotification("notification_tenant_required")
-    key = _delivery_key(data)
-    failed = False
-    async with _tenant_connection(str(tenant), str(data.get("user_id", ""))) as conn:
-        await conn.execute(
-            "INSERT INTO notification_delivery (tenant_id, alert_key, channel, status, error) "
-            "VALUES ($1::uuid, $2, $3, 'queued', $4) "
-            "ON CONFLICT (tenant_id, alert_key, channel) DO NOTHING",
-            str(tenant),
-            key,
-            channel,
-            reason,
-        )
-        status = await conn.fetchval(
-            "SELECT status FROM notification_delivery "
-            "WHERE tenant_id=$1::uuid AND alert_key=$2 AND channel=$3 FOR UPDATE",
-            str(tenant),
-            key,
-            channel,
-        )
-        if status is None:
-            raise DeliveryUnavailable("notification_receipt_unavailable")
-        if status in {"sent", "delivered"} or send is None:
-            return
-        try:
-            sent = await send()
-        except Exception:
-            sent = False
-        failed = not sent
-        wanted = "sent" if sent else "failed"
-        # The same transition rule as the platform receipt route, applied by PostgreSQL:
-        # a move the rule refuses writes nothing, whatever was checked above.
-        written = await conn.fetchval(
-            _DELIVERY_UPDATE_SQL,
-            str(tenant),
-            key,
-            channel,
-            wanted,
-            None if sent else "provider_delivery_failed",
-        )
-        # `failed` again with the same reason is a replay: no write, as in the route.
-        if written is None and not (status == wanted == "failed"):
-            raise DeliveryUnavailable("notification_receipt_transition_refused")
-    if failed:
+    tenant = str(tenant)
+    scope = {"tenant_id": tenant, "alert_key": _delivery_key(data), "channel": channel}
+    claim = await _platform_delivery_call(
+        tenant, "claim", {**scope, "reason": reason, "record_only": send is None}
+    )
+    if send is None or claim.get("status") in {"sent", "delivered"}:
+        return
+    if not claim.get("claimed"):
+        raise DeliveryUnavailable("notification_delivery_claimed_elsewhere")
+    try:
+        sent = await send()
+    except Exception:
+        sent = False
+    await _platform_delivery_call(
+        tenant,
+        "report",
+        {
+            **scope,
+            "claim_token": claim["claim_token"],
+            "status": "sent" if sent else "failed",
+            "error": None if sent else "provider_delivery_failed",
+        },
+    )
+    if not sent:
         raise DeliveryUnavailable(f"{channel}_delivery_failed")
 
 

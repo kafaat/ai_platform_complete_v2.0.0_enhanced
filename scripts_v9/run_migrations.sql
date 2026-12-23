@@ -739,9 +739,17 @@
 \i migrations/v311_imagery_tracking_snapshot.sql
 \echo '═══ 297. v312_water_quality_sample_ions.sql ═══'
 \i migrations/v312_water_quality_sample_ions.sql
-\echo '═══ 298. v309_weather_registration_per_tenant.sql ═══'
+\echo '═══ 298. v313_notification_delivery_claims.sql ═══'
+\i migrations/v313_notification_delivery_claims.sql
+\echo '═══ 299. v314_auth_audit_log.sql ═══'
+\i migrations/v314_auth_audit_log.sql
+\echo '═══ 300. v315_field_task_event_outbox.sql ═══'
+\i migrations/v315_field_task_event_outbox.sql
+\echo '═══ 301. v317_user_specialty_grants.sql ═══'
+\i migrations/v317_user_specialty_grants.sql
+\echo '═══ 302. v309_weather_registration_per_tenant.sql ═══'
 \i migrations/v309_weather_registration_per_tenant.sql
-\echo '═══ 299. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 303. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 300. v206_rls_final_hardening.sql ═══'
+\echo '═══ 304. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

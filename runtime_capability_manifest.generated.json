@@ -99,7 +99,7 @@
       "wiring_disposition": "consumed"
     },
     {
-      "capability_count": 8,
+      "capability_count": 9,
       "component_id": "field-management-service",
       "domain": "fields-internal",
       "status": {
@@ -365,7 +365,7 @@
       "wiring_disposition": "consumed"
     },
     {
-      "capability_count": 513,
+      "capability_count": 515,
       "component_id": "sahool-platform",
       "domain": "platform-core",
       "status": {
@@ -519,7 +519,7 @@
       "wiring_disposition": "consumed"
     }
   ],
-  "fingerprint": "080da489a683fd973b6729679e95ad42e45085a2cbf6333cde2adc01815e179d",
+  "fingerprint": "9f508e085a925bbf44e541f2ba61da75d9a714c997208b34b3af1e9f99026fec",
   "note": "static declaration only — configured/activated require live readiness; the UI must degrade on live /readyz, never on this file alone",
   "schema": "sahool.runtime_capability_manifest.v1"
 }

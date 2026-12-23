@@ -3164,6 +3164,14 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v313_notification_delivery_claims.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v317_user_specialty_grants.down.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },
@@ -5436,6 +5444,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/decision-service/tests/test_specialist_review_separation.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/decision-service/tests/test_w4_05_model_lifecycle_feed_live_pg.py",
     "kind": "tests"
   },
@@ -5558,6 +5570,10 @@
   {
     "path": "services/field-management-service/fm_verification_contracts.py",
     "kind": "backend"
+  },
+  {
+    "path": "services/field-management-service/test_fm_task_authority_live_pg.py",
+    "kind": "tests"
   },
   {
     "path": "services/field-segmentation/__init__.py",
@@ -5785,10 +5801,6 @@
   },
   {
     "path": "services/local-ai-rag/init_retry.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/local-ai-rag/main.py",
     "kind": "backend"
   },
   {
@@ -9872,10 +9884,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_orchestrator_and_api.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_outbox_backoff.py",
     "kind": "tests"
   },
@@ -10088,10 +10096,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_recommendation_bridge.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_recommendation_engine.py",
     "kind": "tests"
   },
@@ -10265,6 +10269,10 @@
   },
   {
     "path": "services/sahool-platform/tests/test_spatial_sync_geometry_revision_contract.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_specialty_authority.py",
     "kind": "tests"
   },
   {
@@ -11786,6 +11794,10 @@
   {
     "path": "tests/test_workflow_inventory.py",
     "kind": "tests"
+  },
+  {
+    "path": "tests_v9/fixtures/v318_event_identity_and_trace_threads.sql",
+    "kind": "database"
   },
   {
     "path": "tests_v9/golden_advisor/test_advisor_golden_eval.py",

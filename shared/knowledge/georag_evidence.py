@@ -18,10 +18,38 @@ from typing import Any
 
 import httpx
 
+from shared.security.tenant_assertion_headers import (
+    TenantAssertionError,
+    tenant_assertion_headers,
+)
+
 SCHEMA = "sahool.georag_evidence.v1"
 GLOBAL_REFERENCE_TENANT = "__global__"
 _PROVENANCE = ("source_uri", "source_revision", "content_digest")
 _UNAVAILABLE = "georag_retrieval_unavailable"
+_SEARCH_PATH = "/v1/search"
+# F180-N06 (ADR-0053): rag-retrieval no longer lets the shared service token choose the tenant.
+# The platform signs the W0-05 tenant assertion for the tenant it verified, one per request.
+_ASSERTION_SERVICE = "sahool-platform"
+
+
+def _signed_tenant_headers(tenant_id: str) -> dict[str, str] | None:
+    """Fresh assertion headers for one search, ``{}`` when no key is configured (the receiver's
+    development mode), ``None`` when the configured key or tenant cannot sign."""
+    key = os.getenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY", "")
+    if not key:
+        return {}
+    try:
+        return tenant_assertion_headers(
+            key=key,
+            key_id=os.getenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID", "current"),
+            service=_ASSERTION_SERVICE,
+            tenant_id=tenant_id,
+            method="POST",
+            path=_SEARCH_PATH,
+        )
+    except TenantAssertionError:
+        return None
 
 
 def _digest(value: Any) -> str:
@@ -245,9 +273,12 @@ def fetch_annotations(
     """POST rag-retrieval ``/v1/search``; any failure → ([], reason) — never raises."""
     if base_url is None:
         base_url = os.getenv("RAG_RETRIEVAL_URL", "http://sahool-rag-retrieval:8000")
+    signed = _signed_tenant_headers(tenant_id)
+    if signed is None:
+        return [], _UNAVAILABLE
     try:
         response = httpx.post(
-            base_url.rstrip("/") + "/v1/search",
+            base_url.rstrip("/") + _SEARCH_PATH,
             json={
                 "tenant_id": tenant_id,
                 "field_id": field_id,
@@ -256,7 +287,7 @@ def fetch_annotations(
                 "region": region,
                 "final_k": final_k,
             },
-            headers={"X-Tenant-Id": tenant_id, **(headers or {})},
+            headers={"X-Tenant-Id": tenant_id, **(headers or {}), **signed},
             timeout=timeout_s,
             follow_redirects=False,
         )

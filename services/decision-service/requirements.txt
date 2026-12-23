@@ -13,3 +13,6 @@ asyncpg==0.30.0
 # يُستورَد كسولاً بلا إعلان، فالحاوية تُقلِع خضراء ثمّ يفشل أوّل طلب مربوط بالهويّة
 # بـModuleNotFoundError يظهر «مخزن الإعادة غير متاح» — DECISION-SERVICE-REDIS-DEPENDENCY-GAP-01.
 redis>=5.0.0
+
+# The approver's access token, verified in this service (main.py:_signed_reviewer, ADR-0053).
+PyJWT[crypto]==2.15.0

@@ -44,6 +44,8 @@ _NAMES = {
     "_PUBLICATION_IN_DOUBT",
     "_CANONICAL_INGEST_TIMEOUT_S",
     "_request_never_sent",
+    "RAG_RETRIEVAL_CALLER",
+    "_rag_retrieval_headers",
 }
 
 
@@ -78,6 +80,7 @@ def _compile(post):
 
     ns: dict = {
         "asyncio": asyncio,
+        "os": SimpleNamespace(getenv=lambda _name, default="": default),  # no assertion key
         "asynccontextmanager": asynccontextmanager,
         "hashlib": hashlib,
         "Path": Path,

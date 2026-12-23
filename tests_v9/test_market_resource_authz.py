@@ -300,22 +300,17 @@ async def test_sales_listing_defaults_ungraded_and_emits_no_dead_trace_url(mkt):
     market_server, authz = mkt
     captured: list = []
 
-    class _CaptureConn:
-        async def fetchval(self, sql, *args):
-            if "INSERT INTO market_sales_listings" in sql:
-                captured.append(args)
-            return "44444444-4444-4444-4444-444444444444"
-
-    @contextlib.asynccontextmanager
-    async def _tc(tenant_id):
-        yield _CaptureConn()
+    # DW-02: the listing is written by the platform; capture what is sent to it.
+    async def _owner(body):
+        captured.append(body)
+        return {"listing_id": "44444444-4444-4444-4444-444444444444", "status": "active"}
 
     async def _visible(batch_id, tenant_id):
         return True
 
     authz.batch_visible_under_tenant = _visible
-    saved_tc = market_server.tenant_connection
-    market_server.tenant_connection = _tc
+    saved_tc = market_server._platform_create_listing
+    market_server._platform_create_listing = _owner
     try:
         out = await market_server.tool_create_sales_listing(
             {
@@ -327,8 +322,8 @@ async def test_sales_listing_defaults_ungraded_and_emits_no_dead_trace_url(mkt):
             }
         )
     finally:
-        market_server.tenant_connection = saved_tc
-    grade = captured[0][5]  # (tenant, batch, crop, qty, price, grade, …)
+        market_server._platform_create_listing = saved_tc
+    grade = captured[0]["quality_grade"]
     assert grade == "ungraded"
     assert out["qr_trace_url"] is None
 

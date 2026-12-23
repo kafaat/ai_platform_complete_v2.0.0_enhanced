@@ -2,3 +2,5 @@ fastapi==0.136.3
 uvicorn[standard]==0.30.6
 pydantic==2.13.4
 psycopg[binary]==3.3.6
+PyJWT[crypto]==2.15.0  # F180-N06: verifies gateway users' access tokens (shared.security.access_tokens), as rag-retrieval
+redis==5.3.1  # F180-N06: tenant-assertion nonce store (KNOWLEDGE_GRAPH_TENANT_ASSERTION_REDIS_URL)

@@ -1107,7 +1107,7 @@ jobs:
             run_group services/agriai-engine/tests/test_agriai_engine_static_route_smoke.py
             run_group services/ai_agronomist/test_ai_field_memory_v49.py services/ai_agronomist/test_ai_outcome_loop.py
             run_group services/auth/tests/test_router_decomposition_guard.py
-            run_group services/decision-service/tests/test_correlation_http_projection.py services/decision-service/tests/test_decision_provenance_integrity.py services/decision-service/tests/test_eligibility_assessment_policy.py services/decision-service/tests/test_execution_plan_boundary_normalisation.py services/decision-service/tests/test_manual_irrigation_source_binding.py services/decision-service/tests/test_migration_runner_readonly.py services/decision-service/tests/test_outcome_reconcile.py services/decision-service/tests/test_tenant_boundary_migration_static.py services/decision-service/tests/test_decision_tenant_tables_force_rls_static.py services/decision-service/tests/test_tenant_binding_force_rls.py
+            run_group services/decision-service/tests/test_correlation_http_projection.py services/decision-service/tests/test_decision_provenance_integrity.py services/decision-service/tests/test_eligibility_assessment_policy.py services/decision-service/tests/test_execution_plan_boundary_normalisation.py services/decision-service/tests/test_manual_irrigation_source_binding.py services/decision-service/tests/test_migration_runner_readonly.py services/decision-service/tests/test_outcome_reconcile.py services/decision-service/tests/test_specialist_review_separation.py services/decision-service/tests/test_tenant_boundary_migration_static.py services/decision-service/tests/test_decision_tenant_tables_force_rls_static.py services/decision-service/tests/test_tenant_binding_force_rls.py
             # edge-inference: عقود AI-02/AI-03 (المصادقة قبل التحقّق · إيقاف مهمّة المزامنة)؛ كانت
             # تُشغَّل في `runtime-real-smoke.yml` وحدها وهي ليست فحصاً مطلوباً ⇒ تحمرّ ولا تحجب.
             run_group services/edge-inference/tests/test_edge_capabilities_and_fail_closed.py services/edge-inference/tests/test_entrypoint_validation_lifecycle.py services/edge-inference/tests/test_model_artifact_gate_endpoints.py
@@ -1928,6 +1928,18 @@ jobs:
           HARVEST_CUSTODY_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_harvest_custody_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # DW-03 (v314, ADR-0043): auth's own audit table. The auth helper writes through a real
+      # pool as the restricted role; FORCE RLS, WITH CHECK (and its tenantless arm), the user_id
+      # arm of USING, append-only, the security_invoker read view and the loss counter are each
+      # measured. The flag turns any skip, or an app role that bypasses RLS, into a failure; the
+      # owner URL seeds and reads only.
+      - name: Auth audit log single writer (DW-03, v314, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          AUTH_AUDIT_LOG_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_auth_audit_log_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # Carrier C3 (#1757, #1758, #1763): the harvest lot list filters season/status in SQL
       # before LIMIT/OFFSET, and automation re-reads the current persisted commissioning
       # certificate (no fall-back to an older pass, no request-supplied snapshot). Both drive the
@@ -2029,6 +2041,15 @@ jobs:
           FARM_SCOPE_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_farm_access_scope_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # F180-N04 (ADR-0052): specialty grants are owner-only, append-only, tenant-isolated and
+      # keyed by the JWT sub (v317), proven as the restricted role. The flag turns any skip into a failure.
+      - name: Specialty grants and separation of duties (F180-N04, v317, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          SPECIALTY_GRANTS_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_specialty_grants_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W1-04: soil-service stores the hydraulic profile with every soil snapshot, tenant-scoped. The flag turns any skip into a failure.
       - name: Soil hydraulic projection (W1-04, restricted role)
         env:
@@ -2061,6 +2082,14 @@ jobs:
           INTERNAL_TENANT_ASSERTION_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_internal_tenant_assertion_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # F180-N06: a reader's farm scope comes from farm_access_grants, never from its absence (no grant = no farm, owner = every farm), whatever SAHOOL_FARM_SCOPE_ENFORCE says. The flag turns any skip into a failure.
+      - name: Farm scope comes from the server (F180-N06, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          SERVER_FARM_SCOPE_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_server_farm_scope_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W0-11: the yield estimate refuses another tenant's field. The flag turns any skip into a failure (lab receipt on 0f746db).
       - name: Yield estimate is tenant-checked (W0-11, restricted role)
         env:
@@ -2181,6 +2210,18 @@ jobs:
           FIELD_TASK_ON_API_FIELD_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_field_task_on_api_field_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # DATA-01 (ADR-0044): field-management-service's task authority writes each task and its
+      # outbox event in one transaction, and an ack marks only the events it names; as the
+      # restricted NOBYPASSRLS role. The platform's relay then writes each owner event once and acks
+      # it after its own commit, with v18's emit_event and with v318's. The switch turns any skip
+      # into a failure.
+      - name: Field task owner authority and outbox (DATA-01, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          FIELD_TASK_AUTHORITY_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs services/field-management-service/test_fm_task_authority_live_pg.py tests_v9/test_field_task_relay_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # G14: governed learning proposals are listed and reviewed under RLS, never another tenant's.
       - name: Governed learning proposals are reviewed under RLS (G14, real-PG)
         env:

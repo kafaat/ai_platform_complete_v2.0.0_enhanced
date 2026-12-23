@@ -24,6 +24,7 @@ import json
 import os
 import sys
 import uuid
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -346,21 +347,42 @@ def test_the_recommendation_endpoint_reports_persisted_only_for_a_stored_row(mon
 
     async def case(live):
         monkeypatch.setattr(main, "_DB_POOL", live.pool)
+        farm = f"farm-hb-{live.tenant_a[:8]}"
         user = _user(live.tenant_a)
         req = main.RecommendationRequest(
             tenant_id=live.tenant_a,
-            farm_id="farm-hb",
+            farm_id=farm,
             field_id=live.field_id,
             crop="tomato",
             validation={},
         )
+        # F180-N06: the farm comes from the server's grants; without one the core refuses
+        # (and the refusal is recorded as a row that is not delivered).
+        denied = await recommendations.recommendations(req, user=user)
+        assert json.loads(denied.body)["delivered"] is False
+        await live.owner.execute(
+            "INSERT INTO farms (farm_id, name, tenant_id) VALUES ($1, 'مزرعة اختبار', $2::uuid)",
+            farm,
+            live.tenant_a,
+        )
+        await live.owner.execute(
+            "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+            " VALUES ($1::uuid, $2, $3, 'test')",
+            live.tenant_a,
+            user.user_id,
+            farm,
+        )
+        user = _user(live.tenant_a)
         try:
             resp = await recommendations.recommendations(req, user=user)
             body = json.loads(resp.body)
             stored = await live.owner.fetchval(
-                "SELECT count(*) FROM recommendations WHERE rec_id = $1", body.get("rec_id")
+                "SELECT count(*) FROM recommendations WHERE rec_id = $1 AND delivered",
+                body.get("rec_id"),
             )
         finally:
+            await live.owner.execute("DELETE FROM farm_access_grants WHERE farm_id = $1", farm)
+            await live.owner.execute("DELETE FROM farms WHERE farm_id = $1", farm)
             if await live.owner.fetchval(
                 "SELECT rolsuper FROM pg_roles WHERE rolname = current_user"
             ):
@@ -380,6 +402,107 @@ def test_the_recommendation_endpoint_reports_persisted_only_for_a_stored_row(mon
         assert body["delivered"] is True, body
         assert body["persisted"] is True, body
         assert stored == 1
+
+    _run(case)
+
+
+@pytest.mark.parametrize("route", ["base", "for-field"])
+def test_a_recommendation_is_decided_on_the_stored_farm_of_its_field(monkeypatch, route):
+    """F180-N06: the caller names the field; the server says which farm it is on.
+
+    A farm left out, or another farm the caller does hold, never opens the field of a farm the
+    caller was not granted.
+    """
+    main, _, _, recommendations = _platform()
+    from fastapi import HTTPException
+
+    async def ask(live, field_id, farm_id, role=None):
+        from core.canonical_schemas import UserRole
+
+        user = _user(live.tenant_a)
+        if role:
+            user = replace(user, role=UserRole(role))
+        try:
+            if route == "base":
+                resp = await recommendations.recommendations(
+                    main.RecommendationRequest(
+                        tenant_id=live.tenant_a,
+                        farm_id=farm_id,
+                        field_id=field_id,
+                        crop="tomato",
+                        validation={},
+                    ),
+                    user=user,
+                )
+            else:
+                resp = await recommendations.recommendations_for_field(
+                    recommendations.FieldRecommendationRequest(
+                        field_id=field_id, farm_id=farm_id, crop="tomato"
+                    ),
+                    user=user,
+                )
+        except HTTPException as exc:
+            return exc.status_code, exc.detail
+        return resp.status_code, json.loads(resp.body).get("delivered")
+
+    async def case(live):
+        monkeypatch.setattr(main, "_DB_POOL", live.pool)
+        monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
+        stored: list[str | None] = []
+
+        async def record(_user, req, _enriched, *, conn=None):
+            stored.append(req.farm_id)
+            return True
+
+        # Governed rows reject DELETE, so the write is recorded instead of made.
+        monkeypatch.setattr(recommendations, "_persist_recommendation", record)
+        mine, theirs = f"mine-{live.tenant_a[:8]}", f"theirs-{live.tenant_a[:8]}"
+        their_field = f"{live.field_id}-t"
+        try:
+            for farm in (mine, theirs):
+                await live.owner.execute(
+                    "INSERT INTO farms (farm_id, name, tenant_id) VALUES ($1, 'x', $2::uuid)",
+                    farm,
+                    live.tenant_a,
+                )
+            await live.owner.execute(
+                "UPDATE fields SET farm_id = $2 WHERE field_id = $1", live.field_id, mine
+            )
+            await live.owner.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, geometry, farm_id)"
+                " SELECT $1, name, tenant_id, geometry, $2 FROM fields WHERE field_id = $3",
+                their_field,
+                theirs,
+                live.field_id,
+            )
+            # No grant at all, and the farm left out: refused, not "every farm".
+            assert await ask(live, live.field_id, "") == (403, "farm_access_denied")
+            await live.owner.execute(
+                "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                " VALUES ($1::uuid, $2, $3, 'test')",
+                live.tenant_a,
+                _user(live.tenant_a).user_id,
+                mine,
+            )
+            # Another farm's field, under the farm the caller holds, its own farm, or none.
+            for claimed in (mine, theirs, ""):
+                assert await ask(live, their_field, claimed) == (403, "farm_access_denied")
+            assert await ask(live, "no-such-field", mine) == (404, "field_not_found")
+            assert await ask(live, live.field_id, theirs) == (422, "field_not_in_farm")
+            assert stored == []
+            # The caller's own field, with or without its farm: the stored farm is recorded.
+            assert await ask(live, live.field_id, mine) == (200, True)
+            assert await ask(live, live.field_id, "") == (200, True)
+            assert await ask(live, their_field, "", role="owner") == (200, True)
+            assert stored == [mine, mine, theirs]
+        finally:
+            await live.owner.execute("DELETE FROM farm_access_grants WHERE farm_id = $1", mine)
+            await live.owner.execute(
+                "DELETE FROM fields WHERE field_id = ANY($1::text[])", [their_field, live.field_id]
+            )
+            await live.owner.execute(
+                "DELETE FROM farms WHERE farm_id = ANY($1::text[])", [mine, theirs]
+            )
 
     _run(case)
 

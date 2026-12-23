@@ -118,6 +118,21 @@ class _World:
             self.tenants[tenant_key],
         )
 
+    async def task_events(self, task_id: str) -> list:
+        """The task's events in the platform's ``events`` table, and how many stay in the owner's
+        outbox undelivered (DATA-01: the platform relays them right after its own write)."""
+        rows = await self.owner.fetch(
+            "SELECT event_type FROM events WHERE entity_type = 'task' AND entity_id = $1"
+            " ORDER BY occurred_at, seq",
+            task_id,
+        )
+        pending = await self.owner.fetchval(
+            "SELECT count(*) FROM field_task_event_outbox"
+            " WHERE task_id = $1::uuid AND delivered_at IS NULL",
+            task_id,
+        )
+        return [r["event_type"] for r in rows], pending
+
     async def work_order(self, work_order_id: str):
         row = await self.owner.fetchrow(
             "SELECT status, recommendation_id, payload::text AS payload FROM work_orders"
@@ -168,6 +183,10 @@ async def _with_world(monkeypatch, scenario):
 
     pool = await asyncpg.create_pool(DSN, min_size=1, max_size=4, setup=setup)
     monkeypatch.setattr(main, "_DB_POOL", pool)
+    # DATA-01 PR-2: the task is written by its owner, field-management-service.
+    from tests_v9.field_task_owner_inprocess import install as _owner_in_process
+
+    _owner_in_process(monkeypatch, DSN, role)
     # The per-client minute window is shared by every test in the process; this journey
     # must not spend it for the live tests that follow (as test_farm_access_scope_live_pg).
     monkeypatch.setattr(main, "_RATE_LIMIT_PER_MIN", 0, raising=False)
@@ -255,6 +274,12 @@ def test_flag_on_turns_the_work_order_into_one_linked_field_task(monkeypatch):
             "work_order_id": body["work_order_id"],
             "task_id": task_id,
         }
+        # DATA-01 B1: the owner's TASK_CREATED reached events through the platform's own write,
+        # with no relay called by the test, and nothing is left pending in the owner's outbox.
+        assert await w.task_events(task_id) == (["task.created"], 0)
+        closed = await w.client.patch(f"/api/v1/tasks/{task_id}", json={"status": "in_progress"})
+        assert closed.status_code == 200, closed.text
+        assert await w.task_events(task_id) == (["task.created", "task.updated"], 0)
 
     _run(monkeypatch, scenario)
 
@@ -553,6 +578,73 @@ def test_a_close_with_result_and_evidence_records_an_attributed_outcome(monkeypa
         )
         assert other.status_code == 409, other.text
         assert (await w.work_order(wo_id))["payload"]["outcome"] == outcome
+
+    _run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("keyed", [False, True])
+def test_a_conflicting_outcome_changes_nothing_and_publishes_nothing(monkeypatch, keyed):
+    """The owner commits its write on its own (DATA-01), so the 409 must come before that write."""
+    monkeypatch.setenv(FLAG, "1")
+
+    async def scenario(w: _World):
+        wo_id, task_id = await _linked_task(w)
+        body = {
+            "status": "completed",
+            "notes": "first",
+            "outcome_result": "achieved",
+            "outcome_evidence_ref": "photo:ev-1",
+        }
+        assert (await w.client.patch(f"/api/v1/tasks/{task_id}", json=body)).status_code == 200
+
+        async def state():
+            row = await w.owner.fetchrow(
+                "SELECT status, notes, actual_cost_usd, completed_at, updated_at FROM field_tasks"
+                " WHERE task_id = $1::uuid",
+                task_id,
+            )
+            owner_events = await w.owner.fetchval(
+                "SELECT count(*) FROM field_task_event_outbox WHERE task_id = $1::uuid", task_id
+            )
+            return dict(row), owner_events, await w.task_events(task_id), await w.work_order(wo_id)
+
+        before = await state()
+        refused = await w.client.patch(
+            f"/api/v1/tasks/{task_id}",
+            json={
+                **body,
+                "notes": "second",
+                "actual_cost_usd": 9,
+                "outcome_result": "not_achieved",
+            },
+            headers={"Idempotency-Key": str(uuid.uuid4())} if keyed else {},
+        )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["error"] == "outcome_already_recorded"
+        assert await state() == before
+
+    _run(monkeypatch, scenario)
+
+
+def test_a_close_the_owner_refuses_records_no_outcome(monkeypatch):
+    monkeypatch.setenv(FLAG, "1")
+
+    async def scenario(w: _World):
+        wo_id, task_id = await _linked_task(w)
+        assert (
+            await w.client.patch(f"/api/v1/tasks/{task_id}", json={"status": "cancelled"})
+        ).status_code == 200
+        refused = await w.client.patch(
+            f"/api/v1/tasks/{task_id}",
+            json={
+                "status": "completed",
+                "outcome_result": "achieved",
+                "outcome_evidence_ref": "photo:ev-1",
+            },
+        )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["error"] == "illegal_task_transition"
+        assert "outcome" not in (await w.work_order(wo_id))["payload"]
 
     _run(monkeypatch, scenario)
 

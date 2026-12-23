@@ -45,6 +45,13 @@ spec:
           env:
             - name: SAHOOL_ENV
               value: {{ $.Values.global.environment | quote }}
+            {{- if has $name (list "sahool-platform" "sahool-decision-service") }}
+            {{- if or (hasKey ($svc.env | default dict) "SAHOOL_SPECIALTY_ENFORCE") (hasKey ($svc.secretEnv | default dict) "SAHOOL_SPECIALTY_ENFORCE") }}
+            {{- fail (printf "%s must not set SAHOOL_SPECIALTY_ENFORCE itself; use global.specialtyEnforce, which reaches both services" $name) }}
+            {{- end }}
+            - name: SAHOOL_SPECIALTY_ENFORCE
+              value: {{ $.Values.global.specialtyEnforce | quote }}
+            {{- end }}
             {{- if and (eq $name "sahool-rag-retrieval") $.Values.ragRetrievalProfile.enabled }}
             - name: RAG_REINDEX_PROFILE_MANIFEST
               value: /etc/sahool/rag-profile/manifest.json

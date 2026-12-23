@@ -153,7 +153,15 @@ def test_readyz_envelope_has_required_keys():
 
 @pytest.mark.parametrize(
     "missing",
-    [None, "database", "replay_store", "service_token", "caller_allowlist", "tenant_assertion"],
+    [
+        None,
+        "database",
+        "task_event_outbox",
+        "replay_store",
+        "service_token",
+        "caller_allowlist",
+        "tenant_assertion",
+    ],
 )
 def test_production_readiness_checks_dependencies(monkeypatch, missing):
     from fastapi.testclient import TestClient
@@ -172,8 +180,9 @@ def test_production_readiness_checks_dependencies(monkeypatch, missing):
         monkeypatch.delenv(keys[missing])
     mod = _load_main()
 
-    async def database(*args, **kwargs):
-        return missing != "database"
+    async def database(*args, table, **kwargs):
+        probe = {"fields": "database", "field_task_event_outbox": "task_event_outbox"}[table]
+        return missing != probe
 
     async def redis(*args, **kwargs):
         return missing != "replay_store"

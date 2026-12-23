@@ -66,7 +66,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # imports from api.platform_runtime.
     # 2994 → 2852 (orphan remediation 2026-12-01): the unused tile-interpolation helper removed.
     # 2852 → 2850: safe cache diagnostics and explicit cache ownership reuse compact blocks.
-    "services/sahool-platform/api/routers/weather.py": 2850,
+    # 2850 → 2822 (permissions carrier, 2026-12-23): the weather-plan task goes to its owner
+    # through api.routers.tasks.
+    "services/sahool-platform/api/routers/weather.py": 2822,
     # 1712 → 1675 (#1135) → 1673: date/cloud aggregation moved to raster_available_dates.
     # 1673 → 1668 (unified 2026-10-27): pixel sampling moved to raster_field_runtime and
     # _authenticated_tenant to raster_security_context while the audit fixes landed here.
@@ -97,7 +99,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 917 → 912 (carrier of #1929): the dispatch-authorization proof, now bound to the caller's
     # tenant, uses that shared validation instead of an inline copy.
     # 907 → 901: tenant-bound verified-outcome and learning-attribution proof reuse.
-    "services/sahool-platform/api/routers/decision_review.py": 901,
+    # 901 → 859 (permissions carrier, 2026-12-23): the signed approver and the specialist check
+    # live beside the grants (api.routers.rbac); one helper maps "decision-service down" to 503.
+    "services/sahool-platform/api/routers/decision_review.py": 859,
 }
 
 

@@ -416,6 +416,7 @@
         "DECISION_MODEL_LIFECYCLE_ENABLED",
         "DECISION_REQUIRE_AGRONOMIC_CONTEXT",
         "DECISION_REQUIRE_SEPARATION_OF_DUTIES",
+        "DECISION_REQUIRE_SIGNED_APPROVER",
         "DECISION_REQUIRE_SOIL_EVIDENCE_GATE",
         "DECISION_REQUIRE_SOIL_PROFILE",
         "DECISION_SERVICE_ALLOW_SCHEMA_CHANGE",
@@ -734,6 +735,7 @@
         "routes": [
           "services/field-management-service/fm_scouting_drafts.py",
           "services/field-management-service/fm_scouting_tasks.py",
+          "services/field-management-service/fm_task_authority.py",
           "services/field-management-service/fm_task_costs.py",
           "services/field-management-service/fm_task_inspection.py",
           "services/field-management-service/fm_verification.py",
@@ -1116,6 +1118,7 @@
         "RAG_INIT_MAX_ATTEMPTS",
         "RAG_REINDEX_PROFILE_MANIFEST",
         "RAG_RETRIEVAL_SHADOW",
+        "RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID",
         "RAG_RETRIEVAL_URL",
         "SAHOOL_ALLOW_HS256_IN_PROD",
         "SAHOOL_ENV"
@@ -1159,6 +1162,7 @@
         "FIELD_SERVICE_TENANT_ASSERTION_KEY",
         "JWT_SECRET",
         "QDRANT_API_KEY",
+        "RAG_RETRIEVAL_TENANT_ASSERTION_KEY",
         "SAHOOL_AGENT_TOKEN"
       ],
       "service": "local-ai-rag",
@@ -1193,6 +1197,8 @@
         "OPEN_METEO_COMMERCIAL_MODE",
         "OPEN_METEO_FORECAST_URL",
         "PLATFORM_API_URL",
+        "PLATFORM_TENANT_ASSERTION_KEY_ID",
+        "PLATFORM_URL",
         "RASTER_SERVICE_URL",
         "SAHOOL_ALLOW_HS256_IN_PROD",
         "SAHOOL_API_URL",
@@ -1254,6 +1260,7 @@
       "secrets": [
         "JWT_SECRET",
         "OPEN_METEO_API_KEY",
+        "PLATFORM_TENANT_ASSERTION_KEY",
         "SAHOOL_AGENT_TOKEN",
         "SH_CLIENT_SECRET"
       ],
@@ -2019,6 +2026,8 @@
         "FIELD_INTELLIGENCE_DIRECT_EXECUTABLE_ENABLED",
         "FIELD_INTELLIGENCE_JOB_MAX_ENTRIES",
         "FIELD_INTELLIGENCE_JOB_TTL_S",
+        "FIELD_SERVICE_TENANT_ASSERTION_KEY_ID",
+        "FIELD_SERVICE_URL",
         "FII_PRESCRIPTION_SEASON_MODE",
         "GEOEXPORT_DIR",
         "GUARDRAILS_TIMEOUT_S",
@@ -2052,7 +2061,6 @@
         "OUTBOX_MAX_ATTEMPTS",
         "PHASE_RUNTIME_PERSISTENCE_REQUIRED",
         "PLATFORM_SERVICE_URL",
-        "PLATFORM_TENANT_ASSERTION_REDIS_URL",
         "PLUGIN_EXECUTOR_URL",
         "RAILWAY_ENVIRONMENT_ID",
         "RASTER_INVALIDATION_DISPATCH_SECONDS",
@@ -2421,6 +2429,7 @@
         "DECISION_SERVICE_TOKEN",
         "EDGE_TENANT_ASSERTION_KEY",
         "FIELD_FORMS_SERVICE_TOKEN",
+        "FIELD_SERVICE_TENANT_ASSERTION_KEY",
         "INTERNAL_SERVICE_TOKEN",
         "JWT_SECRET",
         "OLLAMA_API_KEY",

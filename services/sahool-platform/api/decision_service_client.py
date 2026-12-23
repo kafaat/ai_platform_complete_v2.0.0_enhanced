@@ -38,6 +38,7 @@ def decision_service_headers(
     decided_by: str | None = None,
     requested_by: str | None = None,
     recorded_by: str | None = None,
+    approver_authorization: str | None = None,
 ) -> dict[str, str]:
     # The legacy authorization argument is accepted for caller compatibility.
     # End-user JWTs are verified at the API boundary; this hop uses service auth.
@@ -67,6 +68,10 @@ def decision_service_headers(
         headers["X-Requested-By"] = str(requested_by)
     if recorded_by:
         headers["X-Recorded-By"] = str(recorded_by)
+    if approver_authorization:
+        # The user's own access token, verified again by decision-service (ADR-0053). Never in
+        # Authorization, which carries the service credential on this hop.
+        headers["X-Approver-Authorization"] = str(approver_authorization)
     return headers
 
 
@@ -161,6 +166,7 @@ async def decision_post_json(
     decided_by: str | None = None,
     requested_by: str | None = None,
     recorded_by: str | None = None,
+    approver_authorization: str | None = None,
     timeout_s: float = 20.0,
 ) -> dict[str, Any]:
     import httpx
@@ -184,6 +190,7 @@ async def decision_post_json(
                     decided_by=decided_by,
                     requested_by=requested_by,
                     recorded_by=recorded_by,
+                    approver_authorization=approver_authorization,
                 ),
             )
     except httpx.HTTPError as exc:
@@ -572,6 +579,7 @@ async def review_decision(
     *,
     tenant_id: str | None = None,
     reviewed_by: str | None = None,
+    approver_authorization: str | None = None,
 ) -> dict[str, Any]:
     """WX-10.7 — reviewer/policy action on a pending_approval candidate. decision-service owns
     the authoritative transition; this facade only transports (it must NOT synthesize
@@ -581,6 +589,7 @@ async def review_decision(
         payload,
         tenant_id=tenant_id,
         reviewed_by=reviewed_by,
+        approver_authorization=approver_authorization,
     )
 
 

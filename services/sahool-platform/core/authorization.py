@@ -320,6 +320,9 @@ def has_permission(user: UserSchema, permission: Permission) -> bool:
     return permission in _ROLE_PERMISSIONS.get(user.role, set())
 
 
+FARM_SCOPE_NOT_FROM_SERVER_AR = "نطاق المزارع لم يُحمَّل من الخادم (F180-N06): غيابه لا يمنح أيّ مزرعة"
+
+
 def authorize(
     user: UserSchema,
     permission: Permission,
@@ -370,6 +373,8 @@ def authorize(
         if allowed_farms is not None and farm_id not in allowed_farms:
             base.reason_ar = (
                 f"المستخدم ليس له صلاحية على المزرعة '{farm_id}' (الوصول: {user.farm_ids_access})"
+                if user.farm_scope_loaded
+                else FARM_SCOPE_NOT_FROM_SERVER_AR
             )
             return base
 
@@ -386,13 +391,13 @@ def authorize(
 def farm_restriction(user: UserSchema) -> frozenset[str] | None:
     """The farms ``user`` is limited to inside its tenant; ``None`` means every farm.
 
-    Hydrated from server-side grants (``farm_scope_loaded``, api.farm_scope, only while
-    SAHOOL_FARM_SCOPE_ENFORCE is on): the grant list is exact, so an empty one means no farm,
-    unless ``farm_access_all`` (an owner). Not hydrated: the legacy contract of the pure domain
-    callers, where an empty ``farm_ids_access`` means every farm of the tenant."""
+    Hydrated from server-side grants (``farm_scope_loaded``, api.farm_scope): the grant list is
+    exact, so an empty one means no farm, unless ``farm_access_all`` (an owner). Not loaded from
+    the server means no farm (F180-N06, ADR-0053), so a path that forgets to load the scope
+    refuses instead of widening it; ``farm_ids_access`` alone is never trusted."""
     if user.farm_scope_loaded:
         return None if user.farm_access_all else frozenset(user.farm_ids_access)
-    return frozenset(user.farm_ids_access) if user.farm_ids_access else None
+    return frozenset()
 
 
 def farms_accessible_to_user(user: UserSchema, all_farms_in_tenant: list) -> list:
@@ -434,7 +439,7 @@ def audit_user_permissions(user: UserSchema) -> dict:
         "permissions_count": len(perms),
         "permissions": sorted(p.value for p in perms),
         "farm_access": (
-            "all_in_tenant" if farm_restriction(user) is None else list(user.farm_ids_access)
+            "all_in_tenant" if (allowed := farm_restriction(user)) is None else sorted(allowed)
         ),
         "summary_ar": (
             f"المستخدم {user.user_id} ({user.role.value}) "
@@ -454,3 +459,50 @@ def is_safety_critical_permission(permission: Permission) -> bool:
         Permission.FIELD_DELETE,
     }
     return permission in critical
+
+
+# ─── Specialist authority and separation of duties (F180-N04, ADR-0052) ────────────
+# Owner decision 2026-12-23, option 1: the roles above stay as they are; a specialty is a
+# separate, independently managed attribute. The rules live in shared.security.specialty_authority
+# so soil-service and decision-service call the same ones; these are the platform's entry points,
+# next to has_permission. A user's specialties are read server-side (api.routers.rbac,
+# load_specialties, v317 grants keyed by the JWT sub). No role implies a specialty: an owner
+# manages specialties but holds none unless granted one by another owner.
+from shared.security.specialty_authority import (  # noqa: E402, F401 — re-exported here
+    SPECIALTIES,
+    AuthorityRefused,
+    approver_id,
+    holds_specialty,
+    require_distinct_approver,
+    specialist_approval_problem,
+    specialty_enforcement_requested,
+    specialty_for_decision,
+)
+from shared.security.specialty_authority import (  # noqa: E402
+    require_specialty as _require_specialty_in,
+)
+
+
+def has_specialty(user: UserSchema, specialty: str) -> bool:
+    """Whether an active ``user`` holds ``specialty`` by a loaded server-side grant.
+
+    Not loaded (``user.specialties is None``), inactive, or an unknown specialty name: False.
+    ``user`` may also be the signed approver identity once its specialties are loaded."""
+    if not getattr(user, "is_active", True):
+        return False
+    return holds_specialty(getattr(user, "specialties", None), specialty)
+
+
+def require_specialty(user: UserSchema, specialty: str) -> None:
+    """Raise :class:`AuthorityRefused` unless ``has_specialty(user, specialty)``."""
+    if not getattr(user, "is_active", True):
+        raise AuthorityRefused("user_inactive", specialty=str(specialty))
+    _require_specialty_in(getattr(user, "specialties", None), specialty)
+
+
+def can_manage_specialties(user: UserSchema) -> bool:
+    """Only the tenant owner (identity roles owner/admin) grants or revokes a specialty.
+
+    The same authority that changes roles (``USER_CHANGE_ROLE``: OWNER only); a manager,
+    an agronomist or the platform admin cannot."""
+    return has_permission(user, Permission.USER_CHANGE_ROLE)

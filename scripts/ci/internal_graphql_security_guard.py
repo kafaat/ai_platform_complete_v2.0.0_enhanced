@@ -54,8 +54,19 @@ def main() -> int:
             raise SystemExit("platform service-token guard does not reference X-Agent-Token")
     kg = _text(KG_MAIN)
     graphql_src = _decorated_function_source(KG_MAIN, "/graphql")
+    # F180-N06 (ADR-0053): the read proves its tenant (signed assertion or verified user
+    # token), a bare X-Tenant-Id (require_trusted_tenant) no longer does.
+    if "require_trusted_tenant" in kg:
+        raise SystemExit("knowledge-graph trusts a bare X-Tenant-Id (require_trusted_tenant)")
+    if (
+        "Depends(require_kg_tenant)" not in graphql_src
+        or kg.count("Depends(require_kg_tenant)") < 2
+    ):
+        raise SystemExit(
+            "knowledge-graph reads (/graphql, GET /v1/edges) miss the signed-tenant check"
+        )
     required = [
-        "Depends(require_trusted_tenant)",
+        "require_internal_tenant(KG_TENANT)",
         "_assert_graphql_query_budget(req.query)",
         "MAX_GRAPHQL_DEPTH",
         "MAX_GRAPHQL_TOKENS",

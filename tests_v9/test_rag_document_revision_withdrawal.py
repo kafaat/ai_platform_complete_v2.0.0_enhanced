@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from tests_v9.service_module import load_service_main
+from tests_v9.service_module import load_service_main, received_request
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -547,7 +547,14 @@ def wire(rag, chunks):
 
 
 def post(rag, chunks, tenant="tenant-a"):
-    return asyncio.run(rag.ingest(wire(rag, chunks), x_tenant_id=tenant, _token=None))
+    return asyncio.run(
+        rag.ingest(
+            wire(rag, chunks),
+            received_request("/v1/ingest", {"X-Tenant-Id": tenant}),
+            x_tenant_id=tenant,
+            _token=None,
+        )
+    )
 
 
 def test_service_ingest_answers_with_receipts_and_keeps_the_total_the_uploader_checks(rag):
