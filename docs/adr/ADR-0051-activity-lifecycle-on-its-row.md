@@ -1,9 +1,9 @@
-# ADR-0051 — A field activity's lifecycle runs on its own row (v316)
+# ADR-0051 — A field activity's lifecycle runs on its own row (v319)
 
-- **Status:** Proposed. It changes the activities contract and adds migration v316, so it needs
+- **Status:** Proposed. It changes the activities contract and adds migration v319, so it needs
   the owner's acceptance.
 - **Date:** 2026-12-23
-- **Scope:** `migrations/v316_activity_lifecycle.sql`; `POST /api/v1/fields/{field_id}/activities`
+- **Scope:** `migrations/v319_activity_lifecycle.sql`; `POST /api/v1/fields/{field_id}/activities`
   in `services/sahool-platform/api/routers/fields.py`; `api/field_aggregate.py`;
   `api/field_models.py`; `core/farm_operations_ledger.py` (stock return); the mobile activities
   feature.
@@ -34,7 +34,7 @@ belongs here; no other service delegates.
    and moved by the delta on correction, behind the farm ledger's existing flag
    `FEATURE_LEDGER_INVENTORY_DEDUCTION` (off by default) and its rules (`inventory:manage`,
    Idempotency-Key, lock, tenant, item and unit checks, no negative stock).
-4. **The database enforces it too.** v316 adds checks (one completion; only done consumes) and a
+4. **The database enforces it too.** v319 adds checks (one completion; only done consumes) and a
    BEFORE UPDATE trigger (legal moves only, version bump, done changes only with a new journal
    entry, journal append-only). A writer that bypasses the platform logic is refused.
 5. **No new route.** The domain route budget has 3 left. The existing
@@ -57,7 +57,7 @@ belongs here; no other service delegates.
 
 ## Consequences
 
-- Readers that select the new columns need v316. The schema probe contract moves with the
+- Readers that select the new columns need v319. The schema probe contract moves with the
   manifest, so a platform deployed before the migration fails readiness rather than answering.
 - Earlier duplicate pairs (a planned row and its separately logged done row) stay as they were;
   nothing merges them.

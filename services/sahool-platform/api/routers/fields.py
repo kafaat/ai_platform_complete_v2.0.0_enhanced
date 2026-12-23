@@ -2810,7 +2810,7 @@ async def create_activity(
     يتحقّق من نوع العمليّة (422)، ويحوّل التواريخ (400)، ويؤكّد أنّ الحقل
     يخصّ المستأجِر (404) قبل الإدراج، ثمّ يردّ العمليّة المُنشأة. idempotent:
     Idempotency-Key (UUID) يمنع تكرار التسجيل عند إعادة الموبايل (offline). جسمٌ يحمل
-    activity_id = أمر دورة حياة على الصفّ نفسه (200) لا صفّ ثانٍ (v316، field_aggregate).
+    activity_id = أمر دورة حياة على الصفّ نفسه (200) لا صفّ ثانٍ (v319، field_aggregate).
     """
     import uuid as _uuid
 

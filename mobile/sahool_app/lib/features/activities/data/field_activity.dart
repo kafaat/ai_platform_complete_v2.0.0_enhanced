@@ -2,7 +2,7 @@
 // نماذج الأنشطة كما يردّها الخادم:
 //  * ActivitySummary (api_models.py:74): activity_id, field_id, season_id,
 //    activity_type, title_ar, details{notes?}, scheduled_for, performed_on
-//    (YYYY-MM-DD), status, created_at، و(v316) version لدورة الحياة على الصفّ نفسه:
+//    (YYYY-MM-DD), status, created_at، و(v319) version لدورة الحياة على الصفّ نفسه:
 //    planned → in_progress → done، وplanned|in_progress → cancelled.
 //  * الخطّ الزمنيّ الموحّد (field_workspace_timeline.py:31 + field_timeline.py):
 //    {events:[{timestamp, event_type, category, summary_ar, actor_id, payload}],

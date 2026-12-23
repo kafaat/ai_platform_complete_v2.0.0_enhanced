@@ -110,10 +110,10 @@ _ACTIVITY_OP_EVENT = {
     "spraying": EventType.PESTICIDE_APPLIED,
 }
 
-# انتقالات دورة حياة النشاط المسموحة على الصفّ نفسه (v316، ACTIVITY-LIFECYCLE-CREATE-ONLY-01):
+# انتقالات دورة حياة النشاط المسموحة على الصفّ نفسه (v319، ACTIVITY-LIFECYCLE-CREATE-ONLY-01):
 # planned → in_progress → done، وplanned|in_progress → cancelled، وplanned → skipped (قديم).
 # done/skipped/cancelled نهائيّة؛ تعديل فعليّات done تصحيحٌ مسجَّل لا انتقال. يطابق
-# activities_lifecycle_guard في v316 (القاعدة ترفض ما ترفضه هذه الآلة).
+# activities_lifecycle_guard في v319 (القاعدة ترفض ما ترفضه هذه الآلة).
 ACTIVITY_TRANSITIONS: frozenset[tuple[str, str]] = frozenset(
     {
         ("planned", "in_progress"),
@@ -204,7 +204,7 @@ def merge_activity_actuals(details: dict | None, actuals: dict) -> dict:
     return merged
 
 
-# ─── دورة حياة النشاط على صفّه (v316) ─────────────────────────────────────────
+# ─── دورة حياة النشاط على صفّه (v319) ─────────────────────────────────────────
 # أمر دورة الحياة → الحالة المستهدَفة. «correct» ليس انتقالاً: done يبقى done بنسخةٍ أحدث
 # وقيدٍ في سجلّ المدخلات يحمل الفرق.
 LIFECYCLE_TARGET: dict[str, str] = {
@@ -260,7 +260,7 @@ class ActivityLifecyclePlan:
 def input_journal_entry(
     kind: str, details: dict, *, revision: int, actor_id: str, at: str, **delta: Any
 ) -> dict:
-    """قيد واحد في سجلّ مدخلات النشاط (append-only في v316)."""
+    """قيد واحد في سجلّ مدخلات النشاط (append-only في v319)."""
     return {
         "kind": kind,
         "revision": revision,
@@ -661,7 +661,7 @@ async def activity_lifecycle_command(field_id: str, req: Any, idem, user) -> dic
             )
     except HTTPException:
         raise
-    except asyncpg.CheckViolationError as e:  # حارس v316 في القاعدة: رفضٌ لا عطل
+    except asyncpg.CheckViolationError as e:  # حارس v319 في القاعدة: رفضٌ لا عطل
         raise HTTPException(
             status_code=409,
             detail={

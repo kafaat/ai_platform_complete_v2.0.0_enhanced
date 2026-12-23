@@ -681,7 +681,7 @@ class ActivityWriteRequest(ActivityCreateRequest):
 
 
 class ActivityLifecycleSummary(ActivitySummary):
-    """ActivitySummary + دورة الحياة (v316): النسخة ومن/متى والفعليّات وسجلّ المدخلات."""
+    """ActivitySummary + دورة الحياة (v319): النسخة ومن/متى والفعليّات وسجلّ المدخلات."""
 
     version: int | None = None
     started_at: str | None = None

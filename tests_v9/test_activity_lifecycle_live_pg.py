@@ -2,7 +2,7 @@
 
 An activity could only be created, so "complete" made a second row and the plan and its
 execution were two activities. ``POST /api/v1/fields/{field_id}/activities`` with an
-``activity_id`` is now a lifecycle command on that row (v316): planned → in_progress → done,
+``activity_id`` is now a lifecycle command on that row (v319): planned → in_progress → done,
 planned|in_progress → cancelled, and a recorded correction of a done activity's actuals. These
 cases drive the real handlers on a migrated PostgreSQL through the platform's own pool start
 (``api.main._init_db_pool``, which refuses a role that bypasses RLS) as the restricted
@@ -75,7 +75,7 @@ async def _probe() -> str:
             "WHERE table_name = 'activities' AND column_name = 'input_journal'"
         )
         if not has_journal:
-            return "schema not migrated (v316 activities.input_journal missing)"
+            return "schema not migrated (v319 activities.input_journal missing)"
     finally:
         await admin.close()
     try:
@@ -321,7 +321,7 @@ def test_done_does_not_go_back_in_the_platform_or_the_database(monkeypatch):
                 await api.command(planned, transition, 2)
             code, detail = _http_error(exc)
             assert code == 409 and detail["code"] == "activity_transition_refused", transition
-        # The database refuses the same moves from any writer (v316 guard trigger).
+        # The database refuses the same moves from any writer (v319 guard trigger).
         app = await asyncpg.connect(APP_DSN)
         try:
             await app.execute("SELECT set_config('app.current_tenant', $1, false)", live.tenant)

@@ -111,7 +111,7 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 48. Governed learning proposals are reviewed under RLS (G14, real-PG)
 49. Weather save refuses a point outside the field (G1, real-PG)
 50. Farm ledger deducts a named inventory batch once (G6, real-PG)
-51. Activity lifecycle on its own row (v316, restricted role)
+51. Activity lifecycle on its own row (v319, restricted role)
 52. Equipment maintenance schedule (real-PG, restricted role)
 53. Feasibility from a stored hourly schedule (real-PG, restricted role)
 54. Owner-bound irrigation graph publication (real-PG, restricted role)

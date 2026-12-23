@@ -106,8 +106,8 @@ CREATE TRIGGER trg_activities_lifecycle_guard
     FOR EACH ROW EXECUTE FUNCTION activities_lifecycle_guard();
 
 COMMENT ON COLUMN activities.version IS
-    'Lifecycle version; every lifecycle change bumps it by one (optimistic concurrency). v316.';
+    'Lifecycle version; every lifecycle change bumps it by one (optimistic concurrency). v319.';
 COMMENT ON COLUMN activities.input_journal IS
-    'Append-only input movements: at most one completion, then corrections carrying deltas. v316.';
+    'Append-only input movements: at most one completion, then corrections carrying deltas. v319.';
 
 COMMIT;
