@@ -7059,6 +7059,7 @@
       "integration_test_paths": [
         "tests_v9/test_field_task_inspection_live_pg.py",
         "tests_v9/test_field_task_on_api_field_live_pg.py",
+        "tests_v9/test_field_task_relay_live_pg.py",
         "tests_v9/test_field_task_scouting_anomaly_live_pg.py"
       ],
       "learning_linked": false,
@@ -7081,6 +7082,11 @@
         {
           "evidence_type": "integration",
           "path": "tests_v9/test_field_task_on_api_field_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_field_task_relay_live_pg.py",
           "signal": "pytest.mark.integration"
         },
         {

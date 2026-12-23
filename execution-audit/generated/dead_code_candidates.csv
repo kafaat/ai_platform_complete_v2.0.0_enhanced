@@ -78,6 +78,7 @@ medium,auth,function,consume_refresh_token,services/auth/session_tokens.py,142,0
 medium,decision-service,function,now_iso,services/decision-service/persistence.py,87,0,review_before_delete,False,False,False
 medium,edge-inference,function,model_capability,services/edge-inference/model_artifact_gate.py,60,0,review_before_delete,False,False,False
 medium,field-management-service,function,build_router,services/field-management-service/fm_scouting_tasks.py,270,0,review_before_delete,False,False,False
+medium,field-management-service,function,build_router,services/field-management-service/fm_task_authority.py,365,0,review_before_delete,False,False,False
 medium,gis-workflow-service,function,assemble_print_map_svg,services/gis-workflow-service/svg_print_map.py,82,0,review_before_delete,False,False,False
 medium,mcp-servers,class,NDVIRequest,services/mcp_servers/sentinel_hub_server.py,177,0,review_before_delete,False,False,False
 medium,odoo-bridge,class,OdooConfigResponse,services/odoo-bridge/main.py,206,0,review_before_delete,False,False,False
@@ -105,7 +106,7 @@ medium,sahool-platform,class,AgroZone,services/sahool-platform/api/agro_climate_
 medium,sahool-platform,function,consume_phenology_state,services/sahool-platform/api/agronomic_state_consumers.py,55,0,review_before_delete,False,False,False
 medium,sahool-platform,function,consume_salinity_state,services/sahool-platform/api/agronomic_state_consumers.py,96,0,review_before_delete,False,False,False
 medium,sahool-platform,function,consume_nutrient_ledger,services/sahool-platform/api/agronomic_state_consumers.py,171,0,review_before_delete,False,False,False
-medium,sahool-platform,class,ShareKeyRequest,services/sahool-platform/api/api_models.py,571,0,review_before_delete,False,False,False
+medium,sahool-platform,class,ShareKeyRequest,services/sahool-platform/api/api_models.py,559,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_energy_microgrid_capability,services/sahool-platform/api/canonical_energy_microgrid_capability.py,131,0,review_before_delete,False,False,False
 medium,sahool-platform,function,energy_capability_to_mpc_constraints,services/sahool-platform/api/canonical_energy_microgrid_capability.py,385,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_hydraulic_capability,services/sahool-platform/api/canonical_hydraulic_capability.py,122,0,review_before_delete,False,False,False
@@ -194,7 +195,8 @@ medium,sahool-platform,function,field_imagery_available_dates,services/sahool-pl
 medium,sahool-platform,function,field_imagery_timeline,services/sahool-platform/api/routers/fields.py,778,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_irrigation_advice,services/sahool-platform/api/routers/fields.py,2406,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_unified_timeline,services/sahool-platform/api/routers/fields.py,3521,0,review_before_delete,False,False,False
-medium,sahool-platform,function,send_to_subscriber,services/sahool-platform/api/routers/notifications.py,560,0,review_before_delete,False,False,False
+medium,sahool-platform,function,send_to_subscriber,services/sahool-platform/api/routers/notifications.py,371,0,review_before_delete,False,False,False
+medium,sahool-platform,function,relay_task_events,services/sahool-platform/api/routers/tasks.py,581,0,review_before_delete,False,False,False
 medium,sahool-platform,function,irrigation_due_by_soil,services/sahool-platform/api/soil_water.py,91,0,review_before_delete,False,False,False
 medium,sahool-platform,function,generate_block_assignments,services/sahool-platform/api/trial_randomization.py,108,0,review_before_delete,False,False,False
 medium,sahool-platform,function,verify_assignment,services/sahool-platform/api/trial_randomization.py,150,0,review_before_delete,False,False,False

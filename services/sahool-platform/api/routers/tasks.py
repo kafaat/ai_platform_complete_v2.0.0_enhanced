@@ -15,25 +15,29 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import uuid
+from typing import Any
 
+import httpx
 from core.authorization import Permission, has_permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.api_models import TaskListResponse, TaskSummary, TaskUpdateRequest, task_allowed_sources
+from api.api_models import TaskListResponse, TaskSummary, TaskUpdateRequest
 from api.command_store import CommandStore
 from api.idempotency import _idem_key, _idempotent
 from api.platform_runtime import (
     _TASK_COLS,
     _TASK_STATUSES,
     _db_unavailable,
-    _emit_domain_event,
     _row_to_task,
     get_pool,
     require_permission,
     tenant_connection,
 )
 from api.task_irrigation_observations import list_observations
+from shared.security.service_tenant_assertion import TenantAssertionError, create_tenant_assertion
 
 router = APIRouter()
 
@@ -158,59 +162,13 @@ async def update_task(
     فتح مهمّةٍ منجَزة تمسحه."""
     if req.status is not None and req.status not in _TASK_STATUSES:
         raise HTTPException(status_code=422, detail="حالة مهمّة غير معروفة")
-    sets: list[str] = []
-    vals: list[object] = []
-    # الأعمدة المُرسَلة وقيمها المربوطة: تُسمّى في الحدث، ويُقارَن بها الصفّ كي لا تُكتب
-    # إعادةٌ لا تغيّر شيئاً (trigger يرفع updated_at على كلّ UPDATE، وهو هويّة الطفرة، C-14).
-    changed: dict[str, int] = {}
-    stamp_differs: list[str] = []
-    if req.status is not None:
-        vals.append(req.status)
-        sets.append(f"status = ${len(vals)}")
-        changed["status"] = len(vals)
-        if req.status == "completed" and req.completed_at is not None:
-            vals.append(req.completed_at)
-            sets.append(f"completed_at = ${len(vals)}")
-            changed["completed_at"] = len(vals)
-        elif req.status == "completed":
-            # SET يقرأ القيمَ القديمة: إنجازٌ مكرَّر يُبقي الختمَ الأوّل.
-            sets.append(
-                "completed_at = CASE WHEN status = 'completed' AND completed_at IS NOT NULL "
-                "THEN completed_at ELSE NOW() END"
-            )
-            stamp_differs.append("completed_at IS NULL")
-        elif req.status in ("pending", "in_progress"):
-            sets.append("completed_at = NULL")
-            stamp_differs.append("completed_at IS NOT NULL")
-        if req.actual_cost_usd is not None:
-            vals.append(req.actual_cost_usd)
-            sets.append(f"actual_cost_usd = ${len(vals)}")
-            changed["actual_cost_usd"] = len(vals)
-    if req.photo_url is not None:
-        vals.append(req.photo_url)
-        sets.append(f"photo_url = ${len(vals)}")
-        changed["photo_url"] = len(vals)
-    if req.notes is not None:
-        vals.append(req.notes)
-        sets.append(f"notes = ${len(vals)}")
-        changed["notes"] = len(vals)
-    if not sets:
+    if (
+        req.status is None
+        and req.photo_url is None
+        and req.notes is None
+        and req.actual_cost_usd is None
+    ):
         raise HTTPException(status_code=422, detail="لا حقول للتحديث")
-    sets.append("updated_at = NOW()")
-    differs = " OR ".join(
-        [f"{col} IS DISTINCT FROM ${i}" for col, i in changed.items()] + stamp_differs
-    )
-    vals.append(task_id)
-    where = f"task_id::TEXT = ${len(vals)}"
-    if req.status is not None:
-        vals.append(task_allowed_sources(req.status))
-        where += f" AND COALESCE(status, 'pending') = ANY(${len(vals)}::text[])"
-    query = (
-        f"UPDATE field_tasks SET {', '.join(sets)} WHERE {where} AND ({differs}) "
-        f"RETURNING {_TASK_COLS}, updated_at"
-    )
-    # إعادةٌ لا تغيّر الصفّ: لا كتابة ولا حدث، والنتيجة هي الصفّ كما هو.
-    unchanged_query = f"SELECT {_TASK_COLS} FROM field_tasks WHERE {where} AND NOT ({differs})"
     try:
         async with tenant_connection(user) as conn:
 
@@ -222,42 +180,49 @@ async def update_task(
                 return task
 
             async def _apply():
-                row = await conn.fetchrow(query, *vals)
-                # حدث تحديث المهمّة (تفاعليّ): يبثّه وكيل الإشعارات للواجهة حيّاً. داخل
-                # المعاملة وفقط عند وجود الصفّ (مرشَّح بالمستأجِر عبر RLS).
-                if row is not None:
-                    await _emit_domain_event(
-                        conn,
-                        user,
-                        "TASK_UPDATED",
-                        "task",
-                        task_id,
-                        # القيم الفعليّة من الصفّ المُحدَّث (RETURNING) لا من req — req.status
-                        # قد تكون None عند تحديث photo/notes فقط (ملاحظة Copilot). updated_at
-                        # بعد التحديث يميّز طفرتين حقيقيّتين في اليوم نفسه عن مفتاح الـdedup
-                        # اليوميّ (C-14).
-                        _task_updated_payload(row, sorted(changed)),
+                # DATA-01 PR-2: the owner (field-management-service) writes the change under the
+                # shared transition rule and records TASK_UPDATED in its outbox. The platform
+                # first checks, as the caller, that the task is visible and, under a farm scope,
+                # writable: the owner writes as a service and does not know the user's scope.
+                visible = "SELECT 1 FROM field_tasks WHERE task_id::TEXT = $1"
+                if user.farm_scope_loaded:
+                    visible += " AND public.sc_field_writable(field_id::text)"
+                if not await conn.fetchval(visible, task_id):
+                    raise HTTPException(status_code=404, detail=_TASK_NOT_FOUND)
+                body = {
+                    key: value
+                    for key, value in req.model_dump(
+                        mode="json",
+                        include={"status", "completed_at", "actual_cost_usd", "photo_url", "notes"},
+                    ).items()
+                    if value is not None
+                }
+                try:
+                    out = await owner_update_task(
+                        str(user.tenant_id), task_id, {**body, "acting_user_id": str(user.user_id)}
                     )
-                    return _row_to_task(row, user).model_dump(mode="json")
-                unchanged = await conn.fetchrow(unchanged_query, *vals)
-                if unchanged is not None:
-                    return _row_to_task(unchanged, user).model_dump(mode="json")
-                # داخل المعاملة ⇒ لا يُسجَّل أمرٌ لمهمّةٍ غير موجودة ولا لانتقالٍ مرفوض.
-                current = None
-                if req.status is not None:
-                    current = await conn.fetchrow(
-                        "SELECT status FROM field_tasks WHERE task_id::TEXT = $1", task_id
-                    )
-                if current is not None:
-                    raise HTTPException(
-                        status_code=409,
-                        detail={
-                            "error": "illegal_task_transition",
-                            "from": current["status"] or "pending",
-                            "to": req.status,
-                        },
-                    )
-                raise HTTPException(status_code=404, detail=_TASK_NOT_FOUND)
+                except TaskOwnerRefused as refused:
+                    detail = refused.detail if isinstance(refused.detail, dict) else {}
+                    if refused.status == 404:
+                        raise HTTPException(status_code=404, detail=_TASK_NOT_FOUND) from None
+                    if detail.get("code") == "trigger_refused":
+                        refusal = _INSPECTION_CLOSE_REFUSALS.get(detail.get("sqlstate"))
+                        if refusal is not None:
+                            raise HTTPException(status_code=409, detail=refusal) from None
+                    if detail.get("code") == "illegal_task_transition":
+                        raise HTTPException(
+                            status_code=409,
+                            detail={
+                                "error": "illegal_task_transition",
+                                "from": detail.get("from"),
+                                "to": req.status,
+                            },
+                        ) from None
+                    raise HTTPException(status_code=refused.status, detail=detail) from None
+                except TaskOwnerUnavailable as unavailable:
+                    raise HTTPException(status_code=503, detail=str(unavailable)) from None
+                await relay_after_owner_write(str(user.tenant_id))
+                return _row_to_task(owner_task_row(out["task"]), user).model_dump(mode="json")
 
             if idem:
 
@@ -356,16 +321,6 @@ _INSPECTION_CLOSE_REFUSALS = {
 }
 
 
-def _task_updated_payload(row, changed_fields: list[str]) -> dict:
-    updated_at = row.get("updated_at")
-    return {
-        "status": row.get("status"),
-        "field_id": row.get("field_id"),
-        "changed_fields": changed_fields,
-        "updated_at": updated_at.isoformat() if updated_at is not None else None,
-    }
-
-
 # ── G3: أمر العمل ⇐ مهمّة الحقل ⇐ نتيجة منسوبة ──────────────────────────────────────
 # راية واحدة مُطفأة افتراضاً تحكم الكتابتين الجديدتين: إنشاء المهمّة من أمر العمل (F-D06)
 # وتسجيل النتيجة عند الإغلاق (F-D09). الرابط يُحفَظ في work_orders (جدول المنصّة):
@@ -421,38 +376,39 @@ async def create_field_task_from_work_order(user: UserSchema, work_order_id: str
                 status_code=409, detail={"error": "work_order_closed", "status": wo["status"]}
             )
         await _assert_field_in_tenant(conn, draft["field_id"])
-        task_id = await conn.fetchval(
-            """INSERT INTO field_tasks
-                   (tenant_id, field_id, task_type, status, source_event_type, source_agent)
-               VALUES ($1::uuid, $2, $3, $4, $5, $6)
-               RETURNING task_id::text""",
-            str(user.tenant_id),
-            draft["field_id"],
-            draft["task_type"],
-            draft["status"],
-            draft["source_event_type"],
-            draft["source_agent"],
-        )
+        # DATA-01 PR-2: the owner (field-management-service) writes the task and its
+        # TASK_CREATED event. One key per work order, so a retry or a concurrent request gets
+        # the same task back; the work order's row lock (above) still serializes the link.
+        try:
+            created = await owner_create_task(
+                str(user.tenant_id),
+                {
+                    "field_id": draft["field_id"],
+                    "task_type": draft["task_type"],
+                    "status": draft["status"],
+                    "source_event_type": draft["source_event_type"],
+                    "source_agent": draft["source_agent"],
+                    "event_payload": {
+                        "source": "work_order",
+                        "work_order_id": wo["work_order_id"],
+                        "recommendation_id": wo["recommendation_id"],
+                        "decision_id": wo["payload"].get("decision_id"),
+                    },
+                },
+                idempotency_key=f"work-order:{wo['work_order_id']}",
+            )
+        except TaskOwnerRefused as refused:
+            raise HTTPException(status_code=refused.status, detail=refused.detail) from None
+        except TaskOwnerUnavailable as unavailable:
+            raise HTTPException(status_code=503, detail=str(unavailable)) from None
+        await relay_after_owner_write(str(user.tenant_id))
+        task_id = created["task"]["task_id"]
         await conn.execute(
             "UPDATE work_orders SET payload = COALESCE(payload, '{}'::jsonb) "
             "|| jsonb_build_object('field_task_id', $2::text), updated_at = NOW() "
             "WHERE work_order_id::text = $1",
             wo["work_order_id"],
             task_id,
-        )
-        await _emit_domain_event(
-            conn,
-            user,
-            "TASK_CREATED",
-            "task",
-            task_id,
-            {
-                "field_id": draft["field_id"],
-                "source": "work_order",
-                "work_order_id": wo["work_order_id"],
-                "recommendation_id": wo["recommendation_id"],
-                "decision_id": wo["payload"].get("decision_id"),
-            },
         )
     return {**answer, "created": True, "task_id": task_id, "reason": "created"}
 
@@ -511,3 +467,185 @@ async def _record_task_outcome(conn, user: UserSchema, task_id: str, req) -> dic
         json.dumps(outcome, ensure_ascii=False),
     )
     return answer(True, "recorded")
+
+
+# ── The owner of field_tasks (DATA-01 PR-2, ADR-0044) ────────────────────────────────────────
+# field-management-service owns ``field_tasks`` and keeps each task change's domain event in its
+# outbox (v315). The platform no longer writes the table: it creates and updates tasks through the
+# owner's routes, and :func:`relay_task_events` moves the owner's outbox rows into the platform's
+# ``events`` table, idempotently (the event's id is the outbox row's id), then acks them.
+#
+# Every call carries the shared service token and a tenant assertion signed as ``sahool-platform``
+# (``FIELD_SERVICE_TENANT_ASSERTION_KEY``), like the other callers of that service. Any failure is
+# a :class:`TaskOwnerUnavailable` (503 at the route), never a silent local write.
+
+OWNER_CALLER = "sahool-platform"
+OWNER_TASKS_PATH = "/internal/field-tasks/tasks"
+OWNER_EVENTS_PATH = "/internal/field-tasks/events"
+OWNER_ACK_PATH = "/internal/field-tasks/events/ack"
+
+
+class TaskOwnerUnavailable(RuntimeError):
+    """The owner could not be reached or refused for a reason other than the request itself."""
+
+
+class TaskOwnerRefused(Exception):
+    """The owner answered 4xx: ``status`` and ``detail`` pass through to the caller's route."""
+
+    def __init__(self, status: int, detail: Any):
+        super().__init__(status)
+        self.status, self.detail = status, detail
+
+
+def _owner_base_url() -> str:
+    url = os.getenv("FIELD_SERVICE_URL", "").rstrip("/")
+    if not url:
+        raise TaskOwnerUnavailable("field_task_owner_not_configured")
+    return url
+
+
+def _owner_headers(tenant_id: str, method: str, path: str, idempotency_key: str | None = None):
+    token = os.getenv("SAHOOL_AGENT_TOKEN", "")
+    key = os.getenv("FIELD_SERVICE_TENANT_ASSERTION_KEY", "")
+    if not token or not key:
+        raise TaskOwnerUnavailable("field_task_owner_credentials_missing")
+    request_id = str(uuid.uuid4())
+    try:
+        assertion = create_tenant_assertion(
+            key,
+            OWNER_CALLER,
+            str(tenant_id),
+            key_id=os.getenv("FIELD_SERVICE_TENANT_ASSERTION_KEY_ID", "current"),
+            method=method,
+            path=path,
+            request_id=request_id,
+        )
+    except TenantAssertionError as exc:
+        raise TaskOwnerUnavailable("field_task_owner_assertion_failed") from exc
+    headers = {
+        "X-Agent-Token": token,
+        "X-Service-Name": OWNER_CALLER,
+        "X-Tenant-Id": str(tenant_id),
+        "X-Request-Id": request_id,
+        "X-Tenant-Assertion": assertion,
+    }
+    if idempotency_key:
+        headers["Idempotency-Key"] = idempotency_key
+    return headers
+
+
+async def _owner_call(method: str, path: str, tenant_id: str, *, body=None, params=None, key=None):
+    url = _owner_base_url() + path
+    headers = _owner_headers(tenant_id, method, path, key)
+    try:
+        async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
+            resp = await client.request(method, url, json=body, params=params, headers=headers)
+    except httpx.HTTPError as exc:
+        raise TaskOwnerUnavailable("field_task_owner_unreachable") from exc
+    if resp.status_code in (200, 201):
+        return resp.json()
+    if 400 <= resp.status_code < 500 and resp.status_code not in (401, 403):
+        try:
+            detail = resp.json().get("detail")
+        except ValueError:
+            detail = None
+        raise TaskOwnerRefused(resp.status_code, detail)
+    raise TaskOwnerUnavailable(f"field_task_owner_http_{resp.status_code}")
+
+
+def owner_task_row(task: dict) -> dict:
+    """The owner's JSON task as the row shape ``platform_runtime._row_to_task`` reads."""
+    from datetime import date, datetime
+    from decimal import Decimal
+
+    row = dict(task)
+    for key in ("completed_at", "created_at", "updated_at"):
+        if isinstance(row.get(key), str):
+            row[key] = datetime.fromisoformat(row[key])
+    if isinstance(row.get("recommended_date"), str):
+        row["recommended_date"] = date.fromisoformat(row["recommended_date"])
+    for key in ("estimated_cost_usd", "actual_cost_usd"):
+        if isinstance(row.get(key), str):
+            row[key] = Decimal(row[key])
+    return row
+
+
+async def owner_create_task(tenant_id: str, body: dict, idempotency_key: str) -> dict:
+    """Create through the owner; the same key and body replay the stored task."""
+    return await _owner_call("POST", OWNER_TASKS_PATH, tenant_id, body=body, key=idempotency_key)
+
+
+async def owner_update_task(tenant_id: str, task_id: str, body: dict) -> dict:
+    path = f"{OWNER_TASKS_PATH}/{task_id}"
+    return await _owner_call("PATCH", path, tenant_id, body=body)
+
+
+#: How long a relay after a write waits for a pool connection; the request holds one already.
+RELAY_ACQUIRE_TIMEOUT_S = 2.0
+
+
+async def relay_after_owner_write(tenant_id: str) -> dict | None:
+    """Relay the tenant's owner events right after the platform's own write, best-effort.
+
+    The owner has committed the task and its outbox row before it answered, so the relay does not
+    depend on the request's transaction: it runs on its own connection and transaction, and a
+    rollback of the request cannot drop an event the owner already acknowledged. A failure is
+    logged and never fails the request; the outbox stays the source, and the tenant's next write
+    relays whatever is still pending (``relay_task_events`` moves every undelivered event).
+    """
+    import logging
+
+    tenant = str(tenant_id)
+    try:
+        pool = get_pool()
+        async with pool.acquire(timeout=RELAY_ACQUIRE_TIMEOUT_S) as conn, conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+            return await relay_task_events(conn, tenant)
+    except Exception as exc:  # noqa: BLE001 - best-effort by design, the outbox keeps the event
+        logging.getLogger(__name__).warning(
+            "field task event relay deferred for tenant %s: %s", tenant, type(exc).__name__
+        )
+        return None
+
+
+async def relay_task_events(conn, tenant_id: str, *, limit: int = 100) -> dict:
+    """Copy the tenant's pending owner events into ``events``, then ack them at the owner.
+
+    Each event goes through the platform's own ``EventBus.emit`` (``emit_event``), so it reaches
+    every consumer a task event reached before. Its dedup key is fixed: the payload carries the
+    owner's event id and ``occurred_at`` is the owner's commit time, so a relay that crashed after
+    inserting and before acking inserts nothing the second time (``was_duplicate``).
+    """
+    from datetime import datetime
+
+    from api.event_bus import EventBus, EventSource, EventType
+    from api.platform_runtime import get_pool
+
+    pending = (await _owner_call("GET", OWNER_EVENTS_PATH, tenant_id, params={"limit": limit}))[
+        "events"
+    ]
+    if not pending:
+        return {"relayed": 0, "duplicates": 0, "acknowledged": 0}
+    bus = EventBus(get_pool(), conn=conn)
+    written = duplicates = 0
+    for event in pending:
+        emitted = await bus.emit(
+            event_type=EventType[event["event_type"]],
+            entity_type="task",
+            entity_id=event["task_id"],
+            tenant_id=str(tenant_id),
+            payload={
+                **event["payload"],
+                "owner_event_id": event["event_id"],
+                "task_updated_at": event["task_updated_at"],
+            },
+            source=EventSource.SYSTEM,
+            actor_id=event.get("actor_ref") or OWNER_CALLER,
+            occurred_at=datetime.fromisoformat(event["created_at"]),
+        )
+        duplicates += emitted.was_duplicate
+        written += not emitted.was_duplicate
+    acked = await _owner_call(
+        "POST", OWNER_ACK_PATH, tenant_id, body={"event_ids": [e["event_id"] for e in pending]}
+    )
+    return {"relayed": written, "duplicates": duplicates, "acknowledged": acked["acknowledged"]}

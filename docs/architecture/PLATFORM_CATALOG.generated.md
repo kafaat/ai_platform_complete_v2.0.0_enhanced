@@ -3,10 +3,10 @@
 مُصرِّف كتالوج، لا خدمة: يركّب السجلّات القائمة ويكشف تناقضاتها. أعد التوليد بـ
 `python scripts/architecture/build_platform_catalog.py`؛ التحقّق بـ`--check`.
 
-- fingerprint: `316619bbb3d38390005db641acf7915e8116715d011a4b0541ba4b2ae262c3ed`
+- fingerprint: `ba0b0831a86d51b12886865e5fd9c2ed9bdfd292cbde07602496132f908be190`
 - components: **37** (backend: 33)
-- route rows: **1187** → unique method/path: **1064**
-- capabilities (derived, uncurated): **851**
+- route rows: **1189** → unique method/path: **1066**
+- capabilities (derived, uncurated): **850**
 - cross-service duplicate method/paths: **12**
 - ownership conflicts (incl. TBD/alias): **0**
 - UI waivers pending U4 classification: **54**
@@ -18,11 +18,11 @@
 | actuator-service | service | execution | sahool-actuator-service | 7 | True |
 | agriai-engine | service | simulation-experimental | sahool-agriai-engine | 21 | False |
 | ai_agronomist | service | agents | sahool-ai-agronomist | 0 | True |
-| auth | service | identity | sahool-auth | 1 | True |
+| auth | service | identity | sahool-auth | 0 | True |
 | decision-service | service | decision-governance | sahool-decision-service | 44 | True |
 | edge-inference | service | edge | sahool-edge | 0 | True |
 | erp-bridge | service | erp-projection | odoo-bridge, sahool-erp-bridge | 15 | True |
-| field-management-service | service | fields-internal | sahool-field-management | 42 | True |
+| field-management-service | service | fields-internal | sahool-field-management | 43 | True |
 | field-segmentation | service | fields-boundary | sahool-field-segmentation | 0 | True |
 | frontend | frontend | user-interface | sahool-frontend | 0 | None |
 | gis-workflow-service | tool_bundle | gis-publication | — | 2 | None |
@@ -56,8 +56,8 @@
 ## Architecture gates
 
 - ARCH-S1a component classification: `PASS`
-- ARCH-S2 dependency truth: `PASS` — edges **1354**
-- S2 relations: CALLS=67, CONSUMES=4, EMITS=3, READS=740, ROUTES_TO=87, WRITES=453
+- ARCH-S2 dependency truth: `PASS` — edges **1362**
+- S2 relations: CALLS=66, CONSUMES=4, EMITS=3, READS=747, ROUTES_TO=87, WRITES=455
 
 ## Governance gates (U3/U4)
 

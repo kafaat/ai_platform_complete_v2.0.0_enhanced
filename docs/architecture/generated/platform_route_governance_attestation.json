@@ -6,29 +6,29 @@
     },
     {
       "path": "docs/architecture/platform_extraction_map.json",
-      "sha256": "cc557b33cd71281942e78e00cd0dff86a181c000385d6d6389c012ccfdeb1813"
+      "sha256": "0af68139fea6bd5b0ee518a86646e34c5ed2a5c2b1bc0c6454c65486aa8a5d27"
     },
     {
       "path": "docs/architecture/generated/platform_route_budget_inventory.json",
-      "sha256": "07b51e5a38e5f421a1ba4771abdae071e35cec1fe4d468d9487c93b32a49e997"
+      "sha256": "5d2b51f9fe6961f79c9f3964b48885cad9f097b032e2deac7c2da6f6d7391c70"
     },
     {
       "path": "docs/architecture/generated/platform_route_ownership_inventory.json",
-      "sha256": "0b3cef03f8af20b3e21ac77ab9110dffab7aee0f8a2d503293dae7bb8022ddde"
+      "sha256": "48dc28ac97978f6a71252cf194625538420feeec765f55e20ec44d74debf8e55"
     }
   ],
   "schema_version": "sahool.platform-route-governance-attestation.v1",
   "statement": {
     "api_route_declarations": 4,
-    "budget_inventory_sha256": "25ed49c6032fa13b724404d4c879e6edc30217f060692b8356ea352fcc2dc3ba",
+    "budget_inventory_sha256": "c31b6b340578fda7339e73833c6cb4a150dfdff7facd2b4fa63de028b1b12640",
     "classification_sha256": "c8a152411892b5aa921e717ade91f6235f80e62da01cad148bda7de686b6971f",
-    "domain_budget_routes": 622,
+    "domain_budget_routes": 620,
     "domain_route_budget": 623,
-    "full_ownership_surface": 630,
+    "full_ownership_surface": 628,
     "infrastructure_routes": 4,
-    "map_sha256": "cc557b33cd71281942e78e00cd0dff86a181c000385d6d6389c012ccfdeb1813",
-    "ownership_inventory_sha256": "b8ff4c561958445e6fc4ac0c4a64196c7460ab93795837e1e279824e0b17ae98",
-    "raw_routes": 626
+    "map_sha256": "0af68139fea6bd5b0ee518a86646e34c5ed2a5c2b1bc0c6454c65486aa8a5d27",
+    "ownership_inventory_sha256": "63fe250b98e6520957f24d75f54c0ca3c09c9652eb0b73f9fae4d72a11b6ba67",
+    "raw_routes": 624
   },
-  "statement_sha256": "56ed9611819d27c712ad2bbc2077291f861ea5a3a3dd37b7abff69e4764e341d"
+  "statement_sha256": "5a8caf959acf98ceb9630eb581e15db1672c5d3387971393ae14cfc7c7ff8eff"
 }

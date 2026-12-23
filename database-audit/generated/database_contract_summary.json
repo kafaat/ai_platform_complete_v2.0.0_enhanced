@@ -1,5 +1,5 @@
 {
-  "manifest_entries": 302,
+  "manifest_entries": 301,
   "manifest_missing_count": 0,
   "policies": 250,
   "policy_declarations": 250,
@@ -7,7 +7,7 @@
   "rls_enabled": 238,
   "rls_forced": 221,
   "runtime_verified": false,
-  "sql_files": 342,
+  "sql_files": 341,
   "surviving_policies": 243,
   "tables": 370,
   "tenant_column_unknown": 0,

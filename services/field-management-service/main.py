@@ -54,6 +54,7 @@ if _SERVICE_DIR not in sys.path:
 from fm_scouting_drafts import reviewer_router as _scouting_draft_reviewer_router  # noqa: E402
 from fm_scouting_drafts import router as _scouting_drafts_router  # noqa: E402
 from fm_scouting_tasks import build_router as _build_scouting_router  # noqa: E402
+from fm_task_authority import build_router as _build_task_authority_router  # noqa: E402
 from fm_task_costs import router as _task_costs_router  # noqa: E402
 from fm_task_inspection import router as _task_inspection_router  # noqa: E402
 from fm_verification import router as _verification_router  # noqa: E402
@@ -232,6 +233,8 @@ async def _connect():
 # Ground-scouting tasks for vegetation anomalies (W1-20, v282): service-to-service, so they take
 # this module's service-token + tenant-assertion guard, not the gateway identity of fm_gateway.
 app.include_router(_build_scouting_router(_require_tenant, lambda: _connect()))
+# DATA-01 PR-1: the owner's task authority (create/update + event outbox, v315).
+app.include_router(_build_task_authority_router(_require_tenant, lambda: _connect()))
 
 
 @app.get("/healthz")

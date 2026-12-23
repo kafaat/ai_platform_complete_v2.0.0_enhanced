@@ -241,6 +241,11 @@ class Live:
         self.pool = await asyncpg.create_pool(self.app_dsn, min_size=1, max_size=4)
         self._saved_pool = platform_main._DB_POOL
         platform_main._DB_POOL = self.pool
+        # DATA-01 PR-2: the platform's task updates go to their owner; run its store in-process.
+        from tests_v9.field_task_owner_inprocess import install as _owner_in_process
+
+        self._owner_mp = pytest.MonkeyPatch()
+        _owner_in_process(self._owner_mp, self.app_dsn)
         self.acting = {"user": None}
         platform_main.app.dependency_overrides[platform_main.get_current_user] = lambda: (
             self.acting["user"]
@@ -355,6 +360,7 @@ class Live:
                 self.platform_main.get_current_user, None
             )
             self.platform_main._DB_POOL = self._saved_pool
+            self._owner_mp.undo()
             await self.pool.close()
         finally:
             try:
