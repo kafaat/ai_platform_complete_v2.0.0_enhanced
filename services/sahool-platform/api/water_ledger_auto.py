@@ -219,7 +219,40 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
             LEDGER_CHAIN_WINDOW,
         )
         status = ledger_chain_applied_water_status([dict(r) for r in chain])
+    if status == APPLIED_WATER_RECORDED and await provisional_automatic_runs(conn, field_id):
+        # A device-confirmed automatic run whose water is still an estimate: irrigation happened
+        # and its amount is unknown. The balance lacks it, so it is an upper bound until the
+        # measurement is booked (APPLIED-IRRIGATION-NEVER-MEASURED-01).
+        status = APPLIED_WATER_VOLUME_UNTRACKED
     return status
+
+
+# v313 may not be applied yet: probe the column first, so the read never aborts the caller's
+# transaction on a database without it (and then there is no automatic run to find).
+_V313_PROFILE_COLUMN_SQL = (
+    "SELECT EXISTS (SELECT 1 FROM information_schema.columns"
+    " WHERE table_name = 'as_applied_irrigation_runs' AND column_name = 'application_profile')"
+)
+#: Valve runs with a device-confirmed open whose water is not booked: provisional (an estimate,
+#: never counted as measured). The window is the ledger chain the consumers walk.
+_PROVISIONAL_AUTOMATIC_RUNS_SQL = (
+    "SELECT r.execution_plan_id FROM as_applied_irrigation_runs r"
+    " WHERE r.field_id = $1 AND r.application_profile = 'fixed_block_valve'"
+    " AND EXISTS (SELECT 1 FROM as_applied_irrigation_receipts c WHERE c.run_id = r.id"
+    " AND c.tenant_id = r.tenant_id AND c.state IN ('accepted', 'running')"
+    " AND c.observed_at >= now() - make_interval(days => $2))"
+    " AND NOT EXISTS (SELECT 1 FROM irrigation_water_ledger_reconciliations w"
+    " WHERE w.run_id = r.id AND w.tenant_id = r.tenant_id AND w.status = 'reconciled')"
+    " ORDER BY r.execution_plan_id"
+)
+
+
+async def provisional_automatic_runs(conn, field_id) -> list[str]:
+    """Execution plans of the field's automatic runs whose applied water is still provisional."""
+    if not await conn.fetchval(_V313_PROFILE_COLUMN_SQL):
+        return []
+    rows = await conn.fetch(_PROVISIONAL_AUTOMATIC_RUNS_SQL, field_id, LEDGER_CHAIN_WINDOW)
+    return [str(r["execution_plan_id"]) for r in rows]
 
 
 #: Decisions the as-applied writers stored on rows they took before they wrote as reports.

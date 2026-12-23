@@ -1,0 +1,518 @@
+"""APPLIED-IRRIGATION-NEVER-MEASURED-01 — the automatic as-applied producer on live PostgreSQL.
+
+Measured on the migrated schema (v313 applied by the MANIFEST), as the restricted NOBYPASSRLS
+application role through the platform's own ``tenant_connection`` pool path. Only the device
+evidence is seeded (as actuator-service and the telemetry route would have written it):
+
+1. a meter reading pair across the device-confirmed interval ⇒ ``measured_meter``, booked once;
+2. flow x confirmed interval (no meter) ⇒ ``derived_flow_time``, booked;
+3. no telemetry ⇒ ``estimated_provisional``: nothing booked, the next decision reads the day's
+   applied water as ``volume_untracked`` and the closed-loop outcome refuses to score it;
+4. a replayed ack / reading (the same reading posted twice, the producer run twice) ⇒ one row;
+5. another tenant's plan or command ⇒ refused / not visible (RLS);
+6. a late measurement replaces the provisional value: booked once, the next decision turns back
+   to ``recorded``, and the later computed day is recomputed (or flagged stale);
+7. a meter reset in the interval is never a negative consumption (unreliable, with the reason);
+8. meter vs flow x time beyond tolerance ⇒ the meter is booked, the conflict named;
+9. litres / m3/h are converted; an ambiguous gallon is refused and not stored;
+10. the outcome (closed loop) scores the measured depth, not the plan.
+
+Run: ``TEST_DATABASE_ADMIN_URL=… TEST_DATABASE_URL=… pytest -m integration <this file>``.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import os
+import sys
+import uuid
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+pytestmark = [pytest.mark.integration]
+
+_CERTIFICATION_REQUIRED = os.getenv("AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED") == "1"
+
+try:
+    import asyncpg
+except ImportError:
+    if _CERTIFICATION_REQUIRED:
+        raise
+    asyncpg = pytest.importorskip("asyncpg", reason="asyncpg is not installed")
+
+_ADMIN_DSN = os.getenv("TEST_DATABASE_ADMIN_URL") or ""
+_APP_DSN = os.getenv("TEST_DATABASE_URL") or ""
+if not (_ADMIN_DSN and _APP_DSN) and _CERTIFICATION_REQUIRED:
+    raise RuntimeError(
+        "AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED=1 without TEST_DATABASE_ADMIN_URL and "
+        "TEST_DATABASE_URL: the job claims a certification with no database to certify on."
+    )
+pytestmark.append(
+    pytest.mark.skipif(
+        not (_ADMIN_DSN and _APP_DSN),
+        reason="needs TEST_DATABASE_ADMIN_URL and TEST_DATABASE_URL (live DB, restricted role)",
+    )
+)
+
+_PLATFORM = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
+_D = "e" * 64
+_AREA_HA = 2.0
+_EFFICIENCY_PCT = 80.0
+
+
+def _midday_zone(now: _dt.datetime) -> str:
+    offset = 12 - now.astimezone(_dt.UTC).hour
+    return f"Etc/GMT{-offset:+d}"
+
+
+_TZ = _midday_zone(_dt.datetime.now(_dt.UTC))
+
+
+def _platform():
+    if str(_PLATFORM) not in sys.path:
+        sys.path.insert(0, str(_PLATFORM))
+    from api import canonical_as_applied_irrigation as aa
+    from api import irrigation_closed_loop_runtime as rt
+    from api import platform_runtime, water_ledger_auto
+
+    return aa, rt, platform_runtime, water_ledger_auto
+
+
+def _local_noon(days_ago: int) -> _dt.datetime:
+    day = _dt.datetime.now(ZoneInfo(_TZ)).date() - _dt.timedelta(days=days_ago)
+    return _dt.datetime.combine(day, _dt.time(12, 0), ZoneInfo(_TZ)).astimezone(_dt.UTC)
+
+
+class Live:
+    def __init__(self, monkeypatch):
+        self.mp = monkeypatch
+        self.tenant = str(uuid.uuid4())
+        self.other = str(uuid.uuid4())
+        tag = uuid.uuid4().hex[:8]
+        self.field_id = f"aap-f-{tag}"
+        self.other_field = f"aap-o-{tag}"
+        self.actuator = f"aap-act-{tag}"
+        self.other_actuator = f"aap-oact-{tag}"
+        self.meter = f"aap-wm-{tag}"
+        self.season_id = f"aap-s-{tag}"
+
+    async def __aenter__(self):
+        self.aa, self.rt, runtime, self.wla = _platform()
+        self.admin = await asyncpg.connect(_ADMIN_DSN)
+        self.app_pool = await asyncpg.create_pool(_APP_DSN, min_size=1, max_size=2)
+        role = await self.app_pool.fetchval("SELECT current_user")
+        flags = await self.admin.fetchrow(
+            "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=$1", role
+        )
+        assert flags is not None and not flags["rolsuper"] and not flags["rolbypassrls"], role
+        self.mp.setattr(runtime, "_DB_POOL", self.app_pool)
+        self.mp.setenv("WATER_LEDGER_TIMEZONE", _TZ)
+        self.mp.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
+        for tenant, field in ((self.tenant, self.field_id), (self.other, self.other_field)):
+            await self.admin.execute(
+                "INSERT INTO fields (field_id, name, tenant_id, lat, lon, crop, area_ha,"
+                " irrigation_efficiency_pct) VALUES ($1, $1, $2::uuid, 15.3, 44.2, 'wheat', $3, $4)",
+                field,
+                tenant,
+                _AREA_HA,
+                _EFFICIENCY_PCT,
+            )
+        for device, kind, tenant, field in (
+            (self.actuator, "actuator", self.tenant, self.field_id),
+            (self.meter, "water_meter", self.tenant, self.field_id),
+            (self.other_actuator, "actuator", self.other, self.other_field),
+        ):
+            await self.admin.execute(
+                "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id)"
+                " VALUES ($1, $2::uuid, $1, $3, $4)",
+                device,
+                tenant,
+                kind,
+                field,
+            )
+        # A computed chain the past-day booking can rebuild: bootstrap 3 days ago, then 2 days.
+        for days_ago, depletion, decision in (
+            (3, 20.0, "auto:bootstrap_assumed_field_capacity"),
+            (2, 26.0, "auto:daily_balance"),
+            (1, 32.0, "auto:daily_balance"),
+        ):
+            await self.admin.execute(
+                "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm,"
+                " deficit_mm, decision, confidence, created_by, etc_mm, irrigation_mm, rain_mm,"
+                " rain_source, taw_mm, raw_mm) VALUES ($1::uuid, $2, $3, $4, $4, $5, 0.7,"
+                " 'water-balance-auto', 6.0, 0, 0, 'station_observed', 120, 60)",
+                self.tenant,
+                self.field_id,
+                _local_noon(days_ago).astimezone(ZoneInfo(_TZ)).date(),
+                depletion,
+                decision,
+            )
+        return self
+
+    async def __aexit__(self, *exc):
+        try:
+            async with self.admin.transaction():
+                await self.admin.execute("SET LOCAL session_replication_role = replica")
+                for table in (
+                    "irrigation_learning_proposals",
+                    "irrigation_closed_loop_records",
+                    "irrigation_outcome_evidence",
+                    "irrigation_water_ledger_reconciliations",
+                    "canonical_as_applied_irrigation_truths",
+                    "as_applied_irrigation_observations",
+                    "as_applied_irrigation_receipts",
+                    "as_applied_irrigation_runs",
+                    "device_telemetry",
+                    "device_commands_log",
+                    "iot_devices",
+                    "water_ledger",
+                    "fields",
+                ):
+                    await self.admin.execute(
+                        f"DELETE FROM {table} WHERE tenant_id = ANY($1::uuid[])",
+                        [self.tenant, self.other],
+                    )
+        finally:
+            await self.app_pool.close()
+            await self.admin.close()
+
+    # ── evidence, as its owners would have written it ──
+    def plan(self, *, start: _dt.datetime, volume: float = 100.0, tenant: str | None = None):
+        tenant = tenant or self.tenant
+        actuator = self.actuator if tenant == self.tenant else self.other_actuator
+        field = self.field_id if tenant == self.tenant else self.other_field
+        return self.aa.build_authorized_irrigation_plan(
+            tenant_id=tenant,
+            field_id=field,
+            season_id=self.season_id,
+            machine_id=str(uuid.uuid4()),
+            controller_id=self.rt.actuator_controller_uuid(tenant, actuator),
+            decision_id=f"dec-{uuid.uuid4().hex[:6]}",
+            authorization_id="auth-1",
+            execution_plan_id=f"plan-{uuid.uuid4().hex[:10]}",
+            planned_start_at=start,
+            planned_end_at=start + _dt.timedelta(minutes=30),
+            planned_depth_mm=volume / (_AREA_HA * 10.0),
+            planned_volume_m3=volume,
+            planned_area_ha=_AREA_HA,
+            irrigation_capability_digest=_D,
+            commissioning_certification_digest=_D,
+            decision_content_digest=_D,
+        )
+
+    async def command(self, verb: str, at: _dt.datetime, *, acked=True, tenant=None, device=None):
+        tenant = tenant or self.tenant
+        device = device or (self.actuator if tenant == self.tenant else self.other_actuator)
+        command_id = f"cmd-{uuid.uuid4().hex[:12]}"
+        await self.admin.execute(
+            "INSERT INTO device_commands_log (tenant_id, device_id, command, payload, status,"
+            " triggered_by, command_id, delivery_state, queued_at, published_at, ack_deadline)"
+            " VALUES ($1::uuid, $2, $3, $4::jsonb, 'published', 'decision_dispatch', $5,"
+            " 'published', $6::timestamptz, $6::timestamptz, $6::timestamptz + interval '2 minutes')",
+            tenant,
+            device,
+            verb,
+            json.dumps({"duration_sec": 1800} if verb == "open" else {}),
+            command_id,
+            at - _dt.timedelta(seconds=5),
+        )
+        if acked:
+            await self.ack(command_id, at)
+        return command_id
+
+    async def ack(self, command_id: str, at: _dt.datetime):
+        await self.admin.execute(
+            "UPDATE device_commands_log SET delivery_state='device_acked', device_acked_at=$2"
+            " WHERE command_id=$1",
+            command_id,
+            at,
+        )
+
+    async def reading(self, sensor: str, value: float, unit: str, at: _dt.datetime):
+        await self.admin.execute(
+            "INSERT INTO device_telemetry (tenant_id, device_id, sensor_type, value, unit,"
+            " recorded_at) VALUES ($1::uuid, $2, $3, $4, $5, $6)",
+            self.tenant,
+            self.meter,
+            sensor,
+            value,
+            unit,
+            at,
+        )
+
+    def _user(self, tenant: str | None = None):
+        from core.canonical_schemas import UserRole, UserSchema
+
+        return UserSchema(
+            user_id="u-ops", tenant_id=tenant or self.tenant, role=UserRole.MANAGER, name_ar="م"
+        )
+
+    async def produce(self, plan, open_id, close_id=None, *, as_tenant=None):
+        from api.platform_runtime import tenant_connection
+
+        async with tenant_connection(self._user(as_tenant)) as conn:
+            actuator = self.actuator if plan.tenant_id == self.tenant else self.other_actuator
+            return await self.rt.record_automatic_irrigation_as_applied(
+                conn,
+                plan=plan,
+                actuator_device_id=actuator,
+                open_command_id=open_id,
+                close_command_id=close_id,
+            )
+
+    async def next_decision_status(self):
+        from api.irrigation_state_guard import fetch_latest_ledger_row
+        from api.platform_runtime import tenant_connection
+
+        async with tenant_connection(self._user()) as conn:
+            row = await fetch_latest_ledger_row(conn, self.field_id)
+            return await self.wla.resolve_applied_water_status(conn, self.field_id, row)
+
+    async def count(self, table: str, plan) -> int:
+        return await self.admin.fetchval(
+            f"SELECT count(*) FROM {table} t JOIN as_applied_irrigation_runs r ON r.id = t.run_id"
+            " WHERE r.execution_plan_id = $1",
+            plan.execution_plan_id,
+        )
+
+    async def ledger_mm(self, days_ago: int) -> float | None:
+        value = await self.admin.fetchval(
+            "SELECT irrigation_mm FROM water_ledger WHERE field_id=$1 AND ledger_date=$2",
+            self.field_id,
+            _local_noon(days_ago).astimezone(ZoneInfo(_TZ)).date(),
+        )
+        return None if value is None else float(value)
+
+
+def _gross_to_infiltrated(volume_m3: float) -> float:
+    return volume_m3 / (_AREA_HA * 10.0) * _EFFICIENCY_PCT / 100.0
+
+
+async def _measured_run(live, *, days_ago=1, start_m3=1000.0, end_m3=1090.0):
+    start = _local_noon(days_ago)
+    end = start + _dt.timedelta(minutes=30)
+    plan = live.plan(start=start)
+    open_id = await live.command("open", start)
+    close_id = await live.command("close", end)
+    await live.reading("water_meter_total", start_m3, "m3", start - _dt.timedelta(minutes=2))
+    await live.reading("water_meter_total", end_m3, "m3", end + _dt.timedelta(minutes=2))
+    return plan, open_id, close_id
+
+
+async def _finalize(live, run_id, rec=None):
+    from api.platform_runtime import tenant_connection
+
+    rec = rec or {}
+    digests = {
+        "decision_content_digest": _D,
+        "authorization_digest": rec.get("authorization_digest", _D),
+        "execution_plan_digest": rec.get("execution_plan_digest", _D),
+        "as_applied_digest": rec.get("as_applied_digest", _D),
+        "water_ledger_event_digest": rec.get("water_ledger_event_digest", _D),
+    }
+    async with tenant_connection(live._user()) as conn:
+        return await live.rt.finalize_irrigation_closed_loop(
+            conn,
+            run_id=run_id,
+            measured_at=_dt.datetime.now(_dt.UTC),
+            expected_depletion_after_mm=20.0,
+            source_digests=digests,
+        )
+
+
+async def test_meter_reading_is_measured_booked_once_and_the_next_decision_reads_it(monkeypatch):
+    async with Live(monkeypatch) as live:
+        plan, open_id, close_id = await _measured_run(live)
+        before = await live.ledger_mm(1)
+        out = await live.produce(plan, open_id, close_id)
+        assert out["status"] == "reconciled", out
+        assert out["volume_quality"] == "measured_meter"
+        rec = out["reconciliation"]
+        assert rec["applied_volume_m3"] == pytest.approx(90.0)
+        assert rec["applied_depth_mm"] == pytest.approx(4.5)
+        assert await live.ledger_mm(1) == pytest.approx(
+            (before or 0.0) + _gross_to_infiltrated(90.0)
+        )
+        assert await live.next_decision_status() == "recorded"
+
+
+async def test_flow_times_confirmed_interval_is_derived(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        end = start + _dt.timedelta(minutes=30)
+        plan = live.plan(start=start)
+        open_id = await live.command("open", start)
+        close_id = await live.command("close", end)
+        for minute in (5, 15, 25):
+            await live.reading(
+                "water_flow_rate", 180.0, "m3/h", start + _dt.timedelta(minutes=minute)
+            )
+        out = await live.produce(plan, open_id, close_id)
+        assert out["status"] == "reconciled", out
+        assert out["volume_quality"] == "derived_flow_time"
+        assert out["reconciliation"]["applied_volume_m3"] == pytest.approx(90.0)  # 50 L/s, 30 min
+
+
+async def test_no_telemetry_is_provisional_nothing_booked_and_consumers_say_so(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        plan = live.plan(start=start)
+        open_id = await live.command("open", start)
+        close_id = await live.command("close", start + _dt.timedelta(minutes=30))
+        before = await live.ledger_mm(1)
+        assert await live.next_decision_status() == "recorded"
+        out = await live.produce(plan, open_id, close_id)
+        assert out["status"] == "blocked" and out["volume_quality"] == "estimated_provisional"
+        assert out["reconciliation"]["provisional_volume_m3"] == pytest.approx(100.0)
+        assert await live.ledger_mm(1) == before
+        assert await live.count("irrigation_water_ledger_reconciliations", plan) == 0
+        # The next decision does not read the unmeasured run as "no irrigation".
+        assert await live.next_decision_status() == "volume_untracked"
+        # The outcome refuses to score the plan's volume as applied water.
+        closed = await _finalize(live, out["producer"]["run_id"])
+        assert closed["status"] == "blocked"
+        assert closed["volume_quality"] == "estimated_provisional"
+
+
+async def test_close_auto_closed_on_the_mesh_is_not_confirmed(monkeypatch):
+    async with Live(monkeypatch) as live:
+        plan, open_id, _close = await _measured_run(live)
+        out = await live.produce(plan, open_id, None)  # the device closed on its own timer
+        assert out["volume_quality"] == "estimated_provisional"
+        assert out["producer"]["telemetry"] == "NOT_ATTRIBUTABLE_WITHOUT_CONFIRMED_INTERVAL"
+        assert "CLOSE_NOT_DEVICE_CONFIRMED" in out["reconciliation"]["truth"]["blocking_reasons"]
+
+
+async def test_replayed_reading_and_replayed_producer_make_one_row_and_one_booking(monkeypatch):
+    async with Live(monkeypatch) as live:
+        plan, open_id, close_id = await _measured_run(live)
+        end = _local_noon(1) + _dt.timedelta(minutes=32)
+        await live.reading("water_meter_total", 1090.0, "m3", end)  # the same reading again
+        before = await live.ledger_mm(1)
+        first = await live.produce(plan, open_id, close_id)
+        second = await live.produce(plan, open_id, close_id)
+        assert first["status"] == "reconciled", first
+        assert second["reconciliation"]["idempotent_replay"] is True
+        assert second["producer"]["observations_inserted"] == 0
+        assert second["producer"]["open"]["inserted"] is False
+        assert await live.count("as_applied_irrigation_observations", plan) == 2
+        assert await live.count("as_applied_irrigation_receipts", plan) == 2
+        assert await live.count("irrigation_water_ledger_reconciliations", plan) == 1
+        assert await live.ledger_mm(1) == pytest.approx(
+            (before or 0.0) + _gross_to_infiltrated(90.0)
+        )
+
+
+async def test_other_tenant_is_refused_and_cannot_see_the_commands(monkeypatch):
+    async with Live(monkeypatch) as live:
+        plan, open_id, close_id = await _measured_run(live)
+        refused = await live.produce(plan, open_id, close_id, as_tenant=live.other)
+        assert refused == {"status": "blocked", "reason": "AS_APPLIED_TENANT_MISMATCH"}
+        # The other tenant's own plan naming this tenant's commands: RLS hides them.
+        theirs = live.plan(start=_local_noon(1), tenant=live.other)
+        out = await live.produce(theirs, open_id, close_id, as_tenant=live.other)
+        assert out["producer"]["open"] == {"confirmed": False, "reason": "COMMAND_NOT_FOUND"}
+        assert out["volume_quality"] == "estimated_provisional"
+        assert await live.count("as_applied_irrigation_receipts", plan) == 0
+
+
+async def test_late_measurement_replaces_provisional_once_and_recomputes_the_later_day(
+    monkeypatch,
+):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(2)
+        end = start + _dt.timedelta(minutes=30)
+        plan = live.plan(start=start)
+        open_id = await live.command("open", start)
+        close_id = await live.command("close", end, acked=False)  # ack not yet received
+        await live.reading("water_meter_total", 500.0, "m3", start - _dt.timedelta(minutes=1))
+        day_two = await live.ledger_mm(2)
+        depletion_day_one = await live.admin.fetchval(
+            "SELECT depletion_mm FROM water_ledger WHERE field_id=$1 AND ledger_date=$2",
+            live.field_id,
+            _local_noon(1).astimezone(ZoneInfo(_TZ)).date(),
+        )
+        first = await live.produce(plan, open_id, close_id)
+        assert first["volume_quality"] == "estimated_provisional"
+        assert await live.next_decision_status() == "volume_untracked"
+        # Late: the close ack and the end reading arrive after yesterday was computed.
+        await live.ack(close_id, end)
+        await live.reading("water_meter_total", 560.0, "m3", end + _dt.timedelta(minutes=1))
+        second = await live.produce(plan, open_id, close_id)
+        assert second["status"] == "reconciled", second
+        assert second["volume_quality"] == "measured_meter"
+        rec = second["reconciliation"]
+        assert rec["applied_volume_m3"] == pytest.approx(60.0)
+        booked = (day_two or 0.0) + _gross_to_infiltrated(60.0)
+        assert await live.ledger_mm(2) == pytest.approx(booked)
+        # The later computed day is rebuilt from the booked water, or named stale — never silent.
+        assert (
+            rec["ledger_chain_stale_from"] is not None or len(rec["ledger_recomputed_dates"]) == 2
+        )
+        if rec["ledger_chain_stale_from"] is None:
+            after = await live.admin.fetchval(
+                "SELECT depletion_mm FROM water_ledger WHERE field_id=$1 AND ledger_date=$2",
+                live.field_id,
+                _local_noon(1).astimezone(ZoneInfo(_TZ)).date(),
+            )
+            assert float(after) < float(depletion_day_one)
+        assert await live.next_decision_status() == "recorded"
+        third = await live.produce(plan, open_id, close_id)
+        assert third["reconciliation"]["idempotent_replay"] is True
+        assert await live.ledger_mm(2) == pytest.approx(booked)
+
+
+async def test_meter_reset_is_never_negative(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        plan, open_id, close_id = await _measured_run(live, start_m3=99990.0, end_m3=40.0)
+        await live.reading("water_meter_total", 5.0, "m3", start + _dt.timedelta(minutes=10))
+        out = await live.produce(plan, open_id, close_id)
+        assert out["volume_quality"] == "estimated_provisional"
+        meter = out["reconciliation"]["truth"]["measurement"]["meter"]
+        assert meter["reliable"] is False and meter["volume_m3"] is None
+        assert "METER_RESET_IN_INTERVAL" in meter["reasons"]
+
+
+async def test_meter_beats_flow_time_and_the_conflict_is_named(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        plan, open_id, close_id = await _measured_run(live)
+        await live.reading("water_flow_rate", 10.0, "lps", start + _dt.timedelta(minutes=10))
+        out = await live.produce(plan, open_id, close_id)
+        assert out["volume_quality"] == "measured_meter"
+        assert out["reconciliation"]["applied_volume_m3"] == pytest.approx(90.0)
+        conflict = out["reconciliation"]["truth"]["measurement"]["conflict"]
+        assert conflict["resolution"] == "meter_wins"
+
+
+async def test_units_are_converted_and_an_ambiguous_gallon_is_refused(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        end = start + _dt.timedelta(minutes=30)
+        plan = live.plan(start=start)
+        open_id = await live.command("open", start)
+        close_id = await live.command("close", end)
+        await live.reading("water_meter_total", 1_000_000.0, "L", start - _dt.timedelta(minutes=1))
+        await live.reading("water_meter_total", 1_090_000.0, "L", end + _dt.timedelta(minutes=1))
+        await live.reading("water_meter_total", 300_000.0, "gal", end + _dt.timedelta(minutes=3))
+        out = await live.produce(plan, open_id, close_id)
+        assert out["volume_quality"] == "measured_meter"
+        assert out["reconciliation"]["applied_volume_m3"] == pytest.approx(90.0)
+        refused = out["producer"]["readings_refused"]
+        assert len(refused) == 1 and refused[0].endswith("METER_VOLUME_UNIT_AMBIGUOUS:gal")
+        assert await live.count("as_applied_irrigation_observations", plan) == 2
+
+
+async def test_outcome_scores_the_measured_depth(monkeypatch):
+    async with Live(monkeypatch) as live:
+        plan, open_id, close_id = await _measured_run(live, end_m3=1060.0)  # 60 of 100 planned
+        out = await live.produce(plan, open_id, close_id)
+        assert out["status"] == "reconciled", out
+        closed = await _finalize(live, out["producer"]["run_id"], out["reconciliation"])
+        assert closed.get("status") == "completed", closed
+        assert closed["applied_volume_quality"] == "measured_meter"
+        assert closed["applied_depth_mm"] == pytest.approx(3.0)  # 60 m3 over 2 ha, not 5 mm

@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "92935a7d8ba54accfaf6118bf76eaf6ec657adce",
+  "measured_on": "8fa19dab25b097a332d774aabbbe380cc80c72d1",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -11,7 +11,6 @@
       "autonomous_recommendations::sahool-platform",
       "boundary_extraction_jobs::sahool-platform",
       "connector_registry::sahool-platform",
-      "device_commands_log::sahool-platform",
       "digital_twin_scenarios::sahool-platform",
       "distributed_raster_jobs::sahool-platform",
       "equipment_telemetry_frames::sahool-platform",
@@ -104,9 +103,6 @@
     ],
     "declared_writer_unobserved": [
       "actuation_killswitch::sahool-platform",
-      "as_applied_irrigation_observations::sahool-platform",
-      "as_applied_irrigation_receipts::sahool-platform",
-      "as_applied_irrigation_runs::sahool-platform",
       "automation_rules::sahool-platform",
       "backfill_run_items::sahool-platform",
       "backfill_runs::sahool-platform",
@@ -213,24 +209,6 @@
       "actuation_killswitch": {
         "measured_readers": [
           "shared"
-        ],
-        "table_name_value_sites": []
-      },
-      "as_applied_irrigation_observations": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "as_applied_irrigation_receipts": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "as_applied_irrigation_runs": {
-        "measured_readers": [
-          "sahool-platform"
         ],
         "table_name_value_sites": []
       },

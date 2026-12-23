@@ -2009,6 +2009,16 @@ jobs:
           FARM_WATER_LEDGER_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_farm_water_ledger_projection_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # APPLIED-IRRIGATION-NEVER-MEASURED-01 (v313, ADR-0049): the automatic as-applied producer
+      # writes measured / derived / provisional water from device acks and meter telemetry, replay
+      # safe and tenant scoped; the next decision and the outcome read it. Restricted role.
+      - name: Automatic as-applied measurement (v313, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_automatic_as_applied_producer_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W1-14/W1-12: the ledger accepts a same-tenant season from seasons or farm_season_projects
       # (v281 trigger), reports refuse to sum currencies, and the pesticide gate reads its farm
       # context from the ledger. The flag turns any skip into a failure.
