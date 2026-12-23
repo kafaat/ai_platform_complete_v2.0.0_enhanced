@@ -137,6 +137,31 @@ No new route, table or migration. The table stays append-only.
     (`WATER_QUALITY_EC_REQUIRED`), which is a data gap, not a salinity block, and one
     specialist's in-limit EC result clears it. This is a stated limit for the owner.
 
+15. **Only evidence written after a hazard clears it** (third re-review of #2003, N1). A
+    specialist could place an in-limit sample a few minutes ahead (F), and then a hazard
+    written after F but dated before it, or that specialist's next in-limit result, was judged
+    against F. The rule is now the same for all three hazards, in the writer and the reader:
+    salinity evidence (decision-grade, EC present, not corrected away, dated by the evaluation
+    instant) clears a hazard only if it was **written after** it. A pending certified result is
+    cleared by such evidence dated after it, an unvalidated reading by such evidence dated at
+    the same time or after it, and an approved result above the limit other than the latest
+    evidence by any such evidence (two specialists, since it was classified while the block
+    stood). Future-dated evidence counts only from its time, and since it was written before any
+    hazard written after it, it never clears that hazard. This replaces items 6, 7 and 13's
+    "not older than the selected sample" bounds; a late pending result (sampled before the
+    newest evidence but written after it) now blocks at once, as a preventive stop.
+16. **The writer is never looser than the reader** (N1, rule b). The writer classifies a new
+    sample against the block state at now, at the horizon (item 11), and at every sample of the
+    source dated between them; any hazard at any of those instants makes an in-limit result a
+    `lifts_salinity_block`.
+17. **Write order** (N2). `created_at` is the transaction start (v170 `DEFAULT NOW()`), so a
+    transaction that started earlier but wrote later looked older. The writer now stamps
+    `evidence.recorded_at` with `clock_timestamp()` at insert, under the per-source advisory
+    lock, and the hazards compare `COALESCE(recorded_at, created_at)` (`wq_recorded_sql`). No
+    migration: rows from before the stamp fall back to `created_at`, which is exact for them
+    only when no two writes interleaved. A dedicated column with a sequence would be the
+    stronger form and needs a migration; it is left to the owner.
+
 ## Alternatives considered
 
 - **A separate approvals table or a `pending` quality value.** Rejected: both need a migration

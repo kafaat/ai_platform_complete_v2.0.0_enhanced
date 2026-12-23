@@ -353,9 +353,10 @@ def test_only_samples_carrying_ec_bound_the_salinity_state():
 
     assert f"AND {wq.WQ_SALINITY_EVIDENCE_SQL}" in wq.WQ_SOURCE_STATE_SQL
     assert ACTIVE_BINDINGS_SQL.count(f"AND {wq.WQ_SALINITY_EVIDENCE_SQL}") == 1
-    assert '"latest_ec.sampled_at")' not in ACTIVE_BINDINGS_SQL  # rendered, not a literal
-    assert ACTIVE_BINDINGS_SQL.count("COALESCE(latest_ec.sampled_at,") == 2
-    assert "COALESCE(latest.sampled_at," not in ACTIVE_BINDINGS_SQL
+    assert "(latest_ec.id IS NULL OR h.id <> latest_ec.id)" in ACTIVE_BINDINGS_SQL
+    # only evidence carrying EC clears a hazard, in the reader and in the writer
+    for sql in (ACTIVE_BINDINGS_SQL, wq.WQ_SOURCE_STATE_SQL):
+        assert "AND r.ec_ds_m IS NOT NULL" in sql
 
 
 def test_the_writer_and_the_reader_share_the_evidence_order_and_the_late_result_rule():
@@ -365,7 +366,9 @@ def test_the_writer_and_the_reader_share_the_evidence_order_and_the_late_result_
     assert f"ORDER BY {wq.WQ_EVIDENCE_ORDER_SQL}" in wq.WQ_SOURCE_STATE_SQL
     assert f"ORDER BY {wq.WQ_EVIDENCE_ORDER_SQL}" in ACTIVE_BINDINGS_SQL
     assert "AS late_hazard_present" in ACTIVE_BINDINGS_SQL
-    assert "h.created_at > latest.created_at" in wq.WQ_SOURCE_STATE_SQL
+    written_after = f"{wq.wq_recorded_sql('r')} > {wq.wq_recorded_sql('h')}"
+    assert written_after in wq.WQ_SOURCE_STATE_SQL and written_after in ACTIVE_BINDINGS_SQL
+    assert "(latest.id IS NULL OR h.id <> latest.id)" in wq.WQ_SOURCE_STATE_SQL
     verdict = wq.evaluate_water_salinity_gate(
         maximum_allowed_ec_ds_m=3.0,
         water_quality={"ec_ds_m": 1.0, "sampled_at": NOW.isoformat(), "quality": "certified"},
@@ -374,3 +377,16 @@ def test_the_writer_and_the_reader_share_the_evidence_order_and_the_late_result_
         late_hazard_present=True,
     )
     assert verdict["blocking_reasons"] == [wq.WATER_QUALITY_LATE_RESULT_UNRECONCILED]
+
+
+def test_writes_are_ordered_by_a_stamp_taken_at_insert_not_by_the_transaction_start():
+    """N2: created_at is the transaction start; the writer stamps recorded_at with
+    clock_timestamp() at insert, under the per-source lock, and the hazards compare that."""
+    assert wq.WQ_RECORDED_AT_SQL == "jsonb_build_object('recorded_at', clock_timestamp())"
+    assert f"$6::jsonb || {wq.WQ_RECORDED_AT_SQL}" in wq.water_quality_insert_sql(["ec_ds_m"])
+    assert f"$3::jsonb || {wq.WQ_RECORDED_AT_SQL}" in wq.water_quality_approval_insert_sql(
+        ["ec_ds_m"]
+    )
+    assert wq.wq_recorded_sql("r") == (
+        "COALESCE((r.evidence->>'recorded_at')::timestamptz, r.created_at)"
+    )

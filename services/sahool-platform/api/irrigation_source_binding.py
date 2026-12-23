@@ -110,13 +110,11 @@ DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 # result; use id for a stable tie. During the v312 rollout, nullable ion keys are decoded
 # from the selected sample: a missing column is SQL NULL, and observed zeros stay numeric.
 # Keep the tenant, sample selection and salinity evidence in the same statement.
-# DECISION-02: a decision-grade correction replaces the sample it names (WQ_ELIGIBLE_SAMPLE_SQL),
-# and a result above the limit awaiting its second approval, not older than the selected
-# sample, is reported as ``pending_hazard_present`` so the gate blocks without waiting. An
-# unvalidated (estimated/measured) reading above the limit newer than the selected sample is
-# ``unvalidated_hazard_present``: it blocks until a specialist's newer decision-grade result.
-# Both hazards are bounded by the latest decision-grade sample that carries EC (``latest_ec``),
-# not by ``latest``: a sample without EC is no salinity evidence (review of #2003).
+# DECISION-02: a decision-grade correction replaces the sample it names (WQ_ELIGIBLE_SAMPLE_SQL).
+# Three hazards block without waiting (canonical_well_capability): a certified result above the
+# limit awaiting its second approval, an unvalidated reading above it, and an approved result
+# above it other than the latest evidence (``latest_ec``). Only salinity evidence (EC present)
+# written after a hazard clears it: evidence written before, even dated after, never does.
 ACTIVE_BINDINGS_SQL = f"""
 SELECT a.water_source_id,
        a.priority,
@@ -134,9 +132,9 @@ SELECT a.water_source_id,
            WHERE any_sample.tenant_id = a.tenant_id AND any_sample.water_source_id = a.water_source_id
              AND any_sample.sampled_at <= $2
        ) ELSE false END AS non_decision_grade_sample_present,
-       {wq_pending_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.sampled_at")} AS pending_hazard_present,
-       {wq_unvalidated_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.sampled_at")} AS unvalidated_hazard_present,
-       {wq_late_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.created_at")} AS late_hazard_present
+       {wq_pending_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m")} AS pending_hazard_present,
+       {wq_unvalidated_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m")} AS unvalidated_hazard_present,
+       {wq_late_hazard_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m", "latest_ec.id")} AS late_hazard_present
 FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
@@ -149,7 +147,7 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) latest ON true
 LEFT JOIN LATERAL (
-    SELECT q.sampled_at, q.created_at
+    SELECT q.id
     FROM irrigation_water_quality_samples q
     WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
       AND {WQ_ELIGIBLE_SAMPLE_SQL}

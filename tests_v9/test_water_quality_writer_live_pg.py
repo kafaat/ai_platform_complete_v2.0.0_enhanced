@@ -50,6 +50,9 @@ def _run(case):
             pytest.skip("application role bypasses RLS")
         saved = platform_main._DB_POOL
         platform_main._DB_POOL = pool
+        # The DoS limiter would answer 429 to a test module's burst; it is not under test here.
+        saved_rate = platform_main._RATE_LIMIT_PER_MIN
+        platform_main._RATE_LIMIT_PER_MIN = 0
         acting = {}
         platform_main.app.dependency_overrides[platform_main.get_current_user] = lambda: acting[
             "user"
@@ -105,6 +108,7 @@ def _run(case):
         finally:
             platform_main.app.dependency_overrides.pop(platform_main.get_current_user, None)
             platform_main._DB_POOL = saved
+            platform_main._RATE_LIMIT_PER_MIN = saved_rate
             await client.aclose()
             await pool.close()
             await admin.close()
@@ -885,12 +889,13 @@ def test_an_approved_late_result_above_the_limit_blocks_until_reconciled():
         newer = (await _post(client, source, _certified(now - timedelta(days=1), "1.2"))).json()
         assert newer["decision_grade"] is True and newer["risk_reasons"] == []
         # The lab result arrives afterwards, sampled before the newer result: it waits for its
-        # second approval and, being older than the newest evidence, does not block yet.
+        # second approval and blocks at once, since no evidence was written after it
+        # (re-review of #2003, N1: evidence written before a hazard never clears it).
         act(tenant)
         old_lab = (await _post(client, source, _certified(now - timedelta(days=3), "5.5"))).json()
         assert old_lab["pending_second_approval"] is True
         [binding] = await read(tenant, field)
-        assert _gate(binding)["status"] == "clear"
+        assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_HAZARD_PENDING_APPROVAL"]
         act(tenant)
         await _post(client, source, {"approves_sample_id": old_lab["sample_id"]})
         [binding] = await read(tenant, field)
@@ -912,6 +917,245 @@ def test_an_approved_late_result_above_the_limit_blocks_until_reconciled():
         [binding] = await read(tenant, field)
         assert binding["late_hazard_present"] is False
         assert binding["water_quality"]["ec_ds_m"] == 1.2
+        assert _gate(binding)["status"] == "clear"
+
+    _run(case)
+
+
+# ── Third re-review of #2003 at 3f398727: N1, N2, M6, M7 (attacks A1, A1b, A2, A5) ───────────
+
+
+def _instants(now, *minutes):
+    return [now + timedelta(minutes=m) for m in minutes]
+
+
+def test_a1_a_future_dated_sample_cannot_let_one_specialist_lift_a_pending_hazard():
+    """A1: A certifies in-limit F at now+5min while the source is clear; B certifies EC 6 at now
+    (pending). A alone then certifies in-limit X at now+1min: X is a lift, and the reader stays
+    blocked at now, now+2, now+6 and now+60 until a second specialist approves."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        a = act(tenant)
+        await _post(client, source, _certified(now - timedelta(days=2), "1.5"))
+        f = (await _post(client, source, _certified(now + timedelta(minutes=5), "1.0"))).json()
+        assert f["decision_grade"] is True and f["risk_reasons"] == []
+        act(tenant)
+        b = (await _post(client, source, _certified(now, "6"))).json()
+        assert b["pending_second_approval"] is True
+        act(tenant, user_id=a)
+        x = (await _post(client, source, _certified(now + timedelta(minutes=1), "1.1"))).json()
+        assert x["decision_grade"] is False
+        assert x["risk_reasons"] == ["lifts_salinity_block"]
+        for at in _instants(now, 0, 2, 6, 60):
+            [binding] = await read(tenant, field, at=at)
+            verdict = _gate(binding, at=at)
+            assert "WATER_QUALITY_HAZARD_PENDING_APPROVAL" in verdict["blocking_reasons"], (
+                at,
+                verdict,
+            )
+
+    _run(case)
+
+
+def test_a1b_a_future_dated_sample_cannot_hide_a_hazard_written_after_it():
+    """A1b: F (in-limit, now+5min) is written first; a hazard dated now+1min is written after
+    it. The preventive stop does not lapse when F's time arrives, and after the second approval
+    the approved result blocks until two specialists reconcile it."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        act(tenant)
+        await _post(client, source, _certified(now - timedelta(days=2), "1.5"))
+        await _post(client, source, _certified(now + timedelta(minutes=5), "1.0"))
+        act(tenant)
+        b = (await _post(client, source, _certified(now + timedelta(minutes=1), "6"))).json()
+        assert b["pending_second_approval"] is True
+        for at in _instants(now, 2, 6, 60):
+            [binding] = await read(tenant, field, at=at)
+            assert _gate(binding, at=at)["blocking_reasons"] == [
+                "WATER_QUALITY_HAZARD_PENDING_APPROVAL"
+            ], at
+        act(tenant)
+        await _post(client, source, {"approves_sample_id": b["sample_id"]})
+        for at in _instants(now, 2, 6, 60):
+            [binding] = await read(tenant, field, at=at)
+            assert _gate(binding, at=at)["status"] == "blocked", at
+
+    _run(case)
+
+
+def test_the_writer_is_never_looser_than_the_reader_at_any_instant_up_to_the_horizon():
+    """N1 rule (b): the writer checks the block at now, at the horizon, and at every sample
+    dated between. Here the source is blocked only between now+2min (a pending hazard) and
+    now+4min (two specialists' in-limit result), clear at now and at the horizon; one
+    specialist's in-limit result is still a lift, as is one when the block starts at now, also
+    when that result is dated after the block ends (blocked at now is enough)."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        now = datetime.now(UTC)
+        for start, end, x_at in ((2, 4, 1), (0, 3, 1), (0, 3, 4)):
+            source, field = await seed(tenant)
+            act(tenant)
+            await _post(client, source, _certified(now - timedelta(days=2), "1.5"))
+            act(tenant)
+            await _post(client, source, _certified(now + timedelta(minutes=start), "6"))
+            act(tenant)
+            r = (
+                await _post(client, source, _certified(now + timedelta(minutes=end), "1.0"))
+            ).json()
+            assert r["risk_reasons"] == ["lifts_salinity_block"]
+            act(tenant)
+            await _post(client, source, {"approves_sample_id": r["sample_id"]})
+            middle = now + timedelta(minutes=(start + end) / 2)
+            [binding] = await read(tenant, field, at=middle)
+            assert _gate(binding, at=middle)["status"] == "blocked"
+            act(tenant)
+            x = await _post(client, source, _certified(now + timedelta(minutes=x_at), "1.1"))
+            assert x.json()["risk_reasons"] == ["lifts_salinity_block"], (start, x.text)
+
+    _run(case)
+
+
+def test_a2_control_without_a_future_sample_the_in_limit_result_is_a_lift():
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, _ = await seed(tenant)
+        now = datetime.now(UTC)
+        a = act(tenant)
+        await _post(client, source, _certified(now - timedelta(days=2), "1.5"))
+        act(tenant)
+        await _post(client, source, _certified(now, "6"))
+        act(tenant, user_id=a)
+        x = (await _post(client, source, _certified(now + timedelta(minutes=1), "1.1"))).json()
+        assert x["risk_reasons"] == ["lifts_salinity_block"]
+
+    _run(case)
+
+
+def test_a5_a_result_written_before_an_approval_never_reconciles_it():
+    """A5 (N2): the approval of an above-limit result starts its transaction first (so its
+    created_at, the transaction start, is earlier); the approval of an in-limit result is
+    written and committed in between; then the first approval writes and commits. Its two
+    approvers never saw the above-limit result, so it must not reconcile it: write order comes
+    from the stamp taken under the source lock, not from created_at, and the gate blocks."""
+
+    async def case(client, admin, act, seed, read):
+        from api.canonical_well_capability import WaterQualitySampleRequest, record_water_quality
+
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        act(tenant)
+        await _post(client, source, _certified(now - timedelta(days=1), "1.2"))
+        act(tenant)
+        lab = (await _post(client, source, _certified(now - timedelta(days=3), "5.5"))).json()
+        act(tenant)
+        lift = (await _post(client, source, _certified(now - timedelta(days=2), "1.1"))).json()
+        assert lift["risk_reasons"] == ["lifts_salinity_block"]
+        c1, c2 = await asyncpg.connect(APP_URL), await asyncpg.connect(APP_URL)
+        try:
+            t1 = c1.transaction()
+            await t1.start()
+            await c1.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+            await asyncio.sleep(0.05)
+            t2 = c2.transaction()
+            await t2.start()
+            await c2.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+
+            async def approve(conn, sample_id):
+                return await record_water_quality(
+                    conn,
+                    WaterQualitySampleRequest(approves_sample_id=sample_id),
+                    tenant_id=tenant,
+                    source_id=source,
+                    actor_id=str(uuid.uuid4()),
+                    now=datetime.now(UTC),
+                )
+
+            in_limit = await approve(c2, lift["sample_id"])
+            await t2.commit()
+            above = await approve(c1, lab["sample_id"])
+            await t1.commit()
+        finally:
+            await c1.close()
+            await c2.close()
+        assert in_limit["decision_grade"] is True and above["decision_grade"] is True
+        assert above["created_at"] < in_limit["created_at"]  # the transaction-start trap
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_LATE_RESULT_UNRECONCILED"]
+
+    _run(case)
+
+
+def test_m6_an_ec_less_result_never_reconciles_an_approved_late_result():
+    """M6: only evidence carrying EC reconciles. An EC-less decision-grade row written after
+    the approved late result (here inserted directly, as the route would classify it routine)
+    leaves the block in place in the reader."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        act(tenant)
+        await _post(client, source, _certified(now - timedelta(days=1), "1.2"))
+        act(tenant)
+        lab = (await _post(client, source, _certified(now - timedelta(days=3), "5.5"))).json()
+        act(tenant)
+        await _post(client, source, {"approves_sample_id": lab["sample_id"]})
+        act(tenant)
+        ph_only = {**_certified(now - timedelta(days=2), "0"), "ph": "7.1"}
+        del ph_only["ec_ds_m"]
+        resp = await _post(client, source, ph_only)
+        assert resp.status_code == 201 and resp.json()["decision_grade"] is True
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_LATE_RESULT_UNRECONCILED"]
+        act(tenant)
+        lift = await _post(client, source, _certified(now - timedelta(hours=1), "1.0"))
+        assert lift.json()["risk_reasons"] == ["lifts_salinity_block"], lift.text
+
+    _run(case)
+
+
+def test_m7_a_corrected_late_result_no_longer_blocks():
+    """M7: a two-person correction of the approved late result removes its block; until the
+    correction is approved, the block stands."""
+
+    async def case(client, admin, act, seed, read):
+        tenant = str(uuid.uuid4())
+        source, field = await seed(tenant)
+        now = datetime.now(UTC)
+        act(tenant)
+        await _post(client, source, _certified(now - timedelta(days=1), "1.2"))
+        act(tenant)
+        lab = (await _post(client, source, _certified(now - timedelta(days=3), "5.5"))).json()
+        act(tenant)
+        approved = (await _post(client, source, {"approves_sample_id": lab["sample_id"]})).json()
+        act(tenant)
+        corr = await _post(
+            client,
+            source,
+            {
+                **_certified(now - timedelta(days=3), "0"),
+                "ph": "7",
+                "corrects_sample_id": approved["sample_id"],
+            }
+            | {"ec_ds_m": None},
+        )
+        assert corr.status_code == 201, corr.text
+        assert corr.json()["pending_second_approval"] is True
+        [binding] = await read(tenant, field)
+        assert _gate(binding)["blocking_reasons"] == ["WATER_QUALITY_LATE_RESULT_UNRECONCILED"]
+        act(tenant)
+        done = await _post(client, source, {"approves_sample_id": corr.json()["sample_id"]})
+        assert done.status_code == 201, done.text
+        [binding] = await read(tenant, field)
+        assert binding["late_hazard_present"] is False, (binding, done.json())
         assert _gate(binding)["status"] == "clear"
 
     _run(case)
