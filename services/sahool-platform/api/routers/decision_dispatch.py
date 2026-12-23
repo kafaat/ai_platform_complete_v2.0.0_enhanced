@@ -38,7 +38,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
 from api.api_models import KeepsUndeclaredKeys
-from api.decision_service_client import cited_advice
+from api.decision_service_client import AdviceChecked, cited_advice
 from api.decision_service_client import (
     record_dispatch_decision as _mirror_dispatch_to_service,
 )
@@ -323,10 +323,7 @@ async def execute_dispatch_endpoint(
     decision_id = "disp_" + _uuid.uuid4().hex[:16]
     # ADR-0055: قبل الكتابة. الأمر لا يُخزَّن، فالاستشهاد المختوم يُحفَظ في الحدث والمِرْآة.
     advice = await cited_advice(
-        req.params,
-        user=user,
-        field_id=req.field_id,
-        beside={**req.undeclared, "command": req.command},
+        req.params, user=user, field_id=req.field_id, beside=req.beside("params")
     )
     try:
         async with tenant_connection(user) as conn:
@@ -389,24 +386,26 @@ async def execute_dispatch_endpoint(
     # المِرْآة إلى decision-service best-effort — **لا ترفع أبداً** إلى مسار الطلب.
     try:
         await _mirror_dispatch_to_service(
-            {
-                "recommendation_id": decision.recommendation_id,
-                "action_type": decision.action_type,
-                "risk_level": decision.risk_level,
-                "field_id": decision.field_id,
-                "state": decision.state.value,
-                "command": advice,
-                "created_by": str(user.user_id),
-                "metadata": {
-                    "decision_id": decision_id,
-                    "required_approvals": decision.required_approvals,
-                    "approvals_collected": decision.approvals_collected,
-                    "halt_breaches": decision.halt_breaches,
-                    "warn_breaches": decision.warn_breaches,
-                    "reason_ar": decision.reason_ar,
-                    "exec_status": result.status.value,
-                },
-            },
+            AdviceChecked(
+                {
+                    "recommendation_id": decision.recommendation_id,
+                    "action_type": decision.action_type,
+                    "risk_level": decision.risk_level,
+                    "field_id": decision.field_id,
+                    "state": decision.state.value,
+                    "command": advice,
+                    "created_by": str(user.user_id),
+                    "metadata": {
+                        "decision_id": decision_id,
+                        "required_approvals": decision.required_approvals,
+                        "approvals_collected": decision.approvals_collected,
+                        "halt_breaches": decision.halt_breaches,
+                        "warn_breaches": decision.warn_breaches,
+                        "reason_ar": decision.reason_ar,
+                        "exec_status": result.status.value,
+                    },
+                }
+            ),
             tenant_id=str(user.tenant_id),
         )
     except Exception as e:  # noqa: BLE001 — مِرْآة best-effort: الفشل يُسجَّل ولا يُفشِل الطلب

@@ -306,7 +306,7 @@ async def internal_ai_advice_event(
                     conn,
                     service_actor,
                     "AI_SUGGESTION",
-                    entity_type,
+                    "field" if req.field_id else "tenant",  # literals: the CHECK contract test
                     entity_id,
                     payload,
                     critical=False,

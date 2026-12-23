@@ -173,6 +173,52 @@ def test_advice_without_matching_owner_stamp_is_refused_before_persistence(
     persist.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    "declared",
+    [
+        *("decision_id", "decision_type", "region", "created_by", "season_id", "crop_id"),
+        *("cultivar_id", "feature_manifest_id", "feature_manifest_hash"),
+        *("agronomic_context_snapshot_id", "field_historical_context_snapshot_id"),
+        "vegetation_snapshot_id",
+    ],
+)
+def test_every_declared_text_field_of_a_record_is_searched(client, declared):
+    http, persist, _ = client
+    body = _record({"mm": 1}, **{declared: f"ai_advice:{RECEIPT}"})
+    resp = http.post("/v1/decisions/record", headers=_headers(), json=body)
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["reason"] == "owner_verification_missing"
+    persist.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "declared", ["recommendation_id", "action_type", "risk_level", "state", "created_by"]
+)
+def test_every_declared_text_field_of_a_dispatch_is_searched(client, declared):
+    http, _, dispatch = client
+    body = {
+        "recommendation_id": "rec-1",
+        "action_type": "irrigation",
+        "field_id": FIELD,
+        declared: f"ai_advice:{RECEIPT}",
+    }
+    resp = http.post("/v1/dispatch/decisions", headers=_headers(), json=body)
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["reason"] == "owner_verification_missing"
+    dispatch.assert_not_awaited()
+
+
+def test_a_body_too_large_to_check_is_refused(client):
+    http, persist, _ = client
+    value = {"note": "x"}
+    for _ in range(300):
+        value = {"created_by": value}
+    resp = http.post("/v1/decisions/record", headers=_headers(), json=_record(value))
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["reason"] == "body_too_large_to_check"
+    persist.assert_not_awaited()
+
+
 def test_typed_provenance_naming_the_advisor_needs_the_receipt(client):
     http, persist, _ = client
     body = _record(

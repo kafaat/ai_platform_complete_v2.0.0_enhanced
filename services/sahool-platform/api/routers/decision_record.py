@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field
 from api.api_models import DecisionRecordRequest
 from api.decision_lineage import ensure_decision_id, lineage_stage
 from api.decision_service_client import (
+    AdviceChecked,
     bind_cited_advice,
     owner_write_confirmed,
     read_decision_owner,
@@ -232,7 +233,10 @@ async def persist_decision_if_enabled(
 
     # فحص الملكيّة قبل أيّ كتابة (يرفع 403/404/503). لا يلمس القاعدة بلا DATABASE_URL.
     await _assert_field_ownership(user, field_id)
-    decision_value = await bind_cited_advice(decision_value, user=user, field_id=field_id)
+    beside = {"decision_id": decision_id, "decision_type": decision_type, "region": region}
+    decision_value = await bind_cited_advice(
+        decision_value, user=user, field_id=field_id, beside=beside
+    )
 
     conf = confidence if isinstance(confidence, (int, float)) else None
     try:
@@ -278,16 +282,18 @@ async def persist_decision_if_enabled(
         # الجسر الانتقاليّ: كتابة المنصّة أعلاه موثوقة ومحفوظة؛ نعكسها best-effort فقط.
         await _mirror_to_decision_service(
             _mirror_decision_to_service,
-            {
-                "decision_id": decision_id,
-                "field_id": field_id,
-                "decision_type": decision_type,
-                "region": region,
-                "stage": "decision",
-                "decision_value": decision_value,
-                "confidence": conf,
-                "created_by": str(user.user_id),
-            },
+            AdviceChecked(
+                {
+                    "decision_id": decision_id,
+                    "field_id": field_id,
+                    "decision_type": decision_type,
+                    "region": region,
+                    "stage": "decision",
+                    "decision_value": decision_value,
+                    "confidence": conf,
+                    "created_by": str(user.user_id),
+                }
+            ),
             tenant_id=str(user.tenant_id),
             label=f"auto-persist decision {decision_id}",
         )
@@ -377,7 +383,10 @@ async def record_decision(
     lineage = lineage_stage(did, "decision", field_id=req.field_id, region=req.region)
     # ADR-0055: قبل أيّ فرع كتابة — القيمة المختومة هي ما يُخزَّن ويُقارَن ويُعكَس.
     decision_value = await bind_cited_advice(
-        req.decision_value, user=user, field_id=req.field_id, beside=req.undeclared
+        req.decision_value,
+        user=user,
+        field_id=req.field_id,
+        beside=req.beside("decision_value"),
     )
     service_payload = {
         "decision_id": did,
@@ -389,6 +398,7 @@ async def record_decision(
         "confidence": req.confidence,
         "created_by": str(user.user_id),
     }
+    service_payload = AdviceChecked(service_payload)
     mode = get_platform_decision_sor_mode()
     if mode.strict_decision_service_required:
         service_result = await _mirror_decision_to_service(

@@ -711,11 +711,10 @@ async def _verified_advice(req: WorkOrderFromRecommendationRequest, user: UserSc
     (422/503) قبل أيّ كتابة ما عدا ذلك."""
     from api.decision_service_client import cited_advice
 
-    refs = {k: getattr(req, k) for k in ("diagnosis_ref", "evidence_ref")}
     advice = await cited_advice(
         req.recommendation,
         user=user,
         field_id=req.field_id,
-        beside={**req.undeclared, "refs": refs},
+        beside=req.beside("recommendation"),
     )
     return advice or {}

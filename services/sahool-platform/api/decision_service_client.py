@@ -194,6 +194,14 @@ async def decision_post_json(
     return data if isinstance(data, dict) else {"value": data}
 
 
+class AdviceChecked(dict):
+    """A payload whose route already searched the caller's whole body and bound the receipt.
+
+    The client forwards it without a second scan and lookup. Only a route's own code can make
+    one: a request body never becomes this type, and a copy of it is an ordinary dict again.
+    """
+
+
 async def bind_advice_payload(
     payload: dict[str, Any],
     *,
@@ -205,27 +213,26 @@ async def bind_advice_payload(
 
     The cited receipt is resolved against the persisted advice event of this tenant and field
     (``internal_service.bind_advice_receipt``); anything else is an HTTP refusal. A record that
-    does not cite advice is returned unchanged. A route that writes the platform's own tables
-    calls this before the write (``platform_sor`` is the default mode, and its mirror errors are
-    swallowed); the client calls it again before anything reaches decision-service.
+    does not cite advice is returned unchanged. The whole payload is searched, not the carrier
+    alone. A route that writes the platform's own tables calls this before the write
+    (``platform_sor`` is the default mode, and its mirror errors are swallowed); the client calls
+    it for any other payload (``AdviceChecked``) before it reaches decision-service.
     """
+    if isinstance(payload, AdviceChecked):
+        return payload
     from fastapi import HTTPException
 
     from api.routers.internal_service import bind_advice_receipt
     from shared.ai.advice_audit_receipt import AdviceReceiptRefused
 
     carrier = payload.get(carrier_key)
+    beside = {**{k: v for k, v in payload.items() if k != carrier_key}, "beside": beside}
     try:
         if not tenant_id:
             # Without a tenant nothing can be resolved; only advice citations are refused.
             from shared.ai.advice_audit_receipt import advice_citation, require_receipt_id
 
-            citation = advice_citation(
-                carrier,
-                created_by=payload.get("created_by"),
-                provenance=payload.get("provenance"),
-                beside=beside,
-            )
+            citation = advice_citation(carrier, beside=beside)
             if citation.cited:
                 require_receipt_id(citation)
                 raise AdviceReceiptRefused("ADVICE_AUDIT_RECEIPT_UNVERIFIED", "tenant_missing")
@@ -234,8 +241,6 @@ async def bind_advice_payload(
             carrier,
             tenant_id=str(tenant_id),
             field_id=payload.get("field_id"),
-            created_by=payload.get("created_by"),
-            provenance=payload.get("provenance"),
             beside=beside,
         )
     except AdviceReceiptRefused as exc:

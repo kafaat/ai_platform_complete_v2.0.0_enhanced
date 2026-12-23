@@ -13,10 +13,13 @@ This module is the pure contract shared by both boundaries:
 * ``decision-service`` refuses an advice-derived decision or dispatch that reaches it without
   that stamp, or with a stamp for another receipt, tenant or field (``check_stamped_receipt``).
 
-A citation counts wherever it is written: any depth, any letter case, and also beside the
-carrier in body keys the model does not declare. A decision that declares no advice is not
+A citation counts wherever it is written: any depth, any letter case, in any field of the body,
+and also in body keys the model does not declare. A decision that declares no advice is not
 affected, and advice the caller does not declare cannot be detected here. No function here
 does I/O.
+
+The scan runs on the event loop that also serves a valve CLOSE, so it visits each value once and
+its size is bounded; a body over a bound is refused, never passed unchecked.
 """
 
 from __future__ import annotations
@@ -60,8 +63,20 @@ REQUIRED = "ADVICE_AUDIT_RECEIPT_REQUIRED"
 UNVERIFIED = "ADVICE_AUDIT_RECEIPT_UNVERIFIED"
 UNAVAILABLE = "ADVICE_AUDIT_RECEIPT_UNAVAILABLE"
 
+# What one body may make the scan read. Real decisions are far smaller.
+MAX_DEPTH = 100
+MAX_VALUES = 20_000
+MAX_CHARS = 500_000
+BODY_TOO_LARGE = "body_too_large_to_check"
+
 _HEX64 = re.compile(r"[a-f0-9]{64}\Z")
-_EVIDENCE_REF = re.compile(r"(?i)(?<![a-z0-9])ai[_-]advice:\s*([^\s,;|\"'\[\](){}]*)")
+# Both read casefolded NFKC text. The reference is the marker, what separates it, and its token.
+_EVIDENCE_REF = re.compile(r"ai[_-]advice:([\W_]*)([^\s,;|\"'\[\](){}<>]*)")
+_UUID_TEXT = re.compile(
+    r"(?<![0-9a-f])[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}(?![0-9a-f])"
+)
+_NOT_ALNUM = re.compile(r"[\W_]+")
+_END_OF_SENTENCE = ".!?:\u2026\u060c\u061b\u061f"
 
 
 class AdviceReceiptRefused(Exception):
@@ -86,37 +101,76 @@ class AdviceCitation:
 
 
 class KeepsUndeclaredKeys(BaseModel):
-    """A request model that remembers the body keys it does not declare.
+    """A request model that remembers the body as it was sent.
 
-    Pydantic drops them silently, so a citation written beside the carrier would be lost and the
-    record stored as if it cited nothing. They are read only to look for a citation; the schema
-    and the accepted bodies are unchanged.
+    Pydantic silently drops the keys a model does not declare, so a citation written there would
+    be lost and the record stored as if it cited nothing. The body is read only to look for a
+    citation; the schema and the accepted bodies are unchanged.
     """
 
-    _undeclared: dict[str, Any] = PrivateAttr(default_factory=dict)
+    _sent: dict[str, Any] = PrivateAttr(default_factory=dict)
 
     @model_validator(mode="wrap")
     @classmethod
-    def _remember_undeclared(cls, data: Any, handler: Any) -> Any:
+    def _remember_sent(cls, data: Any, handler: Any) -> Any:
         model = handler(data)
         if isinstance(data, Mapping):
-            model._undeclared = {k: v for k, v in data.items() if k not in cls.model_fields}
+            model._sent = dict(data)
         return model
 
     @property
     def undeclared(self) -> dict[str, Any]:
-        return self._undeclared
+        return {k: v for k, v in self._sent.items() if k not in type(self).model_fields}
+
+    def beside(self, carrier: str | None = None) -> dict[str, Any]:
+        """Everything in the body but ``carrier``, declared or not: what is searched beside it."""
+        return {k: v for k, v in {**self.__dict__, **self._sent}.items() if k != carrier}
 
 
-def _token(value: Any) -> str:
-    text = unicodedata.normalize("NFKC", str(value)).casefold()
-    return "".join(ch for ch in text if ch.isalnum())
+def _too_large() -> AdviceReceiptRefused:
+    return AdviceReceiptRefused(UNVERIFIED, BODY_TOO_LARGE)
 
 
-_RECEIPT_ID_TOKEN = _token(RECEIPT_ID_KEY)
-_RECEIPT_TOKEN = _token(RECEIPT_KEY)
-_PRODUCER_TOKENS = frozenset({"producerid", "createdby"})
-_FIELD_TOKENS = frozenset({"fieldid", "fieldids"})
+def _fold(text: str, room: int) -> str:
+    """The text folded for comparison, or a refusal once it is longer than ``room``.
+
+    Folding is done in pieces: one character can become eighteen, and a long run of combining
+    marks is sorted in more than linear time.
+    """
+    if len(text) > room:
+        raise _too_large()
+    if text.isascii():
+        return text.casefold()
+    pieces = []
+    for start in range(0, len(text), 1024):
+        pieces.append(unicodedata.normalize("NFKC", text[start : start + 1024]).casefold())
+        room -= len(pieces[-1])
+        if room < 0:
+            raise _too_large()
+    return "".join(pieces)
+
+
+def _token(folded: str) -> str:
+    return _NOT_ALNUM.sub("", folded)
+
+
+# What the key says about the value under it. A list passes its role on; an object does not.
+# ``_REPLY_*`` names mean something only directly inside ``_REPLY``, a reply of the advisor.
+_TEXT, _RECEIPT_ID, _STAMP, _PRODUCER, _FIELD, _REPLY, _REPLY_ID, _REPLY_EVENT = range(8)
+_ROLES = {
+    _token(RECEIPT_ID_KEY): _RECEIPT_ID,
+    # The advisor's own replies: ``audit_event.receipt_id``, ``advice_receipt.receipt_id``.
+    "auditeventreceiptid": _RECEIPT_ID,
+    "auditevent": _REPLY,
+    "advicereceipt": _REPLY,
+    "receiptid": _REPLY_ID,
+    "eventtype": _REPLY_EVENT,
+    _token(RECEIPT_KEY): _STAMP,
+    "producerid": _PRODUCER,
+    "createdby": _PRODUCER,
+    "fieldid": _FIELD,
+    "fieldids": _FIELD,
+}
 
 
 def _canonical_id(value: Any) -> str:
@@ -128,8 +182,52 @@ def _canonical_id(value: Any) -> str:
         return text
 
 
-def _scalars(value: Any) -> list[Any]:
-    return list(value) if isinstance(value, list | tuple | set) else [value]
+def _is_uuid(text: str) -> bool:
+    if len(text) < 32:
+        return False
+    try:
+        UUID(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_word(token: str) -> bool:
+    return all(ch.isalpha() or unicodedata.combining(ch) for ch in token)
+
+
+def _referenced_ids(folded: str) -> set[str]:
+    """The ids ``ai_advice:<id>`` references in this text name; ``""`` for one with no id.
+
+    Prose is not a reference: "AI-advice: add 10mm", "ai_advice: none", "no_ai_advice:true".
+    Whatever a consumer could read as one still is: a UUID anywhere in a text that has the
+    marker, a long id after a space, and anything but a plain word attached to the marker.
+    """
+    if "advice:" not in folded:
+        return set()
+    ids: set[str] = set()
+    prose = False
+    for match in _EVIDENCE_REF.finditer(folded):
+        before = folded[match.start() - 1 : match.start()]
+        if before.isascii() and before.isalnum():
+            continue
+        gap, token = match.group(1), match.group(2).rstrip(_END_OF_SENTENCE)
+        if not token or _is_uuid(token) or "advice:" in token:
+            ids.add(_canonical_id(token))
+        elif any(ch.isspace() for ch in gap):
+            letters = _token(token)
+            if len(letters) >= 20 and any(ch.isdigit() for ch in letters):
+                ids.add(token)
+            prose = True
+        elif _is_word(token):
+            prose = True
+        else:
+            ids.add(token)
+        if len(ids) > 1:
+            return ids  # refused as ambiguous, or without an id: nothing more to learn
+    if prose:
+        ids.update(_canonical_id(one) for one in _UUID_TEXT.findall(folded))
+    return ids
 
 
 def advice_citation(
@@ -141,55 +239,90 @@ def advice_citation(
 ) -> AdviceCitation:
     """Whether a decision value / dispatch command derives from advice, and the receipt it cites.
 
-    Advice derivation is declared by any one of: an ``advice_receipt_id``; an
-    ``advice_audit_receipt`` block; a ``producer_id`` or ``created_by`` naming the advisor; or an
-    ``ai_advice:<receipt>`` evidence ref. Each counts at any depth of ``carrier``, ``provenance``
-    and ``beside`` (what the caller sent next to the carrier). Two different receipts in one
-    record are refused: a decision cites the advice it was made from. So is a verification block
-    anywhere but the carrier's top level, the one place the owner writes it.
+    Advice derivation is declared by any one of: an ``advice_receipt_id``, or the advisor's reply
+    that holds it (``audit_event.receipt_id``); an ``advice_audit_receipt`` block; a
+    ``producer_id`` or ``created_by`` naming the advisor; or an ``ai_advice:<receipt>`` evidence
+    ref. Each counts at any depth of ``carrier``, ``provenance`` and ``beside`` (what the caller
+    sent next to the carrier). Two different receipts in one record are refused: a decision cites
+    the advice it was made from. So is a verification block anywhere but the carrier's top level,
+    the one place the owner writes it.
+
+    Each value is read once and only text is compared, so the work is linear in the body. A body
+    over ``MAX_DEPTH``, ``MAX_VALUES`` or ``MAX_CHARS`` is refused.
     """
     value = carrier if isinstance(carrier, Mapping) else {}
-    cited = _token(created_by or "") in ADVISOR_PRODUCERS
+    block = value.get(RECEIPT_KEY)
+    cited = block is not None
     ids: set[str] = set()
     fields: set[str] = set()
-    block = value.get(RECEIPT_KEY)
-    if block is not None:
-        cited = True
-    stack: list[Any] = [
-        {k: v for k, v in value.items() if k != RECEIPT_KEY},
-        provenance,
-        beside,
+    values = chars = 0
+    roles: dict[Any, int] = {}
+
+    def read(text: str) -> str:
+        """The text folded for comparison, after its references are taken and it is counted."""
+        nonlocal chars, cited
+        folded = _fold(text, MAX_CHARS - chars)
+        chars += len(folded)
+        if found := _referenced_ids(folded):
+            cited = True
+            name(*found)
+        return folded
+
+    def name(*found: str) -> None:
+        ids.update(one for one in found if one)
+        if len(ids) > 1:
+            raise AdviceReceiptRefused(UNVERIFIED, "ambiguous_receipt")
+
+    stack: list[tuple[Any, int, int]] = [
+        ({k: v for k, v in value.items() if k != RECEIPT_KEY}, _TEXT, 1),
+        ({"created_by": created_by, "provenance": provenance}, _TEXT, 0),
+        (beside, _TEXT, 1),
     ]
     while stack:
-        node = stack.pop()
-        if isinstance(node, str):
-            for ref in _EVIDENCE_REF.findall(unicodedata.normalize("NFKC", node)):
-                cited = True
-                ids.add(_canonical_id(ref))
-        elif isinstance(node, Mapping):
+        node, role, depth = stack.pop()
+        if isinstance(node, BaseModel):
+            node = node.__dict__
+        if isinstance(node, Mapping | list | tuple | set):
+            values += len(node)
+            if depth > MAX_DEPTH or values > MAX_VALUES:
+                raise _too_large()
+            if not isinstance(node, Mapping):
+                stack.extend((one, role, depth + 1) for one in node)
+                continue
+            if role == _RECEIPT_ID:
+                raise AdviceReceiptRefused(UNVERIFIED, "malformed_receipt_id")
             for key, item in node.items():
-                token = _token(key)
-                if token == _RECEIPT_TOKEN and item is not None:
+                if key not in roles:
+                    roles[key] = _ROLES.get(_token(read(str(key))), _TEXT)
+                if item is None:
+                    continue
+                item_role = roles[key]
+                if item_role == _STAMP:
                     raise AdviceReceiptRefused(UNVERIFIED, "unknown_receipt_position")
-                if token == _RECEIPT_ID_TOKEN and item is not None:
+                if item_role == _REPLY_ID and role == _REPLY:
+                    item_role = _RECEIPT_ID
+                if item_role == _RECEIPT_ID or (
+                    item_role == _REPLY_EVENT and role == _REPLY and item == EVENT_TYPE
+                ):
                     cited = True
-                    ids.update(_canonical_id(one) for one in _scalars(item))
-                elif token in _PRODUCER_TOKENS and _token(item) in ADVISOR_PRODUCERS:
-                    cited = True
-                elif token in _FIELD_TOKENS:
-                    fields.update(
-                        str(one).strip() for one in _scalars(item) if isinstance(one, str | int)
-                    )
-                stack.extend((str(key), item))
-        elif isinstance(node, list | tuple | set):
-            stack.extend(node)
-    ids.discard("")
+                stack.append((item, item_role, depth + 1))
+        elif isinstance(node, str):
+            folded = read(node)
+            if role == _RECEIPT_ID:
+                name(_canonical_id(node))
+            elif role == _FIELD:
+                fields.add(node.strip())
+            elif role == _PRODUCER and _token(folded) in ADVISOR_PRODUCERS:
+                cited = True
+        elif role == _RECEIPT_ID and node is not None:
+            name(_canonical_id(node))
+        elif role == _FIELD and isinstance(node, int):
+            fields.add(str(node))
     fields.discard("")
-    if len(ids) > 1:
-        raise AdviceReceiptRefused(UNVERIFIED, "ambiguous_receipt")
-    if not ids and cited and isinstance(block, Mapping) and block.get("event_id"):
+    if not ids and isinstance(block, Mapping) and block.get("event_id"):
         # Only a stamp: decision-service still checks it matches nothing else (see below).
-        ids.add(_canonical_id(block["event_id"]))
+        event_id = block["event_id"]
+        ids.add(_canonical_id(event_id) if isinstance(event_id, str) else "malformed")
     return AdviceCitation(
         cited=cited, receipt_id=next(iter(ids), None), field_ids=frozenset(fields)
     )
@@ -272,13 +405,13 @@ def check_stamped_receipt(
         block.get("schema") != SCHEMA
         or block.get("verified_by") != VERIFIER
         or block.get("event_type") != EVENT_TYPE
-        or not isinstance(block.get("payload_hash"), str)
+        or not all(isinstance(block.get(k), str) for k in ("event_id", "tenant_id", "payload_hash"))
         or not _HEX64.match(block["payload_hash"])
     ):
         raise AdviceReceiptRefused(UNVERIFIED, "not_owner_verified")
-    if str(block.get("event_id")) != receipt_id:
+    if block["event_id"] != receipt_id:
         raise AdviceReceiptRefused(UNVERIFIED, "receipt_mismatch")
-    if canonical_tenant(block.get("tenant_id")) != canonical_tenant(tenant_id):
+    if canonical_tenant(block["tenant_id"]) != canonical_tenant(tenant_id):
         raise AdviceReceiptRefused(UNVERIFIED, "tenant_mismatch")
     if (block.get("field_id") or None) != (field_id or None):
         raise AdviceReceiptRefused(UNVERIFIED, "field_mismatch")

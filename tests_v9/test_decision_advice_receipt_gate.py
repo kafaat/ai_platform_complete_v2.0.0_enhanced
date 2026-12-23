@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 from pathlib import Path
 
 import httpx
 import pytest
 from fastapi import HTTPException
+from pydantic import BaseModel
 from starlette.requests import Request
 
 from services.ai_agronomist import advisor_request, agent_stores, main, tool_loop
@@ -73,11 +75,165 @@ def _stamp(**overrides):
         ({}, "Sahool AI-Agronomist", True, None),
         ({"advice": "keep the ai_advice wording"}, None, False, None),
         ({"producer_id": "ai_agronomist_reviewer"}, None, False, None),
+        ({"producer_id": ["user-1", ["AI-Agronomist"]]}, None, True, None),
+        # The advisor's own replies, copied as they came.
+        ({"audit_event": {"status": "recorded", "receipt_id": RECEIPT}}, None, True, RECEIPT),
+        ({"audit_event.receipt_id": RECEIPT}, None, True, RECEIPT),
+        ({"advice_receipt": {"receipt_id": RECEIPT, "field_id": FIELD}}, None, True, RECEIPT),
+        (
+            {"audit_event": {"event_type": contract.EVENT_TYPE, "receipt_id": None}},
+            None,
+            True,
+            None,
+        ),
+        # The same names elsewhere mean something else.
+        ({"receipt_id": "lab-7"}, None, False, None),
+        ({"purchase": {"receipt_id": RECEIPT}}, None, False, None),
+        ({"audit_event": {"event_type": "field.updated"}}, None, False, None),
     ],
 )
 def test_advice_citation_is_declared_not_guessed(value, created_by, cited, receipt):
     citation = contract.advice_citation(value, created_by=created_by)
     assert (citation.cited, citation.receipt_id) == (cited, receipt)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "AI-advice: add 10mm next week",
+        "ai_advice: none",
+        "ai_advice: none.",
+        "no_ai_advice:true",
+        "AI-advice: 10 mm, then wait",
+        "AI-advice: بدون",
+        "ai_advice:لا",
+        "AI-advice: 2026-12-23T10:00:00Z was dry",
+        "field 7f1f8f0e-5d0a-4c55-9d55-0000000a0055 had no advice: skip",
+    ],
+)
+def test_prose_about_advice_is_not_a_reference(text):
+    assert contract.advice_citation({"note": text, text: 1}) == contract.AdviceCitation(False)
+
+
+@pytest.mark.parametrize(
+    ("text", "receipt"),
+    [
+        (f"ai_advice:{RECEIPT}", RECEIPT),
+        (f"AI-Advice: {RECEIPT.upper()}.", RECEIPT),
+        (f"no_ai_advice:{RECEIPT}", RECEIPT),
+        (f"ai_advice:{RECEIPT.replace('-', '')}", RECEIPT),
+        (f"ai_advice:{{{RECEIPT}}}", RECEIPT),
+        (f"ai_advice:urn:uuid:{RECEIPT}", RECEIPT),
+        (f'ai_advice = "ai_advice:" , "{RECEIPT}"', RECEIPT),
+        (f"AI-advice: see event {RECEIPT} from Monday", RECEIPT),
+        (f"ai_advice:none, ai_advice:{RECEIPT}", RECEIPT),
+        # What UUID() reads beyond ASCII hexadecimal.
+        ("ai_advice: " + RECEIPT.translate(str.maketrans("0", "\u0660")), RECEIPT),
+        # No consumer can resolve these; they are still references, and refused as such.
+        ("ai_advice:rec-123", "rec-123"),
+        ("ai_advice: 6f1f8f0e-5d0a-4c55-9d55", "6f1f8f0e-5d0a-4c55-9d55"),
+        ("ai_advice: none/ai_advice:rec-1", "none/ai_advice:rec-1"),
+        ("ai_advice:", None),
+    ],
+)
+def test_everything_a_consumer_could_read_as_a_reference_is_one(text, receipt):
+    for carrier in ({"note": text}, {"refs": [{"deep": text}]}, {text: 1}):
+        assert contract.advice_citation(carrier) == contract.AdviceCitation(True, receipt)
+    assert contract.advice_citation({}, beside={"region": text}).cited
+
+
+class _ReadOnce(dict):
+    """An object that counts how often it is read, and may never be turned into text."""
+
+    reads = 0
+
+    def items(self):
+        type(self).reads += 1
+        return super().items()
+
+    def __str__(self):
+        raise AssertionError("a whole object was turned into text")
+
+    __repr__ = __str__
+
+
+@pytest.mark.parametrize("key", ["created_by", "producer_id", "field_id", "note"])
+def test_the_scan_reads_each_value_once(monkeypatch, key):
+    """The cost is counted, not timed: a nested key once turned its whole subtree into text."""
+    folded = []
+    fold = contract._fold
+    monkeypatch.setattr(
+        contract, "_fold", lambda text, room: folded.append(text) or fold(text, room)
+    )
+    levels, pad = contract.MAX_DEPTH - 2, "x" * 100_000
+    value = {"pad": pad}
+    for _ in range(levels):
+        value = _ReadOnce({key: [value]} if levels < 60 else {key: value})
+    _ReadOnce.reads = 0
+    assert contract.advice_citation({"plan": value}).cited is False
+    assert _ReadOnce.reads == levels
+    assert folded.count(pad) == 1
+    assert sum(map(len, folded)) < len(pad) + 100, "keys are folded once, not once per level"
+
+
+@pytest.mark.parametrize("key", ["advice_receipt_id", "advice_audit_receipt"])
+def test_an_object_in_place_of_an_id_is_refused_unread(key):
+    value = _ReadOnce({"x": 1})
+    for _ in range(100_000):
+        value = _ReadOnce({"x": value})
+    block = {"advice_audit_receipt": {**_stamp(), "event_id": value}}
+    carriers = [{"plan": {key: value}}, block]
+    for carrier in carriers:
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            contract.check_stamped_receipt(carrier, tenant_id=TENANT, field_id=FIELD)
+        assert refused.value.code == contract.UNVERIFIED
+    with pytest.raises(contract.AdviceReceiptRefused) as refused:
+        contract.advice_citation({"advice_receipt_id": [{"id": RECEIPT}]})
+    assert refused.value.reason == "malformed_receipt_id"
+    receipt = {"advice_receipt_id": RECEIPT}
+    for part in ("event_id", "tenant_id", "payload_hash"):
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            contract.check_stamped_receipt(
+                {**receipt, "advice_audit_receipt": {**_stamp(), part: value}},
+                tenant_id=TENANT,
+                field_id=FIELD,
+            )
+        assert refused.value.reason == "not_owner_verified"
+
+
+def _nested(levels, wrap):
+    value = 1
+    for _ in range(levels):
+        value = wrap(value)
+    return value
+
+
+@pytest.mark.parametrize(
+    ("within", "over"),
+    [
+        (
+            _nested(contract.MAX_DEPTH - 1, lambda v: {"p": v}),
+            _nested(contract.MAX_DEPTH, lambda v: {"p": v}),
+        ),
+        (None, _nested(100_000, lambda v: [v])),
+        ([0] * (contract.MAX_VALUES - 3), [0] * contract.MAX_VALUES),
+        ("x" * (contract.MAX_CHARS - 100), "x" * contract.MAX_CHARS),
+        (None, ["x" * 1000] * (contract.MAX_CHARS // 1000)),
+        # One character that folds to eighteen is counted as it is read, not as it is sent.
+        (None, "\ufdfa" * (contract.MAX_CHARS // 10)),
+    ],
+    ids=["depth", "no-recursion", "values", "one-text", "all-texts", "folded-text"],
+)
+def test_a_body_over_a_bound_is_refused_not_passed(within, over):
+    assert contract.advice_citation({"v": within}).cited is False
+    # The citation sits beside it: an unfinished search is never reported as "no advice".
+    for carrier, beside in (({"v": over}, None), ({}, {"v": over}), ({"v": over}, {"c": FIELD})):
+        with pytest.raises(contract.AdviceReceiptRefused) as refused:
+            contract.check_stamped_receipt(carrier, tenant_id=TENANT, field_id=FIELD, beside=beside)
+        assert refused.value.detail() == {
+            "code": contract.UNVERIFIED,
+            "reason": "body_too_large_to_check",
+        }
 
 
 def test_two_different_receipts_are_refused():
@@ -136,6 +292,23 @@ def test_undeclared_body_keys_are_kept_without_changing_the_model():
     assert body.model_dump() == {"mm": 1}
     assert set(Body.model_json_schema()["properties"]) == {"mm"}
     assert body.model_copy(update={"mm": 2}).undeclared == body.undeclared
+    assert body.beside() == {"mm": 1, "advice_receipt_id": RECEIPT}
+    assert body.beside("mm") == {"advice_receipt_id": RECEIPT}
+    # Defaults are part of the validated body, and a model built in Python has one too.
+    assert Body().beside() == Body.model_construct().beside() == {"mm": 0}
+
+
+def test_keys_a_nested_model_drops_are_searched_too():
+    class Row(BaseModel):
+        mm: int = 0
+
+    class Body(contract.KeepsUndeclaredKeys):
+        rows: list[Row] = []
+
+    body = Body.model_validate({"rows": [{"mm": 1, "advice_receipt_id": RECEIPT}]})
+    assert contract.advice_citation({}, beside=body.beside()).receipt_id == RECEIPT
+    built = Body(rows=[Row(mm=1)])
+    assert contract.advice_citation({}, beside=built.beside()).cited is False
 
 
 def test_stamp_is_deterministic_so_a_retried_decision_keeps_its_digest():
@@ -220,6 +393,25 @@ async def test_platform_gates_dispatch_commands_that_cite_advice(platform):
     assert posted[0][1]["command"]["advice_audit_receipt"] == _stamp()
     assert posted[1][1]["command"] is None
     assert looked_up == [{"tenant_id": TENANT, "field_id": FIELD, "receipt_id": RECEIPT}]
+
+
+@pytest.mark.parametrize("key", ["region", "crop_id", "season_id", "decision_type"])
+async def test_the_client_searches_the_whole_payload(platform, key):
+    _, client, posted, looked_up = platform
+    payload = {"field_id": FIELD, "decision_value": {"mm": 1}, key: f"ai_advice:{RECEIPT}"}
+    await client.record_decision(payload, tenant_id=TENANT)
+    assert looked_up == [{"tenant_id": TENANT, "field_id": FIELD, "receipt_id": RECEIPT}]
+    assert posted[0][1]["decision_value"]["advice_audit_receipt"] == _stamp()
+
+
+async def test_a_payload_its_route_checked_is_not_checked_twice(platform):
+    _, client, posted, looked_up = platform
+    payload = {"field_id": FIELD, "decision_value": {"advice_receipt_id": RECEIPT}}
+    await client.record_decision(client.AdviceChecked(payload), tenant_id=TENANT)
+    assert posted[0][1] == payload and looked_up == []
+    # Only that object is exempt: a changed copy is an ordinary payload again.
+    await client.record_decision({**client.AdviceChecked(payload), "x": 1}, tenant_id=TENANT)
+    assert len(looked_up) == 1
 
 
 # ── advisor: unkeyed requests ───────────────────────────────────────────────────────────────
@@ -419,6 +611,83 @@ def test_without_a_usable_receipt_no_approval_is_stored(event, options, reason, 
     assert notice["approvals_withheld"]["retryable"] is retryable
     (audit,) = loop.audited
     assert (audit["outcome"], audit["result_summary"]) == ("failed", reason)
+
+
+@pytest.mark.parametrize("requested_by", ["model", "client"])
+@pytest.mark.parametrize("persisted", [True, False])
+async def test_an_approval_from_either_tool_loop_waits_for_the_receipt(
+    monkeypatch, owner_http, requested_by, persisted
+):
+    """The whole advisor request: the model's own tool loop runs apart from the client's."""
+    from services.ai_agronomist import ai_generation
+
+    monkeypatch.setenv("AI_GENERATION_ENABLED", "1")
+    monkeypatch.setenv("AI_PROVIDER", "openrouter")
+    monkeypatch.setenv("AI_MODEL", "deepseek/deepseek-chat")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    policy = {
+        "ai_generation_allowed": True,
+        "data_sharing_level": "full_external",
+        "allowed_capabilities": ["can_read_field_data", "can_send_recommendations"],
+    }
+    monkeypatch.setattr(runtime.TENANT_POLICY, "get_policy", lambda _tenant: policy)
+    pack = _FIELD_STATE["ai_context_pack"]
+    envelope = {
+        **pack["ai_policy_envelope"],
+        "policy_mode": "full_external",
+        "external_llm_allowed": True,
+        "ai_generation_allowed": True,
+        "allowed_tools": ["schedule_irrigation"],
+    }
+    state = {**_FIELD_STATE, "ai_context_pack": {**pack, "ai_policy_envelope": envelope}}
+    params = {"field_id": FIELD, "plan": "12 mm"}
+    stored, audited, stored_before_the_event, model_calls = [], [], [], []
+
+    async def handler(request):
+        path = request.url.path
+        if path == f"/internal/fields/{FIELD}/state":
+            return httpx.Response(200, json=state)
+        if path == "/internal/events/ai-advice":
+            stored_before_the_event.append(len(stored))
+            code = 200 if persisted else 503
+            return httpx.Response(code, json={"persisted": True, "receipt_id": RECEIPT})
+        if path.endswith("/chat/completions"):
+            model_calls.append(path)
+            message = {"content": "waiting for a person"}
+            if len(model_calls) == 1 and requested_by == "model":
+                function = {"name": "schedule_irrigation", "arguments": json.dumps(params)}
+                call = {"id": "tc-1", "type": "function", "function": function}
+                message = {"content": None, "tool_calls": [call]}
+            return httpx.Response(200, json={"choices": [{"message": message}]})
+        return httpx.Response(200, json={"annotations": [], "edges": []})
+
+    owner_http(handler)
+    monkeypatch.setattr(ai_generation.httpx, "AsyncClient", httpx.AsyncClient)
+    sent = [{"tool": "schedule_irrigation", "params": params}] if requested_by == "client" else []
+    answer = await asyncio.wait_for(
+        runtime.build_evidence_response(
+            AdvisorQuery(question="schedule it", field_id=FIELD, tool_calls=sent),
+            endpoint_mode="chat",
+            x_tenant_id=TENANT,
+            save_agent_tool_audit=audited.append,
+            save_pending_approval=stored.append,
+            before_owner_write=lambda: None,
+        ),
+        timeout=20,
+    )
+    assert model_calls, "the model was asked"
+    assert answer["provider_tool_rounds"] == (1 if requested_by == "model" else 0)
+    assert stored_before_the_event == [0], "nothing is stored before the owner answers"
+    (call,) = answer["tool_calls"]
+    if persisted:
+        (approval,) = stored
+        assert approval["advice_receipt"] == {"receipt_id": RECEIPT, "field_id": FIELD}
+        assert answer["pending_approvals"] == stored and "approvals_withheld" not in answer
+        assert [r["outcome"] for r in audited] == [call["outcome"]] == ["pending_approval"]
+    else:
+        assert stored == answer["pending_approvals"] == []
+        assert answer["approvals_withheld"]["reason"] == "advice_receipt_not_persisted"
+        assert [r["outcome"] for r in audited] == [call["outcome"]] == ["failed"]
 
 
 def test_no_transition_adds_removes_or_swaps_the_receipt():

@@ -102,11 +102,11 @@ class _World:
     def fields(self):
         return [(self.field, self.a), (self.field2, self.a), (self.field_b, self.b)]
 
-    def act_as(self, tenant: str) -> None:
+    def act_as(self, tenant: str, user_id: str = "live-owner") -> None:
         from core.canonical_schemas import UserRole, UserSchema
 
         self.acting["user"] = UserSchema(
-            user_id="live-owner", tenant_id=tenant, role=UserRole.OWNER, name_ar="u"
+            user_id=user_id, tenant_id=tenant, role=UserRole.OWNER, name_ar="u"
         )
 
     async def advise(self, question="how wet is the field?", *, tenant=None, field=None, **extra):
@@ -122,9 +122,9 @@ class _World:
         assert r.status_code == 200, r.text[:300]
         return r.json()
 
-    async def record(self, value, *, tenant=None, field=..., **extra):
+    async def record(self, value, *, tenant=None, field=..., user="live-owner", **extra):
         """POST the decision; returns (status, body, stored decision_value or None)."""
-        self.act_as(tenant or self.a)
+        self.act_as(tenant or self.a, user)
         decision_id = "a055_" + uuid.uuid4().hex[:20]
         body = {
             "decision_id": decision_id,
@@ -580,6 +580,11 @@ FAKE = "6f1f8f0e-5d0a-4c55-9d55-0000000a0055"
         ({"mm": 1}, {"evidence_refs": [f"ai_advice:{FAKE}"]}),
         ({"mm": 1}, {"provenance": {"producer_id": "ai_agronomist"}}),
         ({"mm": 1}, {"params": {"advice_receipt_id": FAKE}}),
+        # Declared fields carry one as well as undeclared ones.
+        ({"mm": 1}, {"region": f"ai_advice:{FAKE}"}),
+        ({"mm": 1}, {"decision_type": f"ai_advice:{FAKE}"}),
+        ({"mm": 1}, {"decision_id": f"ai_advice:{FAKE}"}),
+        ({"mm": 1}, {"audit_event": {"persisted": True, "receipt_id": FAKE}}),
     ],
 )
 def test_no_spelling_of_the_citation_skips_the_check(monkeypatch, value, beside):
@@ -619,6 +624,137 @@ def test_auto_persisted_decisions_are_gated_too(monkeypatch):
                     await call
                 assert refused.value.status_code == 422
                 assert await w.stored(decision_id) is None
+            # What the row stores beside the value is searched too.
+            for beside in ("region", "decision_type"):
+                decision_id = "a055_" + uuid.uuid4().hex[:20]
+                named = {"decision_type": "irrigation_plan", beside: f"ai_advice:{FAKE}"}
+                with pytest.raises(HTTPException) as refused:
+                    await persist_decision_if_enabled(
+                        w.acting["user"],
+                        decision_id=decision_id,
+                        decision_value={"mm": 1},
+                        field_id=w.field,
+                        **named,
+                    )
+                assert refused.value.status_code == 422
+                assert await w.stored(decision_id) is None
+
+    asyncio.run(run())
+
+
+def test_the_owner_lookup_holds_without_row_level_security(monkeypatch):
+    """RLS and the payload's own field hide these two conditions from the routes, so the lookup
+    is asked directly, as the schema owner (which bypasses RLS)."""
+
+    async def run():
+        async with _world(monkeypatch) as w:
+            from api.routers.internal_service import verify_advice_receipt
+
+            from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+            assert await w.admin.fetchval(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+            )
+            receipt = (await w.advise())["receipt_id"]
+            advice = {"runtime": "ai_agronomist"}
+            # Each row is stored under w.field and says something else in its payload.
+            other_payload = await w.plant({**advice, "field_id": w.field2})
+            no_payload_field = await w.plant({**advice, "field_id": None})
+            stamped = await verify_advice_receipt(
+                w.admin, tenant_id=w.a, field_id=w.field, receipt_id=receipt
+            )
+            assert stamped["event_id"] == receipt
+            for tenant, field, event, reason in (
+                (w.b, w.field, receipt, "receipt_not_persisted"),
+                (w.a, w.field2, other_payload, "field_mismatch"),
+                (w.a, w.field, other_payload, "field_mismatch"),
+                (w.a, None, no_payload_field, "field_mismatch"),
+                (w.a, w.field, no_payload_field, "field_mismatch"),
+            ):
+                with pytest.raises(AdviceReceiptRefused) as refused:
+                    await verify_advice_receipt(
+                        w.admin, tenant_id=tenant, field_id=field, receipt_id=event
+                    )
+                assert refused.value.reason == reason, (tenant, field, event)
+
+    asyncio.run(run())
+
+
+def test_another_users_receipt_for_the_same_field_is_accepted(monkeypatch):
+    """Stated in ADR-0055: a receipt belongs to the tenant and the field, not to who asked."""
+
+    async def run():
+        async with _world(monkeypatch) as w:
+            receipt = (await w.advise())["receipt_id"]
+            for user in ("one-user", "another-user"):
+                status, body, stored = await w.record({"advice_receipt_id": receipt}, user=user)
+                assert (status, body["recorded_by"]) == (200, user), body
+                assert stored["advice_audit_receipt"]["event_id"] == receipt
+
+    asyncio.run(run())
+
+
+def test_a_body_too_large_to_check_is_refused_and_prose_is_not(monkeypatch):
+    async def run():
+        async with _world(monkeypatch) as w:
+            nested: dict = {"note": "x" * 1000}
+            for _ in range(300):
+                nested = {"created_by": nested}
+            status, body, stored = await w.record(nested)
+            assert (status, stored) == (422, None), body
+            assert body["detail"] == {
+                "code": "ADVICE_AUDIT_RECEIPT_UNVERIFIED",
+                "reason": "body_too_large_to_check",
+            }
+            value = {"note": "AI-advice: add 10mm next week", "source": "ai_advice: none"}
+            status, body, stored = await w.record(value)
+            assert (status, stored) == (200, value), body
+
+    asyncio.run(run())
+
+
+def test_a_stored_irrigation_plan_keeps_or_refuses_its_citation(monkeypatch):
+    async def run():
+        async with _world(monkeypatch) as w:
+            receipt = (await w.advise())["receipt_id"]
+            w.act_as(w.a)
+
+            async def plan(**beside):
+                decision_id = "a055_" + uuid.uuid4().hex[:20]
+                body = {
+                    "forecast": [{"et0_mm": 5.0, "kc": 1.0}],
+                    "soil_texture": "loam",
+                    "root_depth_m": 0.6,
+                    "field_id": w.field,
+                    "decision_id": decision_id,
+                    **beside,
+                }
+                r = await w.client.post("/api/v1/irrigation-plan", json=body)
+                return r.status_code, r.json(), await w.stored(decision_id)
+
+            # The calculator alone stores nothing and stays open to any caller.
+            status, body, stored = await plan(advice_receipt_id=FAKE)
+            assert (status, body["persisted"], stored) == (200, False, None), body
+
+            monkeypatch.setenv("SAHOOL_AUTO_PERSIST_DECISIONS", "1")
+            for cited in (
+                {"advice_receipt_id": FAKE},
+                {"policy": f"ai_advice:{FAKE}"},
+                {"forecast": [{"et0_mm": 5.0, "kc": 1.0, "advice_receipt_id": FAKE}]},
+                {"advice_receipt_id": receipt, "field_id": w.field2},
+            ):
+                status, body, stored = await plan(**cited)
+                assert (status, stored) == (422, None), (cited, body)
+            status, body, stored = await plan(advice_receipt_id=receipt)
+            assert (status, body["persisted"]) == (200, True), body
+            assert stored["advice_receipt_id"] == receipt
+            assert stored["advice_audit_receipt"]["field_id"] == w.field
+            row = "SELECT field_id FROM decision_record WHERE decision_id = $1"
+            assert await w.admin.fetchval(row, body["decision_id"]) == w.field
+            # Without a citation nothing changes: stored, and not as the field's decision.
+            status, body, stored = await plan()
+            assert status == 200 and stored and "advice_receipt_id" not in stored, body
+            assert await w.admin.fetchval(row, body["decision_id"]) is None
 
     asyncio.run(run())
 
@@ -662,7 +798,8 @@ def test_work_orders_store_only_verified_advice(monkeypatch):
             assert (await order({"producer_id": "ai_agronomist"}))[::2] == (422, 0)
             other = {"advice_receipt_id": receipt, "field_id": w.field2}
             assert (await order(other))[::2] == (422, 0)
-            assert (await order({}, evidence_ref=f"ai_advice:{FAKE}"))[::2] == (422, 0)
+            for declared in ("evidence_ref", "diagnosis_ref", "crop", "season_id"):
+                assert (await order({}, **{declared: f"ai_advice:{FAKE}"}))[::2] == (422, 0)
 
             status, body, count = await order({"reason": "plain"})
             assert (status, count) == (200, 1) and body["persisted"] is True, body
@@ -703,6 +840,12 @@ def test_dispatch_execute_stores_only_verified_advice(monkeypatch):
 
             assert (await dispatch(params={"advice_receipt_id": FAKE}))[::2] == (422, 0)
             assert (await dispatch(advice_receipt_id=FAKE))[::2] == (422, 0)
+            for declared in ("recommendation_id", "action_type", "command", "device_id"):
+                refused = await dispatch(**{declared: f"ai_advice:{FAKE}"})
+                assert refused[::2] == (422, 0), (declared, refused)
+            for guardrail in ("risk_level", "deficit_salinity_risk"):
+                refused = await dispatch(**{guardrail: f"ai_advice:{FAKE}"})
+                assert refused[::2] == (422, 0), (guardrail, refused)
             assert (await dispatch(params={"mm": 3}))[::2] == (200, 1)
             status, body, count = await dispatch(params={"advice_receipt_id": receipt})
             assert (status, count) == (200, 2), body
@@ -720,6 +863,10 @@ def test_dispatch_execute_stores_only_verified_advice(monkeypatch):
             for kept in (event, command):
                 assert kept["advice_receipt_id"] == receipt
                 assert kept["advice_audit_receipt"] == body["advice_audit_receipt"]
+            # A persisted receipt named by the recommendation id is verified and kept too.
+            status, body, count = await dispatch(recommendation_id=f"ai_advice:{receipt}")
+            assert (status, count) == (200, 3), body
+            assert body["advice_audit_receipt"]["event_id"] == receipt
 
     asyncio.run(run())
 

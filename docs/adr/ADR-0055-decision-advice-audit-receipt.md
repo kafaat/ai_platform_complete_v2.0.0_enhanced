@@ -8,7 +8,8 @@
   `services/sahool-platform/api/routers/internal_service.py`,
   `services/sahool-platform/api/decision_service_client.py`,
   `services/sahool-platform/api/event_catalog.py`, the platform routers `decision_record.py`,
-  `decision_dispatch.py` and `agro_intelligence.py`, `services/decision-service/main.py`,
+  `decision_dispatch.py`, `agro_intelligence.py`, `irrigation_plan.py` and `crop_twin.py` (with
+  `crop_decision_bridge.py`), `services/decision-service/main.py`,
   `services/ai_agronomist/advisor_request.py`, `services/ai_agronomist/approval_receipts.py`
   (new) and the advisor's approval endpoints.
 - **Migration:** none. The receipt is the existing `events` row; the stamp lives inside
@@ -58,26 +59,52 @@ Measured on `main` (c7701008):
    This works whether or not #2013 lands.
 3. **Citation is declared, not guessed.** A record is advice-derived when it carries any of:
    - `advice_receipt_id`, or an `advice_audit_receipt` block;
+   - the advisor's own reply, copied as it came: `audit_event.receipt_id`, or
+     `advice_receipt.receipt_id` from a stored approval. `receipt_id` alone, anywhere else, is
+     another service's word and is not read;
    - a `producer_id` or `created_by` naming the advisor (`ai_agronomist`,
      `sahool-ai-agronomist`, with or without `service:`);
    - an `ai_advice:<receipt>` evidence ref.
 
-   Each counts at any depth, in any letter case or separator, and also beside the carrier in body
-   keys the request model does not declare (`KeepsUndeclaredKeys`); Pydantic would drop those
-   silently and store the record as if it cited nothing. Receipt ids are compared as UUIDs, so
+   Each counts at any depth and in any letter case or separator, and the **whole body** is
+   searched: the carrier, every other declared field (`recommendation_id`, `action_type`,
+   `region`, `crop`, `season_id` and the rest), and the keys the request model does not declare,
+   also inside nested models (`KeepsUndeclaredKeys.beside`). Pydantic would drop those silently
+   and store the record as if it cited nothing. Receipt ids are compared as UUIDs, so
    one id in two letter cases is one receipt. Two different receipts in one record are refused.
    So is a verification block anywhere but the carrier's top level, and a record that names a
    field other than the one it is recorded for. Records that cite no advice are not affected.
-4. **The owner resolves the receipt before anything is stored.** `bind_advice_payload` runs in
+
+   **Prose is not a reference.** "AI-advice: add 10mm next week", "ai_advice: none" and
+   "no_ai_advice:true" are ordinary text. After the marker `ai_advice:`, text is a reference when
+   it is attached to the marker and is anything but one plain word, when it is a UUID in any form
+   Python's `UUID()` reads, or when it is an id of 20 or more letters and digits after a space.
+   In a text that has the marker, a UUID anywhere also counts. So a few phrases are still refused
+   as `malformed_receipt_id` or `receipt_not_persisted`: "ai_advice:10mm" with no space, and
+   prose with the marker that also names some other UUID. This is deliberate: an unresolved
+   reference must not pass as prose.
+4. **The search is linear and bounded.** It runs on the event loop that also serves a valve
+   CLOSE, so it must not hold it. Each value is read once, only text is compared (an object is
+   never turned into text), and there is no recursion. A body deeper than 100 levels, with more
+   than 20,000 values, or with more than 500,000 characters of text (after folding) is refused
+   with `body_too_large_to_check`, whether or not it cites advice, because an unfinished search
+   proves nothing. A route that searched the body and bound the receipt marks its payload
+   (`AdviceChecked`), and the client does not search it or look it up again.
+5. **The owner resolves the receipt before anything is stored.** `bind_advice_payload` runs in
    each route that writes a platform table, before the write, and the bound (stamped) value is
    what is stored, compared on replay and mirrored:
    - `POST /api/v1/decision/record` and `persist_decision_if_enabled` (`decision_record`);
    - `POST /api/v1/decision/dispatch/execute` (`dispatch_decisions`; its command is not stored,
      so the citation is kept in the `DISPATCH_DECISION_RECORDED` event and the mirrored command);
-   - `POST /api/v1/work-orders/from-recommendation` (`work_orders`, in the order's payload).
+   - `POST /api/v1/work-orders/from-recommendation` (`work_orders`, in the order's payload);
+   - `POST /api/v1/irrigation-plan` when `SAHOOL_AUTO_PERSIST_DECISIONS` stores the plan. A plan
+     that cites advice is stored under its field with the receipt; other plans are stored as
+     before. With the flag off nothing is stored, so the calculator checks nothing;
+   - `POST /api/v1/crop-twin/decision-candidate` with `submit=true`: the stamp is stored beside
+     the candidate.
 
-   `decision_service_client.record_decision` and `record_dispatch_decision` run the same check
-   again before decision-service is called, which also covers `submit_governed_candidate` and
+   `decision_service_client.record_decision` and `record_dispatch_decision` run the same check on
+   every payload a route has not already bound, which covers `submit_governed_candidate` and
    `submit_irrigation_candidate`. The client alone is **not** a chokepoint. In the default write
    mode, `platform_sor`, the platform inserts its own row first and its mirror swallows every
    error, so an earlier version of this change stored the decision it had just refused.
@@ -94,7 +121,7 @@ Measured on `main` (c7701008):
    It then writes the deterministic stamp (`sahool.advice_audit_receipt.v1`: event id, tenant,
    field, payload hash, occurred_at, validation status) over any client-supplied stamp. If the
    database cannot answer, the request fails closed with 503.
-5. **decision-service refuses what skipped the owner.** `/v1/decisions/record`, after
+6. **decision-service refuses what skipped the owner.** `/v1/decisions/record`, after
    typed provenance is embedded, and `/v1/dispatch/decisions` refuse an advice-derived record in
    two cases:
    - it has no stamp;
@@ -106,12 +133,13 @@ Measured on `main` (c7701008):
    - `ADVICE_AUDIT_RECEIPT_REQUIRED`: `receipt_id_missing` or `owner_verification_missing`.
    - `ADVICE_AUDIT_RECEIPT_UNVERIFIED`: `receipt_not_persisted`, `field_mismatch`,
      `not_an_advice_receipt`, `advice_not_verified`, `malformed_receipt_id`,
-     `ambiguous_receipt`, `unknown_receipt_position`, `not_owner_verified`, `receipt_mismatch`, `tenant_mismatch` or `tenant_missing`.
+     `ambiguous_receipt`, `unknown_receipt_position`, `body_too_large_to_check`,
+     `not_owner_verified`, `receipt_mismatch`, `tenant_mismatch` or `tenant_missing`.
    - `ADVICE_AUDIT_RECEIPT_UNAVAILABLE` (503): `owner_lookup_unavailable`.
 
    Another tenant's receipt is reported as `receipt_not_persisted`, so the refusal does not
    reveal that it exists.
-6. **Unkeyed advisor requests run behind a gate.** `run_advisor_request` passes
+7. **Unkeyed advisor requests run behind a gate.** `run_advisor_request` passes
    `_UnkeyedGate` instead of `None`:
    - The runtime asks the owner for the read-only projection, so no `field_state` row is
      written on the advisor's behalf.
@@ -121,7 +149,7 @@ Measured on `main` (c7701008):
      `Idempotency-Key`.
 
    The supervisor's general advice (RAG-01, #2002) sends no tool calls and is unaffected.
-7. **No persisted receipt, no stored approval.** Web and Flutter send keys, so the keyed request
+8. **No persisted receipt, no stored approval.** Web and Flutter send keys, so the keyed request
    is the normal path, and there the tool loop used to store the approval before the advice event
    was recorded. The approval is now held in memory until the owner answers
    (`approval_receipts.HeldApprovals`):
@@ -145,7 +173,7 @@ Measured on `main` (c7701008):
      `retryable: true`, and the approval keeps its state.
 
    Scouting drafts are a person's request with their own seal, not advice, and are unaffected.
-8. **Sampling plans follow the receipt.** The platform hands a turn's sampling plans to
+9. **Sampling plans follow the receipt.** The platform hands a turn's sampling plans to
    soil-service only when the advice event was persisted. A stored plan is what a later lab
    sample is accepted against, so it is part of a governed record. Otherwise the reply says
    `{"stored": 0, "withheld": "advice_receipt_not_persisted"}`.
@@ -170,10 +198,16 @@ Measured on `main` (c7701008):
 - **A receipt is not bound to the decision's content.** It proves that this advice was given for
   this tenant and field. It does not prove that the decision follows it: a decision for 999 mm can
   cite advice that said 12 mm. The reviewer sees both.
+- **A receipt is not bound to the person who asked.** It is checked for the tenant and the field.
+  A receipt from another user's question about the same field is accepted: a farm's manager may
+  decide on advice that the agronomist asked for, and the caller's own right to record the
+  decision is checked separately. The fingerprint does include the caller, so two people asking
+  the same question get two receipts.
 - **A receipt has no age limit.** Advice from an earlier month still verifies. Freshness is not
   checked here.
 - **Undeclared advice cannot be detected.** A caller that copies advice into a decision without
-  naming the advisor or the receipt is recorded as any other decision.
+  naming the advisor or the receipt is recorded as any other decision. That includes an advisor
+  reply whose `audit_event` holds no receipt and no event type (the audit call failed).
 - **Deployment order:** the platform goes first. An advisor that is ahead of its platform receives
   no receipt it can verify, so it withholds approvals and answers approve and resume with 503. It
   never falls back to storing them unchecked.
