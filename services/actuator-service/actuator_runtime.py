@@ -582,7 +582,6 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
             _dispatch_items(client, tenant_id, [item], allowlist=allowlist, slots=slots)
             for item in closes
         ),
-        _repeat_closes(tenant_id),
         return_exceptions=True,
     )
     processed = 0
@@ -642,9 +641,9 @@ def _requested_us(item: dict) -> int:
 _CLOSES_MAX = 4096
 #: (tenant, device) -> the time of the latest CLOSE known to this process, in microseconds.
 _closes: dict[tuple[str, str], int] = {}
-#: A CLOSE this service must send once more, at every dispatch cycle until it is recorded and sent
-#: or too old: one sent without a row (the database gave no answer; another replica, or this one
-#: after a restart, does not know of it), and one of the service's own that the broker did not take.
+#: A CLOSE this service must send once more, at every turn of ``repeat_loop`` until it is recorded
+#: and sent or too old: one sent without a row (the database gave no answer; another replica, or
+#: this one after a restart, does not know of it), and one of its own that the broker did not take.
 _closes_to_repeat: dict[tuple[str, str], int] = {}
 _CLOSE_REPEAT_MAX_SEC = 3600
 
@@ -658,7 +657,10 @@ def _note_close(
     known = memory.pop(key, 0)  # re-inserted last: the first entry is the one longest untouched
     memory[key] = max(known, requested_us or time.time_ns() // 1000)
     if len(memory) > _CLOSES_MAX:
-        memory.pop(next(iter(memory)))
+        oldest = next(iter(memory))
+        del memory[oldest]
+        if repeat:
+            logger.error("the CLOSE to %s was not sent again: too many to repeat", oldest[1])
 
 
 async def _dispatch_items(
@@ -2412,6 +2414,10 @@ _WIRE_ALIASES = (
     [k for k, v in _FIRMWARE_WIRE_COMMANDS.items() if v == "OPEN"],
     [k for k, v in _FIRMWARE_WIRE_COMMANDS.items() if v == "CLOSE"],
 )
+#: An OPEN row ``o`` that may have opened the valve: any, except one known not to have.
+_MAY_HAVE_OPENED = """CASE WHEN o.delivery_state IS NULL
+              THEN o.status NOT IN ('rejected', 'blocked', 'failed')
+              ELSE o.delivery_state NOT IN ('publish_failed', 'simulated', 'device_rejected') END"""
 #: Is there an OPEN to this device that may still be running? (ADR-0048, addendum item 8.)
 #: Unknown counts as open: every OPEN counts except one known not to have opened the valve
 #: (``publish_failed``, ``simulated``, ``device_rejected``; or an untracked row that was refused).
@@ -2434,9 +2440,7 @@ SELECT EXISTS (
    WHERE o.tenant_id = $1::uuid AND o.device_id = $2
      AND {_sql_canonical_command("o.command")} = ANY($3::text[])
      AND o.command_id IS DISTINCT FROM $5
-     AND CASE WHEN o.delivery_state IS NULL
-              THEN o.status NOT IN ('rejected', 'blocked', 'failed')
-              ELSE o.delivery_state NOT IN ('publish_failed', 'simulated', 'device_rejected') END
+     AND {_MAY_HAVE_OPENED}
      AND GREATEST(t.sent_by, o.device_acked_at) + make_interval(secs => (
            CASE WHEN t.seconds > 0 THEN LEAST(t.seconds, {MAX_OPEN_DURATION_SEC})
                 ELSE {MAX_OPEN_DURATION_SEC} END)::double precision) > now()
@@ -2488,6 +2492,49 @@ SELECT EXTRACT(EPOCH FROM max(c.sent_at)) * 1000000 AS closed_us,
 """
 
 
+#: Did another OPEN take the place of the one with this command id since that CLOSE? The hold of
+#: ``_STILL_OPEN_SQL`` let it through only because the first opening was over, so the CLOSE has had
+#: its effect, and the later OPEN has a check of its own.
+_NEWER_OPEN_SQL = f"""
+SELECT EXISTS (
+  SELECT 1 FROM device_commands_log o
+   WHERE o.tenant_id = $1::uuid AND o.device_id = $2
+     AND {_sql_canonical_command("o.command")} = ANY($3::text[])
+     AND {_MAY_HAVE_OPENED}
+     AND EXTRACT(EPOCH FROM o.sent_at) * 1000000 > $5
+     AND o.sent_at > (SELECT mine.sent_at FROM device_commands_log mine
+                       WHERE mine.tenant_id = $1::uuid AND mine.command_id = $4))
+"""
+
+
+async def _overtaking_close(tenant_id: str, device_id: str, queue: _Publication) -> int | None:
+    """The time of the CLOSE that this published OPEN must not outlive, if there is one.
+
+    Right at any later moment too: it compares with the time the OPEN was asked for, and a CLOSE
+    that a newer OPEN followed does not count. Raises when the database gives no answer.
+    """
+    asked_us = queue.asked_us
+    if _pool is None:
+        raise ConnectionError("no database pool")
+    async with _db() as conn, conn.transaction():
+        await _set_tenant(conn, tenant_id)
+        if queue.dispatched:
+            closed_us = await _closed_since(conn, tenant_id, device_id, asked_us)
+        else:
+            closed_us = await _closed_since(None, tenant_id, device_id, asked_us)
+            row = await conn.fetchrow(_LATEST_CLOSE_ROW_SQL, tenant_id, device_id, _WIRE_ALIASES[1])
+            # How long ago this OPEN was asked for needs no common clock, only its end: the
+            # answer came after the database read its clock, so the wait is never too short.
+            waited_us = time.time_ns() // 1000 - asked_us
+            if row["closed_us"] is not None and row["closed_us"] >= row["now_us"] - waited_us:
+                closed_us = max(closed_us or 0, int(row["closed_us"]))
+        if closed_us is not None and await conn.fetchval(
+            _NEWER_OPEN_SQL, tenant_id, device_id, _WIRE_ALIASES[0], queue.command_id, closed_us
+        ):
+            return None
+    return closed_us
+
+
 async def _close_if_overtaken(
     tenant_id: str,
     device_id: str,
@@ -2502,51 +2549,121 @@ async def _close_if_overtaken(
     A CLOSE takes no lock and waits for nobody, so it can be recorded and sent while this OPEN
     waits for the registry, the row or the broker, and reach the device first. Its row (or this
     process's memory of it) exists before it is sent, so whoever published second sees it here.
+    With no answer from the database a CLOSE of another replica cannot be seen: the check is then
+    owed, and ``repeat_loop`` asks until it is answered.
     """
     if is_safe_direction(command) or sent is False:
         return
-    asked_us = queue.asked_us
     try:
-        if _pool is None:
-            raise ConnectionError("no database pool")
-        async with _db() as conn, conn.transaction():
-            await _set_tenant(conn, tenant_id)
-            if queue.dispatched:
-                closed_us = await _closed_since(conn, tenant_id, device_id, asked_us)
-            else:
-                closed_us = await _closed_since(None, tenant_id, device_id, asked_us)
-                row = await conn.fetchrow(
-                    _LATEST_CLOSE_ROW_SQL, tenant_id, device_id, _WIRE_ALIASES[1]
-                )
-                # How long ago this OPEN was asked for needs no common clock, only its end: the
-                # answer came after the database read its clock, so the wait is never too short.
-                waited_us = time.time_ns() // 1000 - asked_us
-                if row["closed_us"] is not None and row["closed_us"] >= row["now_us"] - waited_us:
-                    closed_us = max(closed_us or 0, int(row["closed_us"]))
+        closed_us = await _overtaking_close(tenant_id, device_id, queue)
     except Exception as exc:  # noqa: BLE001
-        logger.error("no CLOSE check after the OPEN to %s: %s", device_id, exc)
-        closed_us = await _closed_since(None, tenant_id, device_id, asked_us)
+        logger.error("no CLOSE check yet after the OPEN to %s: %r", device_id, exc)
+        closed_us = await _closed_since(None, tenant_id, device_id, queue.asked_us)
+        if closed_us is None:
+            _owe_check(tenant_id, device_id, queue, field_id)
     if closed_us is None:
         return
     logger.warning("a CLOSE to %s came while an earlier OPEN was being sent: closing", device_id)
     await _close_again(tenant_id, device_id, closed_us, field_id=field_id)
 
 
-async def _repeat_closes(tenant_id: str) -> int:
-    """Send once more, with a row, each CLOSE of ``_closes_to_repeat``. Returns how many are done.
+class _OwedCheck(NamedTuple):
+    device_id: str
+    queue: _Publication
+    field_id: str | None
+    #: ``time.monotonic()`` when the check failed, which is after the OPEN's publish.
+    since: float
+
+
+#: The OPENs whose check got no answer, by tenant and command id. They are few: an OPEN needs its
+#: row before it is sent, so an outage leaves only those that were on their way when it began.
+_checks_owed: dict[tuple[str, str], _OwedCheck] = {}
+#: The device has closed the valve itself by then (its ceiling), so there is nothing left to check.
+_CHECK_OWED_MAX_SEC = MAX_OPEN_DURATION_SEC
+
+
+def _owe_check(tenant_id: str, device_id: str, queue: _Publication, field_id: str | None) -> None:
+    key = (str(tenant_id).lower(), queue.command_id)
+    _checks_owed[key] = _OwedCheck(device_id, queue, field_id, time.monotonic())
+    if len(_checks_owed) > _CLOSES_MAX:
+        lost = _checks_owed.pop(next(iter(_checks_owed)))
+        logger.error("the OPEN to %s is not checked any more: too many are owed", lost.device_id)
+
+
+async def _check_again(tenant_id: str) -> None:
+    """Ask again about each OPEN of ``_checks_owed``, and close it if a CLOSE overtook it.
+
+    Only a CLOSE on record closes a valve; an outage alone never does. After one failure no other
+    is tried in this pass (the database is most likely down for all) and that one goes last.
+    """
+    until = time.monotonic() + _REPEAT_BUDGET_SEC
+    asking = True
+    for key, owed in list(_checks_owed.items()):
+        if key[0] != tenant_id:
+            continue
+        if asking and time.monotonic() < until:
+            try:
+                closed_us = await _overtaking_close(tenant_id, owed.device_id, owed.queue)
+                if closed_us is not None:
+                    logger.warning(
+                        "a CLOSE to %s had overtaken an earlier OPEN: closing", owed.device_id
+                    )
+                    await _close_again(tenant_id, owed.device_id, closed_us, field_id=owed.field_id)
+                _checks_owed.pop(key, None)
+                continue
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("still no CLOSE check for the OPEN to %s: %r", owed.device_id, exc)
+                asking = False
+                if _checks_owed.pop(key, None):
+                    _checks_owed[key] = owed
+        if time.monotonic() - owed.since > _CHECK_OWED_MAX_SEC and _checks_owed.pop(key, None):
+            logger.error(
+                "the OPEN to %s was never checked for a CLOSE (%s s): giving up",
+                owed.device_id,
+                _CHECK_OWED_MAX_SEC,
+            )
+
+
+#: How often ``repeat_loop`` looks, and how long it starts new work for one tenant and one list.
+_REPEAT_INTERVAL_SEC = 5.0
+_REPEAT_BUDGET_SEC = 10.0
+
+
+async def _repeat_for(tenant_id: str) -> None:
+    tenant = str(tenant_id).lower()
+    await _check_again(tenant)
+    await _repeat_closes(tenant)
+
+
+async def repeat_loop() -> None:
+    """Pay what is owed: the checks of ``_checks_owed``, the CLOSEs of ``_closes_to_repeat``.
+
+    A loop of its own, not a part of the dispatch cycle: openings and CLOSEs of the manual route
+    and of rules leave the same debts, for tenants no dispatch cycle runs for and with dispatch
+    off, and a dispatch cycle ends early when decision-service does not answer. One thing at a
+    time, so it takes at most one connection of the pool from a new CLOSE.
+    """
+    while True:
+        await asyncio.sleep(_REPEAT_INTERVAL_SEC)
+        for tenant in {key[0] for key in (*_checks_owed, *_closes_to_repeat)}:
+            try:
+                await _repeat_for(tenant)
+            except Exception as exc:  # noqa: BLE001 — one tenant's turn does not end the loop
+                logger.error("repeat loop (%s): %r", tenant, exc)
+
+
+async def _repeat_closes(tenant_id: str) -> None:
+    """Send once more, with a row, each CLOSE of ``_closes_to_repeat``.
 
     Until its row exists only this process knows of it. Another replica may have sent an older
     OPEN after it, so the row alone would not leave the valve closed. None is started after the
-    openings' budget, so that the next cycle can look for a new CLOSE; one that failed goes last.
+    budget, so that the checks get their turn; one that failed goes last.
     """
-    tenant = str(tenant_id).lower()
-    done = 0
-    clock = asyncio.get_running_loop().time
-    until = clock() + _DISPATCH_OPENS_BUDGET_SEC
+    until = time.monotonic() + _REPEAT_BUDGET_SEC
     for key, closed_us in list(_closes_to_repeat.items()):
-        if key[0] != tenant:
+        if key[0] != tenant_id:
             continue
-        if clock() >= until:
+        if time.monotonic() >= until:
             break
         sent = await _close_again(tenant_id, key[1], closed_us, recorded_only=True)
         too_old = time.time_ns() // 1000 - closed_us > _CLOSE_REPEAT_MAX_SEC * 1_000_000
@@ -2558,8 +2675,6 @@ async def _repeat_closes(tenant_id: str) -> int:
             logger.error("the CLOSE to %s was not sent again: giving up", key[1])
         if _closes_to_repeat.get(key) == closed_us:
             del _closes_to_repeat[key]
-        done += 1
-    return done
 
 
 async def _close_again(
@@ -2642,6 +2757,9 @@ class _Publication(NamedTuple):
 _CLOSE_SENT_AGAIN = frozenset(
     {"command_id_conflict", "existing_expired", "existing_publish_failed"}
 )
+#: Nor does this one, once the service is out of simulation: nothing was on the wire. While it is
+#: still in simulation the CLOSE is as handled as it can be there.
+_CLOSE_ONLY_SIMULATED = "existing_simulated"
 
 
 async def _prepare_publication(
@@ -2692,7 +2810,10 @@ async def _prepare_publication(
         if closing and str(existing) == "existing_queued":
             # A crash may have left this verified stop queued before it reached the wire.
             return _Publication(command_id, True, True, "retry_queued_close")
-        if not (closing and str(existing) in _CLOSE_SENT_AGAIN):
+        again = str(existing) in _CLOSE_SENT_AGAIN or (
+            str(existing) == _CLOSE_ONLY_SIMULATED and ACTUATOR_MODE == "real"
+        )
+        if not (closing and again):
             return _Publication(command_id, False, False, str(existing))
         # The id belongs to another command, or its row ended without a confirmed publish. That
         # is no reason to keep a valve open: this stop goes out under its own wire id, below.
@@ -3243,6 +3364,9 @@ async def lifespan(app: FastAPI):
     # جسر القرار: حلقة استهلاك طلبات التنفيذ المحكومة (default-OFF fail-closed).
     if _dispatch_consumer_enabled(FEATURE_DISPATCH_ACTUATOR):
         app.state.dispatch_task = asyncio.create_task(dispatch_consumer_loop())
+    # Any path that can open a valve can leave a check or a CLOSE to repeat, not only dispatch.
+    if _any_command_path_enabled():
+        app.state.repeat_task = asyncio.create_task(repeat_loop())
     logger.info("🔧 Actuator Service ready — Scene Linkage active")
     yield
     if _pool:

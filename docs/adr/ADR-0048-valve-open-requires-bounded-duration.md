@@ -270,7 +270,8 @@ Limits that remain:
 
 Limits that remain after addendum 2:
 - A CLOSE that is queued while a cycle is handling openings waits for the next cycle: at most 10 s
-  plus the opening in progress, plus the poll interval.
+  plus the opening in progress, plus the poll interval. Repeating earlier CLOSEs adds nothing to this
+  since point 18 moved it out of the cycle; it could add another 10 s before.
 - A dispatched CLOSE needs decision-service to list it and to answer the claim. If that service, or
   its database, is silent, each call gives up after 15 s and the CLOSE is retried in the next cycle.
 - A CLOSE rule can fire only if the rules can be read. With the database silent, no rule fires.
@@ -284,8 +285,9 @@ Limits that remain after addendum 2:
 
 ## Addendum 3 (2026-12-23, third independent review of #2017): order across pages, a CLOSE that is not given up
 
-18. **An OPEN requested before a CLOSE is never the last word.** Point 13 compared only the requests
-    of one page.
+18. **An OPEN requested before a CLOSE is not left as the last word** once the database answers and
+    the broker takes the CLOSE, as long as the process that sent the OPEN lives until then. The
+    limits below say what is not covered. Point 13 compared only the requests of one page.
     - *Rule.* When a dispatched OPEN is queued, inside the same locked transaction as the check of
       point 8, it is refused (`superseded_by_close`, failed receipt, no row) if a CLOSE to that tenant
       and device came at or after the OPEN's request time. Three sources are read, and any one is
@@ -301,12 +303,37 @@ Limits that remain after addendum 2:
       between the check and the publish or, for a manual or rule OPEN, while that OPEN waits for the
       registry, the row or the broker. After the publish of **every** OPEN (dispatch, manual, rules,
       compensation) the sender looks again, and sends a CLOSE of its own if one came. The row of a
-      CLOSE is committed before the CLOSE is sent, so the later publisher always sees it.
+      CLOSE is committed before the CLOSE is sent, so the later publisher always sees it, provided
+      that the database answers.
+    - *A check that got no answer is owed.* If the database fails between the OPEN's publish and the
+      check (a restart, silence, an exhausted pool), a CLOSE that went out through another replica is
+      not visible, and the valve may be open against it. The process keeps the check and repeats it
+      until the database answers, then closes the valve if a CLOSE came after the OPEN was asked for.
+      - *Evidence only.* Only a CLOSE on record closes a valve. An outage alone closes nothing,
+        however long it lasts.
+      - *It still decides correctly later.* It compares with the time the OPEN was asked for, not with
+        the time of the check. A CLOSE that a newer OPEN followed does not count: point 8 let that
+        OPEN through only because the first opening was over, and the newer OPEN has a check of its
+        own. A newer OPEN that is known not to have opened the valve changes nothing.
+      - *Identity.* One check per tenant and command id. It reads that tenant's rows only.
+      - *Bounds.* 1800 s from the failed check, because the device has then closed the valve itself,
+        and 4096 checks. A check given up at either bound is an error in the log, and closes nothing.
+        In practice there are few: an OPEN needs its row before it is sent, so an outage leaves only
+        those that were on their way when it began.
+      - *The reply is not delayed for it.* The manual route answers `sent: true` for such an OPEN; the
+        valve may be closed again afterwards, and `/v1/commands` then lists the service's CLOSE.
     - *A CLOSE to repeat.* A CLOSE sent without a row (the database gave no answer) is recorded and
       sent once more when the database answers: until then only this process knows of it, and another
       replica may have sent an older OPEN meanwhile. A CLOSE of the sender's own that the broker did
-      not take is sent again too. Both are done by the tenant's dispatch cycle, one row per attempt,
-      for at most one hour each and 10 s in a cycle, so that they do not hold a new CLOSE.
+      not take is sent again too. One row per attempt, for at most one hour each.
+    - *Who repeats.* One loop per process (`repeat_loop`), every 5 s, for every tenant that has a check
+      or a CLOSE outstanding. It is started when any command path is enabled. It was part of the
+      dispatch cycle before, which does not run with dispatch off or for a tenant that is not on its
+      list, and which ends early when decision-service does not answer: exactly the paths with this
+      hole. It does one thing at a time, so it takes at most one connection of the pool, and no
+      dispatch cycle waits for it. For each tenant it takes the checks, then the CLOSEs. Each of the
+      two lists ends for this pass at the first failure of the database, and no work is started in it
+      after 10 s. Whatever failed goes last, so one device cannot keep the others from their turn.
     - *Decisions.*
       - **Clock.** Two requests of decision-service are compared by its own `requested_at`; the row of
         a dispatched CLOSE keeps it (`close_requested_us` in the payload, written by the service and
@@ -328,7 +355,9 @@ Limits that remain after addendum 2:
         that. The comparison needs no common clock: the database's own clock is read with the rows,
         and the service adds only how long ago the OPEN arrived. It is exact to the time that one
         answer takes: an OPEN that arrives within that time after a CLOSE can be closed again.
-    - *Alternatives rejected:* making the CLOSE take the lock (it would wait for an OPEN); keeping the
+    - *Alternatives rejected:* closing the valve when the check gets no answer (every database
+      restart would end legitimate openings); not answering or refusing the OPEN (it is already with
+      the broker); making the CLOSE take the lock (it would wait for an OPEN); keeping the
       refused request ids (the previous rule: it forgets on restart and never sees the next page);
       a table of its own (a migration for what the rows already say).
 19. **A dispatched CLOSE is not given up.** A receipt is final, so one is written only when the CLOSE
@@ -339,6 +368,8 @@ Limits that remain after addendum 2:
     - The retry uses the row it left `queued`. When that row has ended (`expired` after a crash,
       `publish_failed` by an earlier version), the CLOSE goes out under an id of its own and the row
       is not touched. Before this, both were answered with a failed receipt and nothing was sent.
+      The same holds for a row that ended as `simulated`, once the service runs in real mode. While
+      it is in simulation, such a CLOSE counts as handled and nothing is published.
     - A refusal by the registry (unknown device, other tenant, other field, not an actuator) is still
       final, and so is `ACTUATOR_MODE=disabled`.
     - *Consequence.* A CLOSE, this one or one repeated under point 18, can be sent more than once,
@@ -371,10 +402,25 @@ Limits that remain after addendum 3:
   their difference of a manual, rule or compensation CLOSE can be taken for the other side of it.
 - A manual, rule or compensation CLOSE that the broker did not take is reported to its caller and not
   repeated. It still refuses the older dispatched openings.
-- The check after an OPEN's publish and the repeating of a CLOSE need the process to live until then,
-  and the repeating needs the dispatch consumer to be enabled. A crash in between leaves an overtaken
-  valve open for at most the OPEN's duration. Protocol v2 devices refuse such an OPEN by its counter;
-  v1 devices do not.
+- The check after an OPEN's publish, its repetition, and the repeating of a CLOSE need the process to
+  live until then: what is owed is kept in memory only. A crash or a restart in between leaves an
+  overtaken valve open for at most the OPEN's duration. Protocol v2 devices refuse such an OPEN by its
+  counter; v1 devices do not.
+- While the database gives no answer, an overtaken valve stays open. After it answers, the CLOSE is
+  sent once the step in progress has ended (5 s at most), the pause is over (5 s) and the turns of the
+  other tenants and devices with something outstanding are done.
+- An OPEN that is owed a check is measured on the service's clock until the check succeeds. A step of
+  that clock during the outage moves the comparison by as much.
+- A repeated check or CLOSE does not read again who owns the device. If the device was moved to
+  another tenant meanwhile, a v2 device refuses the CLOSE and a v1 device closes. The command can
+  only be a CLOSE.
+- **A stalled link to the broker (v1 devices only).** The bounds here end when the message is handed to
+  the broker's connection. An OPEN whose bytes are held in a stalled link after that can be delivered
+  after a later CLOSE, and after the service's own check. A v2 device refuses it by its counter or its
+  expiry. A v1 device opens, for at most the OPEN's duration.
+- A manual OPEN counts from the start of its route handler, after the request was read and its token's
+  signature was checked, not from its arrival. A CLOSE recorded in between is taken for an earlier one
+  and does not close it. The gap is normally milliseconds; it grows when the process is overloaded.
 - That counter also refuses an OPEN that was requested after a CLOSE but before the CLOSE was sent. It
   is published, a v2 device drops it as a replay, and no ack comes.
 - An OPEN requested now for a later planned start is refused if a CLOSE comes in between. It needs a

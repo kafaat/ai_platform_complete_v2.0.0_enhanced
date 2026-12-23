@@ -1163,7 +1163,8 @@ async def test_the_publisher_takes_a_close_field_from_the_last_read_only(
 # ── the decision dispatch consumer on the real registry, switch and queue ──
 @pytest.fixture
 def dispatch(runtime, monkeypatch):
-    """One consumer cycle over ``items``; decision-service's HTTP answers are the test's."""
+    """One consumer cycle over ``items``, then the repeat loop's turn for the same tenant;
+    decision-service's HTTP answers are the test's."""
     monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
 
     async def run(
@@ -1185,6 +1186,7 @@ def dispatch(runtime, monkeypatch):
 
         monkeypatch.setattr(runtime, "_decision_request", decision)
         seen.processed = await runtime.run_dispatch_consumer_once(None, tenant, allowlist={"low"})
+        await runtime._repeat_for(tenant)
         return seen
 
     return run
@@ -2034,11 +2036,11 @@ async def test_a_close_of_the_services_own_is_repeated_until_the_broker_takes_it
     assert _wire() == (["CLOSE"] if end == "broker back" else [])
 
 
-async def test_repeated_closes_do_not_hold_the_next_cycle(runtime, world, dispatch, monkeypatch):
-    """A slow broker and many of them: a new CLOSE must not wait for the whole list, and one that
-    fails must not keep the others from their turn."""
+async def test_repeated_closes_do_not_hold_the_next_pass(runtime, world, dispatch, monkeypatch):
+    """A slow broker and many of them: a check that is owed must not wait for the whole list, and
+    one that fails must not keep the others from their turn."""
     tenant, field, _device = world
-    monkeypatch.setattr(runtime, "_DISPATCH_OPENS_BUDGET_SEC", 0.1)
+    monkeypatch.setattr(runtime, "_REPEAT_BUDGET_SEC", 0.1)
 
     class Slow(_Broker):
         async def publish(self, topic, message, qos=0):
@@ -2058,13 +2060,462 @@ async def test_repeated_closes_do_not_hold_the_next_cycle(runtime, world, dispat
     assert left == [["v1", "v2", "v0"], ["v2", "v0"], ["v0"], ["v0"]]
 
 
-async def test_the_memory_of_closes_is_bounded_and_keeps_the_latest(runtime, monkeypatch):
+async def test_the_memory_of_closes_is_bounded_and_keeps_the_latest(runtime, monkeypatch, caplog):
     monkeypatch.setattr(runtime, "_CLOSES_MAX", 3)
     for device, moment in (("a", 5), ("b", 5), ("c", 5), ("a", 4), ("d", 5)):
         for repeat in (False, True):
             runtime._note_close("T", device, moment, repeat=repeat)
     for memory in (runtime._closes, runtime._closes_to_repeat):
         assert memory == {("t", "c"): 5, ("t", "a"): 5, ("t", "d"): 5}
+    assert _errors(caplog, "the CLOSE to b was not sent again") == 1, "the debt that is given up"
+
+
+# ── the check after an OPEN's publish, when the database gives no answer ──
+@pytest.fixture
+def elsewhere(runtime, world, monkeypatch):
+    """A CLOSE through another replica: its row and its message, nothing in this process."""
+    tenant, field, device = world
+
+    async def close(to: str = device, of: str = tenant, state: str = "published") -> str:
+        pool = await asyncpg.create_pool(_APP_DSN, min_size=1, max_size=1)
+        mine, runtime._pool = runtime._pool, pool
+        known = dict(runtime._closes)
+        try:
+            cid = await _publish(runtime, of, to, "close_valve", {})
+            assert await _Broker.publish(None, f"sahool/actuator/{to}/command", _CLOSE) is None
+        finally:
+            runtime._pool = mine
+            await pool.close()
+        runtime._closes.clear()
+        runtime._closes.update(known)
+        return cid
+
+    return close
+
+
+_CLOSE = json.dumps({"cmd": "CLOSE", "id": "another replica"})
+
+
+@pytest.fixture
+async def overtaken(runtime, world, line, manual, elsewhere, monkeypatch):
+    """``await overtaken(origin)``: an OPEN over a line that fails right after its publish.
+
+    ``closed``: a CLOSE through another replica goes past while the OPEN is on its way, before
+    its ``"row"`` or before its ``"publish"``. The line stays down until ``line.heal()``.
+    """
+    tenant, field, device = world
+    await _seen(tenant, device)
+    pool = await asyncpg.create_pool(line.dsn, min_size=2, max_size=2)
+    monkeypatch.setattr(runtime, "_pool", pool)
+    monkeypatch.setattr(runtime, "_DB_STEP_TIMEOUT_SEC", STEP)
+
+    prepare = runtime._prepare_publication
+
+    async def run(origin: str, *, closed: str | None = "publish") -> None:
+        async def prepare_later(**kwargs):
+            if closed == "row":
+                monkeypatch.setattr(runtime, "_prepare_publication", prepare)
+                await asyncio.sleep(0.02)
+                await elsewhere()
+                await asyncio.sleep(0.02)
+            return await prepare(**kwargs)
+
+        monkeypatch.setattr(runtime, "_prepare_publication", prepare_later)
+
+        class Failing(_Broker):
+            async def publish(self, topic, message, qos=0):
+                if json.loads(message)["cmd"] == "OPEN":
+                    if closed == "publish":
+                        await elsewhere()
+                    line.silence()
+                await super().publish(topic, message, qos)
+
+        monkeypatch.setattr(runtime, "MQTTClient", Failing)
+        if origin == "manual":
+            assert (await manual(tenant, device, "open_valve", {"duration_sec": 1800}))["sent"]
+        elif origin == "rules":
+            await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 1800})
+            await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+        elif origin == "compensation":
+            prior = {"device": device, "command": "close", "payload": {"duration_sec": 1800}}
+            await runtime._compensate([prior], tenant, "other", "start", field_id=field)
+        else:
+            monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
+            item = _item(device, "open_valve", {"duration_sec": 1800})
+
+            async def decision(_client, method, path, _tenant, json_body=None):
+                items = [item] if method == "GET" and "/recovery" not in path else []
+                return SimpleNamespace(status_code=200, json=lambda: {"items": items})
+
+            monkeypatch.setattr(runtime, "_decision_request", decision)
+            await runtime.run_dispatch_consumer_once(None, tenant, allowlist={"low"})
+        monkeypatch.setattr(runtime, "MQTTClient", _Broker)
+
+    yield run
+    pool.terminate()
+
+
+async def _repeating(runtime, monkeypatch, until, *, seconds: float = 10) -> None:
+    """Run the service's own background tasks, as its lifespan starts them, until ``until()``."""
+    monkeypatch.setattr(runtime, "DATABASE_URL", "")  # the pool is the test's
+    monkeypatch.setattr(runtime, "_REPEAT_INTERVAL_SEC", 0.02)
+    monkeypatch.setattr(runtime, "mqtt_sensor_listener", lambda: asyncio.sleep(0))
+    monkeypatch.setattr(runtime, "mqtt_ack_listener", lambda: asyncio.sleep(0))
+    app, pool = SimpleNamespace(state=SimpleNamespace()), runtime._pool
+    before = asyncio.all_tasks()
+    async with runtime.lifespan(app):
+        async with asyncio.timeout(seconds):
+            while not until():
+                await asyncio.sleep(0.02)
+            await asyncio.sleep(0.2)  # long enough for several more turns
+        # Not the lifespan's to close: the test still reads through it.
+        runtime._pool = None
+    runtime._pool = pool
+    left = asyncio.all_tasks() - before - {asyncio.current_task()}
+    for task in left:
+        if "_Line." not in task.get_coro().__qualname__:
+            task.cancel()
+
+
+@pytest.mark.parametrize("dispatching", [True, False])
+@pytest.mark.parametrize(
+    "origin,before",
+    [
+        ("manual", "row"),
+        ("manual", "publish"),
+        ("rules", "row"),
+        ("rules", "publish"),
+        ("compensation", "publish"),
+        ("dispatch", "publish"),
+    ],
+)
+async def test_an_overtaken_open_is_closed_once_the_database_answers(
+    runtime, world, line, overtaken, monkeypatch, origin, before, dispatching
+):
+    """The CLOSE went out through another replica and the database fails right after the OPEN's
+    publish: this process cannot know yet. It asks again until it knows. The loop that asks is the
+    service's own: it runs with the dispatch consumer off, for a tenant that is on no list, and
+    while decision-service does not answer."""
+    tenant, _field, device = world
+    monkeypatch.setattr(runtime, "FEATURE_MANUAL_ACTUATOR_COMMANDS", "true")
+    monkeypatch.setattr(runtime, "FEATURE_DISPATCH_ACTUATOR", "true" if dispatching else None)
+    monkeypatch.setattr(runtime, "ACTUATOR_DISPATCH_TENANT_IDS", str(uuid.uuid4()))
+    monkeypatch.setattr(runtime, "ACTUATOR_DISPATCH_POLL_SECONDS", 0.02)
+    await overtaken(origin, closed=before)
+    assert _wire() == ["CLOSE", "OPEN"]
+
+    async def unanswered(*_a, **_k):
+        raise OSError("decision-service is down")
+
+    monkeypatch.setattr(runtime, "_decision_request", unanswered)
+    asyncio.get_running_loop().call_later(2.5 * STEP, line.heal)
+    await _repeating(runtime, monkeypatch, lambda: len(_wire()) > 2)
+    assert _wire() == ["CLOSE", "OPEN", "CLOSE"], "closed once"
+    assert (await _rows(tenant))[-1]["command"] == "close"
+    assert (runtime._checks_owed, runtime._closes_to_repeat) == ({}, {})
+
+
+async def test_with_every_path_off_nothing_is_repeated(runtime, monkeypatch):
+    """The activation flags are off by default: no loop is started then."""
+    for flag in ("MANUAL_ACTUATOR_COMMANDS", "AUTOMATION_RULES_ACTUATION", "DISPATCH_ACTUATOR"):
+        monkeypatch.setattr(runtime, f"FEATURE_{flag}", None)
+    turns = []
+    monkeypatch.setattr(runtime, "_repeat_for", lambda tenant: turns.append(tenant))
+    _owe(runtime, "t", "v")
+    await _repeating(runtime, monkeypatch, lambda: True)
+    assert turns == []
+
+
+@pytest.mark.parametrize("origin", ["manual", "rules", "dispatch"])
+async def test_an_outage_alone_closes_no_valve(runtime, world, line, overtaken, elsewhere, origin):
+    """No CLOSE came after the OPEN was asked for: not to this device, only to another device, by
+    another tenant, or before. The outage is no reason to close, during it or after it."""
+    tenant, _field, device = world
+    await elsewhere()  # before the OPEN was asked for
+    await _admin(
+        "UPDATE device_commands_log SET sent_at = sent_at - interval '10 s', payload = "
+        "'{\"close_requested_us\": 5}', triggered_by = 'decision_dispatch' "
+        "WHERE tenant_id = $1::uuid",
+        tenant,
+    )
+    await overtaken(origin, closed=None)
+    stranger = str(uuid.uuid4())
+    try:
+        await elsewhere(to="valve-other")
+        await elsewhere(of=stranger)
+        _Broker.published = [m for m in _Broker.published if json.loads(m[1])["cmd"] == "OPEN"]
+        await runtime._repeat_for(tenant)
+        assert len(runtime._checks_owed) == 1 and _wire() == ["OPEN"], "still no answer"
+        line.heal()
+        await runtime._repeat_for(stranger)
+        assert len(runtime._checks_owed) == 1, "the check belongs to the tenant of the OPEN"
+        await runtime._repeat_for(tenant)
+        assert (runtime._checks_owed, _wire()) == ({}, ["OPEN"])
+    finally:
+        await _admin("DELETE FROM device_commands_log WHERE tenant_id = $1::uuid", stranger)
+
+
+@pytest.mark.parametrize(
+    "newer", ["published", "queued", "published, closed", "publish_failed", "blocked", "none"]
+)
+async def test_a_newer_opening_is_not_closed_for_the_older_one(
+    runtime, world, line, overtaken, elsewhere, newer
+):
+    """The CLOSE that overtook the OPEN was applied, and another replica opened the valve again,
+    before this process got its answer. That CLOSE has had its effect. An OPEN that is known not
+    to have opened anything changes nothing, nor does one that a further CLOSE followed."""
+    tenant, _field, device = world
+    await overtaken("manual", closed=None)
+    # The device applied the CLOSE and its ack is in: only then is another OPEN let through.
+    await _admin(
+        "UPDATE device_commands_log SET sent_at = sent_at - interval '40 s' "
+        "WHERE tenant_id = $1::uuid",
+        tenant,
+    )
+    [(key, owed)] = runtime._checks_owed.items()
+    asked = owed.queue._replace(asked_us=owed.queue.asked_us - 40_000_000)
+    runtime._checks_owed[key] = owed._replace(queue=asked)
+    closed = await elsewhere()
+    mine = runtime._pool
+    async with asyncpg.create_pool(_APP_DSN, min_size=1, max_size=1) as other:
+        runtime._pool = other
+        assert (await _ack(runtime, tenant, device, closed)).accepted
+        if newer.startswith("published"):
+            await _publish(runtime, tenant, device, "open_valve", {"duration_sec": 60})
+        elif newer in ("queued", "publish_failed"):
+            cid = await _queue(runtime, tenant, device, "open_valve", {"duration_sec": 60})
+            if newer == "publish_failed":
+                await _admin(
+                    "UPDATE device_commands_log SET delivery_state = $2 WHERE command_id = $1",
+                    cid,
+                    newer,
+                )
+        elif newer == "blocked":
+            await runtime.log_command(None, device, "open_valve", {}, "blocked", tenant)
+        if newer == "published, closed":
+            await _queue(runtime, tenant, device, "close_valve", {})
+        runtime._pool = mine
+    runtime._closes.clear()
+    line.heal()
+    await runtime._repeat_for(tenant)
+    stays = newer in ("published", "queued")
+    assert _wire() == ["OPEN", "CLOSE"] + ([] if stays else ["CLOSE"])
+    assert runtime._checks_owed == {}
+
+
+async def test_the_same_device_and_command_id_under_two_tenants_owe_two_checks(
+    runtime, world, line, monkeypatch, elsewhere
+):
+    """Each check reads its own tenant's rows. The CLOSE of one says nothing about the other."""
+    tenant, field, device = world
+    stranger = str(uuid.uuid4())
+    good = runtime._pool
+    try:
+        queues = {}
+        for who in (tenant, stranger):
+            queues[who] = await _try_open(runtime, who, device, cid="cmd_shared")
+            assert queues[who].may_publish
+        await elsewhere(of=stranger)
+        line.silence()
+        silent = await asyncpg.create_pool(line.dsn, min_size=0, max_size=1)
+        monkeypatch.setattr(runtime, "_DB_STEP_TIMEOUT_SEC", STEP)
+        monkeypatch.setattr(runtime, "_pool", silent)
+        for who, queue in queues.items():
+            await runtime._close_if_overtaken(who, device, "open", True, queue, field_id=field)
+        assert len(runtime._checks_owed) == 2
+        silent.terminate()
+        monkeypatch.setattr(runtime, "_pool", good)
+        for who, wire in ((tenant, ["CLOSE"]), (stranger, ["CLOSE", "CLOSE"])):
+            await runtime._repeat_for(who)
+            assert _wire() == wire
+    finally:
+        await _admin("DELETE FROM device_commands_log WHERE tenant_id = $1::uuid", stranger)
+
+
+def _owe(runtime, tenant: str, device: str, *, ago: float = 0) -> None:
+    """A check owed since ``ago`` seconds for an OPEN of this process."""
+    queue = runtime._Publication(
+        "cmd_" + uuid.uuid4().hex, True, True, None, None, time.time_ns() // 1000 - 5_000_000
+    )
+    runtime._owe_check(tenant, device, queue, None)
+    key = (tenant, queue.command_id)
+    runtime._checks_owed[key] = runtime._checks_owed[key]._replace(since=time.monotonic() - ago)
+
+
+async def test_a_check_that_fails_takes_no_turn_from_the_others(runtime, world, monkeypatch):
+    """One device whose check always fails, and later a database that never answers: the first goes
+    last, and the second is asked once in a pass, not once for every device."""
+    tenant, _field, _device = world
+    asked = []
+
+    async def overtaking(_tenant, device, _queue):
+        asked.append(device)
+        if device == "bad" or down:
+            raise OSError("no answer")
+
+    monkeypatch.setattr(runtime, "_overtaking_close", overtaking)
+    down = False
+    for device in ("bad", "v1", "v2"):
+        _owe(runtime, tenant, device)
+    for _ in range(2):
+        await runtime._repeat_for(tenant)
+    assert asked == ["bad", "v1", "v2", "bad"]
+    assert [owed.device_id for owed in runtime._checks_owed.values()] == ["bad"]
+    down = True
+    asked.clear()
+    _owe(runtime, tenant, "v1")
+    for _ in range(3):
+        await runtime._repeat_for(tenant)
+    assert asked == ["bad", "v1", "bad"]
+
+
+async def test_owed_checks_are_bounded_and_say_so(runtime, world, monkeypatch, caplog):
+    """In number and in age: past the longest opening the valve has closed by itself. Both ends are
+    errors in the log, and neither closes anything."""
+    tenant, _field, _device = world
+
+    async def no_answer(*_a):
+        raise OSError("no answer")
+
+    monkeypatch.setattr(runtime, "_overtaking_close", no_answer)
+    monkeypatch.setattr(runtime, "_CLOSES_MAX", 3)
+    for device in ("v0", "v1", "v2", "v3"):
+        _owe(runtime, tenant, device)
+    left = lambda: [owed.device_id for owed in runtime._checks_owed.values()]  # noqa: E731
+    assert left() == ["v1", "v2", "v3"]
+    assert _errors(caplog, "v0") == 1
+    assert runtime._CHECK_OWED_MAX_SEC == runtime.MAX_OPEN_DURATION_SEC == 1800
+    runtime._checks_owed.clear()
+    for device, ago in (("new", 1700), ("old", 1801), ("older", 1900)):
+        _owe(runtime, tenant, device, ago=ago)
+    await runtime._repeat_for(tenant)
+    assert left() == ["new"], "the age is looked at whether or not it is a device's turn"
+    assert (_errors(caplog, "old "), _errors(caplog, "older ")) == (1, 1)
+    assert _wire() == []
+
+
+def _errors(caplog, text: str) -> int:
+    return sum(r.levelname == "ERROR" and text in r.getMessage() for r in caplog.records)
+
+
+async def test_a_new_close_does_not_wait_for_a_check_that_is_owed(
+    runtime, world, line, silenced, monkeypatch
+):
+    """Many are owed and the database is silent: a CLOSE is sent within its own two steps."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    assert (await runtime._validate_dispatch_device(tenant, device, None, "close_valve"))[0]
+    for i in range(20):
+        _owe(runtime, tenant, f"v{i}")
+    await silenced(size=2)
+    monkeypatch.setattr(runtime, "_REPEAT_INTERVAL_SEC", 0.0)
+    loop_task = asyncio.create_task(runtime.repeat_loop())
+    try:
+        await asyncio.sleep(STEP / 2)
+        monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
+        close = _item(device, "close_valve", {})
+
+        async def decision(_client, method, path, _tenant, json_body=None):
+            items = [close] if method == "GET" and "/recovery" not in path else []
+            return SimpleNamespace(status_code=200, json=lambda: {"items": items})
+
+        monkeypatch.setattr(runtime, "_decision_request", decision)
+        task, took = await _until_sent(
+            runtime.run_dispatch_consumer_once(None, tenant, allowlist={"low"})
+        )
+        assert _wire() == ["CLOSE"] and took < 2 * STEP + 0.5
+        await task
+    finally:
+        loop_task.cancel()
+        await asyncio.gather(loop_task, return_exceptions=True)
+    line.heal()
+
+
+async def test_a_failed_pass_does_not_end_the_repeat_loop(runtime, monkeypatch):
+    """One tenant's error ends neither the loop nor another tenant's turn."""
+    seen = []
+
+    async def turn(tenant):
+        seen.append(tenant)
+        if tenant == "bad":
+            raise ValueError("unexpected")
+
+    monkeypatch.setattr(runtime, "_repeat_for", turn)
+    monkeypatch.setattr(runtime, "_REPEAT_INTERVAL_SEC", 0.0)
+    _owe(runtime, "bad", "v")
+    runtime._note_close("good", "v", 1, repeat=True)
+    task = asyncio.create_task(runtime.repeat_loop())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert seen.count("bad") > 1 and seen.count("good") > 1
+
+
+async def test_a_close_that_overtakes_an_open_of_unknown_outcome_is_sent_again(
+    runtime, world, manual, elsewhere, monkeypatch
+):
+    """The broker took the OPEN and its confirmation was lost (``sent`` is None): the device may
+    have it, so the check is due as after a confirmed one. An OPEN that was certainly not handed
+    over opened nothing, and nothing is closed for it."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+
+    class Unconfirmed(_Broker):
+        async def publish(self, topic, message, qos=0):
+            if json.loads(message)["cmd"] == "OPEN":
+                await elsewhere()
+                await super().publish(topic, message, qos)
+                raise TimeoutError("PUBACK lost")
+            await super().publish(topic, message, qos)
+
+    monkeypatch.setattr(runtime, "MQTTClient", Unconfirmed)
+    out = await manual(tenant, device, "open_valve", {"duration_sec": 60})
+    assert (out["sent"], out["delivery_state"]) == (False, "queued")
+    assert _wire() == ["CLOSE", "OPEN", "CLOSE"]
+
+
+async def test_no_close_follows_an_open_that_was_not_handed_over(
+    runtime, world, manual, elsewhere, monkeypatch
+):
+    tenant, _field, device = world
+    await _seen(tenant, device)
+
+    class Refused(_Broker):
+        async def __aenter__(self):
+            await elsewhere()
+            raise OSError("broker down")
+
+    monkeypatch.setattr(runtime, "MQTTClient", Refused)
+    out = await manual(tenant, device, "open_valve", {"duration_sec": 60})
+    assert (out["sent"], out["delivery_state"]) == (False, "publish_failed")
+    assert _wire() == ["CLOSE"] and runtime._checks_owed == {}
+
+
+async def test_repeating_stops_at_a_missing_row_and_not_at_a_failed_publish(
+    runtime, world, unreachable, monkeypatch
+):
+    """No row: the database is down for all of them, so one attempt is enough for a pass. A CLOSE
+    the broker refused says nothing about the next one."""
+    tenant, field, _device = world
+    prepare, tried = runtime._prepare_publication, []
+
+    async def prepared(**kwargs):
+        tried.append(kwargs["device_id"])
+        return await prepare(**kwargs)
+
+    monkeypatch.setattr(runtime, "_prepare_publication", prepared)
+    monkeypatch.setattr(runtime, "_device_field", lambda *_: asyncio.sleep(0, field))
+    for device in ("v0", "v1", "v2"):
+        runtime._note_close(tenant, device, time.time_ns() // 1000, repeat=True)
+    good = runtime._pool
+    monkeypatch.setattr(runtime, "_pool", unreachable)
+    await runtime._repeat_for(tenant)
+    assert tried == ["v0"]
+    monkeypatch.setattr(runtime, "_pool", good)
+    monkeypatch.setattr(runtime, "MQTTClient", _Down)
+    tried.clear()
+    await runtime._repeat_for(tenant)
+    assert tried == ["v1", "v2", "v0"]
 
 
 # ── a dispatched CLOSE is not given up ──
@@ -2162,6 +2613,43 @@ async def test_a_close_queued_by_an_earlier_version_is_recorded_as_published(
     seen = await dispatch(tenant, recovery=(close,))
     assert (seen.reasons, _wire()) == (["retry_queued_close"], ["CLOSE"])
     assert [r["delivery_state"] for r in await _rows(tenant)] == ["published"]
+
+
+async def test_a_simulated_close_is_sent_once_the_mode_is_real(
+    runtime, world, dispatch, monkeypatch
+):
+    """Handled in simulation, the receipt lost, then a restart in real mode: nothing was ever on
+    the wire, so the CLOSE is still owed. While the mode is not real nothing is published, and a
+    simulated OPEN is never sent later."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    close = _item(device, "close_valve", {})
+    monkeypatch.setattr(runtime, "ACTUATOR_MODE", "simulation")
+    for _ in range(2):
+        [receipt] = (await dispatch(tenant, recovery=(close,))).receipts
+        assert receipt["receipt_status"] == "accepted"
+        assert receipt["receipt_payload"]["published"] is False
+    monkeypatch.setattr(runtime, "ACTUATOR_MODE", "disabled")
+    assert (await dispatch(tenant, recovery=(close,))).reasons == ["existing_simulated"]
+    assert _wire() == []
+    monkeypatch.setattr(runtime, "ACTUATOR_MODE", "real")
+    [receipt] = (await dispatch(tenant, recovery=(close,))).receipts
+    assert _wire() == ["CLOSE"]
+    assert receipt["receipt_status"] == "accepted" and receipt["receipt_payload"]["published"]
+    assert [r["delivery_state"] for r in await _rows(tenant)] == ["simulated"], "a final state"
+
+
+async def test_a_simulated_open_is_not_sent_once_the_mode_is_real(
+    runtime, world, dispatch, monkeypatch
+):
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    opening = _item(device, "open_valve", {"duration_sec": 60})
+    monkeypatch.setattr(runtime, "ACTUATOR_MODE", "simulation")
+    await dispatch(tenant, opening)
+    monkeypatch.setattr(runtime, "ACTUATOR_MODE", "real")
+    [receipt] = (await dispatch(tenant, recovery=(opening,))).receipts
+    assert (receipt["receipt_status"], _wire()) == ("failed", [])
 
 
 async def test_a_close_is_not_retried_where_nothing_is_ever_sent(
