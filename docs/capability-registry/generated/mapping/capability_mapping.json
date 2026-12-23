@@ -25,15 +25,15 @@
       "tests": 3005,
       "web": 626
     },
-    "unmapped_artifacts": 3926,
-    "ambiguous_artifacts": 295,
+    "unmapped_artifacts": 3930,
+    "ambiguous_artifacts": 294,
     "files_by_reading": {
       "python_functional": 4556,
       "raw": 3693
     },
-    "test_dependency_files": 2338,
-    "test_dependency_edges": 7368,
-    "test_dependency_bounded_files": 1368,
+    "test_dependency_files": 2336,
+    "test_dependency_edges": 7363,
+    "test_dependency_bounded_files": 1366,
     "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
@@ -5690,14 +5690,6 @@
           ]
         },
         {
-          "path": "docs/architecture/db_writer_ownership_baseline.json",
-          "score": 11,
-          "signals": [
-            "content:farm",
-            "content:farms"
-          ]
-        },
-        {
           "path": "docs/architecture/db_writer_ownership_triage.json",
           "score": 11,
           "signals": [
@@ -5858,7 +5850,7 @@
         "mobile": 36,
         "tests": 85,
         "governance": 0,
-        "other_evidence": 41
+        "other_evidence": 40
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -14385,22 +14377,6 @@
       "title": "Water quality samples",
       "backend": [
         {
-          "path": "services/sahool-platform/api/canonical_well_capability.py",
-          "score": 10,
-          "signals": [
-            "content:water quality",
-            "content:Water quality samples"
-          ]
-        },
-        {
-          "path": "services/sahool-platform/api/routers/irrigation.py",
-          "score": 10,
-          "signals": [
-            "content:water quality",
-            "content:water sample"
-          ]
-        },
-        {
           "path": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "score": 9,
           "signals": [
@@ -14410,46 +14386,6 @@
         }
       ],
       "routes": [
-        {
-          "value": "/api/v1/irrigation/moisture-decision @ services/sahool-platform/api/routers/irrigation.py:483",
-          "score": 10
-        },
-        {
-          "value": "/api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:318",
-          "score": 10
-        },
-        {
-          "value": "/api/v1/irrigation/schedules @ services/sahool-platform/api/routers/irrigation.py:412",
-          "score": 10
-        },
-        {
-          "value": "/api/v1/irrigation/schedules/{schedule_id} @ services/sahool-platform/api/routers/irrigation.py:462",
-          "score": 10
-        },
-        {
-          "value": "/api/v1/irrigation/soil-types @ services/sahool-platform/api/routers/irrigation.py:477",
-          "score": 10
-        },
-        {
-          "value": "/api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:108",
-          "score": 10
-        },
-        {
-          "value": "/api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:166",
-          "score": 10
-        },
-        {
-          "value": "/api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:188",
-          "score": 10
-        },
-        {
-          "value": "/api/v1/irrigation/water-analysis @ services/sahool-platform/api/routers/irrigation.py:502",
-          "score": 10
-        },
-        {
-          "value": "/api/v1/irrigation/water-sources/{source_id}/quality-samples @ services/sahool-platform/api/routers/irrigation.py:532",
-          "score": 10
-        },
         {
           "value": "/api/v1/fields/{field_id}/irrigation/mpc/hourly-recommendation @ services/sahool-platform/api/routers/irrigation_mpc.py:698",
           "score": 9
@@ -14548,14 +14484,6 @@
           "score": 12
         },
         {
-          "value": "irrigation_schedule.create @ services/sahool-platform/api/routers/irrigation.py:403",
-          "score": 10
-        },
-        {
-          "value": "sahool.irrigation @ services/sahool-platform/api/routers/irrigation.py:61",
-          "score": 10
-        },
-        {
           "value": "sahool.irrigation_mpc @ services/sahool-platform/api/routers/irrigation_mpc.py:61",
           "score": 9
         }
@@ -14563,24 +14491,6 @@
       "web": [],
       "mobile": [],
       "tests": [
-        {
-          "path": "services/sahool-platform/tests/test_water_quality_samples.py",
-          "score": 22,
-          "signals": [
-            "path:water quality",
-            "content:water quality",
-            "path:Water quality samples"
-          ]
-        },
-        {
-          "path": "tests_v9/test_water_quality_writer_live_pg.py",
-          "score": 19,
-          "signals": [
-            "path:water quality",
-            "content:water quality",
-            "content:Water quality samples"
-          ]
-        },
         {
           "path": "services/sahool-platform/tests/test_irrigation_blend_water_quality.py",
           "score": 14,
@@ -14615,6 +14525,15 @@
             "content:water quality",
             "explicit_id"
           ]
+        },
+        {
+          "path": "docs/architecture/db_writer_ownership_baseline.json",
+          "score": 11,
+          "signals": [
+            "content:water quality",
+            "content:Water quality samples",
+            "content:water sample"
+          ]
         }
       ],
       "ambiguous": [],
@@ -14622,15 +14541,15 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 3,
-        "routes": 16,
+        "backend": 1,
+        "routes": 6,
         "database": 14,
-        "events": 4,
+        "events": 2,
         "web": 0,
         "mobile": 0,
-        "tests": 5,
+        "tests": 3,
         "governance": 0,
-        "other_evidence": 1
+        "other_evidence": 2
       },
       "coverage_dimensions": 5,
       "mapped": true
@@ -15331,14 +15250,6 @@
             "content:salinity",
             "content:sodicity"
           ]
-        },
-        {
-          "path": "services/sahool-platform/api/canonical_well_capability.py",
-          "score": 9,
-          "signals": [
-            "content:salinity",
-            "content:sodium adsorption ratio"
-          ]
         }
       ],
       "routes": [
@@ -15643,7 +15554,7 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 10,
+        "backend": 9,
         "routes": 1,
         "database": 7,
         "events": 4,
@@ -42385,6 +42296,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/sahool-platform/api/canonical_well_capability.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/sahool-platform/api/chat_proxy_reference.py",
       "kind": "backend"
     },
@@ -43066,6 +42981,10 @@
     },
     {
       "path": "services/sahool-platform/api/routers/ipm.py",
+      "kind": "backend"
+    },
+    {
+      "path": "services/sahool-platform/api/routers/irrigation.py",
       "kind": "backend"
     },
     {
@@ -49809,6 +49728,14 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_pillow_imagemath_unused.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_pip_audit_ignores_have_waivers.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_pip_audit_resolution_guard.py",
       "kind": "tests"
     },
@@ -52309,19 +52236,20 @@
           ]
         },
         {
+          "capability_id": "IRR-002",
+          "score": 11,
+          "signals": [
+            "content:water quality",
+            "content:Water quality samples",
+            "content:water sample"
+          ]
+        },
+        {
           "capability_id": "FM-003",
           "score": 11,
           "signals": [
             "content:field boundary",
             "content:field geometry"
-          ]
-        },
-        {
-          "capability_id": "FM-002",
-          "score": 11,
-          "signals": [
-            "content:farm",
-            "content:farms"
           ]
         }
       ]
@@ -56065,28 +55993,6 @@
           "signals": [
             "content:cultivar",
             "content:variety"
-          ]
-        }
-      ]
-    },
-    {
-      "path": "services/sahool-platform/api/canonical_well_capability.py",
-      "kind": "backend",
-      "candidates": [
-        {
-          "capability_id": "IRR-002",
-          "score": 10,
-          "signals": [
-            "content:water quality",
-            "content:Water quality samples"
-          ]
-        },
-        {
-          "capability_id": "IRR-009",
-          "score": 9,
-          "signals": [
-            "content:salinity",
-            "content:sodium adsorption ratio"
           ]
         }
       ]
@@ -77791,24 +77697,6 @@
           "source": "services/weather-service/et0.py",
           "kind": "loader",
           "line": 225
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "services/sahool-platform/tests/test_water_quality_samples.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "services/sahool-platform/api/__init__.py",
-          "kind": "import",
-          "line": 8
-        },
-        {
-          "source": "services/sahool-platform/api/canonical_well_capability.py",
-          "kind": "import",
-          "line": 8
         }
       ],
       "unresolved": []
@@ -115108,29 +114996,6 @@
           "source": "services/sahool-platform/api/water_ledger_inputs.py",
           "kind": "import",
           "line": 23
-        }
-      ],
-      "unresolved": []
-    },
-    {
-      "test": "tests_v9/test_water_quality_writer_live_pg.py",
-      "bounded": true,
-      "unbounded_reasons": [],
-      "edges": [
-        {
-          "source": "services/sahool-platform/api/irrigation_source_binding.py",
-          "kind": "import",
-          "line": 93
-        },
-        {
-          "source": "services/sahool-platform/api/main.py",
-          "kind": "import",
-          "line": 40
-        },
-        {
-          "source": "services/sahool-platform/core/canonical_schemas.py",
-          "kind": "import",
-          "line": 41
         }
       ],
       "unresolved": []

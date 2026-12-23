@@ -2869,6 +2869,7 @@ SEC-005,test,tests_v9/test_calibration_audit_events.py,3,applied
 SEC-005,test,tests_v9/test_calibration_audit_migration.py,3,applied
 SEC-005,test,tests_v9/test_compose_security_audit.py,3,applied
 SEC-005,test,tests_v9/test_persistence_truth_audit_v30_7.py,3,applied
+SEC-005,test,tests_v9/test_pip_audit_ignores_have_waivers.py,3,applied
 SEC-005,test,tests_v9/test_pip_audit_resolution_guard.py,3,applied
 SEC-005,test,tests_v9/test_pool_single_owner_audit.py,3,applied
 SEC-005,test,tests_v9/test_rag_live_corpus_audit.py,3,applied

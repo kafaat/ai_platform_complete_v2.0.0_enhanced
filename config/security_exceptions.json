@@ -1,3 +1,12 @@
 {
-  "waivers": []
+  "waivers": [
+    {
+      "id": "CVE-2026-137940",
+      "temporary": true,
+      "owner": "platform-security",
+      "expiry": "2027-01-05",
+      "reason": "pillow 13.0.0 (latest) carries CVE-2026-137940 with no fixed release; 12.x and 11.x carry it too plus CVE-2026-128066/128067 fixed only in 13.0.0, so downgrading is worse. Owner-approved 14-day exception (2026-12-22). Remove when a fixed pillow is released.",
+      "scope": ".github/workflows/ci.yml:pip-audit-critical-path,.github/workflows/ci.yml:pip-audit-each-runtime-image,scripts/ci/compile_transitive_service_locks.sh"
+    }
+  ]
 }
