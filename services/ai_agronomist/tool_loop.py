@@ -165,9 +165,12 @@ def run_tool_calls(
 
         # V58.2b — reject malformed/missing-required/bad-enum args BEFORE any execution
         # or approval request (explicit outcome, fail-closed — never run with silent {}).
-        ok, reason = tool_governance.validate_tool_args(
-            name, raw_params if raw_params is not None else {}
-        )
+        # SAFE-01 — arguments that are not one JSON object are refused first, with their own
+        # reason; ``params`` is ``{}`` only when the call carried no ``params`` key at all.
+        reason = tool_governance.malformed_arguments_reason(call)
+        ok = reason is None
+        if ok:
+            ok, reason = tool_governance.validate_tool_args(name, params)
         if not ok:
             result = tool_governance.malformed_result(name, call_id, reason or "invalid_arguments")
             emit_audit(_audit_from_result(result, tenant_id, actor, timestamp), audit_saver)

@@ -32,9 +32,9 @@ import httpx
 from shared.ai import tool_schema as agent_tool_schema
 
 try:  # package import in service runtime / pytest normal path
-    from . import tool_loop
+    from . import tool_governance, tool_loop
 except ImportError:  # direct spec import used by legacy unit guards
-    from services.ai_agronomist import tool_loop  # type: ignore
+    from services.ai_agronomist import tool_governance, tool_loop  # type: ignore
 
 logger = logging.getLogger("ai_agronomist.generation")
 
@@ -928,6 +928,30 @@ def _build_native_tool_result_payload(
     return payload
 
 
+def _parse_provider_arguments(arguments: Any) -> dict[str, Any] | None:
+    """The provider's tool arguments as one JSON object, or ``None`` when they are not one.
+
+    Invalid JSON, empty text, ``null``, an array, a string or a number is ``None``: the call
+    is then refused by the governed loop (SAFE-01), never run on a substituted ``{}``.
+    """
+    if isinstance(arguments, dict):
+        return arguments
+    if not isinstance(arguments, str) or not arguments.strip():
+        return None
+    try:
+        parsed = json.loads(arguments)
+    except (TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _provider_call(call_id: Any, name: str, params: dict[str, Any] | None) -> dict[str, Any]:
+    call: dict[str, Any] = {"id": call_id, "tool": name, "params": params or {}}
+    if params is None:
+        call[tool_governance.ARGUMENTS_MALFORMED_MARKER] = True
+    return call
+
+
 def _extract_provider_tool_calls(cfg: GenConfig, data: dict[str, Any]) -> list[dict[str, Any]]:
     """Parse provider-native tool calls into SAHOOL's internal {tool, params, id} shape."""
     calls: list[dict[str, Any]] = []
@@ -939,30 +963,20 @@ def _extract_provider_tool_calls(cfg: GenConfig, data: dict[str, Any]) -> list[d
                 name = str(fn.get("name") or "")
                 if not name:
                     continue
-                args = fn.get("arguments") or {}
-                if isinstance(args, str):
-                    try:
-                        args = json.loads(args or "{}")
-                    except Exception:
-                        args = {}
                 calls.append(
-                    {
-                        "id": raw.get("id"),
-                        "tool": name,
-                        "params": args if isinstance(args, dict) else {},
-                    }
+                    _provider_call(
+                        raw.get("id"), name, _parse_provider_arguments(fn.get("arguments"))
+                    )
                 )
             return calls
         for block in data.get("content") or []:
             if isinstance(block, dict) and block.get("type") == "tool_use":
                 calls.append(
-                    {
-                        "id": block.get("id"),
-                        "tool": str(block.get("name") or ""),
-                        "params": block.get("input")
-                        if isinstance(block.get("input"), dict)
-                        else {},
-                    }
+                    _provider_call(
+                        block.get("id"),
+                        str(block.get("name") or ""),
+                        block.get("input") if isinstance(block.get("input"), dict) else None,
+                    )
                 )
     except Exception:
         return []

@@ -90,6 +90,28 @@ _ZONE_GEOMETRY_LISTS = {
 }
 
 
+# SAFE-01 — a call whose arguments are not one JSON object is refused, never run with ``{}``.
+TOOL_ARGUMENTS_MALFORMED = "tool_arguments_malformed"
+# Set by the provider-native extractor when the provider's arguments could not be read.
+ARGUMENTS_MALFORMED_MARKER = "arguments_malformed"
+
+
+def malformed_arguments_reason(call: dict[str, Any]) -> str | None:
+    """``tool_arguments_malformed`` when the call's arguments are not a JSON object, else ``None``.
+
+    Two sources: the provider-native extractor marks a call whose arguments failed to parse or
+    parsed to a non-object (array, string, number, null, empty text); and an explicit call whose
+    ``params`` key is present but is not an object (``null`` included). Only an absent ``params``
+    key means "no arguments". Both are checked before ``validate_tool_args`` so a tool with no
+    required parameters cannot run on a substituted ``{}``.
+    """
+    if call.get(ARGUMENTS_MALFORMED_MARKER):
+        return TOOL_ARGUMENTS_MALFORMED
+    if "params" in call and not isinstance(call.get("params"), dict):
+        return TOOL_ARGUMENTS_MALFORMED
+    return None
+
+
 def validate_tool_args(tool_name: str, params: Any) -> tuple[bool, str | None]:
     """(ok, reason). Malformed/missing-required/bad-enum ⇒ (False, reason)."""
     if not isinstance(params, dict):
