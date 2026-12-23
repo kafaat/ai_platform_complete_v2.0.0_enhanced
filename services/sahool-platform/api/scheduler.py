@@ -32,6 +32,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from weakref import WeakValueDictionary
 
 logger = logging.getLogger("sahool.scheduler")
 
@@ -129,6 +130,23 @@ async def _advisory_session_lock(pool: Any, lock_key: str) -> AsyncIterator[bool
             await conn.execute("SELECT pg_advisory_unlock(hashtext($1))", lock_key)
 
 
+# Local admission is separate from the cross-replica advisory lock. In the
+# four-session jobs pool, four simultaneous scheduler lock holders could leave
+# no connection for their own queries or for the outbox relay at cold startup.
+# Weak values keep idle pools/event loops from being retained by this registry.
+_local_admission: WeakValueDictionary[tuple[asyncio.AbstractEventLoop, int], asyncio.Lock] = (
+    WeakValueDictionary()
+)
+
+
+def _local_scheduler_admission(pool: Any) -> asyncio.Lock:
+    max_size = getattr(pool, "get_max_size", None)
+    if max_size is not None and max_size() < 2:
+        raise RuntimeError("Scheduler advisory locks require at least two pool connections")
+    key = (asyncio.get_running_loop(), id(pool))
+    return _local_admission.setdefault(key, asyncio.Lock())
+
+
 def cluster_singleton(fn: TaskFn, *, task_name: str, pool_getter: Callable[[], Any]) -> TaskFn:
     """يلفّ مهمّة مجدولة لتعمل على **نسخة واحدة فقط** عبر نسخ المنصّة (أفضل ممارسة).
 
@@ -172,14 +190,15 @@ def cluster_singleton(fn: TaskFn, *, task_name: str, pool_getter: Callable[[], A
         if pool is None:
             await fn()
             return
-        async with _advisory_session_lock(pool, lock_key) as locked:
-            if not locked:
-                logger.info(
-                    "مهمّة %s: تُخطّيت هذه التكّة — نسخة أخرى تحمل القفل الاستشاريّ",
-                    task_name,
-                )
-                return
-            await _run_once_per_period()
+        async with _local_scheduler_admission(pool):
+            async with _advisory_session_lock(pool, lock_key) as locked:
+                if not locked:
+                    logger.info(
+                        "مهمّة %s: تُخطّيت هذه التكّة — نسخة أخرى تحمل القفل الاستشاريّ",
+                        task_name,
+                    )
+                    return
+                await _run_once_per_period()
 
     def _bind_period(seconds: float) -> None:
         period["seconds"] = float(seconds)
