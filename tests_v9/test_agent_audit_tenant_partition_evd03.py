@@ -33,6 +33,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -301,6 +302,34 @@ def test_revocations_are_still_written_with_many_tenants_at_their_audit_cap(smal
     assert _revoke(client, 5000) is True
 
 
+# ── how much one append may read ────────────────────────────────────────────────────────────
+def _full_then_bounded(records=3000):
+    """A counted shared list far over the bound of the store returned with it."""
+    client = RedisTxnDouble()
+    _shared_list(client, records)
+    S.RedisAuditStore(client, max_total_bytes=1 << 40).append(_rec("tenant-c", 0))
+    assert S.RedisAuditStore(client).usage()["records"] == records + 1
+    return client, S.RedisAuditStore(client, max_total_bytes=16 * 1024)
+
+
+def test_one_append_drops_at_most_its_pages_and_the_next_ones_go_on():
+    client, store = _full_then_bounded()
+    per_append = S._AUDIT_TRIM_PAGES * S._AUDIT_PAGE
+    for seq in range(1, 4):
+        store.append(_rec("tenant-c", seq))
+        assert store.usage()["dropped"]["total_bytes"] == seq * per_append
+    assert len(client.lists["sahool:agent:audit"]) == 3000 - 3 * per_append
+
+
+def test_a_lost_race_halves_what_the_next_attempt_reads():
+    """The more an attempt reads under WATCH, the longer another writer has to win again."""
+    client, store = _full_then_bounded()
+    client.on_watched_get = lambda: client._touch(S.AUDIT_LEDGER_KEY)  # one lost race
+    store.append(_rec("tenant-c", 1))
+    assert client.on_watched_get is None
+    assert store.usage()["dropped"]["total_bytes"] == S._AUDIT_TRIM_PAGES * S._AUDIT_PAGE // 2
+
+
 # ── lists the ledger does not know are measured in pages, by one writer ──────────────────────
 @pytest.mark.parametrize("ledger_lost", [False, True], ids=["first-deploy", "ledger-lost"])
 def test_no_reply_is_ever_longer_than_one_page(ledger_lost):
@@ -368,6 +397,54 @@ def test_the_claim_carries_an_expiry_while_it_is_used(monkeypatch):
     monkeypatch.setattr(client, "lrange", watched)
     S.RedisAuditStore(client).append(_rec("tenant-a", 1))
     assert seen == {-2, S._AUDIT_MEASURE_CLAIM_S}  # before the claim, then under it
+
+
+def test_a_list_that_is_not_counted_yet_does_not_expire(monkeypatch):
+    """Only its oldest records are counted, so only those would go and the rest be forgotten."""
+    clock = [1_000_000.0]
+    monkeypatch.setattr(S, "_now", lambda: clock[0])
+    client = RedisTxnDouble()
+    _shared_list(client, 500)
+    client.set(S.AUDIT_MEASURING_KEY, "1", nx=True, ex=S._AUDIT_MEASURE_CLAIM_S)  # held elsewhere
+    store = S.RedisAuditStore(client, ttl_s=1000)
+    store.append(_rec("tenant-a", 1))
+    clock[0] += 5000
+    store.append(_rec("tenant-b", 2))
+    assert len(client.lists["sahool:agent:audit"]) == 500
+    usage = store.usage()
+    assert usage["being_measured"] == 1 and usage["dropped"]["expired"] == 1  # tenant-a's record
+
+
+def test_the_claim_holder_also_measures_a_list_opened_after_it_read_the_ledger():
+    client = RedisTxnDouble()
+    _shared_list(client, 200)
+    for seq in range(200):  # a list no ledger knows, seen first by another writer
+        client.rpush(S.audit_key("tenant-b"), json.dumps(_rec("tenant-b", seq)))
+
+    def another_writer():
+        client.set(S.AUDIT_MEASURING_KEY, "1", ex=S._AUDIT_MEASURE_CLAIM_S)  # held elsewhere
+        S.RedisAuditStore(client).append(_rec("tenant-b", 200))
+        assert json.loads(client.kv[S.AUDIT_LEDGER_KEY])["open"] == ["", ":tenant-b"]
+        del client.kv[S.AUDIT_MEASURING_KEY]
+
+    client.on_watched_get = another_writer
+    store = S.RedisAuditStore(client)
+    store.append(_rec("tenant-a", 1))
+    assert store.usage()["being_measured"] == 0 and store.usage()["records"] == 402
+
+
+def test_counts_are_not_used_once_the_claim_has_expired(monkeypatch):
+    """Another writer may have finished and trimmed the list by then."""
+    clock = [100.0]
+    monkeypatch.setattr(S, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time))
+    client = RedisTxnDouble()
+    _shared_list(client, 100)
+    claim = S._MeasuringClaim(client)
+    assert claim.take()
+    claim.measure({""})
+    assert claim.measured()[""][0] == 100
+    clock[0] += S._AUDIT_MEASURE_CLAIM_S
+    assert claim.measured() == {}
 
 
 def test_a_failure_while_measuring_does_not_lose_the_record(monkeypatch):
@@ -796,6 +873,86 @@ def test_a_record_that_names_its_id_is_written_once(request, kind):
     assert "audit_id" not in records[0]
 
 
+@pytest.mark.parametrize("kind", ALL_KINDS)
+def test_an_id_that_only_appears_as_text_in_another_record_is_not_that_record(request, kind):
+    store = _store(request, kind)
+    store.append({**_decision("tenant-a", "apr-1", "denied"), "result_summary": "approved:apr-0"})
+    store.append(_decision("tenant-a", "apr-0"))
+    assert _outcomes(store, "tenant-a") == ["denied", "approved"]
+
+
+# ── a reused approval id is a new decision ───────────────────────────────────────────────────
+class _ApprovalRoutes:
+    """The advisor's approval routes over one backend, with a clock the test sets."""
+
+    def __init__(self, request, monkeypatch, kind):
+        from fastapi.testclient import TestClient
+
+        from services.ai_agronomist import main as M
+
+        self.kind, self.now = kind, "2026-12-01T08:00:00Z"
+        self.redis = None if kind == "memory" else _client(request, kind)
+        if self.redis is None:
+            self.approvals, self.audit = S.InMemoryApprovalStore(), S.InMemoryAuditStore()
+        else:
+            self.approvals = S.RedisApprovalStore(self.redis)
+            self.audit = S.RedisAuditStore(self.redis)
+        monkeypatch.setattr(M, "_APPROVAL_STORE", self.approvals)
+        monkeypatch.setattr(M, "_AUDIT_STORE", self.audit)
+        monkeypatch.setattr(M, "_utc_timestamp", lambda: self.now)
+        self.http = TestClient(M.app)
+
+    def request(self, input_hash):
+        record = {**_pending(), "tool": "create_prescription_map", "params": {"field_id": "f-1"}}
+        self.approvals.create({**record, "input_hash": input_hash})
+
+    def expire(self):
+        """The approval is gone, as after its seven days; its audits are not."""
+        if self.kind == "memory":
+            del self.approvals._d["apr-1"]
+        elif self.kind == "redis_double":
+            self.redis.tick(S._DEFAULT_TTL_S)
+        else:
+            assert self.redis.delete(S._APPROVAL_KEY + "apr-1") == 1
+        assert self.approvals.get("apr-1") is None
+
+    def act(self, action, user):
+        body = {"approval_id": "apr-1"} if action == "resume" else {"approval": {"id": "apr-1"}}
+        headers = {"X-Tenant-Id": "tenant-a", "X-User-Id": user, "X-User-Role": "expert"}
+        answer = self.http.post(f"/v1/approvals/{action}", json=body, headers=headers)
+        assert answer.status_code == 200, answer.text
+
+    def audits(self):
+        records = self.audit.recent(100, tenant_id="tenant-a")
+        return [(r["outcome"], r["user_id"], r["timestamp"], r["input_hash"]) for r in records]
+
+
+@pytest.mark.parametrize("kind", ALL_KINDS)
+@pytest.mark.parametrize("changed", ["who", "when", "what"])
+@pytest.mark.parametrize("steps", [["approve"], ["deny"], ["approve", "resume"]], ids="-".join)
+def test_a_later_decision_under_a_reused_approval_id_has_its_own_audit(
+    request, monkeypatch, kind, changed, steps
+):
+    """Its audit was taken for a retry of the first decision's and was never written."""
+    routes = _ApprovalRoutes(request, monkeypatch, kind)
+    outcome = {"approve": "approved", "deny": "denied", "resume": "resumed_for_domain_execution"}
+    first = ("boss", "2026-12-01T08:00:00Z", "hash-1")
+    second = {
+        "who": ("other-boss", *first[1:]),
+        "when": (first[0], "2026-12-09T08:00:00Z", first[2]),
+        "what": (*first[:2], "hash-2"),
+    }[changed]
+    for user, routes.now, input_hash in (first, second):
+        routes.request(input_hash)
+        for step in steps:
+            for _ in range(3):  # the call and two true retries: one record
+                routes.act(step, user)
+        routes.expire()
+    assert routes.audits() == [
+        (outcome[step], *decision) for decision in (first, second) for step in steps
+    ]
+
+
 @pytest.mark.integration
 def test_concurrent_retries_of_one_decision_write_one_record(real_redis):
     real_redis.flushdb()
@@ -829,6 +986,39 @@ def test_a_transition_recognises_its_own_commit_when_the_reply_is_lost(request, 
     # Another user's decision from the same state is still a lost race.
     other = {**decided, "decided_by": "other"}
     assert store.transition("apr-1", "tenant-a", "pending", other) is False
+
+
+@pytest.mark.parametrize("kind", REDIS_KINDS)
+def test_a_transition_whose_reply_is_lost_does_not_claim_another_users_commit(
+    request, kind, monkeypatch
+):
+    """The connection failed before EXEC ran, and another reviewer decided meanwhile."""
+    from redis.exceptions import WatchError
+
+    client = _client(request, kind)
+    store = S.RedisApprovalStore(client)
+    store.create(_pending())
+    mine = {**_pending(), "status": "approved", "decided_by": "boss", "decided_at": "t1"}
+    theirs = {**mine, "decided_by": "other"}
+    pipeline, unsent = client.pipeline, [True]
+
+    def failing(*args, **kwargs):
+        pipe = pipeline(*args, **kwargs)
+        if unsent:
+            unsent.clear()
+
+            def execute(*a, **k):
+                assert S.RedisApprovalStore(client).transition(
+                    "apr-1", "tenant-a", "pending", theirs
+                )
+                raise WatchError("A ConnectionError occurred while watching one or more keys")
+
+            pipe.execute = execute
+        return pipe
+
+    monkeypatch.setattr(client, "pipeline", failing)
+    assert store.transition("apr-1", "tenant-a", "pending", mine) is False
+    assert store.get("apr-1") == theirs
 
 
 @pytest.mark.parametrize("kind", REDIS_KINDS)
@@ -870,6 +1060,69 @@ def test_a_thread_that_never_gets_its_turn_raises_and_the_loss_is_counted(monkey
     with store._turn, pytest.raises(S.AuditWriteContendedError):
         store.append(_rec("tenant-a", 1))
     assert store.recent(10, tenant_id="tenant-a") == [] and store.usage()["not_written"] == 1
+
+
+def test_a_thread_waits_for_its_turn():
+    store = S.RedisAuditStore(RedisTxnDouble())
+    failed = []
+
+    def write():
+        try:
+            store.append(_rec("tenant-a", 1))
+        except S.AuditWriteContendedError as exc:
+            failed.append(exc)
+
+    writer = threading.Thread(target=write)
+    with store._turn:
+        writer.start()
+        writer.join(timeout=0.3)
+        assert writer.is_alive() and failed == []
+    writer.join(timeout=10)
+    assert failed == [] and _seqs(store.recent(10, tenant_id="tenant-a")) == [1]
+
+
+def test_an_append_gives_up_after_about_five_seconds(monkeypatch):
+    """A request waits for it: the approval routes answer only after their audit."""
+    clock = [100.0]
+
+    def sleep(_seconds):
+        clock[0] += 0.25
+
+    fake = SimpleNamespace(monotonic=lambda: clock[0], time=time.time, sleep=sleep)
+    monkeypatch.setattr(S, "time", fake)
+    with pytest.raises(S.AuditWriteContendedError):
+        S.RedisAuditStore(_AlwaysRaced()).append(_rec("tenant-a", 1))
+    assert 4 <= clock[0] - 100 <= 6
+
+
+def test_a_failed_append_is_not_settled_by_a_record_another_writer_stored(monkeypatch):
+    """After a lost race nothing of this writer is stored, its failure count included."""
+    from redis.exceptions import WatchError
+
+    client = RedisTxnDouble()
+    store = S.RedisAuditStore(client)
+    monkeypatch.setattr(S, "_AUDIT_APPEND_BUDGET_S", 0.05)
+    with store._turn, pytest.raises(S.AuditWriteContendedError):
+        store.append(_rec("tenant-a", 1))
+    monkeypatch.undo()
+    get, reads = client.get, []
+
+    def scripted(key):
+        value = get(key)
+        if key == S.AUDIT_LEDGER_KEY:
+            reads.append(key)
+            if len(reads) == 1:
+                client._touch(key)  # this attempt loses its race
+            elif len(reads) == 2:  # the connection fails; another process audits the same decision
+                S.RedisAuditStore(client).append(_decision("tenant-a", "apr-1"))
+                raise WatchError("A ConnectionError occurred while watching one or more keys")
+        return value
+
+    monkeypatch.setattr(client, "get", scripted)
+    store.append(_decision("tenant-a", "apr-1"))
+    assert _outcomes(store, "tenant-a") == ["approved"]
+    assert S.RedisAuditStore(client).usage()["not_written"] == 0  # not in the ledger yet
+    assert store.usage()["not_written"] == 1
 
 
 def test_a_writer_that_never_wins_raises_and_the_loss_is_counted(monkeypatch, caplog):

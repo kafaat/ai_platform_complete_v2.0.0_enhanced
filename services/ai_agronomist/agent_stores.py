@@ -78,8 +78,9 @@ _AUDIT_REDIS_EXPIRY_MARGIN_S = 24 * 3600
 # What one list is charged beyond its records. Redis needs a few hundred bytes; the rest limits
 # how many lists (so how large a ledger) the total bound admits: under 4,096 at the default.
 _AUDIT_LIST_OVERHEAD = 4096
-# Records per read. Every reply of the store is at most one page, so its buffer on the server
-# (which counts toward ``maxmemory``) stays small whatever the length of a list.
+# Records per read. Every reply with records is at most one page, so its buffer on the server
+# (which counts toward ``maxmemory``) stays small whatever the length of a list. The ledger is
+# read whole: about 70 bytes per list, for each writer (measured limits: ADR-0054).
 _AUDIT_PAGE = 64
 # One append reads at most this many pages of records to drop, and half as many after each lost
 # race; what is still over the bound goes in the next appends.

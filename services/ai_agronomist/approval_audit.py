@@ -7,8 +7,10 @@ repaired:
 
 - Every record is built from the **stored** approval alone (who decided, when, on what input), so
   whoever repairs it writes what the first attempt would have written.
-- Its ``audit_id`` is the step and the approval id. The store writes one id once, so a repeated
-  approve, deny or resume adds nothing (``AuditStore.append``).
+- Its ``audit_id`` is the step, the approval id and a digest of who decided, when and on what
+  input. The store writes one id once, so a repeated approve, deny or resume adds nothing
+  (``AuditStore.append``). The approval id alone is not enough: a scouting draft's comes from its
+  Idempotency-Key, so the same id returns for another request once the first approval has expired.
 - A failed write answers 503, never success, and the same call may be repeated.
 - ``require_approved_audit`` runs before a handoff: ``/v1/approvals/resume`` and the scouting
   draft claim write a missing approve audit, or stop with 503 and change nothing.
@@ -19,6 +21,8 @@ claim writes the record again with the original decision time; ``recorded_at`` t
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -37,6 +41,12 @@ DECIDED_AUDIT_UNAVAILABLE = "approval_decided_audit_unavailable"
 RESUMED_AUDIT_UNAVAILABLE = "approval_resumed_audit_unavailable"
 
 
+def _audit_id(step: str, record: dict[str, Any], by: Any, at: Any) -> str:
+    """The same for every retry of one stored decision, and different for any other decision."""
+    facts = json.dumps([by, at, record.get("input_hash")], default=str)
+    return f"{step}:{record.get('id')}:{hashlib.sha256(facts.encode()).hexdigest()[:16]}"
+
+
 def _write(
     save: approval.AuditSaver,
     record: dict[str, Any],
@@ -50,7 +60,7 @@ def _write(
     params = record.get("params") if isinstance(record.get("params"), dict) else {}
     step = "resumed" if outcome.startswith("resumed") else outcome
     audit = {
-        "audit_id": f"{step}:{record.get('id')}",
+        "audit_id": _audit_id(step, record, by, at),
         "tool": record.get("tool"),
         "params": params,
         "tenant_id": record.get("tenant_id"),

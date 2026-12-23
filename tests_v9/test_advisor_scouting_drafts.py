@@ -913,6 +913,73 @@ def test_a_stored_draft_answers_its_key_after_the_approval_expired(field_owner, 
     assert again.status_code == 200 and again.json() == receipt | {"replayed": True}
 
 
+@pytest.fixture(
+    params=["memory", pytest.param("redis_real", marks=pytest.mark.integration)],
+)
+def expiring_approvals(request, field_owner, monkeypatch, tmp_path):
+    """The draft routes with a call that lets their approval expire: (owner, expire)."""
+    lab = field_owner.lab
+    if request.param == "memory":  # the audit in memory, the approvals in the double
+        yield field_owner, lambda _approval_id: lab.redis.tick(31)
+        return
+    from tests_v9.test_agent_audit_tenant_partition_evd03 import _redis_server
+
+    with _redis_server(tmp_path) as client:
+        lab.store = agent_stores.RedisApprovalStore(client, ttl_s=30)
+        lab.audit = agent_stores.RedisAuditStore(client)
+        monkeypatch.setattr(main, "_APPROVAL_STORE", lab.store)
+        monkeypatch.setattr(main, "_AUDIT_STORE", lab.audit)
+        yield field_owner, lambda aid: client.delete(agent_stores._APPROVAL_KEY + aid)
+
+
+@pytest.mark.parametrize("steps", [["approve"], ["deny"], ["approve", "resume"]], ids="-".join)
+def test_a_reused_key_after_expiry_audits_the_second_decision_too(expiring_approvals, steps):
+    """The same Idempotency-Key names the same approval id again. The second decision, on a newer
+    anomaly, was taken for a retry of the first: the draft was handed off with no audit."""
+    owner, expire = expiring_approvals
+    lab, scope, key = owner.lab, owner.lab.request.scope, str(uuid4())
+    outcome = {"approve": "approved", "deny": "denied", "resume": "resumed_for_scouting_draft"}
+
+    def decide(version, reviewer, todo):
+        owner.state.record["aggregate_version"] = version
+        body = {"field_id": scope.field_id, "anomaly_ref": scope.anomaly_ref}
+        prepared = owner.prepare(key=key, payload=body | {"anomaly_version": version})
+        assert prepared.status_code == 200, prepared.text
+        approval_id = prepared.json()["approval_id"]
+        for step in todo:
+            sent = {"approval": {"id": approval_id}, "approval_id": approval_id}
+            for _ in range(2):  # and one true retry
+                answer = lab.client.post(
+                    f"/v1/approvals/{step}", headers=lab.identity_headers(reviewer), json=sent
+                )
+                assert answer.status_code == 200, answer.text
+        return approval_id, lab.store.get(approval_id)["input_hash"]
+
+    def audited():
+        records = lab.audit.recent(tenant_id=str(scope.tenant_id))
+        return [
+            (r["outcome"], r["user_id"], r["input_hash"])
+            for r in records
+            if r["outcome"] != "pending_approval"
+        ]
+
+    approval_id, first_hash = decide(1, "reviewer", steps)
+    expected = [(outcome[step], "reviewer", first_hash) for step in steps]
+    assert audited() == expected
+    expire(approval_id)
+    assert lab.store.get(approval_id) is None
+
+    second = steps if steps == ["deny"] else ["approve", "resume"]
+    again, second_hash = decide(2, "other-reviewer", second)
+    assert again == approval_id and second_hash != first_hash
+    if second != ["deny"]:
+        stored = owner.persist(approval_id, second_hash, user="other-reviewer")
+        assert stored.status_code == 201, stored.text
+    assert audited() == expected + [
+        (outcome[step], "other-reviewer", second_hash) for step in second
+    ]
+
+
 def test_a_stored_draft_is_replayed_only_to_its_requester_with_field_access(field_owner):
     owner = field_owner
     key = str(uuid4())

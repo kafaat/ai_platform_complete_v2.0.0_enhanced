@@ -7,6 +7,7 @@ approve it, and one approval could be resumed any number of times.
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from threading import get_ident
@@ -379,6 +380,20 @@ def test_repeating_a_decision_writes_its_audit_once(client, monkeypatch, action)
     assert len(audit.records()) == 1
 
 
+def test_every_decision_audit_carries_the_input_hash_of_its_approval(client, monkeypatch):
+    audit = _FlakyAudit(monkeypatch)
+    M._APPROVAL_STORE.create(_record())
+    assert _approve(client).status_code == 200 and _resume(client).status_code == 200
+    M._APPROVAL_STORE.create({**_record("apr_2"), "input_hash": "h2"})
+    denied = client.post("/v1/approvals/deny", json={"approval": {"id": "apr_2"}}, headers=_hdr())
+    assert denied.status_code == 200
+    assert [(r["outcome"], r["input_hash"]) for r in audit.records()] == [
+        ("approved", "h1"),
+        ("resumed_for_domain_execution", "h1"),
+        ("denied", "h2"),
+    ]
+
+
 def test_an_approval_from_before_the_audit_ids_gets_its_audit_at_resume(client, monkeypatch):
     """Its approve audit, if any, has no id: it is written once more, with the original time."""
     audit = _FlakyAudit(monkeypatch)
@@ -392,7 +407,8 @@ def test_an_approval_from_before_the_audit_ids_gets_its_audit_at_resume(client, 
     assert _resume(client).status_code == 200
     approved, _resumed = audit.records()
     assert approved["timestamp"] == "2026-12-01T08:00:00Z"
-    assert approved["audit_id"] == "approved:apr_1"
+    # The step, the approval, and a digest of who decided what and when.
+    assert re.fullmatch(r"approved:apr_1:[0-9a-f]{16}", approved["audit_id"])
 
 
 def test_a_decision_is_not_marked_replayed_the_first_time(client):
