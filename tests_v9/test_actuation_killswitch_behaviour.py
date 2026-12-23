@@ -354,7 +354,9 @@ def _always_firing_rule() -> dict:
         "trigger_duration_sec": 0,
         "action_device": "valve-a",
         "action_command": "open",
-        "action_payload": {},
+        # ADR-0048: a legitimate opening rule carries a bounded duration; without one it is
+        # refused before the switch is consulted (tests_v9/test_actuator_open_requires_duration.py).
+        "action_payload": {"duration_sec": 600},
         "max_daily_runs": None,
         "cooldown_sec": 0,
         "last_triggered": None,
