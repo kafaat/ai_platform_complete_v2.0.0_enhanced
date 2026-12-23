@@ -411,7 +411,7 @@
     "architecture_domain": "agents",
     "component_kind": "service",
     "python_files": 26,
-    "python_loc": 5796,
+    "python_loc": 5764,
     "tests": 9,
     "routes": 11,
     "main": "services/supervisor-agent/main.py",

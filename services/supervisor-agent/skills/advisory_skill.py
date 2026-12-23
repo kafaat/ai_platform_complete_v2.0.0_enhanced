@@ -8,11 +8,12 @@ Handles: Pest/disease ID · General agricultural advice · Q&A
   رموز الأعراض من نصّ المزارع ويستدعي مالك التشخيص الوحيد، المنصّة ``POST /api/v1/diagnose``
   (قواعد أعراض شفّافة، غير مُعايَرة). الردّ مرشّحون + خطوة تأكيد، بلا مادّة ولا جرعة.
   لا VLM ولا LLM في هذا المسار.
-- مسار النصيحة العامّة يدعم وصلاً **اختياريّاً** بخدمة local-ai-rag (LLM محليّ + RAG)
-  خلف علم البيئة LOCAL_AI_RAG_URL. إجابة النموذج لا تُنشَر نصّاً حرّاً (airuntime-9): تمرّ على
-  مُدقِّق الادعاءات المهيكلة المشترك ``shared.ai.structured_advisory`` مقابل لقطة المالك
-  القانونيّة الحاليّة. ما لا يجتازه (نثر، اسم مبيد، جرعة) يُحجَب ويُجيب القالب بصدق
-  (source="template"، generation_status="suppressed_unvalidated_output").
+- مسار النصيحة العامّة (RAG-01) لا يملك استرجاعاً ولا توليداً ولا سياسة أدلّة: يسأل مالكها
+  الوحيد، المستشار الزراعيّ ``POST {AI_AGRONOMIST_URL}/v1/chat``، الذي يسترجع عبر
+  ``rag-retrieval`` (هجين Qdrant+BM25) ويطبّق مظروف السياسة وكفاية الأدلّة المؤرَّخة ومدقّق
+  الادعاءات المهيكلة، ويُثبت التحقّق عند المالك قبل أن يعلن ``validated_structured_facts``.
+  يُنشَر ``answer_ar`` كما أعاده المستشار فقط حين يُعلن التحقّق ويطابق المستأجر والحقل
+  المطلوبين؛ وإلّا يُجيب القالب بصدق حاملاً حالة المستشار. لا استدعاء لـlocal-ai-rag هنا.
 """
 
 import logging
@@ -24,176 +25,112 @@ from typing import Any
 import httpx
 from mcp_client import MCPClient
 
-from shared.ai.structured_advisory import (
-    AdvisoryRejected,
-    model_selection_context,
-    preview_advisory,
-)
-
 logger = logging.getLogger("supervisor.advisory")
 
-# علم اختياريّ: عنوان خدمة local-ai-rag. غيابه ⇒ لا وصل، قوالب فقط (السلوك السابق).
-LOCAL_AI_RAG_URL = os.getenv("LOCAL_AI_RAG_URL", "").strip()
-# مهلة قصيرة: الوصل fail-soft — لا نُعطّل المستشار بانتظار LLM بطيء أو متعطّل.
-RAG_TIMEOUT_S = float(os.getenv("LOCAL_AI_RAG_TIMEOUT_S", "8.0"))
+# عنوان المستشار الزراعيّ (مالك سياسة الأدلّة). غيابه ⇒ لا وصل، قوالب فقط.
+AI_AGRONOMIST_URL = os.getenv("AI_AGRONOMIST_URL", "").strip()
+# مهلة قصيرة: الوصل fail-soft — لا نُعطّل المشرف بانتظار مستشار بطيء أو متعطّل.
+AI_AGRONOMIST_TIMEOUT_S = float(os.getenv("AI_AGRONOMIST_TIMEOUT_S", "15.0"))
 # مهلة استدعاء تشخيص المنصّة؛ تجاوزها يرفع httpx.TimeoutException فيتدهور المسار بصدق.
 DIAGNOSE_TIMEOUT_S = float(os.getenv("PLATFORM_DIAGNOSE_TIMEOUT_S", "10.0"))
-# نصّ الرفض الصريح الذي تُرجِعه خدمة RAG حين لا تكفي قاعدة المعرفة — نعامله ارتداداً
-# للقوالب (لا نُقدّم رفضاً مبهماً للمزارع حين لدينا قالب مفيد).
-_RAG_NO_KNOWLEDGE_AR = "لا تتوفّر معلومات كافية في قاعدة المعرفة للإجابة على هذا السؤال."
 # Closing line of every fixed template: why it states no figure, and whom to ask.
 _NO_REVIEWED_FIGURES_AR = (
     "لا تُذكَر هنا أرقام أو مواعيد أو جرعات لعدم توفّر مصدر مُراجَع لها في هذه القناة؛ "
     "راجِع مهندساً زراعيّاً مختصّاً لتحديدها لحقلك."
 )
+# The only advisor outcome this skill publishes: the advisor's owner-verified structured facts.
+_PUBLISHED_GENERATION_STATUS = "validated_structured_facts"
 
 
-def advisory_source(rag_url: str | None, rag_ok: bool) -> str:
+def advisory_source(advisor_url: str | None, published: bool) -> str:
     """دالّة نقيّة لاختيار وسم المصدر — قابلة للاختبار وحدويّاً.
 
-    تُرجِع "llm-rag" فقط حين يكون الوصل مُفعّلاً (rag_url غير فارغ) **و** نجح الاستدعاء
-    (rag_ok). فيما عدا ذلك (علم غائب أو فشل/ارتداد) تُرجِع "template". لا تدّعي ذكاءً
-    لم يُحقَّق: غياب الوصل أو فشله ⇒ القوالب صراحةً.
+    تُرجِع "ai-agronomist" فقط حين يكون الوصل مُفعّلاً (advisor_url غير فارغ) **و** اجتاز
+    ردّ المستشار بوّابة النشر (published). فيما عدا ذلك تُرجِع "template".
     """
-    if rag_url and rag_ok:
-        return "llm-rag"
+    if advisor_url and published:
+        return "ai-agronomist"
     return "template"
 
 
-async def _query_local_rag(
+async def _ask_advisor(
     question: str,
-    token: str | None,
     *,
-    field_id: str | None = None,
+    tenant_id: str,
+    field_id: str,
+    bearer: str,
+    user_id: str | None = None,
     crop: str | None = None,
-    owner_selection: dict | None = None,
-) -> dict[str, Any] | None:
-    """يستدعي خدمة local-ai-rag /query (httpx، مهلة قصيرة، fail-soft).
+) -> tuple[dict[str, Any] | None, str]:
+    """POST the question to the advisor's ``/v1/chat``; never raises.
 
-    يُرجِع dict إجابة الخدمة عند نجاح حقيقيّ ووجود محتوى مُجدٍ، وإلّا None (⇒ ارتداد
-    للقوالب). لا يرمي: أيّ خطأ شبكة/خدمة/توكن يُسجَّل ويُترجَم إلى None بصمت آمن.
-    خدمة RAG تشتقّ tenant_id من الـJWT، لذا نكتفي بتمرير توكن الخدمة في الترويسة.
+    Returns ``(reply, "")`` for an HTTP 200 JSON object, else ``(None, status)`` where
+    status is ``advisor_unavailable`` (transport, timeout, 5xx) or ``advisor_rejected``
+    (any other HTTP status, or a body that is not a JSON object). The tenant header is the
+    caller's verified tenant; ``current_field_state`` is never sent, so the advisor binds
+    the field from its owner with the delegated caller bearer.
     """
-    if not LOCAL_AI_RAG_URL:
-        return None
-    headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
+    headers = {
+        "Content-Type": "application/json",
+        "X-Tenant-Id": tenant_id,
+        "Authorization": f"Bearer {bearer}",
+    }
+    if user_id:
+        headers["X-User-Id"] = str(user_id)
+    body: dict[str, Any] = {"question": question, "field_id": field_id}
+    if isinstance(crop, str) and crop:
+        body["crop"] = crop
     try:
-        async with httpx.AsyncClient(timeout=RAG_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(timeout=AI_AGRONOMIST_TIMEOUT_S) as client:
             resp = await client.post(
-                f"{LOCAL_AI_RAG_URL.rstrip('/')}/v1/query",
-                json={
-                    "question": question,
-                    **({"field_id": field_id} if field_id else {}),
-                    **({"crop": crop} if crop else {}),
-                    **({"owner_selection": owner_selection} if owner_selection is not None else {}),
-                },
-                headers=headers,
+                f"{AI_AGRONOMIST_URL.rstrip('/')}/v1/chat", json=body, headers=headers
             )
-        resp.raise_for_status()
-        data = resp.json()
-    except Exception as exc:  # noqa: BLE001 — fail-soft: أيّ تعذّر ⇒ ارتداد للقوالب
-        logger.warning("تعذّر استدعاء local-ai-rag (ارتداد للقوالب): %s", type(exc).__name__)
-        return None
-
-    answer = (data.get("answer") or "").strip()
-    # إجابة فارغة أو رفض «لا معرفة كافية» ⇒ ارتداد للقوالب (لا نقدّم لا-جواب صريحاً).
-    # الرفض يُعرَف ولو اقتُبِس أو جُرِّد من التشكيل: المساواة الحرفيّة كانت تُمرِّر رفضاً
-    # مُعاد الصياغة إجابةً «مؤرَّضة» موسومة llm-rag ومستشهِدةً بمقاطع لم تدعمه.
-    if not answer or _is_refusal_answer(answer):
-        return None
-    return data
-
-
-_ALEF_FORMS = str.maketrans({"\u0623": "\u0627", "\u0625": "\u0627", "\u0622": "\u0627"})
-
-
-def _normalize_refusal_text(text: str) -> str:
-    """local-ai-rag's refusal normalisation (quotes, diacritics, tatweel), plus alef forms.
-
-    A model that writes «للاجابة» for «للإجابة» is still refusing; hamza-bearing alef
-    is folded to bare alef so the spelling variant is not read as a grounded answer.
-    """
-    return "".join(
-        ch
-        for ch in (text or "").translate(_ALEF_FORMS)
-        if not ch.isspace()
-        and ch not in "«»\"'“”.,،:؛!"
-        and not ("\u064b" <= ch <= "\u0652")
-        and ch != "\u0640"
-    )
-
-
-def _is_refusal_answer(answer: str) -> bool:
-    """Did local-ai-rag return its refusal, possibly quoted or without diacritics?"""
-    refusal = _normalize_refusal_text(_RAG_NO_KNOWLEDGE_AR)
-    return bool(refusal) and refusal in _normalize_refusal_text(answer)
-
-
-def _source_labels(sources: Any) -> list[str]:
-    """RAG sources are dicts ({source, page, snippet}); the API exposes string labels."""
-    labels: list[str] = []
-    for item in sources if isinstance(sources, list) else []:
-        if isinstance(item, dict):
-            item = item.get("title") or item.get("source_uri") or item.get("source")
-        if isinstance(item, str) and item.strip() and item.strip() not in labels:
-            labels.append(item.strip())
-    return labels
-
-
-# ── التحقّق من إجابة النموذج (airuntime-9) ─────────────────────────────────────────
-def _generation_selection(*, tenant_id: str, field_id: str | None, context: dict) -> dict | None:
-    """Offer only eligible facts from the server-bound owner snapshot, never body claims."""
-    field_state = context.get("field_state") if isinstance(context, dict) else None
-    state = field_state.get("canonical_field_state") if isinstance(field_state, dict) else None
-    if not field_id or not isinstance(state, dict):
-        return None
+    except Exception as exc:  # noqa: BLE001 — fail-soft: any transport failure ⇒ templates
+        logger.warning("advisory: ai-agronomist unreachable (templates): %s", type(exc).__name__)
+        return None, "advisor_unavailable"
+    if resp.status_code != 200:
+        logger.warning("advisory: ai-agronomist answered HTTP %s (templates)", resp.status_code)
+        return None, "advisor_unavailable" if resp.status_code >= 500 else "advisor_rejected"
     try:
-        selection = model_selection_context(
-            tenant_id=tenant_id, field_id=field_id, state=state, candidates=[]
-        )
-    except AdvisoryRejected:
-        return None
-    return selection if selection["available_claims"] else None
+        reply = resp.json()
+    except ValueError:
+        reply = None
+    if not isinstance(reply, dict):
+        logger.warning("advisory: ai-agronomist reply is not a JSON object (templates)")
+        return None, "advisor_rejected"
+    return reply, ""
 
 
-async def _validated_generation(
-    answer: str, *, tenant_id: str, field_id: str | None, context: dict[str, Any]
-) -> dict[str, Any] | None:
-    """Run a model answer through the shared structured-claims checker; None = withhold.
+def _publishable_answer(reply: dict[str, Any], *, tenant_id: str, field_id: str) -> str | None:
+    """The advisor's ``answer_ar`` when every publication gate holds, else None.
 
-    The checker accepts only a ``sahool.structured_advisory.v1`` document whose numeric
-    claims equal the owner's CURRENT canonical snapshot, and rebuilds the published text
-    from that snapshot (never from model prose). The snapshot must be the server-fetched
-    ``canonical_field_state`` in the bound field state; the route strips any body-supplied
-    ``field_state``. No owner candidates are offered here, so the model cannot select an
-    action. Anything else fails closed: prose, an unknown claim, a stale snapshot, a
-    missing field, or a checker error.
+    The advisor is the single owner of the evidence policy: it decides whether an answer
+    is validated. This skill only checks that the reply is that decision, for this caller's
+    tenant and this field — it never re-derives or upgrades the advisor's verdict.
     """
-    field_state = context.get("field_state") if isinstance(context, dict) else None
-    state = field_state.get("canonical_field_state") if isinstance(field_state, dict) else None
-    if not field_id or not tenant_id or not isinstance(state, dict):
-        return None
-    try:
-        preview = await preview_advisory(
-            answer, tenant_id=tenant_id, field_id=field_id, state=state, candidates=[]
-        )
-    except AdvisoryRejected:
-        return None
-    except Exception:  # noqa: BLE001 — a checker fault never releases unchecked text
-        logger.warning("advisory: structured-claims checker failed; output withheld")
-        return None
+    answer = reply.get("answer_ar")
     if (
-        not isinstance(preview, dict)
-        or preview.get("executes_action") is not False
-        or preview.get("candidate_previews")
-        or not preview.get("claims")
-        or not isinstance(preview.get("answer_ar"), str)
-        or not preview["answer_ar"].strip()
+        reply.get("status") == "ok"
+        and reply.get("tenant_id") == tenant_id
+        and reply.get("field_id") == field_id
+        and reply.get("generation_status") == _PUBLISHED_GENERATION_STATUS
+        and reply.get("generation_surfaced") is True
+        # Retrieval down means the advisor held its knowledge path back: publish nothing.
+        and reply.get("rag_available") is True
+        and isinstance(answer, str)
+        and answer.strip()
     ):
-        return None
-    return preview
+        return answer
+    return None
+
+
+def _evidence_labels(evidence_ids: Any) -> list[str]:
+    """The advisor's evidence ids, strings only, in order, without duplicates."""
+    labels: list[str] = []
+    for item in evidence_ids if isinstance(evidence_ids, list) else []:
+        if isinstance(item, str) and item.strip() and item not in labels:
+            labels.append(item)
+    return labels
 
 
 # ── التشخيص عبر مالكه (scout-12) ──────────────────────────────────────────────────
@@ -380,15 +317,12 @@ class AdvisorySkill:
     Domain skill for agricultural advisory and pest/disease identification.
 
     التنفيذ الفعليّ: الآفات/الأمراض عبر تشخيص المنصّة بقواعد الأعراض (/api/v1/diagnose)
-    بلا أسماء منتجات، والنصيحة العامّة بقوالب مع وصل اختياريّ بـlocal-ai-rag لا يُنشَر
-    منه إلّا ما اجتاز مُدقِّق الادعاءات المهيكلة. لا يوجد تكامل VLM.
+    بلا أسماء منتجات، والنصيحة العامّة عبر المستشار الزراعيّ (مالك سياسة الأدلّة) ولا يُنشَر
+    منه إلّا ما أعلن تحقّقه للمستأجر والحقل المطلوبين، وإلّا فالقوالب. لا يوجد تكامل VLM.
     """
 
-    def __init__(self, mcp_client: MCPClient, *, owner_state_loader=None):
+    def __init__(self, mcp_client: MCPClient):
         self.mcp = mcp_client
-        # main supplies its existing signed, caller-scoped owner reader. A stand-alone
-        # skill without that reader must never publish facts from an old request snapshot.
-        self.owner_state_loader = owner_state_loader
 
     async def execute(  # ✅ timeout + fallback added
         self,
@@ -407,84 +341,59 @@ class AdvisorySkill:
             return await _diagnose_via_platform(intent, query, field_id, context or {})
 
         elif intent == "general_advice":
-            # وصل اختياريّ بـlocal-ai-rag (LLM محليّ + RAG) خلف LOCAL_AI_RAG_URL.
-            # إن غاب العلم أو فشل الاستدعاء ⇒ ارتداد للقوالب أدناه (السلوك السابق).
-            token = getattr(self.mcp, "token", None)
+            # RAG-01: the advisor (ai-agronomist /v1/chat) owns retrieval, the evidence
+            # policy and validation. Without its URL, the caller's verified bearer or a
+            # field, nothing is asked and the honest templates below answer.
             bound_context = context or {}
+            bearer = bound_context.get("_platform_bearer")
             crop = bound_context.get("crop")
-            selection = _generation_selection(
-                tenant_id=tenant_id, field_id=field_id, context=bound_context
-            )
-            rag_data = None
             generation_status = "not_attempted"
-            if LOCAL_AI_RAG_URL and token and selection is not None and self.owner_state_loader:
-                generation_status = "attempted_failed"
-                rag_data = await _query_local_rag(
+            fallback_meta: dict[str, Any] = {}
+            if AI_AGRONOMIST_URL and bearer and field_id and tenant_id:
+                reply, failure = await _ask_advisor(
                     query,
-                    token,
-                    field_id=field_id,
-                    crop=crop if isinstance(crop, str) else None,
-                    owner_selection=selection,
-                )
-            rag_ok = rag_data is not None
-            source = advisory_source(LOCAL_AI_RAG_URL or None, rag_ok)
-
-            if source == "llm-rag":
-                # Free model prose is never published as advice (airuntime-9): it goes
-                # through the shared structured-claims checker first. Only an answer the
-                # checker reconstructs from the owner's current canonical snapshot is
-                # surfaced; anything else (prose, a pesticide name, a dose) is withheld
-                # and the honest template fallback below answers instead.
-                # Reload after generation: changes in evidence or caller access must
-                # withhold even a perfectly formatted answer to the earlier snapshot.
-                fresh_context = {}
-                try:
-                    async with httpx.AsyncClient(timeout=RAG_TIMEOUT_S) as client:
-                        current = await self.owner_state_loader(
-                            client, field_id, tenant_id, bearer=token
-                        )
-                    if isinstance(current, dict):
-                        fresh_context = {"field_state": current}
-                except Exception:  # noqa: BLE001 — no fallback to the pre-generation state
-                    logger.warning("advisory: current owner evidence unavailable; output withheld")
-                validated = await _validated_generation(
-                    rag_data.get("answer", ""),
                     tenant_id=tenant_id,
                     field_id=field_id,
-                    context=fresh_context,
+                    bearer=bearer,
+                    user_id=user_id or None,
+                    crop=crop if isinstance(crop, str) else None,
                 )
-                if validated is not None:
-                    # The published text is rebuilt from the canonical snapshot, not from the
-                    # retrieved documents: cite the snapshot evidence, never the retrieval.
-                    fingerprint = validated.get("evidence_fingerprint")
-                    return {
-                        "type": "general_advice",
-                        "response": validated["answer_ar"],
-                        "source": "llm-rag",
-                        "calibrated": False,
-                        "ai_generated": True,
-                        "model": rag_data.get("model"),
-                        "generation_status": "validated_structured_facts",
-                        "claim_validation": validated["validation_scope"],
-                        "sources": (
-                            [f"canonical_field_state:{field_id}@{fingerprint}"]
-                            if fingerprint
-                            else []
-                        ),
-                        "evidence": {
-                            "kind": "canonical_field_state",
-                            "field_id": field_id,
-                            "evidence_fingerprint": fingerprint,
-                            "claim_paths": [
-                                c.get("path")
-                                for c in validated.get("claims") or []
-                                if isinstance(c, dict)
-                            ],
-                        },
-                        "retrieved_sources_cited": False,
-                    }
-                generation_status = "suppressed_unvalidated_output"
-                logger.info("advisory: withheld unvalidated local-ai-rag output")
+                if reply is None:
+                    generation_status = failure
+                else:
+                    answer = _publishable_answer(reply, tenant_id=tenant_id, field_id=field_id)
+                    if advisory_source(AI_AGRONOMIST_URL, answer is not None) == "ai-agronomist":
+                        # Published as the advisor returned it: its text, status and evidence.
+                        return {
+                            "type": "general_advice",
+                            "response": answer,
+                            "source": "ai-agronomist",
+                            "calibrated": False,
+                            "ai_generated": True,
+                            "generation_status": reply["generation_status"],
+                            "mode": reply.get("mode"),
+                            "sources": _evidence_labels(reply.get("evidence_ids")),
+                            "rag_available": reply.get("rag_available"),
+                        }
+                    status = reply.get("generation_status")
+                    echo_ok = (
+                        reply.get("tenant_id") == tenant_id and reply.get("field_id") == field_id
+                    )
+                    if reply.get("status") != "ok" or not echo_ok:
+                        # Not this caller's reply: none of its fields is carried further.
+                        logger.warning("advisory: ai-agronomist reply out of scope (templates)")
+                        generation_status = "advisor_rejected"
+                    else:
+                        generation_status = (
+                            status if isinstance(status, str) and status else "advisor_rejected"
+                        )
+                        if generation_status == _PUBLISHED_GENERATION_STATUS:
+                            # Claimed validated but not surfaced or empty: not publishable.
+                            generation_status = "advisor_rejected"
+                        fallback_meta["rag_available"] = reply.get("rag_available")
+                        reason = reply.get("rag_unavailable_reason")
+                        if isinstance(reason, str) and reason:
+                            fallback_meta["rag_unavailable_reason"] = reason
 
             # ── ارتداد القوالب (المصدر الافتراضيّ الصادق) ──────────────────────────
             # No figure, month, count or time of day is stated here: a fixed template cites
@@ -505,6 +414,7 @@ class AdvisorySkill:
                         "source": "template",
                         "calibrated": False,
                         "generation_status": generation_status,
+                        **fallback_meta,
                         # A fixed template is not drawn from a knowledge base or FAO guidance.
                         "sources": [],
                     }
@@ -518,6 +428,7 @@ class AdvisorySkill:
                 "source": "template",
                 "calibrated": False,
                 "generation_status": generation_status,
+                **fallback_meta,
                 "sources": [],
             }
 

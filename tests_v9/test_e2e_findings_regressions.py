@@ -197,7 +197,7 @@ def _location_blocks(text: str) -> list[tuple[str, str]]:
 def test_v25_live_audit_wiring_regressions():
     # fixed/unified left the tree's live stacks (docs/history/compose/, 2026-10-17).
     variants = {
-        "docker-compose.v9.yml": ("sahool-supervisor-agent", "sahool-local-ai-rag"),
+        "docker-compose.v9.yml": ("sahool-supervisor-agent", "sahool-ai-agronomist"),
     }
 
     # Finding #6: the tiler must recover after daemon restarts; it is v9-only — fixed/unified
@@ -206,27 +206,23 @@ def test_v25_live_audit_wiring_regressions():
     assert "restart: unless-stopped" in tiler
     assert not [c for c in variants if "v9" not in c and "\n  raster-tiler-service:" in _source(c)]
 
-    # Finding #5: scope the RAG wiring assertion to the supervisor service itself,
-    # so an unrelated variable elsewhere cannot make this test pass.
-    for compose, (supervisor_name, rag_name) in variants.items():
+    # Finding #5: scope the advisory wiring assertion to the supervisor service itself,
+    # so an unrelated variable elsewhere cannot make this test pass. RAG-01: the supervisor
+    # asks the evidence-policy owner (ai-agronomist), never local-ai-rag directly.
+    for compose, (supervisor_name, advisor_name) in variants.items():
         source = _source(compose)
         supervisor = _service_block(source, supervisor_name)
-        if compose == "docker-compose.unified.yml":
-            assert 'LOCAL_AI_RAG_URL: "http://sahool-unified-local-ai-rag:8000"' in supervisor
-        else:
-            assert (
-                "LOCAL_AI_RAG_URL: ${LOCAL_AI_RAG_URL:-http://sahool-local-ai-rag:8000}"
-                in supervisor
-            )
+        assert (
+            "AI_AGRONOMIST_URL: ${AI_AGRONOMIST_URL:-http://sahool-ai-agronomist:8000}"
+            in supervisor
+        )
+        assert "LOCAL_AI_RAG_URL" not in supervisor
+        assert f"\n  {advisor_name}:" in source, f"{compose}: no {advisor_name} service"
 
-        # supervisor and local-ai-rag must agree on the verifier mode. In RS256
-        # deployments a missing JWT_PUBLIC_KEY silently falls back to HS256 and
-        # causes /v1/query bearer validation to fail with 401.
+        # The supervisor verifies the caller's JWT itself, in the deployment's verifier mode;
+        # in RS256 deployments a missing JWT_PUBLIC_KEY silently falls back to HS256.
         assert "JWT_SECRET:" in supervisor
         assert "JWT_PUBLIC_KEY:" in supervisor
-        rag = _service_block(source, rag_name)
-        assert "JWT_SECRET:" in rag
-        assert "JWT_PUBLIC_KEY:" in rag
 
     # Finding #1: every active upstream in **every** gateway bundle must be re-resolved
     # after a container is replaced. The resolve parameter requires a shared-memory

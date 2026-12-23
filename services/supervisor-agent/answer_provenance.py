@@ -19,6 +19,14 @@ GENERATION_STATUSES = (
     "attempted_failed",
     "suppressed_unvalidated_output",
     "validated_structured_facts",
+    # Withholding reasons the advisor (ai-agronomist) reports, carried as it reported them.
+    "blocked_by_policy",
+    "insufficient_dated_evidence",
+    "request_deadline_exceeded",
+    "suppressed_ungrounded",
+    # The supervisor could not obtain a usable advisor reply.
+    "advisor_unavailable",
+    "advisor_rejected",
     "not_reported",
 )
 _SYSTEM_NOTICE_TYPES = frozenset({"unavailable", "governance_pending", "error", "degraded"})
@@ -35,6 +43,12 @@ _GENERATION_AR = {
     "attempted_failed": "تعذّر التوليد الآليّ",
     "suppressed_unvalidated_output": "حُجب نصّ مولَّد آليّاً لم يُتحقَّق منه",
     "validated_structured_facts": "ناتج آليّ تُحقِّق من حقائقه",
+    "blocked_by_policy": "حجبت سياسة المستأجر التوليد الآليّ",
+    "insufficient_dated_evidence": "لا تكفي الأدلّة المؤرَّخة للتوليد الآليّ",
+    "request_deadline_exceeded": "انقضت مهلة الطلب قبل التوليد الآليّ",
+    "suppressed_ungrounded": "حُجب نصّ مولَّد آليّاً غير مؤرَّض بالأدلّة",
+    "advisor_unavailable": "تعذّر الوصول إلى المستشار الزراعيّ",
+    "advisor_rejected": "رُفض ردّ المستشار الزراعيّ لعدم مطابقته الطلب",
     "not_reported": "حالة التوليد غير مُعلَنة",
 }
 _REVIEW_AR = "الثقة غير مُعايَرة، وتلزم مراجعة مهندس زراعيّ مختصّ قبل الاعتماد."
@@ -47,8 +61,8 @@ def text_source(result: dict[str, Any]) -> str:
     declared = result.get("source")
     if declared == "template":
         return "template"
-    if declared == "llm-rag":
-        # Only output that passed the structured-claims checker is called validated.
+    if declared == "ai-agronomist":
+        # Only output the advisor reported as owner-validated is called validated.
         validated = result.get("generation_status") == "validated_structured_facts"
         return "validated_facts" if validated else "undeclared"
     if declared == "platform-diagnose":

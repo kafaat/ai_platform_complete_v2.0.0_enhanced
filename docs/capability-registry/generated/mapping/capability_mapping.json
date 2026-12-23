@@ -32,7 +32,7 @@
       "raw": 3693
     },
     "test_dependency_files": 2336,
-    "test_dependency_edges": 7363,
+    "test_dependency_edges": 7361,
     "test_dependency_bounded_files": 1366,
     "test_dependency_unresolved_relations": 22
   },
@@ -27162,7 +27162,7 @@
           "score": 16
         },
         {
-          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:413",
+          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:409",
           "score": 10
         },
         {
@@ -80441,7 +80441,7 @@
         {
           "source": "services/supervisor-agent/server_facts.py",
           "kind": "import",
-          "line": 1029
+          "line": 1041
         },
         {
           "source": "services/supervisor-agent/skills/advisory_skill.py",
@@ -84653,13 +84653,14 @@
       "bounded": false,
       "unbounded_reasons": [
         "directory_reference",
-        "dynamic_loader"
+        "dynamic_loader",
+        "tree_wide_scan"
       ],
       "edges": [
         {
           "source": "services/supervisor-agent/skills/advisory_skill.py",
           "kind": "loader",
-          "line": 42
+          "line": 61
         }
       ],
       "unresolved": []
@@ -92570,7 +92571,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "source_read",
-          "line": 413
+          "line": 409
         },
         {
           "source": "services/auth/routers/mfa.py",
@@ -92600,17 +92601,17 @@
         {
           "source": "services/sahool-platform/api/routers/pest_escalation.py",
           "kind": "source_read",
-          "line": 287
+          "line": 283
         },
         {
           "source": "services/sahool-platform/api/routers/service_proxy.py",
           "kind": "source_read",
-          "line": 389
+          "line": 385
         },
         {
           "source": "shared/security/forwarded_client.py",
           "kind": "source_read",
-          "line": 390
+          "line": 386
         }
       ],
       "unresolved": []
@@ -111595,12 +111596,12 @@
         {
           "source": "services/local-ai-rag/main.py",
           "kind": "source_read",
-          "line": 412
+          "line": 285
         },
         {
           "source": "services/sahool-platform/api/disease_diagnosis.py",
           "kind": "loader",
-          "line": 108
+          "line": 106
         },
         {
           "source": "services/sahool-platform/api/disease_diagnosis.py",
@@ -111608,29 +111609,19 @@
           "line": 42
         },
         {
-          "source": "services/supervisor-agent/server_facts.py",
-          "kind": "import",
-          "line": 494
-        },
-        {
           "source": "services/supervisor-agent/skills/__init__.py",
           "kind": "import",
-          "line": 52
+          "line": 50
         },
         {
           "source": "services/supervisor-agent/skills/advisory_skill.py",
           "kind": "import",
-          "line": 52
+          "line": 50
         },
         {
           "source": "shared/ai/structured_advisory.py",
           "kind": "import",
           "line": 46
-        },
-        {
-          "source": "shared/security/tenant_assertion_headers.py",
-          "kind": "import",
-          "line": 496
         }
       ],
       "unresolved": []
