@@ -928,20 +928,36 @@ def _build_native_tool_result_payload(
     return payload
 
 
+def _not_json(constant: str) -> None:
+    raise ValueError(f"{constant} is not JSON")
+
+
+def _object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("a key is given twice")
+    return value
+
+
 def _parse_provider_arguments(
     arguments: Any, *, tool: str, complete: bool
 ) -> dict[str, Any] | None:
     """The provider's tool arguments as one JSON object, or ``None`` when they are not one.
 
     Invalid JSON, an array, a string or a number is ``None``: the call is then refused by the
-    governed loop (SAFE-01), never run on a substituted ``{}``. So is text nested so deeply that
-    the parser gives up (``RecursionError``). No arguments at all (absent,
-    ``null`` or blank) is ``{}`` only when ``tool`` requires none and the provider's answer is
-    ``complete``; a cut-off answer may have lost them.
+    governed loop (SAFE-01), never run on a substituted ``{}``. So is text with ``NaN`` or
+    ``Infinity`` (not JSON, although Python's parser takes them), with a key given twice (Python
+    would keep the last one), or nested so deeply that the parser gives up (``RecursionError``).
+    No arguments at all (absent, ``null`` or blank) is ``{}`` only when ``tool`` requires none and
+    the provider's answer is ``complete``; a cut-off answer may have lost them.
     """
     if isinstance(arguments, str) and arguments.strip():
         try:
-            arguments = json.loads(arguments)
+            arguments = json.loads(
+                arguments,
+                parse_constant=_not_json,
+                object_pairs_hook=_object_without_duplicates,
+            )
         except (ValueError, RecursionError):
             return None
     elif isinstance(arguments, str):

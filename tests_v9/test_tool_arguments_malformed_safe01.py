@@ -39,6 +39,13 @@ MALFORMED_TEXT = {
     "json_array": "[1, 2]",
     "json_string": '"field-1"',
     "json_number": "5",
+    # Python's parser takes these, and they are not JSON: no store or provider reads them back.
+    "nan": '{"zone_count": NaN}',
+    "infinity": '{"field_id": "f-1", "zone_count": Infinity}',
+    "negative_infinity": '{"field_id": "f-1", "zones": [{"rate": -Infinity}]}',
+    # JSON that names one argument twice: which one the model meant is not known.
+    "duplicate_key": '{"field_id": "f-1", "zone_count": 4, "zone_count": 9}',
+    "duplicate_nested_key": '{"field_id": "f-1", "zones": [{"rate": 1, "rate": 2}]}',
 }
 # Values that are not text and not an object (some providers send decoded JSON).
 MALFORMED_RAW = {"number": 5, "list": [1], "bool": True, "false": False, "empty_list": []}
@@ -300,6 +307,22 @@ def test_loop_refuses_explicit_non_object_params(tool, params):
     fetched, audits = [], []
     out = _run([{"id": "e1", "tool": tool, "params": params}], fetched, audits)
     _assert_refused(out, fetched, audits, tool)
+
+
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")], ids=str)
+def test_a_number_that_json_cannot_carry_is_refused_in_decoded_arguments_too(number):
+    """Arguments that arrive as an object, and ``1e999``, which the parser reads as infinity."""
+    params = {"field_id": "f-1", "zones": [{"rate": number}]}
+    text = '{"field_id": "f-1", "zones": [{"rate": 1e999}]}'
+    batches = [
+        [{"tool": NO_REQUIRED, "params": params}],
+        G._extract_provider_tool_calls(_messages_cfg(), _messages_data(NO_REQUIRED, params)),
+        G._extract_provider_tool_calls(_openai_cfg(), _openai_data(NO_REQUIRED, params)),
+        G._extract_provider_tool_calls(_openai_cfg(), _openai_data(NO_REQUIRED, text)),
+    ]
+    for calls in batches:
+        fetched, audits = [], []
+        _assert_refused(_run(calls, fetched, audits), fetched, audits, NO_REQUIRED)
 
 
 def test_explicit_call_without_params_key_still_runs_a_tool_without_required_params():

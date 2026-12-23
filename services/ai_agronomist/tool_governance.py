@@ -118,6 +118,15 @@ def _nested_too_deeply(value: Any) -> bool:
     return True
 
 
+def _not_json_values(params: Any) -> bool:
+    """A number that is not finite. JSON has none: the approver would be shown ``null`` for it."""
+    try:
+        json.dumps(params, allow_nan=False, default=str)
+    except (TypeError, ValueError):
+        return True
+    return False
+
+
 def accepts_no_arguments(tool_name: str) -> bool:
     """The tool is known and requires no parameter, so a call without arguments is complete."""
     return _REQUIRED_BY_TOOL.get(tool_name) == []
@@ -127,7 +136,8 @@ def malformed_arguments_reason(call: dict[str, Any]) -> str | None:
     """Why a call is refused before its arguments are validated, or ``None``.
 
     ``tool_call_response_incomplete``: the provider's answer was not complete.
-    ``tool_arguments_malformed``: the arguments are not a JSON object, or are nested too deeply.
+    ``tool_arguments_malformed``: the arguments are not a JSON object, are nested too deeply, or
+    hold ``NaN`` or an infinity (``1e999`` parses to one).
 
     Two sources: the provider-native extractor marks a call whose arguments failed to parse or
     parsed to a non-object (array, string, number), or are missing where the tool requires some
@@ -142,7 +152,7 @@ def malformed_arguments_reason(call: dict[str, Any]) -> str | None:
         return TOOL_ARGUMENTS_MALFORMED
     if "params" in call and not isinstance(call.get("params"), dict):
         return TOOL_ARGUMENTS_MALFORMED
-    if _nested_too_deeply(call.get("params")):
+    if _nested_too_deeply(call.get("params")) or _not_json_values(call.get("params")):
         return TOOL_ARGUMENTS_MALFORMED
     return None
 
