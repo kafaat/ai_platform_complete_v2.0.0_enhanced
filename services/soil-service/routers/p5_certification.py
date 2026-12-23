@@ -324,7 +324,9 @@ async def _sensor_calibration(calibration_id: str, tenant_id: str):
     return json.loads(payload) if isinstance(payload, str) else payload
 
 
-async def _save_sensor_calibration(t: str, record: dict, governorate: str):
+async def _save_sensor_calibration(
+    t: str, record: dict, governorate: str, *, insert_only: bool = False
+):
     return await p4_store.save(
         main._pool,
         table="soil_regional_calibrations",
@@ -339,6 +341,7 @@ async def _save_sensor_calibration(t: str, record: dict, governorate: str):
             "status": record["status"],
         },
         payload={**record, "governorate": governorate},
+        insert_only=insert_only,
     )
 
 
@@ -372,7 +375,8 @@ async def approve_sensor_calibration(
     if stored.get("status") == "candidate" and (
         await _sensor_calibration(sensor_calibration.approved_id(calibration_id), t)
     ):
-        # Approved once: a second approval would be a second row with its own window.
+        # Already approved: say so before judging the new request's window (the insert below
+        # is what decides a concurrent pair).
         raise HTTPException(409, "candidate_already_approved")
     try:
         record = sensor_calibration.approved(
@@ -385,4 +389,12 @@ async def approve_sensor_calibration(
     except sensor_calibration.CalibrationRefused as exc:
         raise HTTPException(422, exc.code) from exc
     record["calibration_id"] = sensor_calibration.approved_id(calibration_id)
-    return await _save_sensor_calibration(t, record, str(stored.get("governorate") or "field"))
+    # Approved once. The row's id derives from the candidate's and the INSERT does nothing on
+    # conflict, so the database decides: of two approvals, sequential or concurrent, only the
+    # first writes; the other is refused. (A read-then-write check let both through, #2006 N1.)
+    saved = await _save_sensor_calibration(
+        t, record, str(stored.get("governorate") or "field"), insert_only=True
+    )
+    if saved is None:
+        raise HTTPException(409, "candidate_already_approved")
+    return saved

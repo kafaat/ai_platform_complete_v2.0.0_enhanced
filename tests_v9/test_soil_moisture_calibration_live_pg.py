@@ -275,6 +275,31 @@ def test_a_run_without_a_stop_time_blocks_the_anchor():
     assert dr is None and trace["reason"] == "irrigation_end_unknown"
 
 
+def test_a_run_open_since_the_day_before_blocks_the_anchor():
+    """N2: a run started the day before yesterday and never stopped was still running."""
+    dr, trace = _case(observed_at=EVENING, runs=[("2026-12-19T22:00:00+03:00", None)])
+    assert dr is None and trace["reason"] == "irrigation_end_unknown"
+
+
+def test_a_reading_exactly_at_the_stop_time_does_not_anchor():
+    """The reading must come after the water stopped, not at the same instant."""
+    dr, trace = _case(
+        observed_at=EVENING,
+        runs=[("2026-12-20T16:00:00+03:00", EVENING)],
+        booked=(30.0, None),
+    )
+    assert dr is None and trace["reason"] == "no_sensor_reading"
+
+
+def test_a_run_stopped_before_yesterday_does_not_hold_the_anchor():
+    """Water that stopped the day before yesterday is not yesterday's: the reading anchors."""
+    dr, trace = _case(
+        observed_at=EVENING,
+        runs=[("2026-12-19T06:00:00+03:00", "2026-12-19T08:00:00+03:00")],
+    )
+    assert dr == 57.0 and trace["used"]
+
+
 @pytest.mark.parametrize("reported_by", ["farmer-1", None])
 def test_water_of_unknown_time_blocks_the_anchor(reported_by):
     # Reported by a person, or booked with no run behind it.

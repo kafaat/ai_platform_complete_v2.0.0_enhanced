@@ -879,14 +879,16 @@ LATEST_SENSOR_READING_SQL = (
 )
 
 #: Yesterday's irrigation runs: how many have no stop time, how many there are, the last stop. A
-#: run that started yesterday, or that was still running into it, counts.
+#: run that started yesterday, or that was still running into it, counts. A run with no stop time
+#: that started before the end of yesterday counts however long ago it started: its water may
+#: still have been going in when the probe read, so its end is unknown (an orphan run that was
+#: never closed blocks the anchor until it is closed; it is named, not guessed).
 YESTERDAY_IRRIGATION_SQL = (
     "SELECT COUNT(*) FILTER (WHERE stopped_at IS NULL) AS open_runs, COUNT(*) AS runs,"
     " MAX(stopped_at) AS last_stop FROM irrigation_runs"
     " WHERE tenant_id = $1::uuid AND field_id = $2"
     " AND started_at < ($3::date::timestamp AT TIME ZONE $4)"
-    " AND ((stopped_at IS NULL AND started_at >= (($3::date - 1)::timestamp AT TIME ZONE $4))"
-    " OR stopped_at >= (($3::date - 1)::timestamp AT TIME ZONE $4))"
+    " AND (stopped_at IS NULL OR stopped_at >= (($3::date - 1)::timestamp AT TIME ZONE $4))"
 )
 
 #: The water yesterday's ledger row booked, and whether a person reported it (no time of day).
