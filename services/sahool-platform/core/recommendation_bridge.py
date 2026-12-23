@@ -131,6 +131,19 @@ def enrich_with_context(
     }
 
 
+FARM_SCOPE_NOT_FROM_SERVER_AR = "نطاق المزارع لم يُحمَّل من الخادم (F180-N06): غيابه لا يمنح أيّ مزرعة"
+
+
+def deny_unloaded_farm_scope(decision, user: UserSchema, farm_id: str | None):
+    """F180-N06 (ADR-0053): a farm is decided only on a scope the server loaded
+    (``api.farm_scope.require_server_farm_scope``); an absent scope refuses, never "every farm".
+    ``farm_id`` empty or None is not farm-scoped."""
+    if farm_id and not user.farm_scope_loaded and decision.allowed:
+        decision.allowed = False
+        decision.reason_ar = FARM_SCOPE_NOT_FROM_SERVER_AR
+    return decision
+
+
 def authorize_and_deliver(
     user: UserSchema,
     enriched_rec: dict,
@@ -145,7 +158,9 @@ def authorize_and_deliver(
     # تحديد الصلاحية المطلوبة
     perm = Permission.PESTICIDE_APPROVE if is_pesticide else Permission.RECOMMENDATION_REQUEST
 
-    decision = authorize(user, perm, resource_tenant_id=tenant_id, farm_id=farm_id)
+    decision = deny_unloaded_farm_scope(
+        authorize(user, perm, resource_tenant_id=tenant_id, farm_id=farm_id), user, farm_id
+    )
 
     # توليد rec_id قابل للتتبّع
     rec_id = (

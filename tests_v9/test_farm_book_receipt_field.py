@@ -44,7 +44,9 @@ def mod():
     return m
 
 
-def _user(role: str = "owner", farms: list[str] | None = None):
+def _user(role: str = "owner", farms: list[str] | None = None, *, hydrated: bool = True):
+    """A user whose farm scope came from the server (``require_server_farm_scope``): the owner
+    keeps every farm, any other role exactly ``farms``."""
     from core.canonical_schemas import UserRole, UserSchema
 
     return UserSchema(
@@ -53,6 +55,8 @@ def _user(role: str = "owner", farms: list[str] | None = None):
         role=UserRole(role),
         name_ar="مختبر",
         farm_ids_access=farms or [],
+        farm_scope_loaded=hydrated,
+        farm_access_all=hydrated and role == "owner",
         is_active=True,
     )
 
@@ -86,16 +90,32 @@ def test_linking_needs_document_view_on_the_entry_farm(mod):
     inactive.is_active = False
     assert not mod._may_link_receipt(inactive, "farm-1")
     assert mod._may_link_receipt(_user("manager", farms=["farm-1"]), "farm-1")
+    assert mod._may_link_receipt(_user("owner"), "farm-1")
     for role in ("owner", "manager", "worker"):  # the roles that may write entries
-        assert mod._may_link_receipt(_user(role), "farm-1"), role
+        assert mod._may_link_receipt(_user(role, farms=["farm-1"]), "farm-1"), role
+    for role in ("manager", "worker"):  # a non-owner reaches exactly its granted farms
+        assert not mod._may_link_receipt(_user(role, farms=["farm-1"]), "farm-2"), role
+
+
+def test_an_absent_farm_scope_never_grants_a_farm(mod):
+    """F180-N06: an unhydrated user (no scope from the server) reaches no farm, even an owner;
+    a hydrated non-owner without grants reaches none either."""
+    for role in ("owner", "manager", "worker"):
+        assert not mod._may_write_on_farm(_user(role, hydrated=False), "farm-1"), role
+        assert not mod._may_link_receipt(_user(role, hydrated=False), "farm-1"), role
+    for role in ("manager", "worker"):
+        assert not mod._may_write_on_farm(_user(role), "farm-1"), role
+    # A farm-less entry is not farm-scoped.
+    assert mod._may_write_on_farm(_user("worker", hydrated=False), None)
 
 
 def test_writing_an_entry_needs_activity_execute_on_its_farm(mod):
     assert not mod._may_write_on_farm(_user("manager", farms=["farm-9"]), "farm-1")
     assert not mod._may_write_on_farm(_user("viewer"), "farm-1")
     assert mod._may_write_on_farm(_user("manager", farms=["farm-1"]), "farm-1")
+    assert mod._may_write_on_farm(_user("owner"), "farm-1")
     for role in ("owner", "manager", "worker"):
-        assert mod._may_write_on_farm(_user(role), "farm-1"), role
+        assert mod._may_write_on_farm(_user(role, farms=["farm-1"]), "farm-1"), role
 
 
 def _function(source: str, name: str) -> ast.AsyncFunctionDef:
@@ -124,10 +144,15 @@ def test_the_permission_is_decided_before_the_document_is_read_and_the_field_is_
     assert calls.index("fetchrow") < calls.index("_receipt_field_refusal")
 
 
-def test_the_farm_is_authorised_before_any_connection_and_the_field_must_be_on_it():
+def test_the_farm_is_authorised_on_the_server_scope_before_any_read_and_the_field_must_be_on_it():
+    """F180-N06: the scope is hydrated from the server inside the connection, then the farm is
+    authorised, before the replay read or any write (it was decided before the connection on
+    an unhydrated user, i.e. on "every farm")."""
     source = ROUTER.read_text(encoding="utf-8")
     create = _calls_in_order(_function(source, "create_entry"))
-    assert create.index("_may_write_on_farm") < create.index("tenant_connection")
+    first = create.index("tenant_connection")
+    assert first < create.index("require_server_farm_scope") < create.index("_may_write_on_farm")
+    assert create.index("_may_write_on_farm") < create.index("fetchrow")
     scope = ast.get_source_segment(source, _function(source, "_assert_scope")) or ""
     assert "SELECT farm_id FROM fields WHERE field_id=$1" in scope
     assert '"field_not_in_farm"' in scope

@@ -23,9 +23,24 @@ from kg_store import (
 )
 from pydantic import BaseModel, ConfigDict
 
-from shared.security.gateway_deps import require_service_token, require_trusted_tenant
+from shared.security.gateway_deps import (
+    AssertionChannel,
+    require_internal_tenant,
+    require_service_token,
+)
 
 app = FastAPI(title="SAHOOL Agricultural Knowledge Graph", version="2026.2")
+
+# F180-N06 (ADR-0053): graph reads take the tenant from a proof, not from a bare X-Tenant-Id:
+# the advisor signs the W0-05 tenant assertion with this hop's key; gateway users carry their
+# access token, verified here. The tenant still authenticates only (global reference store).
+KG_TENANT = AssertionChannel(
+    name="knowledge-graph",
+    key_env="KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY",
+    allowed_env="KNOWLEDGE_GRAPH_ALLOWED_CALLERS",
+    default_allowed=("ai_agronomist",),
+)
+require_kg_tenant = require_internal_tenant(KG_TENANT)
 
 
 def _contains_lone_surrogate(value: Any) -> bool:
@@ -259,10 +274,10 @@ def edges(
     relation: str | None = None,
     object_id: str | None = None,
     limit: int | None = Query(default=None, ge=1, le=EDGE_QUERY_MAX_LIMIT),
-    _tenant: str = Depends(require_trusted_tenant),
+    _tenant: str = Depends(require_kg_tenant),
 ):
-    # C5: graph reads require a trusted X-Tenant-Id (gateway-injected). A missing
-    # header fails closed (403 missing_tenant), preventing anonymous reads.
+    # C5 / F180-N06: graph reads require a proven tenant (signed assertion or verified user
+    # token; header-only only in development before the key is set), preventing anonymous reads.
     # #1472 / ADR-0038: the header authenticates only; it is NOT a row filter. The
     # store is global reference data, so every tenant reads the same rows.
     # Bounded and ordered: a limit above EDGE_QUERY_MAX_LIMIT is refused (422); a read with
@@ -279,7 +294,7 @@ def edges(
 
 
 @app.post("/graphql")
-def graphql(req: GraphQLRequest, _tenant: str = Depends(require_trusted_tenant)):
+def graphql(req: GraphQLRequest, _tenant: str = Depends(require_kg_tenant)):
     # Authentication only (see edges()); the facade is read-only, so no write path.
     _assert_graphql_query_budget(req.query)
     try:

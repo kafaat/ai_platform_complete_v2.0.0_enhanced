@@ -160,7 +160,9 @@ def test_main_keeps_auth_and_routes_unchanged():
         ("post", "/graphql"),
     ]
     assert main.count("Depends(require_service_token)") == 2
-    assert main.count("Depends(require_trusted_tenant)") == 2
+    # F180-N06 (ADR-0053): the reads prove their tenant (signed assertion or user token).
+    assert main.count("Depends(require_kg_tenant)") == 2
+    assert "require_trusted_tenant" not in main
 
 
 def test_pg_module_never_logs_or_formats_the_dsn():

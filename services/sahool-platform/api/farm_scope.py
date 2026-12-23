@@ -42,6 +42,8 @@ from __future__ import annotations
 import logging
 import os
 
+from fastapi import HTTPException
+
 logger = logging.getLogger(__name__)
 
 FLAG = "SAHOOL_FARM_SCOPE_ENFORCE"
@@ -95,6 +97,36 @@ async def load_farm_scope(conn, user) -> bool:
     user.farm_access_all = role == "owner"
     user.farm_scope_loaded = True
     return True
+
+
+FARM_SCOPE_UNAVAILABLE = "farm_scope_unavailable"
+
+
+async def require_server_farm_scope(conn, user) -> None:
+    """Hydrate ``user``'s farm scope from the server for a reader that limits by farm, whatever
+    ``SAHOOL_FARM_SCOPE_ENFORCE`` says (F180-N06, ADR-0053).
+
+    An absent scope never means every farm: the owner keeps every farm of the tenant (as
+    :func:`load_farm_scope` and ``sc_farm_visible`` define it), any other role gets exactly its
+    active grants, and no grant means no farm. Without v287 a non-owner's farms cannot be known,
+    so the request is refused (503) rather than widened. Called inside ``tenant_connection``
+    (the grant read is under RLS). It does not set ``app.enforce_farm_scope``: the RLS switch
+    stays with the operator flag.
+    """
+    if user.farm_scope_loaded:
+        return
+    role = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if role == "owner":
+        user.farm_ids_access = []
+        user.farm_access_all = True
+        user.farm_scope_loaded = True
+        return
+    if not await schema_present(conn):
+        raise HTTPException(503, FARM_SCOPE_UNAVAILABLE)
+    rows = await conn.fetch(_GRANTS, str(user.tenant_id), str(user.user_id))
+    user.farm_ids_access = [str(r["farm_id"]) for r in rows]
+    user.farm_access_all = False
+    user.farm_scope_loaded = True
 
 
 async def insert_tenant_grants(conn, tenant_id: str, grants: list[tuple[str, str, str]]) -> int:

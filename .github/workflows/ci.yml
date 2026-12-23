@@ -2082,6 +2082,14 @@ jobs:
           INTERNAL_TENANT_ASSERTION_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_internal_tenant_assertion_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # F180-N06: a reader's farm scope comes from farm_access_grants, never from its absence (no grant = no farm, owner = every farm), whatever SAHOOL_FARM_SCOPE_ENFORCE says. The flag turns any skip into a failure.
+      - name: Farm scope comes from the server (F180-N06, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          SERVER_FARM_SCOPE_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_server_farm_scope_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W0-11: the yield estimate refuses another tenant's field. The flag turns any skip into a failure (lab receipt on 0f746db).
       - name: Yield estimate is tenant-checked (W0-11, restricted role)
         env:

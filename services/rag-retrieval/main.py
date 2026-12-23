@@ -21,12 +21,17 @@ from core.rag.production_qdrant import (
     readiness_problems,
     visible_corpus_count,
 )
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from shared.security.access_tokens import access_token_verification_key, verify_access_token
-from shared.security.gateway_deps import require_service_token
+from shared.security.gateway_deps import (
+    AssertionChannel,
+    assertion_enforced,
+    require_service_token,
+    verify_channel_tenant,
+)
 from shared.security.trusted_tenant import (
     TrustedTenantError,
     resolve_trusted_tenant,
@@ -326,12 +331,32 @@ async def readyz():
     return response
 
 
+# F180-N06 (ADR-0053): the shared service token proves a mesh service, not a tenant. A service
+# that names the tenant in X-Tenant-Id signs the W0-05 tenant assertion with this hop's key.
+RAG_TENANT = AssertionChannel(
+    name="rag-retrieval",
+    key_env="RAG_RETRIEVAL_TENANT_ASSERTION_KEY",
+    allowed_env="RAG_RETRIEVAL_ALLOWED_CALLERS",
+    default_allowed=("ai_agronomist", "local-ai-rag", "sahool-platform"),
+)
+
+
+def _service_tenant(request: Request, x_tenant_id: str | None) -> str | None:
+    """The tenant a service-token caller may act for: the signed one, or, in development
+    before the hop's key is set, the header (field-management staging)."""
+    if request.headers.get("x-tenant-assertion") or assertion_enforced(RAG_TENANT):
+        return verify_channel_tenant(RAG_TENANT, request, (x_tenant_id or "").strip())
+    return x_tenant_id
+
+
 @app.post("/v1/ingest")
 async def ingest(
     req: IngestRequest,
+    request: Request,
     x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
     _token: None = Depends(require_service_token),
 ):
+    x_tenant_id = _service_tenant(request, x_tenant_id)
     # SEC-4: internal data-plane write. Mirrors knowledge-graph writes — requires the
     # trusted service token (X-Agent-Token == SAHOOL_AGENT_TOKEN), fail-closed 403.
     # C4: RAG ingestion mutates tenant-scoped evidence. The tenant source of truth is
@@ -409,12 +434,13 @@ def _verify_search_user(authorization: str) -> str:
 
 
 async def _search_identity(
+    request: Request,
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     authorization: str | None = Header(default=None),
     x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
 ) -> str:
     if service_token_ok(x_agent_token, os.getenv("SAHOOL_AGENT_TOKEN", "")):
-        trusted = x_tenant_id
+        trusted = _service_tenant(request, x_tenant_id)
     elif authorization and authorization.lower().startswith("bearer "):
         trusted = _verify_search_user(authorization)
         if x_tenant_id and trusted != x_tenant_id.strip():

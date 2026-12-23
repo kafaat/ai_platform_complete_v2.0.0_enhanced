@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from core.canonical_schemas import UserRole, UserSchema
 from core.learning.recommendation_log import RecommendationRecord
 from core.recommendation_bridge import (
+    FARM_SCOPE_NOT_FROM_SERVER_AR,
     EnrichedRecommendation,
     authorize_and_deliver,
     build_provenance,
@@ -16,7 +17,16 @@ from core.recommendation_bridge import (
 
 
 def _user(role=UserRole.AGRONOMIST, tenant_id="tnt_001"):
-    return UserSchema(user_id="u1", tenant_id=tenant_id, role=role, name_ar="مهندس")
+    # F180-N06: a farm is decided on the scope the server loaded; these cases are about other
+    # gates, so the user's loaded scope covers every farm of its tenant.
+    return UserSchema(
+        user_id="u1",
+        tenant_id=tenant_id,
+        role=role,
+        name_ar="مهندس",
+        farm_scope_loaded=True,
+        farm_access_all=True,
+    )
 
 
 def _history(count=1, tenant_id="tnt_001"):
@@ -212,3 +222,38 @@ class TestDeliverySummary:
         )
         summary = delivery_summary(delivery)
         assert "⛔" in summary or "رفض" in summary
+
+
+class TestFarmScopeFromTheServer:
+    """F180-N06 (ADR-0053): an absent farm scope never grants a farm (it meant every farm)."""
+
+    def _unloaded(self, role=UserRole.AGRONOMIST):
+        return UserSchema(user_id="u1", tenant_id="tnt_001", role=role, name_ar="x")
+
+    def test_an_unloaded_scope_refuses_the_farm_even_for_the_owner(self):
+        for role in (UserRole.AGRONOMIST, UserRole.OWNER):
+            d = authorize_and_deliver(
+                self._unloaded(role), {"base": {}}, tenant_id="tnt_001", farm_id="frm_01"
+            )
+            assert not d.delivered
+            assert d.reason_ar == FARM_SCOPE_NOT_FROM_SERVER_AR
+
+    def test_a_request_without_a_farm_is_not_farm_scoped(self):
+        for farm in (None, ""):
+            d = authorize_and_deliver(
+                self._unloaded(), {"base": {}}, tenant_id="tnt_001", farm_id=farm
+            )
+            assert d.delivered
+
+    def test_a_loaded_scope_is_exact(self):
+        u = self._unloaded()
+        u.farm_scope_loaded, u.farm_ids_access = True, ["frm_01"]
+        assert authorize_and_deliver(
+            u, {"base": {}}, tenant_id="tnt_001", farm_id="frm_01"
+        ).delivered
+        d = authorize_and_deliver(u, {"base": {}}, tenant_id="tnt_001", farm_id="frm_02")
+        assert not d.delivered
+        u.farm_ids_access = []  # loaded with no grant: no farm
+        assert not authorize_and_deliver(
+            u, {"base": {}}, tenant_id="tnt_001", farm_id="frm_01"
+        ).delivered

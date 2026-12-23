@@ -1,0 +1,193 @@
+# ADR-0053 — Internal paths prove their tenant with the W0-05 signed assertion, and farm scope comes from the server
+
+- **Status:** Accepted as direction (owner decision, 23 December 2026, option 1 for F180-N06);
+  implemented in source on branch `claude/signed-tenant-and-farm-scope-20261223`, not merged,
+  not deployed. Merge and deployment are held by the owner.
+- **Date:** 2026-12-23
+- **Scope:** `shared/security/gateway_deps.py` (the receiver), `services/ai_agronomist/main.py`,
+  `services/knowledge-graph/main.py`, `services/rag-retrieval/main.py`,
+  `shared/knowledge/georag_evidence.py` (a caller), `nginx/nginx.v9.conf` (the graph location),
+  `services/sahool-platform/api/farm_scope.py`, `api/routers/regional_bulletin.py`,
+  `api/routers/simple_farm_book.py`.
+- **Gaps:** INTERNAL-SERVICES-TRUST-CLIENT-X-TENANT-ID-WITHOUT-TOKEN-01 (DT-08 / AI-18) and
+  FARM-SCOPE-NO-SERVER-GRANT-01. Package F180-N06, permissions carrier C-F180-06 (with F180-N04,
+  DATA-01 and #1999).
+
+## Context
+
+1. **Tenant from a header.** The advisor (`ai-agronomist` `/v1/query`, `/v1/chat`,
+   `/v1/explain`, `/v1/recommend` and the four `/v1/approvals/*` routes), the knowledge graph
+   (`GET /v1/edges`, `POST /graphql`) and rag-retrieval (`POST /v1/search` and `/v1/ingest` for
+   service callers) took the tenant from `X-Tenant-Id` alone, or from `X-Tenant-Id` behind the
+   shared `SAHOOL_AGENT_TOKEN` that about twenty services hold. The gateway clears and re-injects
+   the header from the JWT, so the risk was any container on the internal network acting for
+   any tenant.
+2. **Farm scope from its absence.** `regional_bulletin._farm_scope` read `farm_ids_access`
+   through `core.authorization.farm_restriction`, whose unhydrated contract is "empty means every
+   farm of the tenant". `get_current_user` never fills the list; only `api.farm_scope.load_farm_scope`
+   does, and only while `SAHOOL_FARM_SCOPE_ENFORCE` is on (default off). So every user without a
+   hydrated scope aggregated over every farm. The farm book's write and receipt checks
+   (`_may_write_on_farm`, `_may_link_receipt`) had the same reading, and the write check ran
+   before any connection, i.e. always on the unhydrated user.
+
+## Decision
+
+### 1. One receiver, the W0-05 one, on every affected path
+
+The platform's W0-05 receiver (`AssertionChannel`, `verify_request_tenant`, `request_path` in
+`services/sahool-platform/api/service_token_auth.py`) is lifted unchanged in behaviour into
+`shared.security.gateway_deps` so services outside the platform can use it. No new crypto and no
+new header: `X-Tenant-Assertion` from `shared.security.service_tenant_assertion` (HMAC over
+caller, tenant, method, raw path and `X-Request-Id`, 60 s, nonce), `X-Service-Name` against the
+hop's allowlist. One key per receiving hop:
+
+| Hop | Key (rotation via `_PREVIOUS_KEY`) | Allowed callers (default) | Nonce store |
+|---|---|---|---|
+| → ai-agronomist | `AI_AGRONOMIST_TENANT_ASSERTION_KEY` | none (no service caller today) | `AI_AGRONOMIST_TENANT_ASSERTION_REDIS_URL` |
+| → knowledge-graph | `KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY` | `ai_agronomist` | `KNOWLEDGE_GRAPH_TENANT_ASSERTION_REDIS_URL` |
+| → rag-retrieval | `RAG_RETRIEVAL_TENANT_ASSERTION_KEY` | `ai_agronomist`, `local-ai-rag`, `sahool-platform` | `RAG_RETRIEVAL_TENANT_ASSERTION_REDIS_URL` |
+
+Codes are W0-05's: hop key not configured 503 (`<hop>_tenant_assertion_unavailable`); no
+assertion 401 (`tenant_assertion_required`); caller outside the allowlist, missing tenant,
+assertion for another tenant, method, path or request id, expired or replayed 403. A body tenant
+other than the asserted one stays 403 `tenant_mismatch` (the handlers' existing
+`resolve_trusted_tenant`).
+
+**Gateway users.** The advisor and graph are also reached through nginx. There the tenant comes
+from the user's access token, verified in the service with `shared.security.access_tokens`
+(the rag-retrieval `/v1/search` precedent), and `X-Tenant-Id` may only echo it (403
+`tenant_mismatch`; an invalid token 401 `access_token_invalid`). nginx already forwarded
+`Authorization` to the advisor; the graph location now forwards it too.
+
+**Roll-out** follows the staging of field-management `_require_tenant` and decision-service
+`_verify_worker_identity`: in development with the hop key unset, a header-only request keeps
+working (and a user token that cannot be verified falls back to it); once the key is set, or
+always in production, a header-only request is 401. **Default:** development permissive,
+production enforced.
+
+### 2. Farm scope comes from the server
+
+`api.farm_scope.require_server_farm_scope(conn, user)` hydrates the user's scope inside
+`tenant_connection` whatever `SAHOOL_FARM_SCOPE_ENFORCE` says, from the existing
+`farm_access_grants` table (v287, keyed by the JWT `sub`, under RLS), with the repository's own
+semantics: the owner keeps every farm of the tenant (as `load_farm_scope` and
+`sc_farm_visible`), any other role (admin included) gets exactly its active grants, no grant
+means no farm, and without v287 a non-owner's request is refused (503
+`farm_scope_unavailable`) instead of widened. It does not set `app.enforce_farm_scope`: the RLS
+switch stays with the operator flag. The regional bulletin and the farm book now decide farms
+only on such a scope; an absent scope is a refusal, never "every farm".
+
+### 3. The approver's identity is signed (B3, owner decision 2026-12-23, option 1)
+
+The advisor's approval routes took the approver from `X-User-Id` / `X-User-Role`: a viewer's
+token with a forged `X-User-Role: owner` approved, and `refuse_self_approval` compared the
+requester with a header. `shared.security.gateway_deps.verified_approver(request, tenant=...)`
+now returns `VerifiedIdentity(user_id, role, tenant_id, signed)` from the access token the auth
+service signed (`sub`, `role`, `tenant_id`, the same verifier as above). This reuses the most and
+is already signed; the gateway edge attestation (`require_attested_reviewer`) was not chosen
+because it carries no tenant, maps roles to `season-reviewer` only, and needs a per-route
+`auth_request` and canonical path in nginx.
+
+* The identity is bound to the route's tenant (an assertion for tenant A with a user of tenant B
+  is 403 `approver_tenant_mismatch`) and to the gateway's `X-Tenant-Id`.
+* Headers never decide: when a signed identity exists, an `X-User-Id` or `X-User-Role` that
+  contradicts it is 403 `approver_identity_mismatch`; one that agrees is redundant.
+* Production without a signed identity is 401 `verified_approver_required`; development keeps
+  the gateway headers (no signature to prefer), as before.
+* `refuse_self_approval` compares the stored `requested_by` with the signed `sub`, and the
+  requester stamped on a new approval (`/v1/query` and peers) is the signed `sub`
+  (`verified_user_id`), never a header in production.
+* What it does not bind: the decision. A token proves who acts, in which tenant and with which
+  role; the decision is bound server-side by the stored approval (id, tenant, input hash) and
+  the audit row names the signed user. A token is valid until it expires; revocation is
+  checked by the gateway's `auth_request`, not here.
+
+**Where the carrier calls it.** Platform routes already verify the JWT themselves
+(`platform_runtime.get_current_user` returns a `UserSchema` from the signed token), so for them
+`verified_approver` is the same identity; the hooks are:
+
+* #2011 `services/sahool-platform/api/routers/decision_review.py::_approver_identity` (its HOOK
+  names this function) and `services/decision-service/main.py` review route, which today reads
+  `X-Reviewed-By` (`reviewed_by = (x_reviewed_by or "").strip()`): the decision service is a
+  non-platform service, so it calls `verified_approver(request, tenant=tenant)` and takes
+  `user_id` from it instead of the header.
+* #2003 `services/sahool-platform/api/routers/irrigation.py::record_water_quality_sample`
+  (`actor_id=str(user.user_id)` passed to `record_water_quality` / `_approve`): `user` is the
+  platform's verified JWT user; no header is read, so the change is a comment and a test that a
+  forged `X-User-Id` does not change `decision_grade_approved_by`.
+* #2004 `services/sahool-platform/api/routers/irrigation_engineering.py` manual transitions and
+  confirm (`str(user.user_id)` as `actor_id`): same as #2003.
+* #2006 `services/soil-service/routers/p5_certification.py::approve_sensor_calibration` takes
+  `approved_by=payload.get("approved_by")` from the body behind `X-Agent-Token`: this one needs
+  it — `approved_by = verified_approver(request, tenant=tenant_id).user_id` (soil-service is not
+  the platform), with the body value refused when it differs.
+
+### 4. Every reader of a farm scope
+
+Besides the bulletin and the farm book's writes, the readers that read an absent scope as every
+farm are fixed:
+
+* `core/recommendation_bridge.py::authorize_and_deliver` and
+  `core/internal_orchestrator.py::orchestrate_recommendation` refuse a farm when the user's
+  scope was not loaded from the server (`deny_unloaded_farm_scope`; an empty or absent
+  `farm_id` is not farm-scoped), and the two recommendation routes load the scope
+  (`require_server_farm_scope`) before the core decides.
+* `api/routers/simple_farm_book.py` reads (entries, monthly, balances, export) filter on the
+  server scope (`_farm_scoped`): the owner every entry, others the farm-less entries and their
+  granted farms' entries.
+
+## Alternatives
+
+- **A service token per caller instead of the assertion.** Rejected by the owner (option 2): a
+  second scheme beside W0-05, and a token does not bind the tenant or the request.
+- **Gateway-minted assertions (auth `auth_request` signs per route).** Not chosen now: it needs
+  a canonical path per nginx location and auth changes; the verified user token gives the same
+  proof with existing components. Can follow if services must stop holding the JWT verifier.
+- **Flip `farm_restriction`'s unhydrated contract in `core.authorization`.** Every domain caller
+  of `authorize` would change at once (and the file belongs to the F180-N04 work). Listed for
+  the carrier instead; the two readers that act on a farm scope are fixed here.
+- **Hydrate in `tenant_connection` for every request.** Same blast radius as above; the flag's
+  preconditions (#1579) are owner decisions.
+
+## Consequences
+
+- A container holding only `SAHOOL_AGENT_TOKEN` can no longer name a tenant on these twelve
+  paths once the hop key is set (or in production).
+- In production the services need the hop keys, a nonce store and the access-token verifier
+  (`JWT_PUBLIC_KEY`) before this is deployed; otherwise service calls answer 503 and gateway
+  calls to the advisor and graph answer 503. The compose file is owned by #1999, so those
+  variables are listed for the carrier.
+- Non-owner users without grants see no farm in the regional bulletin and cannot write farm-book
+  entries on a farm until grants exist (`scripts/ops/farm_access_backfill.py`).
+- New requirements: `PyJWT[crypto]==2.15.0` (advisor, graph) and `redis==5.3.1` (graph,
+  rag-retrieval), checked with `pip-audit -r` (no known vulnerabilities).
+
+## Left for the carrier (files owned by open pull requests)
+
+- `services/ai_agronomist/ai_evidence_runtime.py` (#2007/#2008): the graph call (`GET
+  /v1/edges`) and the rag call (`POST /v1/search`) must send
+  `tenant_assertion_headers(key=os.getenv("KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY"|"RAG_RETRIEVAL_TENANT_ASSERTION_KEY"), service="ai_agronomist", tenant_id=tenant_id, method=..., path="/v1/edges"|"/v1/search")`
+  as it already does for the platform (`_platform_tenant_headers`).
+- `services/local-ai-rag/main.py` (#2007/#2008): the same for `/v1/ingest` and `/v1/search`, as
+  `local-ai-rag`.
+- `docker-compose.v9.yml`, `.env.example` (#1999): the three hop keys (and `_KEY_ID`) on each
+  receiver and its callers, the three `_REDIS_URL` nonce stores, and `JWT_PUBLIC_KEY` on
+  `sahool-ai-agronomist` and `sahool-knowledge-graph`.
+- `services/sahool-platform/api/service_token_auth.py` (#1999): import `AssertionChannel`,
+  `verify_request_tenant`, `request_path` and `verify_channel_tenant` from
+  `shared.security.gateway_deps` instead of keeping its own copy (same behaviour; its
+  `_claim_once` is the channel's `PLATFORM_TENANT_ASSERTION_REDIS_URL`).
+- `services/sahool-platform/core/authorization.py` (#2011, lines 393-395 on main): replace the
+  unhydrated branch so an absent scope is no farm:
+
+  ```python
+  def farm_restriction(user: UserSchema) -> frozenset[str] | None:
+      if user.farm_scope_loaded:
+          return None if user.farm_access_all else frozenset(user.farm_ids_access)
+      return frozenset()  # F180-N06: not loaded from the server = no farm (was: every farm)
+  ```
+
+  and flip `tests_v9/test_farm_access_scope.py::test_legacy_unhydrated_user_keeps_every_farm_of_its_tenant`
+  to expect `frozenset()`, a refused `authorize(..., farm_id=...)` and `farm_access == []`. Every
+  caller that acts on a farm loads the scope first (sections 2 and 4).
+- The four approval paths listed in section 3 call `verified_approver`.

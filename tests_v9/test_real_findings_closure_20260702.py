@@ -49,7 +49,8 @@ def test_rag_ingest_is_internal_only_and_tenant_checked():
 def test_knowledge_graph_reads_and_writes_have_internal_identity_guards():
     src = read("services/knowledge-graph/main.py")
     assert "Depends(require_service_token)" in src
-    assert "Depends(require_trusted_tenant)" in src
+    # F180-N06 (ADR-0053): a proven tenant, not a bare X-Tenant-Id.
+    assert "Depends(require_kg_tenant)" in src and "require_trusted_tenant" not in src
     # Sync on purpose since #1729: a sync driver call inside ``async def`` held the event loop,
     # so FastAPI must run these in its threadpool (test_kg_postgres_parity proves it over HTTP).
     assert "\ndef edges(" in src and "async def edges(" not in src

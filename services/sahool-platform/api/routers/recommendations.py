@@ -28,6 +28,7 @@ from core.outcome_reconciler import (
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
+from api import platform_runtime
 from api.api_models import OutcomeRecordRequest, RecommendationRequest
 from api.command_store import CommandStore
 from api.connection_lease import TenantConnectionLease
@@ -42,6 +43,7 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
+from api.farm_scope import require_server_farm_scope
 from api.field_context import _resolve_recommendation_policy
 from api.field_models import FieldRecommendationRequest
 from api.idempotency import _idem_key, _idempotent, model_digest
@@ -167,6 +169,16 @@ from core.recommendation_bridge import (  # noqa: E402
 )
 
 
+async def _load_farm_scope(user: UserSchema, farm_id: str | None) -> None:
+    """F180-N06: a farm-scoped request carries the farm scope the server gives the user, so the
+    core's ``authorize`` never reads an absent scope as every farm (it refuses instead). No
+    database: the scope stays absent and the core refuses the farm."""
+    if not farm_id or platform_runtime._DB_POOL is None:
+        return
+    async with tenant_connection(user) as conn:
+        await require_server_farm_scope(conn, user)
+
+
 async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | None:
     """`AI-RUNTIME-WIRING-01` ② — موضعُ الاستدعاء الإنتاجيّ الوحيد للخطّ المحروس.
 
@@ -239,6 +251,7 @@ async def recommendations(
         path="/api/v1/recommendations",
         method="POST",
     )
+    await _load_farm_scope(user, getattr(req, "farm_id", None))
     resp = handle_recommendation_request(api_req)
     enriched = getattr(resp, "enriched", None)
     if not enriched:
@@ -342,6 +355,7 @@ async def recommendations_for_field(
     if runtime_outcome is not None:
         return runtime_outcome
 
+    await _load_farm_scope(user, getattr(req, "farm_id", None))
     resp = handle_recommendation_request(api_req)
     enriched = getattr(resp, "enriched", None)
     persisted = False

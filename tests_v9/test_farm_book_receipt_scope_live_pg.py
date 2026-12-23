@@ -62,7 +62,9 @@ def _modules():
     return main, book
 
 
-def _user(tenant: str, role: str, farms: list[str] | None = None):
+def _user(tenant: str, role: str):
+    """A user as the JWT gives it: no farm scope. F180-N06: the farms come from the server
+    (``farm_access_grants``, read by ``require_server_farm_scope``), see ``Live.grant``."""
     from core.canonical_schemas import UserRole, UserSchema
 
     return UserSchema(
@@ -70,7 +72,6 @@ def _user(tenant: str, role: str, farms: list[str] | None = None):
         tenant_id=tenant,
         role=UserRole(role),
         name_ar="مستخدم",
-        farm_ids_access=farms or [],
     )
 
 
@@ -155,7 +156,13 @@ class Live:
                     await o.execute(
                         "DELETE FROM farm_ledger_entries WHERE tenant_id = $1::uuid", self.tenant
                     )
-                    for table in ("farm_ledger_parties", "documents", "fields", "farms"):
+                    for table in (
+                        "farm_ledger_parties",
+                        "documents",
+                        "fields",
+                        "farm_access_grants",
+                        "farms",
+                    ):
                         await o.execute(
                             f"DELETE FROM {table} WHERE tenant_id = $1::uuid", self.tenant
                         )
@@ -164,6 +171,18 @@ class Live:
             if self.role:
                 await o.execute(f'DROP OWNED BY "{self.role}"; DROP ROLE "{self.role}"')
             await o.close()
+
+    async def grant(self, user, *farms: str):
+        """Server-side farm access for ``user`` (an owner needs none)."""
+        for farm in farms:
+            await self.owner.execute(
+                "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                " VALUES ($1::uuid, $2, $3, 'test:receipt-scope')",
+                self.tenant,
+                str(user.user_id),
+                farm,
+            )
+        return user
 
     async def stored(self, client_operation_id: str):
         return await self.owner.fetchrow(
@@ -208,7 +227,7 @@ async def _refused(book, req, user) -> tuple[int, str]:
 
 def test_review_repro_another_farms_field_and_receipt_on_my_farm_is_refused(monkeypatch):
     async def case(live, book):
-        manager = _user(live.tenant, "manager", farms=[live.farm_x])
+        manager = await live.grant(_user(live.tenant, "manager"), live.farm_x)
         req = _entry(book, live.farm_x, live.field_y, live.doc_y)
         assert await _refused(book, req, manager) == (422, "field_not_in_farm")
         assert await live.stored(req.client_operation_id) is None
@@ -228,10 +247,23 @@ def test_a_field_of_another_farm_is_refused_even_without_a_receipt(monkeypatch):
 
 def test_a_farm_restricted_user_cannot_write_on_another_farm(monkeypatch):
     async def case(live, book):
-        manager = _user(live.tenant, "manager", farms=[live.farm_x])
+        manager = await live.grant(_user(live.tenant, "manager"), live.farm_x)
         req = _entry(book, live.farm_y, live.field_y, None)
         assert await _refused(book, req, manager) == (403, "farm_access_denied")
         assert await live.stored(req.client_operation_id) is None
+
+    _run(monkeypatch, case)
+
+
+def test_a_manager_without_a_server_grant_writes_on_no_farm(monkeypatch):
+    """F180-N06: no grant on the server means no farm (it meant every farm of the tenant)."""
+
+    async def case(live, book):
+        manager = _user(live.tenant, "manager")
+        for farm, field in ((live.farm_x, live.field_x), (live.farm_y, live.field_y)):
+            req = _entry(book, farm, field, None)
+            assert await _refused(book, req, manager) == (403, "farm_access_denied")
+            assert await live.stored(req.client_operation_id) is None
 
     _run(monkeypatch, case)
 
@@ -248,7 +280,7 @@ def test_a_receipt_of_another_field_on_the_same_farm_is_refused(monkeypatch):
 
 def test_my_farms_field_with_its_own_receipt_is_stored(monkeypatch):
     async def case(live, book):
-        manager = _user(live.tenant, "manager", farms=[live.farm_x])
+        manager = await live.grant(_user(live.tenant, "manager"), live.farm_x)
         req = _entry(book, live.farm_x, live.field_x, live.doc_x)
         out = await book.create_entry(req, user=manager)
         assert out["persisted"] is True
@@ -264,7 +296,7 @@ def test_my_farms_field_with_its_own_receipt_is_stored(monkeypatch):
 
 def test_a_shared_receipt_backs_a_farm_level_entry(monkeypatch):
     async def case(live, book):
-        manager = _user(live.tenant, "manager", farms=[live.farm_x])
+        manager = await live.grant(_user(live.tenant, "manager"), live.farm_x)
         req = _entry(book, live.farm_x, None, live.doc_shared)
         out = await book.create_entry(req, user=manager)
         assert out["persisted"] is True

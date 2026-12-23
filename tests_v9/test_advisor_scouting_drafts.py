@@ -34,6 +34,7 @@ from shared.contracts.remote_sensing.scouting_draft import (
     verify_draft_grant,
     verify_draft_service,
 )
+from tests_v9.conftest import make_token
 from tests_v9.redis_txn_double import RedisTxnDouble
 
 pytestmark = pytest.mark.unit
@@ -55,8 +56,10 @@ def draft_workflow(monkeypatch):
             geometry_version=3,
         ),
     )
+    # Real auth-signed tokens: the advisor verifies the approver's token itself (F180 B3), and
+    # Auth (mocked below) still answers the draft's revocation-aware check for the same token.
     credentials = {
-        user: (role, tenant, f"Bearer {secrets.token_urlsafe(24)}")
+        user: (role, tenant, f"Bearer {make_token(user_id=user, role=role, tenant_id=str(tenant))}")
         for user, role, tenant in (
             ("requester", "owner", tenant_id),
             ("reviewer", "agronomist", tenant_id),
