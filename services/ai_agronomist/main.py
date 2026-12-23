@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
 import re
 from contextlib import asynccontextmanager, suppress
@@ -43,6 +42,13 @@ from .ai_evidence_runtime import (
 from .ai_evidence_runtime import (
     build_evidence_response as _build_evidence_response_runtime,
 )
+from .approval_audit import (
+    audit_approved,
+    audit_denied,
+    audit_resumed,
+    require_approved_audit,
+    retried_decision,
+)
 from .approval_authz import (
     STATUS_RESUMED,
     approval_for_decision,
@@ -54,8 +60,6 @@ from .approval_authz import (
     visible_pending,
 )
 from .approval_authz import approved_resume_envelope as _approved_resume_envelope
-
-logger = logging.getLogger("ai_agronomist.main")
 
 VERSION = "2026.2-e2e-runtime"
 RAG_BASE_URL = os.getenv("RAG_BASE_URL", "http://sahool-rag-retrieval:8000")
@@ -141,34 +145,6 @@ def _approval_for_decision(incoming: dict[str, Any], *, tenant: str) -> dict[str
     return approval_for_decision(_APPROVAL_STORE, incoming, tenant=tenant)
 
 
-async def _retried_decision(
-    base: dict[str, Any], status: str, user_id: str
-) -> dict[str, Any] | None:
-    """The stored decision when its own approver repeats it (its audit write may have failed)."""
-    if base.get("status") != status or str(base.get("decided_by") or "") != user_id:
-        return None
-    return await asyncio.to_thread(read_approval, _APPROVAL_STORE, str(base.get("id") or ""))
-
-
-async def _audit_decision(approval_id: Any, record: dict[str, Any]) -> None:
-    """Audit a decision that is already committed.
-
-    A failure cannot undo it, so the answer says what happened (503
-    ``approval_decided_audit_unavailable``) and the same approver's retry writes the audit
-    and gets the decision back. Anyone else still gets 409.
-    """
-    try:
-        await asyncio.to_thread(_save_agent_tool_audit, record)
-    except Exception as exc:  # noqa: BLE001 — any store failure leaves the audit unconfirmed
-        logger.error(
-            "approval %s is decided (%s) but its audit record was not written: %s",
-            approval_id,
-            record["outcome"],
-            type(exc).__name__,
-        )
-        raise HTTPException(503, "approval_decided_audit_unavailable") from exc
-
-
 class ApprovalDecisionRequest(BaseModel):
     approval: dict[str, Any]
     approver: str = Field(default="human", max_length=120)
@@ -251,7 +227,9 @@ async def approve_tool_request(
         _APPROVAL_STORE, base, request, tenant, user_id, _role
     )
     refuse_self_approval(base, user_id)
-    decided = await _retried_decision(base, approval.STATUS_APPROVED, user_id)
+    decided = await asyncio.to_thread(
+        retried_decision, _APPROVAL_STORE, base, approval.STATUS_APPROVED, user_id
+    )
     replayed = decided is not None
     if decided is None:
         try:
@@ -264,26 +242,7 @@ async def approve_tool_request(
             raise HTTPException(409, str(exc)) from exc
         await asyncio.to_thread(_commit_decision, decided, tenant=tenant)
     envelope = _approved_resume_envelope(decided, draft)
-    await _audit_decision(
-        decided.get("id"),
-        {
-            "tool": decided.get("tool"),
-            "params": decided.get("params") if isinstance(decided.get("params"), dict) else {},
-            "tenant_id": decided.get("tenant_id"),
-            "actor": decided.get("actor"),
-            "user_id": user_id,  # T11 — من هويّة البوّابة لا من الجسم
-            "outcome": "approved",
-            "risk": decided.get("risk"),
-            "capability": decided.get("capability"),
-            "timestamp": decided.get("decided_at"),
-            "field_id": envelope["field_id"],
-            "input_hash": decided.get("input_hash"),
-            "result_summary": "scouting_draft_approved_pending_resume"
-            if draft is not None
-            else "human_approved_pending_domain_execution",
-            "result": envelope,
-        },
-    )
+    await asyncio.to_thread(audit_approved, _save_agent_tool_audit, decided, envelope, draft)
     return {
         "status": "approved",
         "approval": scouting_drafts.public_approval(decided, draft),
@@ -309,7 +268,9 @@ async def deny_tool_request(
     draft = await scouting_drafts.authorize_review(
         _APPROVAL_STORE, base, request, tenant, user_id, _role
     )
-    decided = await _retried_decision(base, approval.STATUS_DENIED, user_id)
+    decided = await asyncio.to_thread(
+        retried_decision, _APPROVAL_STORE, base, approval.STATUS_DENIED, user_id
+    )
     replayed = decided is not None
     if decided is None:
         try:
@@ -322,29 +283,7 @@ async def deny_tool_request(
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         await asyncio.to_thread(_commit_decision, decided, tenant=tenant)
-    reason = decided.get("deny_reason")  # a retry repeats the recorded reason, not a new one
-    await _audit_decision(
-        decided.get("id"),
-        {
-            "tool": decided.get("tool"),
-            "params": decided.get("params") if isinstance(decided.get("params"), dict) else {},
-            "tenant_id": decided.get("tenant_id"),
-            "actor": decided.get("actor"),
-            "user_id": user_id,  # T11 — من هويّة البوّابة لا من الجسم
-            "outcome": "denied",
-            "risk": decided.get("risk"),
-            "capability": decided.get("capability"),
-            "timestamp": decided.get("decided_at"),
-            "field_id": (decided.get("params") or {}).get("field_id")
-            if isinstance(decided.get("params"), dict)
-            else None,
-            "input_hash": decided.get("input_hash"),
-            "result_summary": reason,
-            "result": {"reason": reason}
-            if draft is None
-            else {"reason": reason, "approval_id": draft.approval_id},
-        },
-    )
+    await asyncio.to_thread(audit_denied, _save_agent_tool_audit, decided, draft)
     return {
         "status": "denied",
         "approval": scouting_drafts.public_approval(decided, draft),
@@ -392,6 +331,8 @@ async def resume_approved_tool(
         # same handoff back, never a second authorization: the envelope names the approval id
         # and input hash the domain service deduplicates on. Anyone else gets 409 below.
         envelope = _approved_resume_envelope(stored, draft)
+        await asyncio.to_thread(require_approved_audit, _save_agent_tool_audit, stored, draft)
+        await asyncio.to_thread(audit_resumed, _save_agent_tool_audit, stored, envelope, draft)
         return {
             "status": "resumed",
             "approval_id": req.approval_id,
@@ -400,6 +341,8 @@ async def resume_approved_tool(
         }
     if status != approval.STATUS_APPROVED:
         raise HTTPException(409, f"approval_not_in_approved_state:{stored.get('status')}")
+    # No handoff without the persisted approve audit: written here if it is missing, else 503.
+    await asyncio.to_thread(require_approved_audit, _save_agent_tool_audit, stored, draft)
     # Single use: approved -> resumed in the store; a second resume loses the transition.
     resumed = {
         **stored,
@@ -416,28 +359,7 @@ async def resume_approved_tool(
     if not won:
         raise HTTPException(409, "approval_already_resumed")
     envelope = _approved_resume_envelope(resumed, draft)
-    await asyncio.to_thread(
-        _save_agent_tool_audit,
-        {
-            "tool": stored.get("tool"),
-            "params": stored.get("params") if isinstance(stored.get("params"), dict) else {},
-            "tenant_id": stored.get("tenant_id"),
-            "user_id": user_id,  # T11 — المُستأنِف المُوثَّق، لا حقلٌ محفوظ قابلٌ للحقن
-            "session_id": stored.get("session_id"),
-            "actor": stored.get("actor"),
-            "outcome": "resumed_for_scouting_draft"
-            if draft is not None
-            else "resumed_for_domain_execution",
-            "risk": stored.get("risk"),
-            "capability": stored.get("capability"),
-            "input_hash": stored.get("input_hash"),
-            "timestamp": _utc_timestamp(),
-            "result_summary": "scouting_draft_pending_owner_persistence"
-            if draft is not None
-            else "handoff_to_domain_service",
-            "result": envelope,
-        },
-    )
+    await asyncio.to_thread(audit_resumed, _save_agent_tool_audit, resumed, envelope, draft)
     return {"status": "resumed", "approval_id": req.approval_id, "resume": envelope}
 
 

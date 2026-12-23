@@ -47,7 +47,8 @@ from .agent_stores import (
     RedisApprovalStore,
     is_scoped_draft,
 )
-from .approval_authz import STATUS_RESUMED, read_approval
+from .approval_audit import audit_resumed, require_approved_audit
+from .approval_authz import STATUS_RESUMED, approved_resume_envelope, read_approval
 
 _SCOUTING_TOOL = "create_scouting_task"
 router = APIRouter()
@@ -269,7 +270,9 @@ def _create_request(
     return {"approval_id": req.approval_id, "status": approval.STATUS_PENDING, "replayed": False}
 
 
-def _claim_approval(store: ApprovalStore, req: DraftApprovalClaim) -> SignedDraftApproval:
+def _claim_approval(
+    store: ApprovalStore, req: DraftApprovalClaim, save_audit: approval.AuditSaver
+) -> SignedDraftApproval:
     _require_durable_store(store)
     record = read_approval(store, req.approval_id)
     if (
@@ -295,6 +298,9 @@ def _claim_approval(store: ApprovalStore, req: DraftApprovalClaim) -> SignedDraf
         )
     except ValidationError as exc:
         raise HTTPException(409, "scouting_draft_approval_binding_invalid") from exc
+    # The grant is the handoff: both audits are persisted (or repaired here) before it is signed.
+    require_approved_audit(save_audit, record, bound)
+    audit_resumed(save_audit, record, approved_resume_envelope(record, bound), bound)
     return SignedDraftApproval(grant=grant, signature=seal_draft_grant(grant))
 
 
@@ -336,4 +342,4 @@ def claim_scouting_draft_approval(
     assert_drafts_enabled()
     verify_field_owner(DRAFT_APPROVAL_CLAIM_PATH, str(req.tenant_id), req, assertion, request_id)
     state: ScoutingDraftApprovalState = request.app.state.scouting_draft_approvals
-    return _claim_approval(state.get_store(), req)
+    return _claim_approval(state.get_store(), req, state.save_audit)

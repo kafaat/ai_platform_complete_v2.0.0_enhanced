@@ -55,6 +55,36 @@ def client(monkeypatch):
     return TestClient(M.app)
 
 
+class _FlakyAudit:
+    """The in-memory audit store behind the API, refusing the outcome named in ``refuse``."""
+
+    def __init__(self, monkeypatch) -> None:
+        self.store = S.InMemoryAuditStore()
+        self.refuse: str | None = None
+        monkeypatch.setattr(M, "_AUDIT_STORE", self)
+
+    def append(self, record) -> None:
+        if self.refuse in ("*", record.get("outcome")):
+            raise RuntimeError("redis down")
+        self.store.append(record)
+
+    def records(self) -> list[dict]:
+        return self.store.recent(100, tenant_id=_TENANT)
+
+    def outcomes(self) -> list[str]:
+        return [r["outcome"] for r in self.records()]
+
+
+def _approve(client, user: str = "approver-1"):
+    return client.post(
+        "/v1/approvals/approve", json={"approval": {"id": "apr_1"}}, headers=_hdr(user)
+    )
+
+
+def _resume(client, user: str = "approver-1"):
+    return client.post("/v1/approvals/resume", json={"approval_id": "apr_1"}, headers=_hdr(user))
+
+
 @pytest.mark.parametrize("path", ["/v1/approvals/approve", "/v1/approvals/deny"])
 @pytest.mark.parametrize("role", [None, "", "viewer", "farmer", "worker", "platform_admin", "x"])
 def test_a_role_without_decision_approve_cannot_decide(client, path, role):
@@ -180,7 +210,8 @@ def test_resume_store_failure_is_503_and_writes_no_audit(client, monkeypatch):
     monkeypatch.setattr(M._APPROVAL_STORE, "transition", _boom)
     r = client.post("/v1/approvals/resume", json={"approval_id": "apr_1"}, headers=_hdr())
     assert r.status_code == 503 and r.json()["detail"] == "approval_store_unavailable"
-    assert audits == []  # no handoff recorded when uniqueness is unknown
+    # The approve audit is ensured first; no handoff is recorded when uniqueness is unknown.
+    assert [a["outcome"] for a in audits] == ["approved"]
 
 
 def test_a_resume_that_loses_the_transition_race_is_409(client, monkeypatch):
@@ -212,23 +243,28 @@ def test_each_evidence_endpoint_stamps_the_gateway_user_on_a_created_record(
 def test_audit_failure_after_resume_is_recoverable_by_the_same_approver_only(client, monkeypatch):
     """Review of #1497: the approval was consumed before the audit write; if that write failed,
     a retry got 409 and the handoff was lost. The same approver now gets the same envelope back
-    (no second authorization); anyone else still gets 409."""
+    (no second authorization); anyone else still gets 409. The retry also writes the missing
+    resume audit, and is refused as long as it cannot."""
+    audit = _FlakyAudit(monkeypatch)
     M._APPROVAL_STORE.create(_record())
     client.post("/v1/approvals/approve", json={"approval": {"id": "apr_1"}}, headers=_hdr())
 
-    def _audit_down(_rec):
-        raise RuntimeError("redis down")
-
-    monkeypatch.setattr(M, "_save_agent_tool_audit", _audit_down)
-    failed = TestClient(M.app, raise_server_exceptions=False).post(
-        "/v1/approvals/resume", json={"approval_id": "apr_1"}, headers=_hdr()
-    )
-    assert failed.status_code == 500
-    assert M._APPROVAL_STORE.get("apr_1")["status"] == A.STATUS_RESUMED
-    monkeypatch.setattr(M, "_save_agent_tool_audit", lambda _rec: None)
-    again = client.post("/v1/approvals/resume", json={"approval_id": "apr_1"}, headers=_hdr())
-    assert again.status_code == 200 and again.json()["replayed"] is True
-    assert again.json()["resume"]["approval_id"] == "apr_1"
+    audit.refuse = "resumed_for_domain_execution"
+    for _ in range(2):  # the first call and a retry while the store is still down
+        failed = _resume(client)
+        assert failed.status_code == 503
+        assert failed.json() == {"detail": "approval_resumed_audit_unavailable"}
+        assert M._APPROVAL_STORE.get("apr_1")["status"] == A.STATUS_RESUMED
+        assert audit.outcomes() == ["approved"]
+    audit.refuse = None
+    for _ in range(2):
+        again = _resume(client)
+        assert again.status_code == 200 and again.json()["replayed"] is True
+        assert again.json()["resume"]["approval_id"] == "apr_1"
+    assert audit.outcomes() == ["approved", "resumed_for_domain_execution"]
+    resumed = M._APPROVAL_STORE.get("apr_1")
+    assert audit.records()[-1]["timestamp"] == resumed["resumed_at"]
+    assert audit.records()[-1]["user_id"] == "approver-1"
     other = client.post(
         "/v1/approvals/resume", json={"approval_id": "apr_1"}, headers=_hdr("approver-2")
     )
@@ -275,6 +311,88 @@ def test_a_failed_decision_audit_is_reported_and_completed_by_the_same_approver(
     assert audit["timestamp"] == decided["decided_at"]
     if action == "deny":
         assert audit["result_summary"] == "first reason"
+
+
+# --- No handoff without the persisted approve audit (review B2) ------------------------------
+
+
+def test_resume_is_refused_until_the_approve_audit_is_persisted(client, monkeypatch):
+    """Resume handed the decision off although its approve audit was never written, and the
+    approver's retry then got 409, so that audit was missing for good."""
+    audit = _FlakyAudit(monkeypatch)
+    M._APPROVAL_STORE.create(_record())
+    audit.refuse = "*"
+    assert _approve(client).status_code == 503
+    for user in ("approver-2", "approver-1"):
+        refused = _resume(client, user)
+        assert refused.status_code == 503
+        assert refused.json() == {"detail": "approval_decided_audit_unavailable"}
+        # Not consumed: resuming stays possible, and so does the approver's own retry.
+        assert M._APPROVAL_STORE.get("apr_1")["status"] == "approved"
+    audit.refuse = None
+    again = _approve(client)
+    assert again.status_code == 200 and again.json()["replayed"] is True
+    assert audit.outcomes() == ["approved"]
+    assert _resume(client, "approver-2").status_code == 200
+    assert audit.outcomes() == ["approved", "resumed_for_domain_execution"]
+
+
+def test_resume_writes_a_missing_approve_audit_as_the_approver_would_have(client, monkeypatch):
+    audit = _FlakyAudit(monkeypatch)
+    M._APPROVAL_STORE.create(_record())
+    audit.refuse = "*"
+    assert _approve(client).status_code == 503
+    decided = M._APPROVAL_STORE.get("apr_1")
+    audit.refuse = None
+
+    assert _resume(client, "approver-2").status_code == 200
+    approved, resumed = audit.records()
+    assert (approved["outcome"], approved["user_id"]) == ("approved", "approver-1")
+    assert approved["timestamp"] == decided["decided_at"]
+    assert approved["result"]["status"] == A.approved_resume_envelope(decided)["status"]
+    assert (resumed["outcome"], resumed["user_id"]) == (
+        "resumed_for_domain_execution",
+        "approver-2",
+    )
+    # A replayed resume needs the approve audit too: here the trail was lost in between.
+    kept, audit.store = audit.store, S.InMemoryAuditStore()
+    assert _resume(client, "approver-2").json()["replayed"] is True
+    assert audit.outcomes() == ["approved", "resumed_for_domain_execution"]
+    audit.store = kept
+    # The approver's own late retry gets its answer, not 409, and adds no record.
+    late = _approve(client)
+    assert late.status_code == 200 and late.json()["replayed"] is True
+    assert late.json()["approval"]["status"] == "approved"
+    assert _approve(client, "approver-2").status_code == 409
+    assert len(audit.records()) == 2
+    assert M._APPROVAL_STORE.get("apr_1")["status"] == A.STATUS_RESUMED
+
+
+@pytest.mark.parametrize("action", ["approve", "deny"])
+def test_repeating_a_decision_writes_its_audit_once(client, monkeypatch, action):
+    audit = _FlakyAudit(monkeypatch)
+    M._APPROVAL_STORE.create(_record())
+    path = f"/v1/approvals/{action}"
+    for _ in range(5):
+        answer = client.post(path, json={"approval": {"id": "apr_1"}}, headers=_hdr())
+        assert answer.status_code == 200
+    assert len(audit.records()) == 1
+
+
+def test_an_approval_from_before_the_audit_ids_gets_its_audit_at_resume(client, monkeypatch):
+    """Its approve audit, if any, has no id: it is written once more, with the original time."""
+    audit = _FlakyAudit(monkeypatch)
+    decided = {
+        **_record(),
+        "status": "approved",
+        "decided_by": "approver-1",
+        "decided_at": "2026-12-01T08:00:00Z",
+    }
+    M._APPROVAL_STORE.create(decided)
+    assert _resume(client).status_code == 200
+    approved, _resumed = audit.records()
+    assert approved["timestamp"] == "2026-12-01T08:00:00Z"
+    assert approved["audit_id"] == "approved:apr_1"
 
 
 def test_a_decision_is_not_marked_replayed_the_first_time(client):

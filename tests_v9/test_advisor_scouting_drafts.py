@@ -253,6 +253,48 @@ def test_scouting_draft_approval_binds_owner_scope_and_separate_reviewer(draft_w
     assert {"GET", "POST"} <= set(lab.identity_calls)
 
 
+def test_a_scouting_grant_is_not_signed_before_both_audits_are_persisted(
+    draft_workflow, monkeypatch
+):
+    """The claim is the handoff of a draft: it repairs a missing audit or answers 503."""
+    lab = draft_workflow
+    tenant = str(lab.request.scope.tenant_id)
+    down = set()
+
+    def save(record):
+        if record["outcome"] in down:
+            raise RuntimeError("redis down")
+        lab.audit.append(record)
+
+    monkeypatch.setattr(main, "_save_agent_tool_audit", save)
+
+    def outcomes():
+        return [r["outcome"] for r in lab.audit.recent(tenant_id=tenant)]
+
+    assert lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request).status_code == 200
+    assert lab.review("approve").status_code == 200
+    down.add("resumed_for_scouting_draft")
+    assert lab.review("resume").status_code == 503
+    assert lab.store.get(lab.request.approval_id)["status"] == "resumed"
+    refused = lab.claim()
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == "approval_resumed_audit_unavailable"
+    assert outcomes() == ["pending_approval", "approved"]
+
+    # An approve audit that is gone as well (never written, or the trail was lost).
+    lab.audit = agent_stores.InMemoryAuditStore()
+    down.add("approved")
+    refused = lab.claim()
+    assert refused.json()["detail"] == "approval_decided_audit_unavailable"
+    assert refused.status_code == 503 and outcomes() == []
+
+    down.clear()
+    for _ in range(2):
+        assert lab.claim().status_code == 200
+        assert outcomes() == ["approved", "resumed_for_scouting_draft"]
+    assert lab.review("resume").status_code == 200 and len(outcomes()) == 2
+
+
 def test_invalid_scouting_owner_and_wrong_human_leave_request_pending(draft_workflow):
     lab = draft_workflow
     assert lab.owner_post(DRAFT_APPROVAL_REQUEST_PATH, lab.request, headers={}).status_code == 403
