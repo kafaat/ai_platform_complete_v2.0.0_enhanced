@@ -169,8 +169,8 @@ field-segmentation,GET,/readyz,readyz,services/field-segmentation/main.py,556
 field-segmentation,POST,/v1/segment,segment,services/field-segmentation/main.py,602
 guardrails-engine,GET,/healthz,healthz,services/guardrails-engine/routers/health.py,23
 guardrails-engine,GET,/readyz,readyz,services/guardrails-engine/routers/health.py,28
-guardrails-engine,GET,/metrics,metrics_endpoint,services/guardrails-engine/routers/health.py,47
-guardrails-engine,GET,/runtime-identity,runtime_identity,services/guardrails-engine/routers/health.py,55
+guardrails-engine,GET,/metrics,metrics_endpoint,services/guardrails-engine/routers/health.py,50
+guardrails-engine,GET,/runtime-identity,runtime_identity,services/guardrails-engine/routers/health.py,58
 guardrails-engine,POST,/v1/validate,validate_action,services/guardrails-engine/routers/validation.py,28
 guardrails-engine,POST,/v1/approve/{workflow_id},approve_workflow,services/guardrails-engine/routers/validation.py,42
 guardrails-engine,GET,/v1/workflow/{workflow_id},get_workflow,services/guardrails-engine/routers/validation.py,71
@@ -194,11 +194,11 @@ knowledge-graph,POST,/v1/nodes,upsert_node,services/knowledge-graph/main.py,227
 knowledge-graph,POST,/v1/edges,upsert_edge,services/knowledge-graph/main.py,240
 knowledge-graph,GET,/v1/edges,edges,services/knowledge-graph/main.py,257
 knowledge-graph,POST,/graphql,graphql,services/knowledge-graph/main.py,282
-local-ai-rag,POST,/v1/query,query_endpoint,services/local-ai-rag/main.py,1123
-local-ai-rag,POST,/v1/ingest,ingest_endpoint,services/local-ai-rag/main.py,1140
-local-ai-rag,GET,/healthz,healthz,services/local-ai-rag/main.py,1201
-local-ai-rag,GET,/health,legacy_health,services/local-ai-rag/main.py,1219
-local-ai-rag,GET,/readyz,readyz,services/local-ai-rag/main.py,1224
+local-ai-rag,POST,/v1/query,query_endpoint,services/local-ai-rag/main.py,1162
+local-ai-rag,POST,/v1/ingest,ingest_endpoint,services/local-ai-rag/main.py,1179
+local-ai-rag,GET,/healthz,healthz,services/local-ai-rag/main.py,1240
+local-ai-rag,GET,/health,legacy_health,services/local-ai-rag/main.py,1258
+local-ai-rag,GET,/readyz,readyz,services/local-ai-rag/main.py,1263
 mcp-servers,GET,/healthz,healthz,services/mcp_servers/generic_context_server.py,213
 mcp-servers,GET,/readyz,readyz,services/mcp_servers/generic_context_server.py,218
 mcp-servers,GET,/v1/mcp/tools,list_tools,services/mcp_servers/generic_context_server.py,227
@@ -569,7 +569,7 @@ sahool-platform,POST,/api/v1/farms,create_farm,services/sahool-platform/api/rout
 sahool-platform,GET,/api/v1/farms,list_farms,services/sahool-platform/api/routers/farms.py,105
 sahool-platform,GET,/api/v1/farms/{farm_id}/fields,list_farm_fields,services/sahool-platform/api/routers/farms.py,140
 sahool-platform,GET,/api/v1/features,get_features,services/sahool-platform/api/routers/features.py,60
-sahool-platform,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,services/sahool-platform/api/routers/field_ai_context.py,578
+sahool-platform,GET,/api/v1/fields/{field_id}/ai-context-pack,field_ai_context_pack,services/sahool-platform/api/routers/field_ai_context.py,655
 sahool-platform,GET,/api/v1/fields/{field_id}/data-completeness,field_data_completeness,services/sahool-platform/api/routers/field_completeness.py,52
 sahool-platform,POST,/api/v1/field-intelligence/analyze,field_intelligence_analyze,services/sahool-platform/api/routers/field_intelligence.py,529
 sahool-platform,GET,/api/v1/field-intelligence/analyze/jobs/{job_id},field_intelligence_analyze_job_status,services/sahool-platform/api/routers/field_intelligence.py,584

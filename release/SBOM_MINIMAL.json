@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "582f21911d30c11e964ec4bffb093923bf438ec4b517aa3d13d4669990c080e1"
+          "content": "3cbb64fb61b236981e5bf72c2def9efc5165ddcbf397c0559563b5ccf5786f0b"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a206de1e23d997fc02f875d661e894ee8f9044f0857f20acfb7215aed1c8f743"
+          "content": "05bfe4619777ac9c3de31c55718524124cd217cb1faa93a5a639b6bbffb2aebf"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -6495,6 +6495,26 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "faae9d421226425f0a1cccacf1c019df20ab0fdc97ce80313f22f617e91c832d"
+        }
+      ],
+      "name": "frontend/src/sections/ChatbotAccessibility.behavior.test.tsx",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "469307ebb5e4e54f968368961c53ac1b327e201f2bc21798eba472f165c54128"
+        }
+      ],
+      "name": "frontend/src/sections/ChatbotAccessibility.static.test.ts",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "1d4c7eb03f6496a54f0782bfd0f4661eb90f6fd3060332ce0fb3c096645691a8"
         }
       ],
@@ -6585,7 +6605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c2f30cadbfc9ca27c64ee0c1b9f5760c9ed64c7099b95bab9e884fcbfdebbad8"
+          "content": "64deddb54e31a32f340dfa88dbc021386b7600ad9a8120dc5c0af2f1b34cfeed"
         }
       ],
       "name": "frontend/src/sections/ChatbotPage.tsx",
@@ -19915,7 +19935,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "48b08deb2ace933f88ada10bae62166c9cddd4c11a04a399e155212cd28cacd5"
+          "content": "ceb7885e8d33b11cb86db01321c5a52e8e7259418511b1952636238772bad2f1"
         }
       ],
       "name": "services/ai_agronomist/ai_evidence_runtime.py",
@@ -20269,6 +20289,16 @@
         }
       ],
       "name": "services/ai_agronomist/test_ai_field_memory_v49.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "14eeb2e0e5972992923f08f102d8201c6df6739d8179610ed676ba41ec68adca"
+        }
+      ],
+      "name": "services/ai_agronomist/test_ai_outcome_loop.py",
       "type": "file"
     },
     {
@@ -22925,7 +22955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f4c410cc7b9e33375f5a8859d66009f26fd57bc6f03717d55bf64c8a55176bf0"
+          "content": "46cc94807dba7e0c420ca7920d2398b205d8cac776a58de57878b15e8a9dbfc0"
         }
       ],
       "name": "services/guardrails-engine/routers/health.py",
@@ -23225,7 +23255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "17e8831751ae36583c917cc6dc071944bc7a42e28d0ecda88ea59f86f2c0625e"
+          "content": "3a9eef5cc10ced386749a352611e8ed0159d92520e04035b123c0c827d90a68d"
         }
       ],
       "name": "services/local-ai-rag/main.py",
@@ -28405,7 +28435,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "74d807e6c8c13744962d4aa420a488408b33fc188d10643b316d84e2239548ca"
+          "content": "0bbc6c823f4d9313ed05e4949af092d629f6ec39c7c46eed7847e9f6aecd2b3d"
         }
       ],
       "name": "services/sahool-platform/api/field_context.py",
@@ -30165,7 +30195,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "53bd1a10a660cc1e030fb18715487b04d1c8458f273fe2b057ca5a86bd243af4"
+          "content": "318bbfd6b47e474d43f6682d8191bb26d541ec7a8bc654a83a5237d79d79db8f"
         }
       ],
       "name": "services/sahool-platform/api/routers/field_ai_context.py",
@@ -37605,6 +37635,16 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "f080d84d70a0470117dbe7f5fde76ff5293b5e3b076bf11bdfd125175f817fb0"
+        }
+      ],
+      "name": "services/sahool-platform/tests/test_field_ai_context_outcomes_loop.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "b4b80596215b50093aa7b2fedc0259e5e9133fe962dad6adcb90099ac5425c96"
         }
       ],
@@ -43095,7 +43135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "42b7af000005c2905a4afe4bf3ae50d1650232c09245bfe73879370ef2cb33dc"
+          "content": "39bf20cc79a0f5b14d678df8ee74d5d98fb67b85d2bdaff7a7e894fc5205953e"
         }
       ],
       "name": "services/supervisor-agent/answer_provenance.py",
@@ -43115,7 +43155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9a9043d81dfa5e8efca60744f96737d8ec9eaab2f537b16ff9c64198352d3007"
+          "content": "0c551aee7ee42e3c709f2b8a9f9f40d04d6e79f0095c5d26cab016bd4e4b70f5"
         }
       ],
       "name": "services/supervisor-agent/main.py",
@@ -43215,7 +43255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2181711b1fa2f0fc676259c7b8341e76e3de285660858edc60da3535b19db243"
+          "content": "26d827a8d0b109c992e6349e2fe0748f244dcad109eb79968b3a876598e77190"
         }
       ],
       "name": "services/supervisor-agent/skills/advisory_skill.py",
@@ -43255,7 +43295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a4909f095dab4622698d0e6e687026ef2e19a10b768909a9a6a625552efc178b"
+          "content": "c30a4831e5007a535249a98d19a02da9a5973b3f249be1bb0098b0bdd70f2dc6"
         }
       ],
       "name": "services/supervisor-agent/test_ai_orchestration_forensic.py",

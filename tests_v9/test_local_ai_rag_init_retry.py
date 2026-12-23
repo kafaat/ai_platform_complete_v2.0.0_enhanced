@@ -620,7 +620,8 @@ def _run_query_rag(retry, monkeypatch, metas, llm_calls):
             return _Retriever()
 
     class _LLM:
-        def invoke(self, prompt):
+        # ADV-06: generation is the model's async call under the service deadline.
+        async def ainvoke(self, prompt):
             llm_calls.append(prompt)
             return types.SimpleNamespace(content="جواب")
 
@@ -647,6 +648,7 @@ def _run_query_rag(retry, monkeypatch, metas, llm_calls):
         "_NO_KNOWLEDGE_AR": "لا",
         "_GROUNDED_PROMPT": "{context}\n{question}",
         "LLM_MODEL": "m",
+        "GENERATION_TIMEOUT_S": 5.0,
         "COLLECTION_NAME": "sahool_agri_kb",
         "datetime": dt.datetime,
         "UTC": dt.UTC,
@@ -654,7 +656,8 @@ def _run_query_rag(retry, monkeypatch, metas, llm_calls):
         "Document": object,
     }
     query_rag = _exec_main_functions(
-        {"query_rag", "_is_refusal_answer", "_source_citation"}, namespace
+        {"query_rag", "_is_refusal_answer", "_source_citation", "_generate_with_deadline"},
+        namespace,
     )["query_rag"]
     return asyncio.run(query_rag("كيف أسمّد القمح؟", "t1"))
 

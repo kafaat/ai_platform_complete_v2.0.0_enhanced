@@ -188,6 +188,34 @@ class TestEngineDecision:
         eng.human_workflow.create.assert_not_awaited()
 
 
+class _FakeConn:
+    def __init__(self, fail):
+        self.fail, self.queries = fail, []
+
+    async def fetchval(self, query):
+        self.queries.append(query)
+        if self.fail:
+            raise ConnectionError("database down")
+        return 1
+
+
+class _FakePool:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def acquire(self):
+        conn = self.conn
+
+        class _Ctx:
+            async def __aenter__(self):
+                return conn
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return _Ctx()
+
+
 class TestReadiness:
     @pytest.mark.unit
     @pytest.mark.parametrize("token", ["", "tökén"])
@@ -204,7 +232,44 @@ class TestReadiness:
         monkeypatch.setattr(gr_mod, "_GR_AGENT_TOKEN", "service-token")
         response = TestClient(gr_mod.app).get("/readyz")
         assert response.status_code == 200
-        assert response.json() == {"status": "ready"}
+        # ADV-09: without a database the readiness says human review is not durable.
+        assert response.json() == {
+            "status": "ready",
+            "human_review": "not_durable",
+            "reason": "database_not_configured",
+        }
+
+    # ADV-09: with a database, human review reads durable only after SELECT 1 answers.
+    def _readyz(self, gr_mod, monkeypatch, pool):
+        import human_in_loop
+
+        async def get_pool():
+            return pool
+
+        monkeypatch.setenv("DATABASE_URL", "postgresql://fake/db")
+        monkeypatch.setattr(gr_mod, "_GR_AGENT_TOKEN", "service-token")
+        monkeypatch.setattr(human_in_loop, "_get_pool", get_pool)
+        return TestClient(gr_mod.app).get("/readyz")
+
+    @pytest.mark.unit
+    def test_durable_after_select_1_succeeds(self, gr_mod, monkeypatch):
+        conn = _FakeConn(fail=False)
+        response = self._readyz(gr_mod, monkeypatch, _FakePool(conn))
+        assert response.status_code == 200
+        assert response.json() == {"status": "ready", "human_review": "durable"}
+        assert conn.queries == ["SELECT 1"]
+
+    @pytest.mark.unit
+    def test_not_ready_when_select_1_fails(self, gr_mod, monkeypatch):
+        response = self._readyz(gr_mod, monkeypatch, _FakePool(_FakeConn(fail=True)))
+        assert response.status_code == 503
+        assert "durable" not in response.text and "db" in response.text
+
+    @pytest.mark.unit
+    def test_not_ready_without_a_pool(self, gr_mod, monkeypatch):
+        response = self._readyz(gr_mod, monkeypatch, None)
+        assert response.status_code == 503
+        assert "durable" not in response.text
 
 
 class TestGuardrailsEndpoints:

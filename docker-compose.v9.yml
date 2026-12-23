@@ -2408,6 +2408,8 @@ services:
       LLM_URL: http://sahool-ollama:11434/api/generate
       EMBEDDING_MODEL: nomic-embed-text
       LLM_MODEL: llama3.2:3b
+      # ADV-06: a positive, finite number of seconds; the service refuses to start otherwise.
+      RAG_GENERATION_TIMEOUT_S: ${RAG_GENERATION_TIMEOUT_S:-120}
       JWT_SECRET: ${JWT_SECRET}
       JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
     depends_on:

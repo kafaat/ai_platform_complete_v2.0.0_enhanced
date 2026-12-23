@@ -2052,6 +2052,14 @@
     "kind": "web"
   },
   {
+    "path": "frontend/src/sections/ChatbotAccessibility.behavior.test.tsx",
+    "kind": "web"
+  },
+  {
+    "path": "frontend/src/sections/ChatbotAccessibility.static.test.ts",
+    "kind": "tests"
+  },
+  {
     "path": "frontend/src/sections/ChatbotAdvisorReach.static.test.ts",
     "kind": "tests"
   },
@@ -5077,6 +5085,10 @@
   },
   {
     "path": "services/ai_agronomist/test_ai_field_memory_v49.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/ai_agronomist/test_ai_outcome_loop.py",
     "kind": "tests"
   },
   {
@@ -9464,6 +9476,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/sahool-platform/tests/test_field_ai_context_outcomes_loop.py",
+    "kind": "tests"
+  },
+  {
     "path": "services/sahool-platform/tests/test_field_ai_context_v45_static.py",
     "kind": "tests"
   },
@@ -13721,6 +13737,10 @@
   },
   {
     "path": "tests_v9/test_live_pg_role_closure_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_local_ai_rag_generation_deadline.py",
     "kind": "tests"
   },
   {

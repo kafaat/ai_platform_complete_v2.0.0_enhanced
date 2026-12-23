@@ -9,6 +9,7 @@ breaking the chat UI.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -35,6 +36,9 @@ from api.weather_service_client import summarize_weather_history
 router = APIRouter(tags=["field-ai-context"])
 # Bound this optional forecast independently of the context pack’s historical weather read.
 _OPERATION_WINDOWS_TIMEOUT_S = 6.0
+# Bound the optional outcomes read on its own. decision_get_json defaults to 20 s and the advisor
+# gives the whole field-state fetch 30 s, so a stalled outcome owner must not spend that budget.
+_OUTCOMES_READ_TIMEOUT_S = 4.0
 
 
 class FieldAiContextPack(BaseModel):
@@ -52,6 +56,9 @@ class FieldAiContextPack(BaseModel):
     drawing_context: dict[str, Any] = Field(default_factory=dict)
     alerts_context: dict[str, Any] = Field(default_factory=dict)
     recommendations_context: dict[str, Any] = Field(default_factory=dict)
+    # CLOSED-LOOP: reconciled outcomes of this field's past decisions, read from decision-service
+    # (the outcome authority). Historical evidence only: no causal claim, no automatic adjustment.
+    outcomes_context: dict[str, Any] = Field(default_factory=dict)
     ai_context_summary_ar: str
     readiness: dict[str, Any] = Field(default_factory=dict)
     # V52 — trusted, tenant-scoped AI policy envelope (platform is the policy authority).
@@ -335,6 +342,110 @@ async def _optional_recommendations(
         }, None
     except Exception as exc:  # noqa: BLE001
         return {"available": False, "items": [], "total": 0}, f"تعذّر جلب التوصيات: {exc}"
+
+
+_OUTCOME_SUMMARY_KEYS = (
+    "sample_count",
+    "unique_decisions",
+    "evaluated_count",
+    "success_count",
+    "success_rate",
+    "by_kind",
+)
+
+
+def _outcome_summary_well_formed(summary: dict[str, Any]) -> bool:
+    """The owner's numbers as types the pack can carry; anything else degrades only this block."""
+    for key in ("sample_count", "unique_decisions", "evaluated_count", "success_count"):
+        value = summary.get(key)
+        if value is not None and (type(value) is not int or value < 0):
+            return False
+    rate = summary.get("success_rate")
+    if rate is not None and (
+        isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 1
+    ):
+        return False
+    by_kind = summary.get("by_kind")
+    if by_kind is None:
+        return True
+    return isinstance(by_kind, dict) and all(type(v) is int and v >= 0 for v in by_kind.values())
+
+
+async def _optional_outcomes(field_id: str, tenant_id: str) -> tuple[dict[str, Any], str | None]:
+    """Close the loop: what happened after this field's past recommendations (CL-01).
+
+    Read through decision-service's /v1/outcomes/reconciled, the same owner path the season
+    projection uses (routers/seasons.py); the platform reads no outcome table and recomputes no
+    rate. The payload must be bound to this tenant and field, or it is not used. Absence is said
+    as absence: an unreachable owner or an owner without a store is ``available: False`` with the
+    reason, never an empty success.
+    """
+    from api.decision_service_client import decision_get_json
+
+    unavailable = {
+        "available": False,
+        "total": 0,
+        "source_authority": "decision-service",
+        "causal_claim_permitted": False,
+        "learning_auto_adjust_permitted": False,
+    }
+    try:
+        payload = await asyncio.wait_for(
+            decision_get_json(
+                "/v1/outcomes/reconciled",
+                tenant_id=tenant_id,
+                params={"field_id": field_id},
+                timeout_s=_OUTCOMES_READ_TIMEOUT_S,
+            ),
+            timeout=_OUTCOMES_READ_TIMEOUT_S,
+        )
+    except TimeoutError:
+        return {**unavailable, "unavailable_reason": "outcome_owner_timeout"}, (
+            "انتهت مهلة جلب نتائج التوصيات السابقة من سجلّ القرار"
+        )
+    except Exception as exc:  # noqa: BLE001 — the owner is optional for the pack
+        reason = getattr(exc, "detail", None) or type(exc).__name__
+        return {**unavailable, "unavailable_reason": "outcome_owner_unreachable"}, (
+            f"تعذّر جلب نتائج التوصيات السابقة: {reason}"
+        )
+    if not (
+        isinstance(payload, dict)
+        and str(payload.get("tenant_id")) == tenant_id
+        and str(payload.get("field_id")) == field_id
+        and isinstance(payload.get("outcome_reconciliation"), dict)
+    ):
+        return {**unavailable, "unavailable_reason": "outcome_payload_not_bound"}, (
+            "نتائج التوصيات السابقة غير مرتبطة بهذا الحقل والمستأجر؛ لم تُستخدم"
+        )
+    recon = payload["outcome_reconciliation"]
+    if recon.get("source") != "store":
+        return {**unavailable, "unavailable_reason": "outcome_store_unavailable"}, None
+    summary = {k: recon.get(k) for k in _OUTCOME_SUMMARY_KEYS}
+    if not _outcome_summary_well_formed(summary):
+        return {**unavailable, "unavailable_reason": "outcome_payload_malformed"}, (
+            "نتائج التوصيات السابقة وصلت بصيغة غير صالحة؛ لم تُستخدم"
+        )
+    total = int(summary["sample_count"] or 0)
+    # CL-04: a fingerprint of the outcome set the answer rests on: field_id, the six summary keys
+    # and by_source (tenant_id is bound above, not hashed). Two sets that share a count differ.
+    canonical = json.dumps(
+        {"field_id": field_id, "summary": summary, "by_source": recon.get("by_source")},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+    return {
+        **unavailable,
+        "available": True,
+        "summary": summary,
+        "total": total,
+        "evidence_fingerprint": hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16],
+        "provenance": [
+            _source_provenance(
+                "reconciled_outcomes", "available", service="decision-service", total=total
+            )
+        ],
+    }, None
 
 
 async def _optional_index_grid(field_id: str, tenant_id: str, index: str, acquisition: str):
@@ -622,24 +733,34 @@ async def field_ai_context_pack(
         approved_soil_lab = await lab_store.read_approved_soil_lab(conn, user, field_id, warnings)
 
     crop_knowledge = compose_advisor_crop_reference(field_profile, active_season)
-    imagery = {"available": False, "per_indicator": {}, "total_dates": 0}
-    if include_imagery:
-        imagery, warn = await _optional_imagery_timeline(field_id, str(user.tenant_id), days)
-        if warn:
-            warnings.append(f"imagery timeline جزئي: {warn}")
+    # The outcomes read runs beside the imagery and weather reads, under its own bound, so a slow
+    # outcome owner adds no time to the pack beyond the slowest of them.
+    outcomes_read = asyncio.create_task(_optional_outcomes(field_id, str(user.tenant_id)))
+    try:
+        imagery = {"available": False, "per_indicator": {}, "total_dates": 0}
+        if include_imagery:
+            imagery, warn = await _optional_imagery_timeline(field_id, str(user.tenant_id), days)
+            if warn:
+                warnings.append(f"imagery timeline جزئي: {warn}")
 
-    weather = {"available": False, "summary": {}}
-    operation_windows = {}
-    if include_weather:
-        (weather, warn), operation_windows = await asyncio.gather(
-            _optional_weather_history(centroid, days, str(user.tenant_id)),
-            _optional_operation_windows(field_id, field_profile),
-        )
-        if warn:
-            warnings.append(warn)
+        weather = {"available": False, "summary": {}}
+        operation_windows = {}
+        if include_weather:
+            (weather, warn), operation_windows = await asyncio.gather(
+                _optional_weather_history(centroid, days, str(user.tenant_id)),
+                _optional_operation_windows(field_id, field_profile),
+            )
+            if warn:
+                warnings.append(warn)
+
+        outcomes, warn = await outcomes_read
+    finally:
+        outcomes_read.cancel()  # no-op once awaited; stops the read if the pack failed first
+    if warn:
+        warnings.append(warn)
 
     evidence_provenance: list[dict[str, Any]] = []
-    for block in (imagery, weather, operations, drawings, alerts, recommendations):
+    for block in (imagery, weather, operations, drawings, alerts, recommendations, outcomes):
         if isinstance(block, dict):
             evidence_provenance.extend(block.get("provenance") or [])
 
@@ -658,6 +779,7 @@ async def field_ai_context_pack(
         "drawing_context": drawings,
         "alerts_context": alerts,
         "recommendations_context": recommendations,
+        "outcomes_context": outcomes,
         "approved_soil_lab": approved_soil_lab,
         "readiness": {
             "complete": not warnings,

@@ -1041,7 +1041,7 @@ def apply_final_context_budget(
     ):
         payload[section] = redact_context(payload.get(section) or {})
     # Source records stay intact until the byte budget can report omissions.
-    for section in ("imagery_timeline", "weather_history", "approved_soil_lab"):
+    for section in ("imagery_timeline", "weather_history", "approved_soil_lab", "outcomes_context"):
         payload[section] = _redact_value("", payload.get(section) or {}, limit_lists=False)
     operation_windows = payload.pop("operation_windows", None)
     payload["active_season"] = (
