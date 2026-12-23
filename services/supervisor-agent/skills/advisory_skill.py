@@ -115,8 +115,6 @@ def _publishable_answer(reply: dict[str, Any], *, tenant_id: str, field_id: str)
         and reply.get("field_id") == field_id
         and reply.get("generation_status") == _PUBLISHED_GENERATION_STATUS
         and reply.get("generation_surfaced") is True
-        # Retrieval down means the advisor held its knowledge path back: publish nothing.
-        and reply.get("rag_available") is True
         and isinstance(answer, str)
         and answer.strip()
     ):
@@ -374,6 +372,11 @@ class AdvisorySkill:
                             "mode": reply.get("mode"),
                             "sources": _evidence_labels(reply.get("evidence_ids")),
                             "rag_available": reply.get("rag_available"),
+                            **(
+                                {"rag_unavailable_reason": reply["rag_unavailable_reason"]}
+                                if isinstance(reply.get("rag_unavailable_reason"), str)
+                                else {}
+                            ),
                         }
                     status = reply.get("generation_status")
                     echo_ok = (

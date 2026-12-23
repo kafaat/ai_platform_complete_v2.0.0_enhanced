@@ -258,7 +258,6 @@ async def test_published_sources_are_the_advisor_evidence_ids_strings_only(adv_m
         ({"answer_ar": ""}, "advisor_rejected"),
         ({"answer_ar": "   "}, "advisor_rejected"),
         ({"answer_ar": None}, "advisor_rejected"),
-        ({"rag_available": False, "rag_unavailable_reason": "qdrant_down"}, "advisor_rejected"),
     ],
 )
 async def test_each_failed_gate_falls_back_to_templates(
@@ -441,3 +440,20 @@ async def test_keyword_templates_cite_no_source(adv_mod, intent, query):
     out = await _skill(adv_mod).execute(intent=intent, query=query)
     assert out["source"] == "template"
     assert out["sources"] == []
+
+
+async def test_the_supervisor_applies_the_advisors_verdict_even_without_retrieval(
+    adv_mod, monkeypatch
+):
+    """One evidence policy: when the advisor validates owner facts while retrieval is down,
+    the supervisor publishes the same answer the advisor would show directly, and says that
+    retrieval was unavailable. It neither upgrades nor downgrades the advisor's verdict."""
+    reply = _validated_reply(
+        rag_available=False, rag_unavailable_reason="rag_retrieval_unavailable"
+    )
+    _route_advisor(adv_mod, monkeypatch, _json(reply))
+    out = await _ask(adv_mod)
+    assert out["source"] == "ai-agronomist" and out["response"] == ANSWER
+    assert out["generation_status"] == "validated_structured_facts"
+    assert out["rag_available"] is False
+    assert out["rag_unavailable_reason"] == "rag_retrieval_unavailable"
