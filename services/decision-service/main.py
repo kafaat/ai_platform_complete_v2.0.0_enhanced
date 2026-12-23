@@ -755,6 +755,23 @@ def _with_decision_provenance(payload: DecisionRecordIn) -> DecisionRecordIn:
     return payload.model_copy(update={"decision_value": value, "provenance": None})
 
 
+def _require_advice_receipt(
+    carrier: dict[str, Any] | None, *, tenant: str, field_id: str | None, created_by: str | None
+) -> None:
+    """Refuse an advice-derived record without the platform's matching receipt stamp (422).
+
+    The platform owns the advice events and resolves the cited receipt before forwarding; this
+    boundary refuses a record that skipped it or whose stamp names another receipt, tenant or
+    field. A record that does not cite advice is unaffected.
+    """
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused, check_stamped_receipt
+
+    try:
+        check_stamped_receipt(carrier, tenant_id=tenant, field_id=field_id, created_by=created_by)
+    except AdviceReceiptRefused as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
+
+
 @app.post("/v1/decisions/record")
 async def record_decision(
     payload: DecisionRecordIn,
@@ -763,6 +780,13 @@ async def record_decision(
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
     payload = _with_decision_provenance(payload)
+    # ADR-0055: advice enters a governed decision only with the owner's verified receipt.
+    _require_advice_receipt(
+        payload.decision_value,
+        tenant=tenant,
+        field_id=payload.field_id,
+        created_by=payload.created_by,
+    )
     did = derive_decision_id(tenant_id=tenant, payload=payload, idempotency_key=idempotency_key)
     # AC-1/AC-6 mandatory binding: when enforcement is on, no new governed decision may enter
     # without the full agronomic lineage (identity + three immutable context references +
@@ -1074,6 +1098,10 @@ async def record_dispatch(
     payload: DispatchDecisionIn, x_tenant_id: str | None = Header(default=None)
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
+    # ADR-0055: a dispatch whose command cites advice needs the owner's verified receipt.
+    _require_advice_receipt(
+        payload.command, tenant=tenant, field_id=payload.field_id, created_by=payload.created_by
+    )
     # Soil evidence gate: soil-sensitive dispatches require a sufficient canonical soil
     # profile (default-off in dev; always on in production). Fail-closed 422 when insufficient.
     command = payload.command or {}

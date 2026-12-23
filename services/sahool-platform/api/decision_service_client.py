@@ -194,9 +194,51 @@ async def decision_post_json(
     return data if isinstance(data, dict) else {"value": data}
 
 
+async def _bind_advice(
+    payload: dict[str, Any], *, carrier_key: str, tenant_id: str | None
+) -> dict[str, Any]:
+    """ADR-0055: an advice-derived record leaves here only with the owner's receipt stamp.
+
+    The cited receipt is resolved against the persisted advice event of this tenant and field
+    (``internal_service.bind_advice_receipt``); anything else is refused before decision-service
+    is called. A record that does not cite advice is forwarded unchanged.
+    """
+    from fastapi import HTTPException
+
+    from api.routers.internal_service import bind_advice_receipt
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+    carrier = payload.get(carrier_key)
+    try:
+        if not tenant_id:
+            # Without a tenant nothing can be resolved; only advice citations are refused.
+            from shared.ai.advice_audit_receipt import advice_citation, require_receipt_id
+
+            citation = advice_citation(
+                carrier,
+                created_by=payload.get("created_by"),
+                provenance=payload.get("provenance"),
+            )
+            if citation.cited:
+                require_receipt_id(citation)
+                raise AdviceReceiptRefused("ADVICE_AUDIT_RECEIPT_UNVERIFIED", "tenant_missing")
+            return payload
+        bound = await bind_advice_receipt(
+            carrier,
+            tenant_id=str(tenant_id),
+            field_id=payload.get("field_id"),
+            created_by=payload.get("created_by"),
+            provenance=payload.get("provenance"),
+        )
+    except AdviceReceiptRefused as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
+    return payload if bound is carrier else {**payload, carrier_key: bound}
+
+
 async def record_decision(
     payload: dict[str, Any], *, tenant_id: str | None = None
 ) -> dict[str, Any]:
+    payload = await _bind_advice(payload, carrier_key="decision_value", tenant_id=tenant_id)
     return await decision_post_json("/v1/decisions/record", payload, tenant_id=tenant_id)
 
 
@@ -688,6 +730,7 @@ async def create_learning_attribution(
 async def record_dispatch_decision(
     payload: dict[str, Any], *, tenant_id: str | None = None
 ) -> dict[str, Any]:
+    payload = await _bind_advice(payload, carrier_key="command", tenant_id=tenant_id)
     return await decision_post_json("/v1/dispatch/decisions", payload, tenant_id=tenant_id)
 
 
