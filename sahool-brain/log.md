@@ -12682,4 +12682,4 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 
 ## 2026-12-23 — OUTBOX-EVENT-INTEGRITY-01 (F180-N01) منفَّذٌ على فرع غير مدموج
 
-فرع `claude/outbox-event-integrity-20261223` من `main@8fa19dab2`: v315 (هويّة الحدث من `command_id` لا من اليوم، وعمودا الخيطين)، والمُرحِّل لا يستهلك محاولةً على انقطاع الوسيط ويحفظ الترتيب لكلّ تجميعة ويحمل الخيطين و`schema_version` ترويساتٍ، وخطوة CI حيّة جديدة. التفصيل والحدود في صفّ الفجوة في [`gaps/registry.md`](gaps/registry.md) وفي [ADR-0050](../docs/adr/ADR-0050-outbox-event-identity-and-outage-survival.md). لا تغيير في حالة أيّ فجوة (تبقى open حتى الدمج). لا دفع ولا دمج ولا ترحيل إنتاج.
+فرع `claude/outbox-event-integrity-20261223` من `main@8fa19dab2`: v318 (هويّة الحدث من `command_id` لا من اليوم، وعمودا الخيطين)، والمُرحِّل لا يستهلك محاولةً على انقطاع الوسيط ويحفظ الترتيب لكلّ تجميعة ويحمل الخيطين و`schema_version` ترويساتٍ، وخطوة CI حيّة جديدة. التفصيل والحدود في صفّ الفجوة في [`gaps/registry.md`](gaps/registry.md) وفي [ADR-0050](../docs/adr/ADR-0050-outbox-event-identity-and-outage-survival.md). لا تغيير في حالة أيّ فجوة (تبقى open حتى الدمج). لا دفع ولا دمج ولا ترحيل إنتاج.

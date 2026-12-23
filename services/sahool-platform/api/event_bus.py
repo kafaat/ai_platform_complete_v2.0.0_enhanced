@@ -171,7 +171,7 @@ def _accepts_headers(fn) -> bool:
 def outbox_envelope(row: Any) -> dict[str, Any]:
     """The JSON body the relay publishes for one outbox row (pure).
 
-    Threads come from the ``events`` columns (v315); a row written before v315, or by a
+    Threads come from the ``events`` columns (v318); a row written before v318, or by a
     writer that put them in the payload, falls back to the payload keys (C-18 decoded once).
     """
     payload = _decode_jsonb(row["payload"])
@@ -519,7 +519,7 @@ SELECT emit_event(
 )
 """
 
-#: v315: the same nine arguments plus the two trace threads, stored in ``events``.
+#: v318: the same nine arguments plus the two trace threads, stored in ``events``.
 _EMIT_EVENT_WITH_THREADS_SQL = """
 SELECT emit_event(
     $1::text, $2::text, $3::text, $4::uuid, $5::jsonb, $6::text, $7::text, $8::uuid,
@@ -537,14 +537,14 @@ SELECT EXISTS (
 """
 
 #: Positive answers are kept for the process (a migration is not rolled back under a running
-#: platform); a negative one is re-asked after this many seconds, so applying v315 under a
+#: platform); a negative one is re-asked after this many seconds, so applying v318 under a
 #: running platform starts storing threads without a restart.
 _EMIT_THREADS_RECHECK_SECONDS: float = 60.0
 _EMIT_THREADS_STATE: tuple[bool, float] | None = None
 
 
 async def _emit_event_takes_threads(conn) -> bool:
-    """Does this database's ``emit_event`` take the trace threads (v315)?
+    """Does this database's ``emit_event`` take the trace threads (v318)?
 
     OUTBOX-EVENT-INTEGRITY-01 rollout order: code that calls the 11-argument form on a
     database still at v18 would fail every emission. So the form is chosen by what the
@@ -558,7 +558,7 @@ async def _emit_event_takes_threads(conn) -> bool:
     takes = bool(await conn.fetchval(_EMIT_THREADS_PROBE_SQL))
     if not takes and state is None:
         logger.warning(
-            "emit_event has no trace-thread arguments (v315 not applied): events are "
+            "emit_event has no trace-thread arguments (v318 not applied): events are "
             "recorded, correlation_id/causation_id are not stored"
         )
     _EMIT_THREADS_STATE = (takes, now)
@@ -572,7 +572,7 @@ class EventBus:
         - INSERT into event_outbox  (same transaction)
         - OutboxWorker handles NATS publish asynchronously
 
-    Idempotency (OUTBOX-EVENT-INTEGRITY-01, v315): هويّةُ الحدث معرّفٌ ثابت لا يومٌ ولا
+    Idempotency (OUTBOX-EVENT-INTEGRITY-01, v318): هويّةُ الحدث معرّفٌ ثابت لا يومٌ ولا
                  محتوى. ``command_id`` نفسُه + النوعُ والكيانُ نفسُهما = الحدثُ نفسُه مُعاداً
                  → UNIQUE INDEX يرفضه و``was_duplicate=True``. بلا ``command_id`` كلُّ نداءٍ
                  حدثٌ جديد (فـ«فتحٌ» ثانٍ مشروع في اليوم نفسِه يُسجَّل ويُنشَر)، وإعادةُ نشرِ
@@ -622,8 +622,8 @@ class EventBus:
         (لا إصدار صامت لحدثٍ مشوَّه).
 
         correlation_id/causation_id: خيطا التتبّع. لا يُحقَنان في payload؛ يُخزَّنان في
-        عمودَي ``events`` (v315) ويحملهما الـrelay ترويساتٍ إلى NATS. على قاعدةٍ لم تُطبَّق
-        عليها v315 بعد يُستدعى توقيعُ الوسائط التسعة القديم (الحدثُ لا يضيع؛ الخيطان
+        عمودَي ``events`` (v318) ويحملهما الـrelay ترويساتٍ إلى NATS. على قاعدةٍ لم تُطبَّق
+        عليها v318 بعد يُستدعى توقيعُ الوسائط التسعة القديم (الحدثُ لا يضيع؛ الخيطان
         وحدهما لا يُخزَّنان) — انظر ``_emit_event_takes_threads``.
         """
         from core.event_schema import new_event, validate_envelope
@@ -1015,8 +1015,8 @@ class OutboxWorker:
                     SELECT o.outbox_id, o.event_id, o.nats_subject, o.retry_count,
                            e.event_type, e.entity_type, e.entity_id, e.tenant_id,
                            e.payload, e.occurred_at, e.schema_version,
-                           -- v315 columns read through to_jsonb so a database not yet at
-                           -- v315 still relays (NULL threads) instead of failing the query.
+                           -- v318 columns read through to_jsonb so a database not yet at
+                           -- v318 still relays (NULL threads) instead of failing the query.
                            to_jsonb(e) ->> 'correlation_id' AS correlation_id,
                            to_jsonb(e) ->> 'causation_id' AS causation_id
                     FROM event_outbox o

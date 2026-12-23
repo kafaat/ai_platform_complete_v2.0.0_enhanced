@@ -1,10 +1,10 @@
 # ADR-0050 — An event's identity is a stable id, an outage never dead-letters, and the relay keeps order per aggregate
 
-- **Status:** Proposed. It changes `emit_event` through migration v315 (sensitive) and the
+- **Status:** Proposed. It changes `emit_event` through migration v318 (sensitive) and the
   platform relay's retry semantics, so it needs the owner's acceptance.
 - **Date:** 2026-12-23
 - **Gap:** `OUTBOX-EVENT-INTEGRITY-01` (owner priority P0, package F180-N01).
-- **Scope:** `migrations/v315_event_identity_and_trace_threads.sql`,
+- **Scope:** `migrations/v318_event_identity_and_trace_threads.sql`,
   `services/sahool-platform/api/event_bus.py` (`EventBus.emit`, `OutboxWorker`),
   `shared/broker_url.py` (`broker_unavailable`, `make_jetstream_publisher`).
 - **Origin:** branch `claude/outbox-event-integrity-20261223` (no PR number yet).
@@ -75,5 +75,5 @@ retry_count >= max`, `v_event_dead_letter`, `/api/v1/admin/events/dead-letter`) 
   the held set is small and grows with a long outage's backlog.
 - `runtime_event_outbox` (`phase_runtime_workers.run_outbox_once`) is a separate relay with its
   own five-attempt dead letter that also counts outages; it is not changed here.
-- Rollout: code before v315 keeps emitting through the 9-argument form (threads not stored) and
+- Rollout: code before v318 keeps emitting through the 9-argument form (threads not stored) and
   relays with `NULL` threads; nothing is lost in either order.

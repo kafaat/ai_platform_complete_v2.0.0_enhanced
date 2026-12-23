@@ -2,7 +2,7 @@
 PostgreSQL 16 and a real JetStream server.
 
 The production path end to end: ``EventBus.emit`` as the restricted NOBYPASSRLS
-application role (``TEST_DATABASE_URL``) ⇒ ``emit_event`` (v315) ⇒ ``event_outbox`` ⇒
+application role (``TEST_DATABASE_URL``) ⇒ ``emit_event`` (v318) ⇒ ``event_outbox`` ⇒
 ``OutboxWorker`` on the schema-owner connection (the cross-tenant jobs-pool equivalent,
 ``TEST_DATABASE_ADMIN_URL``) ⇒ ``make_jetstream_publisher`` ⇒ the declared ``sahool`` stream.
 What is stored is read back from the stream itself (``get_msg``), not from a mock.
@@ -77,7 +77,7 @@ async def _why() -> str:
             "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'emit_event' "
             "AND 'p_correlation_id' = ANY (proargnames))"
         ):
-            return "v315 not applied (emit_event takes no trace threads)"
+            return "v318 not applied (emit_event takes no trace threads)"
         held = await admin.fetchval(
             "SELECT count(*) FROM event_outbox WHERE status IN ('pending','failed') "
             "AND retry_count < $1",

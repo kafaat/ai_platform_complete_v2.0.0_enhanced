@@ -1,4 +1,4 @@
--- migrations/v315_event_identity_and_trace_threads.sql
+-- migrations/v318_event_identity_and_trace_threads.sql
 --
 -- OUTBOX-EVENT-INTEGRITY-01 (F180-N01, P0): an event's identity is never a calendar day,
 -- and its trace threads are stored so the relay can carry them to NATS.
@@ -38,9 +38,9 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS correlation_id TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS causation_id TEXT;
 
 COMMENT ON COLUMN events.correlation_id IS
-    'Trace thread of the request/journey that produced the event (core.correlation). Carried to NATS as the Sahool-Correlation-Id header. v315.';
+    'Trace thread of the request/journey that produced the event (core.correlation). Carried to NATS as the Sahool-Correlation-Id header. v318.';
 COMMENT ON COLUMN events.causation_id IS
-    'Id of the message/command/event that caused this event. Carried to NATS as the Sahool-Causation-Id header. v315.';
+    'Id of the message/command/event that caused this event. Carried to NATS as the Sahool-Causation-Id header. v318.';
 
 DROP FUNCTION IF EXISTS emit_event(TEXT, TEXT, TEXT, UUID, JSONB, TEXT, TEXT, UUID, TIMESTAMPTZ);
 

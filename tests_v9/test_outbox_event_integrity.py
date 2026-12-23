@@ -3,7 +3,7 @@
 Offline witnesses (no database, no broker) for the contract the live proof
 (``test_outbox_event_integrity_live.py``) measures end to end:
 
-* emit-side identity is a caller command id, never a calendar day (v315 SQL);
+* emit-side identity is a caller command id, never a calendar day (v318 SQL);
 * an unreachable broker never spends an event's attempts, and the batch stops and gives
   the rest of its rows back (bounded pause);
 * the relay claims one live row per aggregate, in ``outbox_id`` order, and a dead row
@@ -44,7 +44,7 @@ from api.event_bus import (  # noqa: E402
 
 from shared.broker_url import broker_unavailable, make_jetstream_publisher  # noqa: E402
 
-V315 = ROOT / "migrations" / "v315_event_identity_and_trace_threads.sql"
+V318 = ROOT / "migrations" / "v318_event_identity_and_trace_threads.sql"
 
 
 def _named(name: str, base: type = Exception) -> Exception:
@@ -87,19 +87,19 @@ def test_an_event_specific_failure_is_not_an_outage(exc):
     assert broker_unavailable(exc) is False
 
 
-# ── v315: identity is a command id, never a day ───────────────────────────────
+# ── v318: identity is a command id, never a day ───────────────────────────────
 
 
-def _v315_function_body() -> str:
-    text = V315.read_text(encoding="utf-8")
+def _v318_function_body() -> str:
+    text = V318.read_text(encoding="utf-8")
     body = text[text.index("CREATE OR REPLACE FUNCTION emit_event") :]
     return "\n".join(line.split("--", 1)[0] for line in body.splitlines())
 
 
-def test_v315_dedup_key_is_derived_from_the_command_id_and_no_date():
-    body = _v315_function_body()
+def test_v318_dedup_key_is_derived_from_the_command_id_and_no_date():
+    body = _v318_function_body()
     assignment = re.search(r"v_dedup_key\s*:=(.*?);", body, re.S)
-    assert assignment, "v315 no longer assigns v_dedup_key"
+    assert assignment, "v318 no longer assigns v_dedup_key"
     expr = assignment.group(1)
     assert "p_command_id" in expr, expr
     for forbidden in ("to_char", "occurred_at", "date", "now()", "v_payload_hash"):
@@ -109,29 +109,29 @@ def test_v315_dedup_key_is_derived_from_the_command_id_and_no_date():
     )
 
 
-def test_v315_stores_the_threads_and_keeps_one_signature():
-    text = V315.read_text(encoding="utf-8")
+def test_v318_stores_the_threads_and_keeps_one_signature():
+    text = V318.read_text(encoding="utf-8")
     assert "ADD COLUMN IF NOT EXISTS correlation_id" in text
     assert "ADD COLUMN IF NOT EXISTS causation_id" in text
     assert (
         "DROP FUNCTION IF EXISTS emit_event(TEXT, TEXT, TEXT, UUID, JSONB, TEXT, TEXT, UUID, "
         "TIMESTAMPTZ)" in text
     ), "v18's 9-argument signature must be dropped or calls become ambiguous"
-    body = _v315_function_body()
+    body = _v318_function_body()
     assert "p_correlation_id TEXT DEFAULT NULL" in body
     assert "p_causation_id   TEXT DEFAULT NULL" in body
 
 
-def test_v315_is_in_the_manifest_and_the_runner_before_the_final_hardening():
+def test_v318_is_in_the_manifest_and_the_runner_before_the_final_hardening():
     manifest = [
         ln
         for ln in (ROOT / "migrations" / "MANIFEST.txt").read_text(encoding="utf-8").splitlines()
         if ln.strip() and not ln.lstrip().startswith("#")
     ]
-    assert manifest.index(V315.name) < manifest.index("v240_converge_first_pass_schema.sql")
+    assert manifest.index(V318.name) < manifest.index("v240_converge_first_pass_schema.sql")
     runner = (ROOT / "scripts_v9" / "run_migrations.sql").read_text(encoding="utf-8")
-    assert f"\\i migrations/{V315.name}" in runner
-    assert runner.index(V315.name) < runner.index("v206_rls_final_hardening.sql")
+    assert f"\\i migrations/{V318.name}" in runner
+    assert runner.index(V318.name) < runner.index("v206_rls_final_hardening.sql")
 
 
 # ── envelope and headers ──────────────────────────────────────────────────────
@@ -399,7 +399,7 @@ class _EmitConn:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("takes", [True, False])
-async def test_emit_passes_the_threads_only_to_a_v315_function(monkeypatch, takes):
+async def test_emit_passes_the_threads_only_to_a_v318_function(monkeypatch, takes):
     monkeypatch.setattr(event_bus, "_EMIT_THREADS_STATE", None)
     conn = _EmitConn(takes)
     bus = event_bus.EventBus(pool=None, conn=conn)
