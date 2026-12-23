@@ -17,6 +17,7 @@ import os
 import sys
 import uuid
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -917,8 +918,8 @@ async def test_a_run_across_midnight_is_booked_only_in_its_own_start_days_figure
         return window.unbooked
 
     figure = (
-        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, irrigation_mm)"
-        " VALUES ($1::uuid, $2, $3, 30)"
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, irrigation_mm, created_by)"
+        " VALUES ($1::uuid, $2, $3, 30, 'water-balance-auto')"
     )
     async with _Measured() as live:
         await live.valve(_at("23:00", 19), _at("17:00"), mm=30)
@@ -934,6 +935,40 @@ async def test_a_run_across_midnight_is_booked_only_in_its_own_start_days_figure
         # Aden is UTC+3: 01:00 is still the 18th in UTC, and the 19th's figure must hold it too.
         await live.valve(_at("01:00", 19), _at("02:00", 19), mm=5)
         assert await lacking(live)
+
+
+@pytest.mark.parametrize(
+    "mm,created_by,reporter,missing",
+    [
+        # 0.7 + 0.1 is just under 0.8 in floating point: the same water.
+        (0.7 + 0.1, "water-balance-auto", None, False),
+        (0.79, "water-balance-auto", None, True),
+        # A figure nobody made from these runs may be other water, however large it is.
+        (40.0, "water-balance-auto", "farmer-1", True),
+        (40.0, "farmer-1", None, True),
+        (40.0, None, None, True),
+    ],
+)
+async def test_a_run_across_midnight_is_booked_only_by_the_workers_own_figure(
+    mm, created_by, reporter, missing
+):
+    """Aden is UTC+3: the first run starts at 01:00 on the 19th, still the 18th in UTC."""
+    async with _Measured() as live:
+        await live.valve(_at("01:00", 19), _at("17:00"), mm=Decimal("0.7"))
+        await live.valve(_at("05:00", 19), _at("06:00", 19), mm=Decimal("0.1"))
+        await live.admin.execute(
+            "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, irrigation_mm,"
+            " created_by, irrigation_reported_by) VALUES ($1::uuid, $2, $3, $4, $5, $6)",
+            live.tenant,
+            live.field,
+            _at("00:00", 19).date(),
+            mm,
+            created_by,
+            reporter,
+        )
+        day = (live.tenant, live.field, LEDGER_DAY, TZ)
+        window, _water = await _module()._anchor_window(live.admin, day)
+        assert window.not_before == _at("17:00") and window.unbooked is missing
 
 
 async def test_another_tenants_runs_are_out_without_relying_on_rls(monkeypatch):
@@ -1069,6 +1104,29 @@ async def test_a_failed_read_keeps_the_start_and_what_it_said_of_the_rain(monkey
         assert trace["day_notes"] == [
             first["day_notes"][0],
             "calibrated_sensor_not_checked:sensor_read_failed:RuntimeError",
+            "calibrated_day_rain_unknown",
+        ]
+
+
+async def test_a_start_is_kept_when_the_water_of_the_day_before_cannot_be_read(monkeypatch):
+    """Every pass over a day may be its last: the start is in today's row, and it stays."""
+    async with _Measured() as live:
+        _dr, first = await live.prior()
+        await live.admin.execute(
+            "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, decision, created_by)"
+            " VALUES ($1::uuid, $2, $3, $4, 'water-balance-auto')",
+            live.tenant,
+            live.field,
+            LEDGER_DAY,
+            "auto:prior_depletion_from_calibrated_sensor;" + ";".join(first["day_notes"]),
+        )
+        monkeypatch.setattr(
+            _module(), "YESTERDAY_BOOKED_WATER_SQL", "SELECT $1::uuid, $2::text, $3::date, 1 / 0"
+        )
+        dr, trace = await live.prior()
+        assert (dr, trace["reason"]) == (57.0, "stored_start_kept")
+        assert trace["day_notes"][1:] == [
+            "calibrated_sensor_not_checked:sensor_read_failed:DivisionByZeroError",
             "calibrated_day_rain_unknown",
         ]
 

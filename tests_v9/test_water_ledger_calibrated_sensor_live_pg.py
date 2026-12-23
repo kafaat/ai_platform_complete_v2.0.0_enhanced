@@ -907,11 +907,11 @@ async def test_a_failed_read_keeps_no_start_that_the_day_before_now_refuses(monk
         await w.run(_D1, 18)
         rows = await w.rows()
         failed = "calibrated_sensor_not_used:sensor_read_failed:InsufficientPrivilegeError"
-        # The runs explain the water of N-1, and the probe's own row says it was corrected: each
-        # is known only while its table can be read.
-        gone = {rain: "rain_time_unknown", late: "", corrected: "", early: ""}
-        if table != "irrigation_manual_executions":
-            del gone[early]
+        # The runs say when the water of N-1 stopped, and the probe's own row that it was
+        # corrected: each is known only while its table can be read.
+        gone = {rain: "rain_time_unknown", late: "", corrected: ""}
+        if table == "irrigation_manual_executions":
+            del gone[late]
         if table == "soil_observations":
             del gone[corrected]
         for field, why in gone.items():
@@ -926,7 +926,7 @@ async def test_a_failed_read_keeps_no_start_that_the_day_before_now_refuses(monk
                 rows[field][_D0]["depletion_mm"] + day["etc_mm"] - 3, abs=0.011
             )
         assert rows[rain][_D0]["depletion_mm"] == 0.0
-        for field in {early, corrected, dry} - set(gone):
+        for field in {late, early, corrected, dry} - set(gone):
             day = rows[field][_D1]
             assert _start(day) == 57.0 and not _stated(day)
             # Kept, unchecked: less certain than a day whose evidence was read.
@@ -965,6 +965,101 @@ async def test_a_day_not_checked_is_checked_by_the_next_good_pass(monkeypatch):
             assert day["depletion_mm"] == before["depletion_mm"]
             # The start did not hold: nothing is left to check.
             assert _stated(rows[wet][_D1]) and "not_checked" not in rows[wet][_D1]["decision"]
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "irrigation_runs",
+        "as_applied_irrigation_runs",
+        "as_applied_irrigation_receipts",
+        "as_applied_irrigation_observations",
+        "canonical_as_applied_irrigation_truths",
+        "irrigation_water_ledger_reconciliations",
+        "irrigation_manual_executions",
+        "irrigation_manual_ledger_reconciliations",
+        "farm_operation_ledger",
+        "farm_water_records",
+        "soil_observations",
+        "soil_observation_supersessions",
+        "soil_regional_calibrations",
+    ],
+)
+async def test_an_unreadable_table_across_midnight_costs_no_start_and_hides_no_reason(
+    monkeypatch, table
+):
+    """N is not measured again once it is over. "Could not read" is not "there is none": a start
+    whose booked water the lost table explains is still there when the reads work again. What the
+    other tables say withdraws a start meanwhile, and what the lost one says does so after it."""
+    async with _Season(monkeypatch) as w:
+        measured, valve, dry, late, soaked, corrected = [await w.start() for _ in range(6)]
+        fields = (measured, valve, dry, late, soaked, corrected)
+        read = {field: await w.read(field, _clock(_D0, 20)) for field in fields}
+        for field in fields:
+            await w.live[field].valve(_clock(_D1, 1), _clock(_D1, 2), mm=3)
+        await w.irrigate(measured, _clock(_D0, 6), _clock(_D0, 7))
+        await w.live[valve].valve(_clock(_D0, 6), _clock(_D0, 7), mm=5)
+        await w.run(_D0)
+        for hour in (5, 12, 22):
+            await w.run(_D1, hour)
+        before = await w.rows()
+        assert {(_start(before[f][_D1]), before[f][_D1]["confidence"]) for f in fields} == {
+            (57.0, 0.7)
+        }
+        assert [before[f][_D0]["irrigation_mm"] for f in (measured, valve)] == [
+            pytest.approx(_RUN_MM),
+            5.0,
+        ]
+
+        await w.admin.execute(f'REVOKE ALL ON {table} FROM "{w.role}"')
+        if table == "irrigation_runs":  # the worker's own booking of the day needs the others
+            await w.admin.execute(
+                "GRANT SELECT (tenant_id, field_id, started_at, volume_mm, status)"
+                f' ON {table} TO "{w.role}"'
+            )
+        await w.irrigate(late, _clock(_D0, 21), _clock(_D1, 22, 30))
+        await w.correct(corrected, read[corrected], _clock(_D0, 21), 40.0)
+        await w.run(_D1, 23)
+        await w.live[soaked].valve(_clock(_D0, 21), _clock(_D0, 22), mm=30)
+        kept = await w.rows()
+        await w.run(_D2, 4)  # the outage lasts over midnight
+        outage = await w.rows()
+        for rows in (kept, outage):
+            for field in (measured, valve, dry):
+                day = rows[field][_D1]
+                assert _start(day) == 57.0 and not _stated(day), day["decision"]
+                assert day["depletion_mm"] == before[field][_D1]["depletion_mm"]
+                # A past day's evidence is all but the calibration: without that it is checked.
+                checked = rows is outage and table == "soil_regional_calibrations"
+                assert day["confidence"] == (0.7 if checked else 0.4)
+                assert ("calibrated_sensor_not_checked:" in day["decision"]) is not checked
+        # The valve's 30 mm are in no figure of N-1: known at once, unless it is that table.
+        assert (_start(outage[soaked][_D1]) is None) is (table != "irrigation_runs")
+
+        await w.admin.execute(f'GRANT ALL ON {table} TO "{w.role}"')
+        for hour in (5, 6, 12, 22):
+            await w.run(_D2, hour)
+            rows = await w.rows()
+            for field in (measured, valve, dry):
+                for key in ("depletion_mm", "confidence", "decision"):
+                    assert rows[field][_D1][key] == before[field][_D1][key]
+                assert rows[field][_D2]["depletion_mm"] == pytest.approx(
+                    57.0 + rows[field][_D1]["etc_mm"] - 3 + rows[field][_D2]["etc_mm"], abs=0.011
+                )
+            for field in (late, soaked, corrected):
+                day = rows[field][_D1]
+                assert _start(day) is None and _stated(day)[0].startswith(f"{_WITHDRAWN}57.0:")
+                assert day["depletion_mm"] == pytest.approx(
+                    rows[field][_D0]["depletion_mm"] + day["etc_mm"] - 3, abs=0.011
+                )
+                assert "not_checked" not in day["decision"]
+            assert (rows[soaked][_D1]["confidence"], _UPPER in _notes(rows[soaked][_D1])) == (
+                0.4,
+                True,
+            )
+        if table != "irrigation_runs":
+            for key in ("depletion_mm", "confidence", "decision"):
+                assert outage[soaked][_D1][key] == rows[soaked][_D1][key]
 
 
 async def test_a_run_across_midnight_that_no_row_has_makes_the_next_start_an_upper_bound(

@@ -384,6 +384,7 @@ A, B = _measured("a"), _measured("b", mm=5.0, stopped_at=12)
         (_water(35.0), _valves(runs_mm=30.0, last_stop=9), [], TIME),
         (_water(15.0, "as_applied:a"), _valves(), [A], TIME),
         (_water(5.0, "as_applied:a"), _valves(), [A], TIME),
+        (_water(10.01, "as_applied:a"), _valves(), [A], TIME),  # the figures are to 0.01 mm
         (None, _valves(), [A], TIME),
         (_water(float("nan")), _valves(), [], TIME),
         (_water(10.0, "as_applied:a"), _valves(runs_mm=10.0, last_stop=7), [A], TIME),
@@ -474,6 +475,33 @@ def test_a_refusal_names_the_run_behind_it(case, refusal):
 def test_the_window_says_whether_the_days_row_lacks_the_water(case, unbooked):
     args = {"water": _water(0.0), "valve_runs": _valves(), "measured_runs": [], **case}
     assert anchor_not_before(**args).unbooked is unbooked
+
+
+@pytest.mark.parametrize(
+    "case,expected",
+    [
+        # Booked water that a run of the lost table may explain refuses nothing ...
+        ({"water": _water(10.0, "as_applied:a"), "measured_runs": None}, (None, None)),
+        ({"water": _water(30.0), "valve_runs": None}, (None, None)),
+        (
+            {"water": _water(15.0, "as_applied:a"), "valve_runs": None, "measured_runs": [A]},
+            (8, None),
+        ),
+        # ... and what no further run could change still refuses.
+        ({"water": _water(5.0, "as_applied:a"), "valve_runs": None, "measured_runs": [A]}, TIME),
+        ({"valve_runs": _valves(runs_mm=5.0), "measured_runs": None}, TIME),
+        ({"valve_runs": _valves(open_runs=1), "measured_runs": None}, END),
+        ({"water": _water(9.0, "farmer-1"), "valve_runs": None}, TIME),
+        ({"water": _water(9.0, None, "farmer-1"), "measured_runs": None}, TIME),
+        ({"water": _water(float("nan")), "measured_runs": None}, TIME),
+        ({"water": _water(9.0, rain_mm=20.0), "valve_runs": None}, (None, "rain_time_unknown")),
+        ({"measured_runs": None, "farm_irrigation": "farm_operation:x"}, TIME),
+    ],
+)
+def test_runs_that_could_not_be_read_are_unknown_not_absent(case, expected):
+    args = {"water": _water(0.0), "valve_runs": _valves(), "measured_runs": [], **case}
+    window = anchor_not_before(**args)
+    assert (window.not_before, window.why_not) == expected
 
 
 def test_the_run_that_stopped_last_is_named_with_its_stop():
@@ -723,7 +751,10 @@ def test_water_found_missing_after_the_start_went_is_said_then():
     assert updates[DAY]["confidence"] == 0.4
 
 
-@pytest.mark.parametrize("found,said", [(None, True), (Withdrawal(None), False)])
+@pytest.mark.parametrize(
+    "found,said",
+    [(None, True), (Withdrawal(None), False), (Withdrawal(None, unread=True), True)],
+)
 def test_the_not_checked_note_goes_only_when_the_day_was_checked(found, said):
     note = "calibrated_sensor_not_checked:sensor_read_failed:X"
     rows = [
