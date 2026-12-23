@@ -61,13 +61,22 @@ _EXPECTED_PUBLIC_EGRESS = {
 # its closure fails the test below, so an outbound setting is judged instead of being silently
 # cut off by the default-deny policy.
 _NO_PUBLIC_EGRESS_EVIDENCE: dict[str, frozenset[str]] = {
+    # F180-N06 (ADR-0053): the graph verifies gateway users' access tokens itself
+    # (shared.security.access_tokens): JWT_PUBLIC_KEY is a PEM value and JWT_SECRET an HMAC key,
+    # not URLs; SAHOOL_ENV and SAHOOL_ALLOW_HS256_IN_PROD are switches. The hop's assertion key
+    # and its nonce store (KNOWLEDGE_GRAPH_TENANT_ASSERTION_*) are read by prefix, a redis URL
+    # on the internal network, never 443.
     "sahool-knowledge-graph": frozenset(
         {
+            "JWT_PUBLIC_KEY",
+            "JWT_SECRET",
             "KG_GRAPHQL_MAX_DEPTH",
             "KG_GRAPHQL_MAX_QUERY_BYTES",
             "KG_GRAPHQL_MAX_TOKENS",
             "KG_SQLITE_PATH",
             "SAHOOL_AGENT_TOKEN",
+            "SAHOOL_ALLOW_HS256_IN_PROD",
+            "SAHOOL_ENV",
             "SEASON_EDGE_HMAC_KEY",
         }
     ),

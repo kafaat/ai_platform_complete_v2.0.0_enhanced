@@ -94,15 +94,30 @@ def test_route_scopes_the_aggregate_to_the_callers_farms():
     assert "conn.fetch(_BULLETIN_SQL, _farm_scope(user))" in src
 
 
-def test_farm_scope_empty_means_every_farm_and_otherwise_exactly_the_listed_ones():
-    """Unhydrated (legacy) users: empty = every farm, otherwise exactly the listed ones. The
-    rule is core.authorization.farm_restriction's; the hydrated cases (owner-wide access, no
-    grant = no farm) are pinned in tests_v9/test_farm_access_scope.py."""
+def test_an_absent_farm_scope_is_refused_and_a_server_scope_is_exact():
+    """F180-N06 (ADR-0053): the scope comes from the server (``require_server_farm_scope``,
+    called inside the connection before the query). An unhydrated user is refused (503), never
+    read as "every farm"; a hydrated non-owner gets exactly its grants (none = no farm) and an
+    owner every farm. Live proof: tests_v9/test_server_farm_scope_live_pg.py."""
+    import pytest
     from api.routers.regional_bulletin import _farm_scope
     from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import HTTPException
 
-    def user(farms):
-        return UserSchema("u", "t", UserRole.WORKER, "w", farm_ids_access=farms)
+    def user(farms, *, loaded=True, role=UserRole.WORKER):
+        u = UserSchema("u", "t", role, "w", farm_ids_access=farms)
+        u.farm_scope_loaded = loaded
+        u.farm_access_all = loaded and role == UserRole.OWNER
+        return u
 
-    assert _farm_scope(user([])) is None
+    for farms in ([], ["farm_a"]):
+        with pytest.raises(HTTPException) as refused:
+            _farm_scope(user(farms, loaded=False))
+        assert (refused.value.status_code, refused.value.detail) == (503, "farm_scope_unavailable")
+    assert _farm_scope(user([])) == []
     assert _farm_scope(user(["farm_b", "", "farm_a"])) == ["farm_a", "farm_b"]
+    assert _farm_scope(user([], role=UserRole.OWNER)) is None
+    src = _RB_ROUTE.read_text(encoding="utf-8")
+    assert src.index("await require_server_farm_scope(conn, user)") < src.index(
+        "conn.fetch(_BULLETIN_SQL, _farm_scope(user))"
+    )

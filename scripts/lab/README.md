@@ -97,26 +97,27 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 34. Yield estimate from server evidence (W1-08, restricted role)
 35. Edge sync carries the verified tenant per request (W0-07, restricted role)
 36. Internal routes require a tenant assertion (W0-05, restricted role)
-37. Yield estimate is tenant-checked (W0-11, restricted role)
-38. Actuator command delivery state and v2 device acks (v238, R-C2, restricted role)
-39. Field and Water twins read the active season (restricted role)
-40. Field-season state reads its platform sources (restricted role)
-41. Historical weather ingest and replay over HTTP (two tenants, restricted role)
-42. Drawing topology validation and save on PostGIS over HTTP (restricted role)
-43. Canonical observations store (W1-11, v286, restricted role)
-44. Install pinned nats-server for the W3-01 outbox proof
-45. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
-46. Work order creates its field task and records the close outcome (G3, real-PG)
-47. Field task on an API-created field (G3, real-PG)
-48. Governed learning proposals are reviewed under RLS (G14, real-PG)
-49. Weather save refuses a point outside the field (G1, real-PG)
-50. Farm ledger deducts a named inventory batch once (G6, real-PG)
-51. Equipment maintenance schedule (real-PG, restricted role)
-52. Feasibility from a stored hourly schedule (real-PG, restricted role)
-53. Owner-bound irrigation graph publication (real-PG, restricted role)
-54. Aquifer budget allocation (restricted role)
-55. Recommendation policy read rolls back to a savepoint (restricted role)
-56. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+37. Farm scope comes from the server (F180-N06, restricted role)
+38. Yield estimate is tenant-checked (W0-11, restricted role)
+39. Actuator command delivery state and v2 device acks (v238, R-C2, restricted role)
+40. Field and Water twins read the active season (restricted role)
+41. Field-season state reads its platform sources (restricted role)
+42. Historical weather ingest and replay over HTTP (two tenants, restricted role)
+43. Drawing topology validation and save on PostGIS over HTTP (restricted role)
+44. Canonical observations store (W1-11, v286, restricted role)
+45. Install pinned nats-server for the W3-01 outbox proof
+46. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
+47. Work order creates its field task and records the close outcome (G3, real-PG)
+48. Field task on an API-created field (G3, real-PG)
+49. Governed learning proposals are reviewed under RLS (G14, real-PG)
+50. Weather save refuses a point outside the field (G1, real-PG)
+51. Farm ledger deducts a named inventory batch once (G6, real-PG)
+52. Equipment maintenance schedule (real-PG, restricted role)
+53. Feasibility from a stored hourly schedule (real-PG, restricted role)
+54. Owner-bound irrigation graph publication (real-PG, restricted role)
+55. Aquifer budget allocation (restricted role)
+56. Recommendation policy read rolls back to a savepoint (restricted role)
+57. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path
@@ -137,11 +138,11 @@ from `pg_roles`; either of the first two true fails the run. Steps, exit codes,
 switches, suites and role flags are recorded under `ci_certification_steps` in
 `lab_evidence.json`, and the verdict is `PASS` only when all of them pass.
 
-Step 35 downloads nats-server v2.15.0 from github.com into
+Step 45 downloads nats-server v2.15.0 from github.com into
 `/tmp/sahool-nats-server-v2.15.0/` and checks the sha256 that
 `notification-rollout.yml` pins. Without network to github.com, place the release
 tarball there as `nats-server.tar.gz` first: it is used only if it matches that
-digest, otherwise the step fails (and step 36 fails rather than skips).
+digest, otherwise the step fails (and step 46 fails rather than skips).
 
 ## What it does not cover
 

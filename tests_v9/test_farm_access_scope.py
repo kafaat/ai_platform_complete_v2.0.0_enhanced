@@ -31,6 +31,7 @@ from core.authorization import (  # noqa: E402
     farms_accessible_to_user,
 )
 from core.canonical_schemas import UserRole, UserSchema  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -353,7 +354,8 @@ def test_the_regional_bulletin_keeps_owner_wide_access_with_partial_grants():
     assert _farm_scope(_hydrated(UserRole.OWNER, ["farm-a"], all_farms=True)) is None
     assert _farm_scope(_hydrated(UserRole.WORKER, ["farm-a"])) == ["farm-a"]
     assert _farm_scope(_hydrated(UserRole.WORKER, [])) == [], "hydrated, no grant: no farm"
-    assert _farm_scope(_user(UserRole.WORKER)) is None, "legacy unhydrated: every farm"
+    with pytest.raises(HTTPException):  # F180-N06: unhydrated is refused, never every farm
+        _farm_scope(_user(UserRole.WORKER))
 
 
 def test_the_regional_bulletin_keeps_farm_less_fields_for_a_restricted_user():

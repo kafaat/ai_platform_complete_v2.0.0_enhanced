@@ -11,7 +11,11 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from shared.ai.rag_readiness import rag_operational_ready
-from shared.security.gateway_deps import require_authenticated_user, require_trusted_tenant
+from shared.security.gateway_deps import (
+    AssertionChannel,
+    require_authenticated_user,
+    require_internal_tenant,
+)
 from shared.tracing import configure_tracing
 
 from . import ai_generation, approval, scouting_drafts
@@ -58,6 +62,18 @@ VERSION = "2026.2-e2e-runtime"
 RAG_BASE_URL = os.getenv("RAG_BASE_URL", "http://sahool-rag-retrieval:8000")
 KNOWLEDGE_GRAPH_URL = os.getenv("KNOWLEDGE_GRAPH_URL", "http://sahool-knowledge-graph:8000")
 GUARDRAILS_URL = os.getenv("GUARDRAILS_URL", "http://sahool-guardrails-engine:8000")
+
+# F180-N06 (ADR-0053): the advisor and approval routes no longer take the tenant from a bare
+# X-Tenant-Id. Users come through the gateway, which forwards their access token (verified
+# here); a service must sign the W0-05 tenant assertion with this hop's key. No service caller
+# exists today, so the allowlist starts empty.
+ADVISOR_TENANT = AssertionChannel(
+    name="ai-agronomist",
+    key_env="AI_AGRONOMIST_TENANT_ASSERTION_KEY",
+    allowed_env="AI_AGRONOMIST_ALLOWED_CALLERS",
+    default_allowed=(),
+)
+require_advisor_tenant = require_internal_tenant(ADVISOR_TENANT)
 
 
 # جدولُ إعادة فحص التوليد بعد فشل الإقلاع. يُقرَأ ويُتحقَّق منه في `ai_generation`
@@ -179,7 +195,7 @@ async def ai_provider_snapshot() -> dict[str, Any]:
 @app.get("/v1/approvals/pending")
 async def list_pending_approvals(
     request: Request,
-    tenant: str = Depends(require_trusted_tenant),
+    tenant: str = Depends(require_advisor_tenant),
     user_id: str = Depends(require_authenticated_user),
     x_user_role: str | None = Header(default=None, alias="X-User-Role"),
 ) -> dict[str, Any]:
@@ -201,7 +217,7 @@ async def list_pending_approvals(
 async def approve_tool_request(
     req: ApprovalDecisionRequest,
     request: Request,
-    tenant: str = Depends(require_trusted_tenant),
+    tenant: str = Depends(require_advisor_tenant),
     user_id: str = Depends(require_authenticated_user),
     _role: str = Depends(require_approver_role),
 ) -> dict[str, Any]:
@@ -262,7 +278,7 @@ async def approve_tool_request(
 async def deny_tool_request(
     req: ApprovalDecisionRequest,
     request: Request,
-    tenant: str = Depends(require_trusted_tenant),
+    tenant: str = Depends(require_advisor_tenant),
     user_id: str = Depends(require_authenticated_user),
     _role: str = Depends(require_approver_role),
 ) -> dict[str, Any]:
@@ -321,7 +337,7 @@ class ApprovalResumeRequest(BaseModel):
 async def resume_approved_tool(
     req: ApprovalResumeRequest,
     request: Request,
-    tenant: str = Depends(require_trusted_tenant),
+    tenant: str = Depends(require_advisor_tenant),
     user_id: str = Depends(require_authenticated_user),
     _role: str = Depends(require_approver_role),
 ) -> dict[str, Any]:
@@ -556,7 +572,7 @@ async def _build_evidence_response(
 @app.post("/v1/query")
 async def query(
     req: AdvisorQuery,
-    x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
+    x_tenant_id: str = Depends(require_advisor_tenant),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
     authorization: Annotated[str | None, Header()] = None,
@@ -576,7 +592,7 @@ async def query(
 @app.post("/v1/chat")
 async def chat(
     req: AdvisorQuery,
-    x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
+    x_tenant_id: str = Depends(require_advisor_tenant),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
     authorization: Annotated[str | None, Header()] = None,
@@ -596,7 +612,7 @@ async def chat(
 @app.post("/v1/explain")
 async def explain(
     req: AdvisorQuery,
-    x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
+    x_tenant_id: str = Depends(require_advisor_tenant),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
     authorization: Annotated[str | None, Header()] = None,
@@ -616,7 +632,7 @@ async def explain(
 @app.post("/v1/recommend")
 async def recommend(
     req: AdvisorQuery,
-    x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
+    x_tenant_id: str = Depends(require_advisor_tenant),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
     authorization: Annotated[str | None, Header()] = None,
