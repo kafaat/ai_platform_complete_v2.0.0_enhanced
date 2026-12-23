@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **47**
-- Files scanned: **8249**
+- Files scanned: **8251**
 - Ambiguous artifacts queued: **294**
-- Unmapped artifacts queued: **3930**
+- Unmapped artifacts queued: **3931**
 
 ## Capability coverage
 

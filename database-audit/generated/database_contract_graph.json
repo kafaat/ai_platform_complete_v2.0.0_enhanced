@@ -16478,6 +16478,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_manual_execution.py",
         "services/sahool-platform/api/irrigation_reservation_adapter.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
         "services/sahool-platform/api/irrigation_source_binding.py"
@@ -17848,6 +17849,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_manual_execution.py",
         "services/sahool-platform/api/irrigation_reservation_adapter.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
         "services/sahool-platform/api/irrigation_reservation_lifecycle_worker.py",
@@ -18040,7 +18042,8 @@
     },
     {
       "code_readers": [
-        "services/sahool-platform/api/irrigation_authoritative_resolver.py"
+        "services/sahool-platform/api/irrigation_authoritative_resolver.py",
+        "services/sahool-platform/api/irrigation_manual_execution.py"
       ],
       "code_writers": [],
       "created_in": "v196_irrigation_target_binding.sql",

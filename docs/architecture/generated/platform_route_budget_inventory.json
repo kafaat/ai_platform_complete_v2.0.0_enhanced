@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 624
   },
-  "inventory_sha256": "c40cab8307290cb007c05e92d3de74eb84fa1615e69b906d5b81cad861e1c19d",
+  "inventory_sha256": "c7c44562568e5d740ec68f9a6e1e4f7e5112e4054c2ca62309281ab6b2aecd25",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "f480a808cee8254435963e166532c6e3917d003d3f2b13219d46d5d2fd0515a3"
+    "policy_sha256": "1d783fcd626ff56c8dc421cdfb10d4abed5989b696977627bef75ac809c3b739"
   },
   "routes": [
     {
@@ -2570,7 +2570,7 @@
     {
       "classification": "domain",
       "function": "get_current_commissioning_certificate",
-      "line": 147,
+      "line": 153,
       "method": "GET",
       "path": "/commissioning/systems/{system_id}/current",
       "source": "api/routers/irrigation_engineering.py"
@@ -2610,7 +2610,7 @@
     {
       "classification": "domain",
       "function": "list_manual_executions",
-      "line": 208,
+      "line": 220,
       "method": "GET",
       "path": "/manual-executions",
       "source": "api/routers/irrigation_engineering.py"
@@ -4442,7 +4442,7 @@
     {
       "classification": "domain",
       "function": "calculate_engineering",
-      "line": 70,
+      "line": 76,
       "method": "POST",
       "path": "/calculate",
       "source": "api/routers/irrigation_engineering.py"
@@ -4458,7 +4458,7 @@
     {
       "classification": "domain",
       "function": "evaluate_execution_authorization",
-      "line": 166,
+      "line": 172,
       "method": "POST",
       "path": "/commissioning/authorize",
       "source": "api/routers/irrigation_engineering.py"
@@ -4466,7 +4466,7 @@
     {
       "classification": "domain",
       "function": "issue_commissioning_certificate",
-      "line": 124,
+      "line": 130,
       "method": "POST",
       "path": "/commissioning/certificates",
       "source": "api/routers/irrigation_engineering.py"
@@ -4618,7 +4618,7 @@
     {
       "classification": "domain",
       "function": "calculate_interactive_engineering",
-      "line": 81,
+      "line": 87,
       "method": "POST",
       "path": "/interactive-calculate",
       "source": "api/routers/irrigation_engineering.py"
@@ -4674,7 +4674,7 @@
     {
       "classification": "domain",
       "function": "create_manual_execution",
-      "line": 246,
+      "line": 258,
       "method": "POST",
       "path": "/manual-executions",
       "source": "api/routers/irrigation_engineering.py"
@@ -4682,7 +4682,7 @@
     {
       "classification": "domain",
       "function": "confirm_manual_execution",
-      "line": 453,
+      "line": 537,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/confirm",
       "source": "api/routers/irrigation_engineering.py"
@@ -4690,7 +4690,7 @@
     {
       "classification": "domain",
       "function": "reconcile_manual_execution_to_water_ledger",
-      "line": 647,
+      "line": 757,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/reconcile",
       "source": "api/routers/irrigation_engineering.py"
@@ -4698,7 +4698,7 @@
     {
       "classification": "domain",
       "function": "transition_manual_execution_endpoint",
-      "line": 367,
+      "line": 379,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/transition",
       "source": "api/routers/irrigation_engineering.py"
@@ -4706,7 +4706,7 @@
     {
       "classification": "domain",
       "function": "verify_manual_execution",
-      "line": 538,
+      "line": 648,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/verify",
       "source": "api/routers/irrigation_engineering.py"
@@ -4770,7 +4770,7 @@
     {
       "classification": "domain",
       "function": "calculate_network_engineering",
-      "line": 94,
+      "line": 100,
       "method": "POST",
       "path": "/network-calculate",
       "source": "api/routers/irrigation_engineering.py"
@@ -4890,7 +4890,7 @@
     {
       "classification": "domain",
       "function": "publish_capability_graph",
-      "line": 107,
+      "line": 113,
       "method": "POST",
       "path": "/projects/{project_id}/capability-graph",
       "source": "api/routers/irrigation_engineering.py"

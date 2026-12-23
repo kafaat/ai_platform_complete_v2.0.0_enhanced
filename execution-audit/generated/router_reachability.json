@@ -1423,7 +1423,7 @@
     },
     {
       "kind": "router",
-      "line": 67,
+      "line": 73,
       "module": "services.sahool-platform.api.routers.irrigation_engineering",
       "node_id": "services.sahool-platform.api.routers.irrigation_engineering:router",
       "route_count": 13,
@@ -3387,7 +3387,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "ebfb19033378ef8d265c5e6a564106b1dd378930a8ced280ca132cbc6a8b93aa",
+  "inventory_sha256": "4422607005c42c353cb716294325eace7567ca6deeacefeab44141dbe292ce00",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4663,7 +4663,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 67,
+      "line": 73,
       "module": "services.sahool-platform.api.routers.irrigation_engineering",
       "node_id": "services.sahool-platform.api.routers.irrigation_engineering:router",
       "route_count": 13,

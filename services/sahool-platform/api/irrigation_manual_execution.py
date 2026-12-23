@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime
+from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
 from typing import Any
 
@@ -122,6 +123,17 @@ class ManualAsAppliedResult(BaseModel):
     ledger_eligible: bool
     blocking_reasons: list[str]
     as_applied_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ManualConfirmationResult(ManualAsAppliedResult):
+    """The confirm response: the as-applied truth plus what DECISION-01 did to the reservation.
+
+    ``aquifer_settlement`` is not part of the as-applied digest and is never stored in
+    ``as_applied`` (outcome measurement re-derives that digest over every stored key); it is
+    recorded on the append-only confirm event.
+    """
+
+    aquifer_settlement: dict[str, Any] | None = None
 
 
 # Owner decision (2026-10-06): an execution deviating more than 15% from the planned depth must
@@ -343,3 +355,374 @@ async def live_plan_recheck(
 class ManualExecutionConfirmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     confirmation: ManualExecutionConfirmation
+
+
+# ── DECISION-01 (owner, 2026-12-23): manual irrigation reserves and settles water ─────────────
+# A manual execution on a well field reserves its planned volume through the SAME reservation
+# authority as automatic irrigation (``reserve_authoritative_intent``: activation gate, hydraulic
+# capacity, shared-aquifer share under the aquifer lock) and settles through the SAME
+# ``settle_aquifer_reservation`` (v298 books the proven use into the budget). Nothing here is a
+# second reservation path or a second water ledger: the reservation rows are linked to the
+# execution by ``execution_ref_type='manual_execution'`` and ``execution_ref_id=execution_id``.
+#
+#   approve  → reserve the planned volume over the remaining approved window (well fields)
+#   start    → the reservation becomes ``active``; no live reservation ⇒ the start is refused
+#   confirm  → measured volume ⇒ settle (remainder released; overrun booked and flagged);
+#              estimated volume ⇒ provisional: no booking, the reservation stays held
+#   cancel   → before start, the reservation is released; after start, settlement is required
+#   no stop  → the reservation stays ``active`` and counted (budgeted rows never expire)
+MANUAL_RESERVATION_REF_TYPE = "manual_execution"
+MANUAL_RESERVATION_MODEL_VERSION = "manual-irrigation-reservation/1"
+MANUAL_RESERVATION_FLOW_PLACES = Decimal("0.0001")  # irrigation_resource_reservations numeric(14,4)
+
+FIELD_TARGET_BINDING_SQL = """
+SELECT DISTINCT project_id, target_version_id FROM irrigation_target_bindings
+WHERE tenant_id = $1::uuid AND target_type = 'field' AND target_id = $2
+  AND valid_from < $4 AND (valid_to IS NULL OR valid_to > $3)
+LIMIT 2
+"""
+
+# The execution's reservation rows, locked in a stable order, with the aquifer each was charged.
+MANUAL_RESERVATIONS_SQL = """
+SELECT r.reservation_id, r.evaluation_id, r.state, r.reserved_flow_m3h,
+       lower(r.active_interval) AS starts_at, upper(r.active_interval) AS ends_at,
+       r.aquifer_settled_proven_m3, r.aquifer_settled_budget_id,
+       e.derating_factors -> 'period_volume_budgets'
+         -> (r.resource_node_id::text) ->> 'shared_resource_id' AS shared_resource_id
+FROM irrigation_resource_reservations r
+JOIN hydraulic_capacity_evaluations e
+  ON e.evaluation_id = r.evaluation_id AND e.tenant_id = r.tenant_id
+WHERE r.tenant_id = $1::uuid AND r.execution_ref_type = 'manual_execution'
+  AND r.execution_ref_id = $2
+ORDER BY r.reservation_id
+FOR UPDATE OF r
+"""
+
+MEASURED_QUALITIES = frozenset({"measured_meter", "measured_flow"})
+
+
+class ManualReservationRefused(Exception):  # noqa: N818 — a refusal with a named reason
+    """The manual reservation step refused; ``str(exc)`` is the named reason."""
+
+
+class ManualExecutionReservationPort:
+    """The reservation adapter's request port for a MANUAL execution.
+
+    Manual irrigation is not a machine dispatch (owner decision 2026-10-06), so no outbox intent
+    is written and no execution request is created. The returned reference names the manual
+    execution that will consume the reservation.
+    """
+
+    async def request_dispatch(self, conn: Any, *, execution_ref_id: str, **_: Any) -> str:
+        return f"manual-execution:{execution_ref_id}"
+
+    async def mark_dispatch_failed(self, conn: Any, **_: Any) -> None:
+        return None
+
+
+def manual_reservation_window(row: Any, now: datetime) -> tuple[datetime, datetime, Decimal]:
+    """The reserved interval and flow: the remaining approved window carries the planned volume.
+
+    The flow is the planned volume spread over the window, rounded UP to the column's precision,
+    so the reserved volume is never below the plan (and exceeds it by < 1e-4 m³/h × window).
+    """
+    start = max(now, row["valid_from"])
+    end = row["valid_until"]
+    if end <= start:
+        raise ManualReservationRefused("EXECUTION_WINDOW_EXPIRED")
+    hours = Decimal(str((end - start).total_seconds())) / Decimal(3600)
+    flow = (Decimal(str(row["target_volume_m3"])) / hours).quantize(
+        MANUAL_RESERVATION_FLOW_PLACES, rounding=ROUND_CEILING
+    )
+    return start, end, flow
+
+
+def _reserved_m3(reservation: Any) -> Decimal:
+    seconds = Decimal(str((reservation["ends_at"] - reservation["starts_at"]).total_seconds()))
+    return (Decimal(str(reservation["reserved_flow_m3h"])) * seconds / Decimal(3600)).quantize(
+        Decimal("0.001")
+    )
+
+
+async def reserve_manual_execution(
+    conn: Any,
+    *,
+    tenant_id: str,
+    row: Any,
+    now: datetime,
+    aquifer_budget_digest: str | None = None,
+    activation_guard: Any = None,
+) -> dict[str, Any]:
+    """Reserve a well field's planned manual volume through the governed reservation entry point.
+
+    ``aquifer_budget_digest`` is the digest the plan was made from. The manual plan readback does
+    not carry one yet (IRRIGATION-MANUAL-READBACK-LACKS-HYDRAULIC-TARGET-AND-BUDGET-DIGEST-01), so
+    without it the current approved budget is read here and its digest recorded as
+    ``read_at_reservation``; the resolver re-verifies it under the aquifer lock either way.
+    """
+    from uuid import UUID
+
+    from api.irrigation_authoritative_reservation import reserve_authoritative_intent
+    from api.irrigation_reservation_adapter import CapacityNotAdmissible
+    from api.irrigation_source_binding import remaining_aquifer_allocation
+
+    start, end, flow = manual_reservation_window(row, now)
+    field_id = row["field_id"]
+    targets = await conn.fetch(FIELD_TARGET_BINDING_SQL, str(tenant_id), field_id, start, end)
+    if len(targets) != 1:
+        raise ManualReservationRefused(
+            "AQUIFER_MANUAL_HYDRAULIC_TARGET_UNBOUND"
+            if not targets
+            else "AQUIFER_MANUAL_HYDRAULIC_TARGET_AMBIGUOUS"
+        )
+    digest_source = "planned"
+    try:
+        if not (isinstance(aquifer_budget_digest, str) and aquifer_budget_digest.strip()):
+            view = await remaining_aquifer_allocation(
+                conn, tenant_id=str(tenant_id), field_id=field_id, start=start, end=end
+            )
+            if view is None or not view.operational_authority:
+                raise ManualReservationRefused("AQUIFER_APPROVED_BUDGET_REQUIRED")
+            aquifer_budget_digest = view.budget_digest
+            digest_source = "read_at_reservation"
+        outcome = await reserve_authoritative_intent(
+            conn,
+            tenant_id=UUID(str(tenant_id)),
+            project_id=targets[0]["project_id"],
+            target_type="field",
+            target_id=field_id,
+            target_version_id=targets[0]["target_version_id"],
+            requested_start=start,
+            requested_end=end,
+            requested_flow_m3h=flow,
+            execution_ref_type=MANUAL_RESERVATION_REF_TYPE,
+            execution_ref_id=str(row["execution_id"]),
+            calculation_model_version=MANUAL_RESERVATION_MODEL_VERSION,
+            execution_port=ManualExecutionReservationPort(),
+            correlation_id=UUID(str(row["execution_id"])),
+            activation_guard=activation_guard,
+            aquifer_budget_digest=aquifer_budget_digest,
+        )
+    except CapacityNotAdmissible as exc:
+        raise ManualReservationRefused(
+            exc.admission.blocking_code or "CAPACITY_NOT_ADMISSIBLE"
+        ) from exc
+    except ValueError as exc:
+        raise ManualReservationRefused(str(exc)) from exc
+    return {
+        "evaluation_id": outcome.evaluation_id,
+        "reservation_ids": list(outcome.reservation_ids),
+        "reserved_from": start.isoformat(),
+        "reserved_until": end.isoformat(),
+        "reserved_flow_m3h": str(flow),
+        "aquifer_budget_digest": aquifer_budget_digest,
+        "aquifer_budget_digest_source": digest_source,
+    }
+
+
+async def _manual_reservations(conn: Any, tenant_id: str, execution_id: str) -> list[Any]:
+    return list(await conn.fetch(MANUAL_RESERVATIONS_SQL, str(tenant_id), str(execution_id)))
+
+
+def _charged(rows: list[Any]) -> Any | None:
+    charged = [r for r in rows if r["shared_resource_id"]]
+    if len(charged) > 1:
+        raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_AMBIGUOUS")
+    return charged[0] if charged else None
+
+
+async def activate_manual_reservation(
+    conn: Any, *, tenant_id: str, execution_id: str, now: datetime
+) -> dict[str, Any]:
+    """At start: the execution's aquifer-charged reservation must be live; it becomes ``active``.
+
+    No reservation (or one never charged to the aquifer) refuses with
+    ``AQUIFER_MANUAL_RESERVATION_REQUIRED``; one whose window has closed with
+    ``AQUIFER_MANUAL_RESERVATION_LAPSED``. Nothing is written on refusal.
+    """
+    from uuid import UUID
+
+    from api.irrigation_reservation_lifecycle import transition
+
+    rows = await _manual_reservations(conn, tenant_id, execution_id)
+    charged = _charged(rows)
+    if charged is None or charged["state"] != "reserved":
+        raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_REQUIRED")
+    if charged["ends_at"] <= now:
+        raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_LAPSED")
+    live = [r for r in rows if r["state"] == "reserved"]
+    for reservation in live:
+        await transition(
+            conn,
+            tenant_id=UUID(str(tenant_id)),
+            reservation_id=reservation["reservation_id"],
+            target_state="active",
+            reason="manual_execution_started",
+            correlation_id=UUID(str(execution_id)),
+        )
+    return {
+        "evaluation_id": str(charged["evaluation_id"]),
+        "aquifer_reservation_id": str(charged["reservation_id"]),
+        "activated_reservation_ids": [str(r["reservation_id"]) for r in live],
+        "reserved_m3": str(_reserved_m3(charged)),
+    }
+
+
+async def release_manual_reservation(
+    conn: Any, *, tenant_id: str, execution_id: str, reason: str
+) -> dict[str, Any] | None:
+    """On cancellation: release the reservations not yet used; refuse to drop drawn water.
+
+    An ``active`` aquifer-charged reservation means irrigation started: it leaves only through
+    settlement (v298), so the cancellation is refused with
+    ``AQUIFER_MANUAL_SETTLEMENT_REQUIRED`` and the operator confirms the measured use instead.
+    """
+    from uuid import UUID
+
+    from api.irrigation_reservation_lifecycle import transition
+
+    rows = await _manual_reservations(conn, tenant_id, execution_id)
+    if not rows:
+        return None
+    charged = _charged(rows)
+    if charged is not None and charged["state"] == "active":
+        raise ManualReservationRefused("AQUIFER_MANUAL_SETTLEMENT_REQUIRED")
+    released = []
+    for reservation in rows:
+        if reservation["state"] in ("reserved", "active"):
+            await transition(
+                conn,
+                tenant_id=UUID(str(tenant_id)),
+                reservation_id=reservation["reservation_id"],
+                target_state="cancelled",
+                reason=reason,
+                correlation_id=UUID(str(execution_id)),
+            )
+            released.append(str(reservation["reservation_id"]))
+    return {"released_reservation_ids": released, "reason": reason}
+
+
+async def settle_manual_execution(
+    conn: Any,
+    *,
+    tenant_id: str,
+    execution_id: str,
+    as_applied: ManualAsAppliedResult,
+    emergency_reason: str | None = None,
+) -> dict[str, Any] | None:
+    """At confirm: book measured use against the reservation, or keep it held. Idempotent.
+
+    * measured (meter or measured flow) — ``settle_aquifer_reservation`` books the volume into the
+      budget and releases the reservation, so the unused remainder returns to the share. Use above
+      the reservation is booked in full and flagged ``MANUAL_USE_EXCEEDED_RESERVATION``.
+    * use above the aquifer share — v170 refuses the booking (``AQUIFER_PROVEN_USE_EXCEEDS_SHARE``).
+      The reservation stays ``active`` and counted, the measured volume is returned and recorded
+      on the execution's append-only event, flagged ``AQUIFER_SHARE_EXCEEDED``: never hidden,
+      never booked as less than it was. Owner reconciliation follows.
+    * estimated, declared or missing volume — ``provisional_unconfirmed``: an estimate is never
+      booked as proven use; the reservation stays held until reconciled.
+    * a repeated call on a settled reservation writes nothing and returns ``replayed``.
+    * no reservation — ``None``, or for an emergency start the unreserved use is recorded as a
+      documented exception pending reconciliation.
+    """
+    from uuid import UUID
+
+    from api.irrigation_reservation_lifecycle import transition
+    from api.irrigation_source_binding import settle_aquifer_reservation
+
+    volume = Decimal(str(as_applied.actual_volume_m3))
+    measured = as_applied.quality in MEASURED_QUALITIES
+    rows = await _manual_reservations(conn, tenant_id, execution_id)
+    charged = _charged(rows)
+    if charged is None:
+        if emergency_reason is None:
+            return None
+        return {
+            "status": "exception_unreserved_pending_reconciliation",
+            "emergency_reason": emergency_reason,
+            "volume_m3": str(volume),
+            "volume_basis": "measured" if measured else "estimated",
+            "quality": as_applied.quality,
+            "flags": ["AQUIFER_EMERGENCY_UNRESERVED_USE"],
+        }
+    reserved = _reserved_m3(charged)
+    base = {
+        "aquifer_reservation_id": str(charged["reservation_id"]),
+        "evaluation_id": str(charged["evaluation_id"]),
+        "shared_resource_id": charged["shared_resource_id"],
+        "reserved_m3": str(reserved),
+        "quality": as_applied.quality,
+    }
+    if charged["state"] == "released" and charged["aquifer_settled_proven_m3"] is not None:
+        return {
+            **base,
+            "status": "replayed",
+            "proven_m3": str(charged["aquifer_settled_proven_m3"]),
+            "budget_id": str(charged["aquifer_settled_budget_id"]),
+        }
+    flags = []
+    if volume > reserved:
+        flags.append("MANUAL_USE_EXCEEDED_RESERVATION")
+    if charged["state"] != "active":
+        if emergency_reason is None or charged["state"] != "reserved":
+            raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_NOT_ACTIVE")
+        # An emergency start past a lapsed reservation: the row is still counted (budgeted rows
+        # never expire) and the use is a documented exception awaiting reconciliation.
+        return {
+            **base,
+            "status": "exception_unactivated_pending_reconciliation",
+            "emergency_reason": emergency_reason,
+            "volume_m3": str(volume),
+            "volume_basis": "measured" if measured else "estimated",
+            "reservation_held": True,
+            "flags": [*flags, "AQUIFER_EMERGENCY_UNRESERVED_USE"],
+        }
+    if not measured:
+        return {
+            **base,
+            "status": "provisional_unconfirmed",
+            "estimated_m3": str(volume),
+            "reservation_held": True,
+            "flags": flags,
+        }
+    try:
+        settled = await settle_aquifer_reservation(
+            conn,
+            tenant_id=str(tenant_id),
+            reservation_id=charged["reservation_id"],
+            proven_m3=volume,
+            correlation_id=UUID(str(execution_id)),
+        )
+    except ValueError as exc:
+        if str(exc) != "AQUIFER_PROVEN_USE_EXCEEDS_SHARE":
+            raise ManualReservationRefused(str(exc)) from exc
+        return {
+            **base,
+            "status": "pending_share_exceeded",
+            "measured_m3": str(volume),
+            "reservation_held": True,
+            "flags": [*flags, "AQUIFER_SHARE_EXCEEDED"],
+        }
+    for reservation in rows:
+        if (
+            reservation["state"] == "active"
+            and reservation["reservation_id"] != charged["reservation_id"]
+        ):
+            await transition(
+                conn,
+                tenant_id=UUID(str(tenant_id)),
+                reservation_id=reservation["reservation_id"],
+                target_state="released",
+                reason="manual_execution_settled",
+                correlation_id=UUID(str(execution_id)),
+            )
+    return {
+        **base,
+        "status": "settled",
+        "proven_m3": str(settled.proven_m3),
+        "budget_id": settled.budget_id,
+        "budget_used_m3_after": str(settled.used_m3_after),
+        "released_unused_m3": str(max(Decimal(0), reserved - volume)),
+        "overrun_m3": str(max(Decimal(0), volume - reserved)),
+        "flags": flags,
+    }

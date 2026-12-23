@@ -137,7 +137,7 @@ historical_weather_daily,v209_historical_weather_sor.sql,213,True,True,True,True
 hourly_energy_envelopes,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0
 hourly_irrigation_mpc_actions,v179_hourly_energy_aware_irrigation_mpc.sql,184,True,True,True,True,True,,1,1,1,True,False,0,1
 hourly_irrigation_mpc_schedules,v179_hourly_energy_aware_irrigation_mpc.sql,184,True,True,True,True,True,,1,1,1,True,False,2,2
-hydraulic_capacity_evaluations,v195_irrigation_capacity_reservation_core.sql,200,True,True,False,False,True,,0,0,0,False,True,3,1
+hydraulic_capacity_evaluations,v195_irrigation_capacity_reservation_core.sql,200,True,True,False,False,True,,0,0,0,False,True,4,1
 imagery_automation_fields,v9_automation_persistence.sql,7,True,True,False,False,True,v9_automation_persistence.sql,0,0,0,False,True,7,0
 inspection_evidence_versions,v274_inspection_evidence_versions.sql,260,True,True,True,True,True,,2,2,2,True,False,1,1
 inspection_handoffs,v275_inspection_handoffs.sql,261,True,True,True,True,True,,2,2,2,True,False,2,1
@@ -183,13 +183,13 @@ irrigation_pump_curve_points,v171_pump_hydraulic_network_capability.sql,176,True
 irrigation_pumps,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,1,0
 irrigation_pv_arrays,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_resource_reservation_events,v195_irrigation_capacity_reservation_core.sql,200,True,True,False,False,True,,0,0,0,False,True,1,1
-irrigation_resource_reservations,v195_irrigation_capacity_reservation_core.sql,200,True,True,False,False,True,,0,0,0,False,True,4,2
+irrigation_resource_reservations,v195_irrigation_capacity_reservation_core.sql,200,True,True,False,False,True,,0,0,0,False,True,5,2
 irrigation_runs,v136_irrigation_runs.sql,142,True,True,True,True,True,,1,1,1,True,False,3,1
 irrigation_schedules,v25_irrigation.sql,29,True,True,False,False,True,,0,0,0,False,True,6,3
 irrigation_sprinkler_packages,v173_sprinkler_runoff_capability.sql,178,True,True,False,False,True,,0,0,0,False,True,1,0
 irrigation_sprinkler_zones,v173_sprinkler_runoff_capability.sql,178,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_system_specifications,v185_vendor_neutral_irrigation_engineering_workspace.sql,190,True,True,True,True,True,,1,1,1,True,False,0,2
-irrigation_target_bindings,v196_irrigation_target_binding.sql,201,True,True,True,True,True,,1,1,1,True,False,1,0
+irrigation_target_bindings,v196_irrigation_target_binding.sql,201,True,True,True,True,True,,1,1,1,True,False,2,0
 irrigation_valves,v25_irrigation.sql,29,True,True,False,False,True,,0,0,0,False,True,5,2
 irrigation_water_allocations,v170_water_source_well_digital_twin.sql,175,True,True,False,False,True,,0,0,0,False,True,1,1
 irrigation_water_ledger_reconciliations,v184_irrigation_closed_loop_runtime_reconciliation.sql,189,True,True,True,True,True,,1,1,1,True,False,1,2

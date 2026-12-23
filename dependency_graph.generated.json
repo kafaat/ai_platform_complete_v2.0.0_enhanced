@@ -1,5 +1,5 @@
 {
-  "edge_count": 1355,
+  "edge_count": 1358,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -4762,6 +4762,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/irrigation_manual_execution.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://hydraulic_capacity_evaluations",
+      "to": "db://hydraulic_capacity_evaluations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/irrigation_reservation_adapter.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5252,6 +5262,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/irrigation_manual_execution.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_resource_reservations",
+      "to": "db://irrigation_resource_reservations",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/irrigation_reservation_adapter.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5393,6 +5413,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/irrigation_authoritative_resolver.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_target_bindings",
+      "to": "db://irrigation_target_bindings",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/irrigation_manual_execution.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13570,7 +13600,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 742,
+    "READS": 745,
     "ROUTES_TO": 87,
     "WRITES": 454
   },
@@ -13587,8 +13617,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1197,
-      "resolved": 1196,
+      "observed": 1200,
+      "resolved": 1199,
       "unresolved_component_paths": 0
     }
   }
