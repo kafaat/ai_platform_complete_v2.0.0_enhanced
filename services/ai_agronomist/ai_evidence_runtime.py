@@ -985,6 +985,8 @@ def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
         if isinstance(source, dict):
             lines.append(f"  - {label}: {_source_count(source.get('total'))}.")
 
+    lines.append(_outcome_memory_line(pack.get("outcomes_context")))
+
     readiness = pack.get("readiness") or {}
     if isinstance(readiness, dict):
         warnings = readiness.get("warnings") or []
@@ -997,6 +999,45 @@ def _ai_context_memory_lines(pack: dict[str, Any] | None) -> list[str]:
         if warnings:
             lines.append("  - تحذيرات الجاهزية: " + "؛ ".join(str(w)[:180] for w in warnings[:4]))
     return lines
+
+
+def _outcome_memory_line(outcomes: Any) -> str:
+    """CLOSED-LOOP (CL-02): what happened after this field's past recommendations.
+
+    The numbers are decision-service's reconciled outcomes as received (the platform passes them
+    through without recomputing). Decided outcomes are reported as decided; undecided ones stay
+    undecided and never count as success or failure; no rate is shown without a decided outcome.
+    It is history for the model to weigh, not a causal claim and not an instruction to change any
+    rate or policy (causal_claim_permitted and learning_auto_adjust_permitted stay false).
+    """
+    if not isinstance(outcomes, dict) or not outcomes.get("available"):
+        reason = outcomes.get("unavailable_reason") if isinstance(outcomes, dict) else None
+        suffix = f" ({reason})" if reason else ""
+        return f"  - نتائج التوصيات السابقة: غير متاحة{suffix}؛ لا يُستنتج منها نجاحٌ ولا فشل."
+    summary = outcomes.get("summary") or {}
+    by_kind = summary.get("by_kind") if isinstance(summary, dict) else None
+    by_kind = {} if by_kind is None else by_kind
+    if not isinstance(summary, dict) or not isinstance(by_kind, dict):
+        # A malformed block is not evidence: say it as unavailable, never as success or failure.
+        return (
+            "  - نتائج التوصيات السابقة: غير متاحة (outcome_payload_malformed)؛ "
+            "لا يُستنتج منها نجاحٌ ولا فشل."
+        )
+    success = _source_count(by_kind.get("success"))
+    failure = _source_count(by_kind.get("failure"))
+    unknown = _source_count(by_kind.get("unknown"))
+    if success + failure == 0:
+        decided = "لا نتيجة محسومة بعد، فلا معدّل نجاح"
+    else:
+        rate = summary.get("success_rate")
+        finite = isinstance(rate, (int, float)) and math.isfinite(rate)
+        rate_ar = f"{round(float(rate) * 100)}%" if finite else "غير محسوب"
+        decided = f"محسومة {success + failure}: نجحت {success} وفشلت {failure} (معدّل {rate_ar})"
+    return (
+        f"  - نتائج التوصيات السابقة لهذا الحقل (من سجلّ القرار): {decided}؛ "
+        f"غير محسومة {unknown}. سجلٌّ تاريخيّ يُوزَن مع بقيّة الأدلة، لا إثباتٌ سببيّ "
+        "ولا يغيّر معدّلاً أو سياسة تلقائياً؛ وإذا فشلت توصيةٌ مماثلة سابقاً فاذكر ذلك."
+    )
 
 
 def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
@@ -1017,10 +1058,15 @@ def _field_memory_evidence_ids(pack: dict[str, Any] | None) -> list[str]:
         ("drawing_context", "drawings"),
         ("alerts_context", "alerts"),
         ("recommendations_context", "saved-advice"),
+        ("outcomes_context", "outcomes"),
     ):
         source = pack.get(key) or {}
         if isinstance(source, dict) and _source_count(source.get("total")) > 0:
-            ids.append(f"field-memory:{field_id}:{label}:{_source_count(source.get('total'))}")
+            ref = f"field-memory:{field_id}:{label}:{_source_count(source.get('total'))}"
+            fingerprint = source.get("evidence_fingerprint")
+            if isinstance(fingerprint, str) and fingerprint.isalnum():
+                ref += f":{fingerprint[:16]}"  # CL-04: which outcome set, not only how many
+            ids.append(ref)
     return ids[:20]
 
 

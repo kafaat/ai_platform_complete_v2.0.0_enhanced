@@ -109,3 +109,41 @@ def test_cold_concurrency_shutdown_and_restart_measured_in_backends():
         assert await _wait_for(url, name, 0) == 0
 
     asyncio.run(scenario())
+
+
+@pytest.mark.integration
+def test_readiness_says_durable_only_while_the_database_answers(monkeypatch):
+    """ADV-09 on a real pool: durable after SELECT 1, not ready once that statement fails."""
+    url = _database_url()
+    monkeypatch.syspath_prepend(os.path.dirname(HIL_PATH))
+    hil = _load_hil()
+    monkeypatch.setitem(sys.modules, "human_in_loop", hil)
+    path = os.path.join(os.path.dirname(HIL_PATH), "routers", "health.py")
+    spec = importlib.util.spec_from_file_location("_guardrails_health_live_pg", path)
+    health = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(health)
+    monkeypatch.setattr(health, "_require_service_token_ready", lambda: None)
+    monkeypatch.setenv("DATABASE_URL", url)
+
+    ran: list[str] = []
+
+    async def watch(conn):  # the statements the real connection sends
+        conn.add_query_logger(lambda record: ran.append(record.query))
+
+    async def ready(*, closed: bool):
+        import asyncpg
+
+        pool = await asyncpg.create_pool(url, min_size=1, max_size=1, init=watch)
+        hil.DATABASE_URL, hil._pool = url, pool
+        if closed:
+            await pool.close()
+        try:
+            return await health.readyz()
+        finally:
+            await pool.close()
+
+    assert asyncio.run(ready(closed=False)) == {"status": "ready", "human_review": "durable"}
+    assert "SELECT 1" in ran, "durable is said only after the database answered"
+    with pytest.raises(health.HTTPException) as down:
+        asyncio.run(ready(closed=True))
+    assert (down.value.status_code, down.value.detail["reason"]) == (503, "db")

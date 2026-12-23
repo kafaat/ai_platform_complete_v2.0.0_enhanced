@@ -412,7 +412,7 @@ function BotMessage({ msg, isLatest }: { msg: Msg; isLatest: boolean; key?: Reac
               className={`p-1.5 rounded-lg transition-colors ${disliked ? 'text-red-500 bg-red-50' : 'text-slate-400 hover:bg-slate-100'}`}>
               <ThumbsDown className="w-3.5 h-3.5" />
             </button>
-            <button onClick={copy}
+            <button type="button" aria-label="نسخ الإجابة" onClick={copy}
               className={`p-1.5 rounded-lg transition-colors ${copied ? 'text-emerald-600' : 'text-slate-400 hover:bg-slate-100'}`}>
               <Copy className="w-3.5 h-3.5" />
             </button>
@@ -724,11 +724,11 @@ function AdvisorConversation({ expectedAuthScope }: { expectedAuthScope?: string
               <ChevronDown className="w-3 h-3 text-slate-400 absolute left-2 pointer-events-none" />
             </div>
           )}
-          <button onClick={() => send('ما حالة مزرعتي الآن؟')}
+          <button type="button" aria-label="تحديث حالة المزرعة" onClick={() => send('ما حالة مزرعتي الآن؟')}
             className="p-2 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-emerald-600 transition-colors" title="تحديث">
             <RefreshCw className="w-4 h-4" />
           </button>
-          <button onClick={clear} disabled={loading}
+          <button type="button" aria-label="مسح المحادثة" onClick={clear} disabled={loading}
             className="p-2 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors" title="مسح">
             <Trash2 className="w-4 h-4" />
           </button>
@@ -770,7 +770,7 @@ function AdvisorConversation({ expectedAuthScope }: { expectedAuthScope?: string
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4" role="log" aria-live="polite" aria-relevant="additions" aria-label="محادثة المستشار">
         {messages.map((msg) => (
           msg.role === 'user' ? (
             <div key={msg.id} className="flex gap-3 justify-start flex-row-reverse">
@@ -793,7 +793,7 @@ function AdvisorConversation({ expectedAuthScope }: { expectedAuthScope?: string
           </button>
         )}
         {loading && (
-          <div className="flex gap-3">
+          <div className="flex gap-3" role="status" aria-live="polite">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center shrink-0">
               <Bot className="w-4 h-4 text-emerald-600" />
             </div>
@@ -838,11 +838,12 @@ function AdvisorConversation({ expectedAuthScope }: { expectedAuthScope?: string
           className="flex items-center gap-2">
           <div className="flex-1 relative">
             <input ref={inputRef} type="text" value={input} onChange={e => setInput(e.target.value)}
+              aria-label="سؤال للمستشار الزراعي"
               placeholder="اسأل عن NDVI، الري، الآفات، التسميد، WOFOST..."
               className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all pr-4"
               disabled={loading} />
           </div>
-          <button type="submit" disabled={loading || !input.trim()}
+          <button type="submit" aria-label="إرسال السؤال" disabled={loading || !input.trim()}
             className="w-11 h-11 flex items-center justify-center bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 disabled:opacity-40 transition-colors shadow-md shrink-0">
             {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
           </button>

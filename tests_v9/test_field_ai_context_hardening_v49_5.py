@@ -66,7 +66,9 @@ def test_v49_5_ai_context_has_freshness_and_provenance_cards():
     assert "_source_provenance" in src
     assert "evidence_freshness_score" in src
     assert "evidence_provenance" in src
-    assert "source" in src and "confidence" in src
+    # The record the blocks share moved out of the router (router size ceiling).
+    shared = (ROUTER.parents[1] / "field_context.py").read_text(encoding="utf-8")
+    assert '"source": source' in shared and '"confidence": confidence' in shared
 
 
 def test_v49_5_recommendation_outcome_rls_migration_contract():

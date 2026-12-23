@@ -272,6 +272,13 @@ def test_cue_matching_respects_latin_word_starts():
     assert advisory._extract_crop("والقمح فيه حشرات", {}) == "wheat", "clitic-prefixed crop missed"
 
 
+def _async(fn):
+    async def call(prompt):
+        return fn(prompt)
+
+    return call
+
+
 def _local_generation(monkeypatch, *, generate, has_docs=True):
     """The actual request model, endpoint, RAG function and prompt; model/storage are fakes.
 
@@ -293,6 +300,7 @@ def _local_generation(monkeypatch, *, generate, has_docs=True):
         "_is_refusal_answer",
         "_source_citation",
         "_validate_tenant_id",
+        "_generate_with_deadline",
     }
     constants = {"_NO_KNOWLEDGE_AR", "_GROUNDED_PROMPT", "_TENANT_RE"}
     nodes = []
@@ -338,7 +346,9 @@ def _local_generation(monkeypatch, *, generate, has_docs=True):
         "_llm": object(),
         "_vectorstore": object(),
         "init_vectorstore": Store,
-        "init_llm": lambda: types.SimpleNamespace(invoke=generate),
+        # ADV-06: generation is the model's async call under the service deadline.
+        "init_llm": lambda: types.SimpleNamespace(ainvoke=_async(generate)),
+        "GENERATION_TIMEOUT_S": 5.0,
         "init_retry": types.SimpleNamespace(
             assert_legacy_encoder_hits=lambda *_: None, InitNotReady=RuntimeError
         ),
