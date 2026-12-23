@@ -32,7 +32,7 @@
       "raw": 3694
     },
     "test_dependency_files": 2337,
-    "test_dependency_edges": 7370,
+    "test_dependency_edges": 7373,
     "test_dependency_bounded_files": 1366,
     "test_dependency_unresolved_relations": 22
   },
@@ -101025,32 +101025,47 @@
         {
           "source": "conftest.py",
           "kind": "import",
-          "line": 195
+          "line": 200
+        },
+        {
+          "source": "services/sahool-platform/api/__init__.py",
+          "kind": "import",
+          "line": 225
         },
         {
           "source": "services/sahool-platform/api/irrigation_manual_execution.py",
           "kind": "import",
-          "line": 504
+          "line": 508
         },
         {
           "source": "services/sahool-platform/api/irrigation_reservation_lifecycle.py",
           "kind": "import",
-          "line": 559
+          "line": 563
         },
         {
           "source": "services/sahool-platform/api/irrigation_source_binding.py",
           "kind": "import",
-          "line": 287
+          "line": 291
+        },
+        {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 225
         },
         {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
-          "line": 195
+          "line": 200
         },
         {
           "source": "services/sahool-platform/api/routers/irrigation_engineering.py",
           "kind": "import",
-          "line": 195
+          "line": 200
+        },
+        {
+          "source": "services/sahool-platform/core/canonical_schemas.py",
+          "kind": "import",
+          "line": 233
         },
         {
           "source": "tests_v9/test_aquifer_budget_live_pg.py",
