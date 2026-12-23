@@ -38375,7 +38375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e07dabcc9561e59c89f68aaedca0c31e1286d4541383152d3c79161880307f18"
+          "content": "180a239c34b48b61dc18bba030c311d5567e93207cef13ce420ef47d6a47ac71"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_closed_loop_runtime.py",
