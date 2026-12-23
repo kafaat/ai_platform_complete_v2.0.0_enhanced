@@ -27725,7 +27725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a18f32d1e204d92a56c7358beab4bcdf03587f37a48a806dce2744b676f14f32"
+          "content": "83625b405cb401e813f44c4f4e562eb76de384e945becddf815b44c5bdaa87a3"
         }
       ],
       "name": "services/sahool-platform/api/canonical_well_capability.py",
@@ -30425,7 +30425,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4d853b43b7e21b5e128a46a5ef7b01ae0069e8362f4979cf9027e0f5e148517b"
+          "content": "9391ff38e7b0a23a5da89a6d0a10c530dfe21f03356f075f0477125b3cb646fb"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation.py",
@@ -41145,7 +41145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a15e513c46b5f1ca8e991e6ffa8aff765351ee4ee0279dd82be564963d0c8b0b"
+          "content": "c9fbc6d6956818dffaa2ce5269b2adecf7fd36abdde381fd8e69c96c57e784a7"
         }
       ],
       "name": "services/sahool-platform/tests/test_water_quality_samples.py",

@@ -11117,3 +11117,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 ## GEO-ML-W1-LIVE-SOURCE-QUALIFICATION-01
 
 - **الحالة:** open — مسار W1 يقيس المدخلات الاصطناعية وترتيبها الزماني والمكاني. يلزم إيصال A9 مرتبط بالرأس وقياس مصادر زراعية مأذون بها لتقييم الاعتماد الحي. [العقد ونطاقه](../../docs/architecture/GEO_ML_W1_AR.md).
+
+## WAT-11-WATER-QUALITY-ENTRY-UI — لا شاشة تسجّل نتيجة مختبر لجودة مياه مصدر الريّ
+
+- **الحالة:** open — دَين واجهة مُعلَن، لا تغطية مدّعاة. إعفاؤه مؤقّت في `config/endpoint_ui_coverage_waivers.json` وينقضي في 2027-03-31.
+- **المصدر:** المسار `POST /api/v1/irrigation/water-sources/{source_id}/quality-samples` في `services/sahool-platform/api/routers/irrigation.py` (كاتب WAT-11 المخوَّل، #2001). لا مستدعٍ له في `frontend/src` ولا في `mobile`.
+- **الأثر:** نتيجة المختبر تُسجَّل اليوم عبر الواجهة البرمجيّة وحدها، فلا يستطيع المهندس الزراعيّ إدخالها من الواجهة.
+- **شرط القبول:** نموذج في صفحة مصدر الماء يرسل العيّنة ويعرض رفض الخادم (تعارض SAR، أو تاريخ غير معقول، أو درجة قرار بلا مختبر وتقرير) كما هو، مع اختبار واجهة.

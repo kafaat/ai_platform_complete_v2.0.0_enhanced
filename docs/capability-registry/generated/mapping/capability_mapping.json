@@ -32,7 +32,7 @@
       "raw": 3693
     },
     "test_dependency_files": 2338,
-    "test_dependency_edges": 7368,
+    "test_dependency_edges": 7369,
     "test_dependency_bounded_files": 1368,
     "test_dependency_unresolved_relations": 22
   },
@@ -14574,7 +14574,7 @@
         },
         {
           "path": "tests_v9/test_water_quality_writer_live_pg.py",
-          "score": 19,
+          "score": 20,
           "signals": [
             "path:water quality",
             "content:water quality",
@@ -115134,6 +115134,11 @@
           "source": "services/sahool-platform/api/main.py",
           "kind": "import",
           "line": 40
+        },
+        {
+          "source": "services/sahool-platform/core/authorization.py",
+          "kind": "import",
+          "line": 256
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
