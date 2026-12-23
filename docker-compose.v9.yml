@@ -1128,7 +1128,8 @@ services:
       MCP_WEATHER_URL: http://sahool-weather-mcp:8000
       MCP_WOFOST_URL: http://sahool-wofost-mcp:8000
       MCP_MARKET_URL: http://sahool-market-mcp:8000
-      LOCAL_AI_RAG_URL: ${LOCAL_AI_RAG_URL:-http://sahool-local-ai-rag:8000}
+      # RAG-01: general advice asks the evidence-policy owner, never local-ai-rag directly.
+      AI_AGRONOMIST_URL: ${AI_AGRONOMIST_URL:-http://sahool-ai-agronomist:8000}
       SAHOOL_AGENT_TOKEN: ${SAHOOL_AGENT_TOKEN:?SAHOOL_AGENT_TOKEN required}
       # W0-05: the platform's internal routes need a tenant assertion signed with this key.
       PLATFORM_TENANT_ASSERTION_KEY: ${PLATFORM_TENANT_ASSERTION_KEY:?PLATFORM_TENANT_ASSERTION_KEY required}

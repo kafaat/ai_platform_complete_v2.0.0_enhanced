@@ -518,7 +518,7 @@
       "protocol": "http",
       "relation": "CALLS",
       "resource": "compose-env-url",
-      "to": "local-ai-rag",
+      "to": "ai_agronomist",
       "to_kind": "component"
     },
     {

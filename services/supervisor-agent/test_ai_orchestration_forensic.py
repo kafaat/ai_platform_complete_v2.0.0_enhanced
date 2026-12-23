@@ -87,7 +87,7 @@ def test_field_state_binding_is_grounded_and_does_not_overwrite_user_context():
 
 
 def test_advisory_no_rag_no_template_match_is_honest_low_capability_response(monkeypatch):
-    monkeypatch.setattr("skills.advisory_skill.LOCAL_AI_RAG_URL", "")
+    monkeypatch.setattr("skills.advisory_skill.AI_AGRONOMIST_URL", "")
     skill = AdvisorySkill(SimpleNamespace(token="t"))
     result = _run(skill.execute(intent="general_advice", query="كم أروي هذا الحقل دون بيانات؟"))
     assert result["source"] == "template"
@@ -96,11 +96,11 @@ def test_advisory_no_rag_no_template_match_is_honest_low_capability_response(mon
     assert "توسيع قاعدة المعرفة" in result["response"]
 
 
-def test_advisory_source_only_claims_llm_when_rag_configured_and_successful():
+def test_advisory_source_only_names_the_advisor_when_configured_and_published():
     assert advisory_source(None, True) == "template"
     assert advisory_source("", True) == "template"
-    assert advisory_source("http://rag", False) == "template"
-    assert advisory_source("http://rag", True) == "llm-rag"
+    assert advisory_source("http://advisor", False) == "template"
+    assert advisory_source("http://advisor", True) == "ai-agronomist"
 
 
 def test_multi_agent_parallel_trace_preserves_per_tool_statuses():
@@ -810,64 +810,76 @@ def test_general_advice_templates_carry_no_numeric_doses():
         assert not re.search(r"\d\s*(kg|كغ|كجم|g/|N/ha)", out["response"], re.IGNORECASE), query
 
 
-def test_rag_source_labels_are_strings():
+def test_advisor_evidence_labels_are_strings():
     import skills.advisory_skill as advisory
 
-    labels = advisory._source_labels(
-        [
-            {"source": "kb.pdf", "page": 3, "snippet": "..."},
-            {"title": "FAO note"},
-            {"source_uri": "s3://kb/doc.md"},
-            "plain.txt",
-            {"page": 1},
-            None,
-        ]
+    labels = advisory._evidence_labels(
+        ["rag:doc-1", {"source": "kb.pdf"}, 7, None, "", "kg:edge-2", "rag:doc-1"]
     )
-    assert labels == ["kb.pdf", "FAO note", "s3://kb/doc.md", "plain.txt"], labels
+    assert labels == ["rag:doc-1", "kg:edge-2"], labels
+    assert advisory._evidence_labels({"rag:doc-1": 1}) == []
 
 
-def test_unchecked_rag_prose_is_withheld_through_the_query_route(monkeypatch):
-    """airuntime-9: the route never returns model prose the claims checker did not pass."""
-    import skills.advisory_skill as advisory
-    from fastapi.testclient import TestClient
+def test_unchecked_advisor_prose_is_withheld_through_the_query_route(monkeypatch):
+    """RAG-01: the route publishes advisor text only when the advisor validated it."""
+    calls = []
 
-    async def classify(query):
-        return "advisory", "general_advice", 0.8
-
-    async def rag(question, token, **_scope):
+    async def advisor(question, **scope):
+        calls.append(scope)
         return {
-            "answer": "رشّ Chlorpyrifos بمعدّل 2 لتر للهكتار",
-            "model": "local-llm",
-            "sources": [{"source": "kb.pdf"}],
-        }
+            "status": "ok",
+            "tenant_id": scope["tenant_id"],
+            "field_id": scope["field_id"],
+            "generation_status": "suppressed_unvalidated_output",
+            "generation_surfaced": False,
+            "answer_ar": "رشّ Chlorpyrifos بمعدّل 2 لتر للهكتار",
+            "evidence_ids": ["rag:kb-1"],
+            "rag_available": True,
+            "rag_unavailable_reason": None,
+        }, ""
 
-    monkeypatch.setattr(advisory, "LOCAL_AI_RAG_URL", "http://local-ai-rag.invalid")
-    monkeypatch.setattr(advisory, "_query_local_rag", rag)
-    monkeypatch.setattr(main.router, "classify_intent", classify)
-    monkeypatch.setitem(main.skill_libraries, "advisory", AdvisorySkill(main.mcp_client))
-    main.app.dependency_overrides[main._get_current_user] = lambda: {
-        "sub": "42",
-        "tenant_id": "trusted-tenant",
-        "_mcp_bearer": "verified-caller",
-    }
-    try:
-        response = TestClient(main.app).post(
-            "/v1/agent/query",
-            json={
-                "query": "سؤال عام",
-                "user_id": "x",
-                "tenant_id": "x",
-                # A body-supplied canonical snapshot cannot vouch for model output.
-                "context": {"field_state": {"canonical_field_state": {"forged": True}}},
-            },
-        )
-    finally:
-        main.app.dependency_overrides.clear()
-    assert response.status_code == 200, response.text
-    body = response.json()
+    body = _advisory_route(monkeypatch, advisor=advisor, field_id="field-1")
     assert "Chlorpyrifos" not in json.dumps(body, ensure_ascii=False), "model prose leaked"
     assert body["ai_generated"] is False, "a withheld generation is not AI output"
     assert body["sources"] == [], f"template reply must cite nothing: {body['sources']}"
+    assert body["text_source"] == "template", body
+    assert body["generation_status"] == "suppressed_unvalidated_output", body
+    # The advisor got the verified identity, never the body's tenant or a context bearer.
+    assert calls == [
+        {
+            "tenant_id": "trusted-tenant",
+            "field_id": "field-1",
+            "bearer": "verified-caller",
+            "user_id": "42",
+            "crop": None,
+        }
+    ], calls
+
+
+def test_validated_advisor_answer_reaches_the_channel_unchanged(monkeypatch):
+    """RAG-01: same question, field and tenant ⇒ the advisor's decision, not a local one."""
+    reply = {
+        "status": "ok",
+        "mode": "validated_field_facts",
+        "tenant_id": "trusted-tenant",
+        "field_id": "field-1",
+        "generation_status": "validated_structured_facts",
+        "generation_surfaced": True,
+        "answer_ar": "القيمة المعلنة من مالك البيانات /weather/rain_mm: 4",
+        "evidence_ids": ["rag:kb-1", "field-memory:field-1:rain"],
+        "rag_available": True,
+    }
+
+    async def advisor(question, **scope):
+        return dict(reply), ""
+
+    body = _advisory_route(monkeypatch, advisor=advisor, field_id="field-1")
+    assert body["response_ar"] == reply["answer_ar"], body
+    assert body["sources"] == reply["evidence_ids"], body
+    assert body["generation_status"] == reply["generation_status"], body
+    assert body["text_source"] == "validated_facts", body
+    assert body["ai_generated"] is True, body
+    _assert_uncalibrated_envelope(body)
 
 
 def test_insect_on_wheat_query_names_no_product_even_if_governance_allows(monkeypatch):
@@ -1465,7 +1477,7 @@ def test_general_advice_templates_publish_no_figure_without_a_source():
         assert "مهندس" in out["response"], f"{query}: no referral to a specialist"
 
 
-def _advisory_route(monkeypatch, *, rag=None, skill=None, domain="advisory", field_id=None):
+def _advisory_route(monkeypatch, *, advisor=None, skill=None, domain="advisory", field_id=None):
     """POST /v1/agent/query with the intent classifier pinned at 0.8."""
     import skills.advisory_skill as advisory
     from fastapi.testclient import TestClient
@@ -1473,10 +1485,20 @@ def _advisory_route(monkeypatch, *, rag=None, skill=None, domain="advisory", fie
     async def classify(query):
         return domain, "general_advice", 0.8
 
+    async def field_state(client, field_id, tenant_id, *, bearer):
+        return {"validity": "valid"}
+
+    async def server_facts(client, field_id, tenant_id, *, needs=None, bearer):
+        return {}, {}
+
     monkeypatch.setattr(main.router, "classify_intent", classify)
-    monkeypatch.setattr(advisory, "LOCAL_AI_RAG_URL", "http://local-ai-rag.invalid" if rag else "")
-    if rag:
-        monkeypatch.setattr(advisory, "_query_local_rag", rag)
+    monkeypatch.setattr(main, "_fetch_field_state", field_state)
+    monkeypatch.setattr(main, "_resolve_server_facts", server_facts)
+    monkeypatch.setattr(
+        advisory, "AI_AGRONOMIST_URL", "http://ai-agronomist.invalid" if advisor else ""
+    )
+    if advisor:
+        monkeypatch.setattr(advisory, "_ask_advisor", advisor)
     if domain == "advisory":
         monkeypatch.setitem(
             main.skill_libraries, "advisory", skill or AdvisorySkill(main.mcp_client)
@@ -1486,7 +1508,12 @@ def _advisory_route(monkeypatch, *, rag=None, skill=None, domain="advisory", fie
         "tenant_id": "trusted-tenant",
         "_mcp_bearer": "verified-caller",
     }
-    body = {"query": "ري ذكي", "user_id": "x", "tenant_id": "x"}
+    body = {
+        "query": "ري ذكي",
+        "user_id": "x",
+        "tenant_id": "x",
+        "context": {"_platform_bearer": "forged", "tenant_id": "forged-tenant"},
+    }
     if field_id:
         body["field_id"] = field_id
     try:
@@ -1514,14 +1541,14 @@ def test_template_answer_states_its_origin_and_not_the_intent_confidence(monkeyp
     assert "قالب" in body["provenance_note_ar"], body["provenance_note_ar"]
 
 
-def test_missing_owner_evidence_does_not_start_generation_in_the_route(monkeypatch):
+def test_no_field_does_not_ask_the_advisor_in_the_route(monkeypatch):
     calls = []
 
-    async def rag(question, token, **_scope):
+    async def advisor(question, **scope):
         calls.append(question)
-        return {"answer": "رشّ 2 لتر للهكتار", "model": "local-llm", "sources": [{"source": "kb"}]}
+        return {"answer_ar": "رشّ 2 لتر للهكتار"}, ""
 
-    body = _advisory_route(monkeypatch, rag=rag)
+    body = _advisory_route(monkeypatch, advisor=advisor)
     assert body["text_source"] == "template", body
     assert body["generation_status"] == "not_attempted", body
     assert calls == []
@@ -1541,7 +1568,7 @@ def test_validated_facts_and_evidence_only_answers_are_told_apart(monkeypatch):
     validated = {
         "type": "general_advice",
         "response": "/weather/rain_mm: 4",
-        "source": "llm-rag",
+        "source": "ai-agronomist",
         "calibrated": False,
         "ai_generated": True,
         "generation_status": "validated_structured_facts",
@@ -1606,7 +1633,7 @@ def test_governance_withheld_answer_is_a_system_notice(monkeypatch):
         "advice": "irrigate 29.8",
         "actions": ["irrigate"],
         "actionable": True,
-        "source": "llm-rag",
+        "source": "ai-agronomist",
         "generation_status": "validated_structured_facts",
         "sources": ["canonical"],
     }
