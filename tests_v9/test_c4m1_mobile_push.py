@@ -96,28 +96,33 @@ class _FakePool:
 
 @pytest.mark.asyncio
 async def test_fallback_records_when_tenant_present(agent_mod, monkeypatch):
-    """tenant_id موجود ⇒ INSERT في notification_delivery (channel='push', status='queued')."""
-    sink: list = []
+    """tenant_id موجود ⇒ صفّ push 'queued' يسجّله مالك الجدول (المنصّة، DW-01) بلا إرسال."""
+    calls: list = []
 
-    async def _fake_pool():
-        return _FakePool(sink)
+    async def _platform(tenant, action, body):
+        calls.append((tenant, action, body))
+        return {"claimed": False, "status": "queued", "held": False}
 
-    monkeypatch.setattr(agent_mod, "get_pool", _fake_pool)
+    monkeypatch.setattr(agent_mod, "_platform_delivery_call", _platform)
     data = {
         "tenant_id": "11111111-1111-1111-1111-111111111111",
         "event_type": "irrigation_rec",
         "user_id": 7,
     }
     await agent_mod._record_push_fallback(data, reason="mobile_push_disabled_or_fcm_dormant")
-    assert len(sink) == 2
-    context_sql, context_args = sink[0]
-    assert "set_config" in context_sql
-    assert context_args == (data["tenant_id"], "7")
-    sql, args = sink[1]
-    assert "notification_delivery" in sql and "'queued'" in sql
-    assert args[0] == data["tenant_id"]
-    assert args[1] == agent_mod._delivery_key(data)
-    assert args[2:] == ("push", "mobile_push_disabled_or_fcm_dormant")
+    assert calls == [
+        (
+            data["tenant_id"],
+            "claim",
+            {
+                "tenant_id": data["tenant_id"],
+                "alert_key": agent_mod._delivery_key(data),
+                "channel": "push",
+                "reason": "mobile_push_disabled_or_fcm_dormant",
+                "record_only": True,
+            },
+        )
+    ]
 
 
 @pytest.mark.asyncio

@@ -32,7 +32,7 @@
       "raw": 3696
     },
     "test_dependency_files": 2336,
-    "test_dependency_edges": 7364,
+    "test_dependency_edges": 7365,
     "test_dependency_bounded_files": 1365,
     "test_dependency_unresolved_relations": 22
   },
@@ -27170,7 +27170,7 @@
           "score": 16
         },
         {
-          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:413",
+          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:414",
           "score": 10
         },
         {
@@ -92608,7 +92608,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "source_read",
-          "line": 413
+          "line": 414
         },
         {
           "source": "services/auth/routers/mfa.py",
@@ -92618,7 +92618,7 @@
         {
           "source": "services/mcp_servers/market_db_authz.py",
           "kind": "source_read",
-          "line": 75
+          "line": 76
         },
         {
           "source": "services/mcp_servers/market_server.py",
@@ -92628,27 +92628,27 @@
         {
           "source": "services/mcp_servers/wofost_server.py",
           "kind": "import",
-          "line": 106
+          "line": 107
         },
         {
           "source": "services/sahool-platform/api/routers/fields.py",
           "kind": "source_read",
-          "line": 128
+          "line": 129
         },
         {
           "source": "services/sahool-platform/api/routers/pest_escalation.py",
           "kind": "source_read",
-          "line": 287
+          "line": 288
         },
         {
           "source": "services/sahool-platform/api/routers/service_proxy.py",
           "kind": "source_read",
-          "line": 389
+          "line": 390
         },
         {
           "source": "shared/security/forwarded_client.py",
           "kind": "source_read",
-          "line": 390
+          "line": 391
         }
       ],
       "unresolved": []
@@ -102470,14 +102470,13 @@
       "test": "tests_v9/test_notification_delivery_state.py",
       "bounded": false,
       "unbounded_reasons": [
-        "directory_reference",
         "tree_wide_scan"
       ],
       "edges": [
         {
           "source": "agents/notification/agent.py",
           "kind": "source_read",
-          "line": 67
+          "line": 91
         },
         {
           "source": "services/sahool-platform/api/routers/notifications.py",
@@ -102488,6 +102487,11 @@
           "source": "shared/notification_delivery_state.py",
           "kind": "import",
           "line": 16
+        },
+        {
+          "source": "shared/notification_delivery_state.py",
+          "kind": "source_read",
+          "line": 67
         }
       ],
       "unresolved": []

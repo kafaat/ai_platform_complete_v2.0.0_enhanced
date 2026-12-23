@@ -67,7 +67,8 @@ def test_market_tenant_guc_is_scoped_by_transaction_context():
     assert "async def tenant_connection" in source
     assert len(transactions(functions["tenant_connection"])) == 1
     assert transactions(functions["tool_create_procurement"]) == []
-    assert source.count("async with tenant_connection(tenant_id) as conn:") == 10
+    # DW-02: creating a sales listing moved to the platform (its only writer), one fewer.
+    assert source.count("async with tenant_connection(tenant_id) as conn:") == 9
     assert source.count("set_config('app.current_tenant'") == 1
 
 
