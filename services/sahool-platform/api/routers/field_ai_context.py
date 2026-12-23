@@ -36,6 +36,9 @@ from api.weather_service_client import summarize_weather_history
 router = APIRouter(tags=["field-ai-context"])
 # Bound this optional forecast independently of the context pack’s historical weather read.
 _OPERATION_WINDOWS_TIMEOUT_S = 6.0
+# Bound the optional outcomes read on its own. decision_get_json defaults to 20 s and the advisor
+# gives the whole field-state fetch 30 s, so a stalled outcome owner must not spend that budget.
+_OUTCOMES_READ_TIMEOUT_S = 4.0
 
 
 class FieldAiContextPack(BaseModel):
@@ -351,6 +354,23 @@ _OUTCOME_SUMMARY_KEYS = (
 )
 
 
+def _outcome_summary_well_formed(summary: dict[str, Any]) -> bool:
+    """The owner's numbers as types the pack can carry; anything else degrades only this block."""
+    for key in ("sample_count", "unique_decisions", "evaluated_count", "success_count"):
+        value = summary.get(key)
+        if value is not None and (type(value) is not int or value < 0):
+            return False
+    rate = summary.get("success_rate")
+    if rate is not None and (
+        isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 1
+    ):
+        return False
+    by_kind = summary.get("by_kind")
+    if by_kind is None:
+        return True
+    return isinstance(by_kind, dict) and all(type(v) is int and v >= 0 for v in by_kind.values())
+
+
 async def _optional_outcomes(field_id: str, tenant_id: str) -> tuple[dict[str, Any], str | None]:
     """Close the loop: what happened after this field's past recommendations (CL-01).
 
@@ -370,8 +390,18 @@ async def _optional_outcomes(field_id: str, tenant_id: str) -> tuple[dict[str, A
         "learning_auto_adjust_permitted": False,
     }
     try:
-        payload = await decision_get_json(
-            "/v1/outcomes/reconciled", tenant_id=tenant_id, params={"field_id": field_id}
+        payload = await asyncio.wait_for(
+            decision_get_json(
+                "/v1/outcomes/reconciled",
+                tenant_id=tenant_id,
+                params={"field_id": field_id},
+                timeout_s=_OUTCOMES_READ_TIMEOUT_S,
+            ),
+            timeout=_OUTCOMES_READ_TIMEOUT_S,
+        )
+    except TimeoutError:
+        return {**unavailable, "unavailable_reason": "outcome_owner_timeout"}, (
+            "انتهت مهلة جلب نتائج التوصيات السابقة من سجلّ القرار"
         )
     except Exception as exc:  # noqa: BLE001 — the owner is optional for the pack
         reason = getattr(exc, "detail", None) or type(exc).__name__
@@ -391,9 +421,13 @@ async def _optional_outcomes(field_id: str, tenant_id: str) -> tuple[dict[str, A
     if recon.get("source") != "store":
         return {**unavailable, "unavailable_reason": "outcome_store_unavailable"}, None
     summary = {k: recon.get(k) for k in _OUTCOME_SUMMARY_KEYS}
-    total = int(recon.get("sample_count") or 0)
-    # CL-04: a fingerprint of exactly what the owner returned, so an answer can be traced to this
-    # outcome set and not just to "n outcomes" (two different sets can share a count).
+    if not _outcome_summary_well_formed(summary):
+        return {**unavailable, "unavailable_reason": "outcome_payload_malformed"}, (
+            "نتائج التوصيات السابقة وصلت بصيغة غير صالحة؛ لم تُستخدم"
+        )
+    total = int(summary["sample_count"] or 0)
+    # CL-04: a fingerprint of the outcome set the answer rests on: field_id, the six summary keys
+    # and by_source (tenant_id is bound above, not hashed). Two sets that share a count differ.
     canonical = json.dumps(
         {"field_id": field_id, "summary": summary, "by_source": recon.get("by_source")},
         sort_keys=True,
@@ -699,23 +733,29 @@ async def field_ai_context_pack(
         approved_soil_lab = await lab_store.read_approved_soil_lab(conn, user, field_id, warnings)
 
     crop_knowledge = compose_advisor_crop_reference(field_profile, active_season)
-    imagery = {"available": False, "per_indicator": {}, "total_dates": 0}
-    if include_imagery:
-        imagery, warn = await _optional_imagery_timeline(field_id, str(user.tenant_id), days)
-        if warn:
-            warnings.append(f"imagery timeline جزئي: {warn}")
+    # The outcomes read runs beside the imagery and weather reads, under its own bound, so a slow
+    # outcome owner adds no time to the pack beyond the slowest of them.
+    outcomes_read = asyncio.create_task(_optional_outcomes(field_id, str(user.tenant_id)))
+    try:
+        imagery = {"available": False, "per_indicator": {}, "total_dates": 0}
+        if include_imagery:
+            imagery, warn = await _optional_imagery_timeline(field_id, str(user.tenant_id), days)
+            if warn:
+                warnings.append(f"imagery timeline جزئي: {warn}")
 
-    weather = {"available": False, "summary": {}}
-    operation_windows = {}
-    if include_weather:
-        (weather, warn), operation_windows = await asyncio.gather(
-            _optional_weather_history(centroid, days, str(user.tenant_id)),
-            _optional_operation_windows(field_id, field_profile),
-        )
-        if warn:
-            warnings.append(warn)
+        weather = {"available": False, "summary": {}}
+        operation_windows = {}
+        if include_weather:
+            (weather, warn), operation_windows = await asyncio.gather(
+                _optional_weather_history(centroid, days, str(user.tenant_id)),
+                _optional_operation_windows(field_id, field_profile),
+            )
+            if warn:
+                warnings.append(warn)
 
-    outcomes, warn = await _optional_outcomes(field_id, str(user.tenant_id))
+        outcomes, warn = await outcomes_read
+    finally:
+        outcomes_read.cancel()  # no-op once awaited; stops the read if the pack failed first
     if warn:
         warnings.append(warn)
 

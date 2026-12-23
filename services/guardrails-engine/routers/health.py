@@ -35,9 +35,11 @@ async def readyz():
 
         try:
             pool = await _get_pool()
-            if pool is not None:
-                async with pool.acquire() as conn:
-                    await conn.fetchval("SELECT 1")
+            # Durable only after SELECT 1 answers: no pool is not a pass.
+            if pool is None:
+                raise RuntimeError("approval pool unavailable")
+            async with pool.acquire() as conn:
+                await conn.fetchval("SELECT 1")
         except Exception as e:
             raise HTTPException(503, {"status": "not_ready", "reason": "db"}) from e
         return {"status": "ready", "human_review": "durable"}

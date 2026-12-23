@@ -992,7 +992,14 @@ def _outcome_memory_line(outcomes: Any) -> str:
         suffix = f" ({reason})" if reason else ""
         return f"  - نتائج التوصيات السابقة: غير متاحة{suffix}؛ لا يُستنتج منها نجاحٌ ولا فشل."
     summary = outcomes.get("summary") or {}
-    by_kind = summary.get("by_kind") or {}
+    by_kind = summary.get("by_kind") if isinstance(summary, dict) else None
+    by_kind = {} if by_kind is None else by_kind
+    if not isinstance(summary, dict) or not isinstance(by_kind, dict):
+        # A malformed block is not evidence: say it as unavailable, never as success or failure.
+        return (
+            "  - نتائج التوصيات السابقة: غير متاحة (outcome_payload_malformed)؛ "
+            "لا يُستنتج منها نجاحٌ ولا فشل."
+        )
     success = _source_count(by_kind.get("success"))
     failure = _source_count(by_kind.get("failure"))
     unknown = _source_count(by_kind.get("unknown"))
@@ -1000,7 +1007,8 @@ def _outcome_memory_line(outcomes: Any) -> str:
         decided = "لا نتيجة محسومة بعد، فلا معدّل نجاح"
     else:
         rate = summary.get("success_rate")
-        rate_ar = f"{round(float(rate) * 100)}%" if isinstance(rate, (int, float)) else "غير محسوب"
+        finite = isinstance(rate, (int, float)) and math.isfinite(rate)
+        rate_ar = f"{round(float(rate) * 100)}%" if finite else "غير محسوب"
         decided = f"محسومة {success + failure}: نجحت {success} وفشلت {failure} (معدّل {rate_ar})"
     return (
         f"  - نتائج التوصيات السابقة لهذا الحقل (من سجلّ القرار): {decided}؛ "

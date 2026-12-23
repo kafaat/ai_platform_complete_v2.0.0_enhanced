@@ -96,3 +96,24 @@ def test_the_answer_is_traceable_to_the_outcome_evidence():
         ":outcomes:" in i
         for i in _field_memory_evidence_ids(_pack({"available": False, "total": 0}))
     )
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        ["success", 2],
+        "2 of 3",
+        {"success_rate": 0.5, "by_kind": ["success", "failure"]},
+        {"success_rate": 0.5, "by_kind": "success=2"},
+    ],
+)
+def test_a_malformed_outcomes_block_is_unavailable_not_an_error(summary):
+    block = {"available": True, "total": 3, "summary": summary}
+    txt = _text(block)
+    assert "نتائج التوصيات السابقة: غير متاحة (outcome_payload_malformed)" in txt
+    assert "نجحت" not in txt and "معدّل" not in txt
+
+
+def test_a_non_finite_rate_is_not_rendered():
+    txt = _text(_outcomes(1, 1, 0, float("nan")))
+    assert "محسومة 2: نجحت 1 وفشلت 1 (معدّل غير محسوب)" in txt

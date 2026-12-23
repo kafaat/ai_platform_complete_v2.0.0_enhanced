@@ -105,7 +105,7 @@ def test_the_pack_model_and_payload_carry_the_outcomes_block():
     assert "outcomes_context" in ctx.FieldAiContextPack.model_fields
     src = inspect.getsource(ctx.field_ai_context_pack)
     assert '"outcomes_context": outcomes' in src
-    assert "await _optional_outcomes(field_id, str(user.tenant_id))" in src
+    assert "_optional_outcomes(field_id, str(user.tenant_id))" in src
 
 
 def test_the_outcome_set_has_a_fingerprint_that_changes_with_its_content(monkeypatch):
@@ -126,3 +126,167 @@ def test_the_outcome_set_has_a_fingerprint_that_changes_with_its_content(monkeyp
         a["evidence_fingerprint"]
         == block({"success": 2, "failure": 1, "unknown": 1})["evidence_fingerprint"]
     )
+
+
+def _fingerprint(monkeypatch, field="f1", **recon_changes):
+    recon = {**RECON, **recon_changes}
+    _install(monkeypatch, {"tenant_id": "t1", "field_id": field, "outcome_reconciliation": recon})
+    return _run(field=field)[0]["evidence_fingerprint"]
+
+
+def test_the_fingerprint_covers_by_source(monkeypatch):
+    base = _fingerprint(monkeypatch)
+    moved = _fingerprint(monkeypatch, by_source={"outcome_record": 2, "recommendation_outcomes": 3})
+    assert base != moved, "same summary, different sources: a different outcome set"
+
+
+def test_the_fingerprint_covers_the_field(monkeypatch):
+    assert _fingerprint(monkeypatch, field="f1") != _fingerprint(monkeypatch, field="f2")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"sample_count": "abc"},
+        {"sample_count": -1},
+        {"success_count": 1.5},
+        {"success_rate": "high"},
+        {"success_rate": 7},
+        {"by_kind": ["success", "failure"]},
+        {"by_kind": {"success": "two"}},
+    ],
+)
+def test_a_malformed_owner_payload_degrades_only_the_outcomes_block(monkeypatch, change):
+    recon = {**RECON, **change}
+    _install(monkeypatch, {"tenant_id": "t1", "field_id": "f1", "outcome_reconciliation": recon})
+    block, warn = _run()
+    assert block["available"] is False and "summary" not in block
+    assert block["unavailable_reason"] == "outcome_payload_malformed" and warn
+
+
+def test_a_stalled_owner_times_out_as_its_own_reason(monkeypatch):
+    import api.decision_service_client as client
+
+    seen = {}
+
+    async def stalled(path, *, tenant_id=None, params=None, timeout_s=None, **_):
+        seen["timeout_s"] = timeout_s
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(client, "decision_get_json", stalled)
+    monkeypatch.setattr(ctx, "_OUTCOMES_READ_TIMEOUT_S", 0.05)
+
+    async def bounded():
+        return await asyncio.wait_for(ctx._optional_outcomes("f1", "t1"), timeout=2)
+
+    block, warn = asyncio.run(bounded())
+    assert block["available"] is False and block["unavailable_reason"] == "outcome_owner_timeout"
+    assert warn and seen["timeout_s"] == 0.05, "the client's own bound is the short one too"
+
+
+def test_the_outcomes_bound_is_short_against_the_advisor_budget():
+    assert 0 < ctx._OUTCOMES_READ_TIMEOUT_S <= 5
+
+
+def test_the_pack_reads_outcomes_beside_imagery_and_weather(monkeypatch):
+    """A slow outcome owner adds no time beyond the slowest of the imagery and weather reads."""
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    log = []
+
+    @asynccontextmanager
+    async def conn(_user):
+        yield None
+
+    async def none_block(*_a, **_k):
+        return {"available": False, "total": 0}, None
+
+    async def imagery(*_a, **_k):
+        log.append("imagery-start")
+        await asyncio.sleep(0.2)
+        log.append("imagery-end")
+        return {"available": False, "per_indicator": {}, "total_dates": 0}, None
+
+    async def outcomes(*_a, **_k):
+        log.append("outcomes-start")
+        await asyncio.sleep(0.2)
+        log.append("outcomes-end")
+        return {"available": False, "total": 0, "unavailable_reason": "outcome_owner_timeout"}, (
+            "timeout"
+        )
+
+    async def profile(*_a, **_k):
+        return {"field_id": "f1"}, None
+
+    async def none_value(*_a, **_k):
+        return None
+
+    async def empty_lab(*_a, **_k):
+        return {}
+
+    monkeypatch.setattr(ctx, "tenant_connection", conn)
+    monkeypatch.setattr(ctx, "_fetch_field_profile", profile)
+    monkeypatch.setattr(ctx, "_optional_active_season", lambda *_a: _pair(None))
+    for name in ("_optional_events", "_optional_drawings", "_optional_alerts"):
+        monkeypatch.setattr(ctx, name, none_block)
+    monkeypatch.setattr(ctx, "_optional_recommendations", none_block)
+    monkeypatch.setattr(ctx, "load_tenant_ai_policy_row", none_value)
+    monkeypatch.setattr(ctx.lab_store, "read_approved_soil_lab", empty_lab)
+    monkeypatch.setattr(ctx, "compose_advisor_crop_reference", lambda *_a: {})
+    monkeypatch.setattr(ctx, "_optional_imagery_timeline", imagery)
+    monkeypatch.setattr(ctx, "_optional_outcomes", outcomes)
+    monkeypatch.setattr(ctx, "build_ai_policy_envelope", lambda *_a: {"enabled": False})
+    user = SimpleNamespace(tenant_id="t1")
+
+    pack = asyncio.run(
+        ctx.field_ai_context_pack(
+            "f1",
+            days=730,
+            include_weather=False,
+            include_imagery=True,
+            include_events=False,
+            user=user,
+        )
+    )
+    assert log.index("outcomes-start") < log.index("imagery-end"), log
+    assert pack.outcomes_context["unavailable_reason"] == "outcome_owner_timeout"
+    assert "timeout" in pack.readiness["warnings"]
+
+
+async def _pair_coro(value):
+    return value, None
+
+
+def _pair(value):
+    return _pair_coro(value)
+
+
+def test_the_outcomes_block_is_redacted_with_the_pack_and_its_evidence_survives():
+    """The final budget redacts outcomes_context deliberately (as the CL-01 commit says) and keeps
+    the owner's summary and the CL-04 fingerprint, which the advisor's evidence id needs."""
+    from api import field_context
+
+    outcomes = {
+        "available": True,
+        "total": 5,
+        "summary": {"success_rate": 0.667, "by_kind": {"success": 2, "failure": 1}},
+        "evidence_fingerprint": "abc123def4567890",
+        "source_authority": "decision-service",
+        "owner_email": "someone@example.invalid",
+    }
+    payload = {
+        "field_id": "f1",
+        "tenant_id": "t1",
+        "outcomes_context": dict(outcomes),
+        "approved_soil_lab": {},
+        "imagery_timeline": {},
+        "weather_history": {},
+        "readiness": {"warnings": []},
+    }
+    out, _, _ = field_context.apply_final_context_budget(payload)
+    block = out["outcomes_context"]
+    assert block["owner_email"] == "[redacted]", "redacted with the pack, not left raw"
+    assert block["summary"] == outcomes["summary"]
+    assert block["evidence_fingerprint"] == "abc123def4567890"
+    assert block["available"] is True and block["total"] == 5
