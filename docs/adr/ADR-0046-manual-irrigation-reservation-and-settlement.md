@@ -1,4 +1,4 @@
-# ADR-0045 — Manual irrigation reserves water in advance and settles by measured use (DECISION-01)
+# ADR-0046 — Manual irrigation reserves water in advance and settles by measured use (DECISION-01)
 
 - **Status:** Accepted in principle by the owner (DECISION-01, 2026-12-23). This implementation is
   a candidate. It is not accepted until it is merged and a lab receipt covers the resulting tree.

@@ -1,6 +1,6 @@
 {
   "$comment": "FAKE-CONNECTION-ENFORCES-NOTHING-01 — أساس مُعلَن يمنع النموّ ولا يدّعي أنّ ما فيه سليم. `claiming_db_enforced` مسحٌ خام مُشتقّ من النصّ، والخروج منه يكون بإثبات الملفّ على قاعدة حيّة لا بحذف الكلمة من نصّه — ويُعلَن السداد في `proven_live` (لا يُشتقّ: الإثبات الحيّ لا يغيّر النصّ). الدَّين القائم = الأوّل ناقص الثاني، وهو المُراقَب. `fake_connection_tests` يُكشَف بنيويّاً (صنفُ البديل لا اسمه)، ولا ينمو إلّا بقيدٍ في `admissions` يُسمّي مواقعه ويُبرّرها — وهو لا يُشتقّ: `--generate` يحمله ولا يكتبه، فإعادةُ التوليد لا تقبل ديناً.",
-  "measured_on": "4acde0a9041599eed8a46f68cd2b8c1899e6b46a",
+  "measured_on": "3f7ce6dd116ebce5cb3f086726d5d2b2c6487e3c",
   "fake_connection_tests": [
     "services/actuator-service/test_actuator_delivery_state_20261103.py",
     "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -124,7 +124,6 @@
     "tests_v9/test_manual_command_killswitch_scope.py",
     "tests_v9/test_manual_irrigation_execution_identity.py",
     "tests_v9/test_manual_irrigation_plan_readback.py",
-    "tests_v9/test_manual_irrigation_reservation_live_pg.py",
     "tests_v9/test_market_resource_authz.py",
     "tests_v9/test_mcp_auth_first_contract.py",
     "tests_v9/test_mcp_tool_hardening.py",
@@ -259,11 +258,6 @@
     ],
     "tests_v9/test_manual_irrigation_execution_identity.py": [
       "UNIQUE"
-    ],
-    "tests_v9/test_manual_irrigation_reservation_live_pg.py": [
-      "FK",
-      "TRIGGER",
-      "jsonb"
     ],
     "tests_v9/test_mcp_tool_hardening.py": [
       "CHECK"
@@ -912,16 +906,6 @@
         "tests_v9/test_auth_session_claim_boundaries.py"
       ],
       "justification": "Three Connection.fetchrow stand-ins supply fixed account flags or a controlled account-read failure to real auth handlers. The cases verify an unavailable phone capability never advertises an unbound historical flag as trusted, refresh preparation does not consume its predecessor on a read/signing error, and login/refresh derive the same identity from the current account row including NULL and tenant reassignment. They do not execute SQL, enforce tenant isolation/RLS, persist account changes, or prove Redis atomicity. The independent Redis process witness is separate and locally blocked by socket permissions; AA-05 remains partial in docs/runbooks/SAHOOL_R5_REPAIR_ACCEPTANCE_20261215.md. This admission names the application-unit boundary without adding proven_live evidence or weakening detection."
-    },
-    {
-      "kind": "decision_01_manual_reservation_live_route_harness_20261223",
-      "date": "2026-12-23",
-      "before": 158,
-      "after": 159,
-      "sites": [
-        "tests_v9/test_manual_irrigation_reservation_live_pg.py"
-      ],
-      "justification": "The patched tenant_connection yields a REAL restricted (NOSUPERUSER/NOBYPASSRLS) asyncpg connection inside a READ COMMITTED transaction with the tenant GUC set, so the manual-execution routes run in-process against live PostgreSQL: reservation admission, the aquifer advisory lock, v298 settlement booking, v170's share CHECK and RLS are all enforced by the database. Only the decision-service plan read is replaced, by a reader of the seeded owner row."
     }
   ]
 }

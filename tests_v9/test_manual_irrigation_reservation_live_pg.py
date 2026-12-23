@@ -82,6 +82,7 @@ async def manual_live(monkeypatch):
     login = f"manual_approver_{uuid4().hex[:12]}"
     dbname = await admin.fetchval("SELECT current_database()")
     approver = None
+    pool = None
     try:
         password = await _provision_approver_login(admin, login, dbname)
         approver = await asyncpg.connect(
@@ -89,6 +90,8 @@ async def manual_live(monkeypatch):
         )
         ctx = await _seed_tenant(admin, uuid4())
         ctx["app"], ctx["peer"], ctx["admin"], ctx["approver"] = app, peer, admin, approver
+        pool = await asyncpg.create_pool(APP_DSN, min_size=2, max_size=4, statement_cache_size=0)
+        ctx["pool"] = pool
         # A second valve on the same well source: f2 does not contend with f1 for a valve, only
         # for the aquifer share.
         ctx["nv2"] = uuid4()
@@ -109,6 +112,8 @@ async def manual_live(monkeypatch):
         if approver is not None:
             await approver.close()
         await _drop_approver_login(admin, login, dbname)
+        if pool is not None:
+            await pool.close()
         await admin.close()
         await app.close()
         await peer.close()
@@ -194,15 +199,6 @@ def _install(monkeypatch, ctx):
     """Route the real endpoints to the restricted connections; fake only the plan read."""
     from api.routers import irrigation_engineering as route
 
-    @contextlib.asynccontextmanager
-    async def tenant_connection(user):
-        conn = ctx["peer"] if user.user_id == "u-peer" else ctx["app"]
-        async with conn.transaction():
-            await conn.execute(
-                "SELECT set_config('app.current_tenant', $1, true)", str(user.tenant_id)
-            )
-            yield conn
-
     async def plan_state(plan_id, *, tenant_id=None):
         await _scope(ctx["admin"], ctx["tenant"])
         row = await ctx["admin"].fetchrow(
@@ -224,13 +220,21 @@ def _install(monkeypatch, ctx):
             "planned_end": row["valid_until"].isoformat(),
         }
 
-    monkeypatch.setattr(route, "tenant_connection", tenant_connection)
+    # The real tenant_connection (api.platform_runtime) on a pool of the restricted role:
+    # concurrent requests get distinct connections, exactly as in the service.
+    from api import platform_runtime
+
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", ctx["pool"])
     monkeypatch.setattr(route, "get_execution_plan_state", plan_state)
     return route
 
 
 def _user(ctx, name="u-operator"):
-    return SimpleNamespace(tenant_id=str(ctx["tenant"]), user_id=name)
+    from core.canonical_schemas import UserRole, UserSchema
+
+    return UserSchema(
+        user_id=name, tenant_id=str(ctx["tenant"]), role=UserRole.MANAGER, name_ar="u"
+    )
 
 
 async def _transition(route, ctx, execution_id, target, user=None, **extra):
