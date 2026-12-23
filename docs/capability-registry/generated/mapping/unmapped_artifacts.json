@@ -4964,6 +4964,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/agriai-engine/request_guard.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/agriai-engine/sim_crop_registry.py",
     "kind": "backend"
   },
@@ -11969,6 +11973,10 @@
   },
   {
     "path": "tests_v9/test_agriai_engine_features_20260702.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_agriai_engine_hardening_adr0056.py",
     "kind": "tests"
   },
   {

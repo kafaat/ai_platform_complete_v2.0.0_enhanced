@@ -66,6 +66,18 @@ def _sum_costs(costs: Any) -> tuple[float, dict[str, float], list[str]]:
     return total, breakdown, missing
 
 
+def _execution_labels(candidate: dict[str, Any]) -> dict[str, Any]:
+    """وسوم المحرّك الذي أنتج الغلّة، كما جاءت: الربح رقمٌ مشتقّ منها فلا يُعاد بلا مصدرها.
+
+    غيابها ``None``/``False`` لا افتراض؛ المُخطِّط لا يعرف المحرّكات ولا يُصنّفها.
+    """
+    return {
+        "provenance": candidate.get("provenance"),
+        "execution_mode": candidate.get("execution_mode"),
+        "integration_verified": candidate.get("integration_verified") is True,
+    }
+
+
 def evaluate_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
     """يقيّم مرشّحاً واحداً ⇒ تفصيل إيراد/كلفة/ربح متوقّع (حتميّ).
 
@@ -92,6 +104,7 @@ def evaluate_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
             "total_cost": None,
             "cost_breakdown": cost_breakdown,
             "expected_profit": None,
+            **_execution_labels(candidate),
         }
     revenue = round(yield_kg_ha * price, _ROUND)
     expected_profit = round(revenue - total_cost, _ROUND)
@@ -104,6 +117,7 @@ def evaluate_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
         "total_cost": total_cost,
         "cost_breakdown": cost_breakdown,
         "expected_profit": expected_profit,
+        **_execution_labels(candidate),
     }
 
     # تمرير عدم اليقين: مدى ربح من حدّي الغلّة (إن توفّر النطاق النموذجيّ بحدّين منتهيين).

@@ -17,7 +17,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 58,
+      "line": 143,
       "method": "GET",
       "path": "/healthz",
       "function": "healthz",
@@ -26,7 +26,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 63,
+      "line": 148,
       "method": "GET",
       "path": "/health",
       "function": "legacy_health",
@@ -35,7 +35,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 68,
+      "line": 153,
       "method": "GET",
       "path": "/readyz",
       "function": "readyz",
@@ -44,7 +44,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 94,
+      "line": 183,
       "method": "GET",
       "path": "/metrics",
       "function": "metrics",
@@ -53,7 +53,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 101,
+      "line": 190,
       "method": "GET",
       "path": "/runtime-identity",
       "function": "runtime_evidence_identity",
@@ -62,7 +62,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 275,
+      "line": 733,
       "method": "POST",
       "path": "/v1/recommend",
       "function": "recommend",
@@ -71,7 +71,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 340,
+      "line": 748,
       "method": "POST",
       "path": "/v1/simulate",
       "function": "simulate",
@@ -80,7 +80,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 353,
+      "line": 761,
       "method": "POST",
       "path": "/v1/plan",
       "function": "plan",
@@ -89,7 +89,7 @@
     {
       "service": "agriai-engine",
       "file": "services/agriai-engine/main.py",
-      "line": 369,
+      "line": 779,
       "method": "POST",
       "path": "/v1/replay/verify",
       "function": "replay_verify",

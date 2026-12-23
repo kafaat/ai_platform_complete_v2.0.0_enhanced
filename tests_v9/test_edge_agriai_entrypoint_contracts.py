@@ -111,10 +111,16 @@ def test_edge_lifespan_awaits_worker_cleanup(ending):
 
 
 @pytest.mark.parametrize(
-    "production,scientific_ready,status",
-    [(True, False, 503), (True, True, 200), (False, False, 200)],
+    "production,scientific_ready,refusal,status",
+    [
+        (True, False, None, 503),
+        (True, True, None, 200),
+        (False, False, None, 200),
+        # AGR-03: the same refusal simulate() raises makes /readyz not ready (flag on, no pcse).
+        (False, False, "simulation_unavailable:pcse_unavailable", 503),
+    ],
 )
-def test_agriai_readiness_http_status(monkeypatch, production, scientific_ready, status):
+def test_agriai_readiness_http_status(monkeypatch, production, scientific_ready, refusal, status):
     monkeypatch.setenv("AGRIAI_PRODUCTION_MODE", "1" if production else "0")
     app = FastAPI()
     namespace = {
@@ -122,7 +128,11 @@ def test_agriai_readiness_http_status(monkeypatch, production, scientific_ready,
         "Response": Response,
         "os": os,
         "wa": SimpleNamespace(
-            scientific_path_status=lambda: {"scientific_ready": scientific_ready}
+            scientific_path_status=lambda: {
+                "scientific_ready": scientific_ready,
+                "execution_mode": "unavailable" if refusal else "test",
+                "execution_refusal": refusal,
+            }
         ),
     }
     _function("services/agriai-engine/main.py", "readyz", namespace, keep_decorator=True)

@@ -1,7 +1,9 @@
 # ADR-0055 — Advice enters a governed decision only with a persisted, verified audit receipt
 
-- **Status:** Proposed. It changes the decision-service write boundary and the Platform event
-  writer, so it is `sensitive` and the merge is the owner's.
+- **Status:** Accepted by the owner on 23 December 2026:
+  «أعتمد القرارين ADR-0054 وADR-0055 وأفوض بدمج #2027 بعد دخول #2020 إلى main والتحقق الفعلي من جميع شروط القبول وتحديث الأدلة».
+  It changes the decision-service write boundary and the Platform event writer, so it is
+  `sensitive` and the merge was the owner's to authorize. Not deployed; deployment stays on HOLD.
 - **Date:** 2026-12-23
 - **Package:** Decision Integrity (P0), approved by the owner on 2026-12-23.
 - **Scope:** `shared/ai/advice_audit_receipt.py` (new),
