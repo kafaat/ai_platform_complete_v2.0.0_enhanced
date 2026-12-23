@@ -17,6 +17,8 @@ broker is replaced by a recorder:
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import gc
 import importlib
 import importlib.util
 import itertools
@@ -25,9 +27,10 @@ import os
 import sys
 import types
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -838,6 +841,133 @@ async def exhausted():
     await pool.close()
 
 
+class _Line:
+    """A TCP line to the real PostgreSQL that can go silent: every socket stays open and nothing
+    passes, in either direction. New connections are accepted and get no answer."""
+
+    def __init__(self) -> None:
+        self.silent, self.opened, self._flow, self._tasks = False, 0, asyncio.Event(), set()
+        self._flow.set()
+
+    async def __aenter__(self) -> _Line:
+        self._server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
+        return self
+
+    async def __aexit__(self, *_exc) -> None:
+        self._server.close()
+        for task in self._tasks:
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    @property
+    def dsn(self) -> str:
+        url = urlsplit(_APP_DSN)
+        port = self._server.sockets[0].getsockname()[1]
+        return url._replace(netloc=f"{url.username}:{url.password}@127.0.0.1:{port}").geturl()
+
+    def silence(self) -> None:
+        self.silent = True
+        self._flow.clear()
+
+    def heal(self) -> None:
+        self.silent = False
+        self._flow.set()
+
+    async def _serve(self, reader, writer) -> None:
+        self.opened += 1
+        self._tasks.add(asyncio.current_task())
+        url = urlsplit(_APP_DSN)
+        up_reader, up_writer = await asyncio.open_connection(url.hostname, url.port or 5432)
+
+        async def pump(source, sink) -> None:
+            try:
+                while data := await source.read(65536):
+                    await self._flow.wait()
+                    sink.write(data)
+                    await sink.drain()
+            except OSError:
+                pass
+            finally:
+                sink.close()
+
+        await asyncio.gather(pump(reader, up_writer), pump(up_reader, writer))
+
+
+@pytest.fixture
+async def line():
+    async with _Line() as line:
+        yield line
+
+
+@pytest.fixture
+async def silenced(runtime, line, monkeypatch):
+    """``await silenced(kind)``: the runtime's own pool behind a line that has just gone silent.
+
+    ``established``: its connections are open and idle. ``new``: it has none left, so each loan
+    connects. Loop errors ("exception was never retrieved") are collected and must be none, but
+    for one asyncpg logs itself: a connect given up during its handshake leaves a future with
+    "unexpected connection_lost() call". Its socket is closed by then and no task remains.
+    """
+    loop, errors = asyncio.get_running_loop(), []
+    loop.set_exception_handler(lambda _loop, context: errors.append(str(context)))
+    pools = []
+
+    async def start(kind: str = "established", size: int = 3):
+        pool = await asyncpg.create_pool(line.dsn, min_size=size, max_size=size)
+        pools.append(pool)
+        if kind == "new":
+            await pool.expire_connections()
+            for holder in [await pool.acquire() for _ in range(size)]:
+                await pool.release(holder)
+            for holder in pool._holders:
+                if holder._con is not None:
+                    holder._con.terminate()
+            await asyncio.sleep(0.05)
+        monkeypatch.setattr(runtime, "_pool", pool)
+        monkeypatch.setattr(runtime, "_DB_STEP_TIMEOUT_SEC", STEP)
+        line.silence()
+        return pool
+
+    yield start
+    for pool in pools:
+        pool.terminate()
+    gc.collect()
+    await asyncio.sleep(0)
+    loop.set_exception_handler(None)
+    assert [e for e in errors if "unexpected connection_lost() call" not in e] == []
+
+
+#: The bound of one database step in the tests below (5 s in the service).
+STEP = 0.4
+
+
+def _service_tasks() -> int:
+    """The running tasks, without the ones that carry the test's own line."""
+    return sum("_Line." not in task.get_coro().__qualname__ for task in asyncio.all_tasks())
+
+
+def _wire() -> list[str]:
+    return [json.loads(raw)["cmd"] for _topic, raw in _Broker.published]
+
+
+async def _until_sent(work, command: str = "CLOSE") -> tuple[asyncio.Task, float]:
+    """Start ``work`` and return once ``command`` is on the broker, with the time it took."""
+    clock = asyncio.get_running_loop().time
+    start, task = clock(), asyncio.ensure_future(work)
+    while command not in _wire() and not task.done() and clock() - start < 40 * STEP:
+        await asyncio.sleep(0.01)
+    return task, clock() - start
+
+
+async def _usable(pool, size: int) -> None:
+    """Every slot of the pool lends a working connection again."""
+    async with asyncio.timeout(10):
+        loans = [await pool.acquire() for _ in range(size)]
+        assert [await conn.fetchval("SELECT 1") for conn in loans] == [1] * size
+        for conn in loans:
+            await pool.release(conn)
+
+
 CLOSE_OK = (True, "ok_close:device_registry_error")
 
 
@@ -923,7 +1053,7 @@ async def test_an_exhausted_pool_does_not_hold_a_close_on_any_path(
     tenant, field, device = world
     await _seen(tenant, device)
     await runtime._registry_device(tenant, device)
-    monkeypatch.setattr(runtime, "_REGISTRY_READ_TIMEOUT_SEC", 0.2)
+    monkeypatch.setattr(runtime, "_DB_STEP_TIMEOUT_SEC", 0.2)
     monkeypatch.setattr(runtime, "_pool", exhausted)
     async with asyncio.timeout(3):
         dispatched = await runtime._validate_dispatch_device(tenant, device, field, "close_valve")
@@ -976,7 +1106,7 @@ async def test_manual_close_is_sent_when_the_registry_cannot_be_read(
     tenant, field, device = world
     await _seen(tenant, device)
     assert (await runtime._validate_dispatch_device(tenant, device, None, "close_valve"))[0]
-    monkeypatch.setattr(runtime, "_REGISTRY_READ_TIMEOUT_SEC", 0.3)
+    monkeypatch.setattr(runtime, "_DB_STEP_TIMEOUT_SEC", 0.3)
     monkeypatch.setattr(
         runtime, "_pool", {"unreachable": unreachable, "exhausted": exhausted}[broken]
     )
@@ -1212,14 +1342,82 @@ async def test_a_rule_open_is_held_when_the_switch_cannot_be_read(
 async def test_a_rule_skips_without_compensating_when_the_valve_is_already_open(runtime, world):
     """The refusal is not a failure: nothing was sent, so no earlier command is undone."""
     tenant, field, device = world
-    await _publish(runtime, tenant, device, "open_valve", {"duration_sec": 600})
+    second = "valve-second-" + uuid.uuid4().hex[:8]
+    await _admin(
+        "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id, status) "
+        "VALUES ($1, $2::uuid, $1, 'actuator', $3, 'online')",
+        second,
+        tenant,
+        field,
+    )
+    try:
+        await _publish(runtime, tenant, device, "open_valve", {"duration_sec": 600})
+        for target in (second, device):
+            await _add_rule(tenant, field, target, "open_valve", {"duration_sec": 90})
+        out = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    finally:
+        await _admin("DELETE FROM iot_devices WHERE device_id = $1", second)
+    by = {o["device"]: o for o in out}
+    assert by[second]["sent"] is True
+    assert by[device]["reason"] == "device_already_open"
+    assert [json.loads(raw)["cmd"] for _t, raw in _Broker.published] == ["OPEN"]
+    assert "compensation" not in {r["triggered_by"] for r in await _rows(tenant)}
+
+
+async def test_a_rule_close_is_sent_whatever_its_stored_payload(runtime, world):
+    """A CLOSE reads nothing from the payload, so one that is not an object does not stop it."""
+    tenant, field, device = world
+    await _add_rule(tenant, field, device, "close_valve", [1, 2])
+    [out] = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert out["sent"] is True and _wire() == ["CLOSE"]
+
+
+@pytest.mark.parametrize("close_first", [True, False])
+async def test_a_reading_that_closes_a_valve_does_not_open_it_too(runtime, world, close_first):
+    """Two rules on one reading: whichever is stored first, the CLOSE goes out and the OPEN to the
+    same valve does not follow it. Its dedup slot is free for the next reading."""
+    tenant, field, device = world
+    rules = [("close_valve", {}), ("open_valve", {"duration_sec": 90})]
+    for command, payload in rules if close_first else rules[::-1]:
+        await _add_rule(tenant, field, device, command, payload)
+    out = {
+        o["command"]: o for o in await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    }
+    assert out["close_valve"]["sent"] is True
+    assert (out["open_valve"]["sent"], out["open_valve"]["reason"]) == (
+        False,
+        "superseded_by_close",
+    )
+    assert _wire() == ["CLOSE"]
+    assert (tenant, field, device, "open_valve") not in runtime._dedup_last_fired
+
+
+async def test_a_rule_close_is_neither_skipped_nor_undone_by_a_failed_open(
+    runtime, world, monkeypatch
+):
+    """The OPEN is stored first and its publish fails: on 98757303 that ended the evaluation."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    await _add_rule(tenant, field, "valve-elsewhere", "open_valve", {"duration_sec": 60})
     await _add_rule(tenant, field, device, "close_valve", {})
-    await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 90})
+    real = runtime._resolve_rule_valve
+
+    async def resolve(tenant_id, target, *rest):
+        return (field, "ok") if target != device else await real(tenant_id, target, *rest)
+
+    async def no_broker(self):
+        if len(_Broker.published):
+            raise ConnectionError("the broker went away")
+        return self
+
+    monkeypatch.setattr(runtime, "_resolve_rule_valve", resolve)
+    monkeypatch.setattr(_Broker, "__aenter__", no_broker)
     out = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
-    by = {o["command"]: o for o in out}
-    assert by["close_valve"]["sent"] is True
-    assert by["open_valve"]["reason"] == "device_already_open"
-    assert [json.loads(raw)["cmd"] for _t, raw in _Broker.published] == ["CLOSE"]
+    assert [(o["command"], bool(o["sent"])) for o in out] == [
+        ("close_valve", True),
+        ("open_valve", False),
+    ], out
+    assert _wire() == ["CLOSE"]
     assert "compensation" not in {r["triggered_by"] for r in await _rows(tenant)}
 
 
@@ -1248,3 +1446,489 @@ async def test_a_refused_rule_is_recorded_once_per_window(runtime, world, monkey
     monkeypatch.setattr(runtime, "ACTUATOR_DEDUP_WINDOW_SEC", 0.0)
     await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
     assert len(await _rows(tenant)) == 2, "a window of 0 records every refusal"
+
+
+# ── a CLOSE is sent in bounded time while the database says nothing ──
+@pytest.mark.parametrize("kind", ["established", "new"])
+@pytest.mark.parametrize("path", ["manual", "dispatch", "rules"])
+async def test_a_close_is_sent_in_bounded_time_when_the_database_goes_silent(
+    runtime, world, manual, dispatch, line, silenced, monkeypatch, path, kind
+):
+    """The sockets stay open and nothing answers. On 98757303 the CLOSE was still not sent after
+    80 s: the statement was cancelled once and the return to the pool waited for the server to
+    confirm it. Bound: two database steps (three for a rule, counting the rules read)."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    assert (await runtime._validate_dispatch_device(tenant, device, None, "close_valve"))[0]
+    if path == "rules":
+        await _add_rule(tenant, field, device, "open_valve", {"duration_sec": 60})
+        await _add_rule(tenant, field, device, "close_valve", {})
+        real = runtime._run_rules
+
+        async def after_the_read(rows, *args, **kwargs):
+            if not line.silent:
+                pools.append(await silenced(kind))
+            return await real(rows, *args, **kwargs)
+
+        monkeypatch.setattr(runtime, "_run_rules", after_the_read)
+        pools = []
+        work = runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    else:
+        pools = [await silenced(kind)]
+        work = (
+            manual(tenant, device, "close_valve")
+            if path == "manual"
+            else dispatch(
+                tenant,
+                _item(device, "open_valve", {"duration_sec": 60}),
+                _item(device, "close_valve", {}),
+            )
+        )
+    before = _service_tasks()
+    task, took = await _until_sent(work)
+    assert _wire() == ["CLOSE"], (path, kind, took, task)
+    assert took < 2 * STEP + 0.5, (path, kind, took)
+    out = await asyncio.wait_for(task, 20 * STEP)
+    # Sent, not recorded: the answer says so on every path.
+    if path == "manual":
+        assert (out["sent"], out["queue_recorded"], out["delivery_state"]) == (
+            True,
+            False,
+            "untracked",
+        )
+    elif path == "dispatch":
+        [receipt] = [r for r in out.receipts if r["receipt_status"] == "accepted"]
+        assert receipt["receipt_payload"]["reason"] == "emergency_close_without_queue"
+    else:
+        [close] = [o for o in out if o["command"] == "close_valve"]
+        assert (close["sent"], close["queue_recorded"]) == (True, False)
+    assert _wire() == ["CLOSE"], "an OPEN was sent with no switch read"
+    # Nothing is left behind: no task waits on the dead connections, and the pool comes back.
+    await asyncio.sleep(0.05)
+    assert _service_tasks() == before
+    line.heal()
+    await _usable(pools[0], 3)
+
+
+@pytest.mark.parametrize("path", ["manual", "dispatch", "rules"])
+async def test_the_answer_is_bounded_when_the_silence_starts_after_the_publish(
+    runtime, world, manual, dispatch, line, silenced, monkeypatch, path
+):
+    """The CLOSE is queued and published, then nothing answers: its outcome cannot be recorded.
+    The caller is still answered in bounded time, and the answer still lists the CLOSE."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    await _add_rule(tenant, field, device, "close_valve", {})
+    pool = await silenced()
+    line.heal()
+
+    async def publish(_self, topic, message, qos=0):
+        _Broker.published.append((topic, message))
+        line.silence()
+
+    monkeypatch.setattr(_Broker, "publish", publish)
+    work = {
+        "manual": lambda: manual(tenant, device, "close_valve"),
+        "dispatch": lambda: dispatch(tenant, _item(device, "close_valve", {})),
+        "rules": lambda: runtime.evaluate_rules("soil_moisture", 42.0, tenant, field),
+    }[path]
+    start = asyncio.get_running_loop().time()
+    out = await asyncio.wait_for(asyncio.ensure_future(work()), 10 * STEP)
+    assert asyncio.get_running_loop().time() - start < 2 * STEP + 0.5
+    assert _wire() == ["CLOSE"]
+    if path == "dispatch":
+        assert out.receipts[0]["receipt_status"] == "accepted"
+    else:
+        answer = out if path == "manual" else out[0]
+        assert (answer["sent"], answer["queue_recorded"]) == (True, True)
+    line.heal()
+    await _usable(pool, 3)
+
+
+@pytest.mark.parametrize("moment", ["begin", "statement", "commit", "release"])
+async def test_a_database_step_ends_at_its_bound_wherever_the_silence_starts(
+    runtime, world, line, silenced, moment
+):
+    pool = await silenced()
+    line.heal()
+
+    async def step() -> None:
+        async with runtime._db() as conn:
+            if moment == "release":
+                await conn.fetchval("SELECT 1")
+                line.silence()
+                return
+            if moment == "begin":
+                line.silence()
+            async with conn.transaction():
+                await conn.fetchval("SELECT 1")
+                line.silence()
+                if moment == "statement":
+                    await conn.fetchval("SELECT 1")
+
+    for _ in range(4):  # more often than the pool has connections: none stays lent
+        line.heal()
+        start = asyncio.get_running_loop().time()
+        with contextlib.suppress(OSError, asyncpg.PostgresError, asyncpg.InterfaceError):
+            await asyncio.wait_for(asyncio.ensure_future(step()), 10 * STEP)
+        assert asyncio.get_running_loop().time() - start < STEP + 0.3
+    line.heal()
+    await _usable(pool, 3)
+
+
+@pytest.mark.parametrize("transaction", [True, False])
+async def test_a_cancelled_step_ends_at_the_same_bound(runtime, line, silenced, transaction):
+    """A caller that gives up (a disconnected client, a shutdown) waits for the cut, no longer."""
+    pool = await silenced()
+
+    async def step() -> None:
+        async with runtime._db() as conn:
+            async with conn.transaction() if transaction else contextlib.nullcontext():
+                line.silence()
+                await conn.fetchval("SELECT 1")
+
+    line.heal()
+    before = _service_tasks()
+    start = asyncio.get_running_loop().time()
+    task = asyncio.create_task(step())
+    await asyncio.sleep(STEP / 4)
+    task.cancel()
+    done, _ = await asyncio.wait({task}, timeout=10 * STEP)
+    assert done and task.cancelled()
+    assert asyncio.get_running_loop().time() - start < STEP + 0.3
+    await asyncio.sleep(0.05)
+    assert _service_tasks() == before, "a task still waits for the server"
+    line.heal()
+    await _usable(pool, 3)
+
+
+async def test_many_steps_in_a_long_silence_leave_no_tasks_and_no_growth(
+    runtime, world, manual, line, silenced
+):
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    assert (await runtime._validate_dispatch_device(tenant, device, None, "close_valve"))[0]
+    pool = await silenced()
+    before = _service_tasks()
+    for _ in range(3):
+        sent = await asyncio.gather(*(manual(tenant, device, "close_valve") for _ in range(8)))
+        assert all(out["sent"] for out in sent)
+    await asyncio.sleep(0.05)
+    assert _service_tasks() == before
+    assert pool.get_size() <= 3
+    line.heal()
+    await _usable(pool, 3)
+
+
+async def test_a_dispatched_close_does_not_wait_for_the_openings_ahead_of_it(
+    runtime, world, dispatch, exhausted, monkeypatch
+):
+    """The reviewer's case: every loan is out and openings are ahead. Each would wait a full step
+    for its kill-switch consultation; the CLOSE is sent after its own two steps, and first."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    assert (await runtime._validate_dispatch_device(tenant, device, None, "close_valve"))[0]
+    monkeypatch.setattr(runtime, "_DB_STEP_TIMEOUT_SEC", STEP)
+    monkeypatch.setattr(runtime, "_DISPATCH_OPENS_BUDGET_SEC", 2 * STEP)
+    monkeypatch.setattr(runtime, "_pool", exhausted)
+    opens = [_item(f"valve-{n}", "open_valve", {"duration_sec": 60}) for n in range(12)]
+    task, took = await _until_sent(dispatch(tenant, *opens, _item(device, "close_valve", {})))
+    assert _wire() == ["CLOSE"] and took < 2 * STEP + 0.3, took
+    seen = await asyncio.wait_for(task, 10 * STEP)
+    # The openings are held, not lost: none was claimed, and the cycle ended within its budget.
+    assert len(seen.claims) == 1 and _wire() == ["CLOSE"]
+
+
+async def test_no_close_waits_for_another_closes_database_steps(
+    runtime, world, dispatch, line, silenced
+):
+    """More CLOSE commands than request slots and pool connections, all on a silent database."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    assert (await runtime._validate_dispatch_device(tenant, device, None, "close_valve"))[0]
+    await silenced()
+    start = asyncio.get_running_loop().time()
+    seen = await dispatch(tenant, *(_item(device, "close_valve", {}) for _ in range(30)))
+    assert _wire() == ["CLOSE"] * 30 and seen.processed == 30
+    assert asyncio.get_running_loop().time() - start < 2 * STEP + 1
+
+
+async def test_dispatch_refuses_an_open_requested_before_a_close_to_the_same_valve(
+    runtime, world, dispatch
+):
+    """The CLOSE no longer waits its turn, so the older OPEN must not be sent after it. A newer
+    one is a new decision and still goes through the hold."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    older = _item(device, "open_valve", {"duration_sec": 60})
+    newer = _item(
+        device, "open_valve", {"duration_sec": 60}, requested_at="2026-12-23T10:00:00+00:00"
+    )
+    undated = _item(device, "open_valve", {"duration_sec": 60}, requested_at=None)
+    close = _item(device, "close_valve", {}, requested_at="2026-12-23T09:00:00+00:00")
+    seen = await dispatch(tenant, older, undated, newer, close)
+    assert _wire() == ["CLOSE", "OPEN"], "the CLOSE, then the OPEN requested after it"
+    refused = [r for r in seen.receipts if r["receipt_status"] == "failed"]
+    assert [r["receipt_payload"]["reason"] for r in refused] == ["superseded_by_close"] * 2
+    states = {r["delivery_state"] for r in await _rows(tenant)}
+    assert "queued" not in states, "a refused OPEN holds the valve as if it were on its way"
+
+
+async def test_an_open_held_by_the_switch_is_not_sent_after_the_close_that_followed_it(
+    runtime, world, dispatch
+):
+    """The CLOSE is receipted and leaves the feed. The older OPEN, held by the kill switch, is
+    still queued when the switch is released: it is refused then, not sent."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    await _admin(
+        "INSERT INTO actuation_killswitch (tenant_id, scope, reason) "
+        "VALUES ($1::uuid, 'tenant', 'drill')",
+        tenant,
+    )
+    older = _item(device, "open_valve", {"duration_sec": 60})
+    close = _item(device, "close_valve", {}, requested_at="2026-12-23T09:00:00+00:00")
+    held = await dispatch(tenant, close, older)
+    assert (_wire(), len(held.claims)) == (["CLOSE"], 1)
+    await _admin("DELETE FROM actuation_killswitch WHERE tenant_id = $1::uuid", tenant)
+    released = await dispatch(tenant, older)
+    assert _wire() == ["CLOSE"]
+    assert released.receipts[0]["receipt_payload"]["reason"] == "superseded_by_close"
+    await dispatch(tenant)
+    assert runtime._superseded_requests[tenant] == set(), "remembered after it left the feed"
+
+
+@pytest.mark.parametrize("new_service", [True, False])
+async def test_held_openings_do_not_hide_a_close_behind_a_full_page(
+    runtime, world, monkeypatch, new_service
+):
+    """The kill switch holds more openings than one page carries. The current decision-service
+    puts the CLOSE first (its SQL is proved in its own suite). An older one returns the oldest
+    first: the held page is refused with receipts until the CLOSE comes into view."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    await _admin(
+        "INSERT INTO actuation_killswitch (tenant_id, scope, reason) "
+        "VALUES ($1::uuid, 'tenant', 'drill')",
+        tenant,
+    )
+    monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "k" * 32)
+    monkeypatch.setattr(runtime, "_DISPATCH_FEED_LIMIT", 10)
+    close = _item(device, "close_valve", {}, requested_at="2026-12-23T09:00:00+00:00")
+    queue = [_item(f"valve-{n}", "open_valve", {"duration_sec": 60}) for n in range(25)] + [close]
+    receipts = []
+
+    async def decision(_client, method, path, _tenant, json_body=None):
+        if method == "GET" and "/recovery" in path:
+            answer = {"items": []}
+        elif method == "GET":
+            assert "limit=10" in path, path
+            rows = sorted(queue, key=lambda i: i is not close) if new_service else queue
+            answer = {"items": rows[:10], **({"closes_first": True} if new_service else {})}
+        else:
+            answer = {}
+            if path.endswith("/receipt"):
+                receipts.append(json_body)
+                [done] = [i for i in queue if i["execution_request_id"] in path]
+                queue.remove(done)
+        return SimpleNamespace(status_code=200, json=lambda: answer)
+
+    monkeypatch.setattr(runtime, "_decision_request", decision)
+    cycles = 0
+    while not _wire() and cycles < 6:
+        await runtime.run_dispatch_consumer_once(None, tenant, allowlist={"low"})
+        cycles += 1
+    assert _wire() == ["CLOSE"]
+    if new_service:  # a full page of held openings, and the service says no CLOSE is behind it
+        await runtime.run_dispatch_consumer_once(None, tenant, allowlist={"low"})
+    held = [r["receipt_payload"]["reason"] for r in receipts if r["receipt_status"] == "failed"]
+    if new_service:
+        assert (cycles, held, len(queue)) == (1, [], 25), "held openings must stay queued"
+    else:
+        assert (cycles, held) == (3, ["killswitch_held_and_queue_full"] * 20)
+
+
+async def test_a_tenants_slow_openings_do_not_delay_another_tenants_cycle(runtime, monkeypatch):
+    """One loop per tenant."""
+    seen, blocked = [], asyncio.Event()
+
+    async def once(_client, tenant_id, *, allowlist):
+        seen.append(tenant_id)
+        if tenant_id == "slow":
+            await blocked.wait()
+
+    monkeypatch.setattr(runtime, "run_dispatch_consumer_once", once)
+    monkeypatch.setattr(runtime, "ACTUATOR_DISPATCH_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(runtime, "FEATURE_DISPATCH_ACTUATOR", "true")
+    monkeypatch.setattr(runtime, "ACTUATOR_DISPATCH_TENANT_IDS", "slow,quick")
+    monkeypatch.setenv("DECISION_SERVICE_TOKEN", "t" * 32)
+    task = asyncio.create_task(runtime.dispatch_consumer_loop())
+    await asyncio.sleep(0.3)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert seen.count("slow") == 1 and seen.count("quick") > 2, seen
+
+
+# ── the identity of a dispatched CLOSE ──
+@pytest.mark.parametrize("earlier", ["open_valve", "close_valve"])
+async def test_a_dispatched_close_is_sent_under_a_key_already_used(
+    runtime, world, dispatch, earlier
+):
+    """The requester reuses the idempotency key of an earlier command to the valve."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+
+    def request(command: str, payload: dict) -> dict:
+        item = _item(device, command, payload)
+        item["command_payload"]["idempotency_key"] = "job-1"
+        return item
+
+    await dispatch(tenant, request(earlier, {"duration_sec": 60} if "open" in earlier else {}))
+    _Broker.published.clear()
+    close = request("close_valve", {})
+    seen = await dispatch(tenant, close)
+    assert _wire() == ["CLOSE"] and seen.receipts[0]["receipt_status"] == "accepted"
+    assert json.loads(_Broker.published[0][1])["id"] == close["execution_request_id"]
+    # The same request again (its receipt was lost) is recognised and not sent twice.
+    again = await dispatch(tenant, close)
+    assert _wire() == ["CLOSE"] and again.receipts[0]["receipt_status"] == "accepted"
+
+
+async def test_a_close_whose_id_another_command_holds_is_still_sent(runtime, world):
+    tenant, _field, device = world
+    opened = await _publish(runtime, tenant, device, "open_valve", {"duration_sec": 60})
+    before = await _rows(tenant)
+    for command, payload in (("close_valve", {}), ("open_valve", {"duration_sec": 61})):
+        queue = await runtime._prepare_publication(
+            tenant_id=tenant,
+            device_id=device,
+            command=command,
+            payload=payload,
+            command_id=opened,
+        )
+        if command == "close_valve":
+            assert queue.may_publish and queue.command_id.startswith("safestop_v1_")
+            assert (queue.recorded, queue.reason) == (False, "emergency_close_without_queue")
+        else:
+            assert (queue.may_publish, queue.reason) == (False, "command_id_conflict")
+    assert await _rows(tenant) == before
+
+
+# ── the hold: which CLOSE ends it, on which clock, under which isolation ──
+async def test_a_close_on_another_device_does_not_release_the_hold(runtime, world):
+    tenant, _field, device = world
+    await _opened(runtime, tenant, device)
+    other = await _publish(runtime, tenant, "valve-other", "close_valve", {})
+    assert (await _ack(runtime, tenant, "valve-other", other)).accepted
+    refused = await _try_open(runtime, tenant, device)
+    assert (refused.may_publish, refused.reason) == (False, "device_already_open")
+
+
+@pytest.mark.parametrize("skew", [-120, 120])
+async def test_the_publish_moment_is_the_databases(runtime, world, monkeypatch, skew):
+    """A service clock two minutes off: the OPEN's publish is still on record after the CLOSE that
+    came before it, so that CLOSE's late ack does not end the hold."""
+    tenant, _field, device = world
+
+    class _Skewed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(seconds=skew)
+
+    monkeypatch.setattr(runtime, "datetime", _Skewed)
+    earlier = await _publish(runtime, tenant, device, "close_valve", {})
+    opened = await _publish(runtime, tenant, device, "open_valve", {"duration_sec": 1800})
+    conn = await asyncpg.connect(_ADMIN_DSN)
+    try:
+        off = await conn.fetchval(
+            "SELECT extract(epoch FROM clock_timestamp() - published_at)::float8 "
+            "FROM device_commands_log WHERE command_id = $1",
+            opened,
+        )
+    finally:
+        await conn.close()
+    assert 0 <= off < 10, f"published_at is {off} s from the database clock"
+    await _ack(runtime, tenant, device, earlier)
+    assert (await _try_open(runtime, tenant, device)).reason == "device_already_open"
+
+
+@pytest.mark.parametrize("level", ["repeatable read", "serializable"])
+async def test_two_openings_publish_once_whatever_the_servers_default_isolation(
+    runtime, world, monkeypatch, level
+):
+    """The second OPEN waits for the lock. Under a snapshot taken before the wait it would not see
+    the row the first one committed, and both would be sent."""
+    tenant, _field, device = world
+    pool = await asyncpg.create_pool(
+        _APP_DSN,
+        min_size=2,
+        max_size=4,
+        server_settings={"default_transaction_isolation": level},
+    )
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SHOW transaction_isolation") == level
+    monkeypatch.setattr(runtime, "_pool", pool)
+    try:
+        answers = await asyncio.gather(*(_try_open(runtime, tenant, device) for _ in range(4)))
+    finally:
+        await pool.close()
+    assert sorted(a.may_publish for a in answers) == [False, False, False, True], answers
+    assert len([r for r in await _rows(tenant) if r["delivery_state"] == "queued"]) == 1
+
+
+async def test_the_queue_insert_is_durable_before_the_publish(runtime, world, monkeypatch):
+    """On a server that defaults to asynchronous commit, the row that holds the next OPEN is
+    still flushed before the caller may publish."""
+    tenant, _field, device = world
+    pool = await asyncpg.create_pool(
+        _APP_DSN, min_size=1, max_size=1, server_settings={"synchronous_commit": "off"}
+    )
+    monkeypatch.setattr(runtime, "_pool", pool)
+    real, seen = runtime._set_tenant, []
+
+    async def spy(conn, tenant_id):
+        await real(conn, tenant_id)
+        conn.add_query_logger(note)
+
+    def note(record):
+        seen.append(record.query)
+
+    monkeypatch.setattr(runtime, "_set_tenant", spy)
+    try:
+        assert (await _try_open(runtime, tenant, device)).recorded
+    finally:
+        await pool.close()
+    settings = [q for q in seen if "synchronous_commit" in q]
+    assert settings and settings[0].split("=")[1].strip() == "on"
+    [insert] = [i for i, q in enumerate(seen) if "INSERT INTO device_commands_log" in q]
+    assert seen.index(settings[0]) < insert
+
+
+# ── numbers JSON cannot carry ──
+BAD = [float("nan"), float("inf"), {"deep": [1, float("-inf")]}]
+
+
+@pytest.mark.parametrize("bad", BAD, ids=["nan", "infinity", "nested"])
+async def test_a_payload_json_cannot_carry(runtime, world, manual, bad):
+    """An OPEN is refused with 422. A CLOSE needs none of its fields: the bad one is dropped, the
+    answer names it, and the record holds what was sent."""
+    from fastapi import HTTPException
+
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    with pytest.raises(HTTPException) as refused:
+        await manual(tenant, device, "open_valve", {"duration_sec": 60, "note": bad})
+    assert refused.value.status_code == 422
+    assert refused.value.detail["reason"] == "non_finite_number_in_payload"
+    assert await _rows(tenant) == [] and _wire() == []
+
+    out = await manual(tenant, device, "close_valve", {"note": bad, "by": "farmer"})
+    assert (out["sent"], out["queue_recorded"], out["dropped_fields"]) == (True, True, ["note"])
+    [(_topic, raw)] = _Broker.published
+
+    def no_constant(name):
+        raise AssertionError(f"{name} on the wire")
+
+    assert json.loads(raw, parse_constant=no_constant)["payload"] == {"by": "farmer"}
+    [row] = await _rows(tenant)
+    assert (row["delivery_state"], json.loads(row["payload"])) == ("published", {"by": "farmer"})

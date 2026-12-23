@@ -89,7 +89,9 @@ async def _seed_authorized_chain(plan_window_s=None):
         await c.close()
 
 
-def _queue_equipment_request(aid: str, pid: str, did: str, duration_sec: int = 600) -> str:
+def _queue_equipment_request(
+    aid: str, pid: str, did: str, duration_sec: int = 600, command: str = "open"
+) -> str:
     from persistence import create_execution_request
 
     res = _run(
@@ -106,12 +108,12 @@ def _queue_equipment_request(aid: str, pid: str, did: str, duration_sec: int = 6
                 operation_type="irrigation",
                 command_payload={
                     "device_id": "valve-7",
-                    "command": "open",
+                    "command": command,
                     "risk_level": "low",
                     "field_id": "pivot-7",
                     # ACTUATOR-OPEN-WITHOUT-DURATION-01: an opening request carries a bounded
                     # duration in the nested payload, the only place the actuator reads it.
-                    "payload": {"duration_sec": duration_sec},
+                    "payload": {"duration_sec": duration_sec} if command == "open" else {},
                 },
                 idempotency_key="e-" + uuid4().hex,
             ),
@@ -312,3 +314,93 @@ def test_recovery_rechecks_age_and_plan_before_republish(expire, monkeypatch):
     )
     feed = _run(list_inflight_execution_requests(tenant_id=TENANT, adapter_id=auth["adapter_id"]))
     assert req_id not in [item["execution_request_id"] for item in feed["items"]]
+
+
+# ── a CLOSE is never behind the openings an engaged kill switch keeps in the queue ──
+def _other_tenant(monkeypatch) -> str:
+    """A tenant of this test alone: the feeds below are read page by page."""
+    tenant = str(uuid4())
+    monkeypatch.setattr(sys.modules[__name__], "TENANT", tenant)
+    return tenant
+
+
+@pytest.mark.parametrize("spelling", ["close", " CLOSE_Valve\t", "stop_irrigation"])
+def test_feed_puts_a_close_before_older_openings(monkeypatch, spelling):
+    """Three openings queued before it, a page of two: the CLOSE is on the first page. The
+    openings stay in the order they were requested, and so do two CLOSE commands."""
+    from persistence import list_queued_execution_requests
+
+    tenant = _other_tenant(monkeypatch)
+    opens = [_queue_equipment_request(*_run(_seed_authorized_chain())) for _ in range(3)]
+    closes = [
+        _queue_equipment_request(*_run(_seed_authorized_chain()), command=command)
+        for command in (spelling, "close")
+    ]
+
+    def page(limit: int) -> list[str]:
+        feed = _run(
+            list_queued_execution_requests(tenant_id=tenant, target_type="equipment", limit=limit)
+        )
+        assert feed["closes_first"] is True
+        return [item["execution_request_id"] for item in feed["items"]]
+
+    assert page(2) == closes
+    assert page(20) == closes + opens
+
+
+def test_recovery_feed_puts_a_close_before_older_openings(monkeypatch):
+    from persistence import claim_execution_request, list_inflight_execution_requests
+
+    tenant = _other_tenant(monkeypatch)
+    ids = [
+        _queue_equipment_request(*_run(_seed_authorized_chain()), command=command)
+        for command in ("open", "open", "close")
+    ]
+    for req_id in ids:
+        claim = _run(
+            claim_execution_request(
+                tenant_id=tenant,
+                execution_request_id=req_id,
+                adapter_id="actuator-service",
+                adapter_kind="equipment",
+                delivery_token=uuid4().hex,
+            )
+        )
+        assert claim["status"] == "ok", claim
+    feed = _run(
+        list_inflight_execution_requests(tenant_id=tenant, adapter_id="actuator-service", limit=2)
+    )
+    assert feed["closes_first"] is True
+    assert [item["execution_request_id"] for item in feed["items"]] == [ids[2], ids[0]]
+
+
+def test_the_sql_and_the_actuator_agree_on_what_a_close_is():
+    """``sql_is_safe_direction`` against ``is_safe_direction`` on the payloads a request can hold."""
+    from shared.actuation_killswitch import (
+        SAFE_DIRECTION_COMMANDS,
+        STRIPPED_CHARS,
+        is_safe_direction,
+        sql_is_safe_direction,
+    )
+
+    commands = [*sorted(SAFE_DIRECTION_COMMANDS), "open", "open_valve", "closed", "", None, 1]
+    payloads = [{"command": c} for c in commands]
+    payloads += [{"command": f"{STRIPPED_CHARS}Close{STRIPPED_CHARS}"}, {"cmd": "close"}, {}]
+    payloads += [{"command": "", "cmd": "stop"}, {"command": "open", "cmd": "close"}]
+
+    async def answers():
+        c = await _connect()
+        try:
+            return [
+                await c.fetchval(
+                    f"SELECT {sql_is_safe_direction('$1::jsonb', '$2')}",
+                    json.dumps(payload),
+                    sorted(SAFE_DIRECTION_COMMANDS),
+                )
+                for payload in payloads
+            ]
+        finally:
+            await c.close()
+
+    expected = [is_safe_direction(p.get("command") or p.get("cmd")) for p in payloads]
+    assert _run(answers()) == expected and True in expected and False in expected

@@ -104,7 +104,8 @@ These changes follow the independent review of #2012.
    - The tenant check is unchanged. A read that shows another owner, or no row, replaces or
      forgets the cached entry.
    - One registry read, the pool's loan included, is limited to 5 s. An exhausted pool then
-     behaves like an unreachable registry and cannot hold a CLOSE.
+     behaves like an unreachable registry and cannot hold a CLOSE. Point 12 makes this bound hold
+     when the database goes silent, too, and states it for the whole path.
    - The manual route now reads `iot_devices` in a transaction with the tenant context. The table
      is FORCE RLS and, by default, the service refuses to start on a role that bypasses it, so the earlier read
      saw no device: every manual command, a CLOSE included, was answered 404.
@@ -124,7 +125,12 @@ These changes follow the independent review of #2012.
      That last moment is `published_at` when recorded. When it was not recorded, it is the end of
      the publish window: `OPEN_PUBLISH_WINDOW_SEC` = 30 s after the row was queued. The publisher
      enforces the window: an OPEN is not handed to the broker after it. A later device ack moves
-     the start to the ack. So the longest hold for a lost outcome is 30 + 1800 s.
+     the start to the ack. The longest hold is therefore:
+     - 30 + 1800 s when the outcome was never recorded;
+     - the ack timeout + 1800 s when the device acks at the last moment: 1920 s with the default
+       timeout (120 s) and 5400 s with the longest one that can be configured (3600 s). The ack
+       deadline is set on the service's clock and checked on the database's, so a service clock that
+       runs ahead adds its difference.
    - **Known failure and unknown outcome are separate.** The publisher answers `False` only when
      nothing was handed to the broker; the row becomes `publish_failed` and a retry is allowed at
      once. When the message was handed over and no broker confirmation came, it answers `None`:
@@ -187,11 +193,89 @@ Limits that remain:
 - A CLOSE sent without a queue row (an emergency close while the queue is unavailable) is not in
   the log. A later OPEN is then refused until the earlier OPEN's duration elapses, which is the
   safe direction.
-- The hold compares `published_at` (the service's clock) with the database's clock. A service clock
-  that runs behind cannot move the start before the row was queued (`sent_at`, the database's
-  clock), but it can shorten the hold by up to the publish window. Clocks are assumed synchronised,
-  as the v2 `exp` field already assumes.
+- The hold is kept per tenant and device. If a device moves to another tenant while an opening
+  runs, the new owner cannot see the former owner's row, so its first OPEN is not held and can
+  extend that opening, up to the firmware's ceiling. Close the valve before moving a device.
+- A CLOSE to a device this process has never read, with the registry silent or unreachable, is
+  refused: 503 on the manual route after 5 s, a failed receipt on dispatch, a `rejected` row on
+  rules. The service cannot know whose device it is.
 - For an OPEN that was published and never acked, the hold does not add the time the message spent
   between the broker and the device. The firmware connects with a clean session, so the broker
   does not keep messages for a device that is offline.
 - An OPEN sent to the device by anything other than this service is not in the log and is not seen.
+
+## Addendum 2 (2026-12-23, second independent review of #2017): a silent database, a full queue, one clock
+
+12. **A CLOSE is sent within a stated time whatever the database does.**
+    - *Cause.* `asyncio.timeout` cancels a statement once. asyncpg then waits, with no limit, for the
+      server to confirm the cancellation, both in the rollback and in the return to the pool. With
+      the connection up and the server silent, a CLOSE was still not sent after 80 s.
+    - *Rule.* Every database step on a command's path runs in `_db()`: one connection for at most
+      `_DB_STEP_TIMEOUT_SEC` = 5 s, counting the loan, the statements, the commit and the return. At
+      the deadline the connection is terminated, so whatever waits on it fails at once and the pool
+      opens a new one for the next loan. A cancelled step drops its connection the same way. No task
+      is left behind.
+    - *Bounds before the publish, with the database silent, unreachable or exhausted:*
+
+      | Path | Steps a CLOSE waits for | Bound |
+      |---|---|---|
+      | Manual | registry read, queue insert | 10 s, plus the token's revocation check |
+      | Dispatch | registry read, queue insert | 10 s after decision-service answers the claim |
+      | Rules | registry read, queue insert | 10 s after the rules were read; 15 s with cluster dedup |
+
+      The broker's own limits come on top. The kill switch adds nothing: a CLOSE does not consult it.
+    - A CLOSE sent without its row is reported as such: `queue_recorded: false` and
+      `delivery_state: untracked` on the manual route, `queue_recorded: false` on rules, `reason:
+      emergency_close_without_queue` in the dispatch receipt, and a warning in the log on all three.
+    - A step cut during its commit may have been committed. Such a CLOSE is still sent, under an id
+      of its own. Such an OPEN is not sent, and its row, if it was committed, holds the next one
+      for 30 s plus its duration.
+13. **A CLOSE does not wait for an OPEN.**
+    - *Dispatch.* Each cycle handles the CLOSE requests first, all at the same time; only the calls to
+      decision-service are limited, to 10 at once. Openings follow one by one, and none is started
+      after 10 s in the cycle, so that the next cycle can look for a CLOSE. Each tenant has its own
+      loop.
+    - *Rules.* The CLOSE rules of one reading run first, each on its own. An opening that fails can no
+      longer skip them or trigger compensation for them.
+    - *Consequence.* The CLOSE no longer waits its turn, so an OPEN that was **requested before** it, to
+      the same device, must not be sent after it. On dispatch it is refused with a failed receipt,
+      `superseded_by_close`. An OPEN with no request time counts as earlier; one requested later is a
+      new decision and is handled as usual. On rules, an OPEN to a device that the same reading closes
+      is skipped with the same reason.
+14. **Openings held by the kill switch do not hide a CLOSE.** They stay queued, and the feed returned
+    the ten oldest requests, so ten held openings hid every CLOSE behind them.
+    - decision-service now orders both feeds with CLOSE/stop commands first, then by age as before.
+      The SQL and the actuator share one list of commands and one spelling rule
+      (`shared/actuation_killswitch.py`). The answer says so: `closes_first: true`.
+    - The actuator asks for 100 requests, the feed's maximum.
+    - When it talks to an older decision-service, a full page with no CLOSE in it may hide one. The
+      openings that the kill switch holds are then refused with a receipt
+      (`killswitch_held_and_queue_full`) and an error is logged. *Alternative rejected:* leaving them
+      queued, because the older feed has no second page. With the current service nothing is refused.
+15. **A dispatched CLOSE has its own identity.** Its command id is the execution request's id, not the
+    requester's `idempotency_key`. A key already used by an OPEN refused the CLOSE
+    (`command_id_conflict`), and one used by an earlier CLOSE read as a replay and sent nothing. Both
+    happened before #2012 too. The request id is as stable across a recovery as the key. If the id of
+    a CLOSE is still held by a different command, the CLOSE goes out under an emergency id and the
+    recorded row is not touched.
+16. **The hold runs on the database's clock and on READ COMMITTED.** `published_at` is written with
+    `clock_timestamp()`. The check-and-insert transaction names its isolation level: on a server that
+    defaults to REPEATABLE READ, the snapshot was taken before the wait for the lock, and two
+    openings were both sent.
+17. **Numbers JSON cannot carry** (NaN, ±Infinity, at any depth). An OPEN that has one anywhere in its
+    payload is refused: `non_finite_number_in_payload`, 422 on the manual route. A CLOSE needs nothing
+    from its payload, so the field is dropped, the CLOSE is sent and recorded, and the manual reply
+    names the field in `dropped_fields`.
+
+Limits that remain after addendum 2:
+- A CLOSE that is queued while a cycle is handling openings waits for the next cycle: at most 10 s
+  plus the opening in progress, plus the poll interval.
+- A dispatched CLOSE needs decision-service to list it and to answer the claim. If that service, or
+  its database, is silent, each call gives up after 15 s and the CLOSE is retried in the next cycle.
+- A CLOSE rule can fire only if the rules can be read. With the database silent, no rule fires.
+- Which older openings a CLOSE superseded is remembered in the process. Its request can be left in
+  the feed only when its refusal could not be recorded or the kill switch holds it. After a restart,
+  such an OPEN is handled as an ordinary request.
+- Compensation is still a sequence: each CLOSE in it waits for the one before it.
+- asyncpg logs `unexpected connection_lost() call` when a new connection is given up during its
+  handshake. The socket is closed; the message is noise.

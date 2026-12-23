@@ -459,7 +459,7 @@ class _Conn:
         self.t = table
         self.tenant: str | None = None
 
-    def transaction(self):
+    def transaction(self, **_options):
         class _Tx:
             async def __aenter__(self):
                 return self
@@ -521,7 +521,11 @@ class _Conn:
                 if row["delivery_state"] != "queued":
                     return "UPDATE 0"
                 self.t.move(
-                    row, args[6], status=args[5], published_at=args[7], ack_deadline=args[8]
+                    row,
+                    args[6],
+                    status=args[5],
+                    published_at=now if args[6] == "published" else None,
+                    ack_deadline=args[7],
                 )
                 return "UPDATE 1"
             target = re.search(r"SET delivery_state = '(\w+)'", sql).group(1)

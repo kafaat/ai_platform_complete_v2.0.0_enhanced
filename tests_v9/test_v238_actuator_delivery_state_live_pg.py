@@ -598,6 +598,13 @@ async def test_queue_gate_id_conflict_preserves_row(dispatch_case, tenants, chan
     elif changed == "field":
         command["field_id"] = "field-b"
     await c.run(a)
+    if changed == "command":
+        # It is now a stop: the id conflict protects the recorded row, never an open valve.
+        assert [m["cmd"] for m in c.messages] == ["OPEN", "CLOSE"]
+        assert c.messages[1]["id"].startswith("safestop_v1_")
+        assert c.receipts[-1]["receipt_status"] == "accepted"
+        assert dict(await _row(a, c.cid)) == before
+        return
     assert len(c.messages) == 1
     assert c.receipts[-1]["receipt_status"] == "failed"
     assert c.receipts[-1]["receipt_payload"]["reason"] == "command_id_conflict"

@@ -93,7 +93,7 @@ class _Conn:
         self._tenant: str | None = None
         self._in_tx = False
 
-    def transaction(self):
+    def transaction(self, **_options):
         conn = self
 
         class _Tx:

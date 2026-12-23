@@ -28,15 +28,15 @@ async def _consult_killswitch(
     """The manual route's kill-switch consultation (tenant + field + valve).
 
     A CLOSE borrows no connection: an exhausted or unreachable pool cannot hold it (it used
-    to raise, a 500). Any other command borrows one, and a failure to borrow is answered by
-    ``is_actuation_halted`` itself, fail-closed.
+    to raise, a 500). Any other command borrows one, and a failure to borrow, or no answer
+    within the step's bound, is answered by ``is_actuation_halted`` itself, fail-closed.
     """
     if main._pool is None or is_safe_direction(command):
         return await is_actuation_halted(
             None, tenant_id, field_id=field_id, valve_id=valve_id, command=command
         )
     try:
-        async with main._pool.acquire() as ks_conn:
+        async with main._db() as ks_conn:
             return await is_actuation_halted(
                 ks_conn, tenant_id, field_id=field_id, valve_id=valve_id, command=command
             )
@@ -130,7 +130,10 @@ async def send_command(req: main.CommandRequest, claims: dict = Depends(main._ve
         )
     elif main.ACTUATOR_MODE == "real" and success:
         delivery_state = cd.UNTRACKED
+    dropped = main._json_fields(req.payload)[1]
     return {
+        # A CLOSE is sent without the fields JSON cannot carry (NaN, Infinity), and says so.
+        **({"dropped_fields": dropped} if dropped else {}),
         "device_id": req.device_id,
         "command": req.command,
         "sent": bool(success),
@@ -167,7 +170,7 @@ async def list_commands(
         return {"commands": []}
     # v238: الجدول FORCE RLS — بلا سياق مستأجر لا صفوف (fail-closed)، فيُضبط داخل معاملة،
     # وتُطبَّق انتهاءات المهلة قبل القراءة كي لا يُعرَض أمرٌ منتهٍ كأنّه ما زال published.
-    async with main._pool.acquire() as conn:
+    async with main._db() as conn:
         async with conn.transaction():
             await main._set_tenant(conn, tenant_id)
             await main.expire_overdue_commands(conn, tenant_id)
@@ -192,7 +195,7 @@ async def get_command(command_id: str, claims: dict = Depends(main._verify_token
     tenant_id = str(claims["tenant_id"])
     if not main._pool:
         raise HTTPException(503, "سجلّ الأوامر غير متاح")
-    async with main._pool.acquire() as conn:
+    async with main._db() as conn:
         async with conn.transaction():
             await main._set_tenant(conn, tenant_id)
             await main.expire_overdue_commands(conn, tenant_id)

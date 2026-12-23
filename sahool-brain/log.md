@@ -12699,3 +12699,10 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 - درس: ادّعاءات القاعدة في [`test_actuator_open_requires_duration.py`](../tests_v9/test_actuator_open_requires_duration.py) نُقلت إلى [`test_actuator_open_duration_live_pg.py`](../tests_v9/test_actuator_open_duration_live_pg.py) باتّصالاتٍ حقيقيّة. والاختبار الحيّ كشف 404 على كلّ أمرٍ يدويّ لم تره البدائل.
 - حاجز التوليد: أُعيد توليد أساس `tenant_guc_scope_guard.py` وحده بأمره الموثَّق (`--generate`): تحرّك مرساةٍ واحدة، والدَّين 13 كما كان.
 - وأُعيد ربط مرساة طفرةٍ واحدة في [`guard_mutation_registry.json`](../docs/architecture/guard_mutation_registry.json) بعد زيادة وسيطٍ إلى نداء النشر اليدويّ، وشُغّلت الطفرة فما زالت تُسقِط اختبارها.
+
+## 2026-12-23 — #2017 بعد المراجعة المستقلّة الثانية: قاعدةٌ صامتة، وطابورٌ ممتلئ
+
+- أُعيد إنتاج الملاحظات بوسيطٍ صامت أمام PostgreSQL حقيقيّ ثمّ أُصلحت: [`actuator_runtime.py`](../services/actuator-service/actuator_runtime.py) و[`persistence.py`](../services/decision-service/persistence.py) و[`actuation_killswitch.py`](../shared/actuation_killswitch.py). والقرار في [ADR-0048](../docs/adr/ADR-0048-valve-open-requires-bounded-duration.md) البنود 12–17.
+- درس: `asyncio.timeout` حول asyncpg لا يحدّ شيئاً حين يصمت الخادم؛ يُلغي الاستعلام مرّةً ثمّ ينتظر تأكيد الإلغاء بلا سقف. الحدّ الحقيقيّ قطعُ الاتّصال، ولا يكشفه إلّا وسيطٌ يُبقي المقبس مفتوحاً ولا يجيب.
+- درس: قائمةٌ «الأقدم أوّلاً» بحدٍّ، وفيها ما قد يبقى محجوباً، تُجوّع ما وراءها. أمرُ السلامة يُرتَّب أوّلاً في الاستعلام نفسه.
+- حاجز التوليد: أُعيد توليد أساس `tenant_guc_scope_guard.py` وحده بأمره الموثَّق.

@@ -324,11 +324,11 @@ def test_an_unknown_outcome_stays_queued_and_only_a_known_failure_is_failed(act)
 
 def test_sql_strips_exactly_what_python_strips(act):
     """One canonical form: SQL ``btrim`` strips only the characters it is given."""
+    from shared.actuation_killswitch import STRIPPED_CHARS
+
     every_space = {chr(i) for i in range(sys.maxunicode + 1) if chr(i).isspace()}
-    assert set(act._STRIPPED_CHARS) == every_space
-    assert act._canonical_command(f"{act._STRIPPED_CHARS}Open_Valve{act._STRIPPED_CHARS}") == (
-        "open_valve"
-    )
+    assert set(STRIPPED_CHARS) == every_space
+    assert act._canonical_command(f"{STRIPPED_CHARS}Open_Valve{STRIPPED_CHARS}") == "open_valve"
 
 
 # ── 3. the manual route ─────────────────────────────────────────────────────────

@@ -3205,14 +3205,19 @@ async def list_queued_execution_requests(
     queued work here, then claims each item atomically via the existing WX-10.11b
     claim endpoint. Rows already claimed for delivery are excluded — two adapters
     polling concurrently still converge because the claim itself is the atomic gate.
+
+    CLOSE/stop commands come first (``closes_first``), then the oldest: under an engaged kill
+    switch the openings stay queued, and a page full of them hid the CLOSE behind them.
     """
+    from shared.actuation_killswitch import SAFE_DIRECTION_COMMANDS, sql_is_safe_direction
+
     conn = await _connect()
     try:
         async with conn.transaction():
             # 037 forces tenant RLS on execution requests/attempts: bind first.
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
             rows = await conn.fetch(
-                """SELECT r.execution_request_id, r.decision_id, r.execution_plan_id,
+                f"""SELECT r.execution_request_id, r.decision_id, r.execution_plan_id,
                           r.dispatch_authorization_id, r.target_type, r.target_id,
                           r.operation_type, r.command_payload, r.requested_at
                    FROM decision_execution_requests r
@@ -3232,13 +3237,15 @@ async def list_queued_execution_requests(
                          AND (p.planned_start IS NULL
                               OR p.planned_start <= now() + $5::double precision * interval '1 second')
                      )
-                   ORDER BY r.requested_at
+                   ORDER BY {sql_is_safe_direction("r.command_payload", "$6")} DESC,
+                            r.requested_at
                    LIMIT $3""",
                 tenant_id,
                 target_type,
                 limit,
                 _execution_request_max_age_s(),
                 PLAN_START_SKEW_S,
+                sorted(SAFE_DIRECTION_COMMANDS),
             )
         items = []
         for r in rows:
@@ -3250,6 +3257,7 @@ async def list_queued_execution_requests(
             "authoritative": True,
             "persisted": True,
             "read_only": True,
+            "closes_first": True,
             "items": items,
             "count": len(items),
         }
@@ -3261,13 +3269,15 @@ async def list_inflight_execution_requests(
     *, tenant_id: str, adapter_id: str, target_type: str | None = None, limit: int = 20
 ) -> dict[str, Any]:
     """Recovery feed for requests claimed by this adapter but missing a terminal receipt."""
+    from shared.actuation_killswitch import SAFE_DIRECTION_COMMANDS, sql_is_safe_direction
+
     conn = await _connect()
     try:
         async with conn.transaction():
             # 037 forces tenant RLS on execution requests/attempts: bind first.
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
             rows = await conn.fetch(
-                """SELECT r.execution_request_id, r.decision_id, r.execution_plan_id,
+                f"""SELECT r.execution_request_id, r.decision_id, r.execution_plan_id,
                           r.dispatch_authorization_id, r.target_type, r.target_id,
                           r.operation_type, r.command_payload, r.requested_at, a.claimed_at
                    FROM decision_execution_requests r
@@ -3283,13 +3293,15 @@ async def list_inflight_execution_requests(
                        WHERE p.tenant_id=r.tenant_id AND p.execution_plan_id=r.execution_plan_id
                          AND (p.planned_end IS NULL OR p.planned_end >= now())
                      )
-                   ORDER BY a.claimed_at
+                   ORDER BY {sql_is_safe_direction("r.command_payload", "$6")} DESC,
+                            a.claimed_at
                    LIMIT $4""",
                 tenant_id,
                 adapter_id,
                 target_type,
                 limit,
                 _execution_request_max_age_s(),
+                sorted(SAFE_DIRECTION_COMMANDS),
             )
         items = []
         for r in rows:
@@ -3302,6 +3314,7 @@ async def list_inflight_execution_requests(
             "authoritative": True,
             "persisted": True,
             "read_only": True,
+            "closes_first": True,
             "items": items,
             "count": len(items),
         }

@@ -16,7 +16,8 @@ import math
 import os
 import sys
 import time
-from contextlib import asynccontextmanager
+from collections.abc import Collection
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -27,7 +28,13 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from shared.actuation_duration import MAX_OPEN_DURATION_SEC, open_duration_refusal
-from shared.actuation_killswitch import is_actuation_halted, is_safe_direction
+from shared.actuation_killswitch import (
+    is_actuation_halted,
+    is_safe_direction,
+)
+from shared.actuation_killswitch import (
+    sql_canonical_command as _sql_canonical_command,
+)
 from shared.actuator_idempotency import (
     decide_fire,
     idempotency_counters,
@@ -292,11 +299,18 @@ def _dispatch_wire_identity(item: dict, payload: dict, req_id: str) -> tuple[str
 
     ``command_id`` = مفتاح idempotency الأمر (أو معرّف الطلب)، و``issued_at`` = ``requested_at``
     للطلب — لا ``now()``. فيحمل النشرُ المُعاد نفسَ ``ts`` ويكتشفه البرنامج الثابت مكرّراً.
+
+    A CLOSE is identified by its own request, never by a key the requester chose: a key already
+    used by an OPEN refused it (``command_id_conflict``), and one used by an earlier CLOSE read as
+    a replay, so nothing was sent. The request id is as stable across a recovery as the key.
     """
     raw = item.get("command_payload")
     key = payload.get("idempotency_key")
     if not key and isinstance(raw, dict):
         key = raw.get("idempotency_key")
+    parsed = _parse_dispatch_command(raw)
+    if parsed is not None and is_safe_direction(parsed[1]):
+        key = None
     command_id = str(key or req_id)
     requested_at = item.get("requested_at")
     # البرنامج الثابت يكشف التكرار بـts وحده (حلقة 16 في الذاكرة). و``requested_at`` وحده
@@ -362,10 +376,53 @@ def _device_dispatch_verdict(
 # OPEN never does: it still needs a fresh read. A read that shows a different owner, or no row,
 # replaces or forgets the entry, so the tenant check is never relaxed by the cache.
 _DEVICE_CACHE_MAX = 4096
-#: Bound on one registry read, the pool's loan included: an exhausted pool answers like an
-#: unreachable one instead of holding a CLOSE.
-_REGISTRY_READ_TIMEOUT_SEC = 5.0
 _device_cache: dict[str, dict] = {}
+
+#: Hard bound on one database step: borrowing the connection, its statements, the commit and the
+#: return to the pool. A CLOSE waits for at most two steps before it is published (the registry
+#: read and the queue insert), three on the rules path when the cluster dedup store is used.
+_DB_STEP_TIMEOUT_SEC = 5.0
+
+
+def _cut_connection(conn, task: asyncio.Task | None = None) -> None:
+    try:
+        conn.terminate()
+    except asyncpg.InterfaceError:  # returned to the pool in this very loop iteration
+        return
+    if task is not None and task.cancelling():
+        # The task was cancelled in a statement, and asyncpg waits for the server to confirm the
+        # cancellation. The connection that would have carried it is gone: wait no longer.
+        task.cancel()
+
+
+@asynccontextmanager
+async def _db():
+    """One pooled connection for one bounded database step (``_DB_STEP_TIMEOUT_SEC``).
+
+    ``asyncio.timeout`` around asyncpg does not bound a step when the server goes silent: it
+    cancels the statement once, and asyncpg then waits, without a limit, for the server to
+    confirm the cancellation. So the deadline cuts the connection instead. Whatever statement,
+    commit or release was waiting on it fails at once, and the pool opens a new connection for
+    the next loan. A step cut during its commit may or may not have been committed.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + _DB_STEP_TIMEOUT_SEC
+    cut: asyncio.TimerHandle | None = None
+    try:
+        async with AsyncExitStack() as loan:
+            async with asyncio.timeout_at(deadline):
+                conn = await loan.enter_async_context(_pool.acquire())
+            cut = loop.call_at(deadline, _cut_connection, conn, asyncio.current_task())
+            try:
+                yield conn
+            except asyncio.CancelledError:
+                # Not returned to the pool: the return would wait, in a task of its own and
+                # without a limit, for the server to confirm the cancelled statement.
+                _cut_connection(conn)
+                raise
+    finally:
+        if cut is not None:
+            cut.cancel()
 
 
 def _remember_device(device_id: str, record: dict | None) -> None:
@@ -426,7 +483,7 @@ async def _validate_dispatch_device(
             None,
         )
     try:
-        async with asyncio.timeout(_REGISTRY_READ_TIMEOUT_SEC), _pool.acquire() as conn:
+        async with _db() as conn:
             async with conn.transaction():
                 await conn.execute(
                     "SELECT set_config('app.current_tenant', $1, true)", str(tenant_id)
@@ -472,7 +529,7 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
     recovery = await _decision_request(
         client,
         "GET",
-        f"/v1/execution-requests/recovery?adapter_id={_DISPATCH_ADAPTER_ID}&target_type=equipment&limit=10",
+        f"/v1/execution-requests/recovery?adapter_id={_DISPATCH_ADAPTER_ID}&target_type=equipment&limit={_DISPATCH_FEED_LIMIT}",
         tenant_id,
     )
     if recovery.status_code != 200:
@@ -481,7 +538,7 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
     feed = await _decision_request(
         client,
         "GET",
-        "/v1/execution-requests?state=queued&target_type=equipment&limit=10",
+        f"/v1/execution-requests?state=queued&target_type=equipment&limit={_DISPATCH_FEED_LIMIT}",
         tenant_id,
     )
     if feed.status_code != 200:
@@ -489,11 +546,144 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
         logger.debug(f"dispatch feed {tenant_id}: HTTP {feed.status_code} — skip cycle")
         return 0
     recovery_items = (recovery.json() or {}).get("items") or []
-    queued_items = (feed.json() or {}).get("items") or []
+    queued = feed.json() or {}
+    queued_items = queued.get("items") or []
     # Recover receipts first; an existing queue row never authorizes a second opening.
     items = recovery_items + queued_items
+    closes = [item for item in items if _is_dispatch_close(item)]
+    others = [item for item in items if not _is_dispatch_close(item)]
+    superseded = _superseded_opens(tenant_id, closes, others)
+    drop_held = False
+    if len(queued_items) >= _DISPATCH_FEED_LIMIT and not queued.get("closes_first"):
+        # A decision-service that does not put CLOSE commands first, and a full page: a CLOSE may
+        # be waiting behind it. Requests held by the kill switch would keep the page full, so they
+        # are refused with a receipt instead of staying queued.
+        drop_held = not any(_is_dispatch_close(item) for item in queued_items)
+        if drop_held:
+            logger.error(
+                "dispatch feed %s: a full page of openings and no CLOSE-first order; held ones "
+                "are refused so that a CLOSE behind them can be seen",
+                tenant_id,
+            )
+    slots = asyncio.Semaphore(_DISPATCH_REQUEST_CONCURRENCY)
+    # A CLOSE waits for no OPEN and for no other CLOSE's database steps. An OPEN requested before
+    # a CLOSE to the same device is refused, not sent after it: the CLOSE no longer waits its
+    # turn, and the valve must still end up closed.
+    first = await asyncio.gather(
+        *(
+            _dispatch_items(client, tenant_id, [item], allowlist=allowlist, slots=slots)
+            for item in closes
+        ),
+        _dispatch_items(
+            client,
+            tenant_id,
+            [item for item in others if item.get("execution_request_id") in superseded],
+            allowlist=allowlist,
+            until=asyncio.get_running_loop().time() + _DISPATCH_OPENS_BUDGET_SEC,
+            superseded=True,
+        ),
+        return_exceptions=True,
+    )
     processed = 0
+    for outcome in first:
+        if isinstance(outcome, BaseException):
+            logger.error(f"dispatch consumer ({tenant_id}): {outcome!r}")
+        else:
+            processed += outcome
+    return processed + await _dispatch_items(
+        client,
+        tenant_id,
+        [item for item in others if item.get("execution_request_id") not in superseded],
+        allowlist=allowlist,
+        until=asyncio.get_running_loop().time() + _DISPATCH_OPENS_BUDGET_SEC,
+        drop_held={item.get("execution_request_id") for item in queued_items} if drop_held else (),
+    )
+
+
+#: One page of the decision feed (its maximum).
+_DISPATCH_FEED_LIMIT = 100
+#: Claims and receipts sent at the same time for one tenant's CLOSE requests. It limits the calls
+#: to decision-service only: no CLOSE waits for another one's database steps.
+_DISPATCH_REQUEST_CONCURRENCY = 10
+#: No further OPEN is started in a cycle after this long: the next cycle looks for a CLOSE first.
+_DISPATCH_OPENS_BUDGET_SEC = 10.0
+#: tenant -> requests refused as superseded whose refusal is not on record yet.
+_superseded_requests: dict[str, set[str]] = {}
+
+
+def _is_dispatch_close(item: dict) -> bool:
+    """Pure: does this request ask for a CLOSE (the kill switch's own list of commands)?"""
+    parsed = _parse_dispatch_command(item.get("command_payload"))
+    return parsed is not None and is_safe_direction(parsed[1])
+
+
+def _requested_at(item: dict) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(item.get("requested_at")))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _superseded_opens(tenant_id: str, closes: list[dict], others: list[dict]) -> set[str]:
+    """The requests in ``others`` that a CLOSE to the same device came after.
+
+    An unknown request time counts as earlier. Remembered until the request leaves the feed, so a
+    refusal that could not be recorded is not followed by the OPEN itself in the next cycle.
+    """
+    closed: dict[str, datetime | None] = {}
+    for item in closes:
+        device, moment = (
+            _parse_dispatch_command(item.get("command_payload"))[0],
+            _requested_at(item),
+        )
+        known = closed.get(device, moment)
+        closed[device] = max(known, moment) if known and moment else None
+    remembered = _superseded_requests.get(tenant_id, set())
+    ids = set()
+    for item in others:
+        req_id, moment = item.get("execution_request_id"), _requested_at(item)
+        parsed = _parse_dispatch_command(item.get("command_payload"))
+        if not req_id or parsed is None:
+            continue
+        device = parsed[0]
+        if req_id in remembered or (
+            device in closed and not (moment and closed[device] and moment > closed[device])
+        ):
+            ids.add(req_id)
+    _superseded_requests[tenant_id] = ids
+    return ids
+
+
+async def _dispatch_items(
+    client,
+    tenant_id: str,
+    items: list[dict],
+    *,
+    allowlist: set[str],
+    slots: asyncio.Semaphore | None = None,
+    until: float | None = None,
+    superseded: bool = False,
+    drop_held: Collection[str] = (),
+) -> int:
+    """Handle ``items`` one by one: (kill-switch) ⇒ claim ⇒ MQTT ⇒ receipt.
+
+    ``slots`` limits the claims and receipts sent at the same time by concurrent calls.
+    ``until``: start no item after this event-loop time. ``superseded``: a CLOSE to the same
+    device came later, so nothing is sent; one already published before is still receipted as
+    such. ``drop_held``: request ids to refuse, instead of leaving queued, when the kill switch
+    holds them.
+    """
+    processed = 0
+    slots = slots or asyncio.Semaphore(1)
+
+    async def _post(path: str, body: dict):
+        async with slots:
+            return await _decision_request(client, "POST", path, tenant_id, json_body=body)
+
     for item in items:
+        if until is not None and asyncio.get_running_loop().time() >= until:
+            break
         req_id = item.get("execution_request_id")
         if not req_id:
             continue
@@ -512,7 +702,7 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
         halted, halt_reason = await _consult_killswitch(
             tenant_id, None, None, command=pre[1] if pre else None
         )
-        if halted:
+        if halted and req_id not in drop_held:
             logger.warning(
                 f"dispatch consumer: kill-switch مُشتبَك ({halt_reason}) — الطلب {req_id} يبقى مصفوفاً"
             )
@@ -523,12 +713,9 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
                 "dispatch consumer: no ACTUATOR_DELIVERY_TOKEN_KEY/DECISION_SERVICE_TOKEN — fail closed"
             )
             return processed
-        claim = await _decision_request(
-            client,
-            "POST",
+        claim = await _post(
             f"/v1/execution-requests/{req_id}/claim",
-            tenant_id,
-            json_body={
+            {
                 "adapter_id": _DISPATCH_ADAPTER_ID,
                 "adapter_kind": "equipment",
                 "delivery_token": delivery_token,
@@ -536,7 +723,11 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
         )
         if claim.status_code != 200:
             continue  # سبقنا adapter آخر (409) أو اختفى الطلب (404) — الادّعاء الذرّيّ حكم.
-        plan = _plan_dispatch_execution(item, allowlist=allowlist)
+        plan = (
+            ("killswitch_held_and_queue_full",)
+            if halted
+            else _plan_dispatch_execution(item, allowlist=allowlist)
+        )
         if plan[0] == "send":
             _, device_id, cmd, payload = plan
             queue = None
@@ -591,16 +782,19 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
                         ACTUATOR_MODE == "simulation" and queue.reason == "existing_simulated"
                     )
                     if queue.may_publish:
-                        sent = await send_mqtt_command(
-                            device_id,
-                            cmd,
-                            payload,
-                            command_id=queue.command_id,
-                            issued_at=issued_at,
-                            tenant_id=tenant_id,
-                            field_id=bound_field,
-                            publish_by=queue.publish_by,
-                        )
+                        if superseded:
+                            queue = queue._replace(reason="superseded_by_close")
+                        else:
+                            sent = await send_mqtt_command(
+                                device_id,
+                                cmd,
+                                payload,
+                                command_id=queue.command_id,
+                                issued_at=issued_at,
+                                tenant_id=tenant_id,
+                                field_id=bound_field,
+                                publish_by=queue.publish_by,
+                            )
                         if queue.recorded:
                             await log_command(
                                 rule_id=None,
@@ -644,12 +838,9 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
                     else plan[0]
                 ),
             }
-        receipt = await _decision_request(
-            client,
-            "POST",
+        receipt = await _post(
             f"/v1/execution-requests/{req_id}/receipt",
-            tenant_id,
-            json_body={
+            {
                 "adapter_id": _DISPATCH_ADAPTER_ID,
                 "delivery_token": delivery_token,
                 "receipt_id": _receipt_id(req_id),
@@ -683,13 +874,17 @@ async def dispatch_consumer_loop() -> None:
         f"🔌 dispatch consumer يعمل — {len(tenants)} مستأجر، كلّ {ACTUATOR_DISPATCH_POLL_SECONDS}s"
     )
     async with httpx.AsyncClient() as client:
-        while True:
-            for tenant_id in tenants:
+
+        async def _tenant_loop(tenant_id: str) -> None:
+            while True:
                 try:
                     await run_dispatch_consumer_once(client, tenant_id, allowlist=allowlist)
                 except Exception as exc:  # noqa: BLE001 — دورة فاشلة لا تقتل الحلقة
                     logger.error(f"dispatch consumer ({tenant_id}): {exc}")
-            await asyncio.sleep(ACTUATOR_DISPATCH_POLL_SECONDS)
+                await asyncio.sleep(ACTUATOR_DISPATCH_POLL_SECONDS)
+
+        # One loop per tenant: a tenant's slow openings do not delay another tenant's CLOSE.
+        await asyncio.gather(*(_tenant_loop(tenant_id) for tenant_id in tenants))
 
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
@@ -864,7 +1059,7 @@ async def _authorize_device_control(
     try:
         # iot_devices is FORCE RLS: without the tenant context the restricted role sees no
         # device at all, and every manual command, a CLOSE included, answered 404.
-        async with asyncio.timeout(_REGISTRY_READ_TIMEOUT_SEC), _pool.acquire() as conn:
+        async with _db() as conn:
             async with conn.transaction():
                 await _set_tenant(conn, tenant_id)
                 row = await conn.fetchrow(
@@ -963,9 +1158,26 @@ def _canonical_command(command: str | None) -> str:
 
     ``str.strip`` removes every Unicode space (tab, NBSP, …). SQL ``btrim`` removes only the
     characters it is given, so a command stored as it was sent could be OPEN here and unknown
-    to a query. See ``_sql_canonical_command`` for rows stored before this rule.
+    to a query. ``_sql_canonical_command`` applies the same form to rows stored before this rule.
     """
     return str(command or "").strip().lower()
+
+
+def _json_fields(payload: dict | None) -> tuple[dict, list[str]]:
+    """Pure: the fields JSON can carry, and the names of the others (NaN or Infinity anywhere).
+
+    Python reads and writes them; PostgreSQL's jsonb and the device's parser refuse the whole
+    document. ``1e999`` in valid JSON arrives here as Infinity too.
+    """
+    kept, dropped = {}, []
+    for key, value in (payload or {}).items():
+        try:
+            json.dumps(value, allow_nan=False)
+        except (ValueError, RecursionError):
+            dropped.append(key)
+        else:
+            kept[key] = value
+    return kept, dropped
 
 
 def _to_firmware_wire(command: str, payload: dict | None) -> tuple[str | None, str]:
@@ -993,6 +1205,8 @@ def _to_firmware_wire(command: str, payload: dict | None) -> tuple[str | None, s
     refusal = open_duration_refusal(duration)
     if refusal is not None:
         return None, refusal
+    if _json_fields(payload)[1]:
+        return None, "non_finite_number_in_payload"
     return wire, "ok"
 
 
@@ -1004,9 +1218,13 @@ _DURATION_WIRE_FIELDS = frozenset(
 
 
 def _wire_payload_for(wire_cmd: str, payload: dict | None) -> dict:
-    """نقيّ: الحمولة كما تُرسَل. CLOSE بلا أيّ حقل مدّة؛ OPEN كما هي (مدّتها مُتحقَّقة)."""
+    """نقيّ: الحمولة كما تُرسَل. CLOSE بلا أيّ حقل مدّة؛ OPEN كما هي (مدّتها مُتحقَّقة).
+
+    A CLOSE needs no payload field, so one that JSON cannot carry is dropped, not refused.
+    """
     body = dict(payload or {})
     if wire_cmd == "CLOSE":
+        body, _dropped = _json_fields(body)
         for key in _DURATION_WIRE_FIELDS:
             body.pop(key, None)
     return body
@@ -1301,7 +1519,7 @@ async def _cluster_should_fire(
         return False, False
     key = _cluster_dedup_key(tenant_id, field_id, device, cmd)
     try:
-        async with _pool.acquire() as conn:
+        async with _db() as conn:
             async with conn.transaction():
                 await conn.execute(
                     "SELECT set_config('app.current_tenant', $1, true)", str(tenant_id)
@@ -1329,7 +1547,7 @@ async def _cluster_clear(tenant_id: str, field_id: str, device: str, cmd: str) -
         return
     key = _cluster_dedup_key(tenant_id, field_id, device, cmd)
     try:
-        async with _pool.acquire() as conn:
+        async with _db() as conn:
             async with conn.transaction():
                 await conn.execute(
                     "SELECT set_config('app.current_tenant', $1, true)", str(tenant_id)
@@ -1370,14 +1588,15 @@ async def _consult_killswitch(
 
     مَفصِلٌ لا اختصار: ``_compensate`` تستشير **لكلّ جهاز على حدة**، وفصلُ الاستشارة
     يجعلها قابلة للقياس مستقلّةً عن حلقة التعويض. و``is_actuation_halted`` نفسها
-    fail-closed، فتعذّر القاعدة يُعيد «مُوقَف» ولا يمرّ أثرٌ فيزيائيّ.
+    fail-closed، فتعذّر القاعدة يُعيد «مُوقَف» ولا يمرّ أثرٌ فيزيائيّ. An unanswered
+    consultation ends with its database step (``_db``) and holds the command the same way.
     """
     if _pool is None or is_safe_direction(command):
         return await is_actuation_halted(
             None, tenant_id, field_id=field_id, valve_id=valve_id, command=command
         )
     try:
-        async with _pool.acquire() as ks_conn:
+        async with _db() as ks_conn:
             return await is_actuation_halted(
                 ks_conn, tenant_id, field_id=field_id, valve_id=valve_id, command=command
             )
@@ -1565,7 +1784,7 @@ async def _registry_device(tenant_id: str, device_id: str) -> dict | None:
     """صفّ الجهاز من السجلّ السلطويّ (iot_devices) تحت RLS المستأجر. خطأ القاعدة يُرفع."""
     if _pool is None:
         raise RuntimeError("device registry unavailable")
-    async with asyncio.timeout(_REGISTRY_READ_TIMEOUT_SEC), _pool.acquire() as conn:
+    async with _db() as conn:
         async with conn.transaction():
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant_id))
             row = await conn.fetchrow(
@@ -1717,7 +1936,7 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
         return
 
     try:
-        async with _pool.acquire() as conn, conn.transaction():
+        async with _db() as conn, conn.transaction():
             # AA-03: automation_rules تحت FORCE RLS — ``WHERE tenant_id`` لا يضبط السياق،
             # فبلا app.current_tenant لا يرى الدور غير المتجاوز أيّ قاعدة.
             await _set_tenant(conn, tenant_id)
@@ -1740,8 +1959,43 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
                 field_id,
             )
 
-        now = datetime.now(UTC)
+        # CLOSE rules first and side by side, each on its own: none waits for an OPEN or for
+        # another rule's database steps, and none is skipped or undone because another rule failed.
+        # An OPEN to a device that this same reading closes is then not sent.
+        closes = [row for row in rows if is_safe_direction(row["action_command"])]
+        openings = [row for row in rows if not is_safe_direction(row["action_command"])]
+        closed = await asyncio.gather(
+            *(_run_rules([row], sensor_type, value, tenant_id, field_id) for row in closes),
+            return_exceptions=True,
+        )
         triggered = []
+        for outcome in closed:
+            if isinstance(outcome, BaseException):
+                logger.error(f"evaluate_rules: a CLOSE rule failed: {outcome!r}")
+            else:
+                triggered.extend(outcome)
+        closing = frozenset(t["device"] for t in triggered if "rejected" not in t)
+        return triggered + await _run_rules(
+            openings, sensor_type, value, tenant_id, field_id, closing=closing
+        )
+    except Exception as e:
+        logger.error(f"evaluate_rules error: {e}")
+        return []
+
+
+async def _run_rules(
+    rows,
+    sensor_type: str,
+    value: float,
+    tenant_id: str,
+    field_id: str,
+    *,
+    closing: frozenset[str] = frozenset(),
+) -> list[dict]:
+    """Run ``rows`` in order as one sequence (a failure compensates the ones before it)."""
+    triggered = []
+    try:
+        now = datetime.now(UTC)
         # أوامر هذا التقييم التي نجحت — لاستخدامها في التعويض إن فشل أمر لاحق.
         succeeded: list[dict] = []
 
@@ -1803,6 +2057,8 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
                 # asyncpg يُعيد jsonb نصّاً (لا codec على المجمّع): بلا فكّه كان كلُّ أمر قاعدةٍ
                 # يُرمى في `_to_firmware_wire` (str بلا .get) فيُسجَّل فاشلاً ويُطلِق التعويض.
                 payload = _rule_action_payload(row["action_payload"])
+                if payload is None and is_safe_direction(cmd):
+                    payload = {}  # a CLOSE needs no payload: an unreadable one does not stop it
 
                 # ACTUATOR-OPEN-WITHOUT-DURATION-01: أمرٌ لن يقبله السلك (فتحٌ بلا مدّة محدودة،
                 # أمرٌ مجهول) يُرفَض **قبل** السجلّ السلطويّ والتكرار والمفتاح والطابور والنشر،
@@ -1958,6 +2214,21 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
                     )
                     continue
 
+                if device in closing:
+                    _dedup_last_fired.pop(dedup_key, None)
+                    if ACTUATOR_IDEMPOTENCY_MODE != "local":
+                        await _cluster_clear(tenant_id, field_id, device, cmd)
+                    triggered.append(
+                        {
+                            "rule_id": str(row["rule_id"]),
+                            "device": device,
+                            "command": cmd,
+                            "sent": False,
+                            "reason": "superseded_by_close",
+                        }
+                    )
+                    continue
+
                 # v238: الأمر يُسجَّل queued قبل النشر ويحمل معرّفاً يُعيده إقرار الجهاز.
                 command_id = cd.new_command_id()
                 queue = await _prepare_publication(
@@ -2034,9 +2305,20 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
                     # أوقف التسلسل بعد الفشل والتعويض (لا نُكمل أوامر تالية).
                     return triggered
 
+                # On the list before the counters: a failure there must not hide a sent command.
+                triggered.append(
+                    {
+                        "rule_id": str(row["rule_id"]),
+                        "device": device,
+                        "command": cmd,
+                        "sent": success,
+                        "queue_recorded": queue.recorded,
+                    }
+                )
+
                 # Update rule counters
                 if _pool:
-                    async with _pool.acquire() as conn, conn.transaction():
+                    async with _db() as conn, conn.transaction():
                         await _set_tenant(conn, tenant_id)  # AA-03: نفس سياق RLS للقراءة
                         await conn.execute(
                             """UPDATE automation_rules
@@ -2052,14 +2334,6 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
 
                 # استمرارٌ استُهلِك: الإطلاق التالي يتطلّب نافذةً كاملة جديدة.
                 _trigger_since.pop(sustain_key, None)
-                entry = {
-                    "rule_id": str(row["rule_id"]),
-                    "device": device,
-                    "command": cmd,
-                    "sent": success,
-                    "queue_recorded": queue.recorded,
-                }
-                triggered.append(entry)
                 # سجّل النجاح (مع payload) كمرشّح للتعويض إن فشل أمر لاحق.
                 succeeded.append(
                     {
@@ -2075,7 +2349,7 @@ async def evaluate_rules(sensor_type: str, value: float, tenant_id: str, field_i
 
     except Exception as e:
         logger.error(f"evaluate_rules error: {e}")
-        return []
+        return triggered
 
 
 # ══════════════════════════════════════════════════════════════
@@ -2098,19 +2372,6 @@ async def _set_tenant(conn, tenant_id: str) -> None:
 #: moment, and the hold on the next OPEN is bounded. Longer than the client's own connect and
 #: publish timeouts (10 s each).
 OPEN_PUBLISH_WINDOW_SEC = 30.0
-#: Every character ``str.strip`` removes (a test derives the same set).
-_STRIPPED_CHARS = (
-    "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007"
-    "\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
-)
-_SQL_STRIPPED_CHARS = "E'" + "".join(f"\\u{ord(c):04X}" for c in _STRIPPED_CHARS) + "'"
-
-
-def _sql_canonical_command(column: str) -> str:
-    """``_canonical_command`` in SQL, for rows stored before commands were canonicalised."""
-    return f"lower(btrim({column}, {_SQL_STRIPPED_CHARS}))"
-
-
 #: Canonical commands of each wire verb.
 _WIRE_ALIASES = (
     [k for k, v in _FIRMWARE_WIRE_COMMANDS.items() if v == "OPEN"],
@@ -2183,27 +2444,27 @@ async def _prepare_publication(
     # Taken before the row exists, so the row's own `sent_at` is never earlier than this.
     publish_by = asyncio.get_running_loop().time() + OPEN_PUBLISH_WINDOW_SEC
     try:
-        # Bound the wait for pool acquisition, statement execution and commit, including
+        # One database step (``_db``) bounds pool acquisition, statements and commit, including
         # on a shutdown command. Cancellation of the caller must still stop publication.
-        async with asyncio.timeout(5):
-            recorded = await record_command_queued(
-                tenant_id=tenant_id,
-                device_id=device_id,
-                command=command,
-                payload=payload,
-                command_id=command_id,
-                rule_id=rule_id,
-                triggered_by=triggered_by,
-            )
+        recorded = await record_command_queued(
+            tenant_id=tenant_id,
+            device_id=device_id,
+            command=command,
+            payload=payload,
+            command_id=command_id,
+            rule_id=rule_id,
+            triggered_by=triggered_by,
+        )
     except _ExistingCommand as existing:
-        if (
-            str(existing) == "existing_queued"
-            and is_safe_direction(command)
-            and _to_firmware_wire(command, payload)[0] == "CLOSE"
-        ):
+        closing = is_safe_direction(command) and _to_firmware_wire(command, payload)[0] == "CLOSE"
+        if closing and str(existing) == "existing_queued":
             # A crash may have left this verified stop queued before it reached the wire.
             return _Publication(command_id, True, True, "retry_queued_close")
-        return _Publication(command_id, False, False, str(existing))
+        if not (closing and str(existing) == "command_id_conflict"):
+            return _Publication(command_id, False, False, str(existing))
+        # The id belongs to another command. That is no reason to keep a valve open: this stop
+        # goes out under its own wire id, below.
+        recorded = False
     except Exception as exc:
         logger.warning("Queue confirmation unavailable for %s (%s)", command_id, type(exc).__name__)
         recorded = False
@@ -2253,9 +2514,14 @@ async def record_command_queued(
         return False
     now = datetime.now(UTC)
     command = _canonical_command(command)
+    payload, dropped = _json_fields(payload)
+    if dropped:
+        logger.warning("%s: fields JSON cannot carry were dropped: %s", command_id, dropped)
     try:
-        async with _pool.acquire() as conn:
-            async with conn.transaction():
+        async with _db() as conn:
+            # READ COMMITTED whatever the server's default is: the check below must see an OPEN
+            # committed while it waited for the lock. A snapshot taken before the wait would not.
+            async with conn.transaction(isolation="read_committed"):
                 await _set_tenant(conn, tenant_id)
                 await conn.execute("SET LOCAL synchronous_commit = on")
                 if _to_firmware_wire(command, payload)[0] == "OPEN":
@@ -2349,6 +2615,7 @@ async def log_command(
         return
     now = datetime.now(UTC)
     command = _canonical_command(command)
+    payload, _dropped = _json_fields(payload)  # as `record_command_queued` stored it
     tracked = bool(command_id) and delivery_state is not None
     if tracked and delivery_state == cd.QUEUED:
         # The publish outcome is unknown. The row stays queued: an ack cannot settle it, its
@@ -2356,7 +2623,7 @@ async def log_command(
         logger.warning("publish outcome unknown for tenant=%s id=%s", tenant_id, command_id)
         return
     try:
-        async with _pool.acquire() as conn:
+        async with _db() as conn:
             async with conn.transaction():
                 await _set_tenant(conn, tenant_id)
                 if not tracked:
@@ -2376,12 +2643,17 @@ async def log_command(
                     )
                     return
                 updated = await conn.execute(
+                    # The hold on the next OPEN counts from `published_at` on the database's
+                    # clock, so it is written with that clock: a service clock running behind
+                    # placed it before the publish, and an older CLOSE then ended the hold.
                     """UPDATE device_commands_log
-                          SET status=$6, delivery_state=$7, published_at=$8, ack_deadline=$9
+                          SET status=$6, delivery_state=$7::text, ack_deadline=$8,
+                              published_at = CASE WHEN $7::text = 'published'
+                                                  THEN clock_timestamp() END
                         WHERE tenant_id=$1::uuid AND command_id=$2 AND device_id=$3
                           AND command=$4 AND payload=$5::jsonb AND delivery_state='queued'
-                          AND rule_id IS NOT DISTINCT FROM $10::uuid AND triggered_by=$11
-                          AND mqtt_topic=$12""",
+                          AND rule_id IS NOT DISTINCT FROM $9::uuid AND triggered_by=$10
+                          AND mqtt_topic=$11""",
                     tenant_id,
                     command_id,
                     device_id,
@@ -2389,7 +2661,6 @@ async def log_command(
                     json.dumps(payload),
                     status,
                     delivery_state,
-                    now if delivery_state == cd.PUBLISHED else None,
                     cd.ack_deadline(now, ACTUATOR_ACK_TIMEOUT_SECONDS),
                     rule_id,
                     triggered_by,
@@ -2505,7 +2776,7 @@ async def handle_device_ack(topic: str, raw) -> cd.AckDecision | None:
         return cd.AckDecision(False, "no_database")
     command_id = ack["id"]
     for attempt in range(_ACK_NOT_YET_PUBLISHED_ATTEMPTS):
-        async with _pool.acquire() as conn:
+        async with _db() as conn:
             async with conn.transaction():
                 await _set_tenant(conn, tenant_id)
                 row = await conn.fetchrow(
