@@ -172,7 +172,7 @@ irrigation_learning_proposals,v181_irrigation_closed_loop_learning_production_ce
 irrigation_machine_spans,v172_irrigation_machine_capability.sql,177,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_machines,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,1,0
 irrigation_mainlines,v168_irrigation_engineering_foundation.sql,173,True,True,False,False,True,,0,0,0,False,True,0,0
-irrigation_manual_execution_events,v187_irrx1_manual_execution_lifecycle.sql,192,True,True,True,True,True,,1,1,1,True,False,3,3
+irrigation_manual_execution_events,v187_irrx1_manual_execution_lifecycle.sql,192,True,True,True,True,True,,1,1,1,True,False,4,3
 irrigation_manual_execution_sources,v190_irrx1_authoritative_recommendation_provenance_lock.sql,195,True,True,True,True,True,,1,1,1,True,False,2,1
 irrigation_manual_executions,v187_irrx1_manual_execution_lifecycle.sql,192,True,True,True,True,True,,1,1,1,True,False,4,1
 irrigation_manual_ledger_reconciliations,v188_irrx1_verified_manual_as_applied_ledger_bridge.sql,193,True,True,True,True,True,,1,1,1,True,False,2,1

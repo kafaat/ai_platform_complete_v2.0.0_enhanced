@@ -696,3 +696,23 @@ def test_confirm_without_a_reservation_stores_the_as_applied_unchanged(monkeypat
     assert "aquifer_settlement" not in conn.events()[0]
     stored = next(args for sql, args in conn.executed if sql.startswith("UPDATE"))
     assert "aquifer_settlement" not in json.loads(stored[5])
+
+
+def test_an_unactivated_reservation_gate_refuses_a_well_approval_with_403(monkeypatch):
+    from api import irrigation_manual_execution as manual
+    from api.irrigation_activation_gate import IrrigationActivationNotEnabled
+
+    async def refused(*_a, **_k):
+        raise IrrigationActivationNotEnabled("test", "disabled")
+
+    conn = FakeConn(_row("recommended"))
+    conn.has_well = True
+    _install(monkeypatch, conn)
+    monkeypatch.setattr(manual, "reserve_manual_execution", refused)
+    req = route.ManualExecutionTransitionRequest(target_state="approved")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+        )
+    assert (exc.value.status_code, exc.value.detail) == (403, "IRR_F01_RESERVATION_NOT_ACTIVATED")
+    assert conn.executed == []

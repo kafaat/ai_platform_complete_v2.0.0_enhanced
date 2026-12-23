@@ -9,9 +9,8 @@ from datetime import UTC, datetime
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
-from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
 from api.decision_service_client import get_execution_plan_state
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
@@ -46,14 +45,14 @@ from api.irrigation_manual_execution import (
     ManualExecutionConfirmation,  # noqa: F401 - request-schema compatibility
     ManualExecutionConfirmRequest,
     ManualExecutionState,
+    ManualExecutionTransitionRequest,
     ManualRecommendationInput,
     ManualReservationRefused,
-    activate_manual_reservation,
     derive_manual_as_applied,
     live_plan_recheck,
-    release_manual_reservation,
-    reserve_manual_execution,
-    settle_manual_execution,
+    manual_reservation_fields,
+    manual_transition_reservation,
+    settle_confirmed_manual_execution,
     transition_manual_execution,
 )
 from api.irrigation_manual_ledger_bridge import (
@@ -63,7 +62,6 @@ from api.irrigation_manual_ledger_bridge import (
     build_manual_water_ledger_event,
     verify_manual_as_applied,
 )
-from api.irrigation_source_binding import aquifer_allocation_blocker
 from api.persisted_canonical_repositories import (
     CapabilityInputsUnavailable,
     publish_irrigation_capability_graph,
@@ -204,17 +202,6 @@ class ManualExecutionCreateRequest(BaseModel):
     execution_plan_id: str
     mode: str
     idempotency_key: str
-
-
-class ManualExecutionTransitionRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    target_state: ManualExecutionState
-    # DECISION-01: approve may name the aquifer budget digest the plan was made from; without it
-    # the current approved budget is read at reservation and recorded as such.
-    aquifer_budget_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    # DECISION-01 emergency exception: a documented start of a well field without a live
-    # reservation. Recorded on the start event; its use is reconciled, never booked silently.
-    emergency_reason: str | None = Field(default=None, min_length=10, max_length=500)
 
 
 @router.get("/manual-executions")
@@ -399,67 +386,27 @@ async def transition_manual_execution_endpoint(
                 target = transition_manual_execution(current, req.target_state)
             except ValueError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
-            if req.aquifer_budget_digest is not None and target != ManualExecutionState.APPROVED:
-                raise HTTPException(
-                    status_code=422, detail="AQUIFER_BUDGET_DIGEST_ONLY_AT_APPROVAL"
-                )
-            if req.emergency_reason is not None and target != ManualExecutionState.STARTED:
-                raise HTTPException(status_code=422, detail="EMERGENCY_REASON_ONLY_AT_START")
             if target in {ManualExecutionState.APPROVED, ManualExecutionState.STARTED} and row[
                 "valid_until"
             ] <= datetime.now(UTC):
                 raise HTTPException(status_code=409, detail="EXECUTION_WINDOW_EXPIRED")
-            reservation: dict | None = None
-            if target == ManualExecutionState.APPROVED:
-                reservation = await _reserve_for_approval(conn, row, user, req)
-            elif target == ManualExecutionState.CANCELLED:
-                try:
-                    reservation = await release_manual_reservation(
-                        conn,
-                        tenant_id=str(user.tenant_id),
-                        execution_id=execution_id,
-                        reason=f"manual_execution_cancelled_from_{current.value}",
-                    )
-                except ManualReservationRefused as exc:
-                    raise HTTPException(status_code=409, detail=str(exc)) from exc
             plan_recheck = (
                 await _live_plan_recheck(row, str(user.tenant_id))
                 if target == ManualExecutionState.STARTED
                 else None
             )
-            if target == ManualExecutionState.STARTED:
-                # Manual confirmation is not a machine-dispatch request. Until the
-                # governed reservation and source-meter settlement lifecycle is wired,
-                # a known well must not start by bypassing the MPC water-source gate.
-                now = datetime.now(UTC)
-                if now >= row["valid_until"]:
-                    raise HTTPException(status_code=409, detail="EXECUTION_WINDOW_EXPIRED")
-                blocker = await aquifer_allocation_blocker(
+            try:  # DECISION-01: approve reserves, start activates, cancel releases the water
+                reservation = await manual_transition_reservation(
                     conn,
-                    row["field_id"],
                     tenant_id=str(user.tenant_id),
-                    season_id=row["season_id"],
-                    start=now,
-                    end=row["valid_until"],
+                    row=row,
+                    execution_id=execution_id,
+                    current=current,
+                    target=target,
+                    req=req,
                 )
-                if blocker == AQUIFER_ALLOCATION_UNVERIFIED:
-                    # DECISION-01: a well field starts only on its live aquifer reservation, which
-                    # becomes active here. Without one the start is refused, unless the operator
-                    # declares an emergency: then the unreserved start is a recorded exception.
-                    try:
-                        reservation = await activate_manual_reservation(
-                            conn, tenant_id=str(user.tenant_id), execution_id=execution_id, now=now
-                        )
-                    except ManualReservationRefused as exc:
-                        if req.emergency_reason is None:
-                            raise HTTPException(status_code=409, detail=str(exc)) from exc
-                        reservation = {
-                            "exception": "AQUIFER_EMERGENCY_UNRESERVED_START",
-                            "refused_reason": str(exc),
-                            "emergency_reason": req.emergency_reason,
-                        }
-                elif blocker is not None:
-                    raise HTTPException(status_code=409, detail=blocker)
+            except ManualReservationRefused as exc:
+                raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
             column = {
                 ManualExecutionState.APPROVED: "approved_at",
                 ManualExecutionState.STARTED: "started_at",
@@ -487,51 +434,15 @@ async def transition_manual_execution_endpoint(
             }
             if plan_recheck:
                 event_body["plan_recheck"] = plan_recheck
-            if reservation is not None:
-                event_body["water_reservation"] = reservation
-            if req.emergency_reason is not None:
-                event_body["emergency_reason"] = req.emergency_reason
+            event_body.update(manual_reservation_fields(reservation, req.emergency_reason))
             await _append_execution_event(
                 conn, user, execution_id, current.value, target.value, event_body
             )
-    out = {"execution_id": execution_id, "state": target.value}
-    if reservation is not None:
-        out["water_reservation"] = reservation
-    return out
-
-
-async def _reserve_for_approval(conn, row, user, req) -> dict | None:
-    """DECISION-01: approving a well field's manual execution reserves its planned volume.
-
-    Non-well fields are unchanged (the start still applies the owner water-source gate). A
-    refused reservation refuses the approval: nothing is approved without its water.
-    """
-    from api.irrigation_activation_gate import IrrigationActivationNotEnabled
-
-    now = datetime.now(UTC)
-    start = max(now, row["valid_from"])
-    blocker = await aquifer_allocation_blocker(
-        conn,
-        row["field_id"],
-        tenant_id=str(user.tenant_id),
-        season_id=row["season_id"],
-        start=start,
-        end=row["valid_until"],
-    )
-    if blocker != AQUIFER_ALLOCATION_UNVERIFIED:
-        return None
-    try:
-        return await reserve_manual_execution(
-            conn,
-            tenant_id=str(user.tenant_id),
-            row=row,
-            now=now,
-            aquifer_budget_digest=req.aquifer_budget_digest,
-        )
-    except ManualReservationRefused as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except IrrigationActivationNotEnabled as exc:
-        raise HTTPException(status_code=403, detail="IRR_F01_RESERVATION_NOT_ACTIVATED") from exc
+    return {
+        "execution_id": execution_id,
+        "state": target.value,
+        **manual_reservation_fields(reservation),
+    }
 
 
 @router.post("/manual-executions/{execution_id}/confirm", response_model=ManualConfirmationResult)
@@ -580,30 +491,9 @@ async def confirm_manual_execution(
                 result = derive_manual_as_applied(rec, req.confirmation)
             except DeviationReasonRequired as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-            # DECISION-01: settle the reservation by the measured use (or keep it held for an
-            # estimate). A settlement fault never drops the confirmed use: it is recorded below
-            # and the reservation stays counted until reconciled.
-            emergency_reason = await conn.fetchval(
-                """SELECT payload->>'emergency_reason' FROM irrigation_manual_execution_events
-                    WHERE execution_id=$1::uuid AND to_state='started'
-                    ORDER BY occurred_at DESC LIMIT 1""",
-                execution_id,
+            settlement = await settle_confirmed_manual_execution(  # DECISION-01
+                conn, tenant_id=str(user.tenant_id), execution_id=execution_id, as_applied=result
             )
-            try:
-                async with conn.transaction():
-                    settlement = await settle_manual_execution(
-                        conn,
-                        tenant_id=str(user.tenant_id),
-                        execution_id=execution_id,
-                        as_applied=result,
-                        emergency_reason=emergency_reason,
-                    )
-            except ManualReservationRefused as exc:
-                settlement = {
-                    "status": "settlement_refused",
-                    "reason": str(exc),
-                    "reservation_held": True,
-                }
             await conn.execute(
                 """UPDATE irrigation_manual_executions SET state='confirmed', confirmed_at=now(),
                    started_at=$2, stopped_at=$3, completion_ratio=$4, confirmation=$5::jsonb,
@@ -630,9 +520,8 @@ async def confirm_manual_execution(
                 "deviation_pct": result.deviation_pct,
                 "deviation_reason": result.deviation_reason,
                 "plan_recheck": plan_recheck,
+                **({"aquifer_settlement": settlement} if settlement is not None else {}),
             }
-            if settlement is not None:
-                event_body["aquifer_settlement"] = settlement
             await _append_execution_event(
                 conn,
                 user,

@@ -402,7 +402,25 @@ MEASURED_QUALITIES = frozenset({"measured_meter", "measured_flow"})
 
 
 class ManualReservationRefused(Exception):  # noqa: N818 — a refusal with a named reason
-    """The manual reservation step refused; ``str(exc)`` is the named reason."""
+    """The manual reservation step refused; ``str(exc)`` is the named reason.
+
+    ``status_code`` is the HTTP status the route answers with (409 unless stated).
+    """
+
+    def __init__(self, reason: str, status_code: int = 409) -> None:
+        super().__init__(reason)
+        self.status_code = status_code
+
+
+class ManualExecutionTransitionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    target_state: ManualExecutionState
+    # DECISION-01: approve may name the aquifer budget digest the plan was made from; without it
+    # the current approved budget is read at reservation and recorded as such.
+    aquifer_budget_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # DECISION-01 emergency exception: a documented start of a well field without a live
+    # reservation. Recorded on the start event; its use is reconciled, never booked silently.
+    emergency_reason: str | None = Field(default=None, min_length=10, max_length=500)
 
 
 class ManualExecutionReservationPort:
@@ -726,3 +744,168 @@ async def settle_manual_execution(
         "overrun_m3": str(max(Decimal(0), volume - reserved)),
         "flags": flags,
     }
+
+
+# ── DECISION-01 route steps: the manual-execution routes call these and stay thin ──────────────
+EMERGENCY_START_REASON_SQL = """
+SELECT payload->>'emergency_reason' FROM irrigation_manual_execution_events
+WHERE execution_id=$1::uuid AND to_state='started'
+ORDER BY occurred_at DESC LIMIT 1
+"""
+
+
+async def _reserve_for_approval(
+    conn: Any, *, tenant_id: str, row: Any, now: datetime, aquifer_budget_digest: str | None
+) -> dict[str, Any] | None:
+    """Approving a well field's manual execution reserves its planned volume.
+
+    Non-well fields are unchanged (the start still applies the owner water-source gate). A
+    refused reservation refuses the approval: nothing is approved without its water.
+    """
+    from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
+    from api.irrigation_activation_gate import IrrigationActivationNotEnabled
+    from api.irrigation_source_binding import aquifer_allocation_blocker
+
+    blocker = await aquifer_allocation_blocker(
+        conn,
+        row["field_id"],
+        tenant_id=str(tenant_id),
+        season_id=row["season_id"],
+        start=max(now, row["valid_from"]),
+        end=row["valid_until"],
+    )
+    if blocker != AQUIFER_ALLOCATION_UNVERIFIED:
+        return None
+    try:
+        return await reserve_manual_execution(
+            conn,
+            tenant_id=str(tenant_id),
+            row=row,
+            now=now,
+            aquifer_budget_digest=aquifer_budget_digest,
+        )
+    except IrrigationActivationNotEnabled as exc:
+        raise ManualReservationRefused("IRR_F01_RESERVATION_NOT_ACTIVATED", 403) from exc
+
+
+async def _start_gate(
+    conn: Any, *, tenant_id: str, row: Any, execution_id: str, emergency_reason: str | None
+) -> dict[str, Any] | None:
+    """The start's owner water-source gate. A well field starts only on its live aquifer
+    reservation, which becomes active here; without one the start is refused, unless the operator
+    declares an emergency: then the unreserved start is a recorded exception."""
+    from datetime import UTC
+
+    from api.canonical_well_capability import AQUIFER_ALLOCATION_UNVERIFIED
+    from api.irrigation_source_binding import aquifer_allocation_blocker
+
+    # Manual confirmation is not a machine-dispatch request: the reservation is the manual
+    # path's own governed lifecycle, so a known well never bypasses the MPC water-source gate.
+    now = datetime.now(UTC)
+    if now >= row["valid_until"]:
+        raise ManualReservationRefused("EXECUTION_WINDOW_EXPIRED")
+    blocker = await aquifer_allocation_blocker(
+        conn,
+        row["field_id"],
+        tenant_id=str(tenant_id),
+        season_id=row["season_id"],
+        start=now,
+        end=row["valid_until"],
+    )
+    if blocker is None:
+        return None
+    if blocker != AQUIFER_ALLOCATION_UNVERIFIED:
+        raise ManualReservationRefused(blocker)
+    try:
+        return await activate_manual_reservation(
+            conn, tenant_id=str(tenant_id), execution_id=execution_id, now=now
+        )
+    except ManualReservationRefused as exc:
+        if emergency_reason is None:
+            raise
+        return {
+            "exception": "AQUIFER_EMERGENCY_UNRESERVED_START",
+            "refused_reason": str(exc),
+            "emergency_reason": emergency_reason,
+        }
+
+
+async def manual_transition_reservation(
+    conn: Any,
+    *,
+    tenant_id: str,
+    row: Any,
+    execution_id: str,
+    current: ManualExecutionState,
+    target: ManualExecutionState,
+    req: ManualExecutionTransitionRequest,
+) -> dict[str, Any] | None:
+    """What a legal manual transition does to the execution's water reservation.
+
+    approve reserves, start activates (or records the emergency exception), cancel releases;
+    every other transition leaves it. Raises :class:`ManualReservationRefused` before any write.
+    """
+    from datetime import UTC
+
+    if req.aquifer_budget_digest is not None and target != ManualExecutionState.APPROVED:
+        raise ManualReservationRefused("AQUIFER_BUDGET_DIGEST_ONLY_AT_APPROVAL", 422)
+    if req.emergency_reason is not None and target != ManualExecutionState.STARTED:
+        raise ManualReservationRefused("EMERGENCY_REASON_ONLY_AT_START", 422)
+    if target == ManualExecutionState.APPROVED:
+        return await _reserve_for_approval(
+            conn,
+            tenant_id=tenant_id,
+            row=row,
+            now=datetime.now(UTC),
+            aquifer_budget_digest=req.aquifer_budget_digest,
+        )
+    if target == ManualExecutionState.CANCELLED:
+        return await release_manual_reservation(
+            conn,
+            tenant_id=tenant_id,
+            execution_id=execution_id,
+            reason=f"manual_execution_cancelled_from_{current.value}",
+        )
+    if target == ManualExecutionState.STARTED:
+        return await _start_gate(
+            conn,
+            tenant_id=tenant_id,
+            row=row,
+            execution_id=execution_id,
+            emergency_reason=req.emergency_reason,
+        )
+    return None
+
+
+def manual_reservation_fields(
+    reservation: dict[str, Any] | None, emergency_reason: str | None = None
+) -> dict[str, Any]:
+    """The reservation evidence a transition event (and, without the reason, its answer) carries."""
+    fields: dict[str, Any] = {}
+    if reservation is not None:
+        fields["water_reservation"] = reservation
+    if emergency_reason is not None:
+        fields["emergency_reason"] = emergency_reason
+    return fields
+
+
+async def settle_confirmed_manual_execution(
+    conn: Any, *, tenant_id: str, execution_id: str, as_applied: ManualAsAppliedResult
+) -> dict[str, Any] | None:
+    """At confirm: settle by the measured use (or keep it held for an estimate), in a savepoint.
+
+    A settlement fault never drops the confirmed use: the refusal is returned, recorded on the
+    confirm event, and the reservation stays counted until reconciled.
+    """
+    emergency_reason = await conn.fetchval(EMERGENCY_START_REASON_SQL, execution_id)
+    try:
+        async with conn.transaction():
+            return await settle_manual_execution(
+                conn,
+                tenant_id=str(tenant_id),
+                execution_id=execution_id,
+                as_applied=as_applied,
+                emergency_reason=emergency_reason,
+            )
+    except ManualReservationRefused as exc:
+        return {"status": "settlement_refused", "reason": str(exc), "reservation_held": True}
