@@ -274,32 +274,90 @@ def test_a_tie_on_valid_from_goes_to_the_latest_approval_then_to_the_id(order):
     assert record["calibration_id"] == "cal-b"
 
 
+def _water(mm, reported_by=None, created_by="water-balance-auto"):
+    return {"irrigation_mm": mm, "irrigation_reported_by": reported_by, "created_by": created_by}
+
+
+def _valves(open_runs=0, runs_mm=0.0, last_stop=None):
+    return {"open_runs": open_runs, "runs_mm": runs_mm, "last_stop": last_stop}
+
+
+def _measured(name="a", mm=10.0, stopped_at=8, booked=True, corrected=False):
+    return {
+        "reporter": f"as_applied:{name}",
+        "booked_mm": mm,
+        "stopped_at": stopped_at,
+        "booked": booked,
+        "corrected": corrected,
+    }
+
+
+END, TIME = (None, "irrigation_end_unknown"), (None, "irrigation_time_unknown")
+A, B = _measured("a"), _measured("b", mm=5.0, stopped_at=12)
+
+
 @pytest.mark.parametrize(
-    "kwargs,expected",
+    "water,valves,measured,expected",
     [
         # No irrigation yesterday: any reading of the day.
-        ({"booked_mm": 0.0, "reported": False, "open_runs": 0, "runs": 0}, (None, None)),
-        ({"booked_mm": None, "reported": False, "open_runs": 0, "runs": 0}, (None, None)),
-        # Runs with known stops: only after the last stop.
-        (
-            {"booked_mm": 30.0, "reported": False, "open_runs": 0, "runs": 2, "last_stop": "t"},
-            ("t", None),
-        ),
+        (_water(0.0), _valves(), [], (None, None)),
+        (_water(None), _valves(), [], (None, None)),
+        (None, _valves(), [], (None, None)),
+        (_water(0.0, "farmer-1"), _valves(), [], (None, None)),
+        # The worker's own figure, all of it from valve runs with known stops.
+        (_water(30.0), _valves(runs_mm=30.0, last_stop=9), [], (9, None)),
+        # A valve run of unknown volume: nothing was booked for it, its stop still counts.
+        (_water(0.0), _valves(last_stop=9), [], (9, None)),
+        # One measured run; two, whichever of them the reporter names.
+        (_water(10.0, "as_applied:a"), _valves(), [A], (8, None)),
+        (_water(15.0, "as_applied:b"), _valves(), [A, B], (12, None)),
+        (_water(15.0, "as_applied:a"), _valves(), [B, A], (12, None)),
+        # The last stop of either record.
+        (_water(10.0, "as_applied:a"), _valves(last_stop=14), [A], (14, None)),
+        (_water(10.0, "as_applied:a"), _valves(last_stop=7), [A], (8, None)),
         # A run without a stop time: the end of the water is unknown.
+        (_water(30.0), _valves(open_runs=1, runs_mm=30.0, last_stop=9), [], END),
         (
-            {"booked_mm": 30.0, "reported": False, "open_runs": 1, "runs": 2},
-            (None, "irrigation_end_unknown"),
+            _water(10.0, "as_applied:a"),
+            _valves(),
+            [A, _measured("b", mm=0, stopped_at=None, booked=False)],
+            END,
         ),
-        # Water booked by a report, or with no run behind it: its time of day is unknown.
+        # A run whose water did not enter the ledger, or was disputed after it did.
         (
-            {"booked_mm": 30.0, "reported": True, "open_runs": 0, "runs": 1, "last_stop": "t"},
-            (None, "irrigation_time_unknown"),
+            _water(10.0, "as_applied:a"),
+            _valves(),
+            [A, _measured("b", mm=0, booked=False)],
+            (None, "irrigation_not_booked"),
         ),
         (
-            {"booked_mm": 30.0, "reported": False, "open_runs": 0, "runs": 0},
-            (None, "irrigation_time_unknown"),
+            _water(10.0, "as_applied:a"),
+            _valves(),
+            [_measured("a", corrected=True)],
+            (None, "irrigation_corrected_after_booking"),
         ),
+        # A person's report, alone or over runs that would explain the amount.
+        (_water(30.0, "farmer-1"), _valves(), [], TIME),
+        (_water(30.0, "farmer-1"), _valves(runs_mm=30.0, last_stop=9), [], TIME),
+        (_water(10.0, "farmer-1"), _valves(), [A], TIME),
+        (_water(15.0, "farmer-1"), _valves(), [A], TIME),
+        # A person's own entry for the day.
+        (_water(30.0, None, "farmer-1"), _valves(runs_mm=30.0, last_stop=9), [], TIME),
+        # The prefix alone is not a link to a booking.
+        (_water(10.0, "as_applied:z"), _valves(), [A], TIME),
+        # Water with no run, more than the runs booked, less, or counted in both records.
+        (_water(30.0), _valves(), [], TIME),
+        (_water(35.0), _valves(runs_mm=30.0, last_stop=9), [], TIME),
+        (_water(15.0, "as_applied:a"), _valves(), [A], TIME),
+        (_water(5.0, "as_applied:a"), _valves(), [A], TIME),
+        (None, _valves(), [A], TIME),
+        (_water(float("nan")), _valves(), [], TIME),
+        (_water(10.0, "as_applied:a"), _valves(runs_mm=10.0, last_stop=7), [A], TIME),
+        # A booking that does not say what it added.
+        (_water(10.0, "as_applied:a"), _valves(), [A, _measured("b", mm=None)], TIME),
     ],
 )
-def test_the_anchor_must_follow_yesterdays_last_irrigation(kwargs, expected):
-    assert anchor_not_before(**{"last_stop": None, **kwargs}) == expected
+def test_the_anchor_must_follow_the_last_run_that_accounts_for_the_booked_water(
+    water, valves, measured, expected
+):
+    assert anchor_not_before(water=water, valve_runs=valves, measured_runs=measured) == expected

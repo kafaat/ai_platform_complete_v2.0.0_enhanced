@@ -224,6 +224,8 @@ class _Connection:
         if "SELECT depletion_mm, ledger_date" in sql:
             return self.rows[-1]
         if "FROM irrigation_runs" in sql:
+            if "open_runs" in sql:  # yesterday's valve runs, read for the calibrated anchor
+                return {"open_runs": 0, "last_stop": None, "runs_mm": 0.0}
             return {"mm": 0.0, "untracked": 0, "runs": 0}
         return None
 

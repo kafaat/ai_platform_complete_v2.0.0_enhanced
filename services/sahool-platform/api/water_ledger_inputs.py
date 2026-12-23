@@ -30,6 +30,8 @@ from decimal import Decimal
 from core.engines.fao56 import kc_for_age
 from core.season_phenology import crop_kc_profile, resolve_crop_id
 
+from api.water_ledger_auto import AUTO_CREATED_BY
+
 #: FAO-56 Eq. 47 — تحويل سرعة الريح المقيسة على ارتفاع ``z`` م إلى ارتفاع 2م.
 WIND_MEASUREMENT_HEIGHT_M = 10.0
 
@@ -878,24 +880,100 @@ LATEST_SENSOR_READING_SQL = (
     " ORDER BY o.observed_at DESC, o.observation_id DESC LIMIT 1"
 )
 
-#: Yesterday's irrigation runs: how many have no stop time, how many there are, the last stop. A
+#: Yesterday's valve runs: how many have no stop time, the last stop, the volume they recorded. A
 #: run that started yesterday, or that was still running into it, counts. A run with no stop time
 #: that started before the end of yesterday counts however long ago it started: its water may
 #: still have been going in when the probe read, so its end is unknown (an orphan run that was
 #: never closed blocks the anchor until it is closed; it is named, not guessed).
 YESTERDAY_IRRIGATION_SQL = (
-    "SELECT COUNT(*) FILTER (WHERE stopped_at IS NULL) AS open_runs, COUNT(*) AS runs,"
-    " MAX(stopped_at) AS last_stop FROM irrigation_runs"
+    "SELECT COUNT(*) FILTER (WHERE stopped_at IS NULL) AS open_runs,"
+    " MAX(stopped_at) AS last_stop,"
+    # Dated by local start, as the worker books them. It books completed runs only: the volume
+    # of any other run is water the ledger lacks, and the amounts then do not match.
+    " COALESCE(SUM(volume_mm) FILTER ("
+    "WHERE (started_at AT TIME ZONE $4)::date = $3::date - 1), 0) AS runs_mm"
+    " FROM irrigation_runs"
     " WHERE tenant_id = $1::uuid AND field_id = $2"
     " AND started_at < ($3::date::timestamp AT TIME ZONE $4)"
     " AND (stopped_at IS NULL OR stopped_at >= (($3::date - 1)::timestamp AT TIME ZONE $4))"
 )
 
-#: The water yesterday's ledger row booked, and whether a person reported it (no time of day).
+#: Yesterday's MEASURED runs, one row each: the automatic as-applied runs (v178/v184) and the
+#: manual executions (v187/v188). A run is here when its reconciliation is dated yesterday, or
+#: when its water may have been going in yesterday (the overlap rule above).
+#:
+#: * ``stopped_at``: the last terminal receipt. A start receipt at or after it, or no terminal
+#:   receipt, is an open run (NULL). A plan with no receipt at all is held to its planned end:
+#:   nothing shows it ran, nothing shows it did not.
+#: * ``booked``: a ``reconciled`` row on a verified truth. ``persisted`` is verified water that
+#:   did not enter the ledger; no row is a provisional run.
+#: * ``booked_mm``: what that run added to yesterday's figure (the infiltrated depth), read from
+#:   its reconciliation. NULL when the reconciliation does not say.
+#: * ``reporter``: the exact ``irrigation_reported_by`` the booking wrote, by its digest.
+#: * ``corrected``: evidence the booked truth did not read (a receipt or an observation missing
+#:   from its snapshot), or a later truth of the same run. The booked water is then disputed.
+#:
+#: Only columns this schema already has are read, so a later profile or producer changes nothing.
+YESTERDAY_MEASURED_RUNS_SQL = """
+WITH day AS (
+    SELECT $3::date - 1 AS d, (($3::date - 1)::timestamp AT TIME ZONE $4) AS starts,
+           ($3::date::timestamp AT TIME ZONE $4) AS ends
+), automatic AS (
+    SELECT 'as_applied:' || w.as_applied_digest AS reporter, w.ledger_date, w.payload,
+           COALESCE(w.status = 'reconciled' AND t.status = 'verified', FALSE) AS booked,
+           COALESCE(c.opened, c.closed, r.planned_start_at, r.created_at) AS started_at,
+           CASE WHEN c.opened IS NULL AND c.closed IS NULL THEN r.planned_end_at
+                WHEN c.opened IS NULL OR c.closed > c.reopened THEN c.closed END AS stopped_at,
+           EXISTS (SELECT 1 FROM canonical_as_applied_irrigation_truths x
+                    WHERE x.tenant_id = r.tenant_id AND x.run_id = r.id
+                      AND x.created_at > t.created_at)
+           OR EXISTS (SELECT 1 FROM as_applied_irrigation_receipts x
+                       WHERE x.tenant_id = r.tenant_id AND x.run_id = r.id
+                         AND NOT COALESCE((t.snapshot -> 'source_receipt_digests')
+                                          ? x.receipt_digest::text, FALSE))
+           OR EXISTS (SELECT 1 FROM as_applied_irrigation_observations x
+                       WHERE x.tenant_id = r.tenant_id AND x.run_id = r.id
+                         AND NOT COALESCE((t.snapshot -> 'source_observation_digests')
+                                          ? x.observation_digest::text, FALSE)) AS corrected
+      FROM as_applied_irrigation_runs r
+      LEFT JOIN irrigation_water_ledger_reconciliations w
+             ON w.tenant_id = r.tenant_id AND w.run_id = r.id
+      LEFT JOIN canonical_as_applied_irrigation_truths t
+             ON t.tenant_id = r.tenant_id AND t.run_id = r.id
+            AND t.as_applied_digest = w.as_applied_digest
+     CROSS JOIN LATERAL (
+           SELECT MIN(x.observed_at) FILTER (WHERE x.state IN ('accepted', 'running')) AS opened,
+                  MAX(x.observed_at) FILTER (WHERE x.state IN ('accepted', 'running')) AS reopened,
+                  MAX(x.observed_at) FILTER (WHERE x.state NOT IN ('accepted', 'running'))
+                      AS closed
+             FROM as_applied_irrigation_receipts x
+            WHERE x.tenant_id = r.tenant_id AND x.run_id = r.id) c
+     WHERE r.tenant_id = $1::uuid AND r.field_id = $2
+), manual AS (
+    SELECT 'manual_as_applied:' || m.ledger_event_digest AS reporter, m.ledger_date, m.payload,
+           m.execution_id IS NOT NULL AS booked, e.started_at, e.stopped_at, FALSE AS corrected
+      FROM irrigation_manual_executions e
+      LEFT JOIN irrigation_manual_ledger_reconciliations m
+             ON m.tenant_id = e.tenant_id AND m.execution_id = e.execution_id
+     WHERE e.tenant_id = $1::uuid AND e.field_id = $2
+)
+SELECT u.reporter, u.booked, u.corrected, u.stopped_at,
+       CASE WHEN u.ledger_date IS DISTINCT FROM day.d THEN 0
+            WHEN jsonb_typeof(u.payload -> 'infiltrated_depth_mm') = 'number'
+            THEN (u.payload ->> 'infiltrated_depth_mm')::float8 END AS booked_mm
+  FROM (SELECT * FROM automatic UNION ALL SELECT * FROM manual) u CROSS JOIN day
+ WHERE u.ledger_date = day.d
+    OR (u.started_at < day.ends AND (u.stopped_at IS NULL OR u.stopped_at >= day.starts))
+"""
+
+#: The water yesterday's ledger row booked, who owns the row and who reported the figure.
 YESTERDAY_BOOKED_WATER_SQL = (
-    "SELECT irrigation_mm, irrigation_reported_by FROM water_ledger"
+    "SELECT irrigation_mm, irrigation_reported_by, created_by FROM water_ledger"
     " WHERE tenant_id = $1::uuid AND field_id = $2 AND ledger_date = $3::date - 1"
 )
+
+#: Two sums of the same stored depths, added in another order, differ by rounding only (mm).
+BOOKED_WATER_TOLERANCE_MM = 1e-6
 
 #: Approved sensor calibrations stored by the soil service for this field (v165).
 SENSOR_CALIBRATIONS_SQL = (
@@ -905,41 +983,54 @@ SENSOR_CALIBRATIONS_SQL = (
 )
 
 
-def anchor_not_before(
-    *, booked_mm, reported: bool, open_runs: int, runs: int, last_stop
-) -> tuple[object | None, str | None]:
+def anchor_not_before(*, water, valve_runs, measured_runs) -> tuple[object | None, str | None]:
     """F2: the reading that anchors must come after yesterday's last irrigation stopped.
 
     The anchor replaces yesterday's end-of-day depletion, which already subtracted the water
-    booked for yesterday. A reading taken before that water went in would erase it. So:
+    booked for yesterday. A reading taken before that water went in would erase it. So the
+    reading must follow the last stop, and that stop is known only when the runs account for
+    ALL the booked water:
 
     * a run with no stop time (still open, or never closed) ⇒ the end is unknown: no anchor;
-    * water booked by a person's report, or booked with no run behind it ⇒ its time of day is
-      unknown: no anchor;
+    * a measured run whose water is not in the ledger yet (provisional, unverified, not booked),
+      or whose booked truth was followed by other evidence ⇒ no anchor;
+    * booked water on a row a person wrote, under a reporter that is not the booking of one of
+      these runs, or of another amount than these runs booked ⇒ some of it has an unknown time
+      of day: no anchor. The reporter is matched to a stored booking by its digest, and the
+      amount to the sum over every run, never to the reporter's prefix or to the last run;
     * otherwise only a reading after the last stop (any reading of the day when there was no run).
     """
-    if open_runs:
+    stops = [run["stopped_at"] for run in measured_runs]
+    if valve_runs["open_runs"] or None in stops:
         return None, "irrigation_end_unknown"
-    booked = _num(booked_mm) or 0.0
-    if booked > 0 and (reported or not runs):
+    if not all(run["booked"] for run in measured_runs):
+        return None, "irrigation_not_booked"
+    if any(run["corrected"] for run in measured_runs):
+        return None, "irrigation_corrected_after_booking"
+    booked = float(water["irrigation_mm"] or 0.0) if water else 0.0
+    parts = [run["booked_mm"] for run in measured_runs]
+    if None in parts:
         return None, "irrigation_time_unknown"
-    return last_stop, None
+    explained = float(valve_runs["runs_mm"]) + sum(parts)
+    if not abs(booked - explained) <= BOOKED_WATER_TOLERANCE_MM:  # a NaN figure is refused too
+        return None, "irrigation_time_unknown"
+    if booked > 0 and (
+        water["created_by"] != AUTO_CREATED_BY
+        or water["irrigation_reported_by"] not in {None, *(r["reporter"] for r in measured_runs)}
+    ):
+        return None, "irrigation_time_unknown"
+    if valve_runs["last_stop"] is not None:
+        stops.append(valve_runs["last_stop"])
+    return max(stops, default=None), None
 
 
 async def calibrated_sensor_prior(conn, *, tenant_id, field_id, ledger_date, ledger_tz, zone):
     """Read the reading and calibrations, then defer to :func:`calibrated_prior_depletion`."""
-    water = await conn.fetchrow(YESTERDAY_BOOKED_WATER_SQL, tenant_id, field_id, ledger_date)
-    runs = await conn.fetchrow(
-        YESTERDAY_IRRIGATION_SQL, tenant_id, field_id, ledger_date, ledger_tz
-    )
+    day = (tenant_id, field_id, ledger_date, ledger_tz)
     not_before, why_not = anchor_not_before(
-        booked_mm=float(water["irrigation_mm"])
-        if water and water["irrigation_mm"] is not None
-        else None,
-        reported=bool(water and water["irrigation_reported_by"] is not None),
-        open_runs=int(runs["open_runs"] or 0) if runs else 0,
-        runs=int(runs["runs"] or 0) if runs else 0,
-        last_stop=runs["last_stop"] if runs else None,
+        water=await conn.fetchrow(YESTERDAY_BOOKED_WATER_SQL, *day[:3]),
+        valve_runs=await conn.fetchrow(YESTERDAY_IRRIGATION_SQL, *day),
+        measured_runs=await conn.fetch(YESTERDAY_MEASURED_RUNS_SQL, *day),
     )
     if why_not:
         return None, {"used": False, "reason": why_not}

@@ -353,3 +353,509 @@ def test_the_queries_filter_by_tenant_without_relying_on_rls(
 
     dr, trace = asyncio.run(run())
     assert dr is None and trace["reason"] == reason
+
+
+# F2, second half: which runs account for yesterday's booked water. The automatic rows are the
+# evidence a controller leaves (receipts, observations); the booking and the ledger row are
+# written by the platform's own writers (reconcile_irrigation_run, the manual reconcile route).
+_D = "a" * 64
+#: 50 L/s for 20 minutes over 5 ha is 1.2 mm gross; the field's efficiency is 80 %.
+_FLOW, _MINUTES, _AREA_HA, _EFFICIENCY_PCT = 50.0, 20, 5.0, 80.0
+_RUN_MM = 1.2 * 0.8
+_ANCHORS = (True, "approved_calibration_applied")
+_FIELD_SQL = (
+    "INSERT INTO fields (field_id, name, tenant_id, lat, lon, crop, area_ha,"
+    " irrigation_efficiency_pct) VALUES ($1, $1, $2::uuid, 15.3, 44.2, 'maize', $3, $4)"
+)
+
+
+def _at(clock, day=20):
+    return datetime.fromisoformat(f"2026-12-{day}T{clock}:00+03:00")
+
+
+class _Measured:
+    """One field, its runs, and the reading of 18:00 under an approved calibration."""
+
+    def __init__(self, *, efficiency=_EFFICIENCY_PCT, reading="18:00"):
+        self.tenant, self.field = str(uuid.uuid4()), f"f-{uuid.uuid4().hex[:10]}"
+        self.efficiency, self.reading, self.sequence = efficiency, reading, 0
+
+    async def __aenter__(self):
+        _module()
+        from api import canonical_as_applied_irrigation, irrigation_closed_loop_runtime
+
+        self.builders, self.runtime = (
+            canonical_as_applied_irrigation,
+            irrigation_closed_loop_runtime,
+        )
+        self.admin = await asyncpg.connect(ADMIN)
+        await self.admin.execute(_FIELD_SQL, self.field, self.tenant, _AREA_HA, self.efficiency)
+        await _seed(self.admin, self.tenant, self.field, observed_at=_at(self.reading).isoformat())
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.admin.close()
+
+    async def as_app(self, call):
+        app = await asyncpg.connect(APP)
+        try:
+            async with app.transaction():
+                await app.execute("SELECT set_config('app.current_tenant', $1, true)", self.tenant)
+                return await call(app)
+        finally:
+            await app.close()
+
+    async def receipt(self, run, state, at):
+        self.sequence += 1
+        row = self.builders.build_execution_receipt(
+            tenant_id=self.tenant,
+            field_id=self.field,
+            machine_id=run["machine"],
+            controller_id=run["controller"],
+            execution_plan_id=run["plan"],
+            receipt_id=f"r{self.sequence}",
+            state=state,
+            sequence_number=self.sequence,
+            observed_at=at,
+            controller_command_digest=_D,
+            payload_digest=_D,
+        )
+        await self.admin.execute(
+            "INSERT INTO as_applied_irrigation_receipts (tenant_id, run_id, controller_id,"
+            " receipt_id, state, sequence_number, observed_at, controller_command_digest,"
+            " payload_digest, receipt_digest)"
+            " VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $8, $9)",
+            self.tenant,
+            run["id"],
+            run["controller"],
+            row.receipt_id,
+            state,
+            self.sequence,
+            at,
+            _D,
+            row.receipt_digest,
+        )
+
+    async def observation(self, run, kind, value, unit, at):
+        self.sequence += 1
+        row = self.builders.build_as_applied_observation(
+            tenant_id=self.tenant,
+            field_id=self.field,
+            machine_id=run["machine"],
+            controller_id=run["controller"],
+            execution_plan_id=run["plan"],
+            observation_type=kind,
+            sequence_number=self.sequence,
+            observed_at=at,
+            value=value,
+            unit=unit,
+            source_message_id=f"m{self.sequence}",
+            payload_digest=_D,
+        )
+        await self.admin.execute(
+            "INSERT INTO as_applied_irrigation_observations (tenant_id, run_id, controller_id,"
+            " observation_type, sequence_number, observed_at, value, unit, source_message_id,"
+            " payload_digest, observation_digest)"
+            " VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11)",
+            self.tenant,
+            run["id"],
+            run["controller"],
+            kind,
+            self.sequence,
+            at,
+            value,
+            unit,
+            row.source_message_id,
+            _D,
+            row.observation_digest,
+        )
+
+    async def plan(self, start):
+        run = {k: str(uuid.uuid4()) for k in ("id", "machine", "controller", "plan")}
+        await self.admin.execute(
+            "INSERT INTO as_applied_irrigation_runs (id, tenant_id, field_id, season_id,"
+            " machine_id, controller_id, decision_id, authorization_id, execution_plan_id,"
+            " plan_digest, planned_depth_mm, planned_volume_m3, planned_area_ha,"
+            " irrigation_capability_digest, commissioning_certification_digest,"
+            " decision_content_digest, planned_start_at, planned_end_at)"
+            " VALUES ($1::uuid, $2::uuid, $3, 's', $4::uuid, $5::uuid, 'd', 'a', $6, $7, 1.2, 60,"
+            " $8, $7, $7, $7, $9, $10)",
+            run["id"],
+            self.tenant,
+            self.field,
+            run["machine"],
+            run["controller"],
+            run["plan"],
+            _D,
+            _AREA_HA,
+            start,
+            start + timedelta(minutes=_MINUTES),
+        )
+        return run
+
+    async def reconcile(self, run, now):
+        return await self.as_app(
+            lambda app: self.runtime.reconcile_irrigation_run(app, run_id=run["id"], now=now)
+        )
+
+    async def automatic(self, start, *, closed=True, measured=True, expect="reconciled"):
+        """A controller run of 20 minutes, reconciled by the platform's own writer."""
+        run = await self.plan(start)
+        await self.receipt(run, "running", start)
+        if measured:
+            for minute, kind, value, unit in (
+                (5, "position", 0.0, "percent"),
+                (8, "flow", _FLOW, "lps"),
+                (9, "pressure", 2.5, "bar"),
+                (18, "position", 100.0, "percent"),
+                (19, "runtime", float(_MINUTES), "minutes"),
+            ):
+                await self.observation(run, kind, value, unit, start + timedelta(minutes=minute))
+        if closed:
+            await self.receipt(run, "completed", start + timedelta(minutes=_MINUTES))
+        out = await self.reconcile(run, start + timedelta(minutes=_MINUTES + 5))
+        assert out["status"] == expect, out
+        return run
+
+    async def manual(self, monkeypatch, start, stop, *, state="verified", booked=True):
+        """A manual measured execution, booked by the real reconcile route."""
+        from types import SimpleNamespace
+
+        from api import platform_runtime
+        from api.routers import irrigation_engineering as route
+
+        execution, plan = str(uuid.uuid4()), str(uuid.uuid4())
+        digests = [uuid.uuid4().hex * 2 for _ in range(3)]
+        window = (_at("00:00", 19), _at("00:00", 22))
+        await self.admin.execute(
+            "INSERT INTO irrigation_manual_execution_sources (tenant_id, execution_plan_id,"
+            " decision_id, review_id, candidate_lineage_id, field_id, season_id, system_id,"
+            " target_depth_mm, target_volume_m3, valid_from, valid_until, water_truth_digest,"
+            " plan_digest, source_payload, created_by)"
+            " VALUES ($1::uuid, $2, 'd', 'r', 'l', $3, 's', 'sys', 6, 300, $4, $5, $6, $7,"
+            " '{}'::jsonb, 'planner')",
+            self.tenant,
+            plan,
+            self.field,
+            *window,
+            _D,
+            digests[0],
+        )
+        await self.admin.execute(
+            "INSERT INTO irrigation_manual_executions (execution_id, tenant_id, field_id,"
+            " season_id, system_id, recommendation_id, recommendation_digest, decision_id,"
+            " execution_plan_id, plan_digest, water_truth_digest, execution_mode, state,"
+            " target_depth_mm, target_volume_m3, valid_from, valid_until, idempotency_key,"
+            " created_by, started_at, stopped_at, confirmation, as_applied, as_applied_digest,"
+            " verification_digest, ledger_eligible)"
+            " VALUES ($1::uuid, $2::uuid, $3, 's', 'sys', $4, $5, 'd', $4, $5, $6,"
+            " 'manual_measured', $7, 6, 300, $8, $9, $4, 'planner', $10, $11, $12::jsonb,"
+            " $13::jsonb, $14, $15, TRUE)",
+            execution,
+            self.tenant,
+            self.field,
+            plan,
+            digests[0],
+            _D,
+            state,
+            *window,
+            start,
+            stop,
+            json.dumps({"stopped_at": stop.isoformat() if stop else None}),
+            json.dumps({"actual_volume_m3": 300.0, "actual_depth_mm": 6.0}),
+            digests[1],
+            digests[2],
+        )
+        if not booked:
+            return
+        pool = await asyncpg.create_pool(APP, min_size=1, max_size=1)
+        try:
+            monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
+            out = await route.reconcile_manual_execution_to_water_ledger(
+                execution, user=SimpleNamespace(tenant_id=self.tenant, user_id="u", role="manager")
+            )
+        finally:
+            await pool.close()
+        assert out["status"] == "reconciled" and out["ledger_date"] == "2026-12-20", out
+
+    async def booked(self):
+        return await self.admin.fetchrow(
+            "SELECT irrigation_mm, irrigation_reported_by, created_by FROM water_ledger"
+            " WHERE field_id = $1 AND ledger_date = $2",
+            self.field,
+            LEDGER_DAY - timedelta(days=1),
+        )
+
+    async def ledger(self, assignment, *args):
+        """A later write on yesterday's ledger row by someone else."""
+        status = await self.admin.execute(
+            f"UPDATE water_ledger SET {assignment} WHERE field_id = $1 AND ledger_date = $2",
+            self.field,
+            LEDGER_DAY - timedelta(days=1),
+            *args,
+        )
+        assert status == "UPDATE 1", status
+
+    async def prior(self):
+        return await _prior(self.tenant, self.field)
+
+
+async def _anchored(live):
+    dr, trace = await live.prior()
+    return dr == 57.0 and trace["used"], trace.get("reason")
+
+
+async def test_a_measured_run_with_a_known_stop_lets_the_later_reading_anchor():
+    async with _Measured() as live:
+        await live.automatic(_at("06:00"))
+        row = await live.booked()
+        assert row["irrigation_mm"] == pytest.approx(_RUN_MM)
+        assert row["irrigation_reported_by"].startswith("as_applied:")
+        assert await _anchored(live) == _ANCHORS
+
+
+@pytest.mark.parametrize("reading", ["05:00", "06:10", "06:20"])
+async def test_a_reading_before_or_at_the_measured_stop_does_not_anchor(reading):
+    async with _Measured(reading=reading) as live:
+        await live.automatic(_at("06:00"))
+        assert await _anchored(live) == (False, "no_sensor_reading")
+
+
+@pytest.mark.parametrize(
+    "reading,expected", [("18:00", _ANCHORS), ("08:00", (False, "no_sensor_reading"))]
+)
+async def test_two_closed_measured_runs_anchor_after_the_last_of_them(reading, expected):
+    async with _Measured(reading=reading) as live:
+        # Reconciled in the other order: the reporter then names the EARLIER run.
+        await live.automatic(_at("10:00"))
+        await live.automatic(_at("06:00"))
+        assert (await live.booked())["irrigation_mm"] == pytest.approx(2 * _RUN_MM)
+        assert await _anchored(live) == expected
+
+
+async def test_a_later_run_still_open_blocks_the_anchor():
+    async with _Measured() as live:
+        await live.automatic(_at("06:00"))
+        await live.automatic(_at("10:00"), closed=False, expect="blocked")
+        assert await _anchored(live) == (False, "irrigation_end_unknown")
+
+
+@pytest.mark.parametrize("reopened", ["06:20", "10:00"])
+async def test_a_run_reopened_at_or_after_its_close_is_open(reopened):
+    async with _Measured() as live:
+        run = await live.automatic(_at("06:00"))
+        await live.receipt(run, "running", _at(reopened))
+        assert await _anchored(live) == (False, "irrigation_end_unknown")
+
+
+async def test_a_valve_run_after_the_measured_one_moves_the_stop():
+    """The other record of yesterday's water: its later stop counts, its open run blocks."""
+    for stop, expected in ((_at("19:00"), "no_sensor_reading"), (None, "irrigation_end_unknown")):
+        async with _Measured() as live:
+            await live.automatic(_at("06:00"))
+            await live.admin.execute(
+                "INSERT INTO irrigation_runs (tenant_id, field_id, started_at, stopped_at, status)"
+                " VALUES ($1::uuid, $2, $3, $4, $5)",
+                live.tenant,
+                live.field,
+                _at("16:00"),
+                stop,
+                "completed" if stop else "running",
+            )
+            assert await _anchored(live) == (False, expected)
+
+
+async def test_a_run_whose_water_is_not_booked_blocks_the_anchor():
+    async with _Measured() as live:  # closed, never measured: provisional
+        await live.automatic(_at("06:00"))
+        await live.automatic(_at("10:00"), measured=False, expect="blocked")
+        assert await _anchored(live) == (False, "irrigation_not_booked")
+    async with _Measured(efficiency=None) as live:  # verified, but it did not enter the ledger
+        await live.automatic(_at("06:00"), expect="persisted")
+        assert await _anchored(live) == (False, "irrigation_not_booked")
+
+
+async def test_a_run_booked_on_the_next_day_still_ends_yesterdays_water():
+    """It crossed midnight: none of yesterday's figure is its own, and no reading follows it."""
+    async with _Measured() as live:
+        await live.automatic(_at("06:00"))
+        await live.automatic(_at("23:50"))
+        assert (await live.booked())["irrigation_mm"] == pytest.approx(_RUN_MM)
+        assert await _anchored(live) == (False, "no_sensor_reading")
+
+
+async def test_another_fields_open_runs_do_not_hold_the_anchor(monkeypatch):
+    async with _Measured() as live, _Measured() as neighbour:
+        neighbour.tenant = live.tenant
+        await neighbour.automatic(_at("10:00"), closed=False, expect="blocked")
+        await neighbour.manual(monkeypatch, _at("10:00"), None, state="started", booked=False)
+        await live.automatic(_at("06:00"))
+        assert await _anchored(live) == _ANCHORS
+
+
+async def test_a_plan_no_device_confirmed_blocks_its_own_day_only():
+    async with _Measured() as live:
+        await live.plan(_at("06:00", 19))
+        await live.plan(_at("06:00", 21))
+        assert await _anchored(live) == _ANCHORS
+        await live.plan(_at("06:00"))
+        assert await _anchored(live) == (False, "irrigation_not_booked")
+
+
+async def test_an_unmeasured_run_that_ended_the_day_before_does_not_hold_the_anchor():
+    async with _Measured() as live:
+        await live.automatic(_at("06:00", 19), measured=False, expect="blocked")
+        assert await _anchored(live) == _ANCHORS
+
+
+@pytest.mark.parametrize("evidence", ["observation", "receipt", "truth"])
+async def test_evidence_after_the_booking_blocks_the_anchor(evidence):
+    async with _Measured() as live:
+        run = await live.automatic(_at("06:00"))
+        if evidence == "observation":
+            await live.observation(run, "flow", 90.0, "lps", _at("06:12"))
+        elif evidence == "receipt":
+            await live.receipt(run, "stopped", _at("06:15"))
+        else:
+            await live.admin.execute(
+                "INSERT INTO canonical_as_applied_irrigation_truths (tenant_id, run_id, status,"
+                " verification_status, source_lineage, blocking_reasons, limitations,"
+                " as_applied_digest, snapshot) VALUES ($1::uuid, $2::uuid, 'blocked',"
+                " 'unverified', '{}', '[\"LATE_EVIDENCE_AFTER_BOOKING\"]', '[]', $3, '{}')",
+                live.tenant,
+                run["id"],
+                uuid.uuid4().hex * 2,
+            )
+        assert await _anchored(live) == (False, "irrigation_corrected_after_booking")
+
+
+@pytest.mark.parametrize(
+    "change,expected",
+    [
+        # The truth no longer names what it read, or is no longer verified.
+        ("snapshot = snapshot - 'source_receipt_digests'", "irrigation_corrected_after_booking"),
+        (
+            "snapshot = snapshot - 'source_observation_digests'",
+            "irrigation_corrected_after_booking",
+        ),
+        ("status = 'blocked'", "irrigation_not_booked"),
+    ],
+)
+async def test_a_booked_truth_that_does_not_support_its_booking_blocks(change, expected):
+    async with _Measured() as live:
+        run = await live.automatic(_at("06:00"))
+        await live.admin.execute(
+            f"UPDATE canonical_as_applied_irrigation_truths SET {change} WHERE run_id = $1::uuid",
+            run["id"],
+        )
+        assert await _anchored(live) == (False, expected)
+
+
+@pytest.mark.parametrize(
+    "assignment,args",
+    [
+        # A person's report over the measured figure: theirs alone, and theirs on top of it.
+        ("irrigation_reported_by = $3", ("farmer-1",)),
+        ("irrigation_mm = irrigation_mm + 5, irrigation_reported_by = $3", ("farmer-1",)),
+        # A reporter that only looks like a booking.
+        ("irrigation_reported_by = $3", ("as_applied:" + "b" * 64,)),
+        # More, or less, water than the run booked, under the run's own reporter.
+        ("irrigation_mm = irrigation_mm + 5", ()),
+        ("irrigation_mm = irrigation_mm / 2", ()),
+        # A row a person took over.
+        ("created_by = $3", ("farmer-1",)),
+    ],
+)
+async def test_water_the_measured_runs_do_not_account_for_blocks_the_anchor(assignment, args):
+    async with _Measured() as live:
+        await live.automatic(_at("06:00"))
+        await live.ledger(assignment, *args)
+        assert await _anchored(live) == (False, "irrigation_time_unknown")
+
+
+async def test_a_booking_that_does_not_state_its_depth_blocks_the_anchor():
+    async with _Measured() as live:
+        run = await live.automatic(_at("06:00"))
+        await live.admin.execute(
+            "UPDATE irrigation_water_ledger_reconciliations"
+            " SET payload = payload - 'infiltrated_depth_mm' WHERE run_id = $1::uuid",
+            run["id"],
+        )
+        assert await _anchored(live) == (False, "irrigation_time_unknown")
+
+
+async def test_a_manual_measured_execution_anchors_after_its_stop(monkeypatch):
+    for reading, expected in (("18:00", _ANCHORS), ("07:00", (False, "no_sensor_reading"))):
+        async with _Measured(reading=reading) as live:
+            await live.manual(monkeypatch, _at("06:00"), _at("08:00"))
+            row = await live.booked()
+            assert row["irrigation_mm"] == pytest.approx(4.8)
+            assert row["irrigation_reported_by"].startswith("manual_as_applied:")
+            assert await _anchored(live) == expected
+
+
+async def test_a_manual_and_an_automatic_run_are_summed(monkeypatch):
+    async with _Measured() as live:
+        await live.manual(monkeypatch, _at("06:00"), _at("08:00"))
+        await live.automatic(_at("10:00"))
+        assert (await live.booked())["irrigation_mm"] == pytest.approx(4.8 + _RUN_MM)
+        assert await _anchored(live) == _ANCHORS
+
+
+@pytest.mark.parametrize(
+    "state,start,stop,expected",
+    [
+        ("started", _at("10:00"), None, (False, "irrigation_end_unknown")),
+        ("confirmed", _at("10:00"), _at("11:00"), (False, "irrigation_not_booked")),
+        ("cancelled", _at("10:00"), _at("11:00"), (False, "irrigation_not_booked")),
+        ("confirmed", _at("10:00", 19), _at("11:00", 19), _ANCHORS),
+        ("approved", None, None, _ANCHORS),  # no water went in
+    ],
+)
+async def test_a_manual_execution_not_booked_yet(monkeypatch, state, start, stop, expected):
+    async with _Measured() as live:
+        await live.automatic(_at("06:00"))
+        await live.manual(monkeypatch, start, stop, state=state, booked=False)
+        assert await _anchored(live) == expected
+
+
+@pytest.mark.parametrize("booked", [35.0, 25.0])
+def test_booked_water_the_valve_runs_do_not_explain_blocks_the_anchor(booked):
+    dr, trace = _case(
+        observed_at=EVENING,
+        runs=[("2026-12-20T06:00:00+03:00", "2026-12-20T08:00:00+03:00")],
+        booked=(booked, None),
+    )
+    assert dr is None and trace["reason"] == "irrigation_time_unknown"
+
+
+def test_a_valve_run_that_crossed_midnight_is_not_yesterdays_figure():
+    """Started the day before, stopped yesterday 01:00: the worker dates its volume by its start."""
+    dr, trace = _case(
+        observed_at=EVENING,
+        runs=[("2026-12-19T23:00:00+03:00", "2026-12-20T01:00:00+03:00")],
+        booked=(0.0, None),
+    )
+    assert dr == 57.0 and trace["used"]
+
+
+async def test_the_volume_of_an_aborted_valve_run_is_water_the_ledger_lacks():
+    async with _Measured() as live:
+        await live.admin.execute(
+            "INSERT INTO irrigation_runs (tenant_id, field_id, started_at, stopped_at, volume_mm,"
+            " status) VALUES ($1::uuid, $2, $3, $4, 12, 'aborted')",
+            live.tenant,
+            live.field,
+            _at("06:00"),
+            _at("07:00"),
+        )
+        assert await _anchored(live) == (False, "irrigation_time_unknown")
+
+
+async def test_another_tenants_runs_are_out_without_relying_on_rls(monkeypatch):
+    async with _Measured() as live, _Measured() as other:
+        other.field = live.field
+        await other.plan(_at("06:00"))
+        await other.manual(monkeypatch, _at("10:00"), None, state="started", booked=False)
+        dr, trace = await _prior(live.tenant, live.field, dsn=ADMIN)
+        assert dr == 57.0 and trace["used"]
