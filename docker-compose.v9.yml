@@ -433,6 +433,8 @@ services:
       --user sahool-weather-service on ">${REDIS_WEATHER_PASSWORD:?REDIS_WEATHER_PASSWORD required}" resetkeys resetchannels -@all +ping +select +get +setex +ttl ~sahool:weather:fresh:* ~sahool:weather:stale:*
       --user sahool-field-management on ">${REDIS_FIELD_MANAGEMENT_PASSWORD:?REDIS_FIELD_MANAGEMENT_PASSWORD required}" resetkeys resetchannels -@all +ping +select +set ~sahool:tenant-assertion:*
       --user sahool-platform-assertion on ">${REDIS_PLATFORM_ASSERTION_PASSWORD:?REDIS_PLATFORM_ASSERTION_PASSWORD required}" resetkeys resetchannels -@all +ping +select +set ~sahool:tenant-assertion:*
+      --user sahool-knowledge-graph on ">${REDIS_KNOWLEDGE_GRAPH_PASSWORD:?REDIS_KNOWLEDGE_GRAPH_PASSWORD required}" resetkeys resetchannels -@all +ping +select +set ~sahool:tenant-assertion:*
+      --user sahool-rag-retrieval on ">${REDIS_RAG_RETRIEVAL_PASSWORD:?REDIS_RAG_RETRIEVAL_PASSWORD required}" resetkeys resetchannels -@all +ping +select +set ~sahool:tenant-assertion:*
       --user sahool-decision-service on ">${REDIS_DECISION_PASSWORD:?REDIS_DECISION_PASSWORD required}" resetkeys resetchannels -@all +ping +select +set ~sahool:tenant-assertion:*
       --user sahool-raster-service on ">${REDIS_RASTER_PASSWORD:?REDIS_RASTER_PASSWORD required}" resetkeys resetchannels -@all +ping +get +set +del +scan +eval +subscribe +unsubscribe ~stac:* ~sahool:raster:job:* ~sahool:raster:indicator-batch:* "&raster:layer_evict"
       --user sahool-raster-cache-invalidation-worker on ">${REDIS_RASTER_INVALIDATION_PASSWORD:?REDIS_RASTER_INVALIDATION_PASSWORD required}" resetkeys resetchannels -@all +ping +publish "&raster:layer_evict"
@@ -988,6 +990,9 @@ services:
       PLATFORM_TENANT_ASSERTION_KEY_ID: ${PLATFORM_TENANT_ASSERTION_KEY_ID:-current}
       PLATFORM_TENANT_ASSERTION_PREVIOUS_KEY: ${PLATFORM_TENANT_ASSERTION_PREVIOUS_KEY:-}
       PLATFORM_TENANT_ASSERTION_PREVIOUS_KEY_ID: ${PLATFORM_TENANT_ASSERTION_PREVIOUS_KEY_ID:-previous}
+      # F180-N06: signs the tenant of georag evidence searches to rag-retrieval.
+      RAG_RETRIEVAL_TENANT_ASSERTION_KEY: ${RAG_RETRIEVAL_TENANT_ASSERTION_KEY:?RAG_RETRIEVAL_TENANT_ASSERTION_KEY required}
+      RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID: ${RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID:-current}
       PLATFORM_TENANT_ASSERTION_REDIS_URL: redis://sahool-platform-assertion:${REDIS_PLATFORM_ASSERTION_PASSWORD:?REDIS_PLATFORM_ASSERTION_PASSWORD required}@sahool-redis:6379/6
       EDGE_TENANT_ASSERTION_KEY: ${EDGE_TENANT_ASSERTION_KEY:?EDGE_TENANT_ASSERTION_KEY required}
       EDGE_TENANT_ASSERTION_KEY_ID: ${EDGE_TENANT_ASSERTION_KEY_ID:-current}
@@ -2124,6 +2129,14 @@ services:
       # (F-09) makes /readyz degraded when SoR runs without a token; STRICT_WORKER_TENANTS
       # (F-01) makes UNREGISTERED runtime workers fail-closed on the work feed.
       DECISION_SERVICE_AUTH_TOKEN: ${DECISION_SERVICE_AUTH_TOKEN:-}
+      # ADR-0053: a review's approver is the signed access token the platform forwards in
+      # X-Approver-Authorization, verified here. On: a review without it is refused (401).
+      DECISION_REQUIRE_SIGNED_APPROVER: ${DECISION_REQUIRE_SIGNED_APPROVER:-true}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      JWT_SECRET: ${JWT_SECRET}
+      SAHOOL_ALLOW_HS256_IN_PROD: ${SAHOOL_ALLOW_HS256_IN_PROD:-false}
+      # F180-N04 (ADR-0052): one switch for the platform and this service; off by default.
+      SAHOOL_SPECIALTY_ENFORCE: ${SAHOOL_SPECIALTY_ENFORCE:-0}
       DECISION_REQUIRE_AUTH_TOKEN: ${DECISION_REQUIRE_AUTH_TOKEN:-false}
       DECISION_STRICT_WORKER_TENANTS: ${DECISION_STRICT_WORKER_TENANTS:-false}
       # W4-05 (owner decision): the WX-12 model-lifecycle loop stays off until its four backends
@@ -2409,6 +2422,9 @@ services:
       FIELD_SERVICE_URL: ${FIELD_SERVICE_URL:-http://sahool-field-management:8000}
       FIELD_SERVICE_TENANT_ASSERTION_KEY: ${FIELD_SERVICE_TENANT_ASSERTION_KEY:?FIELD_SERVICE_TENANT_ASSERTION_KEY required}
       FIELD_SERVICE_TENANT_ASSERTION_KEY_ID: ${FIELD_SERVICE_TENANT_ASSERTION_KEY_ID:-current}
+      # F180-N06: signs the tenant of ingest and shadow search to rag-retrieval.
+      RAG_RETRIEVAL_TENANT_ASSERTION_KEY: ${RAG_RETRIEVAL_TENANT_ASSERTION_KEY:?RAG_RETRIEVAL_TENANT_ASSERTION_KEY required}
+      RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID: ${RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID:-current}
       EDGE_READINESS_MODE: ${EDGE_READINESS_MODE:-partial}
       EDGE_PRODUCTION_REQUIRED: ${EDGE_PRODUCTION_REQUIRED:-false}
       OLLAMA_BASE_URL: http://sahool-ollama:11434
@@ -2455,12 +2471,20 @@ services:
       JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
       JWT_SECRET: ${JWT_SECRET}
       SAHOOL_ALLOW_HS256_IN_PROD: ${SAHOOL_ALLOW_HS256_IN_PROD:-false}
+      # F180-N06 (ADR-0053): a service names its tenant with this hop's signed assertion.
+      RAG_RETRIEVAL_TENANT_ASSERTION_KEY: ${RAG_RETRIEVAL_TENANT_ASSERTION_KEY:?RAG_RETRIEVAL_TENANT_ASSERTION_KEY required}
+      RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID: ${RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID:-current}
+      RAG_RETRIEVAL_TENANT_ASSERTION_PREVIOUS_KEY: ${RAG_RETRIEVAL_TENANT_ASSERTION_PREVIOUS_KEY:-}
+      RAG_RETRIEVAL_TENANT_ASSERTION_PREVIOUS_KEY_ID: ${RAG_RETRIEVAL_TENANT_ASSERTION_PREVIOUS_KEY_ID:-previous}
+      RAG_RETRIEVAL_TENANT_ASSERTION_REDIS_URL: redis://sahool-rag-retrieval:${REDIS_RAG_RETRIEVAL_PASSWORD:?REDIS_RAG_RETRIEVAL_PASSWORD required}@sahool-redis:6379/8
       QDRANT_URL: http://sahool-qdrant:6333
       QDRANT_COLLECTION: ${QDRANT_COLLECTION:-sahool_agri_kb}
       OLLAMA_BASE_URL: http://sahool-ollama:11434
       EMBEDDING_MODEL: nomic-embed-text
       QDRANT_API_KEY: ${QDRANT_API_KEY:?QDRANT_API_KEY required}
     depends_on:
+      sahool-redis:
+        condition: service_healthy
       sahool-qdrant:
         condition: service_started  # qdrant is distroless — no healthcheck; gate on start
       # «الـAPI حيّ» ليس «النموذجُ حاضر»: البوّابةُ اكتمالُ التهيئة لا فحصُ `ollama list`.
@@ -2496,6 +2520,20 @@ services:
       # POST /v1/nodes and /v1/edges refuse every caller (403) while this is blank
       # (shared/security/gateway_deps.py require_service_token). Helm already passes it.
       SAHOOL_AGENT_TOKEN: ${SAHOOL_AGENT_TOKEN:?SAHOOL_AGENT_TOKEN required}
+      # F180-N06 (ADR-0053): graph reads take the tenant from the advisor's signed assertion or
+      # from the gateway user's access token, verified here; nonces are consumed in Redis.
+      SAHOOL_ENV: ${SAHOOL_ENV:-production}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      JWT_SECRET: ${JWT_SECRET}
+      SAHOOL_ALLOW_HS256_IN_PROD: ${SAHOOL_ALLOW_HS256_IN_PROD:-false}
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY: ${KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY:?KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY required}
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY_ID: ${KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY_ID:-current}
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_PREVIOUS_KEY: ${KNOWLEDGE_GRAPH_TENANT_ASSERTION_PREVIOUS_KEY:-}
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_PREVIOUS_KEY_ID: ${KNOWLEDGE_GRAPH_TENANT_ASSERTION_PREVIOUS_KEY_ID:-previous}
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_REDIS_URL: redis://sahool-knowledge-graph:${REDIS_KNOWLEDGE_GRAPH_PASSWORD:?REDIS_KNOWLEDGE_GRAPH_PASSWORD required}@sahool-redis:6379/7
+    depends_on:
+      sahool-redis:
+        condition: service_healthy
     volumes:
     - kg-storage:/data
     networks:
@@ -2549,6 +2587,20 @@ services:
       # W0-05: the platform's internal routes need a tenant assertion signed with this key.
       PLATFORM_TENANT_ASSERTION_KEY: ${PLATFORM_TENANT_ASSERTION_KEY:?PLATFORM_TENANT_ASSERTION_KEY required}
       PLATFORM_TENANT_ASSERTION_KEY_ID: ${PLATFORM_TENANT_ASSERTION_KEY_ID:-current}
+      # F180-N06 (ADR-0053): the advisor signs the tenant to the graph and to retrieval, and
+      # verifies the gateway user's access token (tenant and signed approver).
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY: ${KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY:?KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY required}
+      KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY_ID: ${KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY_ID:-current}
+      RAG_RETRIEVAL_TENANT_ASSERTION_KEY: ${RAG_RETRIEVAL_TENANT_ASSERTION_KEY:?RAG_RETRIEVAL_TENANT_ASSERTION_KEY required}
+      RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID: ${RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID:-current}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      JWT_SECRET: ${JWT_SECRET}
+      SAHOOL_ALLOW_HS256_IN_PROD: ${SAHOOL_ALLOW_HS256_IN_PROD:-false}
+      # Its own hop has no service caller today: unset, a service call is refused (503) and
+      # gateway users are unaffected. Set the key and a nonce store with the first caller.
+      AI_AGRONOMIST_TENANT_ASSERTION_KEY: ${AI_AGRONOMIST_TENANT_ASSERTION_KEY:-}
+      AI_AGRONOMIST_TENANT_ASSERTION_KEY_ID: ${AI_AGRONOMIST_TENANT_ASSERTION_KEY_ID:-current}
+      AI_AGRONOMIST_TENANT_ASSERTION_REDIS_URL: ${AI_AGRONOMIST_TENANT_ASSERTION_REDIS_URL:-}
       EDGE_READINESS_MODE: ${EDGE_READINESS_MODE:-partial}
       EDGE_PRODUCTION_REQUIRED: ${EDGE_PRODUCTION_REQUIRED:-false}
       SAHOOL_ENV: ${SAHOOL_ENV:-production}

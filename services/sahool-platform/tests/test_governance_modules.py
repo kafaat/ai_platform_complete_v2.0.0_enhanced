@@ -231,6 +231,7 @@ def _make_user(role, *, is_active=True, tenant_id="t1", farm_ids=None):
         role=UserRole(role),
         name_ar="مستخدم اختبار",
         farm_ids_access=farm_ids or [],
+        farm_scope_loaded=farm_ids is not None,
         is_active=is_active,
     )
 
@@ -265,7 +266,7 @@ def test_authorize_denies_cross_tenant_even_with_permission():
 
 
 def test_authorize_denies_farm_outside_access_scope():
-    # وصول مزرعة مُقيَّد: المالك له farm_ids_access=['f1'] فقط ⇒ يُمنَع عن 'f9'
+    # وصول مزرعة مُقيَّد: نطاقٌ حمّله الخادم فيه ['f1'] فقط ⇒ يُمنَع عن 'f9'
     # رغم امتلاكه الصلاحيّة (الطبقة الثالثة من الحراسة).
     from core.authorization import Permission, authorize
 

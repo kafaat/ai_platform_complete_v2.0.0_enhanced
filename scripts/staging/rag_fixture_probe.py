@@ -14,7 +14,25 @@ FILENAME = "irrigation-ar.txt"
 QUERY = "ما علامة المراجعة في سجل حقل السدرة التجريبي؟"
 
 
-def post(url, body, content_type, tenant):
+def _signed_tenant(tenant_id: str) -> dict[str, str]:
+    """The signed tenant rag-retrieval requires (F180-N06, ADR-0053) when its hop key is in the
+    environment; without the key the receiver accepts the bare header in development only."""
+    key = os.getenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY", "")
+    if not key:
+        return {}
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    return tenant_assertion_headers(
+        key=key,
+        key_id=os.getenv("RAG_RETRIEVAL_TENANT_ASSERTION_KEY_ID", "current"),
+        service="sahool-platform",
+        tenant_id=tenant_id,
+        method="POST",
+        path="/v1/search",
+    )
+
+
+def post(url, body, content_type, tenant, signed=None):
     req = request.Request(
         url,
         data=body,
@@ -22,6 +40,7 @@ def post(url, body, content_type, tenant):
             "Content-Type": content_type,
             "X-Agent-Token": os.environ["SAHOOL_AGENT_TOKEN"],
             "X-Tenant-Id": tenant,
+            **(signed or {}),
         },
     )
     with request.urlopen(req, timeout=60) as response:
@@ -90,5 +109,6 @@ if __name__ == "__main__":
         ).encode(),
         "application/json",
         tenant,
+        _signed_tenant(tenant),
     )
     print(json.dumps(identify(raw, result.get("annotations", []), tenant), sort_keys=True))

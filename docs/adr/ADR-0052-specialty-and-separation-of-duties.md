@@ -129,7 +129,11 @@ The owner chose (2026-12-23):
   (owner/writer sahool-platform), the platform shrink-ratchet identity exception
   (`docs/architecture/platform_shrink_ratchet.json`), the regenerated
   `tenant_guc_scope_baseline.json` provenance, and the ADR index `docs/adr/README.md`.
-- Until #2016 lands, the approver is the JWT user (platform) and `X-Reviewed-By` (decision-service).
+- **Carrier C-F180-06 (2026-12-23).** Both hook points above are wired: the approver is the signed
+  identity on the platform and in decision-service (ADR-0053, "Carrier wiring"), and
+  `persistence.review_decision` applies `specialist_approval_problem` inside the transition's
+  transaction, before the separation-of-duties refusal and with no single-operator exception.
+  Holding the specialty is still checked only by the platform, which owns the grants.
 - Open PRs call the helpers where they approve (listed in the carrier hand-off): #2003 second
   water-quality approval, #2004 manual-irrigation approval, #2006 soil-moisture calibration approval.
 

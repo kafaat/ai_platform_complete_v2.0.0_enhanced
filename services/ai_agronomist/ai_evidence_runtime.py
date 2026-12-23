@@ -164,6 +164,29 @@ def _platform_tenant_headers(tenant_id: str, method: str, path: str) -> dict[str
     return headers
 
 
+def _hop_tenant_headers(
+    key_env: str, dependency: str, tenant_id: str, method: str, path: str
+) -> dict[str, str]:
+    """Signed tenant headers for one call to ``dependency`` (F180-N06, ADR-0053).
+
+    No key configured: the bare tenant header, which the receiver accepts only in development.
+    A configured key that cannot sign fails the call instead of sending it unsigned."""
+    key = os.getenv(key_env, "")
+    if not key:
+        return {"X-Tenant-Id": tenant_id}
+    try:
+        return tenant_assertion_headers(
+            key=key,
+            key_id=os.getenv(f"{key_env}_ID", "current"),
+            service=PLATFORM_ASSERTION_SERVICE,
+            tenant_id=tenant_id,
+            method=method,
+            path=path,
+        )
+    except TenantAssertionError:
+        raise _dependency_http_failure(dependency, 503) from None
+
+
 # W0-02 (knowledge-1/x-4): rag-retrieval answers 424 TENANT_CORPUS_EMPTY when the tenant
 # has no readable corpus, and 503 when retrieval is unavailable. Neither is a reason to
 # fail the whole advisory request: like the KG path, the answer degrades to field-state
@@ -1502,9 +1525,15 @@ async def build_evidence_response(
                     kg_resp = await client.get(
                         f"{KNOWLEDGE_GRAPH_URL.rstrip('/')}/v1/edges",
                         params={"subject_id": retrieval_crop},
-                        # C2: forward the verified tenant to knowledge-graph's C5 read guard;
+                        # C2: sign the verified tenant for knowledge-graph's C5 read guard;
                         # the owner-canonical crop scopes reference retrieval, never the client crop.
-                        headers={"X-Tenant-Id": tenant_id},
+                        headers=_hop_tenant_headers(
+                            "KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY",
+                            "knowledge-graph",
+                            tenant_id,
+                            "GET",
+                            "/v1/edges",
+                        ),
                         timeout=kg_timeout,
                     )
             except HTTPException as exc:
@@ -1551,9 +1580,18 @@ async def build_evidence_response(
                         "source_type": None,
                         "final_k": req.final_k,
                     },
-                    # SEC-3: forward the trusted tenant so rag-retrieval enforces the same
-                    # X-Tenant-Id-source-of-truth guard on this internal service-to-service call.
-                    headers={"X-Tenant-Id": tenant_id, "X-Agent-Token": AGENT_TOKEN},
+                    # SEC-3: sign the trusted tenant so rag-retrieval enforces the same
+                    # source-of-truth guard on this internal service-to-service call.
+                    headers={
+                        "X-Agent-Token": AGENT_TOKEN,
+                        **_hop_tenant_headers(
+                            "RAG_RETRIEVAL_TENANT_ASSERTION_KEY",
+                            "rag-retrieval",
+                            tenant_id,
+                            "POST",
+                            "/v1/search",
+                        ),
+                    },
                     timeout=rag_timeout,
                 )
         except HTTPException as exc:

@@ -1323,6 +1323,13 @@ tables:
     writers: [sahool-platform]
     readers: []
     source: "services/sahool-platform/storage/lite_store.py"
+  user_specialty_events:
+    # F180-N04 (v317, ADR-0052): append-only specialty grants keyed by the JWT sub; the platform's
+    # rbac router is the only writer (owner context, enforced by RLS) and the only reader.
+    owner: sahool-platform
+    writers: [sahool-platform]
+    readers: []
+    source: "migrations/v317_user_specialty_grants.sql"
   users:
     owner: sahool-platform
     writers: [sahool-platform]

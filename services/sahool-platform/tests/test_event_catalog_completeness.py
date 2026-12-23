@@ -116,6 +116,42 @@ def _emitted_members() -> dict[str, list[str]]:
     return found
 
 
+# DATA-01 (ADR-0044): field-management-service owns field_tasks and writes these events to its own
+# outbox in the task's transaction; the platform relays them (api/routers/tasks.py
+# relay_after_owner_write, ``EventType[event["event_type"]]``). The producer is the owner's
+# ``_outbox(conn, tenant, row, "NAME", ...)`` call, read here from the owner's source.
+_OWNER_OUTBOX = _PLATFORM_ROOT.parent / "field-management-service" / "fm_task_authority.py"
+
+
+@lru_cache(maxsize=1)
+def _relayed_members() -> frozenset[str]:
+    tree = ast.parse(_OWNER_OUTBOX.read_text(encoding="utf-8"))
+    return frozenset(
+        call.args[3].value
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call)
+        and _callee_name(call.func) == "_outbox"
+        and len(call.args) > 3
+        and isinstance(call.args[3], ast.Constant)
+    )
+
+
+def test_the_platform_relays_what_the_task_owner_records():
+    """The relayed events count as produced only while the platform's relay runs after each write."""
+    assert _relayed_members() == {"TASK_CREATED", "TASK_UPDATED"}
+    routers = _PLATFORM_ROOT / "api" / "routers"
+    calls = {
+        name: sum(
+            isinstance(node, ast.Await)
+            and isinstance(node.value, ast.Call)
+            and _callee_name(node.value.func) == "relay_after_owner_write"
+            for node in ast.walk(ast.parse((routers / name).read_text(encoding="utf-8")))
+        )
+        for name in ("tasks.py", "weather.py")
+    }
+    assert calls == {"tasks.py": 2, "weather.py": 1}
+
+
 def test_scanner_sees_known_emitters_of_every_shape():
     """ضابط ضدّ الفحص الأجوف: الماسح يلتقط كلّ شكل إصدار قائم في الشجرة."""
     emitted = _emitted_members()
@@ -151,7 +187,9 @@ def test_reserved_types_really_have_no_producer():
 def test_catalogued_types_really_have_a_producer():
     """العكس: مدخل في _CATALOG بلا مُصدِر يُعلن حدثاً حيّاً لا يُصدَر — مكانه الحجز."""
     emitted = _emitted_members()
-    unproduced = sorted(name for name in _CATALOG if name not in emitted)
+    unproduced = sorted(
+        name for name in _CATALOG if name not in emitted and name not in _relayed_members()
+    )
     assert not unproduced, (
         "أنواع في _CATALOG بلا أيّ مُصدِر في الشجرة — انقلها إلى _RESERVED_NO_PRODUCER "
         f"بسبب صريح حتّى يوجد منتِج حقيقيّ: {unproduced}"

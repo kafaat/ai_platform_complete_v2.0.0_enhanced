@@ -17,12 +17,11 @@ from __future__ import annotations
 from core.authorization import (
     AuthorityRefused,
     Permission,
-    require_specialty,
     specialist_approval_problem,
     specialty_enforcement_requested,
     specialty_for_decision,
 )
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api.decision_service_client import list_review_queue as ds_list_review_queue
@@ -33,8 +32,15 @@ from api.irrigation_engineering_workspace import (
     manual_source_args,
     missing_manual_plan_constraints,
 )
-from api.platform_runtime import UserSchema, require_permission, tenant_connection
+from api.platform_runtime import (
+    UserSchema,
+    _is_production,
+    require_permission,
+    tenant_connection,
+)
 from api.routers.rbac import load_specialties
+from shared.security.gateway_deps import VerifiedIdentity, signed_identity, verified_approver
+from shared.security.specialty_authority import require_specialty, same_actor
 
 router = APIRouter()
 
@@ -119,7 +125,9 @@ async def get_decision_agronomic_evidence_boundary(
     return result
 
 
-async def _require_specialist_approval(decision_id: str, user: UserSchema) -> None:
+async def _require_specialist_approval(
+    decision_id: str, user: UserSchema, approver: UserSchema | VerifiedIdentity
+) -> None:
     """F180-N04 (ADR-0052), only while SAHOOL_SPECIALTY_ENFORCE is on: before an approval is
     forwarded, read the candidate from its owner; if its decision type needs a specialty, the
     approver must hold it (server-side grant, v317) and must not be the candidate's creator.
@@ -154,7 +162,6 @@ async def _require_specialist_approval(decision_id: str, user: UserSchema) -> No
         raise HTTPException(
             status_code=503, detail="non-authoritative candidate read — approval not applied"
         )
-    approver = _approver_identity(user)
     try:
         required = specialty_for_decision(
             decision.get("decision_type"), decision.get("decision_value")
@@ -168,7 +175,7 @@ async def _require_specialist_approval(decision_id: str, user: UserSchema) -> No
         raise HTTPException(status_code=403, detail=problem.detail())
     try:
         async with tenant_connection(user) as conn:
-            await load_specialties(conn, approver)
+            held = await load_specialties(conn, approver)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001 — a failed grant read never reads as "granted"
@@ -176,20 +183,23 @@ async def _require_specialist_approval(decision_id: str, user: UserSchema) -> No
             status_code=503, detail="specialty grants unavailable — approval not applied"
         ) from exc
     try:
-        require_specialty(approver, required)
+        require_specialty(held, required)
     except AuthorityRefused as refused:
         raise HTTPException(status_code=403, detail=refused.detail()) from None
 
 
-def _approver_identity(user: UserSchema) -> UserSchema:
-    """The approver whose separation of duties and specialty are checked.
+def _approver_identity(request: Request | None, user: UserSchema) -> UserSchema | VerifiedIdentity:
+    """The approver of record: the signed identity of this request (owner decision 2026-12-23,
+    cryptographically signed approver identity; ADR-0053), bound to the JWT user's tenant.
 
-    HOOK (owner decision 2026-12-23, cryptographically signed approver identity): in the
-    permissions carrier this returns ``verified_approver(request)`` from #2016 — the signed
-    (user_id, role) bound to this tenant — instead of the JWT user, and refuses when its user_id
-    or tenant differs from the JWT's. Nothing else here changes: every check takes the identity
-    by ``user_id`` (shared.security.specialty_authority.approver_id)."""
-    return user
+    Refused when it names another user or tenant than the JWT ``user``. Without a signed identity:
+    401 in production; development keeps the authenticated ``user``."""
+    if request is None or (signed_identity(request) is None and not _is_production()):
+        return user
+    approver = verified_approver(request, tenant=str(user.tenant_id))
+    if not same_actor(approver.user_id, user.user_id):
+        raise HTTPException(status_code=403, detail="approver_identity_mismatch")
+    return approver
 
 
 @router.post("/api/v1/decisions/{decision_id}/review")
@@ -197,6 +207,7 @@ async def review_decision_candidate(
     decision_id: str,
     req: DecisionReviewRequest,
     user: UserSchema = Depends(require_permission(Permission.DECISION_APPROVE)),
+    request: Request = None,  # FastAPI injects it; None only for a direct in-process call
 ):
     """WX-10.7 — مراجعة مُصرَّح بها لمرشّح ``pending_approval`` → ``approved|rejected``.
 
@@ -204,15 +215,19 @@ async def review_decision_candidate(
     النقطة تفرض *مَن* يراجع (``DECISION_APPROVE``) وتُمرّر فقط؛ tenant من الـJWT، ``reviewed_by``
     من المستخدم. **fail-closed:** نجاحٌ بإثبات الخدمة فقط (آمِر مُدام، المستأجر والقرار والمراجِع
     والنَّسَب والبصمة مطابقة، state حالةُ الإجراء المطلوب)، وإلّا 503. لا تنفيذ."""
+    approver = _approver_identity(request, user)
     if req.action == "approve" and specialty_enforcement_requested():
-        await _require_specialist_approval(decision_id, user)
+        await _require_specialist_approval(decision_id, user, approver)
+    # decision-service verifies the same signed token itself: it does not take our word for who.
+    token = request.headers.get("authorization") if request is not None else None
     payload = req.model_dump()  # كلُّ حقول الطلب، ومنها بصمةُ النسخة المعروضة ومفتاحُ عدم التكرار
     try:
         result = await ds_review_decision(
             decision_id,
             payload,
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
-            reviewed_by=user.user_id,
+            reviewed_by=approver.user_id,
+            **({"approver_authorization": token} if token else {}),
         )
     except HTTPException as exc:
         # decision-service unavailable → fail closed as 503; 404/409/422 propagate verbatim.

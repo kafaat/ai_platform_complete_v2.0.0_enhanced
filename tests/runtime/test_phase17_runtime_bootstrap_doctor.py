@@ -50,6 +50,9 @@ def safe_env() -> dict[str, str]:
             "PLATFORM_TENANT_ASSERTION_KEY": "sahool-platform-tenant-assertion-key",
             "EDGE_TENANT_ASSERTION_KEY": "sahool-edge-tenant-assertion-key",
             "EDGE_SYNC_TENANT_ASSERTION_KEY": "sahool-edge-sync-tenant-assertion-key",
+            # F180-N06: the knowledge-graph and rag-retrieval hop keys.
+            "KNOWLEDGE_GRAPH_TENANT_ASSERTION_KEY": "sahool-knowledge-graph-tenant-assertion-key",
+            "RAG_RETRIEVAL_TENANT_ASSERTION_KEY": "sahool-rag-retrieval-tenant-assertion-key",
             "SAHOOL_AGENT_TOKEN": "strong-token-value-for-contract-tests",
             "SAHOOL_BUILD_ID": "test-build",
             "TESTED_SHA": "0000000000000000000000000000000000000",
@@ -93,6 +96,8 @@ def safe_env() -> dict[str, str]:
                     "PLATFORM",
                     "PLATFORM_DENYLIST",
                     "PLATFORM_ASSERTION",
+                    "KNOWLEDGE_GRAPH",
+                    "RAG_RETRIEVAL",
                     "TTS",
                     "VIDEO_PROCESSOR",
                     "WEATHER",

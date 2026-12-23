@@ -112,10 +112,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from shared.contracts.soil import validate_soil_use
 from shared.mlops.agronomic_candidate import holdout_evidence_reasons
 from shared.runtime_identity import load_build_identity
+from shared.security.gateway_deps import (
+    APPROVER_TOKEN_HEADER,
+    signed_identity,
+    verified_approver,
+)
 from shared.security.service_tenant_assertion import (
     TenantAssertionError,
     verify_tenant_assertion,
 )
+from shared.security.specialty_authority import same_actor
 
 
 def _is_production() -> bool:
@@ -895,8 +901,9 @@ async def _specialist_separation_of_duties(tenant: str, decision_id: str, review
     unknown, and has no single-operator exception. Holding the specialty is checked by the
     platform, which owns the grants (v317).
 
-    HOOK: ``reviewed_by`` is the X-Reviewed-By the platform forwards; in the permissions carrier it
-    becomes the user_id of the signed approver identity (``verified_approver``, #2016)."""
+    ``reviewed_by`` is the user id of the signed approver identity (``_signed_reviewer``). This is
+    the early answer; ``persistence.review_decision`` applies the same rule inside the
+    transition's own transaction."""
     from shared.security.specialty_authority import (
         specialist_approval_problem,
         specialty_enforcement_requested,
@@ -912,8 +919,38 @@ async def _specialist_separation_of_duties(tenant: str, decision_id: str, review
         raise HTTPException(status_code=403, detail=problem.detail())
 
 
+def signed_approver_required() -> bool:
+    """A review needs a signed approver: always in production, and wherever
+    ``DECISION_REQUIRE_SIGNED_APPROVER`` is on (compose and Helm set it)."""
+    flag = os.getenv("DECISION_REQUIRE_SIGNED_APPROVER", "").strip().lower()
+    return _is_production() or flag in {"1", "true", "yes", "on"}
+
+
+def _signed_reviewer(request: Request, tenant: str, x_reviewed_by: str | None) -> str:
+    """Who reviews: the user id in the access token the platform forwards in
+    ``X-Approver-Authorization`` (ADR-0053), verified here and bound to ``tenant``.
+
+    ``Authorization`` on this hop is the service credential, so it cannot carry the user. The
+    ``X-Reviewed-By`` header never decides: one that contradicts the signature is refused.
+    Where a signed approver is required, a review without one is 401; elsewhere (development)
+    the header is kept."""
+    claimed = (x_reviewed_by or "").strip()
+    identity = signed_identity(request, token_header=APPROVER_TOKEN_HEADER)
+    if identity is None:
+        if signed_approver_required():
+            raise HTTPException(status_code=401, detail="verified_approver_required")
+        if not claimed:
+            raise HTTPException(status_code=400, detail="X-Reviewed-By is required")
+        return claimed
+    identity = verified_approver(request, tenant=tenant, token_header=APPROVER_TOKEN_HEADER)
+    if claimed and not same_actor(claimed, identity.user_id):
+        raise HTTPException(status_code=403, detail="approver_identity_mismatch")
+    return identity.user_id
+
+
 @app.post("/v1/decisions/{decision_id}/review")
 async def review_candidate(
+    request: Request,
     decision_id: str,
     payload: DecisionReviewIn,
     x_tenant_id: str | None = Header(default=None),
@@ -924,13 +961,11 @@ async def review_candidate(
     the append-only ``decision_reviews`` audit + an outbox event, all in one transaction.
 
     Fail-closed: unknown action (422), reject with empty reason (422), stale ``expected_state``
-    (409), missing reviewer (400). Under SoR the transition is authoritative; otherwise the
+    (409), missing reviewer (400), no signed approver where one is required (401). Under SoR the transition is authoritative; otherwise the
     service stays an honest mirror sink (``persisted: false``) and the caller must fail closed.
     """
     tenant = _tenant(x_tenant_id)
-    reviewed_by = (x_reviewed_by or "").strip()
-    if not reviewed_by:
-        raise HTTPException(status_code=400, detail="X-Reviewed-By is required")
+    reviewed_by = _signed_reviewer(request, tenant, x_reviewed_by)
     if payload.action not in ("approve", "reject"):
         raise HTTPException(status_code=422, detail="action must be 'approve' or 'reject'")
     if not payload.candidate_lineage_id:
@@ -990,8 +1025,12 @@ async def review_candidate(
     if status == "invalid":
         raise HTTPException(status_code=422, detail=result.get("reason", "invalid review"))
     if status == "forbidden":
-        # The message starts with the reason code and names the independent-approver need.
-        raise HTTPException(status_code=403, detail=result.get("message") or result.get("reason"))
+        # The message starts with the reason code and names the independent-approver need; a
+        # specialist refusal carries the same body as the early check above.
+        raise HTTPException(
+            status_code=403,
+            detail=result.get("detail") or result.get("message") or result.get("reason"),
+        )
     # conflict: not_pending_approval / candidate_lineage_mismatch / already_reviewed /
     # idempotency_key_payload_mismatch — all 409 (concurrency/terminal-state).
     raise HTTPException(status_code=409, detail=result.get("reason", "review conflict"))
