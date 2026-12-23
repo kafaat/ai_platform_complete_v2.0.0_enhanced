@@ -189,7 +189,7 @@ sahool-weather-signal-engine,sahool-postgres,compose-depends-on,docker-compose.v
 sahool-zlmediakit,sahool-zlmediakit-config,compose-depends-on,docker-compose.v9.yml
 soil-service,decision-service,code-reference,services/soil-service/execution_authority.py
 supervisor-agent,agriai-engine,code-reference,services/supervisor-agent/skills/crop_model_skill.py
-supervisor-agent,local-ai-rag,code-reference,services/supervisor-agent/skills/advisory_skill.py
+supervisor-agent,ai-agronomist,code-reference,services/supervisor-agent/skills/advisory_skill.py
 supervisor-agent,platform,code-reference,services/supervisor-agent/main.py
 supervisor-agent,platform,code-reference,services/supervisor-agent/skills/advisory_skill.py
 supervisor-agent,platform,code-reference,services/supervisor-agent/skills/crop_model_skill.py

@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6fbae735df1febc5d45f23b1722de021bc5c4bff8a7e46bf022a61b0e735111f"
+          "content": "582f21911d30c11e964ec4bffb093923bf438ec4b517aa3d13d4669990c080e1"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05bfe4619777ac9c3de31c55718524124cd217cb1faa93a5a639b6bbffb2aebf"
+          "content": "a206de1e23d997fc02f875d661e894ee8f9044f0857f20acfb7215aed1c8f743"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -43095,7 +43095,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "39bf20cc79a0f5b14d678df8ee74d5d98fb67b85d2bdaff7a7e894fc5205953e"
+          "content": "42b7af000005c2905a4afe4bf3ae50d1650232c09245bfe73879370ef2cb33dc"
         }
       ],
       "name": "services/supervisor-agent/answer_provenance.py",
@@ -43115,7 +43115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0c551aee7ee42e3c709f2b8a9f9f40d04d6e79f0095c5d26cab016bd4e4b70f5"
+          "content": "9a9043d81dfa5e8efca60744f96737d8ec9eaab2f537b16ff9c64198352d3007"
         }
       ],
       "name": "services/supervisor-agent/main.py",
@@ -43215,7 +43215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "26d827a8d0b109c992e6349e2fe0748f244dcad109eb79968b3a876598e77190"
+          "content": "2181711b1fa2f0fc676259c7b8341e76e3de285660858edc60da3535b19db243"
         }
       ],
       "name": "services/supervisor-agent/skills/advisory_skill.py",
@@ -43255,7 +43255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c30a4831e5007a535249a98d19a02da9a5973b3f249be1bb0098b0bdd70f2dc6"
+          "content": "a4909f095dab4622698d0e6e687026ef2e19a10b768909a9a6a625552efc178b"
         }
       ],
       "name": "services/supervisor-agent/test_ai_orchestration_forensic.py",

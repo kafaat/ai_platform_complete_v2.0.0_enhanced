@@ -6,9 +6,10 @@ Imidacloprid …). Pest/disease questions now go to the single diagnosis owner, 
 platform's ``POST /api/v1/diagnose`` (symptom rules), and the reply carries candidates
 plus a confirmation step, never a product or a dose.
 
-airuntime-9: a local-ai-rag answer was returned verbatim. It now passes the shared
-structured-claims checker (``shared.ai.structured_advisory``) and is withheld unless the
-checker rebuilds it from the owner's current canonical snapshot.
+airuntime-9: local-ai-rag's owner-selection endpoint keeps its own guards (readiness, empty
+knowledge base, invalid selections), tested here against its source. The supervisor no
+longer calls it (RAG-01): general advice goes through the ai-agronomist, tested in
+``test_advisor_source_tagging.py``.
 
 Pure logic, no services: the platform is an ``httpx.MockTransport`` that answers with
 the platform's real rule engine (``api/disease_diagnosis.py``), loaded by file path.
@@ -26,7 +27,6 @@ import os
 import re
 import sys
 import types
-from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -44,9 +44,7 @@ if SUPERVISOR not in sys.path:
     sys.path.insert(0, SUPERVISOR)
 
 from shared.ai.structured_advisory import (  # noqa: E402
-    SCHEMA,
     digest,
-    evidence_fingerprint,
     model_selection_context,
 )
 from skills import advisory_skill as advisory  # noqa: E402
@@ -139,19 +137,9 @@ def _route_platform(monkeypatch, seen, *, status=200):
     )
 
 
-_CURRENT_CONTEXT = object()
-
-
-def _run(intent, query, *, context=None, field_id=None, current_owner=_CURRENT_CONTEXT):
+def _run(intent, query, *, context=None, field_id=None):
     ctx = {"_platform_bearer": BEARER} if context is None else context
-
-    async def current_state(client, requested_field, tenant, *, bearer):
-        assert requested_field == field_id and tenant == TENANT and bearer == BEARER
-        return ctx.get("field_state") if current_owner is _CURRENT_CONTEXT else current_owner
-
-    skill = advisory.AdvisorySkill(
-        mcp_client=types.SimpleNamespace(token=BEARER), owner_state_loader=current_state
-    )
+    skill = advisory.AdvisorySkill(mcp_client=types.SimpleNamespace(token=BEARER))
     return asyncio.run(
         skill.execute(intent, query=query, field_id=field_id, tenant_id=TENANT, context=ctx)
     )
@@ -278,125 +266,10 @@ def _canonical_state(rain_mm=4):
     return {**body, "state_digest": digest(body)}, digest(product)
 
 
-def _rag_answers(monkeypatch, answer):
-    async def rag(question, token, **_scope):
-        return {"answer": answer, "model": "local-llm", "sources": [{"source": "kb.pdf"}]}
-
-    monkeypatch.setattr(advisory, "LOCAL_AI_RAG_URL", "http://local-ai-rag.invalid")
-    monkeypatch.setattr(advisory, "_query_local_rag", rag)
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        "رشّ Chlorpyrifos بمعدّل 2 لتر للهكتار فوراً.",
-        "يُزرع القمح في نوفمبر حسب الأمطار.",
-    ],
-)
-def test_unstructured_model_prose_is_withheld(monkeypatch, answer):
-    _rag_answers(monkeypatch, answer)
-    state, _ = _canonical_state()
-    out = _run(
-        "general_advice",
-        "حشرة على القمح ماذا أرش",
-        field_id=FIELD,
-        context={"field_state": {"canonical_field_state": state}},
-    )
-    assert answer not in json.dumps(out, ensure_ascii=False), "unchecked model prose surfaced"
-    assert not _named_products(out), f"reply names products: {_named_products(out)}"
-    assert out["source"] == "template", f"withheld output must not be labelled {out['source']}"
-    assert out["generation_status"] == "suppressed_unvalidated_output", out
-    assert out.get("ai_generated") is not True, "a template reply is not AI output"
-
-
-def test_structured_answer_without_owner_snapshot_is_withheld(monkeypatch):
-    state, product_digest = _canonical_state()
-    document = {
-        "schema_version": SCHEMA,
-        "field_id": FIELD,
-        "evidence_fingerprint": evidence_fingerprint(state, field_id=FIELD),
-        "claims": [{"path": "/weather/rain_mm", "value": 4, "product_digest": product_digest}],
-        "candidate_ids": [],
-    }
-    _rag_answers(monkeypatch, json.dumps(document))
-    out = _run("general_advice", "كم المطر؟", field_id=FIELD, context={})
-    assert out["source"] == "template", "no server snapshot, so nothing can be verified"
-    assert out["generation_status"] == "not_attempted", out
-
-
-def test_structured_answer_is_published_only_as_owner_reconstructed_facts(monkeypatch):
-    state, product_digest = _canonical_state()
-    document = {
-        "schema_version": SCHEMA,
-        "field_id": FIELD,
-        "evidence_fingerprint": evidence_fingerprint(state, field_id=FIELD),
-        "claims": [{"path": "/weather/rain_mm", "value": 4, "product_digest": product_digest}],
-        "candidate_ids": [],
-    }
-    _rag_answers(monkeypatch, json.dumps(document))
-    out = _run(
-        "general_advice",
-        "كم المطر؟",
-        field_id=FIELD,
-        context={"field_state": {"canonical_field_state": state}},
-    )
-    assert out["source"] == "llm-rag", f"verified facts should surface, got {out}"
-    assert out["generation_status"] == "validated_structured_facts", out
-    assert out["ai_generated"] is True, "verified model selection is still AI output"
-    assert "/weather/rain_mm: 4" in out["response"], f"text not rebuilt: {out['response']}"
-    # The text is rebuilt from the snapshot, so the snapshot is the citation — not whatever
-    # local-ai-rag retrieved (kb.pdf was listed as the source of an answer it did not produce).
-    fingerprint = evidence_fingerprint(state, field_id=FIELD)
-    assert out["sources"] == [f"canonical_field_state:{FIELD}@{fingerprint}"], out["sources"]
-    assert out["evidence"]["claim_paths"] == ["/weather/rain_mm"]
-    assert out["retrieved_sources_cited"] is False
-
-    # The same document with a value the snapshot does not hold is an unsupported claim.
-    document["claims"][0]["value"] = 40
-    _rag_answers(monkeypatch, json.dumps(document))
-    tampered = _run(
-        "general_advice",
-        "كم المطر؟",
-        field_id=FIELD,
-        context={"field_state": {"canonical_field_state": state}},
-    )
-    assert tampered["source"] == "template", "an unsupported claim must be withheld"
-    assert "40" not in tampered["response"], "the unsupported value must not surface"
-
-
 def test_cue_matching_respects_latin_word_starts():
     assert advisory._extract_symptoms("plants look fine") == [], "'ants' fired inside 'plants'"
     assert advisory._extract_symptoms("ants on the stem") == ["ants_present"], "ants missed"
     assert advisory._extract_crop("والقمح فيه حشرات", {}) == "wheat", "clitic-prefixed crop missed"
-
-
-def test_the_rag_call_carries_the_field_and_crop_scope(monkeypatch):
-    """local-ai-rag filtered by tenant only; the advisor now names the field and crop so a
-    document bound to another field or crop is neither context nor citation."""
-    seen: list[dict] = []
-
-    async def rag(question, token, **scope):
-        seen.append(scope)
-        return None
-
-    monkeypatch.setattr(advisory, "LOCAL_AI_RAG_URL", "http://local-ai-rag.invalid")
-    monkeypatch.setattr(advisory, "_query_local_rag", rag)
-    state, _ = _canonical_state()
-    _run(
-        "general_advice",
-        "كم المطر؟",
-        field_id=FIELD,
-        context={"crop": "wheat", "field_state": {"canonical_field_state": state}},
-    )
-    assert seen == [
-        {
-            "field_id": FIELD,
-            "crop": "wheat",
-            "owner_selection": model_selection_context(
-                tenant_id=TENANT, field_id=FIELD, state=state, candidates=[]
-            ),
-        }
-    ]
 
 
 def _local_generation(monkeypatch, *, generate, has_docs=True):
@@ -477,183 +350,6 @@ def _local_generation(monkeypatch, *, generate, has_docs=True):
     }
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(main), "exec"), ns)
     return ns
-
-
-def _selection_in_prompt(prompt):
-    return json.loads(
-        prompt.split("OWNER_FACT_SELECTION_JSON:\n", 1)[1].split(
-            "\nEND_OWNER_FACT_SELECTION_JSON", 1
-        )[0]
-    )
-
-
-def _production_advisory(monkeypatch):
-    """Use main's real factory binding and signed owner reader without starting its app."""
-    from functools import partial
-
-    from server_facts import fetch_field_owner_state
-
-    from shared.security.tenant_assertion_headers import (
-        TenantAssertionError,
-        tenant_assertion_headers,
-    )
-
-    main = Path(SUPERVISOR) / "main.py"
-    nodes = []
-    for node in ast.parse(main.read_text(encoding="utf-8")).body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in {
-            "_platform_tenant_headers",
-            "_fetch_field_state",
-        }:
-            nodes.append(node)
-        elif isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "skill_libraries"
-            for target in node.targets
-        ):
-            nodes.append(node)
-    monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", "synthetic-owner-assertion-key-" + "x" * 32)
-    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "synthetic-supervisor-service")
-    ns = {
-        "os": os,
-        "partial": partial,
-        "PLATFORM_URL": "http://platform.invalid",
-        "TenantAssertionError": TenantAssertionError,
-        "tenant_assertion_headers": tenant_assertion_headers,
-        "fetch_field_owner_state": fetch_field_owner_state,
-        "mcp_client": types.SimpleNamespace(token=BEARER),
-        "AdvisorySkill": advisory.AdvisorySkill,
-        "RemoteSensingSkill": lambda mcp: None,
-        "CropModelSkill": lambda mcp: None,
-        "MarketSkill": lambda mcp: None,
-    }
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(main), "exec"), ns)
-    return ns["skill_libraries"]["advisory"]
-
-
-@pytest.mark.parametrize(
-    "outcome",
-    [
-        "valid",
-        "wrong_value",
-        "wrong_fingerprint",
-        "owner_changed",
-        "owner_unavailable",
-        "owner_revoked",
-    ],
-)
-def test_connected_owner_selection_reaches_generation_then_current_owner_validation(
-    monkeypatch, outcome
-):
-    prompts, requests, replies, owner_reads = [], [], [], []
-
-    def generate(prompt):
-        prompts.append(prompt)
-        offered = _selection_in_prompt(prompt)
-        claim = deepcopy(offered["available_claims"][0])
-        if outcome == "wrong_value":
-            claim["value"] = 400
-        document = {
-            "schema_version": offered["schema_version"],
-            "field_id": offered["field_id"],
-            "evidence_fingerprint": "0" * 64
-            if outcome == "wrong_fingerprint"
-            else offered["evidence_fingerprint"],
-            "claims": [claim],
-            "candidate_ids": [],
-        }
-        return types.SimpleNamespace(content=json.dumps(document))
-
-    ns = _local_generation(monkeypatch, generate=generate)
-
-    async def transport(request):
-        if request.method == "GET":
-            owner_reads.append(request)
-            assert request.url.path == f"/internal/fields/{FIELD}/state"
-            assert request.url.params["tenant_id"] == TENANT
-            assert request.headers["Authorization"] == f"Bearer {BEARER}"
-            assert request.headers["X-Agent-Token"] == "synthetic-supervisor-service"
-            assert request.headers.get("X-Tenant-Assertion")
-            if outcome in {"owner_unavailable", "owner_revoked"}:
-                return httpx.Response(503 if outcome == "owner_unavailable" else 403)
-            return httpx.Response(200, json=current)
-        assert request.url.path == "/v1/query"
-        assert request.headers["Authorization"] == f"Bearer {BEARER}"
-        body = json.loads(request.content)
-        requests.append(body)
-        result = await ns["query_endpoint"](ns["QueryRequest"](**body), user={"tenant_id": TENANT})
-        replies.append(result)
-        return httpx.Response(200, json=result)
-
-    factory = httpx.AsyncClient
-    monkeypatch.setattr(advisory, "LOCAL_AI_RAG_URL", "http://local-ai-rag.invalid")
-    monkeypatch.setattr(
-        advisory.httpx,
-        "AsyncClient",
-        lambda **kw: factory(transport=httpx.MockTransport(transport), **kw),
-    )
-    state, _ = _canonical_state()
-    current = {"canonical_field_state": _canonical_state(7 if outcome == "owner_changed" else 4)[0]}
-    skill = _production_advisory(monkeypatch)
-    out = asyncio.run(
-        skill.execute(
-            "general_advice",
-            query="كم المطر؟",
-            field_id=FIELD,
-            tenant_id=TENANT,
-            context={"crop": "wheat", "field_state": {"canonical_field_state": state}},
-        )
-    )
-    expected = model_selection_context(tenant_id=TENANT, field_id=FIELD, state=state, candidates=[])
-    assert requests[0]["owner_selection"] == expected
-    assert len(prompts) == 1
-    assert len(owner_reads) == 1, "publication must reload current owner evidence and caller scope"
-    assert _selection_in_prompt(prompts[0])["available_claims"] == expected["available_claims"]
-    assert replies[0]["sources"] == [], "reference chunks cannot become citations for owner facts"
-    if outcome == "valid":
-        assert out["source"] == "llm-rag"
-        assert out["generation_status"] == "validated_structured_facts"
-        assert out["response"] == "القيمة المعلنة من مالك البيانات /weather/rain_mm: 4"
-        assert out["retrieved_sources_cited"] is False
-        assert out["sources"] == [
-            f"canonical_field_state:{FIELD}@{expected['evidence_fingerprint']}"
-        ]
-    else:
-        assert out["source"] == "template"
-        assert out["generation_status"] == "suppressed_unvalidated_output"
-        assert out["sources"] == []
-
-
-@pytest.mark.parametrize(
-    "blocker", ["owner_missing", "owner_ineligible", "loader_missing", "bearer_missing"]
-)
-def test_missing_generation_prerequisite_never_calls_local_rag(monkeypatch, blocker):
-    from unittest.mock import AsyncMock
-
-    state, _ = _canonical_state()
-    if blocker == "owner_ineligible":
-        state["weather"]["operational_eligible"] = False
-        state["evidence_digests"]["weather"] = digest(state["weather"])
-        state["state_digest"] = digest({k: v for k, v in state.items() if k != "state_digest"})
-    query = AsyncMock(side_effect=AssertionError("generation must be blocked before HTTP"))
-    monkeypatch.setattr(advisory, "LOCAL_AI_RAG_URL", "http://local-ai-rag.invalid")
-    monkeypatch.setattr(advisory, "_query_local_rag", query)
-    skill = advisory.AdvisorySkill(
-        types.SimpleNamespace(token=None if blocker == "bearer_missing" else BEARER),
-        owner_state_loader=None if blocker == "loader_missing" else AsyncMock(),
-    )
-    out = asyncio.run(
-        skill.execute(
-            "general_advice",
-            query="كم المطر؟",
-            field_id=FIELD,
-            tenant_id=TENANT,
-            context={}
-            if blocker == "owner_missing"
-            else {"field_state": {"canonical_field_state": state}},
-        )
-    )
-    assert out["source"] == "template" and out["generation_status"] == "not_attempted"
-    query.assert_not_awaited()
 
 
 @pytest.mark.parametrize("blocker", ["no_documents", "initialising"])
