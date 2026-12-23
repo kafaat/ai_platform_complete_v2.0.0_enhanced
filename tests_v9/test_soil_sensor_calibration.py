@@ -40,6 +40,7 @@ def _request(samples=EXACT, **over):
         "depth_from_cm": 10,
         "depth_to_cm": 30,
         "samples": samples,
+        "built_by": "technician-3",
         **over,
     }
 
@@ -68,6 +69,9 @@ def test_scattered_samples_report_their_error(sc):
         ([*EXACT[:2], _sample(50, 1.5)], "sample_gravimetric_out_of_range"),
         ([_sample(30, 0.1), _sample(30, 0.15), _sample(30, 0.2)], "probe_values_do_not_vary"),
         ([*EXACT[:2], _sample(float("nan"), 0.2)], "sample_probe_value_invalid"),
+        # F5: a sample that is not an object is a refusal with a reason, not a server error.
+        ([1, 2, 3], "sample_invalid"),
+        ([*EXACT[:2], "x"], "sample_invalid"),
     ],
 )
 def test_unusable_samples_are_refused_with_a_reason(sc, samples, code):
@@ -96,6 +100,7 @@ def test_approval_adds_approver_and_validity_and_keeps_the_coefficients(sc):
         now=NOW,
     )
     assert out["status"] == "approved" and out["candidate_id"] == "smc_1"
+    assert out["built_by"] == "technician-3" and out["approver_identity"] == "declared_unverified"
     assert (out["slope"], out["intercept"]) == (cand["slope"], cand["intercept"])
     assert cand["status"] == "candidate"  # the candidate itself is unchanged
 
@@ -107,6 +112,9 @@ def test_approval_adds_approver_and_validity_and_keeps_the_coefficients(sc):
         ({"valid_until": "2026-12-01T00:00:00+03:00"}, "validity_invalid"),
         ({"valid_until": "2028-12-22T00:00:00+03:00"}, "validity_invalid"),
         ({"valid_from": "2026-12-22T00:00:00"}, "validity_needs_timezone"),
+        # F4: four eyes on the declared names; the builder cannot approve their own candidate.
+        ({"approved_by": "technician-3"}, "approver_is_builder"),
+        ({"approved_by": " Technician-3 "}, "approver_is_builder"),
     ],
 )
 def test_an_approval_without_approver_or_with_a_bad_window_is_refused(sc, over, code):
@@ -120,6 +128,16 @@ def test_an_approval_without_approver_or_with_a_bad_window_is_refused(sc, over, 
     with pytest.raises(sc.CalibrationRefused) as caught:
         sc.approved(cand, now=NOW, **args)
     assert caught.value.code == code
+
+
+def test_a_candidate_without_a_builder_is_refused(sc):
+    with pytest.raises(sc.CalibrationRefused) as caught:
+        sc.candidate(calibration_id="smc_1", field_id="f1", request=_request(built_by=" "), now=NOW)
+    assert caught.value.code == "builder_required"
+
+
+def test_one_candidate_has_one_approved_id(sc):
+    assert sc.approved_id("smc_1") == sc.approved_id("smc_1") != sc.approved_id("smc_2")
 
 
 def test_an_approved_version_cannot_be_approved_again(sc):

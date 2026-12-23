@@ -1856,6 +1856,8 @@ jobs:
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          SOIL_CALIBRATION_CERTIFICATION_REQUIRED: "1"
+          # The worker test's harness module reads its own switch; it must be strict here too.
           WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: |

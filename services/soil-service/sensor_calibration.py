@@ -8,7 +8,8 @@ is refused: a sample without bulk density is not usable.
 The fit is ordinary least squares of theta_v (%) on the probe's value at sampling time, giving
 ``theta = slope * probe + intercept`` and its RMSE. The result is a *candidate*: the water balance
 uses only a version a specialist approved (``status = 'approved'``), recorded as a new row so the
-candidate and every earlier version stay as they were.
+candidate and every earlier version stay as they were. A candidate is approved once (one approved
+row, its id derived from the candidate's), and not by the person who built it.
 """
 
 from __future__ import annotations
@@ -21,6 +22,15 @@ MIN_SAMPLES = 3
 MAX_VALIDITY = timedelta(days=366)
 BULK_DENSITY_RANGE = (0.8, 2.0)  # g/cm3, mineral soils
 GRAVIMETRIC_RANGE = (0.0, 0.8)  # g/g
+
+
+#: How the approver is known: by the name the calling service declares, not verified here.
+APPROVER_IDENTITY = "declared_unverified"
+
+
+def approved_id(candidate_id: str) -> str:
+    """One approved row per candidate: its id is derived from the candidate's (primary key)."""
+    return f"{candidate_id}.approved"
 
 
 class CalibrationRefused(ValueError):
@@ -54,6 +64,8 @@ def fit(samples: list[dict]) -> dict:
     """Least-squares line through (probe value, theta_v %) with its RMSE."""
     if not isinstance(samples, list) or len(samples) < MIN_SAMPLES:
         raise CalibrationRefused("reference_samples_insufficient")
+    if not all(isinstance(s, dict) for s in samples):
+        raise CalibrationRefused("sample_invalid")
     xs = [_finite(s.get("probe_value"), "sample_probe_value_invalid") for s in samples]
     ys = [volumetric_pct(s.get("gravimetric_g_g"), s.get("bulk_density_g_cm3")) for s in samples]
     n = len(xs)
@@ -77,6 +89,9 @@ def candidate(*, calibration_id: str, field_id: str, request: dict, now: datetim
     source_id = str(request.get("source_id") or "").strip()
     if not source_id:
         raise CalibrationRefused("probe_source_id_required")
+    built_by = request.get("built_by")
+    if not isinstance(built_by, str) or not built_by.strip():
+        raise CalibrationRefused("builder_required")
     depth_from = _finite(request.get("depth_from_cm"), "depth_required")
     depth_to = _finite(request.get("depth_to_cm"), "depth_required")
     if not 0 <= depth_from < depth_to:
@@ -93,6 +108,7 @@ def candidate(*, calibration_id: str, field_id: str, request: dict, now: datetim
         "depth_from_cm": depth_from,
         "depth_to_cm": depth_to,
         "samples": request["samples"],
+        "built_by": built_by.strip(),
         "built_at": now.isoformat(),
         **line,
     }
@@ -104,6 +120,11 @@ def approved(candidate_payload: dict, *, approved_by: str, valid_from, valid_unt
         raise CalibrationRefused("only_a_candidate_can_be_approved")
     if not isinstance(approved_by, str) or not approved_by.strip():
         raise CalibrationRefused("approver_required")
+    builder = str(candidate_payload.get("built_by") or "").strip()
+    if not builder:
+        raise CalibrationRefused("candidate_builder_unknown")
+    if approved_by.strip().casefold() == builder.casefold():
+        raise CalibrationRefused("approver_is_builder")
     try:
         start, end = datetime.fromisoformat(valid_from), datetime.fromisoformat(valid_until)
     except (TypeError, ValueError) as exc:
@@ -117,6 +138,10 @@ def approved(candidate_payload: dict, *, approved_by: str, valid_from, valid_unt
         "status": "approved",
         "candidate_id": candidate_payload["calibration_id"],
         "approved_by": approved_by.strip(),
+        # Both names are as the calling service declared them: this service receives no signed
+        # user identity (X-Agent-Token + X-Tenant-Id only), so the four-eyes check is on declared
+        # names and says so. A verified approver needs the owner's decision (DECISION-02).
+        "approver_identity": APPROVER_IDENTITY,
         "approved_at": now.isoformat(),
         "valid_from": start.isoformat(),
         "valid_until": end.isoformat(),

@@ -369,6 +369,11 @@ async def approve_sensor_calibration(
     stored = await _sensor_calibration(calibration_id, t)
     if stored is None or stored.get("field_id") != field_id:
         raise HTTPException(404, "calibration not found")
+    if stored.get("status") == "candidate" and (
+        await _sensor_calibration(sensor_calibration.approved_id(calibration_id), t)
+    ):
+        # Approved once: a second approval would be a second row with its own window.
+        raise HTTPException(409, "candidate_already_approved")
     try:
         record = sensor_calibration.approved(
             stored,
@@ -379,5 +384,5 @@ async def approve_sensor_calibration(
         )
     except sensor_calibration.CalibrationRefused as exc:
         raise HTTPException(422, exc.code) from exc
-    record["calibration_id"] = "smc_" + uuid.uuid4().hex[:20]
+    record["calibration_id"] = sensor_calibration.approved_id(calibration_id)
     return await _save_sensor_calibration(t, record, str(stored.get("governorate") or "field"))

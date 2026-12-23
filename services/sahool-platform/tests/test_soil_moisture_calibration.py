@@ -6,9 +6,11 @@ import pytest
 from api.water_ledger_auto import compute_daily_ledger_entry
 from api.water_ledger_inputs import (
     PRODUCT_TYPE,
+    anchor_not_before,
     apply_calibration,
     balance_disagreement,
     calibrated_prior_depletion,
+    calibration_problem,
     depletion_from_vwc,
     irrigation_response,
     select_calibration,
@@ -227,3 +229,77 @@ def test_an_unknown_verdict_is_not_written_into_the_ledger():
         irrigation_response="anything_else",
     )
     assert not [n for n in entry["notes"] if n.startswith("irrigation_response")]
+
+
+def test_the_disagreement_flag_names_the_gap_and_does_not_move_the_balance():
+    """The flag is a note: the day starts from the probe whether or not it disagrees."""
+    args = {
+        "prev_depletion_mm": 57.0,
+        "taw_mm": 90.0,
+        "raw_mm": 45.0,
+        "et0_mm": 6.0,
+        "kc": 1.0,
+        "rain_mm": 0.0,
+        "irrigation_mm": 0.0,
+        "prior_from_calibrated_sensor": True,
+    }
+    flagged = compute_daily_ledger_entry(calibrated_sensor_disagrees=True, **args)
+    plain = compute_daily_ledger_entry(calibrated_sensor_disagrees=False, **args)
+    for key in ("depletion_mm", "deficit_mm", "confidence"):
+        assert flagged[key] == plain[key], key
+
+
+def test_a_naive_validity_is_a_named_refusal_not_a_crash():
+    """F5: a naive valid_from made the comparison with the reading raise every day."""
+    naive = _cal(payload={"valid_from": "2026-12-01T00:00:00"})
+    assert calibration_problem(naive) == "calibration_validity_needs_timezone"
+    record, why = select_calibration(READING, [naive])
+    assert record is None and why == "calibration_validity_needs_timezone"
+    # A good version beside it still applies.
+    record, why = select_calibration(READING, [naive, _cal(calibration_id="cal-2")])
+    assert record["calibration_id"] == "cal-2"
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_a_tie_on_valid_from_goes_to_the_latest_approval_then_to_the_id(order):
+    early = _cal(calibration_id="cal-b", payload={"approved_at": "2026-12-02T08:00:00+00:00"})
+    late = _cal(calibration_id="cal-a", payload={"approved_at": "2026-12-03T08:00:00+00:00"})
+    pair = [early, late]
+    record, _ = select_calibration(READING, [pair[i] for i in order])
+    assert record["calibration_id"] == "cal-a"
+    same_a = _cal(calibration_id="cal-a")
+    same_b = _cal(calibration_id="cal-b")
+    pair = [same_a, same_b]
+    record, _ = select_calibration(READING, [pair[i] for i in order])
+    assert record["calibration_id"] == "cal-b"
+
+
+@pytest.mark.parametrize(
+    "kwargs,expected",
+    [
+        # No irrigation yesterday: any reading of the day.
+        ({"booked_mm": 0.0, "reported": False, "open_runs": 0, "runs": 0}, (None, None)),
+        ({"booked_mm": None, "reported": False, "open_runs": 0, "runs": 0}, (None, None)),
+        # Runs with known stops: only after the last stop.
+        (
+            {"booked_mm": 30.0, "reported": False, "open_runs": 0, "runs": 2, "last_stop": "t"},
+            ("t", None),
+        ),
+        # A run without a stop time: the end of the water is unknown.
+        (
+            {"booked_mm": 30.0, "reported": False, "open_runs": 1, "runs": 2},
+            (None, "irrigation_end_unknown"),
+        ),
+        # Water booked by a report, or with no run behind it: its time of day is unknown.
+        (
+            {"booked_mm": 30.0, "reported": True, "open_runs": 0, "runs": 1, "last_stop": "t"},
+            (None, "irrigation_time_unknown"),
+        ),
+        (
+            {"booked_mm": 30.0, "reported": False, "open_runs": 0, "runs": 0},
+            (None, "irrigation_time_unknown"),
+        ),
+    ],
+)
+def test_the_anchor_must_follow_yesterdays_last_irrigation(kwargs, expected):
+    assert anchor_not_before(**{"last_stop": None, **kwargs}) == expected

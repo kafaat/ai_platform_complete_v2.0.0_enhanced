@@ -184,7 +184,7 @@ irrigation_pumps,v168_irrigation_engineering_foundation.sql,173,True,True,False,
 irrigation_pv_arrays,v174_energy_agricultural_microgrid_capability.sql,179,True,True,False,False,True,,0,0,0,False,True,0,0
 irrigation_resource_reservation_events,v195_irrigation_capacity_reservation_core.sql,200,True,True,False,False,True,,0,0,0,False,True,1,1
 irrigation_resource_reservations,v195_irrigation_capacity_reservation_core.sql,200,True,True,False,False,True,,0,0,0,False,True,4,2
-irrigation_runs,v136_irrigation_runs.sql,142,True,True,True,True,True,,1,1,1,True,False,3,1
+irrigation_runs,v136_irrigation_runs.sql,142,True,True,True,True,True,,1,1,1,True,False,4,1
 irrigation_schedules,v25_irrigation.sql,29,True,True,False,False,True,,0,0,0,False,True,6,3
 irrigation_sprinkler_packages,v173_sprinkler_runoff_capability.sql,178,True,True,False,False,True,,0,0,0,False,True,1,0
 irrigation_sprinkler_zones,v173_sprinkler_runoff_capability.sql,178,True,True,False,False,True,,0,0,0,False,True,0,0
@@ -313,7 +313,7 @@ soil_lab_results,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True
 soil_lab_tests,v50_soil_lab_tests.sql,54,True,True,True,True,True,,1,1,1,False,False,2,0
 soil_learning_attributions,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,4,4
 soil_learning_datasets,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,3,2
-soil_observation_supersessions,v159_soil_observation_supersession_current_pointer.sql,164,True,True,True,True,True,,0,0,0,False,False,4,3
+soil_observation_supersessions,v159_soil_observation_supersession_current_pointer.sql,164,True,True,True,True,True,,0,0,0,False,False,5,3
 soil_observations,v155_soil_observations_profiles.sql,160,True,True,True,True,True,,0,0,0,False,False,7,4
 soil_outcome_records,v164_soil_p4_closed_loop.sql,169,True,True,False,False,True,,0,0,0,False,True,1,4
 soil_production_certifications,v165_soil_p5_validation_calibration_certification.sql,170,True,True,False,False,True,,0,0,0,False,True,0,0
@@ -349,7 +349,7 @@ vri_machine_translation_artifacts,v180_governed_vri_prescription.sql,185,True,Tr
 vri_prescription_zones,v180_governed_vri_prescription.sql,185,True,True,True,True,True,,1,1,1,True,False,0,0
 vri_prescriptions,v180_governed_vri_prescription.sql,185,True,True,True,True,True,,1,1,1,True,False,0,0
 water_lab_result_sets,v156_durable_soil_lab_workflow.sql,161,True,True,True,True,True,,0,0,0,False,False,1,1
-water_ledger,v98_water_ledger.sql,103,True,True,True,True,True,,1,1,1,True,False,17,4
+water_ledger,v98_water_ledger.sql,103,True,True,True,True,True,,1,1,1,True,False,18,4
 weather_alerts,v74_weather_intelligence.sql,79,True,True,False,False,True,,0,0,0,False,True,0,0
 weather_automation_cache,v9_automation_persistence.sql,7,False,False,True,True,False,,5,5,5,True,False,3,1
 weather_automation_locations,v9_automation_persistence.sql,7,False,False,True,True,False,,4,4,4,True,False,4,1

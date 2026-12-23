@@ -652,16 +652,37 @@ def calibration_problem(record: dict) -> str | None:
         return "calibration_reference_samples_insufficient"
     if not payload.get("approved_by"):
         return "calibration_approver_missing"
-    if _when(payload.get("valid_from")) is None or _when(payload.get("valid_until")) is None:
+    start, end = _when(payload.get("valid_from")), _when(payload.get("valid_until"))
+    if start is None or end is None:
         return "calibration_validity_missing"
+    if start.tzinfo is None or end.tzinfo is None:
+        # A naive time cannot be placed against a reading's instant: comparing them raised and
+        # skipped the whole field every day. Refused here, with its reason, the field goes on.
+        return "calibration_validity_needs_timezone"
     return None
+
+
+def _calibration_rank(record: dict) -> tuple:
+    """Order of preference among covering calibrations: valid_from, approved_at, then id."""
+    payload = record["payload"]
+    approved_at = _when(payload.get("approved_at"))
+    if approved_at is not None and approved_at.tzinfo is None:
+        approved_at = None  # an unplaceable approval time does not rank
+    return (
+        _when(payload["valid_from"]),
+        approved_at is not None,
+        approved_at.timestamp() if approved_at is not None else 0.0,
+        str(record.get("calibration_id") or ""),
+    )
 
 
 def select_calibration(reading: dict, records: list[dict]) -> tuple[dict | None, str]:
     """The approved calibration that covers this reading (source, depth, time), or a reason.
 
     Among several that cover it, the one valid from the latest date wins, so a new approved
-    version applies from its own date and an earlier reading keeps the version of its time.
+    version applies from its own date and an earlier reading keeps the version of its time. A tie
+    goes to the latest approval, then to the greater calibration id, so the choice never depends
+    on the order the rows were read in.
     """
     observed = _when(reading.get("observed_at"))
     if observed is None:
@@ -698,7 +719,7 @@ def select_calibration(reading: dict, records: list[dict]) -> tuple[dict | None,
             if reason in reasons:
                 return None, reason
         return None, sorted(reasons)[0]
-    best = max(covering, key=lambda r: _when(r["payload"]["valid_from"]))
+    best = max(covering, key=_calibration_rank)
     return best, "approved_calibration_applied"
 
 
@@ -828,30 +849,107 @@ def calibrated_prior_depletion(
 
 # ─── I/O for the water-balance worker (the only impure part) ────────────────────────────────
 
-#: The newest sensor soil-moisture reading taken during the local day before the ledger date.
+#: The probe's own unit: the gateway sends a two-point dry/wet index stored as a bare ``%``
+#: (``soil-service/routers/readings.py``), and a calibration is fitted on that index. A reading in
+#: any other unit (``m3/m3``, ``vwc_pct``, ``available_pct``) is another quantity: 0.25 m3/m3 read
+#: as index 0.25 would be near-total depletion. It does not anchor.
+PROBE_INDEX_UNIT = "%"
+
+#: Quality that may anchor the balance (``shared/contracts/soil/moisture_policy.py``): a rejected
+#: reading is excluded, and so is a suspect one; ``uncalibrated`` is what a calibration exists to
+#: correct, ``accepted`` is accepted. A superseded observation (v159) is excluded.
+ANCHOR_QUALITY_STATUSES = ("accepted", "uncalibrated")
+
+#: The newest eligible sensor reading of the local day before the ledger date, taken after
+#: ``$5`` (the end of that day's last irrigation; NULL when the day had none).
 LATEST_SENSOR_READING_SQL = (
-    "SELECT observation_id, source_id, (value_json #>> '{}')::numeric AS value, unit,"
-    " depth_from_cm, depth_to_cm, observed_at"
-    " FROM soil_observations"
-    " WHERE tenant_id = $1::uuid AND field_id = $2 AND property = 'soil_moisture'"
-    " AND source_type = 'sensor'"
-    " AND observed_at >= (($3::date - 1)::timestamp AT TIME ZONE $4)"
-    " AND observed_at < ($3::date::timestamp AT TIME ZONE $4)"
-    " AND jsonb_typeof(value_json) = 'number'"
-    " ORDER BY observed_at DESC LIMIT 1"
+    "SELECT o.observation_id, o.source_id, (o.value_json #>> '{}')::numeric AS value, o.unit,"
+    " o.depth_from_cm, o.depth_to_cm, o.observed_at, o.quality_status"
+    " FROM soil_observations o"
+    " WHERE o.tenant_id = $1::uuid AND o.field_id = $2 AND o.property = 'soil_moisture'"
+    " AND o.source_type = 'sensor'"
+    " AND o.observed_at >= (($3::date - 1)::timestamp AT TIME ZONE $4)"
+    " AND o.observed_at < ($3::date::timestamp AT TIME ZONE $4)"
+    " AND ($5::timestamptz IS NULL OR o.observed_at > $5::timestamptz)"
+    " AND o.unit = $6 AND o.quality_status = ANY($7::text[])"
+    " AND jsonb_typeof(o.value_json) = 'number'"
+    " AND NOT EXISTS (SELECT 1 FROM soil_observation_supersessions s"
+    " WHERE s.tenant_id = o.tenant_id AND s.superseded_observation_id = o.observation_id)"
+    " ORDER BY o.observed_at DESC, o.observation_id DESC LIMIT 1"
+)
+
+#: Yesterday's irrigation runs: how many have no stop time, how many there are, the last stop. A
+#: run that started yesterday, or that was still running into it, counts.
+YESTERDAY_IRRIGATION_SQL = (
+    "SELECT COUNT(*) FILTER (WHERE stopped_at IS NULL) AS open_runs, COUNT(*) AS runs,"
+    " MAX(stopped_at) AS last_stop FROM irrigation_runs"
+    " WHERE tenant_id = $1::uuid AND field_id = $2"
+    " AND started_at < ($3::date::timestamp AT TIME ZONE $4)"
+    " AND ((stopped_at IS NULL AND started_at >= (($3::date - 1)::timestamp AT TIME ZONE $4))"
+    " OR stopped_at >= (($3::date - 1)::timestamp AT TIME ZONE $4))"
+)
+
+#: The water yesterday's ledger row booked, and whether a person reported it (no time of day).
+YESTERDAY_BOOKED_WATER_SQL = (
+    "SELECT irrigation_mm, irrigation_reported_by FROM water_ledger"
+    " WHERE tenant_id = $1::uuid AND field_id = $2 AND ledger_date = $3::date - 1"
 )
 
 #: Approved sensor calibrations stored by the soil service for this field (v165).
 SENSOR_CALIBRATIONS_SQL = (
     "SELECT calibration_id, product_type, status, payload FROM soil_regional_calibrations"
     " WHERE tenant_id = $1 AND field_id = $2 AND product_type = $3"
+    " ORDER BY created_at, calibration_id"
 )
+
+
+def anchor_not_before(
+    *, booked_mm, reported: bool, open_runs: int, runs: int, last_stop
+) -> tuple[object | None, str | None]:
+    """F2: the reading that anchors must come after yesterday's last irrigation stopped.
+
+    The anchor replaces yesterday's end-of-day depletion, which already subtracted the water
+    booked for yesterday. A reading taken before that water went in would erase it. So:
+
+    * a run with no stop time (still open, or never closed) ⇒ the end is unknown: no anchor;
+    * water booked by a person's report, or booked with no run behind it ⇒ its time of day is
+      unknown: no anchor;
+    * otherwise only a reading after the last stop (any reading of the day when there was no run).
+    """
+    if open_runs:
+        return None, "irrigation_end_unknown"
+    booked = _num(booked_mm) or 0.0
+    if booked > 0 and (reported or not runs):
+        return None, "irrigation_time_unknown"
+    return last_stop, None
 
 
 async def calibrated_sensor_prior(conn, *, tenant_id, field_id, ledger_date, ledger_tz, zone):
     """Read the reading and calibrations, then defer to :func:`calibrated_prior_depletion`."""
+    water = await conn.fetchrow(YESTERDAY_BOOKED_WATER_SQL, tenant_id, field_id, ledger_date)
+    runs = await conn.fetchrow(
+        YESTERDAY_IRRIGATION_SQL, tenant_id, field_id, ledger_date, ledger_tz
+    )
+    not_before, why_not = anchor_not_before(
+        booked_mm=float(water["irrigation_mm"])
+        if water and water["irrigation_mm"] is not None
+        else None,
+        reported=bool(water and water["irrigation_reported_by"] is not None),
+        open_runs=int(runs["open_runs"] or 0) if runs else 0,
+        runs=int(runs["runs"] or 0) if runs else 0,
+        last_stop=runs["last_stop"] if runs else None,
+    )
+    if why_not:
+        return None, {"used": False, "reason": why_not}
     reading = await conn.fetchrow(
-        LATEST_SENSOR_READING_SQL, tenant_id, field_id, ledger_date, ledger_tz
+        LATEST_SENSOR_READING_SQL,
+        tenant_id,
+        field_id,
+        ledger_date,
+        ledger_tz,
+        not_before,
+        PROBE_INDEX_UNIT,
+        list(ANCHOR_QUALITY_STATUSES),
     )
     if reading is None:
         return None, {"used": False, "reason": "no_sensor_reading"}

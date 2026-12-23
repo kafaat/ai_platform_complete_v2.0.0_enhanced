@@ -1,5 +1,5 @@
 {
-  "edge_count": 1359,
+  "edge_count": 1362,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -5322,6 +5322,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/water_ledger_inputs.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_runs",
+      "to": "db://irrigation_runs",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/agronomic_replay.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -6592,6 +6602,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/water_ledger_inputs.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://soil_observation_supersessions",
+      "to": "db://soil_observation_supersessions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/field_context.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -6873,6 +6893,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/water_ledger_compute.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://water_ledger",
+      "to": "db://water_ledger",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/water_ledger_inputs.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -13610,7 +13640,7 @@
     "CALLS": 65,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 746,
+    "READS": 749,
     "ROUTES_TO": 87,
     "WRITES": 454
   },
@@ -13627,8 +13657,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1201,
-      "resolved": 1200,
+      "observed": 1204,
+      "resolved": 1203,
       "unresolved_component_paths": 0
     }
   }

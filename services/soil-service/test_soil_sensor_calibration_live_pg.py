@@ -20,6 +20,9 @@ from fastapi.testclient import TestClient
 pytestmark = [pytest.mark.integration]
 asyncpg = pytest.importorskip("asyncpg")
 APP_DSN = os.getenv("TEST_DATABASE_URL") or ""
+# F6: under the soil owner certification a missing database is a failure, as in conftest.py.
+if not APP_DSN and os.getenv("SOIL_OWNER_CERTIFICATION_REQUIRED", "0") == "1":
+    pytest.fail("soil owner certification requires TEST_DATABASE_URL", pytrace=False)
 pytestmark.append(pytest.mark.skipif(not APP_DSN, reason="declared skip (not a pass): no database"))
 TOKEN = "synthetic-sensor-calibration"
 SAMPLES = [
@@ -48,12 +51,34 @@ def test_a_candidate_is_built_approved_as_a_new_row_and_read_by_the_water_balanc
                 "depth_from_cm": 10,
                 "depth_to_cm": 30,
                 "samples": SAMPLES,
+                "built_by": "technician-3",
             },
             headers=headers,
         )
         assert built.status_code == 201, built.text
         cand = built.json()
         assert cand["status"] == "candidate" and cand["slope"] == pytest.approx(0.35)
+        # F5: samples that are not objects are refused with a reason, not a server error.
+        bad = client.post(
+            f"/v1/soil/fields/{field}/sensor-calibrations",
+            json={
+                "source_id": "probe-7",
+                "depth_from_cm": 10,
+                "depth_to_cm": 30,
+                "samples": [1, 2, 3],
+                "built_by": "technician-3",
+            },
+            headers=headers,
+        )
+        assert bad.status_code == 422 and "sample_invalid" in bad.text
+        window = {
+            "valid_from": "2026-12-01T00:00:00+03:00",
+            "valid_until": "2027-03-01T00:00:00+03:00",
+        }
+        approve = f"/v1/soil/fields/{field}/sensor-calibrations/{cand['calibration_id']}/approve"
+        # F4: the builder cannot approve their own candidate (declared names; see the router).
+        own = client.post(approve, json={"approved_by": "technician-3", **window}, headers=headers)
+        assert own.status_code == 422 and "approver_is_builder" in own.text
         approved = client.post(
             f"/v1/soil/fields/{field}/sensor-calibrations/{cand['calibration_id']}/approve",
             json={
@@ -64,6 +89,11 @@ def test_a_candidate_is_built_approved_as_a_new_row_and_read_by_the_water_balanc
             headers=headers,
         )
         assert approved.status_code == 201, approved.text
+        # F3: a candidate is approved once; a second approval is refused, not a second row.
+        twice = client.post(
+            approve, json={"approved_by": "agronomist-2", **window}, headers=headers
+        )
+        assert twice.status_code == 409 and "candidate_already_approved" in twice.text
         again = client.post(
             f"/v1/soil/fields/{field}/sensor-calibrations/{approved.json()['calibration_id']}/approve",
             json={

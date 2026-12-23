@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3cbb68a708560e8418386ae87d343ffa806f62c302d04aa73ecab3c4929939ee"
+          "content": "9abbbd64cbbce08dc563669195d0f01195ac824516f1222db928ca8e8c68bf87"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -29365,7 +29365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b4ab69de63631ac1fe94ba4aa1a20ba6e7e4d9c128e3b273ffe03df93f981450"
+          "content": "66b19f0d69624204c977d5b79a8ada343f959364f9936eaf3936b533e5edde9b"
         }
       ],
       "name": "services/sahool-platform/api/phase_runtime_workers.py",
@@ -31645,7 +31645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d2e291218f4d9fe22df0f5c7b1d96860d4ae1cb8a1dd173e6326148eeb6b05c2"
+          "content": "abccce23559ae0428ffef2b776a5271ca6ec52d05401b63aaa4614d640b89e8a"
         }
       ],
       "name": "services/sahool-platform/api/water_ledger_inputs.py",
@@ -40395,7 +40395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cdea60f221b1024c76eb18ecdde21510fa3e259468bf39005e5196dadb37ff98"
+          "content": "d45f1579ae242045d063f6063cc2568b6de3579ef0ee8ea2fa296faab6afa0c2"
         }
       ],
       "name": "services/sahool-platform/tests/test_soil_moisture_calibration.py",
@@ -42315,7 +42315,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2551a1df080d595d5dfea453851368a44c2433cac33797306e57435d7879992b"
+          "content": "d2bbb7ccc8f77ebf4d89f1d2d2e12b739f3a21a942aef2c8f4904b0700d3a8c1"
         }
       ],
       "name": "services/soil-service/routers/p5_certification.py",
@@ -42365,7 +42365,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ce847d08be352cf87cf6ac80a5e380b0281d36be666790e28b702cb568031869"
+          "content": "ead6d18b22ac5282105d7e0d91b1495e27e6fc59dca70c6f42206d555c56228a"
         }
       ],
       "name": "services/soil-service/sensor_calibration.py",
@@ -42985,7 +42985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "925458a17a67f8fcba6313bfa863a9f73f0aa9357657b17501ff9a45a5952579"
+          "content": "72cd9b4a0641d9a642e41c8d6e6c1de926ff0f5fc67cfdc1c203baadebf754a4"
         }
       ],
       "name": "services/soil-service/test_soil_sensor_calibration_live_pg.py",

@@ -976,19 +976,21 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         )
                         drift = {"disagrees": False}
                         response = {"checked": False}
-                        if sensor_prior is not None:
-                            # Yesterday's carried value, before the sensor replaces it.
+                        prev_is_yesterday = bool(
+                            prev and prev["ledger_date"] == today - _dt.timedelta(days=1)
+                        )
+                        if sensor_prior is not None and prev_is_yesterday:
+                            # Yesterday's carried value, before the sensor replaces it. Only
+                            # yesterday's own row describes the moment the probe read: an older
+                            # balance has days of unbooked use between it and the reading, and
+                            # comparing the two would flag a disagreement that is only the gap.
                             drift = balance_disagreement(
                                 prev_depletion, sensor_prior, sensor_trace.get("uncertainty_mm")
                             )
                             # SM-07: yesterday was irrigated, so the same comparison is the
                             # soil's response to that water.
-                            response = irrigation_response(
-                                prev["irrigation_mm"]
-                                if prev and prev["ledger_date"] == today - _dt.timedelta(days=1)
-                                else None,
-                                drift,
-                            )
+                            response = irrigation_response(prev["irrigation_mm"], drift)
+                        if sensor_prior is not None:
                             logging.getLogger(__name__).info(
                                 "water ledger %s %s: prior depletion %.2f mm from %s under %s",
                                 field_id,

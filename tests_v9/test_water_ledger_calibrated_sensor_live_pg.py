@@ -5,7 +5,7 @@ SM-05/07/08 on a migrated PostgreSQL, through ``run_water_ledger_once`` itself (
 bridge off). The root zone is stubbed to a canonical one with measured FC/WP, because building a
 canonical soil profile is another module's subject; everything else is the production path:
 
-- yesterday's row booked 30 mm of irrigation;
+- yesterday's row booked 30 mm of irrigation, from a run that stopped at 08:00;
 - a sensor reading from yesterday evening, under an approved calibration, gives 57.0 mm;
 - today's row starts from that measurement, names it, and names how the soil answered the water.
 """
@@ -15,13 +15,35 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import os
 import uuid
 
 import pytest
 
-from tests_v9.test_water_ledger_et0_provenance_live_pg import TZ, _today, _World
+# Switch read before any import (test_certification_switch_precedes_importorskip): the harness
+# module below skips itself when asyncpg or the database is missing; on the certifying CI step
+# that must fail instead.
+_CERTIFICATION_REQUIRED = os.getenv("SOIL_CALIBRATION_CERTIFICATION_REQUIRED") == "1"
+try:
+    import asyncpg  # noqa: F401 - imported for the switch's sake; the harness uses it
+except ImportError:
+    if _CERTIFICATION_REQUIRED:
+        raise
+    pytest.importorskip("asyncpg")
 
-pytestmark = [pytest.mark.integration, pytest.mark.slow]
+from tests_v9.test_water_ledger_et0_provenance_live_pg import _WHY, TZ, _today, _World  # noqa: E402
+
+if _WHY and _CERTIFICATION_REQUIRED:
+    raise RuntimeError(
+        f"SOIL_CALIBRATION_CERTIFICATION_REQUIRED=1 but the live database is unusable: {_WHY}"
+    )
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.slow,
+    # The harness module's skip does not carry over to its importers: declare it here.
+    pytest.mark.skipif(bool(_WHY), reason=f"declared skip (not a pass): {_WHY}"),
+]
 
 ZONE = {
     "taw_mm": 90.0,
@@ -58,7 +80,16 @@ async def _canonical_zone(conn, **_kw):
     return dict(ZONE)
 
 
-def _run(monkeypatch, *, yesterday_depletion, status="approved"):
+def _run(
+    monkeypatch,
+    *,
+    yesterday_depletion,
+    status="approved",
+    reading_at=dt.time(18, 0),
+    run=(dt.time(6, 0), dt.time(8, 0)),
+    prior_age_days=1,
+    calibration=None,
+):
     async def go():
         from api import water_ledger_inputs
 
@@ -66,9 +97,11 @@ def _run(monkeypatch, *, yesterday_depletion, status="approved"):
         async with _World(monkeypatch, archive_rain=0.0) as w:
             today = _today()
             field = await w.field(elevation=2300.0, lat=15.35)
+            yesterday = today - dt.timedelta(days=1)
+            local = dt.timezone(dt.timedelta(hours=3))
             await w.ledger(
                 field,
-                today - dt.timedelta(days=1),
+                today - dt.timedelta(days=prior_age_days),
                 et0_mm=5.0,
                 kc=1.0,
                 etc_mm=5.0,
@@ -83,11 +116,20 @@ def _run(monkeypatch, *, yesterday_depletion, status="approved"):
                 taw_mm=90.0,
                 raw_mm=45.0,
             )
-            evening = dt.datetime.combine(
-                today - dt.timedelta(days=1),
-                dt.time(18, 0),
-                tzinfo=dt.timezone(dt.timedelta(hours=3)),
-            )
+            if run is not None:
+                await w.admin.execute(
+                    "INSERT INTO irrigation_runs (tenant_id, field_id, started_at, stopped_at,"
+                    " volume_mm, status) VALUES ($1::uuid, $2, $3, $4, 30, 'completed')",
+                    w.tenant,
+                    field,
+                    dt.datetime.combine(
+                        yesterday - dt.timedelta(days=prior_age_days - 1), run[0], tzinfo=local
+                    ),
+                    dt.datetime.combine(
+                        yesterday - dt.timedelta(days=prior_age_days - 1), run[1], tzinfo=local
+                    ),
+                )
+            evening = dt.datetime.combine(yesterday, reading_at, tzinfo=local)
             await w.admin.execute(
                 "INSERT INTO soil_observations (observation_id, contract_version, tenant_id,"
                 " field_id, property, value_json, unit, depth_from_cm, depth_to_cm, observed_at,"
@@ -108,13 +150,14 @@ def _run(monkeypatch, *, yesterday_depletion, status="approved"):
                 w.tenant,
                 field,
                 status,
-                json.dumps(_calibration(status)),
+                json.dumps({**_calibration(status), **(calibration or {})}),
             )
             try:
                 await w.workers.run_water_ledger_once(w.pool)
                 return await w.row(field, today)
             finally:
                 await w.admin.execute("DELETE FROM soil_observations WHERE field_id = $1", field)
+                await w.admin.execute("DELETE FROM irrigation_runs WHERE field_id = $1", field)
                 await w.admin.execute(
                     "DELETE FROM soil_regional_calibrations WHERE field_id = $1", field
                 )
@@ -146,6 +189,53 @@ def test_a_draft_calibration_leaves_the_carried_balance_alone(monkeypatch):
     assert "prior_depletion_from_calibrated_sensor" not in notes
     assert not [n for n in notes if n.startswith("irrigation_response")]
     assert float(row["depletion_mm"]) < 45.0  # 10 mm carried + ETc, no measurement used
+
+
+def test_the_flag_does_not_move_the_balance_the_probe_sets_it(monkeypatch):
+    """Agreeing or not, today starts from the probe's 57.0 mm: the flag is a note only."""
+    agree = _run(monkeypatch, yesterday_depletion=40.0)
+    disagree = _run(monkeypatch, yesterday_depletion=10.0)
+    assert "calibrated_sensor_disagrees_with_balance" in disagree["decision"]
+    assert "calibrated_sensor_disagrees_with_balance" not in agree["decision"]
+    assert float(agree["depletion_mm"]) == float(disagree["depletion_mm"])
+    assert float(agree["deficit_mm"]) == float(disagree["deficit_mm"])
+
+
+def test_a_reading_before_yesterdays_irrigation_does_not_erase_the_booked_water(monkeypatch):
+    """F2: a morning reading taken before the 07:00-09:00 run is not the end of the day."""
+    row = _run(
+        monkeypatch,
+        yesterday_depletion=10.0,
+        reading_at=dt.time(6, 0),
+        run=(dt.time(7, 0), dt.time(9, 0)),
+    )
+    notes = row["decision"].removeprefix("auto:").split(";")
+    assert "prior_depletion_from_calibrated_sensor" not in notes
+    assert float(row["depletion_mm"]) < 45.0  # 10 mm carried + ETc: the water still counts
+
+
+def test_an_older_balance_is_not_compared_with_yesterdays_probe(monkeypatch):
+    """F7: three days of unbooked use lie between a balance from day -3 and the probe."""
+    row = _run(monkeypatch, yesterday_depletion=10.0, prior_age_days=3, run=None)
+    notes = row["decision"].removeprefix("auto:").split(";")
+    assert "prior_depletion_from_calibrated_sensor" in notes
+    assert "calibrated_sensor_disagrees_with_balance" not in notes
+    assert not [n for n in notes if n.startswith("irrigation_response")]
+
+
+@pytest.mark.parametrize(
+    "calibration",
+    [
+        {"valid_until": "2026-01-02T00:00:00+03:00"},  # expired before the reading
+        {"depth_from_cm": 30, "depth_to_cm": 60},  # another depth
+        {"source_ids": ["probe-9"]},  # another probe
+    ],
+)
+def test_a_calibration_out_of_scope_leaves_the_chain_through_the_worker(monkeypatch, calibration):
+    row = _run(monkeypatch, yesterday_depletion=10.0, calibration=calibration)
+    notes = row["decision"].removeprefix("auto:").split(";")
+    assert "prior_depletion_from_calibrated_sensor" not in notes
+    assert float(row["depletion_mm"]) < 45.0
 
 
 assert TZ == "Asia/Aden"
