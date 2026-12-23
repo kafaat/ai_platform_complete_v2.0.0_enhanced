@@ -75,7 +75,9 @@ class ManualRecommendationInput(BaseModel):
 
 
 class ManualExecutionConfirmation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # A meter reading or flow of ±inf passed every bound (inf > 0) and failed in PostgreSQL as a
+    # 500; every measurement must be a finite number (refused as 422 at the request boundary).
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     started_at: datetime
     stopped_at: datetime
     completion_ratio: float = Field(gt=0, le=1)
@@ -592,7 +594,7 @@ async def activate_manual_reservation(
 
 
 async def release_manual_reservation(
-    conn: Any, *, tenant_id: str, execution_id: str, reason: str
+    conn: Any, *, tenant_id: str, execution_id: str, reason: str, after_start: bool = False
 ) -> dict[str, Any] | None:
     """On cancellation: release the reservations not yet used; refuse to drop drawn water.
 
@@ -608,7 +610,8 @@ async def release_manual_reservation(
     if not rows:
         return None
     charged = _charged(rows)
-    if charged is not None and charged["state"] == "active":
+    if after_start or (charged is not None and charged["state"] == "active"):
+        # ``after_start``: whatever state the rows are in, the execution ran and holds its use.
         raise ManualReservationRefused("AQUIFER_MANUAL_SETTLEMENT_REQUIRED")
     released = []
     for reservation in rows:
@@ -687,17 +690,33 @@ async def settle_manual_execution(
     if volume > reserved:
         flags.append("MANUAL_USE_EXCEEDED_RESERVATION")
     if charged["state"] != "active":
-        if emergency_reason is None or charged["state"] != "reserved":
-            raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_NOT_ACTIVE")
-        # An emergency start past a lapsed reservation: the row is still counted (budgeted rows
-        # never expire) and the use is a documented exception awaiting reconciliation.
+        held = charged["state"] == "reserved"
+        if emergency_reason is None:
+            if held:
+                raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_NOT_ACTIVE")
+            return {
+                **base,
+                "status": "use_unbooked_reservation_terminal",
+                "reservation_state": charged["state"],
+                "volume_m3": str(volume),
+                "reservation_held": False,
+                "flags": [*flags, "AQUIFER_USE_WITHOUT_LIVE_RESERVATION"],
+            }
+        # An emergency start past a reservation that was not activated. A lapsed one is still
+        # counted (budgeted rows never expire); a cancelled or expired one holds nothing. Either
+        # way the use is a documented exception awaiting reconciliation.
         return {
             **base,
-            "status": "exception_unactivated_pending_reconciliation",
+            "status": (
+                "exception_unactivated_pending_reconciliation"
+                if held
+                else "exception_unreserved_pending_reconciliation"
+            ),
+            "reservation_state": charged["state"],
             "emergency_reason": emergency_reason,
             "volume_m3": str(volume),
             "volume_basis": "measured" if measured else "estimated",
-            "reservation_held": True,
+            "reservation_held": held,
             "flags": [*flags, "AQUIFER_EMERGENCY_UNRESERVED_USE"],
         }
     if not measured:
@@ -818,6 +837,12 @@ async def _start_gate(
         end=row["valid_until"],
     )
     if blocker is None:
+        # The field left its well after approval: its aquifer reservation would sit unactivated
+        # and could later be cancelled after water was drawn. Refuse; cancelling before the
+        # start releases it with a recorded reason, and the plan is made again.
+        rows = await _manual_reservations(conn, tenant_id, execution_id)
+        if any(r["state"] in ("reserved", "active") for r in rows):
+            raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_SOURCE_CHANGED")
         return None
     if blocker != AQUIFER_ALLOCATION_UNVERIFIED:
         raise ManualReservationRefused(blocker)
@@ -865,8 +890,9 @@ async def manual_transition_reservation(
             aquifer_budget_digest=req.aquifer_budget_digest,
         )
     if target == ManualExecutionState.CANCELLED:
-        # An emergency start drew water with no reservation to hold it: like a reserved start,
-        # it leaves only through a confirmed (settled or recorded) use, never by cancellation.
+        # After a start, water was drawn. An emergency start held no reservation, and any
+        # reservation of a started execution holds its use: either way the execution leaves only
+        # through a confirmed (settled or recorded) use, never by cancellation.
         if current == ManualExecutionState.STOPPED and await conn.fetchval(
             EMERGENCY_START_REASON_SQL, execution_id
         ):
@@ -876,6 +902,7 @@ async def manual_transition_reservation(
             tenant_id=tenant_id,
             execution_id=execution_id,
             reason=f"manual_execution_cancelled_from_{current.value}",
+            after_start=current == ManualExecutionState.STOPPED,
         )
     if target == ManualExecutionState.STARTED:
         return await _start_gate(

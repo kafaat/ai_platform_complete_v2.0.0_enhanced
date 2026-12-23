@@ -729,3 +729,44 @@ def test_an_emergency_start_cannot_be_cancelled_after_stopping(monkeypatch):
         )
     assert (exc.value.status_code, exc.value.detail) == (409, "AQUIFER_MANUAL_SETTLEMENT_REQUIRED")
     assert conn.executed == [] and conn.reservation_reads == []
+
+
+def test_cancelling_after_a_start_is_refused_whatever_its_reservation_state(monkeypatch):
+    conn = FakeConn(_row("stopped"))
+    conn.reservations = [
+        {
+            "reservation_id": "r-1",
+            "evaluation_id": "e-1",
+            "state": "cancelled",
+            "shared_resource_id": "cert-fixture:aquifer",
+        }
+    ]
+    _install(monkeypatch, conn)
+    req = route.ManualExecutionTransitionRequest(target_state="cancelled")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+        )
+    assert (exc.value.status_code, exc.value.detail) == (409, "AQUIFER_MANUAL_SETTLEMENT_REQUIRED")
+    assert conn.executed == []
+
+
+@pytest.mark.parametrize(
+    "field", ["meter_end_m3", "measured_flow_m3_h", "estimated_flow_m3_h", "manual_volume_m3"]
+)
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_a_non_finite_measurement_is_refused_at_the_request_boundary(field, value):
+    from pydantic import ValidationError
+
+    now = datetime.now(UTC)
+    body = {"started_at": now - timedelta(hours=2), "stopped_at": now, "completion_ratio": 1}
+    if field == "meter_end_m3":
+        body["meter_start_m3"] = 0
+    body[field] = value
+    with pytest.raises(ValidationError, match="finite"):
+        route.ManualExecutionConfirmation(**body)
+    # FastAPI answers a body that fails validation with 422 before the handler runs.
+    with pytest.raises(ValidationError):
+        route.ManualExecutionConfirmRequest.model_validate_json(
+            json.dumps({"confirmation": {**body, field: "Infinity"}}, default=str)
+        )

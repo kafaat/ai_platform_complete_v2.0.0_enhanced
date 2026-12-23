@@ -877,3 +877,70 @@ async def test_a_plan_exactly_equal_to_the_share_is_refused_fail_safe(manual_liv
     assert (refused.value.status_code, refused.value.detail) == (409, "PERIOD_VOLUME_EXCEEDED")
     smaller = await _execution(ctx, "f2", volume="599.9")
     assert (await _transition(route, ctx, smaller, "approved"))["state"] == "approved"
+
+
+async def _end_well_assignment(ctx, field_key="f1") -> None:
+    await ctx["admin"].execute(
+        "UPDATE field_irrigation_source_assignments SET valid_to = now() - interval '1 second' "
+        "WHERE tenant_id=$1 AND field_id=$2",
+        ctx["tenant"],
+        ctx[field_key],
+    )
+
+
+async def test_a_field_that_left_its_well_cannot_start_on_its_reservation(manual_live, monkeypatch):
+    """Approved on a well, the assignment ends: the start is refused, not run unreserved, and the
+    reservation is released only by an explicit cancellation that records why."""
+    from fastapi import HTTPException
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    await _transition(route, ctx, execution_id, "approved")
+    await _end_well_assignment(ctx)
+    with pytest.raises(HTTPException) as refused:
+        await _transition(route, ctx, execution_id, "started")
+    assert (refused.value.status_code, refused.value.detail) == (
+        409,
+        "AQUIFER_MANUAL_RESERVATION_SOURCE_CHANGED",
+    )
+    assert (await _row(ctx, execution_id))["state"] == "approved"
+    assert {r["state"] for r in await _reservations(ctx, execution_id)} == {"reserved"}
+    cancelled = await _transition(route, ctx, execution_id, "cancelled")
+    assert cancelled["water_reservation"]["reason"] == "manual_execution_cancelled_from_approved"
+    assert {r["state"] for r in await _reservations(ctx, execution_id)} == {"cancelled"}
+
+
+async def test_an_emergency_over_a_cancelled_reservation_is_labelled_unreserved(
+    manual_live, monkeypatch
+):
+    from api.irrigation_reservation_lifecycle import transition
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    await _transition(route, ctx, execution_id, "approved")
+    app = ctx["app"]
+    async with app.transaction():
+        await app.execute("SELECT set_config('app.current_tenant', $1, true)", str(ctx["tenant"]))
+        for row in await _reservations(ctx, execution_id):
+            await transition(
+                app,
+                tenant_id=ctx["tenant"],
+                reservation_id=row["reservation_id"],
+                target_state="cancelled",
+            )
+    await _transition(
+        route, ctx, execution_id, "started", emergency_reason="frost protection, pump on site"
+    )
+    await _transition(route, ctx, execution_id, "stopped")
+    settlement = (await _confirm(route, ctx, execution_id, meter="300")).aquifer_settlement
+    assert settlement["status"] == "exception_unreserved_pending_reconciliation"
+    assert settlement["reservation_held"] is False
+    assert settlement["reservation_state"] == "cancelled"
+    assert "AQUIFER_EMERGENCY_UNRESERVED_USE" in settlement["flags"]
+    assert (await _events(ctx, execution_id))[-1][1]["aquifer_settlement"] == settlement
+    used, unsettled, _ = await _balance(ctx)
+    assert (used, unsettled) == (Decimal("0"), Decimal("0"))
