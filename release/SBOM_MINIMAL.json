@@ -43215,7 +43215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cb3618a04dd004391a7999a5b10233eb28f5f126ffa0393a935051e5ff1e94e1"
+          "content": "2181711b1fa2f0fc676259c7b8341e76e3de285660858edc60da3535b19db243"
         }
       ],
       "name": "services/supervisor-agent/skills/advisory_skill.py",
