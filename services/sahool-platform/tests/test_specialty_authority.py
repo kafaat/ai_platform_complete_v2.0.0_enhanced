@@ -316,7 +316,7 @@ def _client(monkeypatch, approver: UserSchema, *, decision_type: str, created_by
 
     monkeypatch.setattr(facade, "get_decision_agronomic_evidence", evidence)
     monkeypatch.setattr(routes, "ds_review_decision", review)
-    monkeypatch.setattr(routes, "_held_specialties", held)
+    monkeypatch.setattr(rbac, "_held_specialties", held)
     app = FastAPI()
     app.include_router(routes.router)
     for route in routes.router.routes:

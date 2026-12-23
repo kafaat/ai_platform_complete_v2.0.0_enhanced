@@ -2673,9 +2673,8 @@ async def weather_create_task_from_operation_plan(
         async with tenant_connection(user) as conn:
             # G1: the point comes from the map click; the field must contain it.
             await _refuse_point_outside_field(conn, user, req.field_id, req.lat, req.lon)
-            # DATA-01 PR-2: the owner (field-management-service) writes the task and its
-            # TASK_CREATED event (its outbox, relayed into events); the point is checked there
-            # too. The platform keeps the weather decision record, its own table.
+            # DATA-01: field-management-service writes the task and its TASK_CREATED outbox event, and
+            # checks the point again; the platform keeps its own weather decision record.
             from api.routers import tasks as field_task_owner
 
             try:
