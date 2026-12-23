@@ -13,8 +13,10 @@ from pydantic import BaseModel, Field
 from shared.ai.rag_readiness import rag_operational_ready
 from shared.security.gateway_deps import (
     AssertionChannel,
-    require_authenticated_user,
+    VerifiedIdentity,
     require_internal_tenant,
+    verified_approver,
+    verified_user_id,
 )
 from shared.tracing import configure_tracing
 
@@ -74,6 +76,29 @@ ADVISOR_TENANT = AssertionChannel(
     default_allowed=(),
 )
 require_advisor_tenant = require_internal_tenant(ADVISOR_TENANT)
+
+
+# F180 B3 (owner decision 2026-12-23): the approver's id and role come from the signed access
+# token (gateway_deps.verified_approver), bound to the route's tenant; X-User-Id / X-User-Role
+# are ignored when it exists, and production without it is 401.
+def require_approver(
+    request: Request, tenant: str = Depends(require_advisor_tenant)
+) -> VerifiedIdentity:
+    return verified_approver(request, tenant=tenant)
+
+
+def require_approver_user(approver: VerifiedIdentity = Depends(require_approver)) -> str:
+    return approver.user_id
+
+
+def require_signed_approver_role(approver: VerifiedIdentity = Depends(require_approver)) -> str:
+    return require_approver_role(approver.role)
+
+
+def require_requester(request: Request) -> str | None:
+    """The requester stamped on approvals this request creates: the signed user, never a
+    forgeable header in production (self-approval compares it with the signed approver)."""
+    return verified_user_id(request)
 
 
 # جدولُ إعادة فحص التوليد بعد فشل الإقلاع. يُقرَأ ويُتحقَّق منه في `ai_generation`
@@ -196,8 +221,7 @@ async def ai_provider_snapshot() -> dict[str, Any]:
 async def list_pending_approvals(
     request: Request,
     tenant: str = Depends(require_advisor_tenant),
-    user_id: str = Depends(require_authenticated_user),
-    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
+    approver: VerifiedIdentity = Depends(require_approver),
 ) -> dict[str, Any]:
     """يسرد الموافقات المعلّقة التي تسمح بها هويّة المستأجِر ودور المستخدم."""
     try:
@@ -206,9 +230,10 @@ async def list_pending_approvals(
         raise HTTPException(503, "approval_store_unavailable") from exc
     tenant_pending = [rec for rec in records if str(rec.get("tenant_id") or "") == str(tenant)]
     # Approver roles see the tenant's queue; everyone else only what it requested (hybrid).
-    pending = visible_pending(tenant_pending, user_id, x_user_role)
+    user_id, role = approver.user_id, approver.role
+    pending = visible_pending(tenant_pending, user_id, role)
     pending = await scouting_drafts.public_pending(
-        _APPROVAL_STORE, pending, request, tenant, user_id, x_user_role or ""
+        _APPROVAL_STORE, pending, request, tenant, user_id, role
     )
     return {"pending": pending, "count": len(pending)}
 
@@ -218,8 +243,8 @@ async def approve_tool_request(
     req: ApprovalDecisionRequest,
     request: Request,
     tenant: str = Depends(require_advisor_tenant),
-    user_id: str = Depends(require_authenticated_user),
-    _role: str = Depends(require_approver_role),
+    user_id: str = Depends(require_approver_user),
+    _role: str = Depends(require_signed_approver_role),
 ) -> dict[str, Any]:
     """Normalize a human approval decision for a pending agent tool request.
 
@@ -228,7 +253,7 @@ async def approve_tool_request(
     decision shape so the web UI can show a real approve/deny workflow without granting
     the model direct write access.
 
-    SEC-3.1: the approver of record is the gateway-authenticated user id (``X-User-Id``),
+    SEC-3.1: the approver of record is the signed user id (verified token ``sub``; F180 B3),
     NOT the JSON body — a caller cannot spoof who approved by editing the payload.
     """
     base = await asyncio.to_thread(_approval_for_decision, req.approval, tenant=tenant)
@@ -279,8 +304,8 @@ async def deny_tool_request(
     req: ApprovalDecisionRequest,
     request: Request,
     tenant: str = Depends(require_advisor_tenant),
-    user_id: str = Depends(require_authenticated_user),
-    _role: str = Depends(require_approver_role),
+    user_id: str = Depends(require_approver_user),
+    _role: str = Depends(require_signed_approver_role),
 ) -> dict[str, Any]:
     """Normalize a human denial decision for a pending agent tool request.
 
@@ -338,8 +363,8 @@ async def resume_approved_tool(
     req: ApprovalResumeRequest,
     request: Request,
     tenant: str = Depends(require_advisor_tenant),
-    user_id: str = Depends(require_authenticated_user),
-    _role: str = Depends(require_approver_role),
+    user_id: str = Depends(require_approver_user),
+    _role: str = Depends(require_signed_approver_role),
 ) -> dict[str, Any]:
     """V58.2 — resume a human-APPROVED agent tool as a governed execution handoff.
 
@@ -574,7 +599,7 @@ async def query(
     req: AdvisorQuery,
     x_tenant_id: str = Depends(require_advisor_tenant),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
-    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_user_id: str | None = Depends(require_requester),
     authorization: Annotated[str | None, Header()] = None,
     replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:
@@ -594,7 +619,7 @@ async def chat(
     req: AdvisorQuery,
     x_tenant_id: str = Depends(require_advisor_tenant),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
-    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_user_id: str | None = Depends(require_requester),
     authorization: Annotated[str | None, Header()] = None,
     replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:
@@ -614,7 +639,7 @@ async def explain(
     req: AdvisorQuery,
     x_tenant_id: str = Depends(require_advisor_tenant),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
-    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_user_id: str | None = Depends(require_requester),
     authorization: Annotated[str | None, Header()] = None,
     replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:
@@ -634,7 +659,7 @@ async def recommend(
     req: AdvisorQuery,
     x_tenant_id: str = Depends(require_advisor_tenant),
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
-    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_user_id: str | None = Depends(require_requester),
     authorization: Annotated[str | None, Header()] = None,
     replay_keys: AdvisorReplayKey = None,
 ) -> dict[str, Any]:

@@ -13,7 +13,9 @@ role (``TEST_DATABASE_URL``):
   revoked grant on B does not count;
 * a grant held in another tenant does not open this tenant's farm;
 * the owner keeps every farm without any grant;
-* the same with the operator flag on, i.e. the flag no longer decides whether a scope exists.
+* the same with the operator flag on, i.e. the flag no longer decides whether a scope exists;
+* the farm book's reads (entries, monthly report, balances, CSV export) follow the same scope:
+  a worker sees the farm-less entries and its granted farms' entries, the owner every entry.
 
 Seeded with ``TEST_DATABASE_ADMIN_URL`` (rows of random tenants, removed afterwards).
 ``SERVER_FARM_SCOPE_CERTIFICATION_REQUIRED=1`` turns a missing dependency or database into a
@@ -124,6 +126,20 @@ class Live:
                     farm,
                     self.gov[key],
                 )
+        # One ledger entry per farm and one farm-less, with distinct amounts (farm book reads).
+        self.amounts = {"a": 100, "b": 200, "none": 400}
+        for key, farm in (("a", self.farm_a), ("b", self.farm_b), ("none", None)):
+            await a.execute(
+                "INSERT INTO farm_ledger_entries (entry_id, tenant_id, client_operation_id,"
+                " request_digest, entry_type, direction, payment_method, category, amount,"
+                " occurred_on, farm_id) VALUES ($1, $2::uuid, $1, $3, 'expense', 'outflow',"
+                " 'cash', 'fertilizer', $4, DATE '2026-11-12', $5)",
+                f"n06-e-{key}-{self.tag}",
+                self.tenant,
+                "0" * 64,
+                self.amounts[key],
+                farm,
+            )
         self.pool = await asyncpg.create_pool(DSN, min_size=1, max_size=2)
         return self
 
@@ -139,6 +155,13 @@ class Live:
 
     async def __aexit__(self, *exc):
         try:
+            # The ledger is append-only by trigger (v211); the superuser suspends triggers for
+            # this one transaction to remove the test's own random tenant.
+            async with self.admin.transaction():
+                await self.admin.execute("SET LOCAL session_replication_role = replica")
+                await self.admin.execute(
+                    "DELETE FROM farm_ledger_entries WHERE tenant_id = $1::uuid", self.tenant
+                )
             for tenant in (self.tenant, self.other):
                 for table in ("farm_access_grants", "fields", "farms"):
                     await self.admin.execute(
@@ -212,5 +235,55 @@ def test_the_owner_keeps_every_farm_without_a_grant(monkeypatch, flag):
     async def case(main, live):
         owner = _user(live.tenant, "owner", f"o-{live.tag}")
         assert await _bulletin(main, owner) == (200, sorted(live.gov.values()))
+
+    _run(monkeypatch, flag, case)
+
+
+async def _book(main, user) -> dict:
+    """The four farm-book reads through the real app, reduced to what each saw."""
+    token = main.create_token(user)
+    headers = {"Authorization": f"Bearer {token}"}
+    transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
+    out: dict = {}
+    async with httpx.AsyncClient(transport=transport, base_url="http://platform") as client:
+        r = await client.get("/api/v1/farm-book/entries", headers=headers)
+        assert r.status_code == 200, r.text
+        out["entries"] = sorted(int(i["amount"]) for i in r.json()["items"])
+        for path, params in (
+            ("/api/v1/farm-book/monthly", {"month": "2026-11"}),
+            ("/api/v1/farm-book/balances", {}),
+        ):
+            r = await client.get(path, params=params, headers=headers)
+            assert r.status_code == 200, r.text
+            out[path.rsplit("/", 1)[1]] = r.json()["summary"]
+        r = await client.get(
+            "/api/v1/farm-book/export", params={"month": "2026-11"}, headers=headers
+        )
+        assert r.status_code == 200, r.text
+        out["export_rows"] = len([line for line in r.text.splitlines()[1:] if line.strip()])
+    return out
+
+
+def _total(summary: dict) -> float:
+    return float(summary["total_expenses"])
+
+
+@pytest.mark.parametrize("flag", [None, "on"], ids=["flag-off", "flag-on"])
+def test_the_farm_book_reads_follow_the_server_scope(monkeypatch, flag):
+    async def case(main, live):
+        none, a, b = live.amounts["none"], live.amounts["a"], live.amounts["b"]
+        # A manager: the reports need ANALYTICS_VIEW; the scope is what is measured.
+        manager = _user(live.tenant, "manager", f"m-{live.tag}")
+        seen = await _book(main, manager)
+        assert seen["entries"] == [none] and seen["export_rows"] == 1, seen
+        assert _total(seen["monthly"]) == none and _total(seen["balances"]) == none
+        await live.grant(f"m-{live.tag}", live.farm_a)
+        seen = await _book(main, manager)
+        assert seen["entries"] == sorted([a, none]) and seen["export_rows"] == 2, seen
+        assert _total(seen["monthly"]) == a + none and _total(seen["balances"]) == a + none
+        owner = _user(live.tenant, "owner", f"o-{live.tag}")
+        seen = await _book(main, owner)
+        assert seen["entries"] == sorted([a, b, none]) and seen["export_rows"] == 3, seen
+        assert _total(seen["monthly"]) == a + b + none
 
     _run(monkeypatch, flag, case)

@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 
 from core import farm_operations_ledger as ledger_core
-from core.authorization import Permission, authorize
+from core.authorization import Permission, authorize, farm_restriction
 from core.canonical_schemas import UserSchema
 from core.simple_farm_book import entries_csv, monthly_pdf, summarize_entries
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -605,6 +605,24 @@ def _entry_filters(
     return " AND ".join(clauses), args
 
 
+_ENTRY_FARM = "(CASE WHEN orig.entry_id IS NULL THEN e.farm_id ELSE orig.farm_id END)"
+
+
+async def _farm_scoped(conn, user: UserSchema, where: str, args: list) -> tuple[str, list]:
+    """Limit a read to the farms the server gives ``user`` (F180-N06, ADR-0053).
+
+    The scope is hydrated from ``farm_access_grants`` whatever the operator flag says; an absent
+    scope never reads as every farm. The owner keeps every farm; any other role sees exactly
+    its granted farms (none: no farm). Farm-less entries are not farm-scoped (v287) and stay.
+    """
+    await require_server_farm_scope(conn, user)
+    allowed = farm_restriction(user)
+    if allowed is None:
+        return where, args
+    args = [*args, sorted(f for f in allowed if f)]
+    return f"{where} AND ({_ENTRY_FARM} IS NULL OR {_ENTRY_FARM} = ANY(${len(args)}::text[]))", args
+
+
 async def _fetch_entries(conn, where: str, args: list, *, limit: int | None = None) -> list[dict]:
     limit_sql = ""
     query_args = list(args)
@@ -658,6 +676,7 @@ async def list_entries(
         date_to=date_to,
     )
     async with tenant_connection(user) as conn:
+        where, args = await _farm_scoped(conn, user, where, args)
         if field_id:
             await _assert_field_in_tenant(conn, field_id)
         items = await _fetch_entries(conn, where, args, limit=2000)
@@ -695,6 +714,7 @@ async def monthly_report(
     args.append(end)
     where += f" AND e.occurred_on<${len(args)}"
     async with tenant_connection(user) as conn:
+        where, args = await _farm_scoped(conn, user, where, args)
         if field_id:
             await _assert_field_in_tenant(conn, field_id)
         entries = await _fetch_entries(conn, where, args)
@@ -732,6 +752,7 @@ async def book_balances(
         date_to=as_of,
     )
     async with tenant_connection(user) as conn:
+        where, args = await _farm_scoped(conn, user, where, args)
         entries = await _fetch_entries(conn, where, args)
     return {
         "as_of": as_of.isoformat() if as_of else None,
@@ -762,6 +783,7 @@ async def export_book(
     args.append(end)
     where += f" AND e.occurred_on<${len(args)}"
     async with tenant_connection(user) as conn:
+        where, args = await _farm_scoped(conn, user, where, args)
         entries = await _fetch_entries(conn, where, args)
     if format == "csv":
         body = entries_csv(entries)

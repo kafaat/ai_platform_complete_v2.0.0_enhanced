@@ -77,6 +77,65 @@ means no farm, and without v287 a non-owner's request is refused (503
 switch stays with the operator flag. The regional bulletin and the farm book now decide farms
 only on such a scope; an absent scope is a refusal, never "every farm".
 
+### 3. The approver's identity is signed (B3, owner decision 2026-12-23, option 1)
+
+The advisor's approval routes took the approver from `X-User-Id` / `X-User-Role`: a viewer's
+token with a forged `X-User-Role: owner` approved, and `refuse_self_approval` compared the
+requester with a header. `shared.security.gateway_deps.verified_approver(request, tenant=...)`
+now returns `VerifiedIdentity(user_id, role, tenant_id, signed)` from the access token the auth
+service signed (`sub`, `role`, `tenant_id`, the same verifier as above). This reuses the most and
+is already signed; the gateway edge attestation (`require_attested_reviewer`) was not chosen
+because it carries no tenant, maps roles to `season-reviewer` only, and needs a per-route
+`auth_request` and canonical path in nginx.
+
+* The identity is bound to the route's tenant (an assertion for tenant A with a user of tenant B
+  is 403 `approver_tenant_mismatch`) and to the gateway's `X-Tenant-Id`.
+* Headers never decide: when a signed identity exists, an `X-User-Id` or `X-User-Role` that
+  contradicts it is 403 `approver_identity_mismatch`; one that agrees is redundant.
+* Production without a signed identity is 401 `verified_approver_required`; development keeps
+  the gateway headers (no signature to prefer), as before.
+* `refuse_self_approval` compares the stored `requested_by` with the signed `sub`, and the
+  requester stamped on a new approval (`/v1/query` and peers) is the signed `sub`
+  (`verified_user_id`), never a header in production.
+* What it does not bind: the decision. A token proves who acts, in which tenant and with which
+  role; the decision is bound server-side by the stored approval (id, tenant, input hash) and
+  the audit row names the signed user. A token is valid until it expires; revocation is
+  checked by the gateway's `auth_request`, not here.
+
+**Where the carrier calls it.** Platform routes already verify the JWT themselves
+(`platform_runtime.get_current_user` returns a `UserSchema` from the signed token), so for them
+`verified_approver` is the same identity; the hooks are:
+
+* #2011 `services/sahool-platform/api/routers/decision_review.py::_approver_identity` (its HOOK
+  names this function) and `services/decision-service/main.py` review route, which today reads
+  `X-Reviewed-By` (`reviewed_by = (x_reviewed_by or "").strip()`): the decision service is a
+  non-platform service, so it calls `verified_approver(request, tenant=tenant)` and takes
+  `user_id` from it instead of the header.
+* #2003 `services/sahool-platform/api/routers/irrigation.py::record_water_quality_sample`
+  (`actor_id=str(user.user_id)` passed to `record_water_quality` / `_approve`): `user` is the
+  platform's verified JWT user; no header is read, so the change is a comment and a test that a
+  forged `X-User-Id` does not change `decision_grade_approved_by`.
+* #2004 `services/sahool-platform/api/routers/irrigation_engineering.py` manual transitions and
+  confirm (`str(user.user_id)` as `actor_id`): same as #2003.
+* #2006 `services/soil-service/routers/p5_certification.py::approve_sensor_calibration` takes
+  `approved_by=payload.get("approved_by")` from the body behind `X-Agent-Token`: this one needs
+  it — `approved_by = verified_approver(request, tenant=tenant_id).user_id` (soil-service is not
+  the platform), with the body value refused when it differs.
+
+### 4. Every reader of a farm scope
+
+Besides the bulletin and the farm book's writes, the readers that read an absent scope as every
+farm are fixed:
+
+* `core/recommendation_bridge.py::authorize_and_deliver` and
+  `core/internal_orchestrator.py::orchestrate_recommendation` refuse a farm when the user's
+  scope was not loaded from the server (`deny_unloaded_farm_scope`; an empty or absent
+  `farm_id` is not farm-scoped), and the two recommendation routes load the scope
+  (`require_server_farm_scope`) before the core decides.
+* `api/routers/simple_farm_book.py` reads (entries, monthly, balances, export) filter on the
+  server scope (`_farm_scoped`): the owner every entry, others the farm-less entries and their
+  granted farms' entries.
+
 ## Alternatives
 
 - **A service token per caller instead of the assertion.** Rejected by the owner (option 2): a
@@ -118,6 +177,17 @@ only on such a scope; an absent scope is a refusal, never "every farm".
   `verify_request_tenant`, `request_path` and `verify_channel_tenant` from
   `shared.security.gateway_deps` instead of keeping its own copy (same behaviour; its
   `_claim_once` is the channel's `PLATFORM_TENANT_ASSERTION_REDIS_URL`).
-- `services/sahool-platform/core/authorization.py` (F180-N04): `farm_restriction` for an
-  unhydrated user should return an empty set (no farm), not `None`, once every caller hydrates
-  through `require_server_farm_scope`.
+- `services/sahool-platform/core/authorization.py` (#2011, lines 393-395 on main): replace the
+  unhydrated branch so an absent scope is no farm:
+
+  ```python
+  def farm_restriction(user: UserSchema) -> frozenset[str] | None:
+      if user.farm_scope_loaded:
+          return None if user.farm_access_all else frozenset(user.farm_ids_access)
+      return frozenset()  # F180-N06: not loaded from the server = no farm (was: every farm)
+  ```
+
+  and flip `tests_v9/test_farm_access_scope.py::test_legacy_unhydrated_user_keeps_every_farm_of_its_tenant`
+  to expect `frozenset()`, a refused `authorize(..., farm_id=...)` and `farm_access == []`. Every
+  caller that acts on a farm loads the scope first (sections 2 and 4).
+- The four approval paths listed in section 3 call `verified_approver`.

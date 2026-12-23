@@ -263,8 +263,8 @@ def _bearer_token(authorization: str | None) -> str | None:
     return None
 
 
-def _token_tenant(token: str) -> str | None:
-    """The tenant of a verified access token; ``None`` when this service cannot verify one."""
+def _token_claims(token: str) -> dict | None:
+    """The claims of a verified access token; ``None`` when this service cannot verify one."""
     try:
         from .access_tokens import access_token_verification_key, verify_access_token
 
@@ -272,10 +272,15 @@ def _token_tenant(token: str) -> str | None:
     except (ImportError, ValueError):
         return None
     try:
-        claims = verify_access_token(token)
+        return verify_access_token(token)
     except ValueError as exc:
         raise HTTPException(401, "access_token_invalid") from exc
-    return str(claims["tenant_id"]).strip()
+
+
+def _token_tenant(token: str) -> str | None:
+    """The tenant of a verified access token; ``None`` when this service cannot verify one."""
+    claims = _token_claims(token)
+    return None if claims is None else str(claims["tenant_id"]).strip()
 
 
 def resolve_internal_tenant(
@@ -320,3 +325,82 @@ def require_internal_tenant(channel: AssertionChannel):
 
     dependency.__name__ = f"require_{channel.name.replace('-', '_')}_tenant"
     return dependency
+
+
+# ─── Signed approver identity (F180 B3, owner decision 2026-12-23, ADR-0053) ─────────────────
+# Approval routes trusted ``X-User-Id`` / ``X-User-Role``: a viewer's token with a forged
+# ``X-User-Role: owner`` approved, and self-approval was compared with a forgeable header. The
+# approver now comes from the access token the auth service signed (``sub``, ``role``,
+# ``tenant_id``, verified here with ``shared.security.access_tokens``); the headers are ignored
+# when it exists. Without one, production answers 401; development keeps the gateway headers.
+
+
+@dataclass(frozen=True)
+class VerifiedIdentity:
+    """Who acts: ``signed`` is True only when it came from a verified access token."""
+
+    user_id: str
+    role: str
+    tenant_id: str
+    signed: bool
+
+
+def signed_identity(request: Request) -> VerifiedIdentity | None:
+    """The identity in the request's access token, or ``None`` when there is no token or this
+    service cannot verify one. A token that does not verify is 401."""
+    token = _bearer_token(request.headers.get("authorization"))
+    if token is None:
+        return None
+    claims = _token_claims(token)
+    if claims is None:
+        return None
+    return VerifiedIdentity(
+        user_id=str(claims["sub"]).strip(),
+        role=str(claims.get("role") or "").strip().lower(),
+        tenant_id=str(claims["tenant_id"]).strip(),
+        signed=True,
+    )
+
+
+def verified_approver(request: Request, *, tenant: str | None = None) -> VerifiedIdentity:
+    """The approver of a decision in ``tenant``: the signed identity, never the headers when one
+    exists. 401 in production without a signed identity; 403 when it names another tenant (the
+    route's tenant, or the ``X-Tenant-Id`` it was sent with).
+
+    Reused by every human-decision route (advisor approvals here; in the carrier the water and
+    calibration approvals of #2003, #2004, #2006 and #2011)."""
+    identity = signed_identity(request)
+    header_tenant = (request.headers.get("x-tenant-id") or "").strip() or None
+    if identity is not None:
+        for expected in (tenant, header_tenant):
+            if expected is not None and str(expected).strip() != identity.tenant_id:
+                raise HTTPException(403, "approver_tenant_mismatch")
+        # The headers never decide; one that contradicts the signature is refused, not ignored.
+        for header, signed in (("x-user-id", identity.user_id), ("x-user-role", identity.role)):
+            sent = (request.headers.get(header) or "").strip()
+            if sent and sent.lower() != signed.lower():
+                raise HTTPException(403, "approver_identity_mismatch")
+        return identity
+    if _production():
+        raise HTTPException(401, "verified_approver_required")
+    # Development only: the gateway headers, as before (no signature to prefer).
+    user_id = (request.headers.get("x-user-id") or "").strip()
+    if not user_id:
+        raise HTTPException(403, "missing_user")
+    return VerifiedIdentity(
+        user_id=user_id,
+        role=(request.headers.get("x-user-role") or "").strip().lower(),
+        tenant_id=(tenant or header_tenant or ""),
+        signed=False,
+    )
+
+
+def verified_user_id(request: Request) -> str | None:
+    """The acting user for stamping a record (e.g. the requester of an approval): the signed
+    ``sub``; in development without one the ``X-User-Id`` header; in production ``None``."""
+    identity = signed_identity(request)
+    if identity is not None:
+        return identity.user_id
+    if _production():
+        return None
+    return (request.headers.get("x-user-id") or "").strip() or None
