@@ -132,6 +132,85 @@ def dead_letter_summary(rows: list[dict[str, Any]] | None) -> dict[str, Any]:
 #: مسمّاةً هنا كي يَعُدّ مؤشّرُ التراكم الصفوفَ الميّتة بالحدّ الذي يستعمله العامل.
 OUTBOX_MAX_RETRIES: int = 5
 
+# ─── Event identity and trace on the wire (OUTBOX-EVENT-INTEGRITY-01) ──────────
+
+#: Upper bound of the relay's pause while the broker is unreachable. The pause doubles from
+#: the poll interval per consecutive outage batch and never exceeds this, so recovery is
+#: noticed within this many seconds of the broker coming back.
+OUTBOX_OUTAGE_PAUSE_MAX_SECONDS: float = 15.0
+
+#: Header names the relay sets on every published event (besides ``Nats-Msg-Id`` =
+#: ``event_id``, set by the publisher). Values are strings; an absent thread is omitted.
+EVENT_HEADER_EVENT_ID = "Sahool-Event-Id"
+EVENT_HEADER_SCHEMA_VERSION = "Sahool-Schema-Version"
+EVENT_HEADER_CORRELATION_ID = "Sahool-Correlation-Id"
+EVENT_HEADER_CAUSATION_ID = "Sahool-Causation-Id"
+
+#: ``OutboxWorker._send_one`` outcomes the batch loop acts on.
+OUTCOME_PUBLISHED = "published"
+OUTCOME_BROKER_UNAVAILABLE = "broker_unavailable"
+
+
+def _broker_unavailable(exc: BaseException) -> bool:
+    from shared.broker_url import broker_unavailable
+
+    return broker_unavailable(exc)
+
+
+def _accepts_headers(fn) -> bool:
+    """Does the injected publisher take ``headers=``? Older test doubles do not."""
+    import inspect
+
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == "headers" or p.kind is p.VAR_KEYWORD for p in params)
+
+
+def outbox_envelope(row: Any) -> dict[str, Any]:
+    """The JSON body the relay publishes for one outbox row (pure).
+
+    Threads come from the ``events`` columns (v315); a row written before v315, or by a
+    writer that put them in the payload, falls back to the payload keys (C-18 decoded once).
+    """
+    payload = _decode_jsonb(row["payload"])
+    from_payload = payload if isinstance(payload, dict) else {}
+
+    def _get(key: str) -> Any:
+        try:
+            return row[key]
+        except (KeyError, IndexError):
+            return None
+
+    schema_version = _get("schema_version")
+    return {
+        "event_id": str(row["event_id"]),
+        "event_type": row["event_type"],
+        "schema_version": int(schema_version) if schema_version is not None else 1,
+        "entity_type": row["entity_type"],
+        "entity_id": str(row["entity_id"]),
+        "tenant_id": str(row["tenant_id"]),
+        "payload": payload,
+        "correlation_id": _get("correlation_id") or from_payload.get("correlation_id"),
+        "causation_id": _get("causation_id") or from_payload.get("causation_id"),
+        "occurred_at": row["occurred_at"].isoformat() if row["occurred_at"] else None,
+    }
+
+
+def outbox_headers(envelope: dict[str, Any]) -> dict[str, str]:
+    """NATS headers for an envelope (pure): identity, schema version and the two threads."""
+    headers = {
+        EVENT_HEADER_EVENT_ID: str(envelope["event_id"]),
+        EVENT_HEADER_SCHEMA_VERSION: str(envelope["schema_version"]),
+    }
+    if envelope.get("correlation_id"):
+        headers[EVENT_HEADER_CORRELATION_ID] = str(envelope["correlation_id"])
+    if envelope.get("causation_id"):
+        headers[EVENT_HEADER_CAUSATION_ID] = str(envelope["causation_id"])
+    return headers
+
+
 #: ``WHERE status IN ('pending','failed')`` يطابق شرطَ الفهرس الجزئيّ ``idx_outbox_pending`` (v11)
 #: فلا يمسح المسبارُ صفوفَ ``sent`` المتراكمة في كلّ فحص جاهزيّة أو كشط.
 #: عابرٌ للمستأجرين بالتصميم (كالعامل): يُقرأ بمسبح الوظائف. ودورٌ مقيَّدٌ بـRLS (v72) يرى صفر
@@ -426,6 +505,65 @@ class EmittedEvent:
 
 # ─── EventBus ───────────────────────────────────────────────────
 
+_EMIT_EVENT_LEGACY_SQL = """
+SELECT emit_event(
+    $1::text,           -- event_type
+    $2::text,           -- entity_type
+    $3::text,           -- entity_id (نصّيّ منذ v18 — معرّفات الحقول نصّيّة)
+    $4::uuid,           -- tenant_id
+    $5::jsonb,          -- payload
+    $6::text,           -- source
+    $7::text,           -- actor_id
+    $8::uuid,           -- command_id
+    $9::timestamptz     -- occurred_at
+)
+"""
+
+#: v315: the same nine arguments plus the two trace threads, stored in ``events``.
+_EMIT_EVENT_WITH_THREADS_SQL = """
+SELECT emit_event(
+    $1::text, $2::text, $3::text, $4::uuid, $5::jsonb, $6::text, $7::text, $8::uuid,
+    $9::timestamptz,
+    p_correlation_id => $10::text,
+    p_causation_id   => $11::text
+)
+"""
+
+_EMIT_THREADS_PROBE_SQL = """
+SELECT EXISTS (
+    SELECT 1 FROM pg_proc
+    WHERE proname = 'emit_event' AND 'p_correlation_id' = ANY (proargnames)
+)
+"""
+
+#: Positive answers are kept for the process (a migration is not rolled back under a running
+#: platform); a negative one is re-asked after this many seconds, so applying v315 under a
+#: running platform starts storing threads without a restart.
+_EMIT_THREADS_RECHECK_SECONDS: float = 60.0
+_EMIT_THREADS_STATE: tuple[bool, float] | None = None
+
+
+async def _emit_event_takes_threads(conn) -> bool:
+    """Does this database's ``emit_event`` take the trace threads (v315)?
+
+    OUTBOX-EVENT-INTEGRITY-01 rollout order: code that calls the 11-argument form on a
+    database still at v18 would fail every emission. So the form is chosen by what the
+    database has, read from the catalog (a read, inside the caller's transaction).
+    """
+    global _EMIT_THREADS_STATE
+    state = _EMIT_THREADS_STATE
+    now = time.monotonic()
+    if state is not None and (state[0] or now - state[1] < _EMIT_THREADS_RECHECK_SECONDS):
+        return state[0]
+    takes = bool(await conn.fetchval(_EMIT_THREADS_PROBE_SQL))
+    if not takes and state is None:
+        logger.warning(
+            "emit_event has no trace-thread arguments (v315 not applied): events are "
+            "recorded, correlation_id/causation_id are not stored"
+        )
+    _EMIT_THREADS_STATE = (takes, now)
+    return takes
+
 
 class EventBus:
     """
@@ -434,8 +572,11 @@ class EventBus:
         - INSERT into event_outbox  (same transaction)
         - OutboxWorker handles NATS publish asynchronously
 
-    Idempotency: نفس الـ(type, entity, payload_hash) في نفس اليوم = duplicate
-                 → DB يرفضه عبر UNIQUE INDEX، الـmethod يُرجع was_duplicate=True
+    Idempotency (OUTBOX-EVENT-INTEGRITY-01, v315): هويّةُ الحدث معرّفٌ ثابت لا يومٌ ولا
+                 محتوى. ``command_id`` نفسُه + النوعُ والكيانُ نفسُهما = الحدثُ نفسُه مُعاداً
+                 → UNIQUE INDEX يرفضه و``was_duplicate=True``. بلا ``command_id`` كلُّ نداءٍ
+                 حدثٌ جديد (فـ«فتحٌ» ثانٍ مشروع في اليوم نفسِه يُسجَّل ويُنشَر)، وإعادةُ نشرِ
+                 الحدث نفسِه تُحسَم بـ``event_id`` (Nats-Msg-Id + processed_events).
     """
 
     def __init__(self, pool: asyncpg.Pool, conn=None):
@@ -480,10 +621,10 @@ class EventBus:
         causation من core.correlation). صدق: المظروف غير الصالح يُرفَض بـValueError
         (لا إصدار صامت لحدثٍ مشوَّه).
 
-        correlation_id: خيط التتبّع الموحّد (وسيط محجوز). idempotency: لا نحقنه
-        داخل payload — emit_event يحسب payload_hash/dedup_key على p_payload::text،
-        فحقنه يكسر الـdedup. تخزينه الدائم يحتاج عمود events.correlation_id مستقلّ
-        (خطوة تالية، لا يمسّ الـhash) — لذا يبقى في المظروف للتحقّق/التتبّع فقط.
+        correlation_id/causation_id: خيطا التتبّع. لا يُحقَنان في payload؛ يُخزَّنان في
+        عمودَي ``events`` (v315) ويحملهما الـrelay ترويساتٍ إلى NATS. على قاعدةٍ لم تُطبَّق
+        عليها v315 بعد يُستدعى توقيعُ الوسائط التسعة القديم (الحدثُ لا يضيع؛ الخيطان
+        وحدهما لا يُخزَّنان) — انظر ``_emit_event_takes_threads``.
         """
         from core.event_schema import new_event, validate_envelope
 
@@ -505,30 +646,37 @@ class EventBus:
         args = envelope.to_emit_args()
 
         async with self._acquire() as conn:
-            event_id = await conn.fetchval(
-                """
-                SELECT emit_event(
-                    $1::text,           -- event_type
-                    $2::text,           -- entity_type
-                    $3::text,           -- entity_id (نصّيّ منذ v18 — معرّفات الحقول نصّيّة)
-                    $4::uuid,           -- tenant_id
-                    $5::jsonb,          -- payload
-                    $6::text,           -- source
-                    $7::text,           -- actor_id
-                    $8::uuid,           -- command_id
-                    $9::timestamptz     -- occurred_at
+            command_uuid = uuid.UUID(args["command_id"]) if args["command_id"] else None
+            if await _emit_event_takes_threads(conn):
+                # ``entity_type`` (validated in the envelope above) is passed by name so the
+                # entity-type contract guard reads this call like every other emitter.
+                event_id = await conn.fetchval(
+                    _EMIT_EVENT_WITH_THREADS_SQL,
+                    args["event_type"],
+                    entity_type,
+                    str(args["entity_id"]),
+                    uuid.UUID(args["tenant_id"]),
+                    json.dumps(args["payload"]),
+                    args["source"],
+                    args["actor_id"],
+                    command_uuid,
+                    occurred_at,
+                    envelope.correlation_id,
+                    envelope.causation_id,
                 )
-                """,
-                args["event_type"],
-                args["entity_type"],
-                str(args["entity_id"]),
-                uuid.UUID(args["tenant_id"]),
-                json.dumps(args["payload"]),
-                args["source"],
-                args["actor_id"],
-                uuid.UUID(args["command_id"]) if args["command_id"] else None,
-                occurred_at,
-            )
+            else:
+                event_id = await conn.fetchval(
+                    _EMIT_EVENT_LEGACY_SQL,
+                    args["event_type"],
+                    entity_type,
+                    str(args["entity_id"]),
+                    uuid.UUID(args["tenant_id"]),
+                    json.dumps(args["payload"]),
+                    args["source"],
+                    args["actor_id"],
+                    command_uuid,
+                    occurred_at,
+                )
 
             if event_id is None:
                 # Duplicate — already emitted
@@ -757,21 +905,41 @@ class OutboxWorker:
         asyncio.create_task(worker.run())   # background
 
     Retry policy: exponential backoff (max 5 retries → mark 'failed').
+
+    OUTBOX-EVENT-INTEGRITY-01 — what the relay guarantees, and where:
+      * **Outage ≠ poison.** A failure that says the broker is unreachable
+        (``shared.broker_url.broker_unavailable``) does not spend the event's attempts: the
+        row keeps its ``retry_count``, its lease is released, the rest of the batch is
+        released unattempted, and the worker pauses with a bounded doubling pause
+        (``outage_pause_max_sec``). An outage of any length dead-letters nothing; recovery
+        publishes the held rows. Only event-specific failures count toward the dead letter.
+      * **Order per aggregate.** A row is claimed only when no earlier live row (lower
+        ``outbox_id``, not sent, not dead) exists for the same (tenant, entity_type,
+        entity_id); so one row per aggregate is in flight and recovery replays each
+        aggregate in emission order. A dead-lettered row stops blocking its successors.
+      * **Identity and threads on the wire.** ``Nats-Msg-Id`` = ``event_id``; the
+        envelope and the headers carry ``schema_version``, ``correlation_id`` and
+        ``causation_id`` (``EVENT_HEADER_*``).
     """
 
     def __init__(
         self,
         pool: asyncpg.Pool,
-        nats_publish_fn,  # async callable(subject, payload_bytes, msg_id=None)
+        nats_publish_fn,  # async callable(subject, payload_bytes, msg_id=None[, headers=None])
         batch_size: int = 50,
         poll_interval_sec: float = 1.0,
         max_retries: int = OUTBOX_MAX_RETRIES,
+        outage_pause_max_sec: float = OUTBOX_OUTAGE_PAUSE_MAX_SECONDS,
     ):
         self.pool = pool
         self.publish = nats_publish_fn
         self.batch_size = batch_size
         self.poll_interval = poll_interval_sec
         self.max_retries = max_retries
+        self.outage_pause_max = outage_pause_max_sec
+        #: consecutive batches that met an unreachable broker (0 = healthy).
+        self.outage_streak = 0
+        self._publish_takes_headers = _accepts_headers(nats_publish_fn)
         self._running = False
         #: هويّةُ هذا العامل في `claimed_by` — للتشخيص لا للصحّة (الصحّةُ بالرمز).
         self._worker_id = f"outbox-{uuid.uuid4().hex[:12]}"
@@ -791,7 +959,9 @@ class OutboxWorker:
         while self._running:
             try:
                 processed = await self._process_batch()
-                if processed == 0:
+                if self.outage_streak:
+                    await asyncio.sleep(self.outage_pause())
+                elif processed == 0:
                     await asyncio.sleep(self.poll_interval)
             except asyncio.CancelledError:
                 break
@@ -802,6 +972,12 @@ class OutboxWorker:
 
     def stop(self):
         self._running = False
+
+    def outage_pause(self) -> float:
+        """Pause after the broker was found unreachable: doubles per streak, bounded."""
+        if self.outage_streak <= 0:
+            return 0.0
+        return min(self.outage_pause_max, self.poll_interval * (2.0 ** (self.outage_streak - 1)))
 
     async def _process_batch(self) -> int:
         """يأخذ batch من الـpending events ويرسلها.
@@ -838,11 +1014,28 @@ class OutboxWorker:
                     """
                     SELECT o.outbox_id, o.event_id, o.nats_subject, o.retry_count,
                            e.event_type, e.entity_type, e.entity_id, e.tenant_id,
-                           e.payload, e.occurred_at
+                           e.payload, e.occurred_at, e.schema_version,
+                           -- v315 columns read through to_jsonb so a database not yet at
+                           -- v315 still relays (NULL threads) instead of failing the query.
+                           to_jsonb(e) ->> 'correlation_id' AS correlation_id,
+                           to_jsonb(e) ->> 'causation_id' AS causation_id
                     FROM event_outbox o
                     JOIN events e ON e.event_id = o.event_id
                     WHERE o.status IN ('pending', 'failed')
                       AND o.retry_count < $1
+                      -- Order per aggregate (OUTBOX-EVENT-INTEGRITY-01): an earlier live row
+                      -- of the same aggregate goes first; a dead one no longer blocks.
+                      AND NOT EXISTS (
+                            SELECT 1
+                            FROM event_outbox p
+                            JOIN events pe ON pe.event_id = p.event_id
+                            WHERE p.status IN ('pending', 'failed')
+                              AND p.retry_count < $1
+                              AND p.outbox_id < o.outbox_id
+                              AND pe.tenant_id = e.tenant_id
+                              AND pe.entity_type = e.entity_type
+                              AND pe.entity_id = e.entity_id
+                      )
                       AND (
                             o.last_attempt_at IS NULL
                             OR o.last_attempt_at <= NOW() - make_interval(
@@ -856,7 +1049,7 @@ class OutboxWorker:
                       -- يعني «مات صاحبُه أو تعطّل» لا «انتهى» — فيُعاد التقاطُه بأمان
                       -- لأنّ إنهاءه سيُشترَط برمزٍ لم يعد له.
                       AND (o.lease_until IS NULL OR o.lease_until <= NOW())
-                    ORDER BY o.created_at ASC
+                    ORDER BY o.outbox_id ASC
                     LIMIT $2
                     FOR UPDATE OF o SKIP LOCKED
                     """,
@@ -886,10 +1079,34 @@ class OutboxWorker:
 
         # ── الشبكةُ خارج كلّ معاملة **وخارج المسبح**: لا قفلَ صفٍّ ولا معاملةٌ مفتوحةٌ ولا
         # اتّصالٌ مستعارٌ أثناء I/O. `None` يعني «استعِر لكلّ خطوة قاعدةٍ قصيرة وأعِد».
-        for row in rows:
-            await self._send_one(None, row, token)
+        for index, row in enumerate(rows):
+            outcome = await self._send_one(None, row, token)
+            if outcome == OUTCOME_BROKER_UNAVAILABLE:
+                # The broker is down: the rest of the batch is not attempted (each would only
+                # wait out its own timeout) and goes back to the pool now, not at lease expiry.
+                await self._release_unattempted(rows[index + 1 :], token)
+                self.outage_streak += 1
+                return index + 1
+            if outcome == OUTCOME_PUBLISHED:
+                self.outage_streak = 0
 
         return len(rows)
+
+    async def _release_unattempted(self, rows, claim_token) -> None:
+        """Releases the leases of claimed rows that were not attempted — CAS on the token."""
+        ids = [r["outbox_id"] for r in rows]
+        if not ids or claim_token is None:
+            return
+        async with self._borrow(None) as conn:
+            await conn.execute(
+                """
+                UPDATE event_outbox
+                SET claim_token = NULL, claimed_by = NULL, lease_until = NULL
+                WHERE outbox_id = ANY($1::bigint[]) AND claim_token = $2
+                """,
+                ids,
+                claim_token,
+            )
 
     async def _send_one(self, lent, row, claim_token=None):
         """يرسل event واحد إلى NATS مع retry tracking + تعاضُد استهلاك (idempotent).
@@ -927,20 +1144,8 @@ class OutboxWorker:
         _record_delivery_attempt).
         """
         attempt_no = row["retry_count"] + 1
-        payload = _decode_jsonb(row["payload"])
-        envelope = {
-            "event_id": str(row["event_id"]),
-            "event_type": row["event_type"],
-            "entity_type": row["entity_type"],
-            "entity_id": str(row["entity_id"]),
-            "tenant_id": str(row["tenant_id"]),
-            "payload": payload,
-            # من الحمولة المفكوكة مرّة واحدة (C-18): asyncpg يُعيد jsonb نصّاً عادةً، فكان
-            # الفحص على row["payload"] الخام يُسقط الخيطَين None.
-            "correlation_id": payload.get("correlation_id") if isinstance(payload, dict) else None,
-            "causation_id": payload.get("causation_id") if isinstance(payload, dict) else None,
-            "occurred_at": row["occurred_at"].isoformat() if row["occurred_at"] else None,
-        }
+        envelope = outbox_envelope(row)
+        headers = outbox_headers(envelope)
 
         try:
             async with self._borrow(lent) as conn:
@@ -980,7 +1185,12 @@ class OutboxWorker:
             # ذاتَه فتُسقطها نافذةُ تكرار JetStream. نافذةٌ محدودة زمنيّاً: تُضيّق التكرار
             # ولا تمنحه exactly-once؛ الضمانةُ تبقى `processed_events` عند المستهلك.
             body = json.dumps(envelope).encode()
-            await self.publish(row["nats_subject"], body, msg_id=str(row["event_id"]))
+            if self._publish_takes_headers:
+                await self.publish(
+                    row["nats_subject"], body, msg_id=str(row["event_id"]), headers=headers
+                )
+            else:
+                await self.publish(row["nats_subject"], body, msg_id=str(row["event_id"]))
 
             # ── TX-2: الإنهاءُ بـCAS على الرمز ──────────────────────────────────
             # **ولمَ رمزٌ ولا تكفي الحالة:** لو انقضت الإجارةُ أثناء نشري فالتقط صفّاً
@@ -1000,8 +1210,11 @@ class OutboxWorker:
                     outcome="published",
                     error=None,
                 )
+            return OUTCOME_PUBLISHED
         except Exception as e:
             err_msg = f"{type(e).__name__}: {str(e)[:200]}"
+            if _broker_unavailable(e):
+                return await self._hold_for_outage(lent, row, claim_token, err_msg)
             new_retry = row["retry_count"] + 1
             new_status = "failed" if new_retry >= self.max_retries else "pending"
             # اتّصالٌ يُستعار لخطوة الإسناد وحدَها ويُعاد — لا يمتدّ عبر الشبكة.
@@ -1048,6 +1261,37 @@ class OutboxWorker:
                 )
             else:
                 logger.warning(f"outbox send failed ({new_retry}/{self.max_retries}): {err_msg}")
+
+    async def _hold_for_outage(self, lent, row, claim_token, err_msg: str) -> str:
+        """The broker is unreachable: keep the row as it is and give it back (CAS on the token).
+
+        ``retry_count`` and ``status`` are not touched — an outage is not this event's fault,
+        so it never walks the row toward the dead letter. ``last_attempt_at`` is set so the
+        row's own backoff gate applies; the failure is recorded for the forensic trail.
+        """
+        msg = f"BROKER_UNAVAILABLE: {err_msg}"
+        async with self._borrow(lent) as conn:
+            held = await conn.execute(
+                """
+                UPDATE event_outbox
+                SET last_attempt_at = NOW(), last_error = $1,
+                    claim_token = NULL, claimed_by = NULL, lease_until = NULL
+                WHERE outbox_id = $2 AND claim_token IS NOT DISTINCT FROM $3
+                """,
+                msg,
+                row["outbox_id"],
+                claim_token,
+            )
+            if not str(held).endswith(" 0"):
+                await self._record_delivery_attempt(
+                    conn, row, attempt_no=row["retry_count"] + 1, outcome="failed", error=msg
+                )
+        logger.warning(
+            "outbox relay held (broker unavailable), attempts kept: outbox_id=%s %s",
+            row["outbox_id"],
+            err_msg,
+        )
+        return OUTCOME_BROKER_UNAVAILABLE
 
     async def _mark_sent_if_lease_held(self, conn, row, claim_token) -> bool:
         """وسمُ الصفّ ``'sent'`` **بشرط الرمز** (CAS) — False إن فُقِدت الإجارة.

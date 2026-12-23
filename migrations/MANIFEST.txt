@@ -949,6 +949,10 @@ v312_water_quality_sample_ions.sql
 #   reveals another tenant's cell (lab receipt 1875-v2). Drops the per-cell PK and the cache FK;
 #   no row rewritten, v73 RLS unchanged and FORCE'd. Catalog-checked, re-run safe. Before v240.
 v309_weather_registration_per_tenant.sql
+# v315: event identity is a caller command id, never a calendar day; events gain correlation_id
+#   and causation_id; emit_event takes both (11 args, the 9-arg calls still resolve). Drops v18's
+#   9-arg signature again on every pass so one emit_event remains. No row rewritten. Before v240.
+v315_event_identity_and_trace_threads.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

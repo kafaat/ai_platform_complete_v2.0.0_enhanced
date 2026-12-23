@@ -2169,8 +2169,8 @@
         },
         {
           "expect": "test_the_batch_closes_its_transaction_before_sending",
-          "find": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n        # ── الشبكةُ خارج كلّ معاملة **وخارج المسبح**: لا قفلَ صفٍّ ولا معاملةٌ مفتوحةٌ ولا\n        # اتّصالٌ مستعارٌ أثناء I/O. `None` يعني «استعِر لكلّ خطوة قاعدةٍ قصيرة وأعِد».\n        for row in rows:\n            await self._send_one(None, row, token)\n",
-          "replace": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n                # mutated: الإرسالُ يعود داخل معاملة الدُّفعة\n                for row in rows:\n                    await self._send_one(conn, row, token)\n",
+          "find": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n        # ── الشبكةُ خارج كلّ معاملة **وخارج المسبح**: لا قفلَ صفٍّ ولا معاملةٌ مفتوحةٌ ولا\n        # اتّصالٌ مستعارٌ أثناء I/O. `None` يعني «استعِر لكلّ خطوة قاعدةٍ قصيرة وأعِد».\n        for index, row in enumerate(rows):\n            outcome = await self._send_one(None, row, token)\n            if outcome == OUTCOME_BROKER_UNAVAILABLE:\n                # The broker is down: the rest of the batch is not attempted (each would only\n                # wait out its own timeout) and goes back to the pool now, not at lease expiry.\n                await self._release_unattempted(rows[index + 1 :], token)\n                self.outage_streak += 1\n                return index + 1\n            if outcome == OUTCOME_PUBLISHED:\n                self.outage_streak = 0\n\n        return len(rows)\n",
+          "replace": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n                # mutated: الإرسالُ يعود داخل معاملة الدُّفعة\n                for row in rows:\n                    await self._send_one(conn, row, token)\n\n        return len(rows)\n",
           "test": "tests_v9/test_outbox_claim_lease.py",
           "why": "إعادةُ حلقة الإرسال داخل معاملة الدُّفعة تُعيد العطلَ الأصليّ حرفيّاً: أقفالُ FOR UPDATE SKIP LOCKED واتّصالُ المسبح محتجَزان أثناء النشر على الشبكة، فتباطؤُ الوسيط يصير تعطّلَ العامل ومسبحِه. وكان هذا مكتوباً في docstring الملفّ بوصفه مقصوداً. **أُعيد رسوُّها** مع `OUTBOX-BATCH-HOLDS-A-POOLED-CONNECTION-ACROSS-THE-NETWORK-01`: الحلقةُ خرجت من `pool.acquire()` أيضاً فتغيّر نصُّ المرساة، والدعوى نفسُها."
         },
@@ -2197,8 +2197,8 @@
         },
         {
           "expect": "test_a_publish_in_flight_does_not_hold_the_only_pooled_connection",
-          "find": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n        # ── الشبكةُ خارج كلّ معاملة **وخارج المسبح**: لا قفلَ صفٍّ ولا معاملةٌ مفتوحةٌ ولا\n        # اتّصالٌ مستعارٌ أثناء I/O. `None` يعني «استعِر لكلّ خطوة قاعدةٍ قصيرة وأعِد».\n        for row in rows:\n            await self._send_one(None, row, token)\n",
-          "replace": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n            # mutated: الإرسالُ داخل pool.acquire (خارج المعاملة) — الاتّصالُ محتجَزٌ عبر الشبكة\n            for row in rows:\n                await self._send_one(conn, row, token)\n",
+          "find": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n        # ── الشبكةُ خارج كلّ معاملة **وخارج المسبح**: لا قفلَ صفٍّ ولا معاملةٌ مفتوحةٌ ولا\n        # اتّصالٌ مستعارٌ أثناء I/O. `None` يعني «استعِر لكلّ خطوة قاعدةٍ قصيرة وأعِد».\n        for index, row in enumerate(rows):\n            outcome = await self._send_one(None, row, token)\n            if outcome == OUTCOME_BROKER_UNAVAILABLE:\n                # The broker is down: the rest of the batch is not attempted (each would only\n                # wait out its own timeout) and goes back to the pool now, not at lease expiry.\n                await self._release_unattempted(rows[index + 1 :], token)\n                self.outage_streak += 1\n                return index + 1\n            if outcome == OUTCOME_PUBLISHED:\n                self.outage_streak = 0\n\n        return len(rows)\n",
+          "replace": "                    [r[\"outbox_id\"] for r in rows],\n                )\n\n            # mutated: الإرسالُ داخل pool.acquire (خارج المعاملة) — الاتّصالُ محتجَزٌ عبر الشبكة\n            for row in rows:\n                await self._send_one(conn, row, token)\n\n        return len(rows)\n",
           "test": "tests_v9/test_outbox_claim_lease.py",
           "why": "OUTBOX-BATCH-HOLDS-A-POOLED-CONNECTION-ACROSS-THE-NETWORK-01 بصيغته الحرفيّة: الحلقةُ خارج `conn.transaction()` وداخل `pool.acquire()`. **وهذه الطفرةُ تنجو من الطفرة [1] وشاهدِها** — `test_the_batch_closes_its_transaction_before_sending` يقيس المعاملة لا المسبح، فبقي أخضرَ على هذا العطل بعينه. الشاهدُ المُسمَّى سلوكيّ: مسبحٌ سعتُه اتّصالٌ واحد وناشرٌ موقوف، وعملٌ مستقلٌّ يستعير خلال ٠٫٥ث."
         },
@@ -2208,6 +2208,27 @@
           "replace": "                if False:  # mutated: بلا تجديد إجارةٍ قبل النشر\n                    return\n",
           "test": "tests_v9/test_outbox_claim_lease.py",
           "why": "OUTBOX-LEASE-IS-GRANTED-TO-A-WHOLE-BATCH-BUT-SPENT-SERIALLY-01: بلا تجديدٍ قبل كلّ نشر تعود الإجارةُ إجارةَ دُفعةٍ تُنفَق تسلسليّاً — خمسةُ صفوفٍ بعشرين ثانيةً لكلٍّ يبدأ رابعُها وخامسُها نشرَهما بإجارةٍ منقضية (مقيس على الشيفرة السابقة: `[(4, 60.0, 60.0), (5, 80.0, 60.0)]`)."
+        },
+        {
+          "expect": "test_a_publish_after_an_outage_resets_the_pause",
+          "find": "row[\"nats_subject\"], body, msg_id=str(row[\"event_id\"]), headers=headers",
+          "replace": "row[\"nats_subject\"], body, msg_id=None, headers=headers  # mutated: no Nats-Msg-Id",
+          "test": "tests_v9/test_outbox_event_integrity.py",
+          "why": "OUTBOX-EVENT-INTEGRITY-01: without Nats-Msg-Id = event_id a republish after PubAck is stored twice by JetStream. The live witness (test_a_replay_after_puback_is_stored_once) measures the stored count; this unit witness reads the msg_id handed to the publisher."
+        },
+        {
+          "expect": "test_a_poison_failure_still_walks_toward_the_dead_letter",
+          "find": "            if _broker_unavailable(e):\n",
+          "replace": "            if True:  # mutated: every failure is an outage, poison never dies\n",
+          "test": "tests_v9/test_outbox_event_integrity.py",
+          "why": "OUTBOX-EVENT-INTEGRITY-01: an event-specific failure treated as an outage keeps a poison event at the head of its aggregate forever and pauses the relay for every tenant. Live: the poison case dead-letters with MaxPayloadError while the other aggregate flows."
+        },
+        {
+          "expect": "test_the_claim_query_keeps_order_per_aggregate",
+          "find": "                              AND p.retry_count < $1\n                              AND p.outbox_id < o.outbox_id\n",
+          "replace": "                              AND p.outbox_id < o.outbox_id  -- mutated: a dead row keeps blocking\n",
+          "test": "tests_v9/test_outbox_event_integrity.py",
+          "why": "OUTBOX-EVENT-INTEGRITY-01: if a dead-lettered row still counts as a live predecessor, every later event of its aggregate is held forever behind it."
         }
       ],
       "test": "tests_v9/test_outbox_claim_lease.py"
@@ -3146,6 +3167,13 @@
           "replace": "        if False:  # mutated: يُقبَل إقرارٌ لا يُثبِت تخزيناً\n",
           "test": "tests_v9/test_outbox_requires_jetstream_ack.py",
           "why": "عميلٌ يُرجِع `None` أو إقراراً بلا تسلسل يجعل `await` ينجح صامتاً، فيعود `sent` يعني «لم يُرفَع استثناء». والفرقُ بين النجاح وعدم الفشل هو كلُّ ما يحرسه هذا الشرط."
+        },
+        {
+          "expect": "test_an_unreachable_broker_is_classified_as_an_outage",
+          "find": "    if isinstance(exc, (TimeoutError, asyncio.TimeoutError, ConnectionError)):\n        return True\n    return any(",
+          "replace": "    return False and any(  # mutated: an outage spends the event's attempts\n",
+          "test": "tests_v9/test_outbox_event_integrity.py",
+          "why": "OUTBOX-EVENT-INTEGRITY-01: counting an unreachable broker toward the five attempts dead-letters every held event after about a minute of outage (2-4-8-16 s backoff). Live: the 90 s outage case fails on the first check."
         }
       ]
     },

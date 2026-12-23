@@ -54,6 +54,42 @@ def redact_broker_url(url: str | None) -> str:
     )
 
 
+#: OUTBOX-EVENT-INTEGRITY-01 — failures that say "the broker is not reachable now", not "this
+#: event cannot be published". Matched by class name along the MRO so this module never imports
+#: the client: nats-py's connection/timeout family, and JetStream answering "no responder" or
+#: 503 while it starts after a restart. Everything else (a payload over max_payload, a bad
+#: subject, a missing PubAck, an encoding error) is about the event and keeps counting toward
+#: the dead letter.
+BROKER_UNAVAILABLE_ERRORS: frozenset[str] = frozenset(
+    {
+        "ConnectionClosedError",
+        "ConnectionDrainingError",
+        "ConnectionReconnectingError",
+        "NoServersError",
+        "StaleConnectionError",
+        "UnexpectedEOF",
+        "OutboundBufferLimitError",
+        "FlushTimeoutError",
+        "NoRespondersError",
+        "NoStreamResponseError",
+        "ServiceUnavailableError",
+    }
+)
+
+
+def broker_unavailable(exc: BaseException) -> bool:
+    """True when ``exc`` means the broker is down or unreachable, not that the event is bad.
+
+    A relay must not spend an event's attempts on an outage: with five attempts and a doubling
+    backoff from 2 s, a broker down for about a minute used to dead-letter every held event.
+    Timeouts and OS-level connection errors (``TimeoutError``, ``ConnectionError``; nats-py's
+    ``TimeoutError`` derives from both ``OSError`` and ``TimeoutError``) are outages too.
+    """
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError, ConnectionError)):
+        return True
+    return any(klass.__name__ in BROKER_UNAVAILABLE_ERRORS for klass in type(exc).__mro__)
+
+
 def make_jetstream_publisher(nats_conn):
     """ناشرٌ **مُقِرّ** للصندوق الصادر — `OUTBOX-RELAY-MARKS-SENT-WITHOUT-JETSTREAM-ACK-01`.
 
@@ -87,9 +123,19 @@ def make_jetstream_publisher(nats_conn):
     """
     jetstream = nats_conn.jetstream()
 
-    async def publish(subject: str, payload: bytes, msg_id: str | None = None) -> None:
+    async def publish(
+        subject: str,
+        payload: bytes,
+        msg_id: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        # OUTBOX-EVENT-INTEGRITY-01: the relay's trace headers (correlation, causation,
+        # schema version) travel with the message; ``msg_id`` always wins the Msg-Id slot.
+        merged = {k: str(v) for k, v in (headers or {}).items() if v is not None}
         if msg_id:
-            ack = await jetstream.publish(subject, payload, headers={MSG_ID_HEADER: str(msg_id)})
+            merged[MSG_ID_HEADER] = str(msg_id)
+        if merged:
+            ack = await jetstream.publish(subject, payload, headers=merged)
         else:
             ack = await jetstream.publish(subject, payload)
         # حزامٌ ثانٍ: عميلٌ يُرجِع `None` أو إقراراً بلا تسلسلٍ لا يُثبِت دواماً — وبلا
