@@ -338,7 +338,7 @@
         "GET /api/v1/fields/{field_id} @ services/sahool-platform/api/routers/fields.py:978",
         "GET /api/v1/fields/{field_id}/activities @ services/sahool-platform/api/routers/fields.py:2936",
         "GET /api/v1/fields/{field_id}/agronomic-replay @ services/sahool-platform/api/routers/agronomic_replay.py:54",
-        "GET /api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:578",
+        "GET /api/v1/fields/{field_id}/ai-context-pack @ services/sahool-platform/api/routers/field_ai_context.py:601",
         "GET /api/v1/fields/{field_id}/alerts/derived @ services/sahool-platform/api/routers/fields.py:3710",
         "GET /api/v1/fields/{field_id}/available-dates @ services/sahool-platform/api/routers/field_workspace_imagery.py:47",
         "GET /api/v1/fields/{field_id}/boundary-graph @ services/sahool-platform/api/routers/boundaries.py:261",
@@ -456,7 +456,7 @@
       },
       "evidence_truncated": {
         "apis": 249,
-        "tests": 186,
+        "tests": 187,
         "mobile_consumers": 49
       }
     },
@@ -5515,6 +5515,7 @@
       "ui_consumers": [],
       "mobile_consumers": [],
       "tests": [
+        "services/ai_agronomist/test_ai_outcome_loop.py",
         "services/decision-service/tests/test_execution_outcome_receipt_gate.py",
         "services/decision-service/tests/test_outcome_reconcile.py",
         "services/decision-service/tests/test_outcome_reconcile_order_live_pg.py",
@@ -5546,6 +5547,7 @@
           "receipt:api:POST_/v1/outcomes/{outcome_id}/learning-attribution",
           "receipt:api:POST_/v1/outcomes/{outcome_id}/remote-sensing-attribution",
           "receipt:api:POST_/v1/recommendation-outcomes",
+          "receipt:test:services/ai_agronomist/test_ai_outcome_loop.py",
           "receipt:test:services/decision-service/tests/test_execution_outcome_receipt_gate.py",
           "receipt:test:services/decision-service/tests/test_outcome_reconcile.py",
           "receipt:test:services/decision-service/tests/test_outcome_reconcile_order_live_pg.py",
@@ -5557,8 +5559,7 @@
           "receipt:test:services/sahool-platform/tests/test_pest_execution_outcome.py",
           "receipt:test:services/sahool-platform/tests/test_s5_exec_01_outcome_record_cutover.py",
           "receipt:test:services/sahool-platform/tests/test_s5_exec_01_recommendation_outcome_cutover.py",
-          "receipt:test:services/sahool-platform/tests/test_v26_cutover_outcome_labels_contract.py",
-          "receipt:test:tests_v9/test_outcome_measurement.py"
+          "receipt:test:services/sahool-platform/tests/test_v26_cutover_outcome_labels_contract.py"
         ],
         "audit_events": []
       },
@@ -5584,7 +5585,7 @@
           "path": "services/sahool-platform/api/outcome_measurement.py"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=13, tests=14, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=1, apis=13, tests=15, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,

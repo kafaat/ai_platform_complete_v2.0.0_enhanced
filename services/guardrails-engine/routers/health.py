@@ -35,12 +35,17 @@ async def readyz():
 
         try:
             pool = await _get_pool()
-            if pool is not None:
-                async with pool.acquire() as conn:
-                    await conn.fetchval("SELECT 1")
+            # Durable only after SELECT 1 answers: no pool is not a pass.
+            if pool is None:
+                raise RuntimeError("approval pool unavailable")
+            async with pool.acquire() as conn:
+                await conn.fetchval("SELECT 1")
         except Exception as e:
             raise HTTPException(503, {"status": "not_ready", "reason": "db"}) from e
-    return {"status": "ready"}
+        return {"status": "ready", "human_review": "durable"}
+    # ADV-09: the declared staged mode is ready, but it must not read as durable human review:
+    # creating a HIL workflow needs PostgreSQL and is refused (WorkflowUnavailable) without it.
+    return {"status": "ready", "human_review": "not_durable", "reason": "database_not_configured"}
 
 
 @router.get("/metrics")
