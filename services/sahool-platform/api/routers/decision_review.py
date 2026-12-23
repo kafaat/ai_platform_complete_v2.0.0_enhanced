@@ -174,8 +174,7 @@ async def _require_specialist_approval(
     if problem is not None:
         raise HTTPException(status_code=403, detail=problem.detail())
     try:
-        async with tenant_connection(user) as conn:
-            held = await load_specialties(conn, approver)
+        held = await _held_specialties(user, approver)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001 — a failed grant read never reads as "granted"
@@ -186,6 +185,14 @@ async def _require_specialist_approval(
         require_specialty(held, required)
     except AuthorityRefused as refused:
         raise HTTPException(status_code=403, detail=refused.detail()) from None
+
+
+async def _held_specialties(
+    user: UserSchema, approver: UserSchema | VerifiedIdentity
+) -> frozenset[str] | None:
+    """The approver's current grants (v317), read on the server under ``user``'s tenant."""
+    async with tenant_connection(user) as conn:
+        return await load_specialties(conn, approver)
 
 
 def _approver_identity(request: Request | None, user: UserSchema) -> UserSchema | VerifiedIdentity:

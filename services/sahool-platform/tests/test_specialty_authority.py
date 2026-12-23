@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 import api.decision_service_client as facade
@@ -312,18 +311,12 @@ def _client(monkeypatch, approver: UserSchema, *, decision_type: str, created_by
             "decision_value_digest": payload["decision_value_digest"],
         }
 
-    @asynccontextmanager
-    async def no_pool(user):  # the grant read below does not use a connection
-        yield None
-
-    async def load(conn, user):  # stands for the server-side grant read (v317, by JWT sub)
-        user.specialties = GRANTS.get(user.user_id)
-        return user.specialties
+    async def held(user, approver):  # the server-side grant read (v317, by JWT sub)
+        return GRANTS.get(approver.user_id)
 
     monkeypatch.setattr(facade, "get_decision_agronomic_evidence", evidence)
     monkeypatch.setattr(routes, "ds_review_decision", review)
-    monkeypatch.setattr(routes, "tenant_connection", no_pool)
-    monkeypatch.setattr(routes, "load_specialties", load)
+    monkeypatch.setattr(routes, "_held_specialties", held)
     app = FastAPI()
     app.include_router(routes.router)
     for route in routes.router.routes:
