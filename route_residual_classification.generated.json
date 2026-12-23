@@ -1223,7 +1223,7 @@
     {
       "service": "local-ai-rag",
       "file": "services/local-ai-rag/main.py",
-      "line": 1123,
+      "line": 1162,
       "method": "POST",
       "path": "/v1/query",
       "function": "query_endpoint",
@@ -1232,7 +1232,7 @@
     {
       "service": "local-ai-rag",
       "file": "services/local-ai-rag/main.py",
-      "line": 1140,
+      "line": 1179,
       "method": "POST",
       "path": "/v1/ingest",
       "function": "ingest_endpoint",
@@ -1241,7 +1241,7 @@
     {
       "service": "local-ai-rag",
       "file": "services/local-ai-rag/main.py",
-      "line": 1201,
+      "line": 1240,
       "method": "GET",
       "path": "/healthz",
       "function": "healthz",
@@ -1250,7 +1250,7 @@
     {
       "service": "local-ai-rag",
       "file": "services/local-ai-rag/main.py",
-      "line": 1219,
+      "line": 1258,
       "method": "GET",
       "path": "/health",
       "function": "legacy_health",
@@ -1259,7 +1259,7 @@
     {
       "service": "local-ai-rag",
       "file": "services/local-ai-rag/main.py",
-      "line": 1224,
+      "line": 1263,
       "method": "GET",
       "path": "/readyz",
       "function": "readyz",

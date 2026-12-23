@@ -204,7 +204,30 @@ class TestReadiness:
         monkeypatch.setattr(gr_mod, "_GR_AGENT_TOKEN", "service-token")
         response = TestClient(gr_mod.app).get("/readyz")
         assert response.status_code == 200
-        assert response.json() == {"status": "ready"}
+        # ADV-09: without a database the readiness says human review is not durable.
+        assert response.json() == {
+            "status": "ready",
+            "human_review": "not_durable",
+            "reason": "database_not_configured",
+        }
+
+    # ADV-09: with a database configured, human review reads durable only after SELECT 1 answers
+    # (proven on real PostgreSQL in test_guardrails_pool_live_pg.py); otherwise it is not ready.
+    @pytest.mark.unit
+    @pytest.mark.parametrize("pool_url", ["postgresql://u:p@127.0.0.1:1/db", ""])
+    def test_not_ready_when_the_configured_database_does_not_answer(
+        self, gr_mod, monkeypatch, pool_url
+    ):
+        """A refused connection, and a pool owner that has no database: 503, never durable."""
+        import human_in_loop
+
+        monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@127.0.0.1:1/db")
+        monkeypatch.setattr(human_in_loop, "DATABASE_URL", pool_url)
+        monkeypatch.setattr(human_in_loop, "_pool", None)
+        monkeypatch.setattr(gr_mod, "_GR_AGENT_TOKEN", "service-token")
+        response = TestClient(gr_mod.app).get("/readyz")
+        assert response.status_code == 503
+        assert "durable" not in response.text and "db" in response.text
 
 
 class TestGuardrailsEndpoints:

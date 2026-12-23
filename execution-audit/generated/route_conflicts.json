@@ -142,7 +142,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 1219,
+          "line": 1258,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/health",
@@ -333,7 +333,7 @@
         },
         {
           "function": "healthz",
-          "line": 1201,
+          "line": 1240,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/healthz",
@@ -532,7 +532,7 @@
         },
         {
           "function": "metrics_endpoint",
-          "line": 47,
+          "line": 52,
           "method": "GET",
           "module": "services/guardrails-engine/routers/health.py",
           "path": "/metrics",
@@ -715,7 +715,7 @@
         },
         {
           "function": "readyz",
-          "line": 1224,
+          "line": 1263,
           "method": "GET",
           "module": "services/local-ai-rag/main.py",
           "path": "/readyz",
@@ -906,7 +906,7 @@
         },
         {
           "function": "runtime_identity",
-          "line": 55,
+          "line": 60,
           "method": "GET",
           "module": "services/guardrails-engine/routers/health.py",
           "path": "/runtime-identity",
@@ -1101,7 +1101,7 @@
       "registrations": [
         {
           "function": "ingest_endpoint",
-          "line": 1140,
+          "line": 1179,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/ingest",
@@ -1179,7 +1179,7 @@
         },
         {
           "function": "query_endpoint",
-          "line": 1123,
+          "line": 1162,
           "method": "POST",
           "module": "services/local-ai-rag/main.py",
           "path": "/v1/query",
@@ -1215,7 +1215,7 @@
   "hard_conflicts": [],
   "production_certified": false,
   "route_count": 1167,
-  "route_inventory_sha256": "0d9542050d2c01042b794fe65a89344301febf867977bca15de4044a28d80fca",
+  "route_inventory_sha256": "e313471185bd0e2a3683df43f69084cb7a7f90575a126df436271eaa864535f6",
   "runtime_verified": false,
   "schema_version": 1
 }

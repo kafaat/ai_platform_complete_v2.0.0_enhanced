@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from api import field_context as context_reads
 from api import lab_store
+from api.field_context import _optional_outcomes, _source_provenance
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
 from api.raster_service_client import (
     get_available_dates,
@@ -52,6 +53,9 @@ class FieldAiContextPack(BaseModel):
     drawing_context: dict[str, Any] = Field(default_factory=dict)
     alerts_context: dict[str, Any] = Field(default_factory=dict)
     recommendations_context: dict[str, Any] = Field(default_factory=dict)
+    # CLOSED-LOOP: reconciled outcomes of this field's past decisions, read from decision-service
+    # (the outcome authority). Historical evidence only: no causal claim, no automatic adjustment.
+    outcomes_context: dict[str, Any] = Field(default_factory=dict)
     ai_context_summary_ar: str
     readiness: dict[str, Any] = Field(default_factory=dict)
     # V52 — trusted, tenant-scoped AI policy envelope (platform is the policy authority).
@@ -116,27 +120,6 @@ def _budget_list(
 ) -> tuple[list[dict[str, Any]], int]:
     trimmed = items[: max(0, max_items)]
     return trimmed, max(0, len(items) - len(trimmed))
-
-
-def _source_provenance(
-    source: str,
-    status: str,
-    *,
-    table: str | None = None,
-    service: str | None = None,
-    total: int | None = None,
-    confidence: float | None = None,
-    generated_at: str | None = None,
-) -> dict[str, Any]:
-    return {
-        "source": source,
-        "table": table,
-        "service": service,
-        "status": status,
-        "total": total,
-        "confidence": confidence,
-        "generated_at": generated_at or datetime.now(UTC).isoformat(),
-    }
 
 
 def _parse_dt(value: Any) -> datetime | None:
@@ -574,6 +557,46 @@ async def _optional_operation_windows(
     return windows
 
 
+async def _owner_reads(
+    field_id: str,
+    tenant_id: str,
+    days: int,
+    centroid,
+    field_profile,
+    warnings: list[str],
+    *,
+    include_imagery: bool,
+    include_weather: bool,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """The pack's reads from other services: imagery, weather, operation windows, outcomes."""
+    # The outcomes read runs beside the imagery and weather reads, under its own bound, so a slow
+    # outcome owner adds no time to the pack beyond the slowest of them.
+    outcomes_read = asyncio.create_task(_optional_outcomes(field_id, tenant_id))
+    try:
+        imagery = {"available": False, "per_indicator": {}, "total_dates": 0}
+        if include_imagery:
+            imagery, warn = await _optional_imagery_timeline(field_id, tenant_id, days)
+            if warn:
+                warnings.append(f"imagery timeline جزئي: {warn}")
+
+        weather = {"available": False, "summary": {}}
+        operation_windows = {}
+        if include_weather:
+            (weather, warn), operation_windows = await asyncio.gather(
+                _optional_weather_history(centroid, days, tenant_id),
+                _optional_operation_windows(field_id, field_profile),
+            )
+            if warn:
+                warnings.append(warn)
+
+        outcomes, warn = await outcomes_read
+    finally:
+        outcomes_read.cancel()  # no-op once awaited; stops the read if the pack failed first
+    if warn:
+        warnings.append(warn)
+    return imagery, weather, operation_windows, outcomes
+
+
 @router.get("/api/v1/fields/{field_id}/ai-context-pack", response_model=FieldAiContextPack)
 async def field_ai_context_pack(
     field_id: str,
@@ -622,24 +645,19 @@ async def field_ai_context_pack(
         approved_soil_lab = await lab_store.read_approved_soil_lab(conn, user, field_id, warnings)
 
     crop_knowledge = compose_advisor_crop_reference(field_profile, active_season)
-    imagery = {"available": False, "per_indicator": {}, "total_dates": 0}
-    if include_imagery:
-        imagery, warn = await _optional_imagery_timeline(field_id, str(user.tenant_id), days)
-        if warn:
-            warnings.append(f"imagery timeline جزئي: {warn}")
-
-    weather = {"available": False, "summary": {}}
-    operation_windows = {}
-    if include_weather:
-        (weather, warn), operation_windows = await asyncio.gather(
-            _optional_weather_history(centroid, days, str(user.tenant_id)),
-            _optional_operation_windows(field_id, field_profile),
-        )
-        if warn:
-            warnings.append(warn)
+    imagery, weather, operation_windows, outcomes = await _owner_reads(
+        field_id,
+        str(user.tenant_id),
+        days,
+        centroid,
+        field_profile,
+        warnings,
+        include_imagery=include_imagery,
+        include_weather=include_weather,
+    )
 
     evidence_provenance: list[dict[str, Any]] = []
-    for block in (imagery, weather, operations, drawings, alerts, recommendations):
+    for block in (imagery, weather, operations, drawings, alerts, recommendations, outcomes):
         if isinstance(block, dict):
             evidence_provenance.extend(block.get("provenance") or [])
 
@@ -658,6 +676,7 @@ async def field_ai_context_pack(
         "drawing_context": drawings,
         "alerts_context": alerts,
         "recommendations_context": recommendations,
+        "outcomes_context": outcomes,
         "approved_soil_lab": approved_soil_lab,
         "readiness": {
             "complete": not warnings,
