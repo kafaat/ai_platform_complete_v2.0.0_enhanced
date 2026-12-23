@@ -114,10 +114,13 @@ def separation_of_duties_required() -> bool:
 
 def same_actor(first: Any, second: Any) -> bool:
     """True when both identities are present and name the same actor (trimmed, case-folded).
-    An absent identity is never "the same": there is nothing to compare."""
-    a = str(first or "").strip().casefold()
-    b = str(second or "").strip().casefold()
-    return bool(a) and a == b
+    An absent identity is never "the same": there is nothing to compare.
+
+    F180-N04 (ADR-0052): one definition for every approval path, in
+    ``shared.security.specialty_authority``; this name stays for the callers and tests here."""
+    from shared.security.specialty_authority import same_actor as _shared_same_actor
+
+    return _shared_same_actor(first, second)
 
 
 def separation_of_duties_violation(first: Any, second: Any) -> bool:

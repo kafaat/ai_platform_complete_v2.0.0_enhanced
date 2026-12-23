@@ -11117,3 +11117,17 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 ## GEO-ML-W1-LIVE-SOURCE-QUALIFICATION-01
 
 - **الحالة:** open — مسار W1 يقيس المدخلات الاصطناعية وترتيبها الزماني والمكاني. يلزم إيصال A9 مرتبط بالرأس وقياس مصادر زراعية مأذون بها لتقييم الاعتماد الحي. [العقد ونطاقه](../../docs/architecture/GEO_ML_W1_AR.md).
+
+## F180-N04-SPECIALTY-AND-SOD-01
+
+- **الحالة:** fixed in code on branch `claude/specialty-and-sod-20261223` (carrier C-F180-06؛ غير مدموج ولا منشور) — يغلق في الكود `ROLE-DICTIONARY-DOES-NOT-CARRY-SPECIALIST-AUTHORITY-01` وجزءَ فصل المهامّ من `DECISION-PROVENANCE-AND-SOD-01`، ولا يغيّر حالتَي الصفّين حتى يُدمج الحامل ويصدر إيصال المختبر.
+- **القرار:** المالك 2026-12-23، الخيار 1، [`ADR-0052`](../../docs/adr/ADR-0052-specialty-and-separation-of-duties.md): الأدوار كما هي، والاختصاص صفةٌ مستقلّة يمنحها مالكُ المستأجر وحده.
+- **ما دخل:** جدول `user_specialty_events` (v317، إلحاقيّ، RLS، مفتاحه `sub` الـJWT) · `load_specialties`/`grant_specialty`/`revoke_specialty` في [`api/routers/rbac.py`](../../services/sahool-platform/api/routers/rbac.py) · `has_specialty`/`require_specialty`/`require_distinct_approver` في [`core/authorization.py`](../../services/sahool-platform/core/authorization.py) والقواعد النقيّة في [`shared/security/specialty_authority.py`](../../shared/security/specialty_authority.py) · مسار `POST /api/v1/decisions/{id}/review` يفرض الاختصاص والمعتمِد المختلف خلف `SAHOOL_SPECIALTY_ENFORCE` (افتراضيّاً مطفأ).
+- **الدليل:** `services/sahool-platform/tests/test_specialty_authority.py` (وحدة) · `tests_v9/test_specialty_grants_live_pg.py` (PostgreSQL 16، الدور المقيَّد، `SPECIALTY_GRANTS_CERTIFICATION_REQUIRED=1`) · أربع طفرات قُتلت (اعتماد ذاتيّ، اختصاص من ترويسة العميل، الاختصاص الغائب كأنّه ممنوح، منح من غير المالك في Python وفي سياسة v317).
+- **المتبقّي (open):** تسجيل v317 في `migrations/MANIFEST.txt` و`scripts_v9/run_migrations.sql` و`db_ownership.yml` واستثناء هويّة في `platform_shrink_ratchet.json` وفهرس ADR — ملفّاتٌ تملكها طلباتٌ مفتوحة، يضيفها الحامل · لا مسار HTTP لإدارة الاختصاص بعد · استدعاء المساعد في #2003 و#2004 و#2006 · منتِجو المرشّحات الذين لا يختمون `created_by` يُرفَض اعتماد مرشّحاتهم التخصصيّة عند تفعيل المفتاح.
+
+## SOIL-CALIBRATION-APPROVER-FROM-REQUEST-BODY-01
+
+- **الحالة:** open — في #2006 (`claude/soil-moisture-calibration-20261222`) يأخذ `approve_sensor_calibration` هويّةَ المعتمِد من `payload.get("approved_by")` (جسم الطلب خلف رمز الوكيل)، والمرشّح لا يسجّل من بناه؛ فلا يمكن فرض فصل المهامّ ولا الاختصاص على هويّةٍ يكتبها العميل.
+- **المصدر:** `services/soil-service/routers/p5_certification.py` و`services/soil-service/sensor_calibration.py` على الفرع المذكور.
+- **شرط الإغلاق:** هويّة المعتمِد من تأكيدٍ موقَّع (عمل F180-N06) لا من الجسم، وختم `built_by` في المرشّح، ثمّ `require_distinct_approver(built_by, approver)` والاختصاص `soil` قبل كتابة الصفّ المعتمَد (ADR-0052).

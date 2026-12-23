@@ -1,0 +1,404 @@
+"""F180-N04 (ADR-0052): specialty separate from role, separation of duties, specialist approval.
+
+Unit tier: the pure rules (shared.security.specialty_authority and core.authorization), the
+owner-only grant refusal that happens before any database call, the v317 vocabulary parity, and
+the decision review route with SAHOOL_SPECIALTY_ENFORCE on. The decision-service facade and the
+grant read are replaced by plain functions; the grant store itself is proven on PostgreSQL in
+tests_v9/test_specialty_grants_live_pg.py.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import api.decision_service_client as facade
+import api.main  # noqa: F401
+import api.routers.decision_review as routes
+import api.routers.rbac as rbac
+import pytest
+from core.authorization import (
+    AuthorityRefused,
+    can_manage_specialties,
+    has_specialty,
+    require_distinct_approver,
+    require_specialty,
+    specialty_for_decision_type,
+)
+from core.canonical_schemas import UserRole, UserSchema
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from shared.security import specialty_authority as sa
+
+pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[3]
+TENANT = "00000000-0000-0000-0000-0000000000a1"
+
+
+def _user(uid="u-approver", role=UserRole.AGRONOMIST, specialties=None, active=True):
+    return UserSchema(
+        user_id=uid,
+        tenant_id=TENANT,
+        role=role,
+        name_ar="x",
+        specialties=specialties,
+        is_active=active,
+    )
+
+
+# ─── separation of duties ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("recorded_by", "approver", "prior", "code"),
+    [
+        ("42", "42", (), sa.SOD_SELF_APPROVAL),
+        (" Alice ", "alice", (), sa.SOD_SELF_APPROVAL),
+        (None, "42", (), sa.SOD_RECORDER_UNKNOWN),
+        ("", "42", (), sa.SOD_RECORDER_UNKNOWN),
+        ("42", "  ", (), sa.SOD_APPROVER_UNKNOWN),
+        ("41", "43", ("43",), sa.SOD_SAME_APPROVER),
+    ],
+)
+def test_distinct_approver_refusals(recorded_by, approver, prior, code):
+    with pytest.raises(AuthorityRefused) as refused:
+        require_distinct_approver(recorded_by, approver, prior_approvers=prior)
+    assert refused.value.code == code
+    assert isinstance(refused.value, PermissionError)
+
+
+def test_distinct_approver_passes_for_another_person():
+    require_distinct_approver("41", "42", prior_approvers=("40",))
+
+
+def test_same_actor_is_the_decision_service_predicate():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "_ds_persistence_for_sod", ROOT / "services" / "decision-service" / "persistence.py"
+    )
+    ds = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ds)
+    for a, b in [("x", "x"), ("X ", "x"), (None, None), ("", ""), ("x", "y"), (None, "x")]:
+        assert ds.same_actor(a, b) is sa.same_actor(a, b)
+
+
+# ─── specialty ───────────────────────────────────────────────────────────────────────
+
+
+def test_vocabulary_matches_v317_check():
+    sql = (ROOT / "migrations" / "v317_user_specialty_grants.sql").read_text(encoding="utf-8")
+    listed = re.search(r"specialty IN \(([^)]*)\)", sql).group(1)
+    assert set(re.findall(r"'([a-z_]+)'", listed)) == set(sa.SPECIALTIES)
+
+
+def test_not_loaded_is_refused_not_granted():
+    user = _user(specialties=None)
+    assert has_specialty(user, "irrigation") is False
+    with pytest.raises(AuthorityRefused) as refused:
+        require_specialty(user, "irrigation")
+    assert refused.value.code == sa.SPECIALTY_NOT_LOADED
+
+
+def test_loaded_without_the_specialty_is_refused():
+    user = _user(specialties=frozenset({"soil"}))
+    assert has_specialty(user, "irrigation") is False
+    with pytest.raises(AuthorityRefused) as refused:
+        require_specialty(user, "irrigation")
+    assert refused.value.detail() == {"error": sa.SPECIALTY_REQUIRED, "specialty": "irrigation"}
+
+
+def test_held_specialty_passes_and_unknown_name_never_does():
+    user = _user(specialties=frozenset({"irrigation"}))
+    assert has_specialty(user, " Irrigation ") is True
+    require_specialty(user, "irrigation")
+    assert has_specialty(user, "irrigation_plus") is False
+    with pytest.raises(AuthorityRefused) as refused:
+        require_specialty(user, "irrigation_plus")
+    assert refused.value.code == sa.SPECIALTY_UNKNOWN
+
+
+def test_inactive_user_holds_nothing():
+    user = _user(specialties=frozenset({"irrigation"}), active=False)
+    assert has_specialty(user, "irrigation") is False
+    with pytest.raises(AuthorityRefused):
+        require_specialty(user, "irrigation")
+
+
+@pytest.mark.parametrize("role", list(UserRole))
+def test_no_role_implies_a_specialty(role):
+    user = _user(role=role, specialties=frozenset())
+    assert not any(has_specialty(user, s) for s in sa.SPECIALTIES)
+
+
+@pytest.mark.parametrize(
+    ("decision_type", "specialty"),
+    [
+        ("irrigation", "irrigation"),
+        ("irrigation_plan", "irrigation"),
+        ("irrigation_mpc", "irrigation"),
+        ("irrigation_deficit", "irrigation"),
+        ("water_quality_sample", "water_quality"),
+        ("soil_execution", "soil"),
+        ("fertigation", "soil"),
+        ("pesticide_application", "pesticides"),
+        ("spray_window", "pesticides"),
+        ("pump_energy_plan", "energy"),
+        ("recommendation", None),
+        ("crop_twin", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_decision_type_policy(decision_type, specialty):
+    assert specialty_for_decision_type(decision_type) == specialty
+
+
+# ─── who manages specialties ─────────────────────────────────────────────────────────
+
+
+def test_only_the_tenant_owner_manages_specialties():
+    allowed = {r for r in UserRole if can_manage_specialties(_user(role=r))}
+    assert allowed == {UserRole.OWNER}
+
+
+@pytest.mark.parametrize(
+    "role",
+    [
+        UserRole.MANAGER,
+        UserRole.AGRONOMIST,
+        UserRole.WORKER,
+        UserRole.VIEWER,
+        UserRole.PLATFORM_ADMIN,
+    ],
+)
+def test_non_owner_grant_is_refused_before_any_database_call(role):
+    actor = _user(uid="u-actor", role=role)
+    with pytest.raises(AuthorityRefused) as refused:
+        # conn=None: the refusal must come before the store is touched.
+        asyncio.run(
+            rbac.grant_specialty(None, actor, "u-other", "soil", reason="field survey 2026")
+        )
+    assert refused.value.code == "specialty_grant_requires_owner"
+
+
+def test_owner_cannot_grant_itself():
+    actor = _user(uid="u-owner", role=UserRole.OWNER)
+    with pytest.raises(AuthorityRefused) as refused:
+        asyncio.run(rbac.grant_specialty(None, actor, " U-OWNER ", "soil", reason="self service"))
+    assert refused.value.code == "specialty_self_grant_refused"
+
+
+def test_owner_grant_needs_a_known_specialty_and_a_reason():
+    actor = _user(uid="u-owner", role=UserRole.OWNER)
+    with pytest.raises(AuthorityRefused) as unknown:
+        asyncio.run(rbac.grant_specialty(None, actor, "u-x", "astrology", reason="ten chars ok"))
+    assert unknown.value.code == sa.SPECIALTY_UNKNOWN
+    with pytest.raises(AuthorityRefused) as short:
+        asyncio.run(rbac.grant_specialty(None, actor, "u-x", "soil", reason="short"))
+    assert short.value.code == "specialty_reason_required"
+
+
+# ─── transport: never a header ───────────────────────────────────────────────────────
+
+
+def test_no_platform_code_reads_a_specialty_from_a_header_or_claim():
+    platform = ROOT / "services" / "sahool-platform"
+    pattern = re.compile(
+        r"Header\([^)]*speciali|X-[A-Za-z-]*Speciali|payload\.get\(\"speciali", re.I
+    )
+    offenders = [
+        str(p.relative_to(ROOT))
+        for p in platform.rglob("*.py")
+        if "/tests/" not in str(p)
+        and pattern.search(p.read_text(encoding="utf-8", errors="ignore"))
+    ]
+    assert offenders == []
+
+
+# ─── the decision review route ───────────────────────────────────────────────────────
+
+GRANTS: dict[str, frozenset[str] | None] = {}
+
+
+def _client(monkeypatch, approver: UserSchema, *, decision_type: str, created_by):
+    monkeypatch.setenv(rbac.SPECIALTY_FLAG, "1")
+    reviewed = []
+
+    async def evidence(decision_id, *, tenant_id=None):
+        return {
+            "authoritative": True,
+            "persisted": True,
+            "read_only": True,
+            "tenant_id": tenant_id,
+            "decision_id": decision_id,
+            "decision": {
+                "decision_id": decision_id,
+                "decision_type": decision_type,
+                "created_by": created_by,
+            },
+        }
+
+    async def review(decision_id, payload, *, tenant_id=None, reviewed_by=None):
+        reviewed.append(reviewed_by)
+        return {
+            "authoritative": True,
+            "persisted": True,
+            "decision_id": decision_id,
+            "previous_state": "pending_approval",
+            "state": "approved" if payload["action"] == "approve" else "rejected",
+            "tenant_id": tenant_id,
+            "review_id": "r1",
+            "reviewed_by": reviewed_by,
+            "reviewed_at": "2026-12-23T00:00:00Z",
+            "candidate_lineage_id": payload["candidate_lineage_id"],
+            "decision_value_digest": payload["decision_value_digest"],
+        }
+
+    @asynccontextmanager
+    async def no_pool(user):  # the grant read below does not use a connection
+        yield None
+
+    async def load(conn, user):  # stands for the server-side grant read (v317, by JWT sub)
+        user.specialties = GRANTS.get(user.user_id)
+        return user.specialties
+
+    monkeypatch.setattr(facade, "get_decision_agronomic_evidence", evidence)
+    monkeypatch.setattr(routes, "ds_review_decision", review)
+    monkeypatch.setattr(routes, "tenant_connection", no_pool)
+    monkeypatch.setattr(routes, "load_specialties", load)
+    app = FastAPI()
+    app.include_router(routes.router)
+    for route in routes.router.routes:
+        for dependency in route.dependant.dependencies:
+            if dependency.name == "user":
+                app.dependency_overrides[dependency.call] = lambda: approver
+    return TestClient(app), reviewed
+
+
+def _approve(client, action="approve", headers=None):
+    return client.post(
+        "/api/v1/decisions/dec_1/review",
+        json={
+            "action": action,
+            "candidate_lineage_id": "lin_1",
+            "decision_value_digest": "a" * 64,
+            "idempotency_key": "k1",
+            "policy_version": "p1",
+        },
+        headers=headers or {},
+    )
+
+
+def test_specialist_approval_passes_for_an_independent_holder(monkeypatch):
+    GRANTS.clear()
+    GRANTS["u-approver"] = frozenset({"irrigation"})
+    client, reviewed = _client(
+        monkeypatch, _user(), decision_type="irrigation_plan", created_by="u-recommender"
+    )
+    response = _approve(client)
+    assert response.status_code == 200, response.text
+    assert reviewed == ["u-approver"]
+
+
+def test_self_approval_of_a_specialist_decision_is_refused(monkeypatch):
+    GRANTS.clear()
+    GRANTS["u-approver"] = frozenset({"irrigation"})
+    client, reviewed = _client(
+        monkeypatch, _user(), decision_type="irrigation", created_by="U-Approver"
+    )
+    response = _approve(client)
+    assert response.status_code == 403
+    assert response.json()["detail"]["error"] == sa.SOD_SELF_APPROVAL
+    assert reviewed == []
+
+
+def test_unknown_creator_is_refused(monkeypatch):
+    GRANTS.clear()
+    GRANTS["u-approver"] = frozenset({"irrigation"})
+    client, reviewed = _client(monkeypatch, _user(), decision_type="irrigation", created_by=None)
+    assert _approve(client).json()["detail"]["error"] == sa.SOD_RECORDER_UNKNOWN
+    assert reviewed == []
+
+
+def test_missing_specialty_is_refused(monkeypatch):
+    GRANTS.clear()
+    GRANTS["u-approver"] = frozenset({"soil"})
+    client, reviewed = _client(monkeypatch, _user(), decision_type="irrigation", created_by="u-r")
+    response = _approve(client)
+    assert response.status_code == 403
+    assert response.json()["detail"] == {"error": sa.SPECIALTY_REQUIRED, "specialty": "irrigation"}
+    assert reviewed == []
+
+
+def test_unloaded_grants_are_refused(monkeypatch):
+    GRANTS.clear()  # load returns None: v317 absent
+    client, reviewed = _client(monkeypatch, _user(), decision_type="irrigation", created_by="u-r")
+    assert _approve(client).json()["detail"]["error"] == sa.SPECIALTY_NOT_LOADED
+    assert reviewed == []
+
+
+@pytest.mark.parametrize(
+    "header", ["X-User-Specialties", "X-Specialty", "X-User-Specialty", "X-Specialties"]
+)
+def test_a_client_specialty_header_is_not_honoured(monkeypatch, header):
+    GRANTS.clear()
+    GRANTS["u-approver"] = frozenset()
+    client, reviewed = _client(monkeypatch, _user(), decision_type="irrigation", created_by="u-r")
+    response = _approve(client, headers={header: "irrigation"})
+    assert response.status_code == 403
+    assert reviewed == []
+
+
+def test_type_without_a_specialty_is_left_to_decision_service(monkeypatch):
+    GRANTS.clear()
+    client, reviewed = _client(
+        monkeypatch, _user(), decision_type="recommendation", created_by="u-approver"
+    )
+    # decision-service keeps its own separation of duties (and single-operator exception).
+    assert _approve(client).status_code == 200
+    assert reviewed == ["u-approver"]
+
+
+def test_reject_needs_no_specialty(monkeypatch):
+    GRANTS.clear()
+    client, reviewed = _client(monkeypatch, _user(), decision_type="irrigation", created_by="u-a")
+    response = client.post(
+        "/api/v1/decisions/dec_1/review",
+        json={
+            "action": "reject",
+            "candidate_lineage_id": "lin_1",
+            "decision_value_digest": "a" * 64,
+            "idempotency_key": "k1",
+            "policy_version": "p1",
+        },
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_enforcement_off_reads_nothing_extra(monkeypatch):
+    GRANTS.clear()
+    client, reviewed = _client(monkeypatch, _user(), decision_type="irrigation", created_by=None)
+    monkeypatch.setenv(rbac.SPECIALTY_FLAG, "0")
+
+    async def must_not_read(*args, **kwargs):
+        raise AssertionError("enforcement off must not read the candidate")
+
+    monkeypatch.setattr(facade, "get_decision_agronomic_evidence", must_not_read)
+    assert _approve(client).status_code == 200
+
+
+def test_non_authoritative_candidate_read_fails_closed(monkeypatch):
+    GRANTS.clear()
+    GRANTS["u-approver"] = frozenset({"irrigation"})
+    client, reviewed = _client(monkeypatch, _user(), decision_type="irrigation", created_by="u-r")
+
+    async def other_tenant(decision_id, *, tenant_id=None):
+        return {"authoritative": True, "tenant_id": "someone-else", "decision_id": decision_id}
+
+    monkeypatch.setattr(facade, "get_decision_agronomic_evidence", other_tenant)
+    assert _approve(client).status_code == 503
+    assert reviewed == []

@@ -14,7 +14,13 @@ its own audit contract — this route only performs the single terminal transiti
 
 from __future__ import annotations
 
-from core.authorization import Permission
+from core.authorization import (
+    AuthorityRefused,
+    Permission,
+    require_distinct_approver,
+    require_specialty,
+    specialty_for_decision_type,
+)
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -27,6 +33,7 @@ from api.irrigation_engineering_workspace import (
     missing_manual_plan_constraints,
 )
 from api.platform_runtime import UserSchema, require_permission, tenant_connection
+from api.routers.rbac import load_specialties, specialty_enforcement_requested
 
 router = APIRouter()
 
@@ -111,6 +118,59 @@ async def get_decision_agronomic_evidence_boundary(
     return result
 
 
+async def _require_specialist_approval(decision_id: str, user: UserSchema) -> None:
+    """F180-N04 (ADR-0052), only while SAHOOL_SPECIALTY_ENFORCE is on: before an approval is
+    forwarded, read the candidate from its owner; if its decision type needs a specialty, the
+    approver must hold it (server-side grant, v317) and must not be the candidate's creator.
+
+    A type that needs no specialty is left to the role permission above and to decision-service's
+    own separation of duties (with its single-operator exception). A specialist sign-off has no
+    such exception: it is independent or it is not a sign-off. Unknown creator: refused."""
+    from api.decision_service_client import (
+        get_decision_agronomic_evidence as ds_get_decision_evidence,
+    )
+
+    try:
+        evidence = await ds_get_decision_evidence(
+            decision_id, tenant_id=str(user.tenant_id) if user.tenant_id else None
+        )
+    except HTTPException as exc:
+        if exc.status_code in _ENGINE_DOWN_CODES:
+            raise HTTPException(
+                status_code=503, detail="decision-service unavailable — approval not applied"
+            ) from exc
+        raise
+    decision = evidence.get("decision") if isinstance(evidence, dict) else None
+    if not (
+        evidence.get("authoritative") is True
+        and user.tenant_id is not None
+        and evidence.get("tenant_id") == str(user.tenant_id)
+        and evidence.get("decision_id") == decision_id
+        and isinstance(decision, dict)
+        and decision.get("decision_id") == decision_id
+    ):
+        raise HTTPException(
+            status_code=503, detail="non-authoritative candidate read — approval not applied"
+        )
+    required = specialty_for_decision_type(decision.get("decision_type"))
+    if required is None:
+        return
+    try:
+        async with tenant_connection(user) as conn:
+            await load_specialties(conn, user)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 — a failed grant read never reads as "granted"
+        raise HTTPException(
+            status_code=503, detail="specialty grants unavailable — approval not applied"
+        ) from exc
+    try:
+        require_specialty(user, required)
+        require_distinct_approver(decision.get("created_by"), user.user_id)
+    except AuthorityRefused as refused:
+        raise HTTPException(status_code=403, detail=refused.detail()) from None
+
+
 @router.post("/api/v1/decisions/{decision_id}/review")
 async def review_decision_candidate(
     decision_id: str,
@@ -123,6 +183,8 @@ async def review_decision_candidate(
     النقطة تفرض *مَن* يراجع (``DECISION_APPROVE``) وتُمرّر فقط؛ tenant من الـJWT، ``reviewed_by``
     من المستخدم. **fail-closed:** نجاحٌ بإثبات الخدمة فقط (آمِر مُدام، المستأجر والقرار والمراجِع
     والنَّسَب والبصمة مطابقة، state حالةُ الإجراء المطلوب)، وإلّا 503. لا تنفيذ."""
+    if req.action == "approve" and specialty_enforcement_requested():
+        await _require_specialist_approval(decision_id, user)
     payload = req.model_dump()  # كلُّ حقول الطلب، ومنها بصمةُ النسخة المعروضة ومفتاحُ عدم التكرار
     try:
         result = await ds_review_decision(
