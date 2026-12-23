@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "532bdf6c953a9e8f84c7854020527b5337a4ef45",
+  "measured_on": "79196176de5621a89c27b0d69ab79fedb3d6958b",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "a0fc2cb00615e2d0e68ef606e13e4688144b643ddf9fac4b0258e6d18160d996",
+  "measurement_input_digest": "ccf4f886e1e1e2e8d383998d24c6ae3f88657aa530d8e3e83d1432f64e7a89ee",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "67995860d3cef2b735b71c2c60a963e143b7dfb9b3a836524e278093d7b8908d",
+  "measurement_basis_digest": "efa9ceb7d14adcb9e1fe020f4f6411c949f7cae9cad4ea039b6ca04b5a806307",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -12,7 +12,7 @@
     },
     {
       "path": "agents/notification/agent.py",
-      "sha256": "4902de922e45924c27026cf923c52bc65ce79e3b474e42194c8a31f6c3ecb32a"
+      "sha256": "6f46e3039377d3f7febb19d5a8d70e58084afa461f4b9bc392b88e47940bfe3a"
     },
     {
       "path": "scripts/advisor_ndvi_projection.py",
@@ -68,7 +68,7 @@
     },
     {
       "path": "services/auth/main.py",
-      "sha256": "fe90e464479fe69c4d401d7af7f695eabacfe0c41b9330758df64acc29457738"
+      "sha256": "5a10b6ee0dc8db5222c04481791bda0404b51bd97c4d728bbd8b42b23a522d08"
     },
     {
       "path": "services/decision-service/observation_context.py",
@@ -87,12 +87,16 @@
       "sha256": "bf6da82335255da04cb19de56cc8ce329b03b9884d8c506346286c941d61232c"
     },
     {
+      "path": "services/field-management-service/fm_task_authority.py",
+      "sha256": "a33426ce080d4556a5595d24c0327f3cd44564e769f94d7716bddab0836917d8"
+    },
+    {
       "path": "services/field-management-service/fm_verification.py",
       "sha256": "e3489f7ca8d099b7f86f0944e7156a17044d57bf850733cf7769eceab0ff7c5d"
     },
     {
       "path": "services/field-management-service/main.py",
-      "sha256": "6284ad0b7bc2e9ebf9ce1b7eaa2f341672745d9e390f383e6344dfa42b94d662"
+      "sha256": "01a255f0bdce196bd969d145ae6f1e7566ca1e3bf23a89fff9fe3d46fe0f21bd"
     },
     {
       "path": "services/guardrails-engine/human_in_loop.py",
@@ -108,7 +112,7 @@
     },
     {
       "path": "services/mcp_servers/market_server.py",
-      "sha256": "35a08ae0c5b6526ac30c868af5ab9ee773a95cda6dad38f44a78f684f060a9bc"
+      "sha256": "b73b5feb111c9d12d26607e56827f35d885a3b7bef0715b9e7a446bebdaeca38"
     },
     {
       "path": "services/mcp_servers/shared/oauth_middleware.py",
@@ -299,6 +303,7 @@
     "app.current_role",
     "app.current_tenant",
     "app.current_tenant_id",
+    "app.current_user_id",
     "app.current_worker",
     "app.enforce_farm_scope",
     "app.tenant_id",

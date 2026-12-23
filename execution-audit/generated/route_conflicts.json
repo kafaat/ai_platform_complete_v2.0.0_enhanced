@@ -9,7 +9,7 @@
       "registrations": [
         {
           "function": "root",
-          "line": 305,
+          "line": 308,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/",
@@ -63,7 +63,7 @@
         },
         {
           "function": "contract",
-          "line": 281,
+          "line": 284,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/contract",
@@ -110,7 +110,7 @@
         },
         {
           "function": "legacy_health",
-          "line": 243,
+          "line": 246,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/health",
@@ -150,7 +150,7 @@
         },
         {
           "function": "health",
-          "line": 938,
+          "line": 967,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/health",
@@ -293,7 +293,7 @@
         },
         {
           "function": "healthz",
-          "line": 238,
+          "line": 241,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/healthz",
@@ -349,7 +349,7 @@
         },
         {
           "function": "health",
-          "line": 938,
+          "line": 967,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/healthz",
@@ -675,7 +675,7 @@
         },
         {
           "function": "readyz",
-          "line": 248,
+          "line": 251,
           "method": "GET",
           "module": "services/field-management-service/main.py",
           "path": "/readyz",
@@ -731,7 +731,7 @@
         },
         {
           "function": "readyz",
-          "line": 951,
+          "line": 980,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/readyz",
@@ -977,7 +977,7 @@
         },
         {
           "function": "mcp_tools_list",
-          "line": 762,
+          "line": 791,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools",
@@ -1016,7 +1016,7 @@
       "registrations": [
         {
           "function": "api_search_products",
-          "line": 869,
+          "line": 898,
           "method": "GET",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/products",
@@ -1132,7 +1132,7 @@
         },
         {
           "function": "mcp_tools_call",
-          "line": 816,
+          "line": 845,
           "method": "POST",
           "module": "services/mcp_servers/market_server.py",
           "path": "/v1/mcp/tools/call",
@@ -1214,8 +1214,8 @@
   "hard_conflict_count": 0,
   "hard_conflicts": [],
   "production_certified": false,
-  "route_count": 1169,
-  "route_inventory_sha256": "4835daaa9ec1e166ba23b3b59512a3922897a5ab696168cbf346c7926b118ada",
+  "route_count": 1171,
+  "route_inventory_sha256": "dd0d612acc5cb16642ae25ee1b737a2c357639db07cfab739d3f3866967e6ed0",
   "runtime_verified": false,
   "schema_version": 1
 }

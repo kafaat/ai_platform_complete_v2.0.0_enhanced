@@ -117,6 +117,10 @@ async def _journey(monkeypatch) -> dict:
 
     pool = await asyncpg.create_pool(DSN, min_size=1, max_size=4, setup=setup)
     monkeypatch.setattr(main, "_DB_POOL", pool)
+    # DATA-01 PR-2: the task is written by its owner, field-management-service.
+    from tests_v9.field_task_owner_inprocess import install as _owner_in_process
+
+    _owner_in_process(monkeypatch, DSN, role)
     # The per-client minute window is shared by every test in the process; this journey
     # must not spend it for the live tests that follow (as test_farm_access_scope_live_pg).
     monkeypatch.setattr(main, "_RATE_LIMIT_PER_MIN", 0, raising=False)
@@ -232,8 +236,18 @@ async def _journey(monkeypatch) -> dict:
             out["counts_after_refusals"] = await counts()
             out["task_inside"] = await post(task, field_id, INSIDE, operation="spraying")
             out["stored_task"] = await owner.fetchrow(
-                "SELECT field_id, status FROM field_tasks WHERE tenant_id = $1::uuid", tenant
+                "SELECT task_id::text AS task_id, field_id, status FROM field_tasks"
+                " WHERE tenant_id = $1::uuid",
+                tenant,
             )
+            # DATA-01 B1: the weather save relays the owner's TASK_CREATED into events itself.
+            out["task_events"] = [
+                r["event_type"]
+                for r in await owner.fetch(
+                    "SELECT event_type FROM events WHERE entity_type = 'task' AND entity_id = $1",
+                    out["stored_task"]["task_id"] if out["stored_task"] else "",
+                )
+            ]
             out["field_id"] = field_id
     finally:
         main.app.dependency_overrides.pop(main.get_current_user, None)
@@ -276,3 +290,4 @@ def test_weather_saves_check_the_point_against_the_field_geometry(monkeypatch):
     assert out["task_inside"][0] == 200, out["task_inside"]
     assert out["stored_task"]["field_id"] == out["field_id"]
     assert out["stored_task"]["status"] == "pending"
+    assert out["task_events"] == ["task.created"]

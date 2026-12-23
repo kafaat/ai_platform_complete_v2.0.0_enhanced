@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 983,
+      "evidence_count": 984,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -235,6 +235,7 @@
         "services/edge-inference/tests/test_model_artifact_gate_endpoints.py",
         "services/field-management-service/fm_gateway.py",
         "services/field-management-service/fm_scouting_drafts.py",
+        "services/field-management-service/fm_task_authority.py",
         "services/field-management-service/fm_task_inspection.py",
         "services/field-management-service/fm_verification.py",
         "services/field-management-service/fm_verification_client.py",
@@ -3196,7 +3197,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 494,
+      "evidence_count": 497,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3342,9 +3343,11 @@
         "services/edge-inference/sync_service.py",
         "services/field-management-service/fm_scouting_drafts.py",
         "services/field-management-service/fm_scouting_tasks.py",
+        "services/field-management-service/fm_task_authority.py",
         "services/field-management-service/fm_verification.py",
         "services/field-management-service/fm_verification_store.py",
         "services/field-management-service/main.py",
+        "services/field-management-service/test_fm_task_authority_live_pg.py",
         "services/field-management-service/tests/test_field_management_service_contract.py",
         "services/field-management-service/tests/test_scouting_tasks_unit.py",
         "services/indicators-service/observation_drain.py",
@@ -3706,6 +3709,7 @@
         "shared/enterprise_gis/phase8_global_scale.py",
         "shared/farmland_water/__init__.py",
         "shared/farmland_water/review.py",
+        "shared/field_task_rules.py",
         "shared/iot_execution_runtime.py",
         "shared/nats_stream_contract.py",
         "shared/notification_consumers.py",
@@ -3827,7 +3831,7 @@
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_commissioning_runtime.py"
       ],
-      "source_evidence_count": 983,
+      "source_evidence_count": 984,
       "target_evidence_count": 641,
       "static_supported": true,
       "runtime_verified": false
@@ -4319,7 +4323,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 77,
-      "target_evidence_count": 494,
+      "target_evidence_count": 497,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4329,5 +4333,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "79ef5ace49fe3043a1dbe97855ca54b0f180d6fa825ef82d58c33813be97bc37"
+  "content_sha256": "3b3bfc5cd842a975537dc43680cf5165c61f078d5034981ad6968801cde65da6"
 }

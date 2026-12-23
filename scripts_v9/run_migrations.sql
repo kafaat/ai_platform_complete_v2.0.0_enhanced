@@ -743,9 +743,11 @@
 \i migrations/v313_notification_delivery_claims.sql
 \echo '═══ 299. v314_auth_audit_log.sql ═══'
 \i migrations/v314_auth_audit_log.sql
-\echo '═══ 300. v309_weather_registration_per_tenant.sql ═══'
+\echo '═══ 300. v315_field_task_event_outbox.sql ═══'
+\i migrations/v315_field_task_event_outbox.sql
+\echo '═══ 301. v309_weather_registration_per_tenant.sql ═══'
 \i migrations/v309_weather_registration_per_tenant.sql
-\echo '═══ 301. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 302. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 302. v206_rls_final_hardening.sql ═══'
+\echo '═══ 303. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql
