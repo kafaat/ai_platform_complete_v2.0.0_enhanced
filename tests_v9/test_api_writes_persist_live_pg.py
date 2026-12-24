@@ -495,6 +495,9 @@ def test_a_recommendation_is_decided_on_the_stored_farm_of_its_field(monkeypatch
             assert await ask(live, live.field_id, "") == (200, True)
             assert await ask(live, their_field, "", role="owner") == (200, True)
             assert stored == [mine, mine, theirs]
+            # ADR-0053 states it: an unknown field is refused for everyone but the owner.
+            assert await ask(live, "no-such-field", "") == (404, "field_not_found")
+            assert await ask(live, "no-such-field", "", role="owner") == (200, True)
         finally:
             await live.owner.execute("DELETE FROM farm_access_grants WHERE farm_id = $1", mine)
             await live.owner.execute(

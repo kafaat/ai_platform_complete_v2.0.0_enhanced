@@ -382,18 +382,26 @@ def test_production_needs_a_signed_approver_whatever_the_flag_says(review, monke
     assert reviewers == []
 
 
-def test_one_specialty_switch_reaches_the_platform_and_decision_service():
-    """The platform checks the specialty, decision-service the separation of duties (ADR-0052):
-    a switch that reached one of them would skip the other check silently."""
+@pytest.mark.parametrize(
+    ("flag", "helm_key", "second"),
+    [
+        ("SAHOOL_SPECIALTY_ENFORCE", "specialtyEnforce", "sahool-decision-service"),
+        ("SAHOOL_FARM_SCOPE_ENFORCE", "farmScopeEnforce", "sahool-field-management"),
+    ],
+)
+def test_one_switch_reaches_the_platform_and_the_other_enforcing_service(flag, helm_key, second):
+    """The platform checks the specialty and decision-service the separation of duties (ADR-0052);
+    the platform and field-management-service each check the farm scope of their own routes
+    (ADR-0053): a switch that reached one of them would skip the other check silently."""
     import yaml
 
-    flag, services = "SAHOOL_SPECIALTY_ENFORCE", ("sahool-platform", "sahool-decision-service")
+    services = ("sahool-platform", second)
     compose = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))
     assert {compose["services"][s]["environment"].get(flag) for s in services} == {
-        "${SAHOOL_SPECIALTY_ENFORCE:-0}"
+        f"${{{flag}:-0}}"
     }
     values = yaml.safe_load((ROOT / "helm/sahool/values.yaml").read_text(encoding="utf-8"))
-    assert values["global"]["specialtyEnforce"] is False
+    assert values["global"][helm_key] is False
     template = (ROOT / "helm/sahool/templates/deployments.yaml").read_text(encoding="utf-8")
     assert f'(list "{services[0]}" "{services[1]}")' in template and f"- name: {flag}" in template
 
@@ -424,6 +432,176 @@ def test_the_platform_approver_is_the_signed_user_of_the_request(platform_path, 
     with pytest.raises(HTTPException) as refused:
         _approver_identity(_request(None), user)
     assert refused.value.status_code == 401
+
+
+@pytest.mark.parametrize("action", ["approve", "reject"])
+def test_the_platform_hands_decision_service_the_approvers_own_token(
+    platform_path, monkeypatch, action
+):
+    """decision-service verifies the approver's signature itself, so it must be sent the token."""
+    import asyncio
+
+    from api.routers.rbac import SPECIALTY_FLAG, signed_review_approver
+    from core.canonical_schemas import UserRole, UserSchema
+
+    monkeypatch.delenv("JWT_PUBLIC_KEY", raising=False)
+    monkeypatch.delenv(SPECIALTY_FLAG, raising=False)
+    user = UserSchema(user_id="expert-1", tenant_id=TENANT, role=UserRole.AGRONOMIST, name_ar="u")
+    token = _token("expert-1")
+    approver, forwarded = asyncio.run(signed_review_approver(_request(token), user, "d-1", action))
+    assert (approver.user_id, forwarded) == ("expert-1", {"approver_authorization": token})
+
+
+def test_helm_carries_every_assertion_key_rotation_compose_does():
+    """A receiver whose previous key compose can pass must be able to receive it in the chart too."""
+    import yaml
+
+    suffix = "_TENANT_ASSERTION_PREVIOUS_KEY"
+    compose = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))
+    values = yaml.safe_load((ROOT / "helm/sahool/values.yaml").read_text(encoding="utf-8"))
+    refs, receivers = values["global"]["optionalSecretRefs"], set()
+    for service, spec in compose["services"].items():
+        for name in spec.get("environment") or {}:
+            if not name.endswith(suffix) or service not in values["workloads"]:
+                continue
+            workload = values["workloads"][service]
+            assert refs[workload["optionalSecretEnv"][name]] == "", (service, name)
+            assert workload["env"][f"{name}_ID"] == "previous", (service, name)
+            assert name.removesuffix("_PREVIOUS_KEY") + "_KEY" in workload["secretEnv"], name
+            receivers.add(service)
+    assert receivers == {
+        "sahool-platform",
+        "sahool-field-management",
+        "sahool-knowledge-graph",
+        "sahool-rag-retrieval",
+    }
+
+
+@pytest.mark.parametrize("path", ["nginx/nginx.v9.conf", "helm/sahool/files/gateway/routes.conf"])
+def test_both_gateways_hand_the_graph_the_users_token(path):
+    """The graph verifies the user's own token (ADR-0053): without it every gateway user is 401."""
+    config = (ROOT / path).read_text(encoding="utf-8")
+    block = re.search(r"^\s*location /api/knowledge-graph/ \{$(.*?)^\s*\}$", config, re.S | re.M)[1]
+    lines = [line.strip() for line in block.splitlines()]
+    cookie = lines.index('if ($cookie_sahool_at) { set $fwd_auth "Bearer $cookie_sahool_at"; }')
+    sent = [line for line in lines if re.match(r"proxy_set_header\s+Authorization\s", line)]
+    assert sent == ["proxy_set_header Authorization $fwd_auth;"], (path, sent)
+    assert cookie < lines.index(sent[0]), "the cookie user has no token before the bridge"
+
+
+# ── the platform as the client of the task owner ─────────────────────────────────────────────
+@pytest.fixture
+def owner_answers(platform_path, monkeypatch):
+    """Point the platform's owner client at a transport that answers ``(status, body)``."""
+    from api.routers import tasks
+
+    monkeypatch.setenv("FIELD_SERVICE_URL", "http://field-management")
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", SERVICE_TOKEN)
+    monkeypatch.setenv("FIELD_SERVICE_TENANT_ASSERTION_KEY", "f" * 42)
+    real, sent = httpx.AsyncClient, []
+
+    def answer(status: int, body: dict):
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent.append(request)
+            return httpx.Response(status, json=body)
+
+        monkeypatch.setattr(
+            tasks.httpx,
+            "AsyncClient",
+            lambda **_kw: real(transport=httpx.MockTransport(handler)),
+        )
+        return tasks, sent
+
+    return answer
+
+
+def _weather_request(**changes):
+    from api.routers.weather import WeatherTaskFromPlanRequest
+
+    fields = {"field_id": "f-1", "lat": 15.302, "lon": 44.202, "notes": "n", **changes}
+    return WeatherTaskFromPlanRequest(**fields)
+
+
+_DRAFT = {
+    "field_id": "f-1",
+    "task_type": "spraying",
+    "priority": 2,
+    "recommended_date": "2026-12-24",
+    "estimated_duration_min": 60,
+    "estimated_cost_usd": None,
+    "assigned_to": None,
+    "notes": "n",
+    "source_event_type": "weather.operation_plan",
+    "source_agent": "weather-engine",
+}
+
+
+@pytest.mark.parametrize(
+    ("owner", "platform", "detail"),
+    [
+        (404, 404, {"code": "field_not_found"}),
+        (409, 409, {"code": "point_outside_field"}),
+        (422, 422, {"code": "bad_request"}),
+        # The owner refusing the platform itself, or failing, is an outage and not the user's fault.
+        (401, 503, "field_task_owner_http_401"),
+        (403, 503, "field_task_owner_http_403"),
+        (500, 503, "field_task_owner_http_500"),
+    ],
+)
+def test_the_owners_refusal_of_a_weather_task_keeps_its_status(
+    owner_answers, owner, platform, detail
+):
+    from types import SimpleNamespace
+
+    tasks, sent = owner_answers(owner, {"detail": detail})
+    user = SimpleNamespace(tenant_id=TENANT)
+    # No connection: a refusal reads and writes nothing in the platform's database.
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(tasks.create_weather_task(None, user, _weather_request(), _DRAFT, "k-1"))
+    assert (refused.value.status_code, refused.value.detail) == (platform, detail)
+    assert len(sent) == 1, "refused, and not asked again"
+
+
+def test_the_clients_idempotency_key_reaches_the_task_owner(owner_answers):
+    from types import SimpleNamespace
+
+    tasks, sent = owner_answers(409, {"detail": {"code": "point_outside_field"}})
+    user = SimpleNamespace(tenant_id=TENANT)
+    for client_key in ("k-1", "k-2", "k-1", None, " "):
+        with pytest.raises(HTTPException):
+            asyncio.run(
+                tasks.create_weather_task(None, user, _weather_request(), _DRAFT, client_key)
+            )
+    one, two, again, absent, blank = [r.headers["idempotency-key"] for r in sent]
+    assert one == again and len({one, two, absent}) == 3 and absent == blank
+
+
+# ── the farm scope of a request the platform cannot check ────────────────────────────────────
+def _scoped_request(role: str, farm_id: str):
+    from types import SimpleNamespace
+
+    from core.canonical_schemas import UserRole, UserSchema
+
+    user = UserSchema(user_id="u-1", tenant_id=TENANT, role=UserRole(role), name_ar="u")
+    return user, SimpleNamespace(farm_id=farm_id, field_id="f-1")
+
+
+def test_without_a_database_a_request_that_names_no_farm_is_refused(platform_path, monkeypatch):
+    """An omitted farm must not become "not farm-scoped" because the field cannot be looked up."""
+    from api import farm_scope, platform_runtime
+
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)
+
+    def ask(role: str, farm: str):
+        return asyncio.run(farm_scope.on_the_fields_farm(*_scoped_request(role, farm)))
+
+    for role in ("manager", "agronomist", "worker"):
+        with pytest.raises(HTTPException) as refused:
+            ask(role, "")
+        assert (refused.value.status_code, refused.value.detail) == (503, "farm_scope_unavailable")
+    # A named farm goes on: the core refuses it while the scope was not loaded from the server.
+    assert ask("manager", "farm-1").farm_id == "farm-1"
+    assert ask("owner", "").farm_id == ""
 
 
 def test_helm_lets_the_platform_reach_the_task_owner():
