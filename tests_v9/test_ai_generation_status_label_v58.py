@@ -76,16 +76,28 @@ async def test_chat_reports_why_no_generated_answer_was_published(
     assert UNCHECKED_TEXT not in response["answer_ar"]
 
 
+EXTERNAL_TEXT = {"policy_mode": "full_external", "external_llm_allowed": True}
+
+
 @pytest.mark.parametrize(
-    ("restrictions", "expected", "attempts"),
+    ("provider", "restrictions", "expected", "attempts"),
     [
-        ({"allowed_providers": ["vllm"]}, "provider_not_in_tenant_allowlist", 0),
-        ({"allowed_models": ["different"]}, "model_not_in_tenant_allowlist", 0),
-        ({"allowed_providers": ["ollama"], "allowed_models": ["fixture"]}, None, 1),
+        ("local", {"allowed_providers": ["vllm"]}, "provider_not_in_tenant_allowlist", 0),
+        ("local", {"allowed_providers": [" TTS:EDGE_TTS "]}, None, 1),
+        ("local", {"allowed_models": ["different"]}, "model_not_in_tenant_allowlist", 0),
+        ("local", {"allowed_providers": ["ollama"], "allowed_models": ["fixture"]}, None, 1),
+        # The mode allows external text; the list names only the tenant's own model.
+        (
+            "anthropic",
+            {**EXTERNAL_TEXT, "allowed_providers": ["local"]},
+            "provider_not_in_tenant_allowlist",
+            0,
+        ),
+        ("anthropic", {**EXTERNAL_TEXT, "allowed_providers": ["claude"]}, None, 1),
     ],
 )
 async def test_chat_uses_owner_restrictions_before_contacting_the_provider(
-    monkeypatch, restrictions, expected, attempts
+    monkeypatch, provider, restrictions, expected, attempts
 ):
     from types import SimpleNamespace
 
@@ -114,7 +126,7 @@ async def test_chat_uses_owner_restrictions_before_contacting_the_provider(
     monkeypatch.setattr(
         runtime.ai_generation,
         "resolve_generation",
-        lambda _: SimpleNamespace(provider="local", model="fixture"),
+        lambda _: SimpleNamespace(provider=provider, model="fixture"),
     )
     generate = AsyncMock(return_value=None)
     monkeypatch.setattr(runtime.ai_generation, "generate", generate)

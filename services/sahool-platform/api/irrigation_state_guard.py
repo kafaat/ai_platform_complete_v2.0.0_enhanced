@@ -18,10 +18,13 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 
 from fastapi import HTTPException
 
+from api.irrigation_commissioning_runtime import newest_commissioning_records
+from shared import automatic_irrigation_run as automatic_run
 from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
 from shared.contracts.soil.moisture_policy import WATER_LEDGER_MAX_AGE_HOURS
 
@@ -343,6 +346,162 @@ async def persist_manual_specification(conn, source: dict, user_id: str) -> None
         source["specification_digest"],
         user_id,
     )
+
+
+@contextmanager
+def named_conflict():
+    """A ``ValueError`` that names an evidence problem is this request's 409, under that name."""
+    try:
+        yield
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+# ── Automatic run (ADR-0060): what the records hold about the field, its valve and its flow ──
+_FIELD_AREA_SQL = "SELECT area_ha FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid"
+_FIELD_VALVES_SQL = """
+SELECT v.valve_id, v.device_id,
+       (SELECT count(*) FROM irrigation_valves o
+         WHERE o.tenant_id = v.tenant_id AND o.device_id = v.device_id)::int AS valves_on_device,
+       -- Since when this valve, field and actuator belong together (v321; before it, the row's age).
+       GREATEST(v.created_at, (to_jsonb(v)->>'binding_changed_at')::timestamptz) AS bound_since
+  FROM irrigation_valves v
+ WHERE v.field_id = $1 AND v.tenant_id = $2::uuid
+ ORDER BY v.valve_id
+"""
+# The newest metered run of this valve: its actuator, on its field, begun after the two were joined
+# (a run names the actuator, which may have moved another valve before), and long enough to show a
+# flow. ``irrigation_valves.flow_rate_lpm`` and
+# ``fields.flow_rate_m3h`` are typed by hand and prove nothing, so they are never read here. The
+# volume is read from the snapshot: the truth's ``actual_volume_m3`` column is not written.
+_VALVE_METERED_RUN_SQL = """
+SELECT r.id::text AS run_id, r.field_id, r.actuator_device_id,
+       t.snapshot->>'volume_quality' AS volume_quality,
+       (t.snapshot->>'actual_volume_m3')::float8 AS volume_m3,
+       t.actual_runtime_minutes AS runtime_minutes, t.actual_end_at AS measured_at,
+       t.as_applied_digest::text AS as_applied_digest
+  FROM canonical_as_applied_irrigation_truths t
+  JOIN as_applied_irrigation_runs r ON r.tenant_id = t.tenant_id AND r.id = t.run_id
+ WHERE t.tenant_id = $1::uuid AND r.field_id = $2 AND r.actuator_device_id = $3
+   AND r.application_profile = 'fixed_block_valve'
+   AND t.status = 'verified' AND t.verification_status = 'verified'
+   AND t.snapshot->>'volume_quality' = $4 AND t.actual_end_at IS NOT NULL
+   AND t.actual_start_at > $5
+   AND t.actual_runtime_minutes >= $6 AND (t.snapshot->>'actual_volume_m3')::float8 >= $7
+ ORDER BY t.actual_end_at DESC, t.created_at DESC
+ LIMIT 1
+"""
+
+
+async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
+    """The recorded efficiency, area, valves and flow evidence; nothing assumed for what is absent.
+
+    The flow evidence is the newest of two kinds: a metered run of the valve's actuator, and an
+    approved commissioning test of the valve (v321). An older proof never answers for a newer one
+    that expired. The soak is the newest record for the field; withdrawn, there is none.
+    """
+    area = await conn.fetchval(_FIELD_AREA_SQL, field_id, tenant_id)
+    valves = [dict(row) for row in await conn.fetch(_FIELD_VALVES_SQL, field_id, tenant_id)]
+    records = await newest_commissioning_records(conn, tenant_id, field_id)
+    proofs = []
+    if len(valves) == 1 and valves[0]["device_id"]:
+        run = await conn.fetchrow(
+            _VALVE_METERED_RUN_SQL,
+            tenant_id,
+            field_id,
+            valves[0]["device_id"],
+            automatic_run.FLOW_VOLUME_QUALITY,
+            valves[0]["bound_since"],
+            automatic_run.FLOW_RUN_MIN_MINUTES,
+            automatic_run.FLOW_RUN_MIN_M3,
+        )
+        test = records["flow"].get(valves[0]["valve_id"])
+        if test is not None:
+            proofs.append(
+                {
+                    "kind": "commissioning_test",
+                    "test_id": test.record_id,
+                    "valve_id": test.valve_id,
+                    "field_id": test.field_id,
+                    "actuator_device_id": test.actuator_device_id,
+                    "instrument": test.instrument,
+                    "volume_m3": test.measured_volume_m3,
+                    "duration_sec": test.duration_sec,
+                    "measured_at": test.tested_at,
+                    "recorded_by": test.recorded_by,
+                    "approved_by": test.approved_by,
+                    "test_digest": test.content_digest,
+                    "in_force": test.state == "in_force",
+                }
+            )
+        if run is not None:
+            proofs.append({"kind": "metered_run", "valve_id": valves[0]["valve_id"], **dict(run)})
+    # The newest one speaks. A withdrawn test newer than a metered run leaves no proof: that run is
+    # what somebody chose to measure again, perhaps after the valve was changed.
+    evidence = max(proofs, key=lambda proof: proof["measured_at"], default=None)
+    if evidence is not None and not evidence.pop("in_force", True):
+        evidence = None
+    if evidence is not None:
+        evidence["measured_at"] = evidence["measured_at"].isoformat()
+    soak = records["soak"].get(field_id)
+    return {
+        "application_efficiency": await field_application_efficiency(conn, field_id),
+        "irrigated_area_ha": None if area is None else float(area),
+        "valves": valves,
+        "flow_evidence": evidence,
+        "soak_evidence": None
+        if soak is None or soak.state != "in_force"
+        else {
+            "record_id": soak.record_id,
+            "field_id": soak.field_id,
+            "soak_sec": soak.soak_sec,
+            "set_by": soak.recorded_by,
+            "set_at": soak.recorded_at.isoformat(),
+            "reason": soak.reason,
+            "record_digest": soak.content_digest,
+        },
+    }
+
+
+async def seal_automatic_source(connect, intent, *, tenant_id: str, field_id: str, **water) -> dict:
+    """Read the run's equipment and seal its numbers, or refuse by name (409)."""
+    from api.irrigation_engineering_workspace import build_automatic_source
+
+    async with connect() as conn:
+        equipment = await recorded_run_equipment(conn, tenant_id, field_id)
+    with named_conflict():
+        return build_automatic_source(
+            intent=intent, tenant_id=tenant_id, field_id=field_id, equipment=equipment, **water
+        )
+
+
+async def changed_run_evidence(connect, source: dict, *, tenant_id: str, field_id: str) -> list:
+    """What a sealed run rests on that the records no longer say: withdrawn, replaced or changed.
+
+    Read when somebody approves the run, not when it is planned or opened. No lock: a withdrawal
+    committed after this read is not seen here.
+    """
+    from api.irrigation_engineering_workspace import _sealed, _single_valve, digest
+
+    async with connect() as conn:
+        equipment = await recorded_run_equipment(conn, tenant_id, field_id)
+    flow, soak = equipment["flow_evidence"], equipment["soak_evidence"]
+    flow = flow and digest(_sealed(flow, automatic_run.FLOW_EVIDENCE_KEYS[flow["kind"]]))
+    soak = soak and digest(_sealed(soak, automatic_run.SOAK_EVIDENCE_KEYS))
+    try:
+        valve = _single_valve(equipment["valves"])
+    except ValueError:
+        valve = None
+    holds = {
+        "irrigated_area_ha": equipment["irrigated_area_ha"] == source.get("irrigated_area_ha"),
+        "application_efficiency": equipment["application_efficiency"]
+        == source.get("application_efficiency"),
+        "valve": valve == (source.get("valve_id"), source.get("actuator_device_id")),
+        "flow_evidence": flow is not None and flow == source.get("flow_evidence_digest"),
+        # One opening uses no soak: none was sealed, and none has to be in force.
+        "soak_evidence": source.get("soak_evidence_digest") in (None, soak),
+    }
+    return [name for name, still in holds.items() if not still]
 
 
 #: Half the last digit of ``fields.irrigation_efficiency_pct`` (NUMERIC(5,2) percent), as a

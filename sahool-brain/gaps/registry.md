@@ -11369,6 +11369,18 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** المسار `POST /api/v1/irrigation/water-sources/{source_id}/quality-samples` في `services/sahool-platform/api/routers/irrigation.py` (كاتب WAT-11 المخوَّل، #2001). لا مستدعٍ له في `frontend/src` ولا في `mobile`.
 - **الأثر:** نتيجة المختبر تُسجَّل اليوم عبر الواجهة البرمجيّة وحدها، فلا يستطيع المهندس الزراعيّ إدخالها من الواجهة.
 - **شرط القبول:** نموذج في صفحة مصدر الماء يرسل العيّنة ويعرض رفض الخادم (تعارض SAR، أو تاريخ غير معقول، أو درجة قرار بلا مختبر وتقرير) كما هو، مع اختبار واجهة.
+
+## F180-N06 — تحديث 2026-12-24: القرارات ومراجعتها والريّ اليدويّ
+
+- **الحالة:** open — مُنفَّذ في الشيفرة على فرع محلّيّ غير مدموج، والمفتاح مطفأ، ولم يُقَس في الإنتاج. المسارات وجوابُ كلٍّ منها في [ADR-0053](../../docs/adr/ADR-0053-signed-tenant-on-internal-paths-and-server-farm-scope.md).
+- **المصدر:** قياس مراجع [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038) على `d0eea6ed3`، والشاهد `tests_v9/test_farm_scope_decisions_live_pg.py`.
+- **يبقى مفتوحاً قبل تشغيل المفتاح:** جداول الريّ والصمّامات، و`recommendations`/`recommendation_outcomes`، وأدلّة المعايرة الإقليميّة، ودفتر المزامنة، وقصّ `decision-service` عند 200 قرار قبل سؤال المزرعة.
+
+## F180-N06 — تحديث ثانٍ 2026-12-24: قُرّاء الأحداث والاتّصال المُمسَك
+
+- **الحالة:** open — مُنفَّذ في الشيفرة على فرع غير مدموج، والمفتاح مطفأ، ولم يُقَس في الإنتاج.
+- **المصدر:** مراجعة `f41f525e4` (متابعة [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038))، والشاهد `tests_v9/test_farm_scope_decisions_live_pg.py`.
+- **يبقى مفتوحاً أيضاً قبل تشغيل المفتاح:** قوائم الأحداث الفاشلة في `services/sahool-platform/api/routers/admin.py`، ومساحة العمل في `services/remote-sensing-workspace-bff/main.py`، وتاريخ الكيانات التي لا تُسمّي أحداثُها حقلاً، وأجوبة 409 التي تسبق مقارنة القرار في `decision-service`.
 ## ACTUATOR-OPEN-WITHOUT-DURATION-01 — فتح الصمّام بلا مدّة محدودة (تحديث 2026-12-23 بالإلحاق)
 
 - **الحالة:** open — الإصلاح منفَّذ على الفرع المحلّيّ `claude/valve-open-requires-duration-20261223` (بلا طلب دمج بعد) بتعليمات المالك 2026-12-23. والقرار في [ADR-0048](../../docs/adr/ADR-0048-valve-open-requires-bounded-duration.md). لا تنتقل إلى fixed قبل الدمج.
@@ -11412,6 +11424,12 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **ما صار:** كلّ فتحٍ مُرسَل يُقارَن وقتُ طلبه بكلّ إغلاقٍ للجهاز نفسه: صفوف السجلّ، وذاكرة العمليّة، وجواب خدمة القرار عند المطالبة. وإن سبقه إغلاقٌ أثناء نشره أُرسل إغلاقٌ بعده. والإغلاق الذي لم يُرسَل يبقى بلا إيصال ويُعاد في كلّ دورة. وحمولته على السلك فارغة. التنفيذ في [`actuator_runtime.py`](../../services/actuator-service/actuator_runtime.py) و[`persistence.py`](../../services/decision-service/persistence.py).
 - **ما بقي قبل التفعيل:** تنبيهٌ على إغلاقٍ تجاوز عمر طلبه (3600 ثانية افتراضاً) بلا إيصال، ومزامنة الساعات، ونشرُ خدمة المشغّل بكلّ نسخها قبل خدمة القرار. وإغلاقٌ يدويّ أُرسل والقاعدة متوقّفة ثمّ أُعيد تشغيل الخدمة قبل عودتها لا يعرفه أحد. والقبول الميدانيّ NOT VERIFIED.
 
+## F180-N06 — تحديث ثالث 2026-12-24: شرطان قبل المفتاح، وشرطٌ على مستهلك المهامّ
+
+- **الحالة:** open — مُنفَّذ في الشيفرة على فرع غير مدموج، والمفتاح مطفأ، ولم يُقَس في الإنتاج.
+- **المصدر:** إعادة مراجعة `e0541d7b2` (متابعة [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038))، والنصّ في [ADR-0053](../../docs/adr/ADR-0053-signed-tenant-on-internal-paths-and-server-farm-scope.md).
+- **شرطٌ قبل تشغيل المفتاح:** إغلاق `services/remote-sensing-workspace-bff/main.py` وقوائم الأحداث الفاشلة ومسارات إعادتها في `services/sahool-platform/api/routers/admin.py`.
+- **شرطٌ مستقلّ عن المفتاح:** لا يُستهلَك طلب تنفيذ من نوع `task` حتى يأخذ المستهلِك الحقلَ من القرار؛ `decision-service` لا يقارن حقلَه بحقل القرار كما يفعل لـ`equipment`. ولا مستهلِك له اليوم.
 ## ACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01 — مكانٌ في مجمّع الاتصالات يضيع حين تصمت القاعدة أثناء الإعادة (تحديث 2026-12-24 بالإلحاق)
 
 - **الحالة:** أُصلح في الفرع `claude/actuator-pool-place-20261224`، ولم يُدمَج بعد. لا نشر.

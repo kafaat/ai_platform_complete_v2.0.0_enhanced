@@ -27,6 +27,7 @@ from core.crop_cards.loader import crop_diseases
 from core.engines.fao56 import salinity_stress_ks as _salinity_stress_ks
 from core.season_phenology import resolve_crop_id
 from core.thresholds import SALINITY_MODERATE_ECE as _SALINITY_MODERATE_ECE
+from fastapi import HTTPException
 
 from api.water_balance import (
     CROP_UNKNOWN_LIMITATION,
@@ -639,6 +640,48 @@ def _weather_runtime_smoke_plan() -> dict:
             "cd frontend && npm run e2e:weather-smoke -- --project=chromium",
         ],
     }
+
+
+async def _refuse_point_outside_field(conn, user, field_id: str, lat: float, lon: float) -> None:
+    """The clicked point must lie in the tenant's stored field geometry (PostGIS ``ST_Covers``).
+
+    The map sends the point from the click and the field from the selection; nothing tied
+    them. Unknown field ⇒ 404; no stored geometry ⇒ 422 (cannot be verified); outside ⇒ 422.
+    """
+    row = await conn.fetchrow(
+        """SELECT geom IS NOT NULL AS has_geometry,
+                  ST_Covers(geom, ST_SetSRID(ST_MakePoint($3, $4), 4326)) AS covers
+             FROM fields
+            WHERE field_id = $1 AND tenant_id = $2::uuid""",
+        field_id,
+        str(user.tenant_id),
+        float(lon),
+        float(lat),
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"reason_code": "field_not_found", "message_ar": "الحقل غير موجود."},
+        )
+    if not row["has_geometry"]:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "reason_code": "field_geometry_missing",
+                "message_ar": "لا توجد حدود محفوظة لهذا الحقل؛ لا يمكن التحقّق من النقطة.",
+            },
+        )
+    if row["covers"] is not True:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "reason_code": "point_outside_field",
+                "message_ar": "النقطة المختارة خارج حدود الحقل؛ لا يُحفَظ شيء.",
+                "field_id": field_id,
+                "lat": lat,
+                "lon": lon,
+            },
+        )
 
 
 async def task_exists_under(conn, user, key: str) -> bool:
