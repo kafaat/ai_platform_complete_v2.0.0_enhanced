@@ -926,24 +926,14 @@ async def line():
         yield line
 
 
-def _logged_by_asyncpg(error: str) -> bool:
-    """The two errors ``silenced`` lets pass."""
-    return "unexpected connection_lost() call" in error or (
-        "coro=<PoolConnectionHolder.release() done" in error
-        and "exception=ConnectionDoesNotExistError(" in error
-    )
-
-
 @pytest.fixture
 async def silenced(runtime, line, monkeypatch):
     """``await silenced(kind)``: the runtime's own pool behind a line that has just gone silent.
 
     ``established``: its connections are open and idle. ``new``: it has none left, so each loan
     connects. Loop errors ("exception was never retrieved") are collected and must be none, but
-    for two asyncpg logs itself. A connect given up during its handshake leaves a future with
-    "unexpected connection_lost() call": its socket is closed by then and no task remains. And
-    ``Pool.release`` is shielded: when its caller has given up and the connection then breaks, the
-    pool has ended that connection and freed its place, and nobody is left to read the error.
+    for one asyncpg logs itself: a connect given up during its handshake leaves a future with
+    "unexpected connection_lost() call". Its socket is closed by then and no task remains.
     """
     loop, errors = asyncio.get_running_loop(), []
     loop.set_exception_handler(lambda _loop, context: errors.append(str(context)))
@@ -971,7 +961,7 @@ async def silenced(runtime, line, monkeypatch):
     gc.collect()
     await asyncio.sleep(0)
     loop.set_exception_handler(None)
-    assert [e for e in errors if not _logged_by_asyncpg(e)] == []
+    assert [e for e in errors if "unexpected connection_lost() call" not in e] == []
 
 
 #: The bound of one database step in the tests below (5 s in the service).
@@ -3506,37 +3496,3 @@ async def test_a_payload_json_cannot_carry(runtime, world, manual, bad):
     assert json.loads(raw, parse_constant=no_constant)["payload"] == {}
     [row] = await _rows(tenant)
     assert (row["delivery_state"], json.loads(row["payload"])) == ("published", {"by": "a\\u0000"})
-
-
-async def test_a_release_nobody_waits_for_frees_its_place_in_the_pool(line, monkeypatch):
-    """Why ``silenced`` may pass over it: the connection is gone and the pool lends a new one."""
-    loop, errors = asyncio.get_running_loop(), []
-    pool = await asyncpg.create_pool(line.dsn, min_size=1, max_size=1)
-    broken, reset = await pool.acquire(), asyncpg.Connection._reset
-
-    async def breaks(_self):
-        await asyncio.sleep(0.05)
-        raise asyncpg.ConnectionDoesNotExistError(
-            "connection was closed in the middle of operation"
-        )
-
-    monkeypatch.setattr(asyncpg.Connection, "_reset", breaks)
-    loop.set_exception_handler(lambda _loop, context: errors.append(str(context)))
-    try:
-        giving_up = asyncio.create_task(pool.release(broken))
-        await asyncio.sleep(0.01)
-        giving_up.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await giving_up
-        await asyncio.sleep(0.1)
-        gc.collect()
-        await asyncio.sleep(0)
-        [error] = errors
-        assert _logged_by_asyncpg(error)
-        assert not _logged_by_asyncpg(error.replace("PoolConnectionHolder.release", "_end_opening"))
-        monkeypatch.setattr(asyncpg.Connection, "_reset", reset)
-        async with asyncio.timeout(5), pool.acquire() as conn:
-            assert await conn.fetchval("SELECT 1") == 1
-    finally:
-        loop.set_exception_handler(None)
-        pool.terminate()
