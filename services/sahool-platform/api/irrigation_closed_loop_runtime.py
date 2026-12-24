@@ -1818,13 +1818,25 @@ async def record_automatic_irrigation_as_applied(
         account["late_evidence_after_booking"] = await _record_late_evidence(
             conn, run_id=run_id, booked=reconciliation, now=now
         )
-    return {
+    result = {
         "status": reconciliation.get("status"),
         "volume_quality": reconciliation.get("volume_quality")
         or (reconciliation.get("truth") or {}).get("volume_quality"),
         "producer": account,
         "reconciliation": reconciliation,
     }
+    # ADR-0058: the record just written settles the water this dispatch reserved, in this
+    # transaction. ``None`` (no reservation, none needed) leaves the answer as it was.
+    from api.irrigation_automatic_reservation import settle_automatic_irrigation
+
+    water = await settle_automatic_irrigation(
+        conn,
+        plan=plan,
+        opened=bool(opened.get("confirmed")),
+        reconciliation=reconciliation,
+        volume_quality=result["volume_quality"],
+    )
+    return result if water is None else {**result, "water_reservation": water}
 
 
 LATE_EVIDENCE_AFTER_BOOKING = "LATE_EVIDENCE_AFTER_BOOKING"

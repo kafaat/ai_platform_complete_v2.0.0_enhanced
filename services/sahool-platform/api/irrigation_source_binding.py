@@ -40,9 +40,9 @@ No second allocation store and no second reservation lifecycle exist here:
   adds every outstanding reservation charged to the same aquifer under that lock. The governed entry
   point ``irrigation_authoritative_reservation.reserve_authoritative_intent`` passes it for
   every field that draws on a well (approved budgets only, planned ``budget_digest``
-  required); that entry point itself has no production caller yet, and
-  ``settle_aquifer_reservation`` / ``revoke_aquifer_budget`` have none either: no production
-  path moves a reservation to ``active`` or ``released``
+  required). Its callers are manual irrigation (ADR-0046) and, behind
+  ``AUTOMATIC_IRRIGATION_RESERVATION_ENABLED``, automatic irrigation (ADR-0058); both settle
+  through ``settle_aquifer_reservation``. ``revoke_aquifer_budget`` has no production caller
   (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01).
 * ``settle_aquifer_reservation`` moves one reservation's proven volume into
   ``daily_used_m3`` and the reservation ``active → released`` (v205 transition function) in

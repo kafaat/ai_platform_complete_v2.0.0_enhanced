@@ -883,8 +883,8 @@ async def orchestrate_irrigation_recommendation(
     if aquifer_budget is not None:
         # Recommendation only: the share is read and capped here, never reserved. The governed
         # reservation entry point (reserve_authoritative_intent) charges and re-verifies it for a
-        # well field from the period's budget_digest, but no production caller reserves through
-        # it yet (IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01).
+        # well field from the period's budget_digest: manual irrigation always, automatic
+        # irrigation when it executes behind AUTOMATIC_IRRIGATION_RESERVATION_ENABLED (ADR-0058).
         schedule["aquifer_allocation"] = aquifer_budget.to_dict()
     schedule["hourly_weather_product_digest"] = hourly_product["content_digest"]
     schedule["hourly_weather_quality"] = hourly_product["quality_status"]
