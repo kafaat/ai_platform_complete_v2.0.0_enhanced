@@ -175,3 +175,67 @@ async def test_hourly_mpc_owner_scope_on_real_pg(
             assert not rows and not actions
         if reason != "field_not_owned":
             assert len(scopes) > 2, "lease did not reopen around producer calls"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recorded", [80, None, 0.8], ids=["80-percent", "unknown", "a-fraction"])
+async def test_hourly_volumes_are_what_the_pump_must_give(monkeypatch, perf_harness, recorded):
+    """The solver's depths refill the root zone; its volumes, runtimes and energy are pumped.
+
+    50 ha at 40 L/s: a full hour pumps 144 m3, 0.288 mm. At 0.80 it stores 0.2304 mm.
+    """
+    from api import farm_scope
+    from api.routers import irrigation_mpc as route
+    from core.canonical_schemas import UserRole, UserSchema
+
+    monkeypatch.setenv(farm_scope.FLAG, "off")
+    async with _Platform() as live:
+        field, _hidden = await live.seed_farm_scope()
+        await live.admin.execute(
+            "UPDATE fields SET area_ha=50, elevation_m=400, lat=$2, lon=$3,"
+            " irrigation_efficiency_pct=$4 WHERE field_id=$1",
+            field,
+            perf_harness.domain.lat,
+            perf_harness.domain.lon,
+            recorded,
+        )
+        live.acting["user"] = UserSchema(
+            user_id=_SCOPED_READER, tenant_id=live.tenant, role=UserRole("owner"), name_ar="اختبار"
+        )
+        actual_scope = route.tenant_connection
+
+        @asynccontextmanager
+        async def scoped(user):
+            async with actual_scope(user) as real:
+                yield _OwnerBoundary(real, perf_harness.domain)
+
+        monkeypatch.setattr(route, "tenant_connection", scoped)
+        response = await live.http.post(
+            f"/api/v1/fields/{field}/irrigation/mpc/hourly-recommendation",
+            json={"horizon_hours": 24, "persist": True},
+        )
+        assert response.status_code == 200, response.text
+        out = response.json()
+        assert out["actions"], out
+        usable = recorded == 80
+        efficiency = 0.8 if usable else 1.0
+        for action in out["actions"]:
+            pumped = action["irrigation_depth_mm"] * 50 * 10 / efficiency
+            assert action["irrigation_volume_m3"] == pytest.approx(pumped, rel=1e-4)
+            assert action["runtime_minutes"] == pytest.approx(pumped / (40 * 0.06), rel=1e-4)
+            assert action["irrigation_volume_m3"] <= 144 + 1e-6
+        named = [n for n in out["limitations"] if n.startswith("application_efficiency_")]
+        problem = "unknown" if recorded is None else "implausible"
+        assert [n.split(" ")[0] for n in named] == (
+            [] if usable else [f"application_efficiency_{problem}"]
+        )
+        assert out["application"]["depth_basis"] == "net"
+        stored = await live.admin.fetchrow(
+            "SELECT status, scheduled_volume_m3, payload::jsonb -> 'limitations' AS limitations"
+            " FROM hourly_irrigation_mpc_schedules WHERE tenant_id=$1::uuid AND field_id=$2",
+            live.tenant,
+            field,
+        )
+        assert float(stored["scheduled_volume_m3"]) == pytest.approx(out["scheduled_volume_m3"])
+        assert stored["status"] == out["status"]
+        assert usable or (stored["status"] == "degraded" and named[0][:30] in stored["limitations"])

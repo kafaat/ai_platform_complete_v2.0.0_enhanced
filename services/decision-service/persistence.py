@@ -1972,6 +1972,13 @@ async def read_decision_lineage(
 MANUAL_IRRIGATION_PLAN_TOLERANCE = 0.10
 
 
+def _plausible_application_efficiency(efficiency: float) -> bool:
+    """A fraction no lower than the platform's floor: 0.01 would plan 100 times the refill."""
+    from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
+
+    return MIN_APPLICATION_EFFICIENCY <= efficiency <= 1
+
+
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -2033,7 +2040,7 @@ def _manual_source_violation(
     if any(_number(constraints[key]) is None for key in numeric):
         return "plan_constraints_differ_from_approved_source"
     net, gross, volume, efficiency, area = (numbers[key] for key in numeric)
-    if efficiency > 1:
+    if not _plausible_application_efficiency(efficiency):
         return "manual_irrigation_source_efficiency_invalid"
     expected_net = _number((value.get("recommendation") or {}).get("target_refill_mm"))
     if expected_net is None or not math.isclose(net, expected_net, rel_tol=1e-9, abs_tol=1e-9):
@@ -2164,8 +2171,10 @@ def _manual_irrigation_plan_violation(decision: Any, payload: Any) -> str | None
         # as GROSS, so the plan states net / efficiency. A decision approved before it carried the
         # efficiency keeps the contract it was approved under.
         efficiency = _number((recommendation["application"] or {}).get("application_efficiency"))
-        if efficiency is None or not 0 < efficiency <= 1:
+        if efficiency is None:
             return "decision_application_efficiency_unknown"
+        if not _plausible_application_efficiency(efficiency):
+            return "decision_application_efficiency_implausible"
         target = refill / efficiency
     if depth is None:
         return "plan_amount_diverges_from_decision"

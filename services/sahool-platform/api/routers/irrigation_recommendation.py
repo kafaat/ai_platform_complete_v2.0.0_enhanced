@@ -297,7 +297,7 @@ async def field_irrigation_recommendation(
             calibration = await resolve_irrigation_calibration(
                 conn, str(tenant_id), scope, now=datetime.now(UTC)
             )
-        supply = await field_water_supply(conn, str(tenant_id), field_id)  # last read: no lock
+        supply = await field_water_supply(conn, str(tenant_id), field_id, req.manual_execution)
 
     depletion_mm = lrow["depletion_mm"] if lrow else None
     dep_conf = lrow["confidence"] if lrow else None

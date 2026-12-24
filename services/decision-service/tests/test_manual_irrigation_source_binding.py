@@ -166,6 +166,20 @@ def test_internally_inconsistent_approved_source_is_rejected(key, value):
     assert _manual_irrigation_plan_violation(decision, payload) is not None
 
 
+def test_an_approved_source_with_an_implausible_efficiency_is_not_executable():
+    decision, payload = fixture()
+    source = decision["decision_value"]["manual_execution_source"]
+    source["target_volume_m3"] *= 1000 / source["target_depth_mm"]
+    source.update(target_depth_mm=source["net_depth_mm"] / 0.01, application_efficiency=0.01)
+    payload.constraints.update(
+        {k: source[k] for k in ("target_depth_mm", "target_volume_m3", "application_efficiency")}
+    )
+    assert (
+        _manual_irrigation_plan_violation(decision, payload)
+        == "manual_irrigation_source_efficiency_invalid"
+    )
+
+
 def test_outer_window_must_match_approved_window():
     decision, payload = fixture()
     payload.planned_end = datetime.fromisoformat("2026-10-16T12:00:00+00:00")
@@ -203,8 +217,13 @@ def test_legacy_refill_tolerance_is_preserved():
         ({"application_efficiency": 0.8}, None, "plan_amount_diverges_from_decision"),
         ({"application_efficiency": 1.0}, 10, None),
         ({"application_efficiency": None}, 10, "decision_application_efficiency_unknown"),
-        ({"application_efficiency": 80}, 12.5, "decision_application_efficiency_unknown"),
-        ({"application_efficiency": 0}, 12.5, "decision_application_efficiency_unknown"),
+        ({"application_efficiency": 80}, 12.5, "decision_application_efficiency_implausible"),
+        ({"application_efficiency": 0}, 12.5, "decision_application_efficiency_implausible"),
+        ({"application_efficiency": 0.01}, 1000, "decision_application_efficiency_implausible"),
+        ({"application_efficiency": 0.19}, 52.6, "decision_application_efficiency_implausible"),
+        ({"application_efficiency": 0.2}, 50, None),
+        # At 0.91 and above the net depth lies inside the ±10 % of the gross: accepted, stated.
+        ({"application_efficiency": 0.92}, 10, None),
         ({}, 12.5, "decision_application_efficiency_unknown"),
         (None, 10, "decision_application_efficiency_unknown"),
     ],

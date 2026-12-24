@@ -25,6 +25,16 @@ MAX_PROFILE_AGE_DAYS = 730.0
 _DEPTH_TOLERANCE_CM = 1e-6
 
 
+def _utc_instant(text: str) -> datetime:
+    """An ISO stamp in UTC; without an offset it is read as UTC, never as the server's zone.
+
+    Raises ``ValueError`` when unreadable and ``OverflowError`` for a stamp whose UTC instant
+    falls outside the calendar (year 1 with a positive offset).
+    """
+    parsed = datetime.fromisoformat(text)
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).astimezone(UTC)
+
+
 def _digest(payload: Any) -> str:
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
     return hashlib.sha256(raw).hexdigest()
@@ -209,11 +219,11 @@ def build_canonical_root_zone_profile(
     profile_age_days = None
     if generated_raw:
         try:
-            generated = datetime.fromisoformat(str(generated_raw).replace("Z", "+00:00"))
-            profile_age_days = max(0.0, (now - generated.astimezone(UTC)).total_seconds() / 86400.0)
+            generated = _utc_instant(str(generated_raw))
+            profile_age_days = max(0.0, (now - generated).total_seconds() / 86400.0)
             if profile_age_days > MAX_PROFILE_AGE_DAYS:
                 limitations.append("soil hydraulic profile is stale")
-        except (ValueError, TypeError):
+        except (ValueError, OverflowError):
             limitations.append("soil hydraulic profile timestamp invalid")
     else:
         limitations.append("soil hydraulic profile timestamp missing")
@@ -295,10 +305,9 @@ def _stored_instant(value: str, *, fallback: str) -> datetime:
     it non-operational; the row then carries the evaluation time instead of failing the field.
     """
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        parsed = datetime.fromisoformat(fallback)
-    return parsed.astimezone(UTC)
+        return _utc_instant(value)
+    except (ValueError, OverflowError):
+        return _utc_instant(fallback)
 
 
 async def persist_canonical_root_zone_profile(conn, profile: CanonicalRootZoneProfile) -> None:

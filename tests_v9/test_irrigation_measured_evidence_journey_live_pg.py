@@ -306,6 +306,19 @@ class _Farm(_World):
             )
         return field
 
+    def declared(self, field, efficiency) -> dict:
+        now = dt.datetime.now(UTC)
+        return {
+            "season_id": f"s-{field}",
+            "system_id": "pivot-1",
+            "irrigated_area_ha": 4,
+            "application_efficiency": efficiency,
+            "source_reference": "a synthetic survey",
+            "observed_at": (now - 5 * MIN).isoformat(),
+            "valid_from": (now - 4 * MIN).isoformat(),
+            "valid_until": (now + 10 * MIN).isoformat(),
+        }
+
     async def call(self, method, path, body=None, *, person="planner", expect=200):
         self.acting = self.people[person]
         response = await self.platform.request(method, path, json=body)
@@ -409,12 +422,17 @@ class _Farm(_World):
 # ── measured soil evidence and the daily ledger ─────────────────────────────────────────────
 async def test_a_measured_soil_profile_does_not_stop_the_daily_ledger(monkeypatch):
     async with _Farm(monkeypatch) as farm:
-        first, second = [await farm.field(elevation=2300.0) for _ in range(2)]
+        fields = [await farm.field(elevation=2300.0) for _ in range(5)]
+        first, second, year_one, aden, bare = fields
         # A stamp nobody can read is one field's flaw: named on its profile, and no field skipped.
+        # Year 1 in Aden parses, but its UTC instant is before the calendar begins.
         farm.profile_stamps[second] = "last spring"
+        farm.profile_stamps[year_one] = "0001-01-01T00:00:00+03:00"
+        farm.profile_stamps[aden] = "2026-12-01T09:30:00+03:00"
+        farm.profile_stamps[bare] = "2026-12-01T09:30:00"  # no offset: read as UTC
         await farm.root_policy()
         await farm.workers.run_water_ledger_once(farm.pool)
-        for field in (first, second):
+        for field in fields:
             row = await farm.row(field, _today())
             assert row is not None, "the measured profile stopped the field's daily ledger"
             assert "root_zone_texture_fallback" not in row["decision"]
@@ -432,10 +450,26 @@ async def test_a_measured_soil_profile_does_not_stop_the_daily_ledger(monkeypatc
         )
         evidence = json.loads(profiles[first]["payload"])["evidence"]
         assert evidence["root_policy_evidence_ids"] == ["root-survey-1"]
+        assert profiles[aden]["effective_at"] == dt.datetime(2026, 12, 1, 6, 30, tzinfo=UTC)
+        assert profiles[bare]["effective_at"] == dt.datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
         # Not the unreadable text and not an invented age: stored as of its evaluation, degraded.
-        assert profiles[second]["age"] < dt.timedelta(minutes=5)
-        assert profiles[second]["quality_status"] == "degraded"
-        assert "soil hydraulic profile timestamp invalid" in profiles[second]["payload"]
+        for field in (second, year_one):
+            assert profiles[field]["age"] < dt.timedelta(minutes=5)
+            assert profiles[field]["quality_status"] == "degraded"
+            assert "soil hydraulic profile timestamp invalid" in profiles[field]["payload"]
+
+
+async def test_a_stamp_without_an_offset_does_not_follow_the_servers_zone(monkeypatch):
+    from api.canonical_root_zone_profile import _stored_instant
+
+    monkeypatch.setenv("TZ", "Asia/Aden")
+    time.tzset()
+    try:
+        stored = _stored_instant("2026-12-01T09:30:00", fallback="2026-12-02T00:00:00+00:00")
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert stored == dt.datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
 
 
 async def test_a_replay_snapshot_stores_its_cursor_time(monkeypatch):
@@ -449,7 +483,8 @@ async def test_a_replay_snapshot_stores_its_cursor_time(monkeypatch):
             )
             bus = SimpleNamespace(_acquire=lambda: contextlib.nullcontext(farm.admin))
             seen = "2026-12-20T06:00:00+03:00"
-            for occurred_at in (seen, None):
+            zulu = "2026-12-20T03:00:00Z"
+            for occurred_at in (seen, zulu, None):
                 state = ReconstructedState(entity_id=f"f-{occurred_at}", entity_type="field")
                 await EventReplay(bus).save_snapshot(
                     farm.tenant, state, SnapshotCursor(None, occurred_at, None, 1)
@@ -460,7 +495,8 @@ async def test_a_replay_snapshot_stores_its_cursor_time(monkeypatch):
                 farm.tenant,
             )
         assert {r["entity_id"]: r["last_occurred_at"] for r in stored} == {
-            f"f-{seen}": dt.datetime.fromisoformat(seen),
+            f"f-{seen}": dt.datetime(2026, 12, 20, 3, tzinfo=UTC),
+            f"f-{zulu}": dt.datetime(2026, 12, 20, 3, tzinfo=UTC),
             "f-None": None,
         }
 
@@ -472,18 +508,13 @@ async def test_a_declared_system_turns_the_net_refill_into_the_gross_volume(
     async with _Farm(monkeypatch, decision_service) as farm:
         field = await farm.watered_field()
         await farm.root_policy()
-        now = dt.datetime.now(UTC)
-        declared = {
-            "season_id": f"s-{field}",
-            "system_id": "pivot-1",
-            "irrigated_area_ha": 4,
+        approved = await farm.approved(field, manual_execution=farm.declared(field, 0.8))
+        application = approved["value"]["recommendation"]["application"]
+        assert application == {
             "application_efficiency": 0.8,
-            "source_reference": "a synthetic survey",
-            "observed_at": (now - 5 * MIN).isoformat(),
-            "valid_from": now.isoformat(),
-            "valid_until": (now + 10 * MIN).isoformat(),
+            "source": "manual_execution",
+            "gross_refill_mm": 64.0,
         }
-        approved = await farm.approved(field, manual_execution=declared)
         source = approved["value"]["manual_execution_source"]
         # 64 mm depleted, 51.2 net, 64 gross, over 4 ha.
         assert source["net_depth_mm"] == pytest.approx(51.2)
@@ -495,6 +526,59 @@ async def test_a_declared_system_turns_the_net_refill_into_the_gross_volume(
         window = (source["valid_from"], source["valid_until"])
         plan = await farm.plan(approved, source, window=window)
         assert plan["state"] == "planned"
+        # One efficiency from the plan to the ledger: 64 mm pumped, 51.2 mm booked.
+        booked = await farm.run_by_hand(plan["execution_plan_id"], 2560)
+        assert booked["applied_depth_mm"] == pytest.approx(64)
+        assert booked["infiltrated_depth_mm"] == pytest.approx(51.2)
+
+
+@pytest.mark.parametrize(
+    "declared,recorded,reason,told",
+    [
+        # 51.2 mm net: 85.33 mm pumped and 68.27 mm booked, or 34.13 mm booked.
+        (0.6, 80, "manual_efficiency_differs_from_field_record", "80.00%"),
+        (0.9, 60, "manual_efficiency_differs_from_field_record", "60.00%"),
+        # "0.8" typed as a percentage.
+        (0.8, 0.8, "manual_efficiency_differs_from_field_record", "0.80%"),
+        (0.8, None, "manual_field_efficiency_missing", "could not be booked"),
+        (0.01, 1, "manual_application_efficiency_implausible", "1.00%"),
+    ],
+)
+async def test_a_second_efficiency_is_refused_before_there_is_a_decision(
+    monkeypatch, declared, recorded, reason, told
+):
+    async with _Farm(monkeypatch) as farm:
+        submitted = []
+
+        async def record(payload, _tenant):
+            submitted.append(payload)
+            return {}
+
+        from api.routers import irrigation_recommendation
+
+        monkeypatch.setattr(irrigation_recommendation, "_submit_candidate_to_decision", record)
+        field = await farm.watered_field(efficiency=recorded)
+        await farm.root_policy()
+        path = f"/api/v1/fields/{field}/irrigation-recommendation"
+        body = {"submit_to_decision": True, "manual_execution": farm.declared(field, declared)}
+        refused = await farm.call("POST", path, body, expect=409)
+        assert refused["detail"].startswith(reason) and told in refused["detail"]
+        assert submitted == []
+        assert not await farm.admin.fetchval(
+            "SELECT count(*) FROM irrigation_system_specifications WHERE field_id = $1", field
+        )
+
+
+async def test_a_declared_efficiency_may_differ_by_the_records_rounding(monkeypatch):
+    """66.67 % on record is two thirds: the record keeps two decimals of a percentage."""
+    async with _Farm(monkeypatch) as farm:
+        field = await farm.watered_field(efficiency=66.67)
+        await farm.root_policy()
+        advice = await farm.advice(
+            field, submit_to_decision=True, manual_execution=farm.declared(field, 2 / 3)
+        )
+        assert advice["recommendation"]["application"]["application_efficiency"] == 2 / 3
+        assert advice["recommendation"]["application"]["gross_refill_mm"] == pytest.approx(76.8)
 
 
 # ── a manual plan without a declared system ─────────────────────────────────────────────────
@@ -510,6 +594,8 @@ async def test_a_manual_plan_states_the_depth_to_pump_and_books_what_the_soil_ke
         for shown in (recommendation, approved["advice"]["recommendation"]):
             assert shown["application"]["application_efficiency"] == pytest.approx(0.8)
             assert shown["application"]["gross_refill_mm"] == pytest.approx(GROSS_MM)
+            assert "1.6 مم" in shown["rationale_ar"] and "2 مم" in shown["rationale_ar"]
+            assert "80٪" in shown["rationale_ar"]
 
         for volume in (NET_MM * AREA_HA * 10, GROSS_M3):
             refused = await farm.plan(approved, farm.amount(field, NET_MM, volume), expect=409)
@@ -520,25 +606,57 @@ async def test_a_manual_plan_states_the_depth_to_pump_and_books_what_the_soil_ke
         assert booked["infiltrated_depth_mm"] == pytest.approx(STORED_MM, abs=1e-3)
 
 
-async def test_without_an_efficiency_on_record_the_plan_is_refused_by_name(
-    monkeypatch, decision_service
+@pytest.mark.parametrize(
+    "recorded,problem",
+    [
+        (None, "application_efficiency_unknown"),
+        (1, "application_efficiency_implausible"),  # 1.6 mm net would plan 160 mm
+        (0.8, "application_efficiency_implausible"),  # a fraction typed as a percentage
+    ],
+)
+async def test_without_a_usable_efficiency_the_plan_is_refused_by_name(
+    monkeypatch, decision_service, recorded, problem
 ):
     async with _Farm(monkeypatch, decision_service) as farm:
-        field = await farm.watered_field(depletion=(1, 1.5, 2), taw=4, raw=2, efficiency=None)
+        field = await farm.watered_field(depletion=(1, 1.5, 2), taw=4, raw=2, efficiency=recorded)
         approved = await farm.approved(field)
         application = approved["value"]["recommendation"]["application"]
-        assert (application["application_efficiency"], application["gross_refill_mm"]) == (
-            None,
-            None,
+        assert application["gross_refill_mm"] is None
+        assert application["application_efficiency"] == (
+            None if recorded is None else pytest.approx(recorded / 100)
         )
-        for depth in (NET_MM, GROSS_MM):
+        assert [n for n in approved["advice"]["limitations"] if n.startswith(problem)]
+        depths = [NET_MM, GROSS_MM] + ([NET_MM / recorded * 100] if recorded else [])
+        for depth in depths:
             refused = await farm.plan(approved, farm.amount(field, depth, GROSS_M3), expect=409)
-            assert "decision_application_efficiency_unknown" in json.dumps(refused)
+            assert f"decision_{problem}" in json.dumps(refused)
 
 
 # ── the water source of the advice ──────────────────────────────────────────────────────────
+@pytest.mark.parametrize("failure", [KeyError("status"), RuntimeError("unexpected")])
+async def test_a_failed_source_check_is_a_warning_not_a_lost_advice(monkeypatch, caplog, failure):
+    async with _Farm(monkeypatch) as farm:
+        from api import irrigation_runtime_orchestrator as runtime
+
+        field = await farm.watered_field()
+        clean = await farm.advice(field)
+
+        async def broken(*_a, **_k):
+            raise failure
+
+        monkeypatch.setattr(runtime, "resolve_active_bindings", broken)
+        advice = await farm.advice(field)
+        assert [n.split(" ")[0] for n in advice["limitations"] if n.startswith("water_")] == [
+            "water_source_binding_unresolved"
+        ]
+        assert advice["recommendation"] == clean["recommendation"]
+        assert f"Water source check failed for field {field}" in caplog.text
+
+
 async def test_the_advice_names_a_source_that_would_refuse_the_opening(monkeypatch):
     async with _Farm(monkeypatch) as farm:
+        from api.canonical_well_capability import water_quality_lock_key
+
         field = await farm.watered_field()
         clean = await farm.advice(field)
         assert not [n for n in clean["limitations"] if n.startswith("water_")]
@@ -578,4 +696,9 @@ async def test_the_advice_names_a_source_that_would_refuse_the_opening(monkeypat
             farm.tenant,
             source,
         )
-        assert await named() == ["water_salinity_gate_blocked"]
+        # Advice never waits for a sample being written: a writer holds this source's lock.
+        async with farm.admin.transaction():
+            await farm.admin.execute(
+                "SELECT pg_advisory_xact_lock($1)", water_quality_lock_key(farm.tenant, str(source))
+            )
+            assert await asyncio.wait_for(named(), 20) == ["water_salinity_gate_blocked"]

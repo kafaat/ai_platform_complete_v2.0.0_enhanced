@@ -808,7 +808,7 @@ class EventReplay:
                 _json.dumps(state.to_snapshot_dict()),
                 _uuid.UUID(cursor.last_event_id) if cursor.last_event_id else None,
                 # asyncpg binds timestamptz from a datetime, never from its ISO text.
-                datetime.fromisoformat(cursor.last_occurred_at.replace("Z", "+00:00"))
+                datetime.fromisoformat(cursor.last_occurred_at)
                 if cursor.last_occurred_at
                 else None,
                 cursor.last_seq,
