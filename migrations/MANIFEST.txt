@@ -959,6 +959,10 @@ v317_user_specialty_grants.sql
 #   and v18's 9-arg emit_event wraps it. Only held outbox rows are updated (aggregate_key). Takes
 #   ACCESS EXCLUSIVE on events and event_outbox: apply it with a small backlog. Before v240.
 v318_event_identity_and_trace_threads.sql
+# v319: a field activity's lifecycle on its own row (ACTIVITY-LIFECYCLE-CREATE-ONLY-01): status
+#   in_progress/cancelled, version, who/when, actuals and an append-only input journal (one
+#   completion, then corrections); a guard trigger refuses illegal moves. No row rewritten. Before v240.
+v319_activity_lifecycle.sql
 # v309: weather registrations unique per (cell, field), so per tenant; the answer no longer
 #   reveals another tenant's cell (lab receipt 1875-v2). Drops the per-cell PK and the cache FK;
 #   no row rewritten, v73 RLS unchanged and FORCE'd. Catalog-checked, re-run safe. Before v240.

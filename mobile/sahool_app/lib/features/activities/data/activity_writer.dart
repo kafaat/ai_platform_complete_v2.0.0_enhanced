@@ -54,10 +54,49 @@ class ActivityWriter {
   final PendingActivities _pending;
   final DateTime Function() _clock;
 
-  /// نوع عمليّة الصندوق: نشاط مُنفَّذ = `activity_complete` (اسم العمليّة في
-  /// core/offline_first.py)، ونشاط مُجدوَل = `activity_create`.
+  /// نوع عمليّة الصندوق (اسم العمليّة في core/offline_first.py): إكمال نشاطٍ قائم
+  /// (جسم يحمل activity_id) أو نشاط يُسجَّل مُنفَّذاً = `activity_complete`، ونشاط
+  /// مُجدوَل = `activity_create`. المُودَع سابقاً بلا activity_id يبقى إنشاءً كما كان.
   static String outboxKind(Map<String, dynamic> body) =>
-      body['performed_on'] != null ? 'activity_complete' : 'activity_create';
+      body['activity_id'] != null || body['performed_on'] != null
+      ? 'activity_complete'
+      : 'activity_create';
+
+  /// جسم إكمال [a] على صفّه: النسخة المقروءة شرطٌ (جهازان يُكملان معاً ⇒ إكمالٌ واحد).
+  static Map<String, dynamic> completeBody(FieldActivity a, DateTime now) => {
+    'activity_id': a.id,
+    'transition': 'complete',
+    'expected_version': a.version,
+    'performed_on': isoDay(now),
+  };
+
+  /// يُكمل نشاطاً مُجدوَلاً/جارياً **على صفّه** (لا يُنشئ صفّاً ثانياً كما كان «تسجيل
+  /// نشاط مُنفَّذ»). بلا اتّصال ⇒ صندوق الإرسال بالمفتاح نفسه، فالإعادة لا تُكرّر.
+  Future<WriteOutcome<FieldActivity>> complete(FieldActivity a) async {
+    if (!a.canComplete) {
+      throw StateError('activity ${a.id} cannot be completed on its row');
+    }
+    final body = completeBody(a, _clock());
+    final intent = 'activity-complete:${a.id}';
+    final key = _keys.keyFor(intent, body);
+    final outcome = await writeOrQueue<FieldActivity>(
+      key: key,
+      online: _isOnline(),
+      outbox: _outbox ?? OfflineOutbox.instance,
+      send: (k) => _api.transitionActivity(a.fieldId, body, idempotencyKey: k),
+      op: (k) => OutboxOp(
+        kind: outboxKind(body),
+        method: 'POST',
+        path: ActivitiesApi.activitiesPath(a.fieldId),
+        body: body,
+        idempotencyKey: k.value,
+        fieldId: a.fieldId,
+        labelAr: 'إكمال نشاط: ${a.titleAr ?? a.type}',
+      ),
+    );
+    if (!outcome.isFailed) _keys.settle(intent);
+    return outcome;
+  }
 
   Future<WriteOutcome<FieldActivity>> submit(
     String fieldId,
