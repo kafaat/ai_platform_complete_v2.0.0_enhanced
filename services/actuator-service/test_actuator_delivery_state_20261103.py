@@ -17,11 +17,13 @@ import asyncio
 import importlib.util
 import json
 import re
+import secrets
 import sys
 import types
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 
 pytestmark = [pytest.mark.unit, pytest.mark.security]
@@ -980,6 +982,120 @@ def test_a_failed_dispatch_publish_is_recorded_publish_failed(wired, monkeypatch
     assert row is not None and row["delivery_state"] == "publish_failed", (
         f"a failed dispatch publish must be recorded publish_failed: {row}"
     )
+
+
+@pytest.mark.parametrize(
+    ("status", "reply", "expected"),
+    [
+        (200, {"allowed": True, "reason": None}, None),
+        (
+            200,
+            {"allowed": False, "reason": "water_salinity_gate_blocked"},
+            "water_salinity_gate_blocked",
+        ),
+        (
+            200,
+            {"allowed": True, "reason": None, "field_id": "other-field"},
+            "water_preopen_unavailable",
+        ),
+        (
+            200,
+            {"allowed": True, "reason": None, "duration_ms": 120_000},
+            "water_preopen_unavailable",
+        ),
+        (200, {"allowed": False, "reason": "owner_unknown"}, "water_preopen_unavailable"),
+        (200, {"allowed": 1, "reason": None}, "water_preopen_unavailable"),
+        (200, [], "water_preopen_unavailable"),
+        (200, None, "water_preopen_unavailable"),
+        (307, {}, "water_preopen_unavailable"),
+        (None, None, "water_preopen_unavailable"),
+    ],
+    ids=[
+        "allow",
+        "owner-refusal",
+        "wrong-field",
+        "wrong-duration",
+        "unknown-reason",
+        "nonboolean-allow",
+        "nonobject",
+        "invalid-json",
+        "redirect",
+        "timeout",
+    ],
+)
+@pytest.mark.asyncio
+async def test_water_preopen_accepts_only_a_matching_owner_verdict(
+    act, monkeypatch, status, reply, expected
+):
+    from shared.security.service_tenant_assertion import verify_tenant_assertion
+
+    key = secrets.token_urlsafe(32)
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", key)
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY_ID", "test-key")
+    monkeypatch.setenv("ACTUATOR_WATER_PLATFORM_URL", "http://water-owner.test")
+    binding = {
+        "tenant_id": TENANT,
+        "field_id": "field-9",
+        "device_id": "valve-a",
+        "duration_ms": 60_000,
+        "execution_request_id": "exec-req-1",
+    }
+    requests = []
+
+    def owner(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.url.host == "water-owner.test"
+        assert request.url.path == "/internal/fields/field-9/state"
+        assert dict(request.url.params) == {
+            "tenant_id": TENANT,
+            "water_preopen": "1",
+            "device_id": "valve-a",
+            "duration_ms": "60000",
+            "execution_request_id": "exec-req-1",
+        }
+        assert request.method == "GET"
+        assert request.headers["X-Service-Name"] == "actuator-service"
+        verify_tenant_assertion(
+            request.headers["X-Tenant-Assertion"],
+            {"test-key": key},
+            "actuator-service",
+            TENANT,
+            expected_method="GET",
+            expected_path=request.url.raw_path.decode("ascii"),
+            expected_request_id=request.headers["X-Request-Id"],
+        )
+        if status is None:
+            raise httpx.ReadTimeout("test timeout", request=request)
+        if status == 307:
+            return httpx.Response(307, headers={"Location": "http://other-owner.test/water"})
+        if reply is None:
+            return httpx.Response(status, content=b"invalid JSON")
+        return httpx.Response(
+            status, json={**binding, **reply} if isinstance(reply, dict) else reply
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(owner)) as client:
+        assert await act._water_preopen_blocker(client, **binding) == expected
+    assert len(requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_water_preopen_without_the_scoped_key_does_not_contact_platform(act, monkeypatch):
+    monkeypatch.delenv("ACTUATOR_WATER_ASSERTION_KEY", raising=False)
+
+    def unexpected_request(_request):
+        pytest.fail("a request without a scoped key reached the water owner")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(unexpected_request)) as client:
+        reason = await act._water_preopen_blocker(
+            client,
+            tenant_id=TENANT,
+            field_id="field-9",
+            device_id="valve-a",
+            duration_ms=60_000,
+            execution_request_id="exec-req-1",
+        )
+    assert reason == "water_preopen_unavailable"
 
 
 def test_fresh_water_refusal_holds_open_after_mqtt_connect(wired, monkeypatch):
