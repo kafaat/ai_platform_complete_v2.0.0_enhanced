@@ -1043,7 +1043,7 @@ async def _reserve_for_execute(
     except HTTPException as exc:
         if exc.status_code != 404:
             raise
-        # What the owner answers without a reservation, and a caller who may not see the plan gets.
+        # The answer a caller who may not see the plan gets, so a missing one tells them nothing.
         raise HTTPException(404, {"detail": "dispatch authorization not found"}) from exc
     required = {"field_id", "constraints", "decided_at", "decision_id", "dispatch_authorization_id"}
     if not required | {"execution_request"} <= set(plan):

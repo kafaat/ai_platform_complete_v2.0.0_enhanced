@@ -518,9 +518,9 @@ async def test_only_a_verified_block_valve_run_of_this_field_is_a_proof(monkeypa
 async def test_a_run_whose_length_is_unknown_shows_no_flow(monkeypatch):
     """Its meter is right and its time too long: 120 m3 in 30 minutes, the CLOSE confirmed after
     58, would read as half the flow, and the opening computed from it would last twice as long."""
-    from api.canonical_as_applied_irrigation import RUN_LENGTH_UNCERTAIN
-
     async with _AutoFarm(monkeypatch) as farm:
+        from api.canonical_as_applied_irrigation import RUN_LENGTH_UNCERTAIN
+
         field = await farm.ready_field()
         _valve, device = await farm.valve(field)
         out = await farm.metered_run(field, device, days_ago=3, minutes=58)
