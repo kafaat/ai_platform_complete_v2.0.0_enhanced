@@ -23,12 +23,12 @@ ROOT = Path(__file__).resolve().parents[1]
 FILE = "tests_v9/test_outbox_event_integrity_live.py"
 
 
-def _pytest(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
+def _pytest(*args: str, cwd: Path = ROOT, **extra: str) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("TEST_", "OUTBOX_", "PYTEST_"))}
     return subprocess.run(
         [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *args],
         cwd=cwd,
-        env={**env, "PYTHONPATH": str(ROOT)},
+        env={**env, "PYTHONPATH": str(ROOT), **extra},
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -73,6 +73,28 @@ def test_the_shards_together_are_the_whole_file_once_and_their_floors_are_exact(
     assert int(_after(alone, "--required-passes")) == len(second)
     for call in (together, alone):
         assert "tests_v9.required_passes" in call and "--cov-append" in call, call
+        assert not {"||", "|", ";", "&", "-k"} & set(call), f"a red shard could go green: {call}"
+
+
+def test_a_worker_never_uses_the_database_of_another(tmp_path):
+    (tmp_path / "test_x.py").write_text(
+        "from tests_v9 import test_outbox_event_integrity_live as m\n"
+        "def test_a(worker_id):\n"
+        "    assert m.ADMIN_DSN.endswith('/x_' + worker_id), m.ADMIN_DSN\n"
+        "    assert m.APP_DSN.endswith('/y_' + worker_id), m.APP_DSN\n",
+        encoding="utf-8",
+    )
+    done = _pytest(
+        "-c",
+        os.devnull,
+        "-n",
+        "1",
+        "test_x.py",
+        cwd=tmp_path,
+        TEST_DATABASE_ADMIN_URL="postgresql://u:p@h:1/x",
+        TEST_DATABASE_URL="postgresql://u:p@h:1/y",
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 def test_each_worker_has_a_database_the_step_creates():

@@ -1437,8 +1437,8 @@ jobs:
         run: |
           bash scripts/ci/apply_migration_manifest.sh \
             --port 5433 --user sahool_test --db sahool_test
-      # تشخيصٌ لا يحجب (طلبُ المالك بعد التشغيل 38092839653، #1160): psql هنا غلافُ حاويةٍ من
-      # provision_pg_client.sh يمرّر PGPASSWORD/PGHOST/PGPORT/PGUSER/PGDATABASE ولا يمرّر PGOPTIONS،
+      # تشخيصٌ لا يحجب (طلبُ المالك بعد التشغيل 38092839653، #1160): psql هنا غلافٌ من
+      # provision_pg_client.sh (عميلُ الصورة منسوخاً أو حاويتُها) يمرّر PGPASSWORD/PGHOST/PGPORT/PGUSER/PGDATABASE ولا يمرّر PGOPTIONS،
       # فمسارُ PGOPTIONS يُعيد off بينما مسارُ SET داخل الجلسة يُعيد on. يُطبَع المساران ليبقى السببُ
       # مقيساً في السجلّ؛ العقدُ الحاجب هو الاختبارُ الحيّ (tests_v9/test_apply_in_compose_live_pg.py).
       - name: Read-only session diagnostic — PGOPTIONS route vs in-session SET route (report-only)
