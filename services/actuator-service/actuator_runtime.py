@@ -4319,6 +4319,10 @@ async def lifespan(app: FastAPI):
             DATABASE_URL,
             min_size=1,
             max_size=5,
+            # asyncpg otherwise closes a connection that is returned after 50,000 statements, and on
+            # a silent line that close has no bound and cannot be cut (ADR-0048 point 12). Idle
+            # connections are still replaced after 5 minutes.
+            max_queries=sys.maxsize,
             startup_what="actuator-service database",
         )
         logger.info("✅ DB connected")

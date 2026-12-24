@@ -1828,6 +1828,40 @@ async def test_a_caller_that_gives_up_during_the_return_costs_no_connection(
     await _usable(pool, 3)
 
 
+async def test_the_service_pool_never_closes_a_connection_for_the_statements_it_has_run(
+    runtime, monkeypatch
+):
+    """asyncpg does so on the return, after 50,000 of them, without a bound and beyond a cut."""
+
+    class Asked(Exception):
+        pass
+
+    async def connect(_make, dsn, *, startup_what, **options):
+        raise Asked(dsn, startup_what, options)
+
+    monkeypatch.setattr(runtime, "DATABASE_URL", _APP_DSN)
+    monkeypatch.setattr(runtime, "retry_startup_connect", connect)
+    with pytest.raises(Asked) as asked:
+        async with runtime.lifespan(runtime.app):
+            pass
+    assert asked.value.args[2]["max_queries"] >= 10**12
+
+
+async def test_the_fixture_lets_only_the_two_known_asyncpg_logs_pass():
+    async def release():
+        raise error
+
+    release.__qualname__ = "PoolConnectionHolder.release"
+    for error, known in (
+        (asyncpg.ConnectionDoesNotExistError("connection was closed"), True),
+        (asyncpg.InternalClientError("called on a free connection holder"), False),
+    ):
+        task = asyncio.create_task(release())
+        await asyncio.wait({task})
+        assert _logged_by_asyncpg(str({"future": task})) is known, repr(task)
+        assert task.exception() is error
+
+
 async def test_many_steps_in_a_long_silence_leave_no_tasks_and_no_growth(
     runtime, world, manual, line, silenced
 ):
