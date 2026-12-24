@@ -418,3 +418,17 @@ def compare_irrigation_executions(baseline: dict, candidate: dict) -> dict:
             "الطاقة والتعرفة والتكاليف الكاملة غير مقيسة؛ زمن التشغيل لا يثبت توفير المال.",
         ],
     }
+
+
+# حالات المقاييس السلبيّة (انحراف عن هدف القرار) — أيّ مقياس مُقيَّم فيها ⇒ ليس نجاحاً.
+# المحايد/الإيجابيّ: followed | better | as_predicted | above | met | within.
+_NEGATIVE_STATUSES = frozenset({"under", "over", "worse", "below", "exceeded"})
+
+
+def derive_success(metrics: list[dict]) -> bool | None:
+    """خلاصة نجاح صادقة من المقاييس: None إن لا مقياس مُقيَّم (لا حكم مُختلق)، وإلا
+    True إن لم ينحرف أيّ مقياس مُقيَّم سلبيّاً عن هدف القرار."""
+    evaluated = [m["status"] for m in metrics if m.get("status") != "needs_data"]
+    if not evaluated:
+        return None
+    return all(s not in _NEGATIVE_STATUSES for s in evaluated)

@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 
 pytestmark = pytest.mark.unit
 
@@ -145,12 +145,12 @@ async def test_create_activity_rejects_future_execution_before_touching_the_db(m
         yield None
 
     monkeypatch.setattr(fields, "tenant_connection", tenant_connection)
-    req = fields.ActivityCreateRequest(
+    req = fields.ActivityWriteRequest(
         activity_type=next(iter(fields._ACTIVITY_TYPES)),
         title_ar="تسميد",
         performed_on=(datetime.now(UTC).date() + timedelta(days=10)).isoformat(),
     )
     with pytest.raises(HTTPException) as e:
-        await fields.create_activity("f1", req, idem=None, user=_user())
+        await fields.create_activity("f1", req, Response(), idem=None, user=_user())
     assert e.value.status_code == 422
     assert opened == []

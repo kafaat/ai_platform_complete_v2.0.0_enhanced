@@ -480,34 +480,39 @@ async def set_region_override(
             # نقرأ القيم السابقة قبل الـupsert لتدقيق old_values (best-effort؛ تبقى
             # None إن لم يوجد تجاوز سابق أو تعذّرت القراءة — لا تلفيق).
             old_values = await _read_override_values(conn, prof.region)
-            await conn.execute(
-                """INSERT INTO calibration_override
+            # إعادةُ إرسال التجاوز نفسِه لا تغيّر صفّاً ⇒ لا حدث ولا قيد تدقيق.
+            written = await conn.fetchval(
+                """INSERT INTO calibration_override AS c
                     (tenant_id, region, override_values, source_ar, validated, created_by)
                    VALUES ($1::uuid, $2, $3::jsonb, $4, TRUE, $5)
                    ON CONFLICT (tenant_id, region) DO UPDATE SET
                      override_values = EXCLUDED.override_values,
                      source_ar       = EXCLUDED.source_ar,
                      validated       = TRUE,
-                     updated_at      = now()""",
+                     updated_at      = now()
+                   WHERE (c.override_values, c.source_ar, c.validated)
+                     IS DISTINCT FROM (EXCLUDED.override_values, EXCLUDED.source_ar, TRUE)
+                   RETURNING region""",
                 str(user.tenant_id),
                 prof.region,
                 _json.dumps(accepted),
                 req.source_ar,
                 str(user.user_id),
             )
-            await _emit_domain_event(
-                conn,
-                user,
-                "CALIBRATION_OVERRIDE_SET",
-                "calibration_override",
-                prof.region,
-                {"region": prof.region, "fields": list(accepted.keys())},
-                critical=True,  # حوكمة المعايرة — fail-closed
-            )
-            # تدقيق append-only: تثبيت تجاوز (نفس المعاملة، best-effort). new=المقبول.
-            await _append_calibration_audit(
-                conn, user, prof.region, "override_set", old_values, accepted, req.source_ar
-            )
+            if written is not None:
+                await _emit_domain_event(
+                    conn,
+                    user,
+                    "CALIBRATION_OVERRIDE_SET",
+                    "calibration_override",
+                    prof.region,
+                    {"region": prof.region, "fields": list(accepted.keys())},
+                    critical=True,  # حوكمة المعايرة — fail-closed
+                )
+                # تدقيق append-only: تثبيت تجاوز (نفس المعاملة، best-effort). new=المقبول.
+                await _append_calibration_audit(
+                    conn, user, prof.region, "override_set", old_values, accepted, req.source_ar
+                )
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("إدامة معايرة المنطقة", e) from e
 
@@ -596,12 +601,15 @@ async def delete_region_override(
         async with tenant_connection(user) as conn:
             # نقرأ السابق قبل الحذف لتدقيق old_values (best-effort — لا تلفيق).
             old_values = await _read_override_values(conn, prof.region)
-            await conn.execute("DELETE FROM calibration_override WHERE region = $1", prof.region)
-            # تدقيق append-only: عَكْس/حذف التجاوز (نفس المعاملة، best-effort).
-            # old=السابق، new=None (عاد للوراثة العامّة).
-            await _append_calibration_audit(
-                conn, user, prof.region, "reverted", old_values, None, None
+            deleted = await conn.fetchval(
+                "DELETE FROM calibration_override WHERE region = $1 RETURNING region", prof.region
             )
+            # تدقيق append-only: عَكْس/حذف التجاوز (نفس المعاملة، best-effort).
+            # old=السابق، new=None (عاد للوراثة العامّة). لا تجاوزَ قائم ⇒ لا قيد ولا حدث.
+            if deleted is not None:
+                await _append_calibration_audit(
+                    conn, user, prof.region, "reverted", old_values, None, None
+                )
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("حذف معايرة المنطقة", e) from e
     return {"region": prof.region, "reverted": True}
