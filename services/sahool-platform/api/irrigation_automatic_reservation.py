@@ -214,7 +214,8 @@ SELECT r.execution_plan_id AS plan_id, COALESCE(o.closed, r.planned_end_at) AS e
                       AND w.status = 'reconciled')
 """
 # A person's balance for the day a run ended or a later one, entered before the run ended ($2). The
-# ledger dates a balance by when its figure first appeared: the same figure sent again keeps it.
+# ledger dates a balance by when its figure first appeared, or a new note with it (_NEW_BALANCE):
+# the same entry sent again keeps its time.
 _STATED_BEFORE_SQL = """
 SELECT l.ledger_date, l.depletion_mm::float8 AS depletion_mm, l.created_at AS stated_at
   FROM water_ledger l
@@ -894,8 +895,8 @@ def unbooked_run_to_do(
     """Pure: beside ``AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED``.
 
     ``before``: the person's balance of that day or a later one that was entered before the run
-    ended (``_STATED_BEFORE_SQL``). The same figure sent again does not date it anew, and the
-    ledger cannot tell a person who repeats it from an outbox, so the way out is named.
+    ended (``_STATED_BEFORE_SQL``). The same entry sent again does not date it anew, because the
+    ledger cannot tell a person who repeats it from an outbox, so what to send is named.
     """
     said = [
         f"آخر ريّة آليّة لهذا الحقل (الخطّة {plan_id}) "
@@ -915,8 +916,9 @@ def unbooked_run_to_do(
     if before is not None:
         said.append(
             f"والاستنزاف المسجَّل ليوم {before['ledger_date']} ({before['depletion_mm']:g} مم) أُدخل "
-            "قبل انتهائها، وإعادة الرقم نفسه لليوم نفسه لا تُحتسب إدخالاً جديداً: إن لم يتغيّر "
-            "الاستنزاف حقّاً فأدخِل استنزاف اليوم التالي له."
+            "قبل انتهائها، وإعادة الرقم نفسه وحده لليوم نفسه لا تُحتسب إدخالاً جديداً. فإن لم "
+            "يتغيّر الاستنزاف حقّاً فأرسِله مع ملاحظة في الحقل decision لم تُرسَل من قبل، فيها وقت "
+            "التحقّق (مثل: «تحقّقتُ بعد الريّة 17:30»)، أو أدخِل استنزاف اليوم التالي له."
         )
     return {
         "message_ar": " ".join(said),

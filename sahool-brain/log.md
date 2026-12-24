@@ -12936,3 +12936,5 @@ CI على `16618e86`: 69 ناجحاً و2 متخطّيان، والخطوة ال
 - **درس:** بوّابة الأداة الشاملة قد تنتهي بـ0 وفيها خطوة فاشلة؛ يُقرأ رمز كلّ خطوة.
 - **قياس:** *Integration Tests* بعد [#2039](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2039): 21:30 على رأسه الأوّل `acba00d5` و22:54 على `79678b0c`، و35:15 على رأس [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038) على مشغِّل أبطأ، فلا تُقارَن مباشرة؛ السقف 45.
 - **مفتوح للمتابعة، ولا يمنع:** سجلّ `application` غير كائن يعطي 500 بدل رفض مسمّى في [`persistence.py`](../services/decision-service/persistence.py) ولا تُكتب خطّة؛ واختبار `test_a_worker_never_uses_the_database_of_another` علّق مرّة عند المختبر ولم يتكرّر في 25 جولة، والسبب غير معروف؛ واختبارا A22 وW10 الناقصان من إيصال الأحداث.
+
+**2026-12-24 — تأكيد استنزاف لم يتغيّر (`IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01`، بعد ضمّ `93483e75` من #2031):** ملاحظةٌ جديدة في `decision` تجعل الرقم نفسه إدخالاً جديداً ([`ADR-0058`](../docs/adr/ADR-0058-automatic-irrigation-reservation-and-settlement.md) §٩). درس: قاعدةٌ تتجاهل الإعادة سليمةٌ حتى يُبنى عليها منعٌ؛ عندها يحتاج التأكيدُ علامةً تميّزه عن الإعادة.

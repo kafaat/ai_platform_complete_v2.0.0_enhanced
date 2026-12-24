@@ -177,7 +177,9 @@ def test_every_column_is_written_on_conflict_only_when_sent(wl_mod):
     )
     new_balance = (
         f"({states} AND (water_ledger.created_by = $18"
-        " OR EXCLUDED.depletion_mm IS DISTINCT FROM water_ledger.depletion_mm))"
+        " OR EXCLUDED.depletion_mm IS DISTINCT FROM water_ledger.depletion_mm"
+        " OR 'decision' = ANY($17::text[]) AND EXCLUDED.decision IS NOT NULL"
+        " AND EXCLUDED.decision IS DISTINCT FROM water_ledger.decision))"
     )
     new_total = (
         "((water_ledger.created_by = $18 OR water_ledger.depletion_mm IS NULL)"

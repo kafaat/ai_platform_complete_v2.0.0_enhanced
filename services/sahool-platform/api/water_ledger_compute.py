@@ -107,7 +107,9 @@ _PERSONS_BALANCE = f"({_STATES_BALANCE} AND {_WORKER_DAY})"
 #
 # created_at is when that balance was stated: water that ended before it is in the figure. The
 # same figure sent again (an outbox does that) is not a new statement, so it does not move the
-# time. On a day without a person's balance created_at is, in the same way, when a person stated
+# time. With a note in ``decision`` other than the stored one it is: that is how a person confirms
+# a figure that did not change, and an outbox repeats the note too. Put the time in the note: one
+# that was sent before may come from an outbox. On a day without a person's balance created_at is, in the same way, when a person stated
 # the day's total.
 #
 # Water reported onto the day afterwards is not in it, and has no time: the figure stays, and
@@ -116,7 +118,9 @@ _PERSONS_BALANCE = f"({_STATES_BALANCE} AND {_WORKER_DAY})"
 # total no higher than the stored one is the same water sent again.
 _NEW_BALANCE = (
     f"({_STATES_BALANCE} AND ({_WORKER_DAY}"
-    " OR EXCLUDED.depletion_mm IS DISTINCT FROM water_ledger.depletion_mm))"
+    " OR EXCLUDED.depletion_mm IS DISTINCT FROM water_ledger.depletion_mm"
+    " OR 'decision' = ANY($17::text[]) AND EXCLUDED.decision IS NOT NULL"
+    " AND EXCLUDED.decision IS DISTINCT FROM water_ledger.decision))"
 )
 _NEW_TOTAL = (
     f"(({_WORKER_DAY} OR water_ledger.depletion_mm IS NULL)"

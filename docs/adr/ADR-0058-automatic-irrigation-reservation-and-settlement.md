@@ -122,7 +122,13 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    entered again for the same day does not free the field** (ADR-0049): the ledger dates a balance by
    when its figure first appeared, because an outbox sends an entry again and nothing tells that from
    a person who repeats it. The route still answers `persisted: true`. The refusal names what does
-   free the field: the next day's depletion, or another figure for the same day.
+   free the field: the same figure with a note in `decision` that differs from the stored one
+   (`_NEW_BALANCE`), or the next day's depletion. An entry sent again repeats its note, so it still
+   says nothing new. The note must be one never sent before, so it should hold the time of the check:
+   an older entry that an outbox sends late, after another one replaced it, is taken for a new one, as
+   an older figure already was. An explicit time of the statement, stored as `created_at` and never
+   moved back, would close that too; it needs a request field, a parameter of the ledger's write and
+   a client that sends it, and is left for when a screen for the depletion exists.
 
    The second refusal does not ask when the decision was made, because its date says nothing here.
    A decision, its approval, its plan and its authorization all pass without anything naming water

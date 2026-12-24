@@ -1654,18 +1654,18 @@ async def test_a_balance_stated_before_the_run_ended_does_not_know_it(auto):
     assert said["ledger_date"] == _ledger_day()
 
 
-async def _enter(ctx, field, mm, *, day=0):
+async def _enter(ctx, field, mm, *, day=0, **note):
     """The one route through which a person states a depletion."""
     from api.routers import water_ledger as route
 
     entry = route.WaterLedgerUpsertRequest(
-        ledger_date=_ledger_day(day).isoformat(), depletion_mm=mm
+        ledger_date=_ledger_day(day).isoformat(), depletion_mm=mm, **note
     )
     answer = await route.upsert_water_ledger(entry, field_id=ctx[field], user=_user(ctx))
     assert answer["persisted"] is True
 
 
-@pytest.mark.parametrize("exit_by", ["the_next_day", "another_figure"])
+@pytest.mark.parametrize("exit_by", ["a_new_note", "the_next_day", "another_figure"])
 async def test_the_same_figure_entered_again_is_refused_by_name_and_the_named_exit_works(
     auto, exit_by
 ):
@@ -1674,13 +1674,15 @@ async def test_the_same_figure_entered_again_is_refused_by_name_and_the_named_ex
     await _budget(ctx, "2500")
     first = ctx["owner"].authorize(ctx["f1"])
     await _execute(ctx, first)
-    await _enter(ctx, "f1", 0.0)
+    await _enter(ctx, "f1", 0.0, decision="morning round")
     await ctx["admin"].execute(
         "UPDATE water_ledger SET created_at = now() - interval '6 minutes' WHERE field_id = $1",
         ctx["f1"],
     )
     await (await Run(ctx, first).start()).record()  # closed 5 minutes ago
-    await _enter(ctx, "f1", 0.0)
+    note = {"decision": "morning round"}
+    for again in (note, {}, note, {"decision": None}, {"decision": " "}):
+        await _enter(ctx, "f1", 0.0, **again)  # nobody said anything new
     window = {
         "planned_start": (datetime.now(UTC) + 6 * HOUR).isoformat(),
         "planned_end": (datetime.now(UTC) + 9 * HOUR).isoformat(),
@@ -1699,8 +1701,10 @@ async def test_the_same_figure_entered_again_is_refused_by_name_and_the_named_ex
     assert await _refused(ctx, await fresh()) == UNBOOKED
     stated = ctx["said"]["stated_before"]
     assert (stated["ledger_date"], stated["depletion_mm"]) == (_ledger_day().isoformat(), 0.0)
-    assert "اليوم التالي" in ctx["said"]["message_ar"]
-    if exit_by == "the_next_day":
+    assert "اليوم التالي" in ctx["said"]["message_ar"] and "decision" in ctx["said"]["message_ar"]
+    if exit_by == "a_new_note":
+        await _enter(ctx, "f1", 0.0, decision="checked after the run")
+    elif exit_by == "the_next_day":
         await _enter(ctx, "f1", 0.0, day=-1)
     else:  # and back: the ledger then says when the second one was stated
         await _enter(ctx, "f1", 0.1)
