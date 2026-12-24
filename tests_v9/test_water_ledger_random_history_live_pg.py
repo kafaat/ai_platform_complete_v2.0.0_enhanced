@@ -1288,6 +1288,27 @@ async def test_a_correction_the_older_code_left_behind_a_skipped_day_is_named(mo
             await live.forget(field)
 
 
+class RanBehind(Behind):
+    """Nobody reports a skipped day; a valve run of it has a stored volume."""
+
+    ENTRIES = {"a run": {2: Corrected.QUIET}}
+
+    def plan(self):
+        super().plan()
+        self.at(self.midnight(2) + 1000 * _MIN, self.valve_run, True)
+
+
+async def test_a_run_of_a_skipped_day_is_in_the_balance_after_it(monkeypatch):
+    async with Live(monkeypatch) as live:
+        field = RanBehind(live, _FIRST_SEED, "a run")
+        try:
+            await field.run()
+            status, held, off = await field.reads()
+            assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
+        finally:
+            await live.forget(field)
+
+
 async def test_every_answer_with_an_amount_says_that_the_field_is_held(monkeypatch):
     async with Live(monkeypatch) as live:
         from api.routers import irrigation_mpc as mpc

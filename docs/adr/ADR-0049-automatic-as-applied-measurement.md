@@ -162,6 +162,23 @@ The first version could book the wrong water, and the same water twice, as measu
       so its flags stayed and only the missing `taw_mm` tells it from the worker's own.
     - **A zero is not exact when the day before it now gives a drier figure** (an earlier day was
       corrected and nothing was carried). The next pass of the worker carries it and ends that.
+    - **What cannot be told is held by name, never read as `recorded`.** The first version of these
+      rules asked each computed day whether it still rests on the day before it, and took "cannot
+      tell" for yes. A day that follows skipped ones always answered that. So an earlier balance that
+      the older code corrected behind a skipped day was not seen (independent review: 27.6 mm stored
+      against 58.8, and 80.7 against 18.8, both `recorded`). Such a day is now computed again as the
+      worker does, from the balance before the gap and the water stored for the days in it, both by
+      the reader and by the worker's pass. A different figure holds the field as
+      `ledger_day_not_recomputed:<day>` until the worker's next pass stores it. When the day cannot be
+      computed again and has no start of its own, it holds under the same name, and a zero after it
+      is not exact. A person's note on a skipped day changes nothing here: a worker that found it
+      there would have started from field capacity, so an estimated day was computed before it.
+    - **Archive rain that corrects a day behind a skipped one reaches today in the same pass.** The
+      walk over the rain ends at a skipped day, and today was then computed from the balance as it
+      was before: the automatic bridge got a deficit of 44.94 mm for 7.5 (same review). The worker
+      now settles the past days once more after it stored the rain, and reads yesterday's balance
+      again. Letting the walk skip over days without a balance was considered and rejected: it knows
+      neither the water of those days nor how an estimated day used it.
     - **What frees it: one new balance, at once,** entered after all irrigation has ended, for the
       newest day the ledger has a balance of (today, or a later day entered ahead). So do a later
       start of the worker's own (a bootstrap, an exact zero) and time alone, once such a start comes.
@@ -170,7 +187,16 @@ The first version could book the wrong water, and the same water twice, as measu
       older entry was measured too and rejected: in 300 of these histories #2031 stated 42 fields as
       holding all their water at the switch, 5 of them wrongly. This rule states 21 and the broad one
       6, none wrongly.
-    - **The cost** is in held fields, not in wrong ones. All 1,500 upgrades: 0 wrong figures, with and
+    - **What still needs a new balance:** an older balance with irrigation on its day whose order was
+      not kept; irrigation reported after a person's balance of that day, or onto an older balance on
+      a computed day; water that came after a balance and that no computed day holds (unmeasured, not
+      booked, or a farm record); a day computed from estimates over a day whose own balance was later
+      withdrawn; a computed day whose capacity, ETc or rain was not stored, when the days before it
+      changed; and an `as_applied` row of the former writers when the day before it was written
+      later. **What the worker's next pass frees alone:** a corrected balance, a report or archive
+      rain behind skipped days, when those figures are stored.
+    - **The cost** (measured before the rule for skipped days was added; the later measurement
+      follows) is in held fields, not in wrong ones. All 1,500 upgrades: 0 wrong figures, with and
       without the new balance. Without it 1,400 are held by a name at the switch; half of those are
       free after 39 to 59 hours, 90 % after 95 to 120, all before the 8 days end, because these random
       histories contain later balances. Where nobody enters one, 76 of 277 came free by themselves in
@@ -194,12 +220,22 @@ The first version could book the wrong water, and the same water twice, as measu
     figure and no trace of the person's, so nothing can hold the field. This is why one new balance per
     field stays a step of the deployment, and why automatic irrigation needs it first.
   - **A held field says so in words.** `inputs.applied_water_hold` of the field's irrigation
-    recommendation carries `field_id`, `reasons` (each a `code`, its `ledger_date` or `record`, and
-    `text_ar`), `freed_by` (`new_depletion_entry`) and `message_ar`; the message is also one of
-    `limitations`. It is `null` when no water is missing. The `decision.water_deficit` event carries the
-    same object. The recommendation gives no amount for such a field, as for any unknown irrigation,
-    the calculated manual target is refused (409), and starting or recording a manual irrigation is
-    not affected.
+    recommendation carries `field_id`, `field_name`, `reasons` (each a `code`, its `ledger_date` or
+    `record`, and `text_ar`), `freed_by` (`new_depletion_entry`), `entry_column` (`depletion_mm`) and
+    `message_ar`; the message is also one of `limitations`. The sentence names the field, says that
+    automatic irrigation and the calculated manual target are both refused, and says to close open
+    valves and to stop a manual irrigation that was started and never stopped. Ids and column names
+    stay in keys of their own. When no record is missing but a day still carries the mark of a past
+    that did not reach it, that day is the reason. It is `null` when no water is known to be missing.
+    The `decision.water_deficit` event carries the same object. The recommendation gives no amount
+    for such a field, as for any unknown irrigation, the calculated manual target is refused (409),
+    and starting or recording a manual irrigation is not affected.
+  - **Known limit: the three MPC answers say it and do not refuse.** `/irrigation/mpc/recommendation`,
+    `/mpc/hourly-recommendation` and `/mpc/plan` (when the depletion comes from the ledger) carry
+    `applied_water_status` and `applied_water_hold` beside their amounts; the status is `unreadable`
+    when that read fails. They are advice (`execution_allowed: false`), and still give an amount for
+    a held field. A candidate that `/recommendation` submits (behind its own bridge flag) and a schedule
+    that the hourly answer stores do not carry the status.
   - **What a balance holds is read from its rows, not from its dates.** A person's day total holds
     the runs that ended before it was stated. A valve run is in a computed day only when the day's
     figure is the sum of that day's completed runs. Water on a skipped day is in the next balance if

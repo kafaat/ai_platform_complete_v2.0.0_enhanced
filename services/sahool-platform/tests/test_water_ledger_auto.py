@@ -1280,6 +1280,24 @@ def test_a_person_who_wrote_to_a_skipped_day_without_its_balance_did_so_after_th
 
 
 @pytest.mark.unit
+def test_a_balance_given_to_a_skipped_day_reaches_the_day_that_was_estimated_over_it():
+    rows = [
+        _past_day(1, 5.0, _START),
+        _past_day(2, 40.0, by="u1"),
+        _past_day(3, 15.0, "missing_days_consumption_estimated"),
+    ]
+    assert _anchored(rows)[1] == [("ledger_day_not_recomputed", 3)]
+    assert _caught_up(rows)[0][3][0] == 45.0
+
+
+@pytest.mark.unit
+def test_a_start_after_skipped_days_stays_as_it_is():
+    """The worker found a person's day without a balance last, and started from field capacity."""
+    rows = [_past_day(1, 30.0, by="u1"), _past_day(3, 5.0, _START)]
+    assert _caught_up(rows) == ({}, [], [])
+
+
+@pytest.mark.unit
 def test_a_day_after_a_computed_day_that_lost_its_balance_cannot_be_estimated_again():
     gap = "missing_days_consumption_estimated"
     lost = {**_past_day(2, None), "decision": "auto:daily_balance"}
@@ -1524,6 +1542,10 @@ def test_an_as_applied_row_from_before_reports_is_named_when_the_day_before_it_w
         rows = [{**_past_day(1, 30.0, by="u1"), "updated_at": _at(2, hour)}, booked]
         assert _anchored(rows) == (None, named)
         assert _anchored([*rows, zero]) == (None if named else 3, named)
+
+    # It is no start of its own: what stood too low before it still does.
+    low = {**_past_day(1, 30.0, "depletion_direction_unknown"), "updated_at": _at(2, 11)}
+    assert _anchored([low, booked, zero])[0] is None
 
 
 @pytest.mark.unit
