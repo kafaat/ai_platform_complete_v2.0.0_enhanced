@@ -1094,9 +1094,11 @@ CLOSE_COMMANDS = frozenset({"close", "close_valve", "off", "stop", "stop_irrigat
 # A command bound to a plan must be acknowledged within this margin of the plan's window.
 COMMAND_WINDOW_TOLERANCE_MINUTES = 30
 
+# The catalogue, not information_schema: a table the role cannot read is not a missing migration.
 _V316_READY_SQL = (
-    "SELECT EXISTS (SELECT 1 FROM information_schema.columns"
-    " WHERE table_name = 'as_applied_irrigation_runs' AND column_name = 'application_profile')"
+    "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid ="
+    " to_regclass('as_applied_irrigation_runs') AND attname = 'application_profile'"
+    " AND NOT attisdropped)"
 )
 _UPSERT_AUTOMATIC_RUN_SQL = """
 INSERT INTO as_applied_irrigation_runs (

@@ -22,6 +22,7 @@ Run: ``TEST_DATABASE_ADMIN_URL=… TEST_DATABASE_URL=… pytest -m integration <
 
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
 import json
 import os
@@ -765,6 +766,60 @@ async def _carried(live):
 
     async with tenant_connection(live._user()) as conn:
         return await live.wla.provisional_automatic_runs(conn, live.field_id)
+
+
+@contextlib.asynccontextmanager
+async def _restricted_after(live, ddl: str):
+    """The restricted role after ``ddl``, inside a transaction that is rolled back."""
+    role = await live.app_pool.fetchval("SELECT quote_ident(current_user)")
+    tx = live.admin.transaction()
+    await tx.start()
+    try:
+        await live.admin.execute(ddl.format(role=role))
+        await live.admin.execute(f"SET LOCAL ROLE {role}")
+        await live.admin.execute(
+            "SELECT set_config('app.current_tenant', $1, true)", str(live.tenant)
+        )
+        yield live.admin
+    finally:
+        await tx.rollback()
+
+
+_REVOKED = "REVOKE ALL ON as_applied_irrigation_runs FROM {role}, PUBLIC"
+_BEFORE_V316 = "ALTER TABLE as_applied_irrigation_runs RENAME COLUMN application_profile TO gone"
+
+
+async def test_a_run_table_the_role_cannot_read_never_says_recorded(monkeypatch):
+    """information_schema hides what the role cannot read: a blocking run looked like no run."""
+    from api.irrigation_state_guard import fetch_latest_ledger_row
+
+    async with Live(monkeypatch) as live:
+        await _provisional_run(live)
+        assert await live.next_decision_status() == "volume_untracked"
+        async with _restricted_after(live, _REVOKED) as conn:
+            row = await fetch_latest_ledger_row(conn, live.field_id)
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                await live.wla.resolve_applied_water_status(conn, live.field_id, row)
+        # Control: without v316's column there is no automatic run to find.
+        async with _restricted_after(live, _BEFORE_V316) as conn:
+            row = await fetch_latest_ledger_row(conn, live.field_id)
+            assert (
+                await live.wla.resolve_applied_water_status(conn, live.field_id, row) == "recorded"
+            )
+
+
+async def test_the_producer_does_not_call_an_unreadable_table_a_missing_migration(monkeypatch):
+    async with Live(monkeypatch) as live:
+        start = _local_noon(1)
+        plan = live.plan(start=start)
+        run = {"plan": plan, "actuator_device_id": live.actuator}
+        run["open_command_id"] = await live.command(plan, "open", start)
+        async with _restricted_after(live, _REVOKED) as conn:
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                await live.rt.record_automatic_irrigation_as_applied(conn, **run)
+        async with _restricted_after(live, _BEFORE_V316) as conn:
+            out = await live.rt.record_automatic_irrigation_as_applied(conn, **run)
+        assert out["reason"] == "AS_APPLIED_PRODUCER_MIGRATION_V316_REQUIRED"
 
 
 async def test_L4_provisional_blocks_only_inside_its_window(monkeypatch):

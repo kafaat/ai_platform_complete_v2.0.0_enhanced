@@ -254,10 +254,13 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
 
 
 # v316 may not be applied yet: probe the column first, so the read never aborts the caller's
-# transaction on a database without it (and then there is no automatic run to find).
+# transaction on a database without it (and then there is no automatic run to find). The
+# catalogue is readable by every role; information_schema hides a table the role cannot read,
+# and "cannot read" must raise below, never pass for "no run" (a recorded balance).
 _V316_PROFILE_COLUMN_SQL = (
-    "SELECT 1 AS present FROM information_schema.columns"
-    " WHERE table_name = 'as_applied_irrigation_runs' AND column_name = 'application_profile'"
+    "SELECT 1 AS present FROM pg_attribute WHERE attrelid ="
+    " to_regclass('as_applied_irrigation_runs') AND attname = 'application_profile'"
+    " AND NOT attisdropped"
 )
 #: How long an unmeasured automatic run holds the field's applied water at ``volume_untracked``.
 #: After it the run is carried as "unmeasured, upper-bound estimate" (named, not blocking): a

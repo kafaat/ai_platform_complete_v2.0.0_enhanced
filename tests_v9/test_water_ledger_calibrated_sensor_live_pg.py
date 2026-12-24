@@ -221,13 +221,17 @@ def test_a_reading_before_yesterdays_irrigation_does_not_erase_the_booked_water(
     assert float(row["depletion_mm"]) < 45.0  # 10 mm carried + ETc: the water still counts
 
 
-def test_an_older_balance_is_not_compared_with_yesterdays_probe(monkeypatch):
-    """F7: three days of unbooked use lie between a balance from day -3 and the probe."""
-    row = _run(monkeypatch, yesterday_depletion=10.0, prior_age_days=3, run=None)
+@pytest.mark.parametrize("age_days", [3, 6])
+def test_an_older_balance_is_not_compared_with_yesterdays_probe(monkeypatch, age_days):
+    """F7: days of unbooked use lie between a balance from day -3 or -6 and the probe."""
+    row = _run(monkeypatch, yesterday_depletion=10.0, prior_age_days=age_days, run=None)
     notes = row["decision"].removeprefix("auto:").split(";")
     assert "prior_depletion_from_calibrated_sensor" in notes
     assert "calibrated_sensor_disagrees_with_balance" not in notes
     assert not [n for n in notes if n.startswith("irrigation_response")]
+    # The probe already holds the skipped days' use: today adds its own ETc to the measured
+    # 57.0 mm and nothing for the gap (62.43 mm, not 73.29 after 3 days or 89.58 after 6).
+    assert float(row["depletion_mm"]) == pytest.approx(57.0 + float(row["etc_mm"]), abs=0.02)
 
 
 @pytest.mark.parametrize(
