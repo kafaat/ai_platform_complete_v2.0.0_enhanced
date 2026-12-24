@@ -167,14 +167,26 @@ class _AutoFarm(_Farm):
         )
         await self.admin.execute(
             "INSERT INTO irrigation_valves (valve_id, tenant_id, name, field_id, device_id,"
-            " flow_rate_lpm, created_at)"
-            " VALUES ($1, $2::uuid, $1, $3, $4, 9999, now() - interval '1 year')",
+            " flow_rate_lpm) VALUES ($1, $2::uuid, $1, $3, $4, 9999)",
             valve,
             tenant,
             field,
             device,
         )
+        await self.stands_since(valve, dt.datetime.now(UTC) - dt.timedelta(days=365))
         return valve, device
+
+    async def stands_since(self, valve, created, rebound=None):
+        """An older valve row. The database allows it to a superuser alone, with triggers off."""
+        async with self.admin.transaction():
+            await self.admin.execute("SET LOCAL session_replication_role = replica")
+            await self.admin.execute(
+                "UPDATE irrigation_valves SET created_at = $2, binding_changed_at = $3"
+                " WHERE valve_id = $1",
+                valve,
+                created,
+                rebound,
+            )
 
     async def metered_run(
         self, field, device, *, days_ago=RUN_DAYS_AGO, m3=120.0, minutes=30, meter=True, flow=None
@@ -465,10 +477,9 @@ async def test_a_valve_registered_after_the_run_is_not_the_valve_it_measured(mon
         assert (evidence["valve_id"], evidence["volume_m3"]) == (old, 120.0)
         await farm.admin.execute("DELETE FROM irrigation_valves WHERE valve_id = $1", old)
         new, _device = await farm.valve(field, device=device)
-        since = "UPDATE irrigation_valves SET created_at = $2 WHERE valve_id = $1"
-        await farm.admin.execute(since, new, dt.datetime.now(UTC) - dt.timedelta(days=1))
+        await farm.stands_since(new, dt.datetime.now(UTC) - dt.timedelta(days=1))
         assert await farm.flow_evidence(field) is None
-        await farm.admin.execute(since, new, _local_noon(RUN_DAYS_AGO))  # as the run began
+        await farm.stands_since(new, _local_noon(RUN_DAYS_AGO))  # as the run began
         assert await farm.flow_evidence(field) is None
 
 

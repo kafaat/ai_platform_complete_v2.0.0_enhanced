@@ -84,16 +84,27 @@ COMMENT ON COLUMN irrigation_commissioning_tests_v2.record_event IS
 COMMENT ON COLUMN irrigation_commissioning_tests_v2.soak_sec IS
     'field_soak only: seconds between two openings, set by an agronomist; a setting, not a test.';
 
--- When a valve last changed its actuator or its field. A flow measured before that is no proof.
+-- Since when a valve stands as it does: registered (created_at), then last changed in actuator,
+-- field or name (binding_changed_at). A flow measured before that is no proof, so the database's
+-- clock sets both and no writer does. A row that is put back is a new row. Only a superuser or the
+-- table's owner, with triggers off, can choose these times. A full pg_restore keeps them (it loads
+-- rows before it creates triggers); a data-only one dates every valve anew, and its flow must be
+-- tested again.
 ALTER TABLE irrigation_valves ADD COLUMN IF NOT EXISTS binding_changed_at TIMESTAMPTZ;
 COMMENT ON COLUMN irrigation_valves.binding_changed_at IS
-    'Set by trigger when device_id or field_id changes (v321); NULL = not changed since v321.';
+    'Set by trigger when device_id, field_id or valve_id changes (v321); NULL = not changed since.';
 
 CREATE OR REPLACE FUNCTION irrigation_valve_binding_clock_v321() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
+    IF TG_OP = 'INSERT' THEN
+        NEW.created_at := clock_timestamp();
+        NEW.binding_changed_at := NULL;
+        RETURN NEW;
+    END IF;
+    NEW.created_at := OLD.created_at;
     IF NEW.device_id IS DISTINCT FROM OLD.device_id OR NEW.field_id IS DISTINCT FROM OLD.field_id
-    THEN
+       OR NEW.valve_id IS DISTINCT FROM OLD.valve_id THEN
         NEW.binding_changed_at := clock_timestamp();
     ELSE
         NEW.binding_changed_at := OLD.binding_changed_at;
@@ -102,7 +113,7 @@ BEGIN
 END
 $$;
 DROP TRIGGER IF EXISTS irrigation_valves_binding_clock_v321 ON irrigation_valves;
-CREATE TRIGGER irrigation_valves_binding_clock_v321 BEFORE UPDATE ON irrigation_valves
+CREATE TRIGGER irrigation_valves_binding_clock_v321 BEFORE INSERT OR UPDATE ON irrigation_valves
     FOR EACH ROW EXECUTE FUNCTION irrigation_valve_binding_clock_v321();
 
 -- Runs with the writer's own rights: another tenant's valve or record is not found under RLS.

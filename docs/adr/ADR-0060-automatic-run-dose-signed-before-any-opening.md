@@ -100,11 +100,14 @@ append-only events of one record: `recorded`, `approved`, `withdrawn`.
    older than a withdrawn test does not come back either, a newer one counts. A test that is
    pending, withdrawn, dated ahead or outside the plausible limits never counts.
 2. **A proof begins after the valve row and after its last change.** A trigger stamps
-   `irrigation_valves.binding_changed_at` when the actuator or the field changes. A test counts only
-   if it BEGAN after the later of that and the row's `created_at`, and so does a metered run; fitting
-   the first actuator again, or moving the valve back, does not revive them. The route refuses such a
-   test by name (`valve_registered_after_test`, `valve_changed_since_test`), the trigger refuses the
-   row, and the reader does not count one that got in another way.
+   `irrigation_valves.binding_changed_at` when the actuator, the field or the valve's name changes,
+   and dates `created_at` itself: a writer's own date is replaced when a row is inserted and ignored
+   when it is updated, so a row that is deleted and put back starts without proof. Only whoever may
+   switch triggers off, a superuser or the table's owner, can choose these times; the application's
+   role cannot. A test counts only if it BEGAN after the later of the two, and so does a metered run;
+   fitting the first actuator again, or moving the valve back, does not revive them. The route refuses
+   such a test by name (`valve_registered_after_test`, `valve_changed_since_test`), the trigger refuses
+   the row, and the reader does not count one that got in another way.
 3. **The newest proof of either kind is the only one asked.** An older commissioning test does not
    answer for a newer metered run that expired.
 4. **The specialty is the server-side grant of ADR-0052** (v317), read in the same transaction. It is
@@ -224,6 +227,9 @@ therefore the first proof a valve can get.
 - **Rolling v321 back is refused** while a flow test or soak exists, or once any valve has changed its
   actuator or field: that time is kept nowhere else, and after a later re-apply an old proof would
   count again. The older code runs with v321 in place, so roll back the code and leave the schema.
+- **Restoring a backup:** a full restore keeps a valve's times. A data-only restore of
+  `irrigation_valves` (what `restore_postgres.sh --table` does) dates every valve anew, so no older
+  proof counts and each flow is tested again. That stops runs; it never lets one through.
 - The manual source had the same `-0.0` weakness. New ones are normalised before their digest; stored
   ones keep theirs, which is still computed the same way.
 - No device was run. Weather and soil are simulated in the live tests.

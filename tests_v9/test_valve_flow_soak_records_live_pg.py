@@ -73,19 +73,6 @@ async def _count(farm, **where):
     )
 
 
-async def _registered(farm, valve, created, rebound=None):
-    """Give the row these times: no route can, and the trigger keeps ``binding_changed_at``."""
-    async with farm.admin.transaction():
-        await farm.admin.execute("SET LOCAL session_replication_role = replica")
-        await farm.admin.execute(
-            "UPDATE irrigation_valves SET created_at = $2, binding_changed_at = $3"
-            " WHERE valve_id = $1",
-            valve,
-            created,
-            rebound,
-        )
-
-
 # ── the whole path ───────────────────────────────────────────────────────────
 
 
@@ -578,7 +565,7 @@ async def test_a_valve_registered_again_starts_without_proof(monkeypatch):
         assert await _proof(farm, field) == old["record_id"]
         await farm.admin.execute("DELETE FROM irrigation_valves WHERE valve_id = $1", valve)
         await farm.valve(field, valve=valve, device=device)
-        await _registered(farm, valve, now - dt.timedelta(hours=1))
+        await farm.stands_since(valve, now - dt.timedelta(hours=1))
         assert (await _equipment(farm, field))["flow_evidence"] is None
         too_early = await farm.flow_test(valve, ended=ended, approve=False, expect=409)
         assert too_early == {"error": "valve_registered_after_test"}
@@ -604,7 +591,7 @@ async def test_a_test_made_before_the_valve_was_registered_is_no_proof(monkeypat
             (started, False),
             (started - dt.timedelta(microseconds=1), True),
         ):
-            await _registered(farm, valve, since)
+            await farm.stands_since(valve, since)
             assert (await _proof(farm, field) == test["record_id"]) is proven, since
             listed = await farm.call("GET", "/api/v1/irrigation/valves")
             state = next(row for row in listed if row["valve_id"] == valve)["flow_test"]["state"]
@@ -658,12 +645,123 @@ async def test_the_database_itself_refuses_a_test_begun_before_the_row_or_the_re
             (started - year, started - tick, True),
             (started, started - year, False),  # whichever of the two is later
         ):
-            await _registered(farm, valve, created, rebound)
+            await farm.stands_since(valve, created, rebound)
             if taken:
                 await insert()
                 continue
             with pytest.raises(asyncpg.CheckViolationError, match="present actuator"):
                 await insert()
+
+
+async def test_no_writer_chooses_since_when_a_valve_stands(monkeypatch):
+    """The application's own role in raw SQL, under RLS: whatever date it sends, a test made before
+    the row, or before the row was put back, is no proof."""
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        valve, device = await farm.valve(field)
+        await farm.specialty("agronomist")
+        now, day = dt.datetime.now(UTC), dt.timedelta(days=1)
+
+        async def write(*statements):
+            async with farm.app_pool.acquire() as conn, conn.transaction():
+                await conn.execute(
+                    "SELECT set_config('app.current_tenant', $1, true),"
+                    " set_config('app.current_user_id', $2, true)",
+                    farm.tenant,
+                    farm.people["technician"].user_id,
+                )
+                for sql, *values in statements:
+                    done = await conn.execute(sql, *values)
+                    assert not done.endswith(" 0"), sql  # RLS hid the row: nothing was tried
+
+        async def times(of=valve):
+            return await farm.admin.fetchrow(
+                "SELECT created_at, binding_changed_at FROM irrigation_valves WHERE valve_id = $1",
+                of,
+            )
+
+        async def too_early(ended):
+            answer = await farm.flow_test(valve, ended=ended, approve=False, expect=409)
+            assert answer == {"error": "valve_registered_after_test"}
+            assert await _proof(farm, field) is None
+
+        delete = ("DELETE FROM irrigation_valves WHERE valve_id = $1", valve)
+        insert = (
+            "INSERT INTO irrigation_valves"
+            " (valve_id, tenant_id, name, field_id, device_id, created_at, binding_changed_at)"
+            " VALUES ($1, $2::uuid, 'again', $3, $4, $5, $6)"
+        )
+        row = (valve, uuid.UUID(farm.tenant), field, device)
+
+        # An UPDATE, alone or through an upsert, does not make a 30-day-old valve older.
+        since = now - 30 * day
+        await farm.stands_since(valve, since)
+        await too_early(now - 40 * day)
+        older = "UPDATE irrigation_valves SET created_at = $2 WHERE valve_id = $1"
+        upsert = insert + " ON CONFLICT (valve_id) DO UPDATE SET created_at = EXCLUDED.created_at"
+        for statement in ((older, valve, now - 90 * day), (upsert, *row, now - 90 * day, None)):
+            await write(statement)
+            assert tuple(await times()) == (since, None)
+            await too_early(now - 40 * day)
+
+        # Taken out and put back under the same name, dated as before: it starts without proof.
+        proof = await farm.flow_test(valve, ended=now - 10 * day)
+        assert await _proof(farm, field) == proof["record_id"]
+        started = await farm.admin.fetchval("SELECT clock_timestamp()")
+        await write(delete, (insert, *row, now - 90 * day, now + 90 * day))
+        created, rebound = await times()
+        assert started < created < await farm.admin.fetchval("SELECT clock_timestamp()")
+        assert rebound is None  # new, not changed: a rollback need not remember it
+        await too_early(now - 10 * day)
+        await too_early(now)
+
+        # A transaction opened long before the insert does not lend it its own start.
+        async with farm.app_pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", farm.tenant)
+            await conn.execute(*delete)
+            between = await farm.admin.fetchval("SELECT clock_timestamp()")
+            await conn.execute(insert, *row, now, None)
+        assert (await times())["created_at"] > between
+
+        # Another valve of the same field and actuator does not inherit the proof with the name.
+        await farm.stands_since(valve, since)
+        proof = await farm.flow_test(valve, ended=now - 5 * day)
+        assert await _proof(farm, field) == proof["record_id"]
+        spare = (f"{valve}-b", *row[1:])
+        await write((insert, *spare, now, None))
+        await farm.stands_since(spare[0], since)
+        name = "UPDATE irrigation_valves SET valve_id = $2 WHERE valve_id = $1"
+        await write(delete, (name, spare[0], valve))
+        assert await _proof(farm, field) is None
+        assert (await times())["binding_changed_at"] > between
+
+
+async def test_the_real_routes_leave_a_valves_times_as_they_were(monkeypatch):
+    """Registered: the row's time is the database's. Opened and closed: nothing moves."""
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        _other, device = await farm.valve(field)
+        clock = "SELECT clock_timestamp()"
+        times = "SELECT created_at, binding_changed_at FROM irrigation_valves WHERE valve_id = $1"
+        await farm.admin.execute("DELETE FROM irrigation_valves WHERE valve_id = $1", _other)
+        before = await farm.admin.fetchval(clock)
+        body = {"name": "north valve", "field_id": field, "device_id": device}
+        path = "/api/v1/irrigation/valves"
+        valve = (await farm.call("POST", path, body, expect=201))["valve_id"]
+        created, rebound = await farm.admin.fetchrow(times, valve)
+        assert before < created < await farm.admin.fetchval(clock)
+        assert rebound is None
+        for status in ("open", "closed"):
+            await farm.call("POST", f"{path}/{valve}/state", {"status": status})
+            assert tuple(await farm.admin.fetchrow(times, valve)) == (created, None)
+        # The first test that begins after the row, by the database's smallest step, counts.
+        await farm.specialty("agronomist")
+        began = created - dt.timedelta(minutes=20)
+        await farm.stands_since(valve, began)
+        for step, expect in ((0, 409), (1, 200)):
+            ended = began + dt.timedelta(seconds=900, microseconds=step)
+            answer = await farm.flow_test(valve, ended=ended, approve=False, expect=expect)
+        assert answer["state"] == "pending_approval"
 
 
 async def test_a_metered_run_counts_from_its_exact_limits_and_after_the_binding(monkeypatch):
@@ -698,7 +796,7 @@ async def test_a_metered_run_counts_from_its_exact_limits_and_after_the_binding(
                 (start - year, start, False),
                 (start - year, start - tick, True),
             ):
-                await _registered(farm, valve, created, rebound)
+                await farm.stands_since(valve, created, rebound)
                 found = (await _equipment(farm, field))["flow_evidence"]
                 assert (found is not None) is proven, (created, rebound)
 
@@ -1115,6 +1213,9 @@ async def test_a_database_without_v321_reads_nothing_and_says_so(monkeypatch):
         )
         body = down.replace("BEGIN;", "", 1).replace("COMMIT;", "")
         await farm.record("field_soak", field_id=field, soak_sec=300, reason=WHY)
+        # A valve nobody changed since it was registered stands in no rollback's way.
+        plain = {"name": "plain valve", "field_id": (await farm.ready_field())}
+        await farm.call("POST", "/api/v1/irrigation/valves", plain, expect=201)
         with pytest.raises(asyncpg.RaiseError, match="rollback refused"):
             async with farm.admin.transaction():
                 await farm.admin.execute(body)
