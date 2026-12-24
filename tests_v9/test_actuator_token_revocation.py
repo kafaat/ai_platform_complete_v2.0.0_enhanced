@@ -170,6 +170,19 @@ class _PoolThatMustNotBeReached:
 
 def _pool_owning_the_device():
     class _Conn:
+        async def execute(self, *_a):
+            return "OK"
+
+        def transaction(self):
+            class _Tx:
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *_exc):
+                    return False
+
+            return _Tx()
+
         async def fetchrow(self, *_a):
             return {"tenant_id": "t1", "field_id": "f1"}
 

@@ -69,7 +69,7 @@ class _EngagedConn:
         self.broken = broken
         self.queries = 0
 
-    def transaction(self):
+    def transaction(self, **_options):
         return _Tx()
 
     async def execute(self, *_a, **_k):

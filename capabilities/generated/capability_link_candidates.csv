@@ -1794,8 +1794,8 @@ IRR-007,api,GET /health @ services/actuator-service/routers/health.py:21,3,appli
 IRR-007,api,GET /healthz @ services/actuator-service/routers/health.py:21,3,applied
 IRR-007,api,GET /readyz @ services/actuator-service/routers/health.py:33,3,applied
 IRR-007,api,GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:273,2,applied
-IRR-007,api,GET /v1/commands @ services/actuator-service/routers/commands.py:135,3,applied
-IRR-007,api,GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:161,5,applied
+IRR-007,api,GET /v1/commands @ services/actuator-service/routers/commands.py:170,3,applied
+IRR-007,api,GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:196,5,applied
 IRR-007,api,GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:18,3,applied
 IRR-007,api,POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:108,3,applied
 IRR-007,api,POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:188,3,applied
@@ -1803,7 +1803,7 @@ IRR-007,api,POST /api/v1/learning/activation-commands/{activation_command_id}/cl
 IRR-007,api,POST /api/v1/learning/activation-commands/{activation_command_id}/receipt @ services/sahool-platform/api/routers/decision_review.py:793,3,applied
 IRR-007,api,POST /api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:828,3,applied
 IRR-007,api,POST /api/v1/portfolio/command @ services/sahool-platform/api/routers/portfolio_command.py:71,3,applied
-IRR-007,api,POST /v1/command @ services/actuator-service/routers/commands.py:26,5,applied
+IRR-007,api,POST /v1/command @ services/actuator-service/routers/commands.py:50,5,applied
 IRR-007,api,POST /v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2696,2,applied
 IRR-007,api,POST /v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2737,2,applied
 IRR-007,api,POST /v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2783,2,applied
@@ -1827,6 +1827,8 @@ IRR-007,test,tests_v9/test_actuator_crypto_dependency.py,3,applied
 IRR-007,test,tests_v9/test_actuator_dispatch_device_registry_live_pg.py,3,applied
 IRR-007,test,tests_v9/test_actuator_idempotency.py,3,applied
 IRR-007,test,tests_v9/test_actuator_mode.py,3,applied
+IRR-007,test,tests_v9/test_actuator_open_duration_live_pg.py,3,applied
+IRR-007,test,tests_v9/test_actuator_open_requires_duration.py,3,applied
 IRR-007,test,tests_v9/test_actuator_token_revocation.py,3,applied
 IRR-007,test,tests_v9/test_command_dispatch_race_v65.py,3,applied
 IRR-007,test,tests_v9/test_command_event_causality_live_gate_contract.py,3,applied

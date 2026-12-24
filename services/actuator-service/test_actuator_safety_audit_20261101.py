@@ -93,7 +93,7 @@ class _Conn:
         self._tenant: str | None = None
         self._in_tx = False
 
-    def transaction(self):
+    def transaction(self, **_options):
         conn = self
 
         class _Tx:
@@ -175,7 +175,9 @@ def _rule(device="valve-a", *, field=None, duration=0, threshold=10, tenant=TENA
         "trigger_duration_sec": duration,
         "action_device": device,
         "action_command": "open",
-        "action_payload": {},
+        # ACTUATOR-OPEN-WITHOUT-DURATION-01: a legitimate opening rule carries a bounded duration;
+        # one without it is refused before the registry, the switch, the queue and the broker.
+        "action_payload": {"duration_sec": 600},
         "max_daily_runs": None,
         "cooldown_sec": 0,
         "last_triggered": None,
@@ -738,7 +740,9 @@ def test_a5_dispatch_consumer_passes_the_stable_identity_to_the_publisher(act, m
 
     tag = __import__("hashlib").sha256(b"req-9").hexdigest()[:12]
     # R-C2: the tenant is passed so the v2 signature binds it; the payload names no field, so
-    # the publish uses the field the device registry just attested.
+    # the publish uses the field the device registry just attested. The last moment an OPEN may
+    # be handed over (ADR-0048) comes from the queue step of each cycle.
+    assert all(isinstance(kw.pop("publish_by"), float) for kw in captured)
     assert (
         captured
         == [
