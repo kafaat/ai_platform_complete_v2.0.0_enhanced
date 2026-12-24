@@ -243,12 +243,12 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
         )
         status = ledger_chain_applied_water_status([dict(r) for r in chain])
     if (
-        status == APPLIED_WATER_RECORDED
+        latest_row
+        and status in (None, APPLIED_WATER_RECORDED)
         and (await provisional_automatic_runs(conn, field_id))["blocking"]
     ):
-        # A device-confirmed automatic run whose water is still an estimate: irrigation happened
-        # and its amount is unknown. The balance lacks it, so it is an upper bound until the
-        # measurement is booked (APPLIED-IRRIGATION-NEVER-MEASURED-01).
+        # Dispatched water no balance holds yet, a person's newest one included (None): it is an
+        # upper bound until the measurement is booked (APPLIED-IRRIGATION-NEVER-MEASURED-01).
         status = APPLIED_WATER_VOLUME_UNTRACKED
     return status
 
@@ -262,31 +262,73 @@ _V316_PROFILE_COLUMN_SQL = (
     " to_regclass('as_applied_irrigation_runs') AND attname = 'application_profile'"
     " AND NOT attisdropped"
 )
-#: Valve runs with a device-confirmed open whose water is not booked ('reconciled' only — a
-#: 'persisted' reconciliation is verified water that did NOT enter the balance). A run stops
-#: blocking once (a) its water is booked or (b) the ledger re-anchors after it (a person's entry,
-#: a zero depletion or a bootstrap row dated after the run, the chain's own anchor rule), which
-#: leaves it listed as carried. Age alone never releases it: until an anchor every balance is
-#: computed from the one that lacks this water, so "recorded" would be false on any day.
-_PROVISIONAL_AUTOMATIC_RUNS_SQL = (
-    "SELECT r.execution_plan_id, c.opened,"
-    " EXISTS (SELECT 1 FROM water_ledger l WHERE l.field_id = r.field_id"
-    " AND l.ledger_date > (c.opened AT TIME ZONE $2)::date"
-    " AND (l.created_by IS DISTINCT FROM $3 OR l.depletion_mm <= 0"
-    " OR l.decision LIKE '%bootstrap_assumed_field_capacity%')) AS anchored"
-    " FROM as_applied_irrigation_runs r"
-    " JOIN LATERAL (SELECT min(x.observed_at) AS opened FROM as_applied_irrigation_receipts x"
-    " WHERE x.run_id = r.id AND x.tenant_id = r.tenant_id"
-    " AND x.state IN ('accepted', 'running')) c ON c.opened IS NOT NULL"
-    " WHERE r.field_id = $1 AND r.application_profile = 'fixed_block_valve'"
-    " AND NOT EXISTS (SELECT 1 FROM irrigation_water_ledger_reconciliations w"
-    " WHERE w.run_id = r.id AND w.tenant_id = r.tenant_id AND w.status = 'reconciled')"
-    " ORDER BY r.execution_plan_id"
+#: Dispatched water that is not in the balance, and whether the ledger was re-anchored after it.
+#:
+#: * a registered valve run with a device-confirmed open that is not booked ('reconciled' only: a
+#:   'persisted' reconciliation is verified water that did NOT enter the balance);
+#: * a dispatched OPEN no run holds as its confirmed open, unless the log says that it cannot have
+#:   run: refused by the device, never published, simulated. No answer is not a refusal. It needs
+#:   neither the settlement task nor decision-service.
+#:
+#: Only a later anchor releases either, never age: until then every balance is computed from one
+#: that lacks the water. The anchor is a ledger day AFTER the day the water ended (a day's balance
+#: does not say whether it was read before or after that day's water): a person's depletion, a zero
+#: depletion or a bootstrap row. A person's figure counts once every later row was computed after it.
+_PROVISIONAL_AUTOMATIC_RUNS_SQL = """
+WITH a AS (
+    SELECT max(l.ledger_date) AS day FROM water_ledger l
+     WHERE l.field_id = $1
+       AND (l.depletion_mm <= 0 OR l.decision LIKE '%bootstrap_assumed_field_capacity%'
+            OR (l.created_by IS DISTINCT FROM $3 AND l.depletion_mm IS NOT NULL
+                AND COALESCE(l.decision, '') <> ALL($4::text[])
+                AND NOT EXISTS (SELECT 1 FROM water_ledger n
+                                 WHERE n.field_id = l.field_id AND n.ledger_date > l.ledger_date
+                                   AND n.updated_at < l.updated_at)))
+), unbooked AS (
+    SELECT TRUE AS registered, r.execution_plan_id AS name,
+           COALESCE(c.closed, c.opened + make_interval(secs => $8)) AS ended
+      FROM as_applied_irrigation_runs r
+      JOIN LATERAL (
+           SELECT min(x.observed_at) FILTER (WHERE x.state = ANY($10::text[])) AS opened,
+                  max(x.observed_at) FILTER (WHERE x.state <> ALL($10::text[])) AS closed
+             FROM as_applied_irrigation_receipts x
+            WHERE x.run_id = r.id AND x.tenant_id = r.tenant_id) c ON c.opened IS NOT NULL
+     WHERE r.field_id = $1 AND r.application_profile = 'fixed_block_valve'
+       AND NOT EXISTS (SELECT 1 FROM irrigation_water_ledger_reconciliations w
+            WHERE w.run_id = r.id AND w.tenant_id = r.tenant_id AND w.status = 'reconciled')
+    UNION ALL
+    SELECT FALSE, COALESCE(x.payload ->> 'execution_plan_id', x.command_id, x.log_id::text),
+           COALESCE(x.device_acked_at, x.published_at, x.sent_at) + make_interval(secs => $8)
+      FROM a JOIN iot_devices d ON d.field_id = $1
+      JOIN device_commands_log x
+        ON x.device_id = d.device_id AND x.tenant_id = d.tenant_id
+       AND x.sent_at >= (COALESCE(a.day, current_date - $9::int)::timestamp AT TIME ZONE $2)
+                        - interval '1 day'
+     WHERE x.triggered_by = $5 AND lower(btrim(x.command)) = ANY($6::text[])
+       AND COALESCE(x.payload ->> 'field_id', $1) = $1
+       AND CASE COALESCE(x.delivery_state, 'untracked')
+           WHEN 'untracked' THEN x.status <> ALL($7::text[])
+           WHEN 'expired' THEN x.published_at IS NOT NULL
+                            OR x.delivery_reason = 'publication_unconfirmed'
+           ELSE x.delivery_state IN ('queued', 'published', 'device_acked') END
+       AND NOT EXISTS (
+           SELECT 1 FROM as_applied_irrigation_runs r
+             JOIN as_applied_irrigation_receipts y ON y.run_id = r.id AND y.tenant_id = r.tenant_id
+            WHERE r.tenant_id = x.tenant_id
+              AND r.execution_plan_id = x.payload ->> 'execution_plan_id'
+              AND y.receipt_id = 'cmd:' || x.command_id AND y.state = ANY($10::text[]))
+), held AS (
+    SELECT u.registered, u.name,
+           COALESCE(a.day > (u.ended AT TIME ZONE $2)::date, FALSE) AS anchored
+      FROM unbooked u CROSS JOIN a
 )
+SELECT name, bool_and(anchored) AS anchored FROM held
+ WHERE registered OR NOT anchored GROUP BY name ORDER BY name
+"""
 
 
 async def provisional_automatic_runs(conn, field_id) -> dict[str, list[str]]:
-    """The field's automatic runs whose applied water is still provisional.
+    """The field's dispatched irrigations whose water is not in the balance, by plan id.
 
     ``blocking``: not re-anchored since — the balance is an upper bound because of them.
     ``carried_unmeasured``: re-anchored — named as unmeasured estimates, not blocking.
@@ -294,6 +336,7 @@ async def provisional_automatic_runs(conn, field_id) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {"blocking": [], "carried_unmeasured": []}
     if not await conn.fetch(_V316_PROFILE_COLUMN_SQL):  # no row: v316 not applied
         return out
+    from api import irrigation_closed_loop_runtime as loop
     from api.water_ledger_compute import ledger_timezone
 
     rows = await conn.fetch(
@@ -301,10 +344,17 @@ async def provisional_automatic_runs(conn, field_id) -> dict[str, list[str]]:
         field_id,
         ledger_timezone(),
         AUTO_CREATED_BY,
+        sorted(_LEGACY_AS_APPLIED_DECISIONS),
+        loop._DISPATCH_TRIGGERED_BY,
+        sorted(loop.OPEN_COMMANDS),
+        loop._NEVER_SENT_STATUSES,
+        float(loop.ACTUATOR_MAX_OPEN_SECONDS),
+        LEDGER_CHAIN_WINDOW,
+        sorted(loop.START_RECEIPT_STATES),
     )
     for r in rows:
         key = "blocking" if not r["anchored"] else "carried_unmeasured"
-        out[key].append(str(r["execution_plan_id"]))
+        out[key].append(str(r["name"]))
     return out
 
 

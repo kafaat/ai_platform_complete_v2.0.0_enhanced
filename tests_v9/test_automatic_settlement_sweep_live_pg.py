@@ -1297,15 +1297,19 @@ async def test_flow_excluded_once_is_excluded_from_every_later_reconcile(world):
 
 @pytest.mark.parametrize(("m3", "held"), [(12.0, False), (14.5, True)])
 async def test_a_late_open_ack_does_not_hold_a_short_run_at_full_flow(world, m3, held):
-    """50 L/s for the 4 minutes since the OPEN was sent is 12 m3; its ack left 3 confirmed."""
+    """50 L/s for the 4 minutes since the OPEN was published is 12 m3; its ack left 3 confirmed.
+
+    The ten hours it waited in the queue before that delivered nothing.
+    """
     await world.capability(50.0)
     opened = _ago(60)
     open_req, _ = await world.irrigate(opened, 3)
     await world.admin.execute(
-        "UPDATE device_commands_log SET queued_at = $2, published_at = $2, sent_at = $2"
+        "UPDATE device_commands_log SET published_at = $2, queued_at = $3, sent_at = $3"
         " WHERE command_id = $1",
         open_req["command_id"],
         opened - 1 * MIN,
+        opened - 600 * MIN,
     )
     await world.metered(opened - 2 * MIN, opened + 5 * MIN, m3)
     item = _one(await world.sweep(), open_req)
@@ -1338,6 +1342,246 @@ async def test_a_held_run_never_turns_into_recorded_water(world, hours):
         _today() - dt.timedelta(days=1),
     )
     assert await world.next_decision_status() == "recorded"
+
+
+# ── dispatched water that no balance holds ──────────────────────────────────────────────────
+async def _blocking(world) -> list[str]:
+    from api.platform_runtime import tenant_connection
+
+    async with tenant_connection(world._user()) as conn:
+        return (await world.wla.provisional_automatic_runs(conn, world.field_id))["blocking"]
+
+
+async def _worker_day(world, day: dt.date, depletion: float = 25.0, decision="auto:daily_balance"):
+    await world.admin.execute(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, decision,"
+        " created_by) VALUES ($1::uuid, $2, $3, $4, $5, 'water-balance-auto')"
+        " ON CONFLICT (field_id, ledger_date) DO UPDATE SET depletion_mm = EXCLUDED.depletion_mm,"
+        " decision = EXCLUDED.decision, updated_at = clock_timestamp()",
+        world.tenant,
+        world.field_id,
+        day,
+        depletion,
+        decision,
+    )
+
+
+async def _person_posts(world, day: dt.date, **body):
+    """A person's entry, through the platform's own route, on a day the worker computed."""
+    from api.routers import water_ledger as route
+
+    await route.upsert_water_ledger(
+        req=route.WaterLedgerUpsertRequest(ledger_date=day.isoformat(), **body),
+        field_id=world.field_id,
+        user=world._user(),
+    )
+
+
+# (days after the run's own day, what is written there, does it release the run)
+_ANCHORS = {
+    "person_next_day": (1, {"depletion_mm": 14.0}, True),
+    "person_same_day": (0, {"depletion_mm": 14.0}, False),
+    "person_without_a_depletion": (1, {"soil_moisture_pct": 30.0}, False),
+    "person_without_a_depletion_on_a_new_day": (2, {"soil_moisture_pct": 30.0}, False),
+    "worker_next_day": (1, "auto:daily_balance", False),
+    "worker_bootstrap_next_day": (1, "auto:bootstrap_assumed_field_capacity", True),
+    "worker_bootstrap_same_day": (0, "auto:bootstrap_assumed_field_capacity", False),
+    "zero_next_day": (1, 0.0, True),
+    "zero_same_day": (0, 0.0, False),
+}
+
+
+@pytest.mark.parametrize("registered", [True, False], ids=["registered", "not_registered"])
+@pytest.mark.parametrize("anchor", list(_ANCHORS))
+async def test_only_a_later_balance_of_its_own_releases_unbooked_water(world, anchor, registered):
+    after, what, released = _ANCHORS[anchor]
+    ran_on = _today() - dt.timedelta(days=2)
+    open_req, _ = await world.irrigate(_local_noon(2))
+    if registered:
+        await world.sweep()
+        assert await world.rows("as_applied_irrigation_receipts", open_req) == 2
+    assert await _blocking(world) == [open_req["plan_id"]]
+    day = ran_on + dt.timedelta(days=after)
+    if isinstance(what, dict):
+        await _person_posts(world, day, **what)
+    elif isinstance(what, str):
+        await _worker_day(world, day, decision=what)
+    else:
+        await _worker_day(world, day, depletion=what)
+    if after == 0:
+        await _worker_day(world, ran_on + dt.timedelta(days=1))  # recomputed since
+    assert (await _blocking(world) == []) is released
+    if after < 2:
+        await _worker_day(world, _today())  # the worker's next day rests on that balance
+    assert await world.next_decision_status() == ("recorded" if released else "volume_untracked")
+
+
+async def test_a_correction_releases_once_the_days_after_it_rest_on_it(world):
+    open_req, _ = await world.irrigate(_local_noon(2))
+    await _worker_day(world, _today())
+    await _person_posts(world, _today() - dt.timedelta(days=1), depletion_mm=14.0)
+    # Today's row was computed before the correction: it still lacks the water.
+    assert await world.next_decision_status() == "volume_untracked"
+    await _worker_day(world, _today(), depletion=20.0)
+    assert await world.next_decision_status() == "recorded"
+
+
+async def test_a_legacy_booking_is_not_a_persons_balance(world):
+    """Those writers stored ``before - applied`` on the same chain under their own name."""
+    open_req, _ = await world.irrigate(_local_noon(2))
+    await world.admin.execute(
+        "UPDATE water_ledger SET created_by = 'as_applied:x', decision = 'measured_as_applied'"
+        " WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _today() - dt.timedelta(days=1),
+    )
+    assert await _blocking(world) == [open_req["plan_id"]]
+
+
+async def test_a_run_across_midnight_ends_on_its_second_day(world):
+    midnight = _local_noon(1) - dt.timedelta(hours=12)
+    open_req, _ = await world.irrigate(midnight - 10 * MIN, 20)
+    await world.sweep()
+    await _person_posts(world, _today() - dt.timedelta(days=1), depletion_mm=14.0)
+    assert await _blocking(world) == [open_req["plan_id"]]
+
+
+async def test_water_after_a_persons_newest_entry_is_not_hidden_by_it(world):
+    await _worker_day(world, _today())
+    await _person_posts(world, _today(), depletion_mm=14.0)
+    assert await world.next_decision_status() is None
+    await world.act("open", dt.datetime.now(UTC))
+    assert await world.next_decision_status() == "volume_untracked"
+
+
+_POSSIBLY_RAN = {
+    "queued": ("queued", {}, True),
+    "published": ("published", {}, True),
+    "device_acked": ("device_acked", {}, True),
+    "unanswered": ("expired", {"delivery_reason": "no_device_ack_before_deadline"}, True),
+    "publication_unknown": (
+        "expired",
+        {"published_at": None, "delivery_reason": "publication_unconfirmed"},
+        True,
+    ),
+    "untracked_sent": (None, {}, True),
+    "expired_unsent": ("expired", {"published_at": None}, False),
+    "refused_by_the_device": ("device_rejected", {}, False),
+    "publish_failed": ("publish_failed", {}, False),
+    "simulated": ("simulated", {}, False),
+    "blocked_before_dispatch": (None, {"status": "blocked"}, False),
+    "rejected_before_dispatch": (None, {"status": "rejected"}, False),
+    "a_close": ("device_acked", {"command": "close"}, False),
+    "of_another_field": ("device_acked", {"payload": '{"field_id": "elsewhere"}'}, False),
+    "not_a_dispatch": ("device_acked", {"triggered_by": "manual"}, False),
+}
+
+
+@pytest.mark.parametrize("case", list(_POSSIBLY_RAN))
+async def test_an_opening_that_may_have_run_holds_the_balance_without_a_run(world, case):
+    state, columns, holds = _POSSIBLY_RAN[case]
+    sent = _ago(30)
+    row = {
+        "tenant_id": world.tenant,
+        "device_id": world.actuator,
+        "command": "open",
+        "payload": "{}",
+        "status": "sent",
+        "triggered_by": "decision_dispatch",
+        "command_id": state and uuid.uuid4().hex,
+        "delivery_state": state,
+        "sent_at": sent,
+        "queued_at": state and sent,
+        "published_at": state and sent,
+        "ack_deadline": state and sent + 2 * MIN,
+        "device_acked_at": sent if state == "device_acked" else None,
+        "device_rejected_at": sent if state == "device_rejected" else None,
+        "expired_at": sent if state == "expired" else None,
+        **columns,
+    }
+    await world._planted(  # past the trigger that only lets a command reach its state in steps
+        f"INSERT INTO device_commands_log ({', '.join(row)})"
+        f" VALUES ({', '.join(f'${n}' for n in range(1, len(row) + 1))})",
+        *row.values(),
+    )
+    assert await world.next_decision_status() == ("volume_untracked" if holds else "recorded")
+
+
+async def test_an_opening_holds_the_balance_from_dispatch_to_booking(world):
+    opened = _local_noon(1)
+    open_req = await world.request("open", start=opened)
+    assert await world.next_decision_status() == "recorded"  # approved, not dispatched
+    assert await world.dispatch() == 1
+    assert await world.next_decision_status() == "volume_untracked"
+    await world.device_ack(open_req, opened)
+    await world.act("close", opened + 20 * MIN)
+    await world.metered(opened - 2 * MIN, opened + 22 * MIN, 50.0)
+    assert await world.next_decision_status() == "volume_untracked"
+    await world.sweep()
+    assert [b["status"] for b in await world.booked(open_req)] == ["reconciled"]
+    assert await world.next_decision_status() == "recorded"
+
+
+@pytest.mark.parametrize("case", ["owner_down", "older_than_the_sweep", "outside_its_window"])
+async def test_an_opening_the_sweep_cannot_register_is_not_recorded_water(world, monkeypatch, case):
+    await world.admin.execute(
+        "UPDATE water_ledger SET ledger_date = ledger_date - 30"
+        " WHERE field_id = $1 AND decision LIKE '%bootstrap%'",
+        world.field_id,
+    )
+    opened = _ago({"older_than_the_sweep": 9 * 24 * 60, "outside_its_window": 300}.get(case, 60))
+    window = {"start": dt.datetime.now(UTC)} if case == "outside_its_window" else {}
+    open_req = await world.act("open", opened, **window)
+    await world.act("close", opened + 20 * MIN)
+    await world.metered(opened - 2 * MIN, opened + 22 * MIN, 50.0)
+    if case == "owner_down":
+        monkeypatch.setenv("DECISION_SERVICE_URL", "http://127.0.0.1:1")
+    items = await world.sweep()
+    if case == "older_than_the_sweep":
+        assert items == []
+    elif case == "outside_its_window":
+        assert "COMMAND_OUTSIDE_PLAN_WINDOW" in _one(items, open_req)["reasons"]
+    else:
+        assert "PLAN_STATE_UNAVAILABLE" in str(_one(items, open_req)["reasons"])
+    assert await world.booked(open_req) == []
+    assert await world.next_decision_status() == "volume_untracked"
+
+
+async def test_the_status_reader_sees_only_its_own_tenant(world):
+    await world.act("open", _ago(60), tenant=world.other)
+    assert await world.next_decision_status() == "recorded"
+
+
+async def test_the_status_reader_reads_the_command_table_by_index(world):
+    await world.admin.execute(
+        "INSERT INTO device_commands_log (tenant_id, device_id, command, status, triggered_by,"
+        " command_id, delivery_state, queued_at, published_at, ack_deadline, sent_at)"
+        " SELECT $1::uuid, $2::text || CASE n % 40 WHEN 0 THEN '' ELSE '-' || n % 40 END, 'open',"
+        " 'sent', 'rule', $2::text || n, 'published', t, t, t, t"
+        " FROM generate_series(1, 20000) n, LATERAL (SELECT now() - n * interval '1 hour') h(t)",
+        world.tenant,
+        world.actuator,
+    )
+    await world.admin.execute("ANALYZE device_commands_log")
+    from api.platform_runtime import tenant_connection
+
+    seen: dict = {}
+
+    class Explained:
+        def __init__(self, conn):
+            self.conn = conn
+
+        async def fetch(self, sql, *args):
+            if "device_commands_log" in sql:
+                plan = await self.conn.fetch("EXPLAIN " + sql, *args)
+                seen["plan"] = "\n".join(r[0] for r in plan)
+            return await self.conn.fetch(sql, *args)
+
+    async with tenant_connection(world._user()) as conn:
+        await world.wla.provisional_automatic_runs(Explained(conn), world.field_id)
+    assert "idx_devcmd_device" in seen["plan"], seen["plan"]
+    assert "sent_at >=" in seen["plan"], seen["plan"]
+    assert "Seq Scan on device_commands_log" not in seen["plan"], seen["plan"]
 
 
 async def test_old_unbooked_runs_of_one_valve_come_once_each(world):
@@ -1534,6 +1778,24 @@ async def test_one_unanswered_plan_is_not_an_outage(world, monkeypatch):
     assert "AS_APPLIED_TRUTH_NOT_LEDGER_ELIGIBLE" in _one(items, oldest)["reasons"], "was read"
 
 
+def _sweep_only_this_world(world, monkeypatch) -> list[str]:
+    """The pass's own tenant list, read as deployed, less the tenants other suites left behind.
+
+    Returns this world's two tenants in the order the pass serves them.
+    """
+    from api import scheduler as sched
+
+    real, ours = sched.list_sweep_tenant_ids, sorted([world.tenant, world.other])
+
+    async def listed(pool, *, sweep):
+        found = [t for t in await real(pool, sweep=sweep) if t in ours]
+        assert sorted(found) == ours, found
+        return found
+
+    monkeypatch.setattr(sched, "list_sweep_tenant_ids", listed)
+    return ours
+
+
 async def test_a_pass_that_runs_out_of_time_leaves_the_rest_to_the_next(world, monkeypatch):
     runs = [(await world.irrigate(_ago(m)))[0] for m in (150, 60)]
     theirs, _ = await world.irrigate(_ago(60), tenant=world.other)
@@ -1550,7 +1812,7 @@ async def test_a_pass_that_runs_out_of_time_leaves_the_rest_to_the_next(world, m
 
     monkeypatch.setattr(world.rt, "settle_dispatched_command", slow)
     monkeypatch.setattr(world.rt, "SETTLEMENT_PASS_SECONDS", 0.5, raising=False)
-    order = sorted([world.tenant, world.other])
+    order = _sweep_only_this_world(world, monkeypatch)
     monkeypatch.setattr(world.rt, "_FIRST_TENANT", order.index(world.tenant), raising=False)
     first = await world.rt.run_settlement_sweep(world.jobs_pool)
     assert (first["settled"], first["deferred"], first["tenants_deferred"]) == (1, 1, 1), first
@@ -1662,7 +1924,7 @@ async def test_a_failing_tenant_does_not_stop_the_next(world, monkeypatch, caplo
         return await real(user, now=now)
 
     monkeypatch.setattr(world.rt, "settle_tenant_dispatches", fails)
-    order = sorted([world.tenant, world.other])
+    order = _sweep_only_this_world(world, monkeypatch)
     monkeypatch.setattr(world.rt, "_FIRST_TENANT", order.index(world.other), raising=False)
     with caplog.at_level("WARNING"):
         counts = await world.rt.run_settlement_sweep(world.jobs_pool)

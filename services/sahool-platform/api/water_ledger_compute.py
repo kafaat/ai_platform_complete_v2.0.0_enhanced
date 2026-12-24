@@ -79,6 +79,7 @@ def ledger_write_columns(fields_set) -> tuple[str, ...]:
 #   * any other write onto a day a report opened and the worker has not computed yet (worker row,
 #     a reporter, no decision: the worker always writes one) takes the day for its author, as it
 #     would have taken a new day;
+#   * any other write that states the depletion takes a day the worker computed (_PERSONS_BALANCE);
 #   * any other write that sends irrigation_mm onto a worker day records its author as reporter
 #     when it carries a figure, and clears the reporter when it clears the figure, so the stored
 #     irrigation_mm is always the one the worker's balance uses.
@@ -89,6 +90,24 @@ _WORKER_DAY = "water_ledger.created_by = $18"
 # may later clear its figure and reporter (a record of unknown volume arrived), so "uncomputed"
 # rests on the decision alone, not on a reporter being present.
 _UNCOMPUTED_REPORT_DAY = f"({_WORKER_DAY} AND water_ledger.decision IS NULL)"
+#
+# A person's depletion on a day the worker computed takes the day for its author. Left with the
+# worker, its next pass (hourly) wrote its own figure over it, and nothing in the row told the
+# correction from the worker's own balance. What the worker had derived from the replaced balance
+# goes with it (its flags, deficit and confidence, as taw_mm and raw_mm already did), and so does a
+# figure those flags said was assumed: without the flag an unobserved 0 mm would read as the
+# person's. Everything else keeps its stored value (W0-13).
+_PERSONS_BALANCE = (
+    f"($16::text IS NULL AND {_WORKER_DAY} AND 'depletion_mm' = ANY($17::text[])"
+    " AND EXCLUDED.depletion_mm IS NOT NULL)"
+)
+
+
+def _assumed(*notes: str) -> str:
+    declared = "';' || substr(water_ledger.decision, 6) || ';'"
+    return "(" + " OR ".join(f"{declared} LIKE '%;{note};%'" for note in notes) + ")"
+
+
 LEDGER_UPSERT_SQL = (
     "INSERT INTO water_ledger "
     "(tenant_id, field_id, ledger_date, et0_mm, kc, etc_mm, rain_mm, "
@@ -100,14 +119,22 @@ LEDGER_UPSERT_SQL = (
     " et0_mm = CASE WHEN 'et0_mm' = ANY($17::text[]) THEN EXCLUDED.et0_mm ELSE water_ledger.et0_mm END,"
     " kc = CASE WHEN 'kc' = ANY($17::text[]) THEN EXCLUDED.kc ELSE water_ledger.kc END,"
     " etc_mm = CASE WHEN 'etc_mm' = ANY($17::text[]) THEN EXCLUDED.etc_mm ELSE water_ledger.etc_mm END,"
-    " rain_mm = CASE WHEN 'rain_mm' = ANY($17::text[]) THEN EXCLUDED.rain_mm ELSE water_ledger.rain_mm END,"
-    " irrigation_mm = CASE WHEN 'irrigation_mm' = ANY($17::text[]) THEN EXCLUDED.irrigation_mm ELSE water_ledger.irrigation_mm END,"
+    " rain_mm = CASE WHEN 'rain_mm' = ANY($17::text[]) THEN EXCLUDED.rain_mm"
+    f" WHEN {_PERSONS_BALANCE} AND {_assumed('precipitation_assumed_zero')} THEN NULL"
+    " ELSE water_ledger.rain_mm END,"
+    " irrigation_mm = CASE WHEN 'irrigation_mm' = ANY($17::text[]) THEN EXCLUDED.irrigation_mm"
+    f" WHEN {_PERSONS_BALANCE} AND water_ledger.irrigation_reported_by IS NULL"
+    f" AND {_assumed('irrigation_unobserved', 'irrigation_volume_untracked')} THEN NULL"
+    " ELSE water_ledger.irrigation_mm END,"
     " soil_moisture_pct = CASE WHEN 'soil_moisture_pct' = ANY($17::text[]) THEN EXCLUDED.soil_moisture_pct ELSE water_ledger.soil_moisture_pct END,"
     " depletion_mm = CASE WHEN 'depletion_mm' = ANY($17::text[]) THEN EXCLUDED.depletion_mm ELSE water_ledger.depletion_mm END,"
-    " deficit_mm = CASE WHEN 'deficit_mm' = ANY($17::text[]) THEN EXCLUDED.deficit_mm ELSE water_ledger.deficit_mm END,"
+    " deficit_mm = CASE WHEN 'deficit_mm' = ANY($17::text[]) THEN EXCLUDED.deficit_mm"
+    f" WHEN {_PERSONS_BALANCE} THEN NULL ELSE water_ledger.deficit_mm END,"
     " stage = CASE WHEN 'stage' = ANY($17::text[]) THEN EXCLUDED.stage ELSE water_ledger.stage END,"
-    " decision = CASE WHEN 'decision' = ANY($17::text[]) THEN EXCLUDED.decision ELSE water_ledger.decision END,"
-    " confidence = CASE WHEN 'confidence' = ANY($17::text[]) THEN EXCLUDED.confidence ELSE water_ledger.confidence END,"
+    " decision = CASE WHEN 'decision' = ANY($17::text[]) THEN EXCLUDED.decision"
+    f" WHEN {_PERSONS_BALANCE} THEN NULL ELSE water_ledger.decision END,"
+    " confidence = CASE WHEN 'confidence' = ANY($17::text[]) THEN EXCLUDED.confidence"
+    f" WHEN {_PERSONS_BALANCE} THEN NULL ELSE water_ledger.confidence END,"
     # v279 provenance (W0-10) describes the worker's own values: a manual write that replaces
     # ET0, rain or the balance clears the matching provenance; an irrigation-only report keeps it.
     " et0_method = CASE WHEN 'et0_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.et0_method END,"
@@ -120,7 +147,7 @@ LEDGER_UPSERT_SQL = (
     " raw_mm = CASE WHEN 'depletion_mm' = ANY($17::text[]) THEN NULL ELSE water_ledger.raw_mm END,"
     " created_by = CASE WHEN $16::text IS NULL AND "
     + _UNCOMPUTED_REPORT_DAY
-    + " THEN $19 ELSE water_ledger.created_by END,"
+    + f" THEN $19 WHEN {_PERSONS_BALANCE} THEN $19 ELSE water_ledger.created_by END,"
     " irrigation_reported_by = CASE"
     f" WHEN $16::text IS NOT NULL AND {_WORKER_DAY} THEN $16"
     " WHEN $16::text IS NOT NULL THEN water_ledger.irrigation_reported_by"

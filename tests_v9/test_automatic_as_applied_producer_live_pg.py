@@ -376,10 +376,10 @@ async def test_no_telemetry_is_provisional_nothing_booked_and_consumers_say_so(m
     async with Live(monkeypatch) as live:
         start = _local_noon(1)
         plan = live.plan(start=start)
+        assert await live.next_decision_status() == "recorded"
         open_id = await live.command(plan, "open", start)
         close_id = await live.command(plan, "close", start + _dt.timedelta(minutes=30))
         before = await live.ledger_mm(1)
-        assert await live.next_decision_status() == "recorded"
         out = await live.produce(plan, open_id, close_id)
         assert out["status"] == "blocked" and out["volume_quality"] == "estimated_provisional"
         assert out["reconciliation"]["provisional_volume_m3"] == pytest.approx(100.0)
@@ -861,7 +861,9 @@ async def test_L4_a_later_ledger_anchor_releases_a_provisional_run(monkeypatch):
         assert (await _carried(live))["carried_unmeasured"] == [plan.execution_plan_id]
 
 
-async def test_M9_a_run_with_no_confirmed_open_does_not_block(monkeypatch):
+@pytest.mark.parametrize(("refused", "status"), [(True, "recorded"), (False, "volume_untracked")])
+async def test_M9_a_run_with_no_confirmed_open_does_not_block(monkeypatch, refused, status):
+    """Unless the OPEN may have run all the same: an unanswered command is not a refused one."""
     async with Live(monkeypatch) as live:
         start = _local_noon(1)
         plan = live.plan(start=start)
@@ -869,7 +871,13 @@ async def test_M9_a_run_with_no_confirmed_open_does_not_block(monkeypatch):
         c = await live.command(plan, "close", start + _dt.timedelta(minutes=30))
         out = await live.produce(plan, o, c)  # only the close is confirmed
         assert out["volume_quality"] == "estimated_provisional"
-        assert await live.next_decision_status() == "recorded"
+        if refused:
+            await live.admin.execute(
+                "UPDATE device_commands_log SET delivery_state = 'device_rejected',"
+                " device_rejected_at = now() WHERE command_id = $1",
+                o,
+            )
+        assert await live.next_decision_status() == status
 
 
 async def test_M10_verified_water_not_entered_in_the_balance_still_blocks(monkeypatch):

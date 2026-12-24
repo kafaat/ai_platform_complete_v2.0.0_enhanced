@@ -131,10 +131,30 @@ def test_the_entry_exposes_who_reported_and_reads_rows_without_the_column():
 def test_every_column_is_written_on_conflict_only_when_sent(wl_mod):
     sql = wl_mod.LEDGER_UPSERT_SQL
     assert "ON CONFLICT (field_id, ledger_date) DO UPDATE" in sql, "still an idempotent upsert"
+    # What the worker derived from its balance, or only assumed, does not outlive a person's
+    # depletion; any other omitted column keeps its stored value whatever is sent.
+    takes = (
+        "WHEN ($16::text IS NULL AND water_ledger.created_by = $18"
+        " AND 'depletion_mm' = ANY($17::text[]) AND EXCLUDED.depletion_mm IS NOT NULL)"
+    )
+    note = "';' || substr(water_ledger.decision, 6) || ';' LIKE '%;{};%'".format
+    irrigation_unknown = (
+        f"({note('irrigation_unobserved')} OR {note('irrigation_volume_untracked')})"
+    )
+    dropped = {
+        "deficit_mm": f"{takes} THEN NULL ",
+        "decision": f"{takes} THEN NULL ",
+        "confidence": f"{takes} THEN NULL ",
+        "rain_mm": f"{takes} AND ({note('precipitation_assumed_zero')}) THEN NULL ",
+        "irrigation_mm": (
+            f"{takes} AND water_ledger.irrigation_reported_by IS NULL"
+            f" AND {irrigation_unknown} THEN NULL "
+        ),
+    }
     for col in LEDGER_WRITABLE_COLUMNS:
         guarded = (
             f"{col} = CASE WHEN '{col}' = ANY($17::text[]) THEN EXCLUDED.{col} "
-            f"ELSE water_ledger.{col} END"
+            f"{dropped.get(col, '')}ELSE water_ledger.{col} END"
         )
         assert guarded in sql, f"{col} is written on conflict even when the caller omitted it"
     update = sql.split("DO UPDATE SET", 1)[1]
@@ -154,7 +174,7 @@ def test_every_column_is_written_on_conflict_only_when_sent(wl_mod):
     assert (
         "created_by = CASE WHEN $16::text IS NULL AND (water_ledger.created_by = $18"
         " AND water_ledger.decision IS NULL)"
-        " THEN $19 ELSE water_ledger.created_by END"
+        f" THEN $19 {takes} THEN $19 ELSE water_ledger.created_by END"
     ) in update, (
         "a full entry takes any worker day the worker has not computed (a report opened it, or "
         "a farm-ledger projection opened it and later withdrew its figure, W1-13)"

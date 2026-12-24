@@ -1340,9 +1340,9 @@ SELECT substr(receipt_id, length('cmd:') + 1) FROM as_applied_irrigation_receipt
  WHERE run_id = $1::uuid AND state = ANY($2::text[]) AND receipt_id LIKE 'cmd:%'
  ORDER BY observed_at, sequence_number LIMIT 1
 """
-_COMMAND_SENT_SQL = (
-    "SELECT LEAST(queued_at, published_at, sent_at) FROM device_commands_log WHERE command_id = $1"
-)
+# When it went on the wire (an acked command always has it). Not queued_at or sent_at, which is the
+# row's own insertion: a command waiting in a queue moves no water while it waits.
+_COMMAND_SENT_SQL = "SELECT published_at FROM device_commands_log WHERE command_id = $1"
 
 
 async def _run_circumstances(conn, *, run_id: str, plan) -> dict[str, Any]:

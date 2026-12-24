@@ -73,12 +73,28 @@ The first version could book the wrong water, and the same water twice, as measu
   plan window, and a command confirms one run only (receipt id `cmd:<command_id>`, unique per
   actuator; reuse is `COMMAND_ALREADY_USED_BY_ANOTHER_RUN`). The plan carries its
   `application_profile` (digest-bound for a valve; the swept-controller digest is unchanged).
-- **A provisional run has exits.** It holds the field's applied water at `volume_untracked` until its
-  water is booked or the ledger re-anchors after it (a person's entry, a zero depletion or a
-  bootstrap row dated after the run); then it is listed as `carried_unmeasured`. The first version
-  also released it after 72 hours. That was wrong: the balance still lacked the water, and the
-  advice read it as `recorded`. The cost of the correction: a run nobody can measure keeps the
-  field's depletion an upper bound, and its canonical manual target refused, until such an anchor.
+- **Unbooked water holds the balance, and has exits.** The field's applied water reads
+  `volume_untracked` while water is missing from its balance: a registered valve run with a confirmed
+  OPEN that is not booked, or a dispatched OPEN no run holds as its confirmed open. The second is read
+  from the command log alone, so it does not depend on the settlement task, its 7 days, the plan's
+  window or decision-service. An OPEN does not hold when the log says that it cannot have run:
+  rejected by the device, never published, or simulated. One without an answer may have run and
+  holds; so does one marked `publication_unconfirmed`, where the log cannot say whether it was sent.
+  - Released by booking, or by a ledger day **after** the day the water ended (opened + 30 min when no
+    CLOSE is confirmed) whose balance does not rest on the missing water: a person's depletion, a zero
+    depletion or a bootstrap row. An entry for the run's own day does not release it: a day does not
+    say whether the balance was read before or after that day's water. A person's entry for a past day
+    counts once every later row was computed after it (the worker rewrites today's row on each pass).
+  - A person's depletion on a day the worker computed now makes the day that person's (`created_by`).
+    Before, the day stayed the worker's: its next pass overwrote the figure, and the correction could
+    not be told from the worker's own balance. The worker's flags, deficit and confidence, and any
+    figure it had only assumed, leave the row with its balance; its other values stay. From then on it
+    is a manual entry like any other: the worker does not compute that day, and a run of that day
+    cannot be booked on it. The status of a person's newest row is undeclared, not `recorded`, until
+    the worker's next day, and `volume_untracked` if later water is unbooked.
+  - Age never releases. The first version did so after 72 hours, and the advice then read `recorded`
+    although the balance still lacked the water. The cost: a run nobody can measure keeps the field's
+    depletion an upper bound, and its canonical manual target refused, until such a day.
 - **Conflict base is the meter** (|meter − flow×time| / meter > 15 %; a zero meter against
   measured flow is a conflict of unbounded size). flow × time needs at least
   `FLOW_MIN_SAMPLES_PER_HALF` (2) samples in each half of the confirmed interval (re-review: the
@@ -132,8 +148,8 @@ The first version could book the wrong water, and the same water twice, as measu
 - **What the evidence cannot support is held.** The readings stay, nothing is booked, and the run is
   reported by name on every change:
   - `VOLUME_EXCEEDS_HARDWARE_FLOW_LIMIT`: more than `maximum_flow_lps` of the capability graph the
-    run was authorized with, from the moment the OPEN was sent (its ack may come late) to the
-    confirmed CLOSE, plus 15 %. With no graph (or a blocked
+    run was authorized with, from the moment the OPEN was published (its ack may come late; time in
+    a queue does not count) to the confirmed CLOSE, plus 15 %. With no graph (or a blocked
     one, flow 0) there is no invented limit: the run is booked and says
     `HARDWARE_FLOW_LIMIT_NOT_ON_RECORD`, as a warning.
   - `METER_ZERO_WHILE_FLOW_MEASURED`: a meter that did not move while any flow reading inside the
@@ -155,8 +171,8 @@ The first version could book the wrong water, and the same water twice, as measu
   too high by it, and the applied water reads `volume_untracked` until the ledger re-anchors.
   **When the automatic run was booked first, the later manual booking is added to it**: both stand in
   the ledger, and the next pass within 7 days only warns with the same name, because the manual route
-  is not changed here. A held run needs a person: there is no release command yet, only a ledger
-  entry dated after the run. After 7 days the sweep stops retrying a held run (verified but unbooked
+  is not changed here. A held run needs a person: there is no release command yet, only their
+  depletion for a day after the run. After 7 days the sweep stops retrying a held run (verified but unbooked
   water excepted); its hold on the applied water does not end with that.
 - **One pass is bounded.** 60 s in all, 15 s per run, 5 s per answer of decision-service, 200 runs per
   tenant. Two reads in a row without an answer end the asking for the whole pass. What is left is
@@ -203,9 +219,9 @@ The first version could book the wrong water, and the same water twice, as measu
   does not yet see a provisional run.
 - The firmware has no flow/meter input and closes on its timer over the mesh only; until it publishes
   a signed close on MQTT, timer-closed runs stay provisional.
-- A dispatched run the sweep cannot register (no plan id, season, area or approved depth, or
-  decision-service unreachable) is reported but has no run row, so the applied-water status does
-  not hold the next advice for it: that advice can still read `recorded`.
+- Openings that were not dispatched from a decision (a person's direct command, an automation rule)
+  are neither settled nor do they hold the applied-water status; nor does one whose valve was moved to
+  another field since. With the settlement task off, every dispatched opening holds it until a release.
 - A plan that targets zones of a field is refused (`PLAN_ZONE_AREA_UNKNOWN`): no zone area is read.
 - The recommendation response does not yet list `carried_unmeasured` runs (its route tests use
   fakes this read would break); `provisional_automatic_runs()` returns them.

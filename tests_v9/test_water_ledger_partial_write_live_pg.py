@@ -431,6 +431,46 @@ async def test_a_full_entry_that_clears_irrigation_clears_the_reporter(monkeypat
         assert "irrigation_unobserved" in row["decision"], row["decision"]
 
 
+async def test_a_persons_depletion_on_a_computed_day_is_theirs_and_stays(monkeypatch):
+    """The worker writes the day within the hour, so this is how nearly every correction arrives."""
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        computed = dict(await live.today_row())
+        assert "irrigation_unobserved" in computed["decision"], computed
+        await live.post(depletion_mm=20.0)
+        row = dict(await live.today_row())
+        assert (row["created_by"], row["depletion_mm"]) == (live.farmer, 20.0), row
+        # Nothing the worker derived from its own balance, or only assumed, passes for the person's.
+        for col in ("decision", "deficit_mm", "confidence", "irrigation_mm", "taw_mm", "raw_mm"):
+            assert row[col] is None, (col, row)
+        for col in ("et0_mm", "kc", "etc_mm", "rain_mm", "rain_source"):  # W0-13: not sent, kept
+            assert row[col] == computed[col], (col, row)
+        await live.worker()
+        assert dict(await live.today_row()) == row, "the worker wrote over a person's figure"
+
+
+async def test_a_persons_depletion_keeps_the_water_a_report_measured(monkeypatch):
+    async with Live(monkeypatch) as live:
+        await live.report(12.0)
+        await live.worker()
+        await live.post(depletion_mm=20.0, confidence=0.9)
+        row = await live.today_row()
+        assert (row["created_by"], row["irrigation_mm"]) == (live.farmer, 12.0), dict(row)
+        assert (row["irrigation_reported_by"], row["confidence"]) == (live.farmer, 0.9), dict(row)
+
+
+@pytest.mark.parametrize("body", [{"soil_moisture_pct": 31.0}, {"depletion_mm": None}])
+async def test_a_write_that_states_no_depletion_leaves_the_day_to_the_worker(monkeypatch, body):
+    async with Live(monkeypatch) as live:
+        await live.worker()
+        before = dict(await live.today_row())
+        await live.post(**body)
+        row = dict(await live.today_row())
+        assert (row["created_by"], row["decision"]) == ("water-balance-auto", before["decision"])
+        await live.worker()
+        assert (await live.today_row())["depletion_mm"] == before["depletion_mm"]
+
+
 async def test_another_tenants_report_is_404_and_changes_nothing(monkeypatch):
     from fastapi import HTTPException
 
