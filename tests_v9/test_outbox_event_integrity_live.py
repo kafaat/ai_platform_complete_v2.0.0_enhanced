@@ -21,7 +21,9 @@ bounded. v318 fills the key of the held rows, leaves nothing behind when it cann
 locks, and the code still works on a database without it.
 
 The relay drains every tenant's held rows, so this module refuses a database that already
-holds someone else's events: run it on a dedicated database (the CI step creates one).
+holds someone else's events: run it on a dedicated database (the CI step creates one). Under
+pytest-xdist each worker has a dedicated database of its own, ``<name>_gw0``, ``<name>_gw1``...
+(copies of the prepared one, made by the CI step), and its own range of broker ports.
 ``OUTBOX_EVENT_INTEGRITY_CERTIFICATION_REQUIRED=1`` turns every skip (database, broker,
 client module) into a failure; it is read before any import is skipped.
 """
@@ -34,6 +36,7 @@ REQUIRED = os.getenv("OUTBOX_EVENT_INTEGRITY_CERTIFICATION_REQUIRED") == "1"
 
 import asyncio  # noqa: E402
 import contextlib  # noqa: E402
+import itertools  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
@@ -60,8 +63,17 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = ROOT / "services" / "sahool-platform"
-ADMIN_DSN = os.getenv("TEST_DATABASE_ADMIN_URL", "")
-APP_DSN = os.getenv("TEST_DATABASE_URL", "")
+WORKER = os.getenv("PYTEST_XDIST_WORKER", "")
+
+
+def _worker_dsn(name: str) -> str:
+    """The DSN of ``name``, or under xdist the same DSN on this worker's own database."""
+    parts = urlsplit(os.getenv(name, ""))
+    return parts._replace(path=f"{parts.path}_{WORKER}").geturl() if WORKER else parts.geturl()
+
+
+ADMIN_DSN = _worker_dsn("TEST_DATABASE_ADMIN_URL")
+APP_DSN = _worker_dsn("TEST_DATABASE_URL")
 NATS_BIN = os.getenv("NATS_SERVER_BIN") or shutil.which("nats-server")
 OUTAGE_SECONDS = float(os.getenv("OUTBOX_OUTAGE_SECONDS", "90"))
 #: Well past the minute in which five attempts of the backoff used to dead-letter an event.
@@ -121,10 +133,19 @@ def _platform_path() -> None:
             sys.path.insert(0, path)
 
 
+#: A port a broker gave up for its outage must still be free when it comes back: under xdist each
+#: worker takes its ports from a range of its own, below the kernel's ephemeral ports.
+_WORKER_PORTS = itertools.count(20000 + 1000 * int(WORKER.removeprefix("gw") or 0))
+
+
 def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+    while True:
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1", next(_WORKER_PORTS) if WORKER else 0))
+            except OSError:
+                continue
+            return sock.getsockname()[1]
 
 
 def _block(text: str, opening: str) -> str:
