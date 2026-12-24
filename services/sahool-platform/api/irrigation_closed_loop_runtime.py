@@ -1534,7 +1534,7 @@ SELECT c.close_id, c.closed_at, c.device_acked_at AS opened_at, c.payload AS ope
 """
 # Statuses of a command that was never sent (delivery_state NULL: written before v238 or outside
 # the tracked path). Any other untracked command may have reached the device.
-_NEVER_SENT_STATUSES = ["failed", "rejected", "blocked"]
+_NEVER_SENT_STATUSES = ["failed", "rejected", "blocked", "close_asked_again"]
 CLOSE_SEARCH_MARGIN_MINUTES = 30
 # The device closes itself when the OPEN's duration elapses. Past it by more than this share, the
 # acked interval is longer than the water ran: a meter still measures it, mean flow x time does not.

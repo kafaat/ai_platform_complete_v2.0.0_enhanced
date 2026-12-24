@@ -1169,11 +1169,19 @@ async def test_another_close_that_may_have_acted_never_books_flow_times_time(wor
     [
         (None, 4, None, "failed"),
         (None, 4, None, "blocked"),
+        (None, 4, None, "close_asked_again"),
         ("device_acked", -2, -1, "published"),
         ("published", -60, None, "published"),
         ("published", 19.8, None, "published"),
     ],
-    ids=["never_sent", "refused", "acted_before", "long_before", "repeated_at_the_end"],
+    ids=[
+        "never_sent",
+        "refused",
+        "asked_again",
+        "acted_before",
+        "long_before",
+        "repeated_at_the_end",
+    ],
 )
 async def test_a_close_that_cannot_have_shortened_the_run_keeps_flow(
     world, state, sent, acked, status
