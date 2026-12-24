@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from shared.ai.provider_contract import PROVIDER_ALIASES
+from shared.ai.provider_contract import PROVIDER_ALIASES, text_provider_names
 
 ENVELOPE_KEY = "ai_policy_envelope"
 ENVELOPE_VERSION = "v52"
@@ -159,10 +159,9 @@ def gate_generation(
     assert envelope is not None  # validated above
     if "ai_generation_allowed" in envelope and envelope["ai_generation_allowed"] is not True:
         return refusal(REASON_AI_GENERATION_NOT_ALLOWED, envelope, requires_redaction=False)
-    providers = envelope.get("allowed_providers", [])
-    if providers and (
-        provider is None
-        or provider not in {PROVIDER_ALIASES.get(name.strip().lower()) for name in providers}
+    text_providers = text_provider_names(envelope.get("allowed_providers", []))
+    if text_providers and (
+        provider is None or provider not in {PROVIDER_ALIASES.get(name) for name in text_providers}
     ):
         return refusal(REASON_PROVIDER_NOT_ALLOWED, envelope, requires_redaction=False)
     models = envelope.get("allowed_models", [])

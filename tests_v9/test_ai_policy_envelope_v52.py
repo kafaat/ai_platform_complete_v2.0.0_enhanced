@@ -292,6 +292,93 @@ def test_platform_allowlists_compose_with_privacy_and_exact_model_identity():
     )
 
 
+@pytest.mark.parametrize(
+    ("mode", "provider", "external", "generation", "reason"),
+    [
+        ("full_external", "local", False, True, PE.REASON_LOCAL_PROVIDER),
+        ("local_only", "vllm", False, True, PE.REASON_LOCAL_PROVIDER),
+        ("full_external", "anthropic", True, True, PE.REASON_FULL_EXTERNAL_ALLOWED),
+        ("redacted_external", "openrouter", True, True, PE.REASON_REDACTED_REQUIRES_REDACTION),
+        ("local_only", "anthropic", True, True, PE.REASON_LOCAL_ONLY_BLOCKS_EXTERNAL),
+        ("full_external", "local", False, False, PE.REASON_AI_GENERATION_NOT_ALLOWED),
+    ],
+)
+def test_voice_only_policy_leaves_text_to_its_own_policy_gates(
+    mode, provider, external, generation, reason
+):
+    env = BUILDER.build_ai_policy_envelope(
+        _TENANT,
+        {
+            "ai_generation_allowed": generation,
+            "external_data_sharing_level": mode,
+            "allowed_providers": [" TTS:EDGE_TTS "],
+            "allowed_models": ["model-A"],
+        },
+    )
+    assert env["external_tts_providers"] == (["edge_tts"] if mode == "full_external" else [])
+    result = PE.gate_generation(env, external=external, provider=provider, model="model-A")
+    assert result["reason"] == reason
+    assert result["requires_redaction"] is (reason == PE.REASON_REDACTED_REQUIRES_REDACTION)
+
+
+def test_voice_only_policy_preserves_text_model_and_external_opt_out():
+    env = BUILDER.build_ai_policy_envelope(
+        _TENANT,
+        {
+            "ai_generation_allowed": True,
+            "external_data_sharing_level": "full_external",
+            "allowed_providers": ["tts:edge_tts"],
+            "allowed_models": ["model-A"],
+        },
+    )
+    assert (
+        PE.gate_generation(env, external=False, provider="local", model="model-B")["reason"]
+        == PE.REASON_MODEL_NOT_ALLOWED
+    )
+    env["external_llm_allowed"] = False
+    assert (
+        PE.gate_generation(env, external=True, provider="anthropic", model="model-A")["reason"]
+        == PE.REASON_EXTERNAL_LLM_NOT_ALLOWED
+    )
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["tts:edge_tts,vllm", "tts:vllm", "tts:nosuch", "tts:", "tts", "tts_edge", "tts :edge_tts"],
+)
+def test_a_mistyped_speech_entry_grants_no_speech_and_never_opens_text(entry):
+    """``tts:edge_tts,vllm`` typed as one entry meant "only vllm": ignoring it as a speech grant
+    would have opened text to every provider the mode allows."""
+    env = BUILDER.build_ai_policy_envelope(
+        _TENANT,
+        {
+            "ai_generation_allowed": True,
+            "external_data_sharing_level": "full_external",
+            "allowed_providers": [entry],
+        },
+    )
+    assert env["external_tts_providers"] == []
+    for provider, external in (("local", False), ("vllm", False), ("anthropic", True)):
+        result = PE.gate_generation(env, external=external, provider=provider, model="model-A")
+        assert result["reason"] == PE.REASON_PROVIDER_NOT_ALLOWED
+
+
+def test_every_speech_grant_the_platform_knows_is_neutral_for_text():
+    """The platform grants speech and the advisor reads the same row: one list for both."""
+    for name in BUILDER.EXTERNAL_TTS_PROVIDERS:
+        env = BUILDER.build_ai_policy_envelope(
+            _TENANT,
+            {
+                "ai_generation_allowed": True,
+                "external_data_sharing_level": "full_external",
+                "allowed_providers": [BUILDER.TTS_PROVIDER_PREFIX + name],
+            },
+        )
+        assert env["external_tts_providers"] == [name]
+        result = PE.gate_generation(env, external=False, provider="local", model="model-A")
+        assert result["reason"] == PE.REASON_LOCAL_PROVIDER
+
+
 def test_invalid_restrictions_and_unimplemented_redaction_deny_generation():
     env = BUILDER.build_ai_policy_envelope(
         _TENANT, {"ai_generation_allowed": True, "allowed_models": "fixture"}

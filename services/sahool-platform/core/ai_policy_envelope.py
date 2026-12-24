@@ -55,6 +55,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from shared.ai.provider_contract import EXTERNAL_TTS_PROVIDERS, TTS_PROVIDER_PREFIX
+
 logger = logging.getLogger("sahool.ai_policy_envelope")
 
 ENVELOPE_VERSION = "v52"
@@ -63,12 +65,6 @@ ENVELOPE_VERSION = "v52"
 #: this, and a consumer that needs a v2 field fails closed on an envelope without it.
 ENVELOPE_CONTRACT = "sahool.ai_policy_envelope"
 ENVELOPE_CONTRACT_VERSION = 2
-
-#: ``allowed_providers`` token prefix that names an *external speech* provider.
-TTS_PROVIDER_PREFIX = "tts:"
-#: External TTS providers a tenant may name (the tts service's ``TTSProvider.name`` with
-#: ``external = True``). An unknown name grants nothing.
-EXTERNAL_TTS_PROVIDERS: tuple[str, ...] = ("edge_tts",)
 
 POLICY_MODE_LOCAL_ONLY = "local_only"
 POLICY_MODE_REDACTED_EXTERNAL = "redacted_external"
