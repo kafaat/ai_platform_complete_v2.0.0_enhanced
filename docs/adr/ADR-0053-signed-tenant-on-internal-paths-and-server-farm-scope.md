@@ -276,7 +276,15 @@ candidate whose builder was only declared: the two could be one person.
      farm policy, or the answer comes from decision-service, which applies none. The full list belongs to the
      follow-up that puts them under the scope, and the switch stays off until that follow-up is deployed;
   5. the six preconditions of #1579 hold (legacy farm-less rows, no automatic grants, backfill as the
-     migration owner, colliding grant keys, the non-composite foreign key, the owner-only bypass).
+     migration owner, colliding grant keys, the non-composite foreign key, the owner-only bypass);
+  6. two readers that still show other farms to a manager are closed: `remote-sensing-workspace-bff`
+     (`GET /v1/fields/{id}/remote-sensing-workspace`, a field's decisions and outcomes) and the
+     dead-letter lists with their requeue routes (`/api/v1/admin/events/dead-letter`,
+     `/api/v1/admin/outbox/dead-letter`).
+
+  A condition of its own, with the switch on or off: **nothing may consume `task` execution requests until
+  the consumer takes the field from the decision.** decision-service compares the field of an `equipment`
+  request with its decision's, but not that of a `task`. Nothing claims `task` requests today.
 
   To go back: switch it off in both services before v287 is taken down, and restart them.
 - **A field the server cannot find is refused for non-owners only.** On the two recommendation routes a
@@ -332,9 +340,9 @@ One rule, asked of the row's field in `api/farm_scope.py` with the checks this A
 | `POST .../manual-executions/{id}/confirm` (settles the reservation), `/verify`, `/reconcile` | write, also on a replayed booking |
 | `GET /api/v1/decisions/review-queue` | list, from decision-service's longest page (200); `truncated: true` when that page was full |
 | `GET /api/v1/decisions/{id}/agronomic-evidence` | one row |
-| `POST /api/v1/decisions/{id}/review` (approve, reject), `/execution-plan` | write; not found before its kind or the specialty it needs is told |
+| `POST /api/v1/decisions/{id}/review` (approve, reject), `/execution-plan` | write; not found before its kind or the specialty it needs is told; a plan also asks for the `field_id` in its `constraints` |
 | `POST /api/v1/execution-plans/{id}/authorize-dispatch` | write; the plan of another decision is not found |
-| `POST /api/v1/dispatch-authorizations/{id}/execute` (first call and replay) | write; the same for an authorization; the water check before it is not asked about a field that is not visible |
+| `POST /api/v1/dispatch-authorizations/{id}/execute` (first call and replay) | write; the same for an authorization; also asks for the `field_id` in its `command_payload`, of a task too; the water check before it is not asked about a field that is not visible |
 | `POST /api/v1/execution-requests/{id}/verify-outcome`, `POST /api/v1/outcomes/{id}/learning-attribution` | write; the same for a request |
 | `POST /api/v1/decision/record`, `POST /api/v1/outcome/record` (both stores) | write; a reused key of the other farm is 409 and names nothing; an outcome of a decision that is not stored (an advisory one) is on the field it names |
 | `GET /api/v1/decision/records`, `/decision/{id}/lineage`, `/field/{id}/lineage`, `/decision/{id}/explain` | list or one row (both stores) |
@@ -342,7 +350,7 @@ One rule, asked of the row's field in `api/farm_scope.py` with the checks this A
 | `GET /api/v1/decision/dispatch/decisions`, `/dispatch/queue`, `/decision/ledger`, `/decision/impact`, `/decision/economics` | list; totals from the rows left |
 | `GET /api/v1/decision/learning`, `GET /api/v1/learning/calibration-dataset` | list; totals recomputed, no fingerprint of a cut set |
 | `GET /api/v1/learning/summary`, `/execution/feedback`, `/operations/summary`, `/fields/{id}/agronomic-replay`, `/fields/{id}/decision-confidence` | list; totals from the rows left |
-| `GET /api/v1/events/{type}/{id}`, `GET /api/v1/lineage/{type}/{id}` | answered as an unknown entity's: a field, a farm, a decision, its outcome, its dispatch or a manual run by its stored row, any other entity by the `field_id` its events carry; the lineage also by the commands that name the id |
+| `GET /api/v1/events/{type}/{id}`, `GET /api/v1/lineage/{type}/{id}` | answered as an unknown entity's: a field, a farm, a decision, its outcome, its dispatch or a manual run by its stored row, a lineage chain (`lineage_link`) only when every reference in its events is visible, any other entity by the `field_id` its events carry; the lineage also by the commands that name the id |
 | `GET /api/v1/fields/{id}/history` | list |
 | `POST /api/v1/lineage/link`, `GET /api/v1/lineage/{lineage_id}` (`FEATURE_UNIFIED_LINEAGE`) | each reference by its row; one with no row in the platform's tables is the owner's to link and to read |
 | `POST /api/v1/outcome/measure` | only runs that are visible are evidence |
@@ -356,8 +364,10 @@ verify an advice receipt), so requests that each held a connection and waited fo
 six candidates with a receipt on a pool of four never finished, and unrelated reads waited with them. Now the
 field is locked, asked and released, then the service is called. A farm move or a revoked grant that commits
 between the check and the service's commit therefore does not stop that one write: it leaves what the same
-write made a moment before the move leaves. Every later step (plan, authorize, execute, verify, attribute, and
-the manual run) asks again and answers 404. The answer is not turned into a 404 afterwards, because the row is
+write made a moment before the move leaves. The next step the user takes (plan, authorize, execute, verify,
+attribute, and the manual run) asks again and answers 404. After `/execute` no such step stands before the work
+itself: a move during that call leaves a queued request that a worker can claim and carry out, and only
+`/verify-outcome` then answers 404. The answer is not turned into a 404 afterwards, because the row is
 written. One case leaves a half: a manual plan stored by the service while its field moves is refused as a
 source of a manual run (404); the same request repeated by someone who may write the field completes it.
 
@@ -365,7 +375,10 @@ source of a manual run (404); the same request repeated by someone who may write
 
 - history routes hide an entity by its row or by the `field_id` in its events; an entity whose events name no
   field (equipment, inventory, an irrigation valve's state changes when its creation is not recorded) is
-  tenant-wide;
+  tenant-wide. So is `irrigation_execution_plan`: its events carry the `field_id` one level down, where it is
+  not looked for;
+- a plan and a request are asked for `field_id` only, in the body and its nested `payload`. A field named
+  elsewhere (`target_id`, `target_zone_ids`, a note) is stored as written;
 - `GET /api/v1/admin/events/dead-letter` and `/admin/outbox/dead-letter` list the ids of failed events of the
   whole tenant to a manager, and their requeue routes act on them;
 - `GET /api/v1/commands/{id}` tells that a command id exists, and nothing about it;
@@ -374,7 +387,9 @@ source of a manual run (404); the same request repeated by someone who may write
 - a 409 of decision-service that comes before it compares decisions (`authorization_not_executable`,
   `execution_plan_not_planned`, `execution_request_not_terminal`, a reused idempotency key) still tells a
   caller who knows another farm's plan, authorization or request id that it exists. So does an outcome that
-  names a stored decision of another farm (404) beside one that is not stored (accepted);
+  names a stored decision of another farm (404) beside one that is not stored (accepted). When the platform is
+  the store, a decision that only decision-service holds counts as not stored: an outcome that names one of
+  another farm is accepted (200), on the field the outcome itself names, which the caller may write;
 - `GET /api/v1/irrigation/schedules` without a field, `DELETE` of a schedule, the valve routes, and the
   schedule and valve counts of the operations summary: tenant-wide;
 - `recommendations` and `recommendation_outcomes` in `routers/recommendations.py` and `routers/learning.py`,

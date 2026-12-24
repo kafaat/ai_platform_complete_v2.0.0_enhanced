@@ -261,39 +261,7 @@ async def create_decision_execution_plan(
         except ValueError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         async with tenant_connection(user) as conn:
-            await farm_scope.refuse_ungranted_field(conn, user, source_args[5])
-            inserted = await conn.execute(
-                """INSERT INTO irrigation_manual_execution_sources (
-                       tenant_id, execution_plan_id, decision_id, review_id, candidate_lineage_id,
-                       field_id, season_id, system_id, target_depth_mm, target_volume_m3,
-                       nominal_flow_m3_h, valid_from, valid_until, water_truth_digest,
-                       plan_digest, source_payload, created_by
-                   ) VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17)
-                   ON CONFLICT (tenant_id,execution_plan_id) DO NOTHING""",
-                *source_args,
-            )
-            # The source is append-only. A retry may find a row created by an older
-            # producer; never report success unless it still matches the owner plan.
-            if inserted != "INSERT 0 1":
-                matched = await conn.fetchval(
-                    """SELECT EXISTS (
-                        SELECT 1 FROM irrigation_manual_execution_sources
-                        WHERE tenant_id=$1::uuid AND execution_plan_id=$2::text
-                          AND (decision_id, review_id, candidate_lineage_id, field_id,
-                               season_id, system_id, target_depth_mm, target_volume_m3,
-                               nominal_flow_m3_h, valid_from, valid_until, water_truth_digest,
-                               plan_digest, source_payload, created_by)
-                              IS NOT DISTINCT FROM
-                              ($3::text,$4::text,$5::text,$6::text,$7::text,$8::text,
-                               $9::numeric,$10::numeric,$11::numeric,$12::timestamptz,
-                               $13::timestamptz,$14::char(64),$15::char(64),$16::jsonb,$17::text)
-                    )""",
-                    *source_args,
-                )
-                if matched is not True:
-                    raise HTTPException(
-                        status_code=409, detail="authoritative manual execution source conflict"
-                    )
+            await farm_scope.store_manual_source(conn, user, source_args)
 
     return {
         "correlation_id": result.get("correlation_id"),

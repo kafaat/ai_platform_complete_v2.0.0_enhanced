@@ -345,6 +345,45 @@ async def decision_of_outcome(conn, user, decision_id: str | None, field_id: str
     return stored
 
 
+async def store_manual_source(conn, user, source_args: tuple) -> None:
+    """Store the approved manual irrigation plan (``manual_source_args``) as the one source a
+    manual execution may name, on a field the caller may write, or 409 when a different row
+    already holds the plan's place."""
+    await refuse_ungranted_field(conn, user, source_args[5])
+    inserted = await conn.execute(
+        """INSERT INTO irrigation_manual_execution_sources (
+               tenant_id, execution_plan_id, decision_id, review_id, candidate_lineage_id,
+               field_id, season_id, system_id, target_depth_mm, target_volume_m3,
+               nominal_flow_m3_h, valid_from, valid_until, water_truth_digest,
+               plan_digest, source_payload, created_by
+           ) VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17)
+           ON CONFLICT (tenant_id,execution_plan_id) DO NOTHING""",
+        *source_args,
+    )
+    # The source is append-only. A retry may find a row created by an older
+    # producer; never report success unless it still matches the owner plan.
+    if inserted != "INSERT 0 1":
+        matched = await conn.fetchval(
+            """SELECT EXISTS (
+                SELECT 1 FROM irrigation_manual_execution_sources
+                WHERE tenant_id=$1::uuid AND execution_plan_id=$2::text
+                  AND (decision_id, review_id, candidate_lineage_id, field_id,
+                       season_id, system_id, target_depth_mm, target_volume_m3,
+                       nominal_flow_m3_h, valid_from, valid_until, water_truth_digest,
+                       plan_digest, source_payload, created_by)
+                      IS NOT DISTINCT FROM
+                      ($3::text,$4::text,$5::text,$6::text,$7::text,$8::text,
+                       $9::numeric,$10::numeric,$11::numeric,$12::timestamptz,
+                       $13::timestamptz,$14::char(64),$15::char(64),$16::jsonb,$17::text)
+            )""",
+            *source_args,
+        )
+        if matched is not True:
+            raise HTTPException(
+                status_code=409, detail="authoritative manual execution source conflict"
+            )
+
+
 async def locked_manual_execution(conn, user, execution_id: str):
     """The manual execution, locked with its field, or the route's 404."""
     row = await conn.fetchrow(
@@ -461,6 +500,12 @@ ON_VISIBLE_LINK = (
     "WHEN 'command' THEN EXISTS (SELECT 1 FROM commands "
     "WHERE command_id::text = lineage_link.ref_id AND "
     f"{_ON_VISIBLE_COMMAND}) END)"
+)
+# The events of a chain name each reference it was given: they are read when all are visible.
+_VISIBLE_ENTITY["lineage_link"] = (
+    "SELECT NOT EXISTS (SELECT 1 FROM (SELECT payload->>'ref_type', payload->>'ref_id' "
+    "FROM events WHERE entity_type = 'lineage_link' AND entity_id = $1) "
+    f"lineage_link (ref_type, ref_id) WHERE ({ON_VISIBLE_LINK}) IS NOT TRUE)"
 )
 LINK_IS_VISIBLE = (
     f"SELECT {ON_VISIBLE_LINK} FROM (SELECT $1::text, $2::text) lineage_link (ref_type, ref_id)"
@@ -613,16 +658,32 @@ async def refuse_hidden_replay(user, outcome_id: str) -> None:
             raise HTTPException(409, "idempotency_key_in_use")
 
 
-async def refuse_ungranted_write(user, decision_id=None, field_id=None, outcome_id=None) -> None:
+_HANDED_ON = ("constraints", "command_payload")
+
+
+def _handed_on(args) -> list[str]:
+    """The fields a plan (``constraints``) or an execution request (``command_payload``) names for
+    whoever carries it out, in the two layers decision-service reads. It compares them with the
+    decision's field for equipment and manual irrigation only."""
+    bodies = [a.get(k) for a in args if isinstance(a, dict) for k in _HANDED_ON]
+    layers = [b for b in bodies if isinstance(b, dict)]
+    layers += [b["payload"] for b in layers if isinstance(b.get("payload"), dict)]
+    return sorted({str(la["field_id"]).strip() for la in layers if la.get("field_id")})
+
+
+async def refuse_ungranted_write(
+    user, decision_id=None, field_id=None, outcome_id=None, handed_on=()
+) -> None:
     """Ask the scope right before a write through decision-service, which knows none: for the
-    stored decision's or outcome's field, the field the new row names, or both. A new row that
-    names nothing is refused. Nothing is read or locked for the owner or with the flag off.
+    stored decision's or outcome's field, the field the new row names, or both, then the fields it
+    hands on. A new row that names nothing is refused. Nothing is read or locked for the owner or
+    with the flag off.
 
     The field is locked while it is asked, so a move under way is waited for, and no platform
     connection is held while the service answers: its client may need one itself (an advice
     receipt), and requests that each hold one and wait for another use up the pool. A move or a
     revoked grant that lands between this check and the service's commit leaves what the same
-    write made a moment earlier leaves; every next step is asked again."""
+    write made a moment earlier leaves; the user's next step, if there is one, is asked again."""
     from api import platform_runtime
 
     if not _limited(user):
@@ -638,6 +699,7 @@ async def refuse_ungranted_write(user, decision_id=None, field_id=None, outcome_
         fields.append((await _outcome_field(user, outcome_id), OUTCOME_NOT_FOUND))
     if field_id or not fields:
         fields.append((field_id, None))
+    fields += [(named, None) for named in handed_on]
     async with platform_runtime.tenant_connection(user) as conn:
         for field, missing in fields:
             await refuse_ungranted_field(conn, user, field, missing)
@@ -647,7 +709,7 @@ def granted(user, call, **about):
     """``call``, after :func:`refuse_ungranted_write`."""
 
     async def scoped(*args, **kwargs):
-        await refuse_ungranted_write(user, **about)
+        await refuse_ungranted_write(user, **about, handed_on=_handed_on(args))
         return await call(*args, **kwargs)
 
     return scoped

@@ -1222,10 +1222,66 @@ def test_an_older_decision_service_that_ignores_the_outcome_is_not_believed(monk
     _run(monkeypatch, "on", case, decisions)
 
 
+@pytest.mark.parametrize("flag", ["on", None], ids=["flag-on", "flag-off"])
+def test_a_plan_or_a_task_does_not_hand_on_another_farms_field(monkeypatch, decisions, flag):
+    """Under a decision on farm A, its manager named farm B's field in the plan of an inspection
+    and in the task that carries it out."""
+
+    async def case(w):
+        candidate = await w.candidate("a", "scouting")
+        decision = candidate["decision_id"]
+        review = await w.ok("a2", *w.review(candidate))
+        how, path, body = w.plan(candidate, review["review_id"], w.field["b"], "inspection")
+        if flag:
+            named = {**body, "constraints": {"payload": {"field_id": f" {w.field['b']} "}}}
+            for refused in (body, named):
+                await w.refused("a", NO_FIELD, how, path, refused)
+            body["constraints"]["field_id"] = w.field["a"]
+        plan = (await w.ok("a", how, path, body))["execution_plan_id"]
+        ids = {"decision_id": decision, "execution_plan_id": plan}
+        names = {
+            **ids,
+            "review_id": review["review_id"],
+            "candidate_lineage_id": candidate["candidate_lineage_id"],
+            "policy_version": "p1",
+            "weather_snapshot_id": "w1",
+            "resource_snapshot_id": "r1",
+            "idempotency_key": f"a-{decision}",
+        }
+        path = f"/api/v1/execution-plans/{plan}/authorize-dispatch"
+        ids["dispatch_authorization_id"] = (await w.ok("a", "POST", path, names))[
+            "dispatch_authorization_id"
+        ]
+        path = f"/api/v1/dispatch-authorizations/{ids['dispatch_authorization_id']}/execute"
+
+        def task(command):
+            return {**ids, "target_type": "task", "target_id": "t1", "operation_type": "inspection",
+                    "command_payload": command, "idempotency_key": f"x-{decision}"}  # fmt: skip
+
+        theirs = {"field_id": w.field["b"]}
+        if flag:
+            for command in (theirs, {"field_id": w.field["a"], "payload": theirs}):
+                await w.refused("a", NO_FIELD, "POST", path, task(command))
+            await w.ok("a", "POST", path, task({"field_id": f"{w.field['a']} "}))
+        else:
+            await w.ok("a", "POST", path, task(theirs))
+
+    _run(monkeypatch, flag, case, decisions)
+
+
 def test_another_farms_field_is_not_asked_about_by_an_opening(monkeypatch, decisions):
     """The water check of an opening reads its field's hazards: it is not asked about field B."""
 
     async def case(w):
+        from api import irrigation_runtime_orchestrator as orchestrator
+
+        asked = []
+
+        async def blocked(conn, *, tenant_id, field_id):
+            asked.append(field_id)
+            return "water_hazard"
+
+        monkeypatch.setattr(orchestrator, "water_quality_action_blocker", blocked)
         candidate = await w.candidate("a")
         path = "/api/v1/dispatch-authorizations/x/execute"
 
@@ -1237,9 +1293,9 @@ def test_another_farms_field_is_not_asked_about_by_an_opening(monkeypatch, decis
                     "command_payload": command, "idempotency_key": "k"}  # fmt: skip
 
         await w.refused("a", NO_FIELD, "POST", path, opening("b"))
+        assert asked == []
         for who, key in (("owner", "b"), ("a", "a")):
-            answer = await w.ask(who, "POST", path, opening(key))
-            assert _code(answer) != NO_FIELD, answer.text
+            await w.refused(who, (409, "water_hazard"), "POST", path, opening(key))
 
     _run(monkeypatch, "on", case, decisions)
 
@@ -1553,6 +1609,27 @@ def test_a_lineage_link_is_of_what_it_refers_to(monkeypatch, decisions, flag):
         everything = {*refs["a"], *refs["b"], ("decision", "no-such")}
         assert await links("owner") == everything
         assert await links("a") == ({*refs["a"]} if flag else everything)
+
+        # The chain's own events name every reference it was given; an event that names none is the
+        # owner's.
+        await _event(w, "lineage_link", f"lin_odd_{w.tag}", {})
+        for who, count in (("owner", 1), ("a", 0 if flag else 1)):
+            page = await w.ok(who, "GET", f"/api/v1/events/lineage_link/lin_odd_{w.tag}")
+            assert len(page["events"]) == count, page
+        mine = f"lin_a_{w.tag}"
+        own = body(("command", await _command(w, {"field_id": w.field["a"]})))
+        await w.ok("a", "POST", path, {**own, "lineage_id": mine})
+        for history in HISTORIES:
+            told = {
+                (who, name): (await w.ask(who, "GET", f"{history}/lineage_link/{name}")).text
+                for who, name in (("owner", chain), ("a", chain), ("a", mine), ("a", "no-such"))
+            }
+            assert ("lineage.linked" in told["a", chain]) is not bool(flag), (history, told)
+            assert "lineage.linked" in told["a", mine], (history, told)
+            assert "lineage.linked" in told["owner", chain], (history, told)
+            if flag:
+                unknown = told["a", "no-such"].replace("no-such", chain)
+                assert told["a", chain] == unknown, (history, told)
 
     _run(monkeypatch, flag, case, decisions)
 
