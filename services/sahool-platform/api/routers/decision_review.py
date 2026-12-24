@@ -341,9 +341,7 @@ async def create_authorized_execution_request(
     req: ExecutionRequest,
     user: UserSchema = Depends(require_permission(Permission.DECISION_EXECUTE)),
 ):
-    """WX-10.11a thin BFF; persists one queued task/equipment execution request.
-
-    ADR-0058: behind its flag, a well field's opening command first holds its aquifer water."""
+    """One queued execution request; ADR-0058: a well field's opening first holds its water."""
     from api.irrigation_automatic_reservation import execute_dispatch_authorization, request_state
 
     await farm_scope.require_visible_opening(user, req)
@@ -353,6 +351,8 @@ async def create_authorized_execution_request(
         result = await call(dispatch_authorization_id, req.model_dump(), user=user)
     except HTTPException as exc:
         farm_scope.refuse_mismatch(user, exc, "dispatch authorization not found")
+        if exc.status_code == 502:  # the farm question; a 503 names its own reason
+            raise HTTPException(503, "decision-service execution unavailable") from exc
         raise
     require_authoritative_response(
         result,

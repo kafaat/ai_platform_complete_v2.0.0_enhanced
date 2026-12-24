@@ -702,6 +702,15 @@ def meter_interval_volume(
     return out
 
 
+# Why the confirmed interval of a run may be longer than its water ran (``closing_command``). A meter
+# still measures the volume, but the run shows no flow: volume / time would be too small.
+RUN_LENGTH_UNCERTAIN = (
+    "CLOSE_AFTER_DEVICE_TIMER",
+    "ANOTHER_CLOSE_CONFIRMED_DURING_THE_RUN",
+    "EARLIER_CLOSE_UNCONFIRMED",
+)
+
+
 def build_fixed_block_as_applied_truth(
     *,
     plan: AuthorizedIrrigationPlan,

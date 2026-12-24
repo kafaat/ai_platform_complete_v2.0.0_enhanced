@@ -1038,7 +1038,13 @@ async def _reserve_for_execute(
     from api.platform_runtime import tenant_connection
 
     tenant_id = str(user.tenant_id) if user.tenant_id else None
-    plan = await get_execution_plan_state(request["execution_plan_id"], tenant_id=tenant_id)
+    try:
+        plan = await get_execution_plan_state(request["execution_plan_id"], tenant_id=tenant_id)
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        # What the owner answers without a reservation, and a caller who may not see the plan gets.
+        raise HTTPException(404, {"detail": "dispatch authorization not found"}) from exc
     required = {"field_id", "constraints", "decided_at", "decision_id", "dispatch_authorization_id"}
     if not required | {"execution_request"} <= set(plan):
         # An older decision-service: it cannot say which decision, field and depth, or when.

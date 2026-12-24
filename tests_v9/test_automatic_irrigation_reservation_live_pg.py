@@ -2317,12 +2317,28 @@ async def test_a_caller_without_the_farm_cannot_hold_its_water(auto, monkeypatch
     assert await _refused(ctx, authorization) == (404, "decision not found")
     assert ctx["owner"].plan_reads == 0
     assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
+
+    async def unreachable(*_args, **_kw):
+        raise HTTPException(502, detail="connect to decision-service:8000 refused")
+
+    with monkeypatch.context() as down:
+        from api import decision_service_client
+
+        down.setattr(decision_service_client, "get_decision_agronomic_evidence", unreachable)
+        answer = await _refused(ctx, authorization)
+    assert answer == (503, "decision-service execution unavailable")
     await ctx["admin"].execute(
         "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
         " VALUES ($1, 'u-operator', $2, 'cert')",
         ctx["tenant"],
         farm,
     )
+    # A plan of another decision and one that does not exist read the same.
+    hidden = ctx["owner"].authorize(ctx["f2"])
+    for plan_id in (ctx["owner"].plans[hidden]["execution_plan_id"], "plan-none"):
+        answer = await _refused(ctx, authorization, execution_plan_id=plan_id)
+        assert answer == (404, "dispatch authorization not found"), plan_id
+    assert await _rows(ctx, authorization) == await _rows(ctx, hidden) == []
     assert (await _execute(ctx, authorization))["water_reservation"]["reused"] is False
 
 

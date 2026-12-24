@@ -27,6 +27,7 @@ from api.canonical_as_applied_irrigation import (
     METER_OBSERVATION_TYPE,
     PROFILE_FIXED_BLOCK_VALVE,
     PROFILE_SWEPT_CONTROLLER,
+    RUN_LENGTH_UNCERTAIN,
     START_RECEIPT_STATES,
     TERMINAL_RECEIPT_STATES,
     WATER_SOURCE_NOT_ON_RECORD,
@@ -1580,17 +1581,15 @@ async def closing_command(conn, open_command_id: str) -> dict[str, Any]:
     limit = _open_limit_seconds(row["open_payload"])
     flow_excluded = None
     if elapsed > limit * (1.0 + DEVICE_TIMER_OVERSHOOT_FRACTION):
-        flow_excluded = "CLOSE_AFTER_DEVICE_TIMER"
+        flow_excluded = RUN_LENGTH_UNCERTAIN[0]
     elif row["other_close_state"] is not None:
         # Repeating a CLOSE seconds before its first ack moves the end by less than the margin
         # already allowed above; anything earlier makes the length of the run unknown.
         uncertain = (row["closed_at"] - row["may_have_acted_at"]).total_seconds()
         if uncertain > elapsed * DEVICE_TIMER_OVERSHOOT_FRACTION:
-            flow_excluded = (
-                "ANOTHER_CLOSE_CONFIRMED_DURING_THE_RUN"
-                if row["other_close_state"] == "device_acked"
-                else "EARLIER_CLOSE_UNCONFIRMED"
-            )
+            flow_excluded = RUN_LENGTH_UNCERTAIN[
+                1 if row["other_close_state"] == "device_acked" else 2
+            ]
     return {
         "command_id": str(row["close_id"]),
         "at": row["closed_at"],
