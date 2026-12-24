@@ -36,6 +36,7 @@ import importlib
 import os
 import sys
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -743,6 +744,7 @@ def test_without_v287_only_the_owner_has_a_farm_scope(monkeypatch):
 def test_agriai_requires_current_grant_and_exact_owner_field_binding(monkeypatch, flag):
     _platform()
     from api import service_token_auth
+    from api.routers import internal_service
 
     from shared.security.tenant_assertion_headers import tenant_assertion_headers
 
@@ -802,6 +804,24 @@ def test_agriai_requires_current_grant_and_exact_owner_field_binding(monkeypatch
             await check(foreign_owner, "a", live.farm_a, 404)
             await check(owner, "a", live.farm_a, 401, bearer=False)
             await check(owner, "a", live.farm_a, 403, caller="ai_agronomist")
+
+            # A database error in the middle of the check is no answer, so never a yes. The
+            # connection and its error are real: the owner table cannot be found in that path.
+            runtime = internal_service.platform_runtime
+            with monkeypatch.context() as broken:
+                connect = runtime.tenant_connection
+
+                @asynccontextmanager
+                async def without_the_owner_table(actor):
+                    async with connect(actor) as conn:
+                        await conn.execute("SET LOCAL search_path TO pg_catalog")
+                        yield conn
+
+                broken.setattr(runtime, "tenant_connection", without_the_owner_table)
+                await check(owner, "a", live.farm_a, 503)
+                await check(agronomist, "a", live.farm_a, 503)
+            await check(owner, "a", live.farm_a, 200)
+
             await live.admin.execute(
                 "UPDATE farm_access_grants SET is_active = false"
                 " WHERE tenant_id = $1::uuid AND user_id = $2 AND farm_id = $3",
