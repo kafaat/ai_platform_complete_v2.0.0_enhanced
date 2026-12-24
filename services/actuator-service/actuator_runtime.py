@@ -419,11 +419,13 @@ async def _db():
     cancels the statement once, and asyncpg then waits, without a limit, for the server to
     confirm the cancellation. So the deadline cuts the connection instead. Whatever statement,
     commit or release was waiting on it fails at once, and the pool opens a new connection for
-    the next loan. A step cut during its commit may or may not have been committed.
+    the next loan. A step cut during its commit may or may not have been committed. A caller that
+    gives up earlier cuts the connection too, wherever the step is.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + _DB_STEP_TIMEOUT_SEC
     cut: asyncio.TimerHandle | None = None
+    conn = None
     try:
         async with AsyncExitStack() as loan:
             async with asyncio.timeout_at(deadline):
@@ -436,6 +438,13 @@ async def _db():
                 # without a limit, for the server to confirm the cancelled statement.
                 _cut_connection(conn)
                 raise
+    except asyncio.CancelledError:
+        # The caller may have given up during the return itself, which asyncpg shields: it goes on
+        # in a task of its own, and ``cut`` ends below. On a silent line it would wait for ever
+        # and keep its place in the pool.
+        if conn is not None:
+            _cut_connection(conn)
+        raise
     finally:
         if cut is not None:
             cut.cancel()

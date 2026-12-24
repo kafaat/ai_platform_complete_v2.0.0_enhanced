@@ -926,14 +926,30 @@ async def line():
         yield line
 
 
+def _lent(pool) -> int:
+    return sum(holder._in_use is not None for holder in pool._holders)
+
+
+def _logged_by_asyncpg(error: str) -> bool:
+    """A connect given up during its handshake leaves a future with "unexpected connection_lost()
+    call": its socket is closed by then and no task remains. And a return to the pool whose caller
+    gave up runs on in a task of its own; when the service cuts its connection, nobody is left to
+    read the error. Its place in the pool is free by then, which ``silenced`` checks itself.
+    """
+    return "unexpected connection_lost() call" in error or (
+        "coro=<PoolConnectionHolder.release() done" in error
+        and "exception=ConnectionDoesNotExistError(" in error
+    )
+
+
 @pytest.fixture
 async def silenced(runtime, line, monkeypatch):
     """``await silenced(kind)``: the runtime's own pool behind a line that has just gone silent.
 
     ``established``: its connections are open and idle. ``new``: it has none left, so each loan
-    connects. Loop errors ("exception was never retrieved") are collected and must be none, but
-    for one asyncpg logs itself: a connect given up during its handshake leaves a future with
-    "unexpected connection_lost() call". Its socket is closed by then and no task remains.
+    connects. At the end no place of the pool may still be lent. Loop errors ("exception was
+    never retrieved") are collected and must be none, but for two asyncpg logs itself
+    (``_logged_by_asyncpg``).
     """
     loop, errors = asyncio.get_running_loop(), []
     loop.set_exception_handler(lambda _loop, context: errors.append(str(context)))
@@ -956,12 +972,15 @@ async def silenced(runtime, line, monkeypatch):
         return pool
 
     yield start
+    await asyncio.sleep(0.05)
+    lent = [_lent(pool) for pool in pools]  # before terminate(), which would end them
     for pool in pools:
         pool.terminate()
     gc.collect()
     await asyncio.sleep(0)
     loop.set_exception_handler(None)
-    assert [e for e in errors if "unexpected connection_lost() call" not in e] == []
+    assert lent == [0] * len(pools), "a loan was never returned"
+    assert [e for e in errors if not _logged_by_asyncpg(e)] == []
 
 
 #: The bound of one database step in the tests below (5 s in the service).
@@ -1772,6 +1791,39 @@ async def test_a_cancelled_step_ends_at_the_same_bound(runtime, line, silenced, 
     assert asyncio.get_running_loop().time() - start < STEP + 0.3
     await asyncio.sleep(0.05)
     assert _service_tasks() == before, "a task still waits for the server"
+    line.heal()
+    await _usable(pool, 3)
+
+
+@pytest.mark.parametrize("wait", ["timeout", "cancel"])
+async def test_a_caller_that_gives_up_during_the_return_costs_no_connection(
+    runtime, line, silenced, wait
+):
+    """Its statements are done, the line goes silent, and the return to the pool gets no answer.
+
+    ``asyncio.timeout`` is how the CLOSE at the end of an opening gives up, before the cut is due.
+    """
+    pool = await silenced()
+
+    async def step() -> None:
+        async with asyncio.timeout(STEP / 4 if wait == "timeout" else None):
+            async with runtime._db() as conn:
+                await conn.fetchval("SELECT 1")
+                line.silence()
+
+    before = _service_tasks()
+    for _ in range(pool.get_max_size() + 1):
+        line.heal()
+        task = asyncio.create_task(step())
+        if wait == "cancel":
+            await asyncio.sleep(STEP / 4)
+            task.cancel()
+        done, _ = await asyncio.wait({task}, timeout=STEP / 2)
+        assert done, "the caller itself waits"
+        assert task.cancelled() if wait == "cancel" else isinstance(task.exception(), TimeoutError)
+        await asyncio.sleep(0.05)
+        assert _lent(pool) == 0
+        assert _service_tasks() == before, "a return still waits for the server"
     line.heal()
     await _usable(pool, 3)
 
