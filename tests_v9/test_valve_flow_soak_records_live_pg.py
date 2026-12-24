@@ -137,6 +137,17 @@ async def _farm_scope_on(farm, monkeypatch, *places):
             )
 
 
+def _managers(farm, *names):
+    """Managers of the tenant with no farm of their own: what a farm scope is about."""
+    from core.canonical_schemas import UserRole, UserSchema
+
+    for name in names:
+        farm.people[name] = UserSchema(
+            user_id=str(uuid.uuid4()), tenant_id=farm.tenant, role=UserRole.MANAGER, name_ar="u"
+        )
+    return names
+
+
 # ── the whole path ───────────────────────────────────────────────────────────
 
 
@@ -216,7 +227,7 @@ async def test_a_run_whose_evidence_is_gone_is_not_approved(
             sealed.append(value[SOURCE])
             lineage = value["candidate_lineage_id"]
 
-            async def review(expect, action="approve", tag="ok"):
+            async def review(expect, action="approve", tag="ok", person="reviewer"):
                 body = {
                     "action": action,
                     "reason": "seen",
@@ -227,7 +238,7 @@ async def test_a_run_whose_evidence_is_gone_is_not_approved(
                     "policy_version": "p1",
                 }
                 path = f"/api/v1/decisions/{advice['decision_id']}/review"
-                return await farm.call("POST", path, body, person="reviewer", expect=expect)
+                return await farm.call("POST", path, body, person=person, expect=expect)
 
             return field, valve, test, soak, review
 
@@ -283,6 +294,22 @@ async def test_a_run_whose_evidence_is_gone_is_not_approved(
             if withdrawn:
                 await withdraw(soak)
             await review(200)
+
+        # Farm scope on, specialties off: only a manager given the farm is told what changed. To
+        # another one the decision does not exist, so its evidence is not looked at.
+        monkeypatch.delenv("SAHOOL_SPECIALTY_ENFORCE", raising=False)
+        field, _valve, _test, soak, review = await submitted()
+        await withdraw(soak)
+        _managers(farm, "manager", "neighbour")
+        own, other = (field, ("manager",)), (None, ("neighbour",))
+        async with _farm_scope_on(farm, monkeypatch, own, other):
+            unknown = await review(404, person="neighbour", tag="n")
+            assert "not_in_force" not in json.dumps(unknown), unknown
+            told = (await review(409, person="manager", tag="m"))["detail"]
+            assert told == {
+                "error": "automatic_run_evidence_not_in_force",
+                "changed": ["soak_evidence"],
+            }
 
 
 async def test_the_valve_list_shows_what_counts_and_what_waits(monkeypatch):
@@ -1163,18 +1190,10 @@ async def test_a_replay_shows_nothing_of_a_farm_its_sender_lost(monkeypatch):
 async def test_only_a_manager_of_the_fields_own_farm_approves_or_withdraws(monkeypatch):
     """Farm scope on (v287), two managers of one tenant with the same specialty: the one of another
     farm changes nothing here, with the record's id and digest in hand."""
-    from core.canonical_schemas import UserRole, UserSchema
-
     async with _AutoFarm(monkeypatch) as farm:
         field = await farm.ready_field()
         valve, _device = await farm.valve(field)
-        for name in ("manager", "neighbour"):
-            farm.people[name] = UserSchema(
-                user_id=str(uuid.uuid4()),
-                tenant_id=farm.tenant,
-                role=UserRole.MANAGER,
-                name_ar="u",
-            )
+        for name in _managers(farm, "manager", "neighbour"):
             await farm.specialty(name)
         own, other = (field, ("technician", "manager")), (None, ("neighbour",))
         async with _farm_scope_on(farm, monkeypatch, own, other):
@@ -1190,11 +1209,66 @@ async def test_only_a_manager_of_the_fields_own_farm_approves_or_withdraws(monke
             ):
                 before = await _count(farm, field_id=field)
                 refused = await farm.record(record, person="neighbour", expect=404, **body)
-                assert isinstance(refused, str) and body["record_id"] not in refused
+                assert refused == {"error": "commissioning_record_not_found"}
                 assert await _count(farm, field_id=field) == before
                 done = await farm.record(record, person="manager", **body)
                 assert (done["record_id"], done["state"]) == (body["record_id"], state)
                 assert await _count(farm, field_id=field) == before + 1
+
+
+async def test_a_farm_scope_refuses_a_record_before_anything_else_is_told(monkeypatch):
+    """Farm scope on (ADR-0053): a field with no farm is visible to every manager and only the owner
+    writes on it; a valve, field or record of another farm answers as an unknown one does."""
+    async with _AutoFarm(monkeypatch) as farm:
+        homeless, foreign = await farm.ready_field(), await farm.ready_field()
+        managers = _managers(farm, "manager", "neighbour")
+        for name in (*managers, "reviewer"):
+            await farm.specialty(name)
+
+        async def requests(field):
+            valve, _device = await farm.valve(field)
+            test = await farm.flow_test(valve, approve=False)
+            soak = await farm.record(
+                "field_soak", person="reviewer", field_id=field, soak_sec=300, reason=WHY
+            )
+            measured = {
+                "valve_id": valve,
+                "measured_volume_m3": 60.0,
+                "duration_sec": 900,
+                "instrument": "meter",
+                "tested_at": dt.datetime.now(UTC).isoformat(),
+            }
+            shown = {key: test[key] for key in ("record_id", "content_digest")}
+            return [
+                ("valve_flow_test", measured, "valve_id"),
+                ("field_soak", {"field_id": field, "soak_sec": 60, "reason": WHY}, "field_id"),
+                ("valve_flow_approval", shown, "record_id"),
+                ("withdrawal", {"record_id": soak["record_id"], "reason": WHY}, "record_id"),
+            ]
+
+        on_homeless, on_foreign = await requests(homeless), await requests(foreign)
+        # The refusal comes first: whether this valve has an actuator is the other farm's to know.
+        await farm.admin.execute(
+            "UPDATE irrigation_valves SET device_id = NULL WHERE valve_id = $1",
+            on_foreign[0][1]["valve_id"],
+        )
+        own, other = (None, ("manager",)), (foreign, ("neighbour",))
+        async with _farm_scope_on(farm, monkeypatch, own, other):
+            for record, body, name in on_foreign:
+                before = await _count(farm, field_id=foreign)
+                refused = await farm.record(record, person="manager", expect=404, **body)
+                unknown = await farm.record(
+                    record, person="manager", expect=404, **{**body, name: "no-such"}
+                )
+                assert refused == unknown, record
+                assert await _count(farm, field_id=foreign) == before
+            for record, body, _name in on_homeless:
+                before = await _count(farm, field_id=homeless)
+                refused = await farm.record(record, person="manager", expect=403, **body)
+                assert refused["reason_code"] == "farm_access_denied", refused
+                assert await _count(farm, field_id=homeless) == before
+                await farm.record(record, person="reviewer", **body)
+                assert await _count(farm, field_id=homeless) == before + 1
 
 
 async def test_concurrent_writes_leave_one_approval_and_one_newest_soak(monkeypatch):

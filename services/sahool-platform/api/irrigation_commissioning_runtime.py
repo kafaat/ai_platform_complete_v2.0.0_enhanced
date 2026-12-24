@@ -795,6 +795,7 @@ async def _record_valve_flow_test(conn, user, req: ValveFlowTestRequest) -> str:
         raise _refused(404, "valve_not_found")
     if valve["field_id"] is None:
         raise _refused(409, "valve_has_no_field")
+    await _refuse_ungranted_farm(conn, user, valve["field_id"], "valve_not_found")
     if valve["device_id"] is None:
         raise _refused(409, "valve_has_no_actuator")
     await _assert_field_visible(conn, valve["field_id"])
@@ -829,7 +830,16 @@ async def _assert_field_visible(conn, field_id: str) -> None:
     await _assert_field_in_tenant(conn, field_id)
 
 
+async def _refuse_ungranted_farm(conn, user, field_id: str, missing: str | None = None) -> None:
+    """A record is a write: farm scope on (ADR-0053), a field with no farm is the owner's to write,
+    and one of an ungranted farm answers as ``missing`` does. Nothing is asked with it off."""
+    from api.farm_scope import refuse_ungranted_field
+
+    await refuse_ungranted_field(conn, user, field_id, missing and {"error": missing})
+
+
 async def _record_field_soak(conn, user, req: FieldSoakRequest) -> str:
+    await _refuse_ungranted_farm(conn, user, req.field_id)
     await _require_agronomist(conn, user)
     await _assert_field_visible(conn, req.field_id)
     return await _write_event(
@@ -901,6 +911,8 @@ async def store_commissioning_record(user, req, idempotency_key: str | None) -> 
             else:
                 record_id = req.record_id
                 record = await _read_record(conn, user, record_id)
+                missing = "commissioning_record_not_found"
+                await _refuse_ungranted_farm(conn, user, record.field_id, missing)
                 await _assert_field_visible(conn, record.field_id)
                 await _close_record(conn, user, req, record)
             return (await _read_record(conn, user, record_id)).model_dump(mode="json")

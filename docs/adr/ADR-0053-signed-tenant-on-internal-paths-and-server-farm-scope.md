@@ -399,7 +399,11 @@ source of a manual run (404); the same request repeated by someone who may write
   the store, a decision that only decision-service holds counts as not stored: an outcome that names one of
   another farm is accepted (200), on the field the outcome itself names, which the caller may write;
 - `GET /api/v1/irrigation/schedules` without a field, `DELETE` of a schedule, the valve routes, and the
-  schedule and valve counts of the operations summary: tenant-wide;
+  schedule and valve counts of the operations summary: tenant-wide. `GET /api/v1/irrigation/valves` also
+  shows other farms' flow tests and soaks (ADR-0060): who recorded them, the reason and the digest. Recording,
+  approving or withdrawing one does follow the grants;
+- `GET /v1/openings/unconfirmed-closes` and `GET /v1/commands` of actuator-service: tenant-wide, internal
+  addresses only;
 - `recommendations` and `recommendation_outcomes` in `routers/recommendations.py` and `routers/learning.py`,
   regional calibration evidence (`routers/calibration.py`) and the offline journal `POST /api/v1/sync`: tenant-wide;
 - the review queue is cut by decision-service at 200 decisions of the tenant, before the farm is asked: with
