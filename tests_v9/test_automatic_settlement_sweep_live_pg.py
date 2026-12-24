@@ -1346,6 +1346,9 @@ async def test_a_held_run_never_turns_into_recorded_water(world, hours):
         " WHERE field_id = $1 AND decision LIKE '%bootstrap%'",
         world.field_id,
     )
+    estimated = "auto:missing_days_consumption_estimated"  # over the days between, dry by then
+    await _set_day(world, _days_ago(2), depletion_mm=120.0, decision=estimated)
+    await _set_day(world, _days_ago(1), depletion_mm=120.0)
     assert await world.next_decision_status() == "recorded"
     await world.capability(50.0, created=_ago(30 * 24 * 60))
     opened = _ago(hours * 60)
@@ -1358,7 +1361,7 @@ async def test_a_held_run_never_turns_into_recorded_water(world, hours):
     assert await world.next_decision_status() == "volume_untracked"
     # What ends it is a balance that no longer rests on the missing water.
     await world.admin.execute(
-        "UPDATE water_ledger SET depletion_mm = 0, irrigation_mm = 40"
+        "UPDATE water_ledger SET depletion_mm = 0, irrigation_mm = 130"
         " WHERE field_id = $1 AND ledger_date = $2",
         world.field_id,
         _today() - dt.timedelta(days=1),
@@ -2314,7 +2317,8 @@ async def test_a_run_on_a_skipped_day_is_in_the_next_balance_if_it_had_ended(wor
         world.field_id,
         _days_ago(1),
     )
-    await _set_day(world, _today(), decision="auto:missing_days_consumption_estimated")
+    estimated = "auto:missing_days_consumption_estimated"  # 48, less 20 and a day's 6, and 6 more
+    await _set_day(world, _today(), decision=estimated, depletion_mm=40.0)
     started = _local_noon(1) + 710 * MIN
     await _run_row(world, started, started + (20 if late else 5) * MIN)
     assert (await _blocking(world) == []) is not late
