@@ -371,12 +371,10 @@
     "baseline_source": "docs/capability-registry/reconciliation_drift_baseline.json",
     "classes": {
       "evidence_maturity": {
-        "baseline_count": 40,
+        "baseline_count": 39,
         "new": [],
         "observed_count": 39,
-        "stale": [
-          "IRR-005:declared_above_evidence:evidence-maturity"
-        ]
+        "stale": []
       },
       "registry_reconciliation": {
         "baseline_count": 0,
@@ -385,7 +383,7 @@
         "stale": []
       }
     },
-    "decision": "BLOCK",
+    "decision": "PASS",
     "mode": "identity-exact-ratchet"
   },
   "schema": "sahool.capability-shadow-reconciliation/v1",
