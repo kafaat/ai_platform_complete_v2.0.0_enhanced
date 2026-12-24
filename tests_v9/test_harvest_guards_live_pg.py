@@ -514,3 +514,176 @@ async def test_only_a_finished_result_sends_other_seasons_back_for_evaluation(wo
     assert sorted(waiting) == ["s1", "s2"]
     await defer_season_refresh(world.db, tenant_id=world.tenant)
     assert await queue() == waiting[::-1]
+
+
+async def test_a_partial_sale_leaves_the_rest_of_the_lot_and_of_its_listing_for_sale(world):
+    from api.routers import harvest_traceability as router
+
+    async def lot_status(lot):
+        return await world.db.fetchval(
+            "SELECT status FROM harvest_lots WHERE harvest_lot_id=$1", lot
+        )
+
+    lot = await world.lot(kg=1000)
+    listing = await world.db.fetchval(
+        """INSERT INTO market_sales_listings(tenant_id,crop_type,quantity_kg,price_per_kg_usd,
+                                             status,harvest_lot_id)
+           VALUES($1::uuid,'wheat',300,1,'active',$2) RETURNING listing_id""",
+        world.tenant,
+        lot,
+    )
+
+    async def fulfil(kg, ago):
+        event = router.CustodyEventCreateRequest(
+            event_type="sales",
+            quantity_kg=kg,
+            occurred_at=_at(ago).isoformat(),
+            event_details={"listing_id": str(listing)},
+        )
+        return await router.add_custody_event(lot, event, None, world.owner)
+
+    async def offer():
+        row = await world.db.fetchrow(
+            "SELECT status, quantity_kg::int FROM market_sales_listings WHERE listing_id=$1",
+            listing,
+        )
+        return tuple(row)
+
+    before = await lot_status(lot)
+    assert await _status(fulfil(301, 6)) == 409
+    assert await offer() == ("active", 300)
+    await fulfil(100, 6)
+    assert await offer() == ("active", 200) and await lot_status(lot) == before
+    await fulfil(200, 5)
+    assert (await offer())[0] == "sold" and await lot_status(lot) == before
+    await world.custody(lot, "sales", 700, 4)
+    assert await lot_status(lot) == "sold"
+
+
+async def test_a_lost_delivery_waits_longer_each_time_and_is_confirmed_once(world, monkeypatch):
+    from types import SimpleNamespace
+
+    from api import harvest_models
+
+    rec = await world.advice()
+    remote = SimpleNamespace(strict_decision_service_required=True)
+    monkeypatch.setattr(harvest_models, "get_platform_decision_sor_mode", lambda: remote)
+    result = await world.seal(await world.lot())
+    assert result["outcomes"]["pending"] == 1
+
+    @asynccontextmanager
+    async def acquire():
+        yield world.db
+
+    pool = SimpleNamespace(acquire=acquire)
+
+    async def state():
+        return await world.db.fetchrow(
+            """SELECT attempts, outcome_id, next_attempt_at > now() AS waits,
+                      extract(epoch FROM next_attempt_at - now())::int AS seconds
+                 FROM harvest_outcome_links WHERE recommendation_id=$1""",
+            rec,
+        )
+
+    lost = AsyncMock(side_effect=TimeoutError)
+    waited = []
+    for attempt in (1, 2):
+        await world.db.execute("UPDATE harvest_outcome_links SET next_attempt_at=now()")
+        assert await harvest_models.dispatch_harvest(pool, lost) == 0
+        assert await harvest_models.dispatch_harvest(pool, lost) == 0  # not before its time
+        row = await state()
+        assert (row["attempts"], row["outcome_id"], row["waits"]) == (attempt, None, True)
+        waited.append(row["seconds"])
+    assert waited[1] > waited[0] > 0 and lost.await_count == 2
+
+    await world.db.execute("UPDATE harvest_outcome_links SET next_attempt_at=now()")
+    receipt = dict(
+        authoritative=True,
+        persisted=True,
+        tenant_id=world.tenant,
+        recommendation_id=rec,
+        outcome_id=77,
+    )
+    assert await harvest_models.dispatch_harvest(pool, AsyncMock(return_value=receipt)) == 1
+    assert (await state())["outcome_id"] == 77
+
+
+async def test_one_failing_season_is_reported_and_does_not_hold_the_others(world, monkeypatch):
+    from types import SimpleNamespace
+
+    from api import learning_feedback, platform_runtime, scheduler
+
+    names = []
+    monkeypatch.setattr(
+        scheduler, "scheduler", SimpleNamespace(register=lambda name, *_: names.append(name))
+    )
+    scheduler.register_default_tasks()
+    assert "season_learning_refresh" in names
+
+    @asynccontextmanager
+    async def connection(_user=None):
+        async with world.db.transaction():
+            yield world.db
+
+    monkeypatch.setattr(platform_runtime, "tenant_connection", connection)
+    for age, season in ((2, "bad"), (1, "good")):
+        await learning_feedback.process_season_closed_event(
+            world.db,
+            event_id=uuid4().hex,
+            tenant_id=world.tenant,
+            field_id=world.field,
+            season_id=season,
+        )
+        await world.db.execute(
+            """UPDATE season_learning_refresh_requests
+                  SET request_id=gen_random_uuid(), queued_at=now() - $2 * interval '1 minute'
+                WHERE season_id=$1""",
+            season,
+            age,
+        )
+
+    async def process(conn, *, tenant_id):
+        season = await conn.fetchval(
+            """SELECT season_id FROM season_learning_refresh_requests
+                WHERE tenant_id=$1::uuid AND request_id IS NOT NULL ORDER BY queued_at LIMIT 1""",
+            tenant_id,
+        )
+        if season == "bad":
+            raise ValueError("SEASON_REFRESH_HEAD_MISSING")
+        if season:
+            await conn.execute(
+                """UPDATE season_learning_refresh_requests SET request_id=NULL, queued_at=NULL
+                    WHERE season_id=$1""",
+                season,
+            )
+        return season
+
+    monkeypatch.setattr(learning_feedback, "process_pending_season_refresh", process)
+    pool = SimpleNamespace(acquire=connection)
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="deferred for 1 tenant"):
+            await scheduler.run_season_learning_refresh(pool)
+    left = await world.db.fetch(
+        "SELECT season_id FROM season_learning_refresh_requests WHERE request_id IS NOT NULL"
+    )
+    assert [r["season_id"] for r in left] == ["bad"]
+
+
+async def test_the_learning_worker_does_not_start_without_the_refresh_tables(monkeypatch):
+    import re
+
+    import asyncpg
+    from workers import canonical_execution_learning_worker as worker
+
+    async def absent(sql):
+        return [{"name": name} for name in re.findall(r"\('(\w+)'\)", sql)]
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://unused")
+    monkeypatch.setattr(
+        worker, "event_source_readiness", lambda: {"enabled": True, "flag": "unused"}
+    )
+    monkeypatch.setattr(asyncpg, "connect", AsyncMock(return_value=AsyncMock(fetch=absent)))
+    with pytest.raises(RuntimeError, match="missing runtime tables") as error:
+        await worker.preflight()
+    for table in ("season_learning_refresh_requests", "season_learning_event_aliases"):
+        assert table in str(error.value)
