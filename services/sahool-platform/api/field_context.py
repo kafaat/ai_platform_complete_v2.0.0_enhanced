@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
@@ -397,11 +397,17 @@ async def read_ai_context_recommendations(conn, field_id, tenant_id):
 # ─── بوّابة PHI على تسجيل الحصاد (create_activity[harvest] + create_harvest_lot) ───
 # آخر رشّات الحقل المنفَّذة حتى تاريخ الحصاد (RLS عبر conn المستأجِر). سقف 200 صفّاً:
 # أحدث الرشّات هي ما يحكم فترة الأمان، والأقدم انقضت فترته عمليّاً.
+# و``input_journal`` (v319) عبر to_jsonb فيُقرأ NULL على مخطَّطٍ بلا v319 بدل خطأ عمود: رشّةٌ
+# نُقِل تاريخها للأمام تبقى تحجب الأيّام التي كانت تحجبها (``_restriction_start``).
 _DONE_SPRAYS_SQL = """
-    SELECT activity_id, performed_on, details
-    FROM activities
+    SELECT activity_id, performed_on, details, j.journal AS input_journal
+    FROM activities, LATERAL (
+        SELECT COALESCE(to_jsonb(activities) -> 'input_journal', '[]'::jsonb) AS journal
+    ) j
     WHERE field_id = $1 AND activity_type = 'spraying' AND status = 'done'
-      AND performed_on IS NOT NULL AND performed_on <= $2
+      AND performed_on IS NOT NULL AND (performed_on <= $2 OR EXISTS (
+          SELECT 1 FROM jsonb_array_elements(j.journal) e
+          WHERE (e ->> 'performed_on_from')::date <= $2))
     ORDER BY performed_on DESC, created_at DESC
     LIMIT 200
 """
@@ -418,27 +424,77 @@ def _details_dict(raw) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+def spray_restriction_end(row, performed_on, details) -> date | None:
+    """اليوم الذي ينتهي فيه حجبُ هذا الصفّ للحصاد كما تقرؤه البوّابة، أو None إن كان لا يحجب:
+    ليست رشّةً منفَّذة، أو بلا تاريخ، أو بلا PHI معروف، أو PHI صفر."""
+    from core.engines.pesticide import phi_days_from_details
+
+    if row["activity_type"] != "spraying" or row["status"] != "done" or performed_on is None:
+        return None
+    phi_days = phi_days_from_details(_details_dict(details))
+    return performed_on + timedelta(days=phi_days) if phi_days else None
+
+
+def phi_correction_override(user, row, performed_on, details, command_details) -> dict | None:
+    """تصحيحٌ يُنهي حجبَ رشّةٍ أبكر يحتاج سلطةَ التجاوز نفسها (المالك، صراحةً وبسبب) وإلّا
+    409/422/403 قبل أيّ كتابة؛ ما لا يُقصِّره ⇒ None. يُحسَب ممّا تقرؤه البوّابة قبلُ وبعدُ."""
+    before = spray_restriction_end(row, row["performed_on"], row["details"])
+    after = spray_restriction_end(row, performed_on, details)
+    if before is None or (after is not None and after >= before):
+        return None
+    detail = {
+        "message_ar": (
+            f"التصحيح يُنهي فترة الأمان قبل الحصاد (PHI) أبكر من {before.isoformat()} — "
+            "يلزمه تجاوزٌ صريح من المالك بسبب"
+        ),
+        "code": "phi_correction_shortens_restriction",
+        "earliest_safe_date": before.isoformat(),
+        "corrected_safe_date": after.isoformat() if after else None,
+    }
+    override = command_details or {}
+    return _phi_override_grant(
+        user, detail, override.get("phi_override"), override.get("phi_override_reason")
+    )
+
+
+def _restriction_start(performed_on: date, journal, harvest_date: date) -> date | None:
+    """أحدثُ يومٍ ≤ الحصاد يبدأ منه حجبُ الرشّة: تاريخها، أو تاريخٌ نُقِلت عنه بلا تجاوز.
+
+    بلا هذا يُحرِّر نقلُ الرشّة **للأمام** (المفتوح لكلّ مُصحِّح) الأيّامَ التي قبلها. تصحيحٌ
+    بتجاوز المالك يُسقِط ما قبله. None ⇒ الرشّة بعد الحصاد فلا تخصّه."""
+    starts: list[date] = []
+    for entry in journal:
+        if entry.get("phi_override"):
+            starts.clear()
+        elif entry.get("performed_on_from"):
+            starts.append(date.fromisoformat(entry["performed_on_from"]))
+    return max((d for d in (*starts, performed_on) if d <= harvest_date), default=None)
+
+
 def phi_override_record(user, check, override, reason) -> dict:
     """حصاد داخل فترة الأمان: 409 ما لم يُطلَب تجاوز صريح بسبب ومن صاحب صلاحيّة
     ``HARVEST_AUTHORIZE`` (المالك حصراً). يُرجع سجلّ التجاوز ليُحفَظ مع الحصاد."""
+    blocking = check.blocking_spray
+    detail = {
+        "message_ar": check.message_ar,
+        "code": "phi_not_elapsed",
+        "product": blocking.product if blocking else None,
+        "spray_date": blocking.performed_on.isoformat() if blocking else None,
+        "phi_days": blocking.phi_days if blocking else None,
+        "days_since_spray": check.days_since_spray,
+        "earliest_safe_date": (
+            check.earliest_safe_date.isoformat() if check.earliest_safe_date else None
+        ),
+    }
+    return _phi_override_grant(user, detail, override, reason)
+
+
+def _phi_override_grant(user, detail: dict, override, reason) -> dict:
+    """سلطة تجاوز PHI الواحدة: بلا طلبٍ صريح 409 بـ``detail``، وبلا سبب 422، ولغير المالك 403."""
     from core.authorization import Permission, has_permission
 
-    blocking = check.blocking_spray
     if override is not True:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "message_ar": check.message_ar,
-                "code": "phi_not_elapsed",
-                "product": blocking.product if blocking else None,
-                "spray_date": blocking.performed_on.isoformat() if blocking else None,
-                "phi_days": blocking.phi_days if blocking else None,
-                "days_since_spray": check.days_since_spray,
-                "earliest_safe_date": (
-                    check.earliest_safe_date.isoformat() if check.earliest_safe_date else None
-                ),
-            },
-        )
+        raise HTTPException(status_code=409, detail=detail)
     reason_text = reason.strip() if isinstance(reason, str) else ""
     if len(reason_text) < 3:
         raise HTTPException(
@@ -482,9 +538,14 @@ async def harvest_phi_check(conn, user, field_id, harvest_date, override=False, 
     sprays = []
     for r in rows:
         d = _details_dict(r["details"])
+        journal = r["input_journal"]
+        journal = json.loads(journal) if isinstance(journal, str) else journal
+        start = _restriction_start(r["performed_on"], journal or [], harvest_date)
+        if start is None:
+            continue
         sprays.append(
             SprayRecord(
-                performed_on=r["performed_on"],
+                performed_on=start,
                 phi_days=phi_days_from_details(d),
                 product=spray_product_from_details(d),
                 activity_id=r["activity_id"],

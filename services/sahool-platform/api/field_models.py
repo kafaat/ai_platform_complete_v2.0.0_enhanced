@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import json as _json
 import logging
+import math
 from datetime import UTC, date, datetime, timedelta
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
 from fastapi import HTTPException, Query
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
 from api.api_models import ActivityCreateRequest, ActivitySummary
 
@@ -585,8 +586,25 @@ _LIFECYCLE_FIELDS = (
     "actual_cost",
     "reason",
 )
-# details في أمر دورة الحياة: تجاوز PHI عند إنجاز حصاد وملاحظة فقط (الفعليّات حقول صريحة).
-_LIFECYCLE_DETAIL_KEYS = frozenset({"phi_override", "phi_override_reason", "notes"})
+# details في أمر دورة الحياة: تجاوز PHI في إنجازٍ أو تصحيح فقط (الفعليّات حقول صريحة، والملاحظة
+# تُرفَض لأنّها لا تُحفَظ: سبب الإلغاء والتصحيح في reason).
+_LIFECYCLE_DETAIL_KEYS = frozenset({"phi_override", "phi_override_reason"})
+
+
+def _finite_input(value):
+    """NaN/Infinity ⇒ 422 مباشرةً: ValidationError تُعيد القيمة في جسم الخطأ فيفشل ترميزه (500)."""
+    if isinstance(value, float) and not math.isfinite(value):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message_ar": "الكمّيّة والكلفة رقمٌ غير سالب ومحدود",
+                "code": "activity_amount_invalid",
+            },
+        )
+    return value
+
+
+_Amount = Annotated[float, BeforeValidator(_finite_input), Field(ge=0, allow_inf_nan=False)]
 
 
 class ActivityWriteRequest(ActivityCreateRequest):
@@ -603,10 +621,10 @@ class ActivityWriteRequest(ActivityCreateRequest):
     transition: Literal["start", "complete", "cancel", "skip", "correct"] | None = None
     expected_version: int | None = Field(default=None, ge=1)
     executed_at: datetime | None = None
-    actual_quantity: float | None = Field(default=None, ge=0)
+    actual_quantity: _Amount | None = None
     actual_unit: str | None = Field(default=None, min_length=1, max_length=20)
     actual_product: str | None = Field(default=None, min_length=1, max_length=120)
-    actual_cost: float | None = Field(default=None, ge=0)
+    actual_cost: _Amount | None = None
     reason: str | None = Field(default=None, min_length=1, max_length=500)
 
     @model_validator(mode="after")
@@ -626,6 +644,8 @@ class ActivityWriteRequest(ActivityCreateRequest):
         extra = set(self.details or {}) - _LIFECYCLE_DETAIL_KEYS
         if extra:
             raise ValueError(f"lifecycle details accept only {sorted(_LIFECYCLE_DETAIL_KEYS)}")
+        if self.details and self.transition not in ("complete", "correct"):
+            raise ValueError("only complete and correct carry a PHI override")
         return self
 
     @property

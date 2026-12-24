@@ -10,6 +10,7 @@ performed_on على occurred_at، وتجميع الكمّيّة الفعليّة
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from api import idempotency
@@ -119,11 +120,47 @@ def test_create_body_keeps_the_old_request_and_digest():
             "actual_quantity": -1,
         },
         {"activity_id": "act_1", "transition": "finish", "expected_version": 1},
+        {
+            "activity_id": "act_1",
+            "transition": "complete",
+            "expected_version": 1,
+            "details": {"notes": "x"},
+        },  # ملاحظة لا تُحفَظ تُرفَض
+        {
+            "activity_id": "act_1",
+            "transition": "cancel",
+            "expected_version": 1,
+            "details": {"phi_override": True},
+        },
     ],
 )
 def test_malformed_bodies_are_422(kwargs):
     with pytest.raises(ValidationError):
         ActivityWriteRequest(**kwargs)
+
+
+@pytest.mark.parametrize("raw", ["NaN", "Infinity", "-Infinity", "1e999", "-1", '"NaN"'])
+def test_an_actual_that_is_not_a_finite_non_negative_number_is_a_422_response(raw):
+    """NaN/Infinity in the raw body: the refusal itself used to fail to encode (500)."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+
+    @app.post("/x")
+    def _x(body: ActivityWriteRequest):
+        return "accepted"
+
+    client = TestClient(app, raise_server_exceptions=False)
+
+    def status(key, value):
+        body = '{"activity_id": "a", "transition": "complete", "expected_version": 1, "%s": %s}'
+        headers = {"content-type": "application/json"}
+        return client.post("/x", content=body % (key, value), headers=headers).status_code
+
+    for key in ("actual_quantity", "actual_cost"):
+        assert status(key, raw) == 422
+        assert status(key, "0") == 200
 
 
 def _cmd(transition, version=1, **kw):
@@ -272,6 +309,28 @@ def test_a_correction_moves_stock_from_what_was_actually_deducted():
     assert correction_stock_delta([], 45) is None
 
 
+def test_a_completion_recorded_with_nothing_to_deduct_is_corrected_into_stock():
+    counted = {"kind": "completion", "stock_moved": False, "stock_quantity": 0.0}
+    assert correction_stock_delta([counted], 40) == 40
+    assert correction_stock_delta([{"kind": "completion", "stock_moved": False}], 40) is None
+
+
+def test_a_moved_date_keeps_both_dates_in_the_entry():
+    row = _row("done", 2)
+    plan = _plan(row, _cmd("correct", 2, reason="x"), date(2026, 2, 1))
+    entry = plan.journal_entry
+    assert entry["performed_on_from"] == "2026-03-01" and entry["performed_on_to"] == "2026-02-01"
+    kept = _plan(row, _cmd("correct", 2, actual_quantity=1, reason="x"), date(2026, 3, 1))
+    assert "performed_on_from" not in kept.journal_entry and "performed_on" not in kept.changes
+
+
+def test_v319_waits_a_bounded_time_for_its_lock():
+    sql = (
+        Path(__file__).resolve().parents[3] / "migrations/v319_activity_lifecycle.sql"
+    ).read_text(encoding="utf-8")
+    assert "SET LOCAL lock_timeout = '15s';" in sql.split("BEGIN;", 1)[1].split("ALTER TABLE")[0]
+
+
 def test_lifecycle_events_carry_version_transition_and_delta():
     row = {
         "season_id": None,
@@ -308,6 +367,16 @@ def test_lifecycle_events_carry_version_transition_and_delta():
             _row("done"),
             _cmd("correct", actual_quantity=50, reason="x"),
             "correction_changes_nothing",
+        ),
+        (
+            {**_row("done"), "details": {"product": "يوريا"}},
+            _cmd("correct", actual_product="مبيد", actual_quantity=1, reason="x"),
+            "correction_changes_input_identity",
+        ),
+        (
+            _row("done", quantity=-5),
+            _cmd("correct", actual_cost=1, reason="x"),
+            "activity_amount_invalid",
         ),
     ],
 )

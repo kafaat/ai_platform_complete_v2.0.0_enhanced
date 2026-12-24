@@ -2856,16 +2856,16 @@ async def create_activity(
                 from api.field_context import activity_details_with_phi_gate  # PHI (حصاد)
 
                 details_out = await activity_details_with_phi_gate(conn, user, field_id, req)
-                done = await agg.create_time_completion(
+                # أعمدة v319 لنشاطٍ يُسجَّل مُنفَّذاً؛ بلا v319 يُدرَج كما كان قبلها.
+                extra = await agg.create_time_completion(
                     conn, user, activity_id, details_out, status, idem
                 )
                 row = await conn.fetchrow(
                     f"""INSERT INTO activities
                         (activity_id, tenant_id, field_id, season_id, activity_type,
-                         title_ar, details, scheduled_for, performed_on, status,
-                         completed_at, completed_by, input_journal)
-                       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb, $8, $9, $10,
-                               $11, $12, $13::jsonb) RETURNING {agg.ACTIVITY_COLUMNS}""",
+                         title_ar, details, scheduled_for, performed_on, status{extra.columns})
+                       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb, $8, $9, $10{extra.params})
+                       RETURNING {agg.ACTIVITY_COLUMNS}""",
                     activity_id,
                     str(user.tenant_id),
                     field_id,
@@ -2876,7 +2876,7 @@ async def create_activity(
                     scheduled,
                     performed,
                     status,
-                    *done.values(),
+                    *extra.values,
                 )
                 # حدث domain بنفس المعاملة (outbox): operation.* حين done وإلّا ACTIVITY_RECORDED.
                 await _emit_domain_event(

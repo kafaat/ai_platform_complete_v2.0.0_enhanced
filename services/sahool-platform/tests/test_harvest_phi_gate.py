@@ -158,6 +158,70 @@ def test_non_harvest_activity_details_pass_through_without_db():
     assert out == {"phi_days": 14}
 
 
+# ─── تصحيح رشّةٍ منفَّذة: ما تقرؤه البوّابة هو ما يحكم السلطة المطلوبة ─────────────
+def _spray_row(details, kind="spraying", status="done"):
+    return {
+        "activity_type": kind,
+        "status": status,
+        "performed_on": SPRAY,
+        "details": details,
+    }
+
+
+OVERRIDE = {"phi_override": True, "phi_override_reason": "فحص مخبري سليم"}
+
+
+@pytest.mark.parametrize("key", ["phi_days", "phi", "pre_harvest_interval_days"])
+def test_a_correction_that_ends_the_restriction_earlier_needs_the_override_authority(key):
+    from api.field_context import phi_correction_override
+
+    details = {key: 14}
+    row, earlier = _spray_row(details), SPRAY - timedelta(days=1)
+    for role, command, status in (
+        (UserRole.OWNER, None, 409),
+        (UserRole.MANAGER, OVERRIDE, 403),
+        (UserRole.OWNER, {"phi_override": True}, 422),
+    ):
+        with pytest.raises(HTTPException) as e:
+            phi_correction_override(_user(role), row, earlier, details, command)
+        assert e.value.status_code == status
+    # القيمة نفسها التي تقرؤها البوّابة: تقصير PHI بلا نقل التاريخ يحتاجها أيضاً، ومثله محوُه.
+    for shorter in ({key: 13}, {}):
+        with pytest.raises(HTTPException):
+            phi_correction_override(_user(UserRole.MANAGER), row, SPRAY, shorter, None)
+    granted = phi_correction_override(_user(UserRole.OWNER), row, earlier, details, OVERRIDE)
+    assert granted["by"] == "u_owner" and granted["reason"] == "فحص مخبري سليم"
+
+
+def test_a_correction_that_ends_nothing_earlier_stays_open():
+    from api.field_context import phi_correction_override
+
+    manager, day = _user(UserRole.MANAGER), timedelta(days=1)
+    for row, performed_on, details in (
+        (_spray_row({"phi_days": 14}), SPRAY, {"phi_days": 14}),
+        (_spray_row({"phi_days": 14}), SPRAY + day, {"phi_days": 14}),
+        (_spray_row({"phi_days": 14}), SPRAY - day, {"phi_days": 15}),
+        (_spray_row({}), SPRAY - day, {}),
+        (_spray_row({"phi_days": 0}), SPRAY - day, {"phi_days": 0}),
+        (_spray_row({"phi_days": 14}, kind="fertilization"), SPRAY - day, {"phi_days": 14}),
+    ):
+        assert phi_correction_override(manager, row, performed_on, details, None) is None
+
+
+def test_the_gate_counts_the_days_a_spray_was_moved_forward_from():
+    from api.field_context import _restriction_start
+
+    day = timedelta(days=1)
+    moved = {"performed_on_from": SPRAY.isoformat(), "performed_on_to": "2026-10-10"}
+    now = date(2026, 10, 10)
+    assert _restriction_start(now, [moved], SPRAY + day) == SPRAY
+    assert _restriction_start(now, [moved], now + day) == now
+    assert _restriction_start(now, [moved], SPRAY - day) is None
+    assert _restriction_start(now, [], SPRAY + day) is None
+    settled = {"performed_on_from": "2026-10-05", "phi_override": {"by": "u_owner"}}
+    assert _restriction_start(now, [moved, settled], SPRAY + day) is None
+
+
 # ─── تأكيد مصدريّ أدنى: البوّابة موصولة قبل الإدراج في المسارين ─────────────────
 def _func_source(path: Path, name: str) -> str:
     src = path.read_text(encoding="utf-8")

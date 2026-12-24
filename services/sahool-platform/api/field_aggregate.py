@@ -227,6 +227,18 @@ def _number(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float, Decimal)) else None
 
 
+def refuse_bad_amounts(details: dict) -> None:
+    """كمّيّةٌ أو كلفة سالبة أو NaN أو لا نهائيّة ⇒ 422: السالبةُ كانت تزيد المخزون بدل خصمه."""
+    import math
+
+    for key in ("quantity", "cost"):
+        value = _number(details.get(key))
+        if value is not None and not (math.isfinite(value) and value >= 0):
+            raise FieldInvariantError(
+                "الكمّيّة والكلفة رقمٌ غير سالب ومحدود", 422, "activity_amount_invalid", field=key
+            )
+
+
 def _delta(new: float | None, old: float | None) -> float | None:
     if new is None and old is None:
         return None
@@ -279,15 +291,21 @@ def input_journal_entry(
 def correction_stock_delta(journal: list | None, new_quantity: float | None) -> float | None:
     """كم تتحرّك الدفعة في تصحيحٍ: None = لا حركة.
 
-    التصحيح يحرّك المخزون فقط إن كان الإنجاز نفسه قد حرّكه (``stock_moved``)، وبالفرق عن
-    الكمّيّة التي خُصمت فعلاً (مجموع ``stock_quantity`` للقيود المتحرّكة) لا عن الكمّيّة
-    المسجَّلة: إنجازٌ سُجِّل والعلم مطفأ ثمّ صُحِّح والعلم مُفعَّل لا يُرجِع ما لم يُخصم قطّ."""
+    التصحيح يحرّك المخزون فقط إن سُجِّل الإنجاز وحسابُ المخزون مُفعَّل، أي يحمل قيدُه
+    ``stock_quantity`` (صفراً إن لم يكن ما يُخصم)، وبالفرق عن الكمّيّة التي خُصمت فعلاً
+    (مجموع ``stock_quantity``) لا عن المسجَّلة: إنجازٌ سُجِّل والعلم مطفأ (بلا المفتاح) ثمّ صُحِّح
+    والعلم مُفعَّل لا يُرجِع ما لم يُخصم قطّ."""
     entries = list(journal or [])
     completion = next((e for e in entries if e.get("kind") == "completion"), None)
-    if not completion or completion.get("stock_moved") is not True:
+    if not completion or completion.get("stock_quantity") is None:
         return None
-    moved = sum(_number(e.get("stock_quantity")) or 0.0 for e in entries if e.get("stock_moved"))
+    moved = sum(_number(e.get("stock_quantity")) or 0.0 for e in entries)
     return round((new_quantity or 0.0) - moved, 6)
+
+
+def completion_stock(entry: dict, details: dict) -> float | None:
+    """خصمُ الإنجاز من دفعته المسمّاة: 0 حين لا كمّيّة (فيُسجَّل أنّ الحساب مُفعَّل)، None بلا دفعة."""
+    return (entry["quantity_delta"] or 0.0) if details.get("inventory_batch_id") else None
 
 
 def completion_entry(details: dict, *, revision: int, actor_id: str, at: str) -> dict:
@@ -351,6 +369,7 @@ def plan_activity_lifecycle(
             },
         )
     merged = merge_activity_actuals(details, actuals)
+    refuse_bad_amounts(merged)
     entry = completion_entry(merged, revision=revision, actor_id=actor_id, at=at)
     return ActivityLifecyclePlan(
         status="done",
@@ -363,7 +382,7 @@ def plan_activity_lifecycle(
             "actuals": actuals or None,
         },
         journal_entry=entry,
-        stock_delta=entry["quantity_delta"] if merged.get("inventory_batch_id") else None,
+        stock_delta=completion_stock(entry, merged),
         event=activity_event_for(row["activity_type"], "done").name,
     )
 
@@ -377,14 +396,19 @@ def _plan_correction(row, cmd, details, actuals, revision, actor_id, at, perform
         raise FieldInvariantError(
             "تصحيح فعليّات نشاطٍ مُنفَّذ يتطلّب سبباً مسجَّلاً", 422, "correction_requires_reason"
         )
-    for src, key in (("actual_unit", "unit"), ("actual_product", "product_name")):
-        if details.get(key) is not None and actuals.get(src) not in (None, details.get(key)):
+    recorded = {
+        "actual_unit": details.get("unit"),
+        "actual_product": details.get("product_name") or details.get("product"),
+    }
+    for src, value in recorded.items():
+        if value is not None and actuals.get(src) not in (None, value):
             raise FieldInvariantError(
                 "التصحيح يغيّر الكمّيّة أو الكلفة لا هويّة المُدخَل (المنتج/الوحدة)",
                 422,
                 "correction_changes_input_identity",
             )
     merged = merge_activity_actuals(details, actuals)
+    refuse_bad_amounts(merged)
     q_delta = _delta(_number(merged.get("quantity")), _number(details.get("quantity")))
     c_delta = _delta(_number(merged.get("cost")), _number(details.get("cost")))
     moved_date = performed is not None and performed != row.get("performed_on")
@@ -405,8 +429,11 @@ def _plan_correction(row, cmd, details, actuals, revision, actor_id, at, perform
         "actuals": {**(row.get("actuals") or {}), **actuals} or None,
         "status_reason": cmd.reason,
     }
-    if moved_date:
+    if moved_date:  # التاريخان في القيد: v319 ترفض نقل تاريخ نشاطٍ مُنفَّذ بلا قيدٍ يحملهما
         changes["performed_on"] = performed
+        before = row.get("performed_on")
+        entry["performed_on_from"] = before.isoformat() if before else None
+        entry["performed_on_to"] = performed.isoformat()
     stock = None
     if merged.get("inventory_batch_id"):
         stock = correction_stock_delta(row.get("input_journal"), _number(merged.get("quantity")))
@@ -441,11 +468,9 @@ def lifecycle_event_payload(field_id: str, row: Any, transition: str, entry: dic
     return payload
 
 
-ACTIVITY_COLUMNS = (
-    "activity_id, field_id, season_id, activity_type, title_ar, details, scheduled_for, "
-    "performed_on, status, created_at, version, started_at, started_by, completed_at, "
-    "completed_by, cancelled_at, cancelled_by, status_reason, actuals, input_journal"
-)
+# الصفّ كما هو: على قاعدةٍ لم تُطبَّق عليها v319 بعدُ تبقى القائمة والإنشاء يعملان، وتغيب من
+# الردّ حقول دورة الحياة وحدها. لا خطط مخزَّنة تتقادم (المسبح بـstatement_cache_size=0).
+ACTIVITY_COLUMNS = "*"
 
 
 def _json_value(value: Any) -> Any:
@@ -499,16 +524,19 @@ async def move_activity_stock(
 ):
     """يحرّك دفعة المخزون المسمّاة في details بفرق القيد مرّةً (داخل معاملة الكتابة).
 
-    ``amount`` موجب ⇒ خصم، سالب ⇒ إرجاع، None/صفر ⇒ لا حركة؛ ومُطفأ العلم أو بلا دفعة ⇒ لا
-    حركة (``stock_moved`` يبقى False). المتحرّك فعلاً يُسجَّل ``stock_quantity``. عند التفعيل: ``inventory:manage`` و``Idempotency-Key``
+    ``amount`` موجب ⇒ خصم، سالب ⇒ إرجاع؛ None أو مُطفأ العلم أو بلا دفعة ⇒ لا حركة ولا
+    ``stock_quantity``. وصفرٌ والعلم مُفعَّل ⇒ ``stock_quantity`` = 0 بلا حركة (``stock_moved``
+    يبقى False)، فيعرف التصحيحُ اللاحق أنّ الحساب كان مُفعَّلاً. عند التفعيل: ``inventory:manage`` و``Idempotency-Key``
     إلزاميّان كدفتر المزرعة، والرفض يُرجِع المعاملة كلّها (لا صفّ بلا حركته)."""
     from core import farm_operations_ledger as ledger_core
     from fastapi import HTTPException
 
     delta = _number(amount)
     batch_id = details.get("inventory_batch_id")
-    if not batch_id or not delta or abs(delta) < _STOCK_EPSILON or not stock_movement_enabled():
+    if not batch_id or delta is None or not stock_movement_enabled():
         return entry
+    if abs(delta) < _STOCK_EPSILON:
+        return {**entry, "stock_quantity": 0.0}
     refusal = ledger_core.inventory_deduction_refusal(
         enabled=True, has_batches=True, idempotency_key=idem, status="completed", user=user
     )
@@ -577,7 +605,22 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
     if plan.noop:
         return activity_lifecycle_view(row)
     changes = dict(plan.changes)
-    if row["activity_type"] == "harvest" and plan.status == "done" and "details" in changes:
+    entry = plan.journal_entry
+    if cmd.transition == "correct":
+        from api.field_context import phi_correction_override
+
+        # رشّةٌ يُنهي تصحيحُها حجبَ الحصاد أبكر: سلطة التجاوز نفسها، قبل أيّ كتابة.
+        override = phi_correction_override(
+            user,
+            row,
+            changes.get("performed_on", row["performed_on"]),
+            changes["details"],
+            cmd.details,
+        )
+        if override:
+            entry["phi_override"] = override
+    # الحصاد يُفحَص حين يُحسَم تاريخه (إنجازاً أو نقلاً)؛ تصحيح كمّيّته أو كلفته لا يعيد الفحص.
+    if row["activity_type"] == "harvest" and "performed_on" in changes:
         from api.field_context import activity_details_with_phi_gate
 
         # التجاوز من أمر الإنجاز نفسه فقط: ما خُزِّن في تفاصيل الخطّة لا يُعفي الإنجاز.
@@ -592,17 +635,23 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
             SimpleNamespace(
                 activity_type="harvest",
                 details=phi_details,
-                performed_on=(changes.get("performed_on") or row["performed_on"]).isoformat(),
+                performed_on=changes["performed_on"].isoformat(),
                 scheduled_for=None,
             ),
         )
+        # phi_check الجديد يحلّ محلّ القديم في التفاصيل؛ التجاوز المسجَّل يبقى في القيد. الصفّ
+        # بلا أيّ تاريخ لم يُفحَص قطّ، فما في تفاصيله من العميل لا سجلُّ الخادم.
+        replaced = snapshot["details"].get("phi_check")
+        dated = row["performed_on"] or row["scheduled_for"]
+        if dated and isinstance(replaced, dict) and replaced.get("override"):
+            entry["phi_check_replaced"] = replaced
     journal = list(_json_value(row["input_journal"]) or [])
-    if plan.journal_entry is not None:
+    if entry is not None:
         entry = await move_activity_stock(
             conn,
             user,
             cmd.activity_id,
-            plan.journal_entry,
+            entry,
             changes.get("details", {}),
             idem,
             plan.stock_delta,
@@ -652,22 +701,42 @@ async def apply_activity_lifecycle(conn, user, field_id: str, cmd: Any, *, idem,
     return activity_lifecycle_view(updated)
 
 
-async def create_time_completion(conn, user, activity_id, details, status, idem) -> dict:
-    """نشاطٌ يُسجَّل مُنفَّذاً عند إنشائه إنجازٌ أيضاً: من/متى وقيد إنجاز واحد وحركة مخزونه."""
+@dataclass(frozen=True)
+class InsertExtra:
+    """أعمدة دورة الحياة المُضافة إلى INSERT الإنشاء (بعد معاملاته العشرة)، أو لا شيء."""
+
+    columns: str = ""
+    params: str = ""
+    values: tuple = ()
+
+
+async def create_time_completion(conn, user, activity_id, details, status, idem) -> InsertExtra:
+    """نشاطٌ يُسجَّل مُنفَّذاً عند إنشائه إنجازٌ أيضاً: من/متى وقيد إنجاز واحد وحركة مخزونه.
+
+    على قاعدةٍ بلا v319 يُسجَّل النشاط كما كان قبلها (بلا قيدٍ ولا حركة مخزون)."""
     import json
     from datetime import UTC
 
-    if status != "done":
-        return {"completed_at": None, "completed_by": None, "input_journal": "[]"}
+    from fastapi import HTTPException
+
+    try:
+        refuse_bad_amounts(details)
+    except FieldInvariantError as e:
+        raise HTTPException(status_code=e.http_status, detail=e.detail()) from e
+    if status != "done" or not await conn.fetchval(
+        "SELECT 1 FROM pg_attribute WHERE attrelid = 'activities'::regclass "
+        "AND attname = 'input_journal' AND NOT attisdropped"
+    ):
+        return InsertExtra()
     now = datetime.now(UTC)
     entry = completion_entry(details, revision=1, actor_id=str(user.user_id), at=now.isoformat())
-    amount = entry["quantity_delta"] if details.get("inventory_batch_id") else None
+    amount = completion_stock(entry, details)
     entry = await move_activity_stock(conn, user, activity_id, entry, details, idem, amount)
-    return {
-        "completed_at": now,
-        "completed_by": str(user.user_id),
-        "input_journal": json.dumps([entry]),
-    }
+    return InsertExtra(
+        ", completed_at, completed_by, input_journal",
+        ", $11, $12, $13::jsonb",
+        (now, str(user.user_id), json.dumps([entry])),
+    )
 
 
 async def activity_lifecycle_command(field_id: str, req: Any, idem, user) -> dict:

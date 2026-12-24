@@ -14,7 +14,13 @@
 -- removes it). A row's lifecycle change from any writer is checked here as well as in the
 -- platform (api/field_aggregate.py), so a second completion, a terminal status moving again or
 -- a cancelled activity consuming inputs is refused by the database.
+--
+-- Locks: the ALTERs take ACCESS EXCLUSIVE on activities until COMMIT, so its readers wait too
+-- while the four CHECKs scan the table once (the new columns rewrite nothing). It waits at most
+-- 15 s for that lock, as v237 onwards do; past that it fails, nothing of it stays, and it can be
+-- run again. No other table is locked.
 BEGIN;
+SET LOCAL lock_timeout = '15s';
 
 -- Keep each ADD discoverable by the read-only migration schema probe.
 ALTER TABLE activities
@@ -72,11 +78,10 @@ BEGIN
         RAISE EXCEPTION 'activity_transition_refused: % -> %', OLD.status, NEW.status
             USING ERRCODE = 'check_violation';
     END IF;
-    -- Any change but updated_at needs the version bump, so no column of a lifecycle row moves
-    -- unseen. The one exception is a foreign-key action from another table (depth > 1): a
+    -- Any change but updated_at (a version jump included) needs the version bump of exactly one,
+    -- so no column of a lifecycle row moves unseen. The one exception is a foreign-key action from another table (depth > 1): a
     -- deleted season sets season_id to NULL, and nothing else may change with it.
-    IF (to_jsonb(NEW) - 'updated_at' - 'version') IS DISTINCT FROM
-       (to_jsonb(OLD) - 'updated_at' - 'version')
+    IF (to_jsonb(NEW) - 'updated_at') IS DISTINCT FROM (to_jsonb(OLD) - 'updated_at')
        AND NEW.version IS DISTINCT FROM OLD.version + 1
        AND NOT (pg_trigger_depth() > 1
                 AND (to_jsonb(NEW) - 'updated_at' - 'season_id')
@@ -84,11 +89,27 @@ BEGIN
         RAISE EXCEPTION 'activity_version_not_bumped: % -> %', OLD.version, NEW.version
             USING ERRCODE = 'check_violation';
     END IF;
+    -- An execution is recorded by its completion entry, whoever writes it.
+    IF NEW.status = 'done' AND OLD.status <> 'done'
+       AND NOT NEW.input_journal @> '[{"kind": "completion"}]'::jsonb THEN
+        RAISE EXCEPTION 'activity_completion_requires_journal_entry'
+            USING ERRCODE = 'check_violation';
+    END IF;
     IF OLD.status = 'done'
-       AND (NEW.details, NEW.actuals, NEW.performed_on)
-           IS DISTINCT FROM (OLD.details, OLD.actuals, OLD.performed_on)
+       AND (NEW.details, NEW.actuals, NEW.performed_on, NEW.activity_type, NEW.field_id,
+            NEW.tenant_id, NEW.completed_at, NEW.completed_by)
+           IS DISTINCT FROM (OLD.details, OLD.actuals, OLD.performed_on, OLD.activity_type,
+            OLD.field_id, OLD.tenant_id, OLD.completed_at, OLD.completed_by)
        AND jsonb_array_length(NEW.input_journal) <= old_len THEN
         RAISE EXCEPTION 'activity_done_change_requires_correction'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    -- A moved execution date keeps both dates in the entry that moved it: the pre-harvest
+    -- interval gate reads them.
+    IF OLD.status = 'done' AND NEW.performed_on IS DISTINCT FROM OLD.performed_on
+       AND NOT (NEW.input_journal -> -1) @> jsonb_build_object(
+           'performed_on_from', OLD.performed_on, 'performed_on_to', NEW.performed_on) THEN
+        RAISE EXCEPTION 'activity_moved_date_requires_both_dates'
             USING ERRCODE = 'check_violation';
     END IF;
     IF jsonb_array_length(NEW.input_journal) < old_len THEN

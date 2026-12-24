@@ -13,7 +13,11 @@ application role, and read the inputs ledger and the inventory batch the complet
 * done does not go back to planned or to cancelled — in the platform and in the database;
 * two devices completing at once give one completion and one 409 with the current row;
 * a cancelled activity consumes nothing; a correction moves the ledger and stock by the delta;
-* another tenant's activity is a 404.
+* another tenant's activity is a 404;
+* a correction cannot end a spray's pre-harvest restriction earlier without the owner's
+  override, whichever way the date moves, and the journal keeps both dates;
+* a negative, NaN or infinite quantity or cost is refused at create, complete and correct;
+* a database without v319 still lists and creates activities.
 
 Env: ``TEST_DATABASE_ADMIN_URL`` (schema owner: seeds and reads back) and ``TEST_DATABASE_URL``
 (the NOBYPASSRLS application role the platform pool runs as). On the certifying CI step
@@ -107,11 +111,11 @@ def _platform():
     return main, fields
 
 
-def _user(tenant: str):
+def _user(tenant: str, role: str = "OWNER"):
     from core.canonical_schemas import UserRole, UserSchema
 
     return UserSchema(
-        user_id=f"u-{uuid.uuid4().hex[:8]}", tenant_id=tenant, role=UserRole.OWNER, name_ar="مالك"
+        user_id=f"u-{uuid.uuid4().hex[:8]}", tenant_id=tenant, role=UserRole[role], name_ar="مالك"
     )
 
 
@@ -182,10 +186,10 @@ class Live:
             await self.admin.close()
 
 
-def _run(monkeypatch, case, *, flag: bool = True):
+def _run(monkeypatch, case, *, flag: bool = True, dsn: str = APP_DSN):
     main, fields = _platform()
-    monkeypatch.setenv("DATABASE_URL", APP_DSN)
-    monkeypatch.setenv("JOBS_DATABASE_URL", APP_DSN)
+    monkeypatch.setenv("DATABASE_URL", dsn)
+    monkeypatch.setenv("JOBS_DATABASE_URL", dsn)
     monkeypatch.setenv("DB_POOL_MIN", "1")
     monkeypatch.setenv("DB_POOL_MAX", "4")
     if flag:
@@ -236,7 +240,7 @@ class Api:
         assert status == 201 and out["status"] == "planned" and out["version"] == 1
         return out
 
-    async def command(self, activity, transition, version, *, key=None, **kw):
+    async def command(self, activity, transition, version, *, key=None, user=None, **kw):
         return await self.post(
             {
                 "activity_id": activity["activity_id"],
@@ -245,13 +249,46 @@ class Api:
                 **kw,
             },
             key=key or str(uuid.uuid4()),
+            user=user,
         )
+
+    async def refused(self, activity, transition, version, **kw) -> tuple[int, str]:
+        """The status and code of a refused command; the row and the stock stay as they were."""
+        from fastapi import HTTPException
+
+        before = (await self.live.rows(), await self.live.stock())
+        with pytest.raises(HTTPException) as exc:
+            await self.command(activity, transition, version, **kw)
+        assert (await self.live.rows(), await self.live.stock()) == before
+        return exc.value.status_code, exc.value.detail["code"]
+
+    async def done(self, activity_type, days_ago, user=None, **details) -> dict:
+        _, out = await self.post(
+            {"activity_type": activity_type, "performed_on": _day(days_ago), "details": details},
+            key=str(uuid.uuid4()),
+            user=user,
+        )
+        assert out["status"] == "done"
+        return out
+
+    async def planned_harvest(self) -> dict:
+        _, out = await self.post({"activity_type": "harvest"}, key=str(uuid.uuid4()))
+        return out
 
     async def ledger_quantity(self):
         ledger = await self.fields.field_input_traceability(
             self.live.field, season_id=None, user=self.user
         )
         return [(q["product_name"], q["quantity"]) for q in ledger["quantities"]]
+
+
+def _day(days_ago: int) -> str:
+    from datetime import UTC, datetime, timedelta
+
+    return (datetime.now(UTC).date() - timedelta(days=days_ago)).isoformat()
+
+
+OVERRIDE = {"phi_override": True, "phi_override_reason": "فحص مخبري سليم"}
 
 
 async def _refused_as_app_role(live, activity_id: str, cases: dict[str, str]) -> None:
@@ -464,7 +501,8 @@ def test_another_tenants_activity_is_a_404(monkeypatch):
     async def case(live, api):
         planned = await api.plan(batch=False)
         stranger = _user(live.other)
-        for field in (live.field, live.other_field):
+        # The field itself is refused first; on the stranger's own field, the activity is.
+        for field, missing in ((live.field, "الحقل"), (live.other_field, "العمليّة")):
             with pytest.raises(HTTPException) as exc:
                 await api.post(
                     {
@@ -477,6 +515,7 @@ def test_another_tenants_activity_is_a_404(monkeypatch):
                     field=field,
                 )
             assert exc.value.status_code == 404
+            assert exc.value.detail.startswith(missing)
         (row,) = await live.rows()
         assert row["status"] == "planned" and row["version"] == 1
 
@@ -679,3 +718,424 @@ def test_completing_a_harvest_needs_its_own_phi_override(monkeypatch):
         assert done["details"]["phi_check"]["override"]["reason"] == "فحص مخبري سليم"
 
     _run(monkeypatch, case)
+
+
+# ─── the pre-harvest interval gate and corrections ───────────────────────────
+
+
+def test_a_spray_correction_cannot_end_the_phi_restriction_without_the_owner(monkeypatch):
+    """Spray yesterday, PHI 21: a manager could not complete the harvest, but could move the
+    spray 30 days back (200) and then complete it."""
+
+    async def case(live, api):
+        manager = _user(live.tenant, "MANAGER")
+        spray = await api.done("spraying", 1, manager, product_name="مبيد", phi_days=21)
+        harvest = await api.planned_harvest()
+        blocked = (409, "phi_not_elapsed")
+        assert await api.refused(harvest, "complete", 1, user=manager) == blocked
+        back = {"performed_on": _day(30), "reason": "تاريخ خاطئ"}
+        shortens = (409, "phi_correction_shortens_restriction")
+        forbidden = (403, "phi_override_forbidden")
+        assert await api.refused(spray, "correct", 1, user=manager, **back) == shortens
+        assert await api.refused(spray, "correct", 1, **back) == shortens  # the owner says so
+        assert (
+            await api.refused(spray, "correct", 1, user=manager, details=OVERRIDE, **back)
+            == forbidden
+        )
+        no_reason = (422, "phi_override_reason_required")
+        assert (
+            await api.refused(spray, "correct", 1, details={"phi_override": True}, **back)
+            == no_reason
+        )
+        one_day = {**back, "performed_on": _day(2), "actual_quantity": 3}
+        assert await api.refused(spray, "correct", 1, user=manager, **one_day) == shortens
+        assert await api.refused(harvest, "complete", 1, user=manager) == blocked
+
+        status, moved = await api.command(spray, "correct", 1, details=OVERRIDE, **back)
+        assert status == 200 and moved["performed_on"] == _day(30)
+        entry = moved["input_journal"][-1]
+        assert (entry["performed_on_from"], entry["performed_on_to"]) == (_day(1), _day(30))
+        assert entry["phi_override"]["by"] == str(api.user.user_id)
+        assert entry["phi_override"]["reason"] == OVERRIDE["phi_override_reason"]
+        status, _ = await api.command(harvest, "complete", 1, user=manager)
+        assert status == 200
+
+    _run(monkeypatch, case)
+
+
+def test_a_correction_that_does_not_shorten_a_restriction_stays_open(monkeypatch):
+    async def case(live, api):
+        manager = _user(live.tenant, "MANAGER")
+        spray = await api.done("spraying", 5, manager, product_name="مبيد", phi=21)
+        _, out = await api.command(spray, "correct", 1, user=manager, reason="أ", actual_cost=9)
+        assert "performed_on_from" not in out["input_journal"][-1]
+        _, out = await api.command(
+            spray, "correct", 2, user=manager, reason="ب", performed_on=_day(1)
+        )
+        entry = out["input_journal"][-1]
+        assert (entry["performed_on_from"], entry["performed_on_to"]) == (_day(5), _day(1))
+        assert "phi_override" not in entry
+        # Nothing the gate reads: a spray without a known interval, or another activity type.
+        for kind, details in (("spraying", {}), ("spraying", {"phi": 0}), ("pruning", {"phi": 9})):
+            other = await api.done(kind, 1, manager, **details)
+            status, _ = await api.command(
+                other, "correct", 1, user=manager, reason="ج", performed_on=_day(40)
+            )
+            assert status == 200
+
+    _run(monkeypatch, case)
+
+
+def test_moving_a_spray_forward_frees_no_harvest_day_it_blocked(monkeypatch):
+    """A longer restriction is open to a manager, but its first days must not open with it:
+    the gate ignores a spray dated after the harvest, and tomorrow is an accepted date."""
+
+    async def case(live, api):
+        manager = _user(live.tenant, "MANAGER")
+        spray = await api.done("spraying", 5, manager, product_name="مبيد", phi_days=21)
+        harvest = await api.planned_harvest()
+        blocked = (409, "phi_not_elapsed")
+        await api.command(spray, "correct", 1, user=manager, reason="أ", performed_on=_day(-1))
+        for day in (0, 3, 5):  # today, and two days it covered before the move
+            assert (
+                await api.refused(harvest, "complete", 1, user=manager, performed_on=_day(day))
+                == blocked
+            ), day
+        # The owner's own correction settles the date: earlier starts no longer count.
+        await api.command(spray, "correct", 2, reason="ب", performed_on=_day(2), details=OVERRIDE)
+        status, _ = await api.command(harvest, "complete", 1, user=manager, performed_on=_day(3))
+        assert status == 200
+
+    _run(monkeypatch, case)
+
+
+def test_other_ways_do_not_lift_a_recorded_spray(monkeypatch):
+    from pydantic import ValidationError
+
+    async def case(live, api):
+        manager = _user(live.tenant, "MANAGER")
+        spray = await api.done("spraying", 1, manager, product_name="مبيد", phi_days=21)
+        harvest = await api.planned_harvest()
+        # Another spray done long ago, and a planned one completed with an old date: more
+        # records, none of them the one that blocks.
+        await api.done("spraying", 40, manager, product_name="مبيد", phi_days=21)
+        _, planned = await api.post(
+            {"activity_type": "spraying", "details": {"phi_days": 21}}, key=str(uuid.uuid4())
+        )
+        await api.command(planned, "complete", 1, user=manager, performed_on=_day(40))
+        refused = (409, "activity_transition_refused")
+        for transition in ("cancel", "start", "skip"):
+            assert await api.refused(spray, transition, 1, user=manager) == refused
+        for details in ({"phi_days": 0}, {"phi": 0}, {"input_journal": []}):
+            with pytest.raises(ValidationError):
+                await api.command(spray, "correct", 1, user=manager, reason="أ", details=details)
+        assert await api.refused(harvest, "complete", 1, user=manager) == (409, "phi_not_elapsed")
+
+    _run(monkeypatch, case)
+
+
+def test_a_spray_correction_racing_a_harvest_does_not_open_the_gate(monkeypatch):
+    async def case(live, api):
+        manager = _user(live.tenant, "MANAGER")
+        spray = await api.done("spraying", 1, manager, product_name="مبيد", phi_days=21)
+        harvest = await api.planned_harvest()
+        version = 1
+        for day in (30, 0, 30, -1):  # back (refused) and forward (open)
+            results = await asyncio.gather(
+                api.command(
+                    spray, "correct", version, user=manager, reason="أ", performed_on=_day(day)
+                ),
+                api.command(harvest, "complete", 1, user=manager),
+                return_exceptions=True,
+            )
+            assert results[1].detail["code"] == "phi_not_elapsed", (day, results)
+            if day == 30:
+                assert results[0].detail["code"] == "phi_correction_shortens_restriction"
+            else:
+                version = results[0][1]["version"]
+
+    _run(monkeypatch, case)
+
+
+def test_an_overridden_harvest_keeps_its_override_and_a_moved_one_is_checked(monkeypatch):
+    async def case(live, api):
+        manager = _user(live.tenant, "MANAGER")
+        await api.done("spraying", 1, manager, product_name="مبيد", phi_days=21)
+        harvest = await api.planned_harvest()
+        _, done = await api.command(harvest, "complete", 1, details=OVERRIDE)
+        granted = done["details"]["phi_check"]
+        assert granted["override"]["reason"] == OVERRIDE["phi_override_reason"]
+        # Its cost alone: the date the override was given for has not moved.
+        _, out = await api.command(
+            harvest, "correct", 2, user=manager, reason="فاتورة", actual_cost=120
+        )
+        assert out["details"]["phi_check"] == granted
+        # Moved out of the interval: allowed, and the override stays on record.
+        _, out = await api.command(
+            harvest, "correct", 3, user=manager, reason="تاريخ خاطئ", performed_on=_day(9)
+        )
+        assert out["details"]["phi_check"]["allowed"] is True
+        entry = out["input_journal"][-1]
+        assert entry["phi_check_replaced"] == granted
+        assert (entry["performed_on_from"], entry["performed_on_to"]) == (_day(0), _day(9))
+        # Moved back into it: checked at the new date, which needs its own override.
+        assert await api.refused(
+            harvest, "correct", 4, user=manager, reason="أ", performed_on=_day(0)
+        ) == (409, "phi_not_elapsed")
+        # A record the server never wrote is not carried into the journal.
+        _, forged = await api.post(
+            {"activity_type": "harvest", "details": {"phi_check": {"override": {"by": "x"}}}},
+            key=str(uuid.uuid4()),
+        )
+        _, out = await api.command(forged, "complete", 1, performed_on=_day(9))
+        assert "phi_check_replaced" not in out["input_journal"][0]
+
+    _run(monkeypatch, case)
+
+
+# ─── stock and amounts ───────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("quantity", [None, 0])
+def test_a_quantity_corrected_from_nothing_is_deducted(monkeypatch, quantity):
+    """With the flag on, completing with no quantity and correcting to 40 left the batch at 100."""
+
+    async def case(live, api):
+        planned = await api.plan(quantity=quantity)
+        _, done = await api.command(planned, "complete", 1)
+        assert done["input_journal"][0]["stock_moved"] is False
+        await api.command(planned, "correct", 2, actual_quantity=40, reason="قراءة الميزان")
+        assert await live.stock() == 60.0
+        await api.command(planned, "correct", 3, actual_quantity=0, reason="لم يُنفَّذ")
+        assert await live.stock() == 100.0
+
+    _run(monkeypatch, case)
+
+
+def test_an_activity_created_as_done_deducts_its_batch_once(monkeypatch):
+    async def case(live, api):
+        body = {
+            "activity_type": "fertilization",
+            "performed_on": _day(0),
+            "details": {
+                "product_name": "يوريا",
+                "quantity": 5,
+                "unit": "kg",
+                "inventory_batch_id": live.batch,
+            },
+        }
+        key = str(uuid.uuid4())
+        first = await api.post(body, key=key)
+        assert await api.post(body, key=key) == first
+        assert await live.stock() == 95.0
+        entry = first[1]["input_journal"][0]
+        assert entry["stock_moved"] is True and entry["stock_quantity"] == 5.0
+
+    _run(monkeypatch, case)
+
+
+@pytest.mark.parametrize("amount", [-50, float("nan"), float("inf")])
+@pytest.mark.parametrize("key", ["quantity", "cost"])
+def test_an_amount_that_is_not_a_finite_non_negative_number_is_refused(monkeypatch, key, amount):
+    """Creating a done activity with quantity -50 took the batch from 100 to 150."""
+    from fastapi import HTTPException
+
+    invalid = (422, "activity_amount_invalid")
+
+    async def case(live, api):
+        details = {"unit": "kg", "quantity": 1, "inventory_batch_id": live.batch, key: amount}
+        for extra in ({"performed_on": _day(0)}, {"scheduled_for": _day(0)}):
+            with pytest.raises(HTTPException) as exc:
+                await api.post(
+                    {"activity_type": "fertilization", "details": details, **extra},
+                    key=str(uuid.uuid4()),
+                )
+            assert (exc.value.status_code, exc.value.detail["code"]) == invalid
+        assert await live.rows() == [] and await live.stock() == 100.0
+        if amount != -50:  # not storable as JSON, so no older row carries it
+            return
+        # A row planned before this rule: completing it does not add stock either.
+        planned = await api.plan()
+        await live.admin.execute(
+            "UPDATE activities SET details = details || $2::jsonb, version = version + 1 "
+            "WHERE activity_id = $1",
+            planned["activity_id"],
+            json.dumps({key: amount}),
+        )
+        assert await api.refused(planned, "complete", 2) == invalid
+        await api.command(planned, "complete", 2, **{f"actual_{key}": 3})
+
+    _run(monkeypatch, case)
+
+
+def test_a_stock_return_checks_the_unit_and_the_tenant(monkeypatch):
+    from decimal import Decimal
+
+    async def case(live, api):
+        from core import farm_operations_ledger as ledger
+
+        async def give_back(tenant, unit):
+            line = ledger.InventoryDeductionLine(live.batch, live.item, unit, Decimal("7"))
+            return await ledger.apply_inventory_return(
+                live.admin, tenant_id=tenant, operation_id="op", line=line
+            )
+
+        for tenant, unit, status, reason in (
+            (live.other, "kg", 404, "inventory_batch_not_found_for_tenant"),
+            (live.tenant, "g", 409, "inventory_batch_unit_mismatch"),
+        ):
+            with pytest.raises(ledger.InventoryDeductionRefused) as exc:
+                await give_back(tenant, unit)
+            assert exc.value.status_code == status and exc.value.detail["reason"] == reason
+            assert await live.stock() == 100.0
+        await give_back(live.tenant, "kg")
+        assert await live.stock() == 107.0
+
+    _run(monkeypatch, case)
+
+
+# ─── replay, state and the database guard ────────────────────────────────────
+
+
+def test_a_key_reused_with_another_body_is_a_conflict(monkeypatch):
+    from fastapi import HTTPException
+
+    async def case(live, api):
+        planned = await api.plan()
+        key = str(uuid.uuid4())
+        await api.command(planned, "complete", 1, key=key, actual_quantity=40)
+        with pytest.raises(HTTPException) as exc:
+            await api.command(planned, "complete", 1, key=key, actual_quantity=45)
+        assert exc.value.status_code == 409
+        assert exc.value.detail["reason"] == "payload_mismatch"
+        assert await live.stock() == 60.0
+
+    _run(monkeypatch, case)
+
+
+def test_a_lifecycle_command_recomputes_the_field_state(monkeypatch):
+    async def case(live, api):
+        planned = await api.plan(batch=False)
+        read = "SELECT version FROM field_state WHERE field_id = $1"
+        before = await live.admin.fetchval(read, live.field)
+        await api.command(planned, "complete", 1)
+        assert await live.admin.fetchval(read, live.field) == before + 1
+
+    _run(monkeypatch, case)
+
+
+def test_the_database_keeps_an_execution_as_it_was_recorded(monkeypatch):
+    async def case(live, api):
+        done = await api.plan()
+        await api.command(done, "complete", 1, actual_quantity=10)
+        planned = await api.plan(batch=False)
+        bump = "version = version + 1"
+
+        def update(sets, version=bump):
+            return f"UPDATE activities SET {sets}, {version} WHERE activity_id = $1"
+
+        needs_entry = "activity_done_change_requires_correction"
+        grown = "input_journal = input_journal || "
+        await _refused_as_app_role(
+            live,
+            done["activity_id"],
+            {
+                update("activity_type = 'irrigation'"): needs_entry,
+                update(f"field_id = '{live.sibling_field}'"): needs_entry,
+                update("completed_by = 'someone'"): needs_entry,
+                update(grown + """'[{"kind": "completion"}]'"""): "ck_activities_one_completion",
+                update(
+                    "performed_on = performed_on - 30, " + grown + """'[{"kind": "correction"}]'"""
+                ): "activity_moved_date_requires_both_dates",
+            },
+        )
+        jump = "activity_version_not_bumped"
+        await _refused_as_app_role(
+            live,
+            planned["activity_id"],
+            {
+                update("status = 'done'"): "activity_completion_requires_journal_entry",
+                update("title_ar = 'x'", "version = version + 2"): jump,
+                "UPDATE activities SET version = version + 2 WHERE activity_id = $1": jump,
+            },
+        )
+
+    _run(monkeypatch, case)
+
+
+def test_deleting_a_season_detaches_its_activities_and_changes_nothing_else(monkeypatch):
+    async def case(live, api):
+        season = f"al-s-{uuid.uuid4().hex[:8]}"
+        await live.admin.execute(
+            "INSERT INTO seasons (season_id, tenant_id, field_id, status) "
+            "VALUES ($1, $2::uuid, $3, 'active')",
+            season,
+            live.tenant,
+            live.field,
+        )
+        for extra in ({}, {"performed_on": _day(0)}):
+            await api.post(
+                {"activity_type": "pruning", "season_id": season, **extra}, key=str(uuid.uuid4())
+            )
+        before = [dict(r) for r in await live.rows()]
+        await live.admin.execute("DELETE FROM seasons WHERE season_id = $1", season)
+        after = [dict(r) for r in await live.rows()]
+        assert [r["season_id"] for r in after] == [None, None]
+        for old, new in zip(before, after, strict=True):
+            changed = {k for k in old if old[k] != new[k]}
+            assert changed <= {"season_id", "updated_at"}, changed
+
+    _run(monkeypatch, case)
+
+
+def test_without_v319_activities_are_still_listed_and_created(monkeypatch):
+    """The platform deployed before the migration: list and create work as they did."""
+    from fastapi import HTTPException
+
+    schema = f"pre_v319_{uuid.uuid4().hex[:8]}"
+    added = (
+        "version started_at started_by completed_at completed_by cancelled_at cancelled_by "
+        "status_reason actuals input_journal"
+    ).split()
+
+    async def admin(sql):
+        conn = await asyncpg.connect(ADMIN_DSN)
+        try:
+            await conn.execute(sql)
+        finally:
+            await conn.close()
+
+    async def case(live, api):
+        _, planned = await api.post({"activity_type": "harvest"}, key=str(uuid.uuid4()))
+        assert planned["status"] == "planned" and planned["version"] is None
+        spray = await api.done(
+            "spraying", 1, phi_days=21, quantity=5, unit="kg", inventory_batch_id=live.batch
+        )
+        assert spray["input_journal"] == [] and await live.stock() == 100.0  # as before v319
+        listed = await api.fields.list_field_activities(
+            live.field, limit=None, offset=None, user=api.user
+        )
+        assert {a["activity_id"] for a in listed} == {
+            planned["activity_id"],
+            spray["activity_id"],
+        }
+        with pytest.raises(HTTPException) as exc:  # the gate still reads the spray
+            await api.done("harvest", 0)
+        assert exc.value.detail["code"] == "phi_not_elapsed"
+        with pytest.raises(HTTPException) as exc:  # the lifecycle itself needs v319
+            await api.command(planned, "start", 1)
+        assert exc.value.status_code == 503
+
+    drops = ", ".join(f"DROP COLUMN {c}" for c in added)
+    asyncio.run(
+        admin(
+            f"CREATE SCHEMA {schema}; GRANT USAGE ON SCHEMA {schema} TO sahool_app_test; "
+            f"CREATE TABLE {schema}.activities (LIKE public.activities INCLUDING DEFAULTS); "
+            f"ALTER TABLE {schema}.activities {drops}; "
+            f"GRANT SELECT, INSERT, UPDATE ON {schema}.activities TO sahool_app_test"
+        )
+    )
+    try:
+        _run(monkeypatch, case, dsn=f"{APP_DSN}?search_path={schema},public")
+    finally:
+        asyncio.run(admin(f"DROP SCHEMA {schema} CASCADE"))
