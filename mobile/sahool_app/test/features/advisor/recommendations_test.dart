@@ -128,6 +128,31 @@ void main() {
     expect(body, {'field_id': 'f-1', 'farm_id': 'farm-1', 'crop': 'قمح صلب'});
   });
 
+  testWidgets('delivered but blocked advice can be rejected, not accepted', (
+    tester,
+  ) async {
+    final adapter = FakeAdapter(
+      (o) async => o.path.endsWith('/for-field')
+          ? const FakeReply(200, {
+              'delivered': true,
+              'rec_id': 'rec-8',
+              'recommendation': {
+                'headline': 'أكمِل قياسات الحقل',
+                'status': 'blocked',
+              },
+            })
+          : const FakeReply(200, _columnBody),
+    );
+    await pumpRecs(tester, adapter);
+    await tester.ensureVisible(find.text('اطلب توصية'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('اطلب توصية'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('رفض'));
+    expect(find.text('أكمِل قياسات الحقل'), findsOneWidget);
+    expect(find.text('قبول'), findsNothing);
+  });
+
   testWidgets('delivered result: reject records an outcome with a key', (
     tester,
   ) async {

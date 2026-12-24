@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from live_connection import LiveConnection
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -16,6 +17,7 @@ async def test_weigh_sell_reconcile_and_reverse_over_http(monkeypatch):
         pytest.skip("needs migrated disposable PostgreSQL")
     asyncpg = pytest.importorskip("asyncpg")
     from api import harvest_models as hr
+    from api import platform_runtime
     from api.routers import harvest_traceability as router
     from core.canonical_schemas import UserRole, UserSchema
     from fastapi import FastAPI, HTTPException
@@ -63,13 +65,7 @@ async def test_weigh_sell_reconcile_and_reverse_over_http(monkeypatch):
             None,
         )
 
-        @asynccontextmanager
-        async def connection(user):
-            async with db.transaction():
-                yield db
-
-        monkeypatch.setattr(router, "tenant_connection", connection)
-        monkeypatch.setattr(router, "get_pool", lambda: None)
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", LiveConnection(db))
         for module in (hr, router):
             monkeypatch.setattr(module, "_emit_domain_event", AsyncMock())
 

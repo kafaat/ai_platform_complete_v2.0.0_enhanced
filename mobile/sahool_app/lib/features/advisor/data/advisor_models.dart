@@ -691,6 +691,9 @@ class EngineRecommendation {
   final String? crop;
   final DateTime? issuedAt;
 
+  /// التوصية المحجوبة تُعرض وتُرفض، ولا تُقبل للتنفيذ (الخادم يرفض قبولها أيضًا).
+  bool get canAccept => delivered && status != 'blocked';
+
   factory EngineRecommendation.fromJson(Map<String, dynamic> json) {
     if (json['delivered'] is! bool) {
       throw const FormatException('استجابة التوصية بلا حقل delivered.');

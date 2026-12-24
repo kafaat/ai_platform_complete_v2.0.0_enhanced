@@ -16,6 +16,7 @@ from api.routers import farm_operations_ledger as ledger
 from api.routers import harvest_traceability as router
 from core.canonical_schemas import UserRole, UserSchema
 from fastapi import HTTPException
+from live_connection import LiveConnection
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -84,16 +85,9 @@ async def farm(monkeypatch):
             day,
         )
 
-        @asynccontextmanager
-        async def connection(user):
-            async with db.transaction():
-                yield db
-
         for module in (hr, router):
             monkeypatch.setattr(module, "_emit_domain_event", AsyncMock())
-        for module in (ledger, router):
-            monkeypatch.setattr(module, "tenant_connection", connection)
-        monkeypatch.setattr(ledger.platform_runtime, "_DB_POOL", db)
+        monkeypatch.setattr(ledger.platform_runtime, "_DB_POOL", LiveConnection(db))
         monkeypatch.setattr(
             harvest_outcomes, "reconcile_harvest_outcomes", AsyncMock(return_value={})
         )

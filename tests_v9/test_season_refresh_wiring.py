@@ -48,12 +48,7 @@ async def test_refresh_connection_failure_is_visible_to_the_scheduler(monkeypatc
             fetch=AsyncMock(return_value=[{"tenant_id": "00000000-0000-0000-0000-000000000001"}])
         )
 
-    @asynccontextmanager
-    async def broken(_):
-        raise ConnectionError
-        yield
-
-    monkeypatch.setattr(platform_runtime, "tenant_connection", broken)
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", None)  # the tenant's own connection fails
     with pytest.raises(RuntimeError, match="season learning refresh deferred"):
         await scheduler.run_season_learning_refresh(SimpleNamespace(acquire=acquire))
 

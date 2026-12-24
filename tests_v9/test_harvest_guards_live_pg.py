@@ -4,10 +4,12 @@ import json
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from live_connection import rolled_back_connection
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -175,12 +177,13 @@ class World:
             amount,
         )
 
-    async def book_sale(self, amount, currency):
+    async def book(self, amount, currency="YER", category="harvest_sale"):
+        kind = "expense" if category in ("fuel", "labor") else "income"
         await self.db.execute(
             """INSERT INTO farm_ledger_entries(entry_id,tenant_id,client_operation_id,request_digest,
                    entry_type,direction,payment_method,category,amount,currency,occurred_on,
                    season_id,farm_id,field_id,sync_status,created_by)
-               VALUES($1,$2::uuid,$1,repeat('a',64),'income','inflow','cash','harvest_sale',$3,$4,$5,
+               VALUES($1,$2::uuid,$1,repeat('a',64),$9,$10,'cash',$11,$3,$4,$5,
                       $6,$7,$8,'synced','u1')""",
             uuid4().hex,
             self.tenant,
@@ -190,6 +193,54 @@ class World:
             self.season,
             self.farm,
             self.field,
+            kind,
+            "outflow" if kind == "expense" else "inflow",
+            category,
+        )
+
+    async def review(self, user=None):
+        from api.harvest_models import read_harvest_review
+
+        return await read_harvest_review(
+            self.db, user=user or self.owner, field_id=self.field, season_id=self.season
+        )
+
+    async def bare_lot(self, kg):
+        lot = uuid4().hex
+        await self.db.execute(
+            """INSERT INTO harvest_lots(harvest_lot_id,tenant_id,field_id,season_id,crop,
+                                        harvest_date,quantity_kg)
+               VALUES($1,$2::uuid,$3,$4,'wheat',$5,$6)""",
+            lot,
+            self.tenant,
+            self.field,
+            self.season,
+            _day(10),
+            kg,
+        )
+        return lot
+
+    async def raw_event(self, lot, kg, hour, hashed_kg=None):
+        """A custody row as an import would leave it: the API refuses these weighings itself."""
+        from core.engines.harvest_traceability import custody_event_hash_of
+
+        event = {
+            "harvest_lot_id": lot,
+            "event_type": "harvest",
+            "quantity_kg": Decimal(kg),
+            "occurred_at": _at(9, hour),
+            "event_details": {},
+        }
+        digest = custody_event_hash_of({**event, "quantity_kg": Decimal(hashed_kg or kg)})
+        await self.db.execute(
+            """INSERT INTO custody_chain_events(tenant_id,harvest_lot_id,event_type,quantity_kg,
+                                                  occurred_at,event_details,content_hash)
+               VALUES($1::uuid,$2,'harvest',$3,$4,'{}'::jsonb,$5)""",
+            self.tenant,
+            lot,
+            kg,
+            event["occurred_at"],
+            digest,
         )
 
     async def profit(self, currency=None):
@@ -222,48 +273,22 @@ class World:
 async def world(monkeypatch):
     if not os.getenv("TEST_DATABASE_URL"):
         pytest.skip("needs migrated disposable PostgreSQL")
-    asyncpg = pytest.importorskip("asyncpg")
+    pytest.importorskip("asyncpg")
     from api import harvest_models, platform_runtime
-    from api.routers import farm_operations_ledger, fields, harvest_traceability, recommendations
+    from api.routers import fields, harvest_traceability, recommendations
     from core.canonical_schemas import UserRole, UserSchema
 
     monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "true")
     monkeypatch.setenv("SAHOOL_DECISION_WRITE_MODE", "platform_sor")
-    db = await asyncpg.connect(os.environ["TEST_DATABASE_URL"], timeout=5)
-    outer = db.transaction()
-    await outer.start()
-    try:
-        if await db.fetchval(
-            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
-        ):
-            role = f"guards_{uuid4().hex}"
-            await db.execute(
-                f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
-                f'GRANT USAGE ON SCHEMA public TO "{role}";'
-                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{role}";'
-                f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
-                f'SET LOCAL ROLE "{role}"'
-            )
-
-        @asynccontextmanager
-        async def connection(_user):
-            async with db.transaction():
-                yield db
-
-        for module in (farm_operations_ledger, fields, harvest_traceability, recommendations):
-            monkeypatch.setattr(module, "tenant_connection", connection)
+    async with rolled_back_connection() as db:
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", db)
         for module in (harvest_models, fields, harvest_traceability):
             monkeypatch.setattr(module, "_emit_domain_event", AsyncMock())
-        monkeypatch.setattr(platform_runtime, "_DB_POOL", object())
-        monkeypatch.setattr(harvest_traceability, "get_pool", lambda: None)
         monkeypatch.setattr(
             recommendations, "_mirror_recommendation_outcome_to_service", AsyncMock()
         )
         owner = UserSchema(str(uuid4()), str(uuid4()), UserRole.OWNER, "owner")
         yield await World(db, owner).build()
-    finally:
-        await outer.rollback()
-        await db.close()
 
 
 def _sale(event, line, price="12"):
@@ -458,8 +483,8 @@ async def test_a_sealed_sale_with_no_receipt_withholds_the_margin(world):
 
 async def test_book_sales_in_another_currency_are_stated(world):
     await world.cost(300)
-    await world.book_sale(1600, "YER")
-    await world.book_sale(50, "USD")
+    await world.book(1600, "YER")
+    await world.book(50, "USD")
     report = await world.profit("YER")
     assert report["profitability"]["gross_margin"] == 1300
     (left_out,) = report["farm_book"]["excluded"]
@@ -579,11 +604,7 @@ async def test_a_lost_delivery_waits_longer_each_time_and_is_confirmed_once(worl
     result = await world.seal(await world.lot())
     assert result["outcomes"]["pending"] == 1
 
-    @asynccontextmanager
-    async def acquire():
-        yield world.db
-
-    pool = SimpleNamespace(acquire=acquire)
+    pool = world.db
 
     async def state():
         return await world.db.fetchrow(
@@ -619,7 +640,7 @@ async def test_a_lost_delivery_waits_longer_each_time_and_is_confirmed_once(worl
 async def test_one_failing_season_is_reported_and_does_not_hold_the_others(world, monkeypatch):
     from types import SimpleNamespace
 
-    from api import learning_feedback, platform_runtime, scheduler
+    from api import learning_feedback, scheduler
 
     names = []
     monkeypatch.setattr(
@@ -628,12 +649,6 @@ async def test_one_failing_season_is_reported_and_does_not_hold_the_others(world
     scheduler.register_default_tasks()
     assert "season_learning_refresh" in names
 
-    @asynccontextmanager
-    async def connection(_user=None):
-        async with world.db.transaction():
-            yield world.db
-
-    monkeypatch.setattr(platform_runtime, "tenant_connection", connection)
     for age, season in ((2, "bad"), (1, "good")):
         await learning_feedback.process_season_closed_event(
             world.db,
@@ -658,10 +673,9 @@ async def test_one_failing_season_is_reported_and_does_not_hold_the_others(world
         return await project(conn, **values)
 
     monkeypatch.setattr(learning_feedback, "process_season_closed_event", write)
-    pool = SimpleNamespace(acquire=connection)
     for _ in range(2):
         with pytest.raises(RuntimeError, match="deferred for 1 attempt"):
-            await scheduler.run_season_learning_refresh(pool)
+            await scheduler.run_season_learning_refresh(world.db)
     left = await world.db.fetch(
         "SELECT season_id FROM season_learning_refresh_requests WHERE request_id IS NOT NULL"
     )
@@ -686,3 +700,98 @@ async def test_the_learning_worker_does_not_start_without_the_refresh_tables(mon
         await worker.preflight()
     for table in ("season_learning_refresh_requests", "season_learning_event_aliases"):
         assert table in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "book,operations,other,reason,margin",
+    [
+        (1000, None, "subsidy", None, 700),
+        (None, 900, "subsidy", None, 600),
+        (1000, 900, "subsidy", "revenue_overlap", None),
+        (None, None, "subsidy", "missing_revenue", None),
+        (1000, None, "fuel", "book_expenses", None),
+        (None, 900, "fuel", "book_expenses", None),
+    ],
+)
+async def test_a_report_never_invents_or_doubles_income(
+    world, book, operations, other, reason, margin
+):
+    await world.cost(300)
+    await world.book(25, category=other)
+    if book:
+        await world.book(book)
+    if operations:
+        await world.income(operations)
+    report = await world.profit()
+    assert (report["profitability"] or {}).get("gross_margin") == margin
+    assert report.get("reason") == reason and (report.get("note_ar") or not reason)
+    (left_out,) = report["farm_book"]["excluded"]
+    assert (left_out["category"], left_out["amount"]) == (other, "25.00")
+
+
+async def test_work_with_no_cost_withholds_the_harvest_margin(world):
+    from api.harvest_models import read_harvest_economics
+
+    async def margin():
+        return await read_harvest_economics(
+            world.db,
+            tenant_id=world.tenant,
+            field_id=world.field,
+            season_id=world.season,
+            user=world.owner,
+        )
+
+    lot = await world.lot()
+    event = await world.custody(lot, "sales", 100, 3)
+    await world.cost(300)
+    await world.seal(lot, sales=[_sale(event, "inv-1")])
+    known = await margin()
+    assert known["available"] and known["gross_margin"] == 900
+    await world.cost(None)
+    unknown = await margin()
+    assert not unknown["available"] and unknown["gross_margin"] is None
+
+
+async def test_the_review_states_each_sale_and_its_receipt(world, monkeypatch):
+    lot = await world.lot()
+    event = await world.custody(lot, "sales", 40, 3)
+
+    async def sale():
+        review = await world.review()
+        assert review["crops"] == ["wheat"] and review["lots"][0]["weighed"]
+        return review["ledger_enabled"], review["sales"][0]
+
+    async def state():
+        enabled, row = await sale()
+        assert enabled and row["quantity_kg"] == 40
+        return row["status"], row["receipt_line"]
+
+    assert await state() == ("unpriced", None)
+    await world.seal(lot, sales=[_sale(event, "inv-1")])
+    assert await state() == ("posted", "inv-1")
+    undo = {"custody_event_id": event, "receipt_line": "cr-1", "reason": "void"}
+    await world.seal(lot, reversals=[{**undo, "posted_receipt_line": "inv-1"}])
+    assert await state() == ("reversed", "inv-1")
+    monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "false")
+    enabled, row = await sale()
+    assert not enabled and row["quantity_kg"] == 40
+    assert row.get("status") is None and row.get("receipt_line") is None
+
+
+@pytest.mark.parametrize("weighings", [(), (99,), (100, 100)])
+async def test_the_review_does_not_call_a_lot_weighed_on_a_wrong_weighing(world, weighings):
+    lot = await world.bare_lot(100)
+    for hour, kg in enumerate(weighings):
+        await world.raw_event(lot, kg, hour)
+    (row,) = (await world.review())["lots"]
+    assert not row["weighed"] and row["harvest_events"] == len(weighings)
+
+
+async def test_the_review_refuses_altered_custody_and_another_farm(world):
+    lot = await world.bare_lot(100)
+    assert await _status(world.review(world.manager("elsewhere"))) == 403
+    await world.raw_event(lot, 80, 1, hashed_kg=100)
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException, match="custody_hash_not_verified"):
+        await world.review()

@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from live_connection import LiveConnection
 
 pytestmark = [pytest.mark.integration, pytest.mark.security]
 
@@ -45,6 +46,18 @@ def _exercise(case, monkeypatch):
             await conn.close()
 
     asyncio.run(run())
+
+
+async def _restrict(conn):
+    role = f"review_{uuid4().hex}"
+    await conn.execute(
+        f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
+        f'GRANT USAGE ON SCHEMA public TO "{role}";'
+        f'GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO "{role}";'
+        f'GRANT DELETE ON recommendation_outcomes TO "{role}";'
+        f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
+        f'SET LOCAL ROLE "{role}"'
+    )
 
 
 async def _write(conn, tenant, n, *, actual=4.2):
@@ -108,15 +121,7 @@ def test_feedback_does_not_suspend_peer_reviews_or_leave_empty_cursors(monkeypat
 async def _fanout(conn, tenant, _):
     from api.learning_feedback import list_pending_learning_proposals
 
-    role = f"review_{uuid4().hex}"
-    await conn.execute(
-        f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
-        f'GRANT USAGE ON SCHEMA public TO "{role}";'
-        f'GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO "{role}";'
-        f'GRANT DELETE ON recommendation_outcomes TO "{role}";'
-        f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
-        f'SET LOCAL ROLE "{role}"'
-    )
+    await _restrict(conn)
     for n in range(10):
         await _write(conn, tenant, n)
     for n in range(10):
@@ -174,23 +179,9 @@ async def _deferred(conn, tenant, monkeypatch):
     assert len(before) == 4
     failed = before[0]
 
-    class Jobs:
-        @asynccontextmanager
-        async def acquire(self):
-            yield self
-
-        async def fetch(self, query):
-            # Scope discovery to this test's tenant, even in a shared test DB.
-            return await conn.fetch(
-                query.replace("WHERE request_id", "WHERE tenant_id=$1 AND request_id"), tenant
-            )
-
-    @asynccontextmanager
-    async def transaction(user):
-        assert str(user.tenant_id) == tenant
-        async with conn.transaction():
-            yield conn
-
+    # Row security limits the discovery to this test's tenant, even in a shared database.
+    await _restrict(conn)
+    pool = LiveConnection(conn)
     close = learning_feedback.process_season_closed_event
     attempts = []
 
@@ -202,14 +193,15 @@ async def _deferred(conn, tenant, monkeypatch):
             await db.execute("SELECT 1 / 0")
         return result
 
-    monkeypatch.setattr(platform_runtime, "tenant_connection", transaction)
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", pool)
     monkeypatch.setattr(learning_feedback, "process_season_closed_event", fail_once)
     with pytest.raises(RuntimeError, match="season learning refresh deferred"):
-        await scheduler.run_season_learning_refresh(Jobs())
+        await scheduler.run_season_learning_refresh(pool)
     after = await conn.fetch(sql, tenant)
     assert [row["request_id"] for row in after] == [failed["request_id"]]
     assert after[0]["queued_at"] > before[-1]["queued_at"]
     assert attempts.count(failed["field_id"]) == 1
     monkeypatch.setattr(learning_feedback, "process_season_closed_event", close)
-    assert await scheduler.run_season_learning_refresh(Jobs()) == 1
+    assert await scheduler.run_season_learning_refresh(pool) == 1
     assert not await conn.fetch(sql, tenant)
+    await conn.execute("RESET ROLE")

@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from live_connection import LiveConnection
 
 pytestmark = [pytest.mark.integration, pytest.mark.security]
 
@@ -33,6 +34,7 @@ def _run(test, monkeypatch, *args):
 
 async def _scenario(test, asyncpg, monkeypatch, *args):
     from api import harvest_models as harvest
+    from api import platform_runtime
     from api.routers import harvest_traceability as lots
     from api.routers import recommendations as rec
     from core.canonical_schemas import UserRole, UserSchema
@@ -56,13 +58,7 @@ async def _scenario(test, asyncpg, monkeypatch, *args):
         await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
         actor = UserSchema(str(uuid4()), tenant, UserRole.OWNER, "owner")
 
-        @asynccontextmanager
-        async def scoped(_):
-            async with conn.transaction():
-                yield conn
-
-        for module in (lots, rec):
-            monkeypatch.setattr(module, "tenant_connection", scoped)
+        monkeypatch.setattr(platform_runtime, "_DB_POOL", LiveConnection(conn))
         for module in (lots, harvest):
             monkeypatch.setattr(module, "_emit_domain_event", AsyncMock())
         mirror = AsyncMock(return_value={})
@@ -303,9 +299,9 @@ async def _blocked(x, mode):
     rid = await x.issue(old_farm="previous", advice={"status": "blocked"})
     with pytest.raises(HTTPException) as exc:
         await x.post(rid, accepted=True)
-    assert exc.value.status_code == 422 and "blocked_recommendation_not_acceptable" in str(
-        exc.value.detail
-    )
+    assert exc.value.status_code == 422
+    assert exc.value.detail["code"] == "blocked_recommendation_not_acceptable"
+    assert "محجوبة" in exc.value.detail["message_ar"]
     x.mirror.assert_not_awaited()
 
 
@@ -410,8 +406,11 @@ async def _locks(x):
     class CheckLocks:
         checked = False
 
+        def __init__(self, conn):
+            self.conn = conn
+
         def __getattr__(self, key):
-            return getattr(x.db, key)
+            return getattr(self.conn, key)
 
         async def fetchrow(self, sql, *args):
             if "INSERT INTO recommendation_outcomes" in sql and not self.checked:
@@ -422,10 +421,10 @@ async def _locks(x):
                             "SELECT pg_try_advisory_xact_lock(hashtext($1))",
                             f"reco-outcome:{x.tenant}:{rid}",
                         )
-            return await x.db.fetchrow(sql, *args)
+            return await self.conn.fetchrow(sql, *args)
 
     try:
-        wrapper = CheckLocks()
+        wrapper = CheckLocks(x.db)
         out = await reconcile(wrapper)
         assert wrapper.checked and out["outcomes"]["recorded"] == 3
     finally:
@@ -451,18 +450,14 @@ async def _dispatch(x, permanent):
     reconcile = await _sale(x)
     assert (await reconcile(x.db))["outcomes"]["pending"] == 2
 
-    class Pool:
-        @asynccontextmanager
-        async def acquire(self):
-            yield x.db
-
+    pool = LiveConnection(x.db)
     send = AsyncMock(
         side_effect=[
             HTTPException(permanent, "refused"),
             HTTPException(503, "try again"),
         ]
     )
-    assert await h.dispatch_harvest(Pool(), send) == 0
+    assert await h.dispatch_harvest(pool, send) == 0
     assert send.await_count == 2
     links = await x.db.fetch(
         "SELECT attempts,refused_status,next_attempt_at>now() AS deferred FROM harvest_outcome_links WHERE tenant_id=$1 ORDER BY refused_status",
@@ -475,7 +470,7 @@ async def _dispatch(x, permanent):
     await x.db.execute(
         "UPDATE harvest_outcome_links SET next_attempt_at=now() WHERE tenant_id=$1", x.tenant
     )
-    await h.dispatch_harvest(Pool(), AsyncMock(return_value={}))
+    await h.dispatch_harvest(pool, AsyncMock(return_value={}))
     attempts = await x.db.fetch(
         "SELECT attempts,refused_status FROM harvest_outcome_links WHERE tenant_id=$1 ORDER BY refused_status",
         x.tenant,
@@ -544,17 +539,10 @@ async def _cutover(x):
         await x.db.execute(migration(number))
     await x.db.execute("SET LOCAL search_path TO pg_temp,public")
 
-    class Connection:
-        def __getattr__(self, name):
-            return getattr(x.db, name)
-
-        async def close(self):
-            pass
-
     x.patch.setattr(
         sys.modules[endpoint.persist_recommendation_outcome.__module__],
-        "_connect",
-        AsyncMock(return_value=Connection()),
+        "acquire_connection",
+        AsyncMock(return_value=LiveConnection(x.db)),
     )
     x.patch.setattr(endpoint, "sor_enabled", lambda: True)
     x.patch.setattr(
@@ -608,3 +596,50 @@ async def _cutover(x):
             endpoint.RecommendationOutcomeIn.model_validate(
                 {**payload, "metadata": {**payload["metadata"], **claim}}
             )
+
+
+@pytest.mark.parametrize("cutover", [True, False], ids=["decision_service", "platform_sor"])
+def test_season_comes_from_the_record_and_another_farm_is_refused_first(monkeypatch, cutover):
+    _run(_scope, monkeypatch, cutover)
+
+
+async def _scope(x, cutover):
+    from api.routers import recommendations
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import HTTPException
+
+    x.patch.setattr(
+        recommendations,
+        "get_platform_decision_sor_mode",
+        lambda: SimpleNamespace(strict_decision_service_required=cutover),
+    )
+    x.mirror.return_value = {"persisted": True, "authoritative": True, "outcome_id": 88}
+    rid = await x.issue()
+    outsider = UserSchema(str(uuid4()), x.tenant, UserRole.MANAGER, "manager")
+    outsider.farm_scope_loaded, outsider.farm_ids_access = True, ["other"]
+    req = recommendations.OutcomeRecordRequest(
+        field_id=x.field, crop="wheat", recommendation_id=rid
+    )
+    for call in (
+        recommendations.record_recommendation_outcome(req, idem="key", user=outsider),
+        recommendations.get_recommendation(rid, user=outsider),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await call
+        assert exc.value.status_code in {403, 404}
+    x.mirror.assert_not_awaited()
+    count = "SELECT count(*) FROM recommendation_outcomes WHERE tenant_id=$1::uuid"
+    assert await x.db.fetchval(count, x.tenant) == 0
+
+    result = await x.post(rid)
+    if cutover:
+        assert result["outcome_id"] == 88
+        payload = x.mirror.await_args.args[0]
+        assert payload["season_id"] == x.season and payload["metadata"]["farm_id"] == x.farm
+    else:
+        row = await x.stored(result["outcome_id"])
+        assert (row["season_id"], row["farm_id"]) == (x.season, x.farm)
+    sent = x.mirror.await_count
+    with pytest.raises(HTTPException) as exc:
+        await x.post(rid, season_id="wrong")
+    assert exc.value.status_code == 422 and x.mirror.await_count == sent

@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from live_connection import LiveConnection
 
 pytestmark = [pytest.mark.integration, pytest.mark.security]
 
@@ -74,17 +75,9 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
     now = datetime.now(UTC)
     today = now.date()
 
-    @asynccontextmanager
-    async def scoped(user):
-        assert str(user.tenant_id) == tenant
-        async with conn.transaction():
-            yield conn
-
-    for module in (rec, lots, platform_runtime):
-        monkeypatch.setattr(module, "tenant_connection", scoped)
     for module in (rec, lots, harvest):
         monkeypatch.setattr(module, "_emit_domain_event", AsyncMock())
-    monkeypatch.setattr(platform_runtime, "_DB_POOL", object())
+    monkeypatch.setattr(platform_runtime, "_DB_POOL", LiveConnection(conn))
     monkeypatch.setattr(
         rec, "_mirror_recommendation_outcome_to_service", AsyncMock(return_value={})
     )
@@ -252,7 +245,7 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
         mismatch = await client.post(
             path + "/outcomes", json={**feedback, "predicted_yield_t_ha": 88}
         )
-        assert mismatch.status_code == 422
+        assert mismatch.status_code == 409 and "3.6" not in mismatch.text
         assert (await issue())["recommendation"]["predicted_yield_t_ha"] is None
         await conn.execute("UPDATE fields SET farm_id=$1 WHERE field_id=$2", farm, field)
         await conn.execute("UPDATE fields SET area_ha=4 WHERE field_id=$1", field)

@@ -1171,7 +1171,13 @@ async def server_outcome_labels(
         # A delivered explanation may carry an informational baseline while the
         # agronomic action is blocked. It can never count as accepted advice.
         if req.accepted and find_stored_value(stored["recommendation"], "status") == "blocked":
-            raise OutcomeLabelConflict("blocked_recommendation_not_acceptable")
+            raise OutcomeLabelConflict(
+                "blocked_recommendation_not_acceptable",
+                {
+                    "message_ar": "هذه التوصية محجوبة لنقص بياناتها، فلا تُقبل للتنفيذ. "
+                    "أكمِل البيانات ثم اطلب توصية جديدة؛ ويمكنك رفضها."
+                },
+            )
         if row["farm_id"] and row["farm_id"] != row["owner_farm_id"]:
             # Do not expose a prediction from the previous farm after a transfer.
             return identity

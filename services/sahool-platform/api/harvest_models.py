@@ -24,7 +24,7 @@ from statistics import median
 from typing import Annotated
 
 from core import farm_operations_ledger as ledger
-from core.authorization import Permission, has_permission
+from core.authorization import Permission, farm_restriction, has_permission
 from core.engines.harvest_traceability import (
     HASH_VERIFIED,
     _earliest_after_harvest,
@@ -581,8 +581,9 @@ async def lot_scope(conn, user, args, *, lock=False):
             "(harvest_lots.season_id IS NULL OR (s.season_id IS NOT NULL AND"
             " (s.harvest_digest IS NULL OR s.harvest_farm_id=f.farm_id)))"
         )
-    if not user.farm_access_all:
-        args.append([farm for farm in user.farm_ids_access or [] if farm])
+    farms = farm_restriction(user)
+    if farms is not None:
+        args.append(sorted(farm for farm in farms if farm))
         granted = f"f.farm_id=ANY(${len(args)}::text[])"
         conditions.append(
             granted if enforcement_requested() else f"(f.farm_id IS NULL OR {granted})"

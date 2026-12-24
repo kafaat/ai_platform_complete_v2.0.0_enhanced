@@ -95,7 +95,7 @@ class _DetailView extends StatelessWidget {
               children: [
                 EngineRecommendationCard(
                   rec: rec,
-                  onAccept: canFeedback
+                  onAccept: canFeedback && rec.canAccept
                       ? () => _feedback(context, true, crop, fieldId, s)
                       : null,
                   onReject: canFeedback
