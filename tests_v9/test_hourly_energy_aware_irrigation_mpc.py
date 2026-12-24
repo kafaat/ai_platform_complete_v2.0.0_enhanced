@@ -390,3 +390,26 @@ def test_schedule_binds_hourly_weather_product_digest():
     assert first.actions == second.actions
     assert first.source_digests["hourly_weather_product_digest"] == "1" * 64
     assert first.schedule_digest != second.schedule_digest
+
+
+def test_an_efficiency_converts_pumped_quantities_and_leaves_net_depths():
+    """The machine's 20 mm a day is pumped: at 0.80 it stores 16 mm. The event cap is net."""
+    net, gross = solve(area_ha=10), solve(area_ha=10, application_efficiency=0.8)
+    assert net.actions and gross.actions
+    for result, efficiency in ((net, 1.0), (gross, 0.8)):
+        for action in result.actions:
+            assert action["irrigation_volume_m3"] == pytest.approx(
+                action["irrigation_depth_mm"] * 10 * 10 / efficiency, rel=1e-5
+            )
+    assert gross.required_refill_mm == net.required_refill_mm
+
+    # A daily ceiling below the refill: the pumped total of a day stays under it.
+    cap = capability()
+    cap["maximum_daily_depth_mm"] = 4.0
+    capped = solve(irrigation_capability=cap, area_ha=10, application_efficiency=0.8)
+    assert capped.actions
+    daily = {}
+    for action in capped.actions:
+        day = action["hour"][:10]
+        daily[day] = daily.get(day, 0.0) + action["irrigation_volume_m3"] / (10 * 10)
+    assert 3.0 < max(daily.values()) <= 4.0 + 1e-6

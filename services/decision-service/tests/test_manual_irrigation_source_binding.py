@@ -166,6 +166,20 @@ def test_internally_inconsistent_approved_source_is_rejected(key, value):
     assert _manual_irrigation_plan_violation(decision, payload) is not None
 
 
+def test_an_approved_source_with_an_implausible_efficiency_is_not_executable():
+    decision, payload = fixture()
+    source = decision["decision_value"]["manual_execution_source"]
+    source["target_volume_m3"] *= 1000 / source["target_depth_mm"]
+    source.update(target_depth_mm=source["net_depth_mm"] / 0.01, application_efficiency=0.01)
+    payload.constraints.update(
+        {k: source[k] for k in ("target_depth_mm", "target_volume_m3", "application_efficiency")}
+    )
+    assert (
+        _manual_irrigation_plan_violation(decision, payload)
+        == "manual_irrigation_source_efficiency_invalid"
+    )
+
+
 def test_outer_window_must_match_approved_window():
     decision, payload = fixture()
     payload.planned_end = datetime.fromisoformat("2026-10-16T12:00:00+00:00")
@@ -190,6 +204,36 @@ def test_legacy_refill_tolerance_is_preserved():
     del decision["decision_value"]["manual_execution_source"]
     payload.constraints = {"field_id": "f", "target_depth_mm": 10.5}
     assert _manual_irrigation_plan_violation(decision, payload) is None
+
+
+# The refill is 10 mm net: at 0.8 the plan states 12.5 mm gross, within ±10 % of that.
+@pytest.mark.parametrize(
+    "application,depth,reason",
+    [
+        ({"application_efficiency": 0.8}, 12.5, None),
+        ({"application_efficiency": 0.8}, 11.3, None),
+        ({"application_efficiency": 0.8}, 10, "plan_depth_is_net_not_gross"),
+        ({"application_efficiency": 0.8}, 15, "plan_amount_diverges_from_decision"),
+        ({"application_efficiency": 0.8}, None, "plan_amount_diverges_from_decision"),
+        ({"application_efficiency": 1.0}, 10, None),
+        ({"application_efficiency": None}, 10, "decision_application_efficiency_unknown"),
+        ({"application_efficiency": 80}, 12.5, "decision_application_efficiency_implausible"),
+        ({"application_efficiency": 0}, 12.5, "decision_application_efficiency_implausible"),
+        ({"application_efficiency": 0.01}, 1000, "decision_application_efficiency_implausible"),
+        ({"application_efficiency": 0.19}, 52.6, "decision_application_efficiency_implausible"),
+        ({"application_efficiency": 0.2}, 50, None),
+        # At 0.91 and above the net depth lies inside the ±10 % of the gross: accepted, stated.
+        ({"application_efficiency": 0.92}, 10, None),
+        ({}, 12.5, "decision_application_efficiency_unknown"),
+        (None, 10, "decision_application_efficiency_unknown"),
+    ],
+)
+def test_a_plan_without_a_source_states_the_gross_depth(application, depth, reason):
+    decision, payload = fixture()
+    del decision["decision_value"]["manual_execution_source"]
+    decision["decision_value"]["recommendation"]["application"] = application
+    payload.constraints = {"field_id": "f", "target_depth_mm": depth}
+    assert _manual_irrigation_plan_violation(decision, payload) == reason
 
 
 def test_expired_approved_source_cannot_create_a_new_plan():

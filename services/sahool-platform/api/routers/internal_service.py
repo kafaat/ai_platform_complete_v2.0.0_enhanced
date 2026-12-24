@@ -16,7 +16,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from api import api_models, platform_runtime, soil_hydraulic_client
 from api.connection_lease import TenantConnectionLease, released
 from api.farm_scope import enforcement_requested
+from api.persisted_canonical_repositories import log_contradicting_schedules
 from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
+from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
 router = APIRouter()
 
@@ -504,7 +506,8 @@ async def bind_advice_receipt(
 
 # F8: the owner reads its own stored, recommendation-only irrigation schedules. SELECT only;
 # the tenant is bound by RLS (tenant_connection) AND by this predicate.
-_STORED_IRRIGATION_PROPOSALS_SQL = """
+_STORED_IRRIGATION_PROPOSALS_SQL = (
+    """
 SELECT schedule_id::text AS schedule_id, tenant_id::text AS tenant_id, field_id, season_id,
        solver_version, status, recommendation_only, execution_allowed, horizon_start,
        horizon_hours, initial_depletion_mm, required_refill_mm, scheduled_irrigation_mm,
@@ -533,9 +536,12 @@ SELECT schedule_id::text AS schedule_id, tenant_id::text AS tenant_id, field_id,
                   s.payload->>'decision'='irrigate'
                   AND s.scheduled_irrigation_mm>0 AND s.scheduled_volume_m3>0
                   AND f.area_ha>0
-                  -- Depth and volume are each rounded to six places per hour.
+                  -- Depth and volume are each rounded to six places per hour. The volume is
+                  -- pumped water: it fills the gross depth.
                   AND abs(s.scheduled_volume_m3::numeric
-                        - s.scheduled_irrigation_mm::numeric * 10 * f.area_ha)
+                        - """
+    + DEPTH_BEHIND_VOLUME_SQL
+    + """ * 10 * f.area_ha)
                       <= (s.horizon_hours + 1) * 0.0000005 * (1 + 10 * f.area_ha)
               )
           )
@@ -548,6 +554,7 @@ SELECT schedule_id::text AS schedule_id, tenant_id::text AS tenant_id, field_id,
  ORDER BY created_at DESC
  LIMIT 10
 """
+)
 
 
 async def load_stored_engine_proposals(conn, *, tenant_id: str, field_id: str) -> dict:
@@ -561,6 +568,7 @@ async def load_stored_engine_proposals(conn, *, tenant_id: str, field_id: str) -
         return review.disabled_envelope(tenant_id=tenant_id, field_id=field_id)
     tenant_id = str(UUID(str(tenant_id)))
     rows = await conn.fetch(_STORED_IRRIGATION_PROPOSALS_SQL, tenant_id, field_id)
+    await log_contradicting_schedules(conn, tenant_id=tenant_id, field_id=field_id)
     return review.build_review(rows, tenant_id=tenant_id, field_id=field_id, now=datetime.now(UTC))
 
 

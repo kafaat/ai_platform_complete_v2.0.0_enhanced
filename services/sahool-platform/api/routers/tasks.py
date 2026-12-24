@@ -79,13 +79,13 @@ def weather_task_key(req, idem: str | None, day: str) -> str:
     return "weather-plan:" + request_digest({"request": (idem or "").strip() or day, **body})
 
 
-async def create_weather_task(conn, user, req, draft: dict, idem: str | None):
-    """``(task row, replayed)`` for the task of ``req``, created by the owner.
+async def create_weather_task(conn, user, req, draft, idem, decision_id: str | None = None):
+    """``(task row, replayed, the decision it was created from)``, created by the owner.
 
-    field-management-service writes the task and its TASK_CREATED event (its outbox, relayed into
-    events) and checks the point again. It commits on its own, so the caller does this last inside
-    its transaction: a failure before it leaves no task, and a failure here takes the platform's
-    decision record back.
+    field-management-service writes the task and its TASK_CREATED event (relayed into events) and
+    checks the point again. It commits on its own, so the caller does this last in its transaction:
+    a failure before it leaves no task, and one here takes the platform's decision record back.
+    The caller relays the owner's event once its transaction, and the lock in it, has ended.
     """
     tenant = str(user.tenant_id)
     key = weather_task_key(req, idem, draft["recommended_date"])
@@ -109,11 +109,12 @@ async def create_weather_task(conn, user, req, draft: dict, idem: str | None):
                 "event_payload": {
                     "source": "weather_operation_plan",
                     "operation": req.operation,
+                    "decision_id": decision_id,
                 },
             },
             idempotency_key=key,
         )
-        replayed = created["replayed"]
+        replayed, made_from = created["replayed"], created["task"].get("decision_id")
     except TaskOwnerRefused as refused:
         # The key covers the whole request, so a different body under it is the same request with
         # a newer forecast (notes, priority): the stored task answers it.
@@ -122,11 +123,10 @@ async def create_weather_task(conn, user, req, draft: dict, idem: str | None):
             stored = await stored_owner_task(conn, user.tenant_id, key)
         if stored is None:
             raise HTTPException(status_code=refused.status, detail=refused.detail) from None
-        replayed = True
+        replayed, made_from = True, detail.get("decision_id")
     except TaskOwnerUnavailable as unavailable:
         raise HTTPException(status_code=503, detail=str(unavailable)) from None
-    await relay_after_owner_write(tenant)
-    return stored or owner_task_row(created["task"]), replayed
+    return stored or owner_task_row(created["task"]), replayed, made_from
 
 
 @router.get("/api/v1/tasks", response_model=TaskListResponse)
@@ -417,12 +417,13 @@ async def create_field_task_from_work_order(user: UserSchema, work_order_id: str
     """F-D06: مهمّة حقل واحدة لكلّ أمر عمل — صريحة، معزولة بالمستأجِر، لا تتكرّر.
 
     الراية مُطفأة ⇒ لا كتابة (``reason="disabled"``). أمر عمل لمستأجِر آخر أو غير موجود ⇒
-    404 (RLS). أمر عمل مغلق (done/verified/cancelled) ⇒ 409. أمر عمل مربوط بمهمّة ⇒ تُعاد
-    المهمّة نفسها (``replayed``). قفل الصفّ (FOR UPDATE) يُسلسِل الطلبين المتزامنين فلا
+    404 (RLS). حقل لا يكتب عليه المستخدم تحت نطاق المزرعة ⇒ 403. أمر عمل مغلق
+    (done/verified/cancelled) ⇒ 409. أمر عمل مربوط بمهمّة ⇒ تُعاد المهمّة نفسها (``replayed``). قفل الصفّ (FOR UPDATE) يُسلسِل الطلبين المتزامنين فلا
     تُنشأ مهمّتان. لا يُغيّر حالة أمر العمل ولا يُنفّذ شيئاً.
     """
     from core.work_order_from_recommendation import work_order_to_field_task
 
+    from api.farm_scope import refuse_unwritable_field
     from api.platform_runtime import _assert_field_in_tenant
 
     answer = {"requested": True, "created": False, "replayed": False, "task_id": None}
@@ -445,6 +446,7 @@ async def create_field_task_from_work_order(user: UserSchema, work_order_id: str
                 status_code=409, detail={"error": "work_order_closed", "status": wo["status"]}
             )
         await _assert_field_in_tenant(conn, draft["field_id"])
+        await refuse_unwritable_field(conn, user, draft["field_id"])  # the owner checks no farm
         # DATA-01 PR-2: the owner (field-management-service) writes the task and its
         # TASK_CREATED event. One key per work order, so a retry or a concurrent request gets
         # the same task back; the work order's row lock (above) still serializes the link.

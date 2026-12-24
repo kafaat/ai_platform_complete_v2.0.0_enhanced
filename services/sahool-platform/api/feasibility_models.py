@@ -151,6 +151,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 from api.api_models import FertilizerPlanningScenario
 from api.hourly_energy_aware_irrigation_mpc import SCHEMA_VERSION as MPC_SCHEMA_VERSION
 from api.persisted_canonical_repositories import ExpenseScope, NutrientScope
+from shared.agronomy.scheduled_depth import depth_behind_volume
 from shared.farmland.lifecycle_finance import add_incremental_finance
 from shared.farmland.project_cashflows import ProjectCashflows
 from shared.farmland.seasonal_energy import SeasonalAllocation
@@ -398,9 +399,10 @@ def _soil_storage_correction(
         net_demand_mm = scheduled_irrigation_mm + (final_depletion_mm - initial_depletion_mm)
 
     i.e. the irrigation that would have left the root zone where it started. It is
-    converted with the schedule's OWN ratios (m³/mm = scheduled volume / scheduled depth,
-    i.e. 10 × the irrigated area in ha; kWh/m³ = scheduled energy / scheduled volume), so
-    no area or pump figure is assumed. A window that irrigates nothing has no such ratios:
+    converted with the schedule's OWN ratios (m³/mm = scheduled volume / scheduled net depth,
+    i.e. 10 × the irrigated area in ha over the application efficiency, so the cost is of the
+    water pumped; kWh/m³ = scheduled energy / scheduled volume), so no area, efficiency or pump
+    figure is assumed. ``implied_area_ha`` divides by the gross depth the schedule states. A window that irrigates nothing has no such ratios:
     if its depletion still grew, its demand cannot be expressed as a volume and it is
     refused (``window_soil_storage_change_not_annualisable``).
     """
@@ -431,6 +433,7 @@ def _soil_storage_correction(
             "or energy ratio to be converted with; choose a window that irrigates"
         )
     net_water = net_mm * m3_per_mm if m3_per_mm is not None else 0.0
+    gross_mm = depth_behind_volume(result) if m3_per_mm is not None else None
     return {
         "method": "net_demand = scheduled_mm + (final_depletion_mm - initial_depletion_mm)",
         "initial_depletion_mm": initial,
@@ -439,7 +442,7 @@ def _soil_storage_correction(
         "scheduled_irrigation_mm": scheduled_mm,
         "net_demand_mm": net_mm,
         "m3_per_mm": m3_per_mm,
-        "implied_area_ha": m3_per_mm / 10.0 if m3_per_mm is not None else None,
+        "implied_area_ha": water_m3 / gross_mm / 10.0 if gross_mm else None,
         "kwh_per_m3": kwh_per_m3,
         "net_demand_water_m3": net_water,
         "net_demand_energy_kwh": net_water * kwh_per_m3 if kwh_per_m3 is not None else 0.0,

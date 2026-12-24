@@ -37,7 +37,15 @@ def _digest(payload: Any) -> str:
 
 
 def _rowdict(row: Any) -> dict | None:
-    return None if row is None else dict(row)
+    """A database row as evidence that travels as JSON: dates become their ISO text.
+
+    The digests already read them as this text (``default=str``), so no stored digest changes.
+    """
+    if row is None:
+        return None
+    return {
+        key: str(value) if isinstance(value, date) else value for key, value in dict(row).items()
+    }
 
 
 def _finite_number(value: Any) -> bool:

@@ -14,6 +14,8 @@ import math
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from shared.agronomy.scheduled_depth import depth_behind_volume
+
 SCHEMA_VERSION = "canonical_vri_prescription.v1"
 SOLVER_VERSION = "governed-vri-allocation.v1"
 
@@ -176,7 +178,11 @@ def build_governed_vri_prescription(
     ):
         reasons.append("COMMISSIONING_EXECUTABILITY_GATE_REQUIRED")
 
-    scheduled_depth = _num(hourly_mpc_schedule.get("scheduled_irrigation_mm"))
+    try:
+        # The machine applies the gross depth; the schedule's volume is that depth over the area.
+        scheduled_depth = depth_behind_volume(hourly_mpc_schedule)
+    except ValueError:
+        scheduled_depth = None
     scheduled_volume = _num(hourly_mpc_schedule.get("scheduled_volume_m3"))
     machine_area = _num(machine_geometry.get("irrigated_area_ha"))
     safe_event_depth = _num(irrigation_capability.get("maximum_safe_depth_mm_event"))
