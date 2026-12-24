@@ -40,7 +40,7 @@ from api.platform_runtime import (
     tenant_connection,
 )
 from api.water_efficiency import compute_water_efficiency
-from api.water_ledger_auto import AUTO_CREATED_BY
+from api.water_ledger_auto import AUTO_CREATED_BY, keep_report_times
 from api.water_ledger_compute import (
     LEDGER_SELECT_COLS,
     LEDGER_UPSERT_SQL,
@@ -118,6 +118,7 @@ async def upsert_water_ledger(
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, field_id)
+            await keep_report_times(conn, field_id)
             before = await day_before_entry(conn, field_id=field_id, entry=norm, columns=columns)
             await conn.execute(
                 LEDGER_UPSERT_SQL,

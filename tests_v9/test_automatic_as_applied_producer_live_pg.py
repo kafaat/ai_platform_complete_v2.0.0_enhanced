@@ -165,6 +165,7 @@ class Live:
                     "device_commands_log",
                     "iot_devices",
                     "water_ledger",
+                    "settings",
                     "fields",
                 ):
                     await self.admin.execute(

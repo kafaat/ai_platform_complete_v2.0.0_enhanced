@@ -401,6 +401,28 @@ _NOT_ENDED = _dt.datetime(9000, 1, 1, tzinfo=_dt.UTC)
 #: Two sums of the same stored depths differ by rounding only (mm).
 _SAME_DEPTH_MM = 0.005
 
+#: When this tenant's ledger began to keep the time of a report. ``created_at`` of a day whose
+#: total a person reported is when they reported it only since then; in an older row it is when
+#: the row was opened, usually by the day's first pass, before any of its water. The setting is
+#: written once, with the first entry a person makes through this code, and only its own
+#: ``created_at`` counts.
+REPORT_TIMES_SETTING = "water_report_times_since"
+_REPORT_TIMES_SQL = (
+    "SELECT s.created_at FROM fields f JOIN settings s ON s.tenant_id = f.tenant_id"
+    " WHERE f.field_id = $1 AND s.scope = 'irrigation' AND s.key = $2"
+)
+_KEEP_REPORT_TIMES_SQL = (
+    "INSERT INTO settings (setting_id, tenant_id, scope, key, updated_by, created_at, updated_at)"
+    " SELECT 'set_' || substr(md5(tenant_id::text || $2), 1, 32), tenant_id, 'irrigation', $2,"
+    " $3, now(), now() FROM fields WHERE field_id = $1"
+    " ON CONFLICT (tenant_id, scope, key) DO NOTHING"
+)
+
+
+async def keep_report_times(conn, field_id: str) -> None:
+    """From now on ``created_at`` of a reported day is the time of the report."""
+    await conn.execute(_KEEP_REPORT_TIMES_SQL, field_id, REPORT_TIMES_SETTING, AUTO_CREATED_BY)
+
 
 def ledger_anchor(rows) -> tuple[_dt.date | None, _dt.datetime | None, list[str]]:
     """The newest day today's balance rests on that owes nothing to the days before it.
@@ -464,10 +486,10 @@ class _Balance:
     stated a later day's balance before that water ended.
     """
 
-    def __init__(self, rows, today: _dt.date, tz: str):
+    def __init__(self, rows, today: _dt.date, tz: str, times_since: _dt.datetime | None = None):
         from api.water_ledger_inputs import measured_start
 
-        self.today, self.tz = today, tz
+        self.today, self.tz, self.times_since = today, tz, times_since
         self.days = {row["ledger_date"]: row for row in rows}
         balances = [row for row in rows if row["depletion_mm"] is not None]
         self.anchor, self.stated_at, self.missing = ledger_anchor(balances)
@@ -508,6 +530,19 @@ class _Balance:
         # An entry may be dated ahead of the day it was made on.
         return min(self.anchor, self.stated_at.astimezone(ZoneInfo(self.tz)).date())
 
+    def _reported_at(self, row) -> _dt.datetime:
+        """When a person said how much water the day of ``row`` had.
+
+        A row from before report times were kept does not say (without the setting every row is
+        one). The report was the day's total then too, and the worker took it so: the water of
+        that day counts as reported by its end.
+        """
+        since = self.times_since or _NOT_ENDED
+        if row["created_at"] >= since:
+            return row["created_at"]
+        day_ends = self._day_starts(row["ledger_date"] + _dt.timedelta(days=1))
+        return max(row["created_at"], min(day_ends, since))
+
     def _read_before(self, day: _dt.date, ended: _dt.datetime) -> bool:
         """Did the balance start from a reading taken before this older water had ended?"""
         return self.measured is not None and day < self.measured[0] and ended > self.measured[1]
@@ -542,7 +577,7 @@ class _Balance:
             return water["last_day"] <= day  # stated after it ended: ``reaches`` asked
         if row is not None and is_persons_total(row):
             # The day's whole water, as a person knew it when they reported it.
-            return row["created_at"] >= water["ended"]
+            return self._reported_at(row) >= water["ended"]
         if water["source"] == "farm":
             return row is not None and row["irrigation_source"] == "farm_ledger"
         if water["source"] != "run":
@@ -606,7 +641,9 @@ async def provisional_automatic_runs(conn, field_id) -> dict[str, list[str]]:
     from api.water_ledger_compute import ledger_timezone, ledger_today
 
     rows = await conn.fetch(_LEDGER_ROWS_SQL, field_id, LEDGER_CHAIN_WINDOW)
-    balance = _Balance(rows, ledger_today(), ledger_timezone())
+    kept = await conn.fetch(_REPORT_TIMES_SQL, field_id, REPORT_TIMES_SETTING)
+    since = kept[0]["created_at"] if kept else None
+    balance = _Balance(rows, ledger_today(), ledger_timezone(), since)
     waters = await conn.fetch(
         _WATER_SQL,
         field_id,
