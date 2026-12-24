@@ -1,7 +1,8 @@
 # ADR-0060 — An automatic irrigation run carries numbers a person signed, computed twice
 
-- **Status:** Proposed. The owner has not accepted this ADR. Three of its values are owner
-  decisions already (below). Everything is behind `AUTOMATIC_IRRIGATION_RUN_ENABLED`, off by default.
+- **Status:** Accepted by the owner on 2026-12-24 at 16:19 UTC, except the three values marked "not yet
+  confirmed" below. Acceptance allows no deployment, no application of v321 and no switching on:
+  everything is behind `AUTOMATIC_IRRIGATION_RUN_ENABLED`, off by default.
 - **Date:** 2026-12-24
 - **Base:** `main` at `4acef527` joined with the farm and irrigation carrier (#2038), `803d750e`.
 - **Scope:** `shared/automatic_irrigation_run.py`; the platform's `irrigation_engineering_workspace.py`,
@@ -30,20 +31,24 @@ decision and decision-service checks it before it accepts a plan. This ADR follo
 2. The irrigation window is at most 24 hours.
 3. The agronomist sets the soak between openings per field. There is no default value.
 
-## Proposed, owner to confirm
+## Values
+
+The owner was asked: «هل تقبل القرار ADR-0060 بقيمه التي عرضتها عليك: صلاحية إثبات التدفق 30 يومًا للعدّاد
+و180 لاختبار التشغيل، وحد أدنى 10 دقائق و1 م³، واعتماد الاختبار من شخص ثانٍ يحمل تخصص الري، والتقريب إلى
+الأقل دائمًا؟» and answered «نعم». Who "the agronomist" is had been shown to them before that question.
 
 Each value has one home, `shared/automatic_irrigation_run.py`.
 
-| Question | Proposed |
-|---|---|
-| How long does each proof hold? | A metered run 30 days, a commissioning test 180, counted to the END of the window (`FLOW_EVIDENCE_MAX_AGE_DAYS`) |
-| How long must a metered run be to prove a flow? | At least 10 minutes and 1 m3 (`FLOW_RUN_MIN_MINUTES`, `FLOW_RUN_MIN_M3`); a shorter one is passed over |
-| Which flow tests are plausible? | 60 s to 24 h, and 0.1 to 1000 m3/h (`FLOW_TEST_SEC`, `FLOW_TEST_M3_H`; the same numbers in v321) |
-| Who approves a flow test? | A second person with the `irrigation` specialty |
-| Who is "the agronomist"? | Whoever holds the `irrigation` specialty now, not the role of that name |
-| May the window outlive the evidence? | No: neither the water evidence's validity nor the flow's |
-| Does a single opening need a soak? | No; the run then states no soak |
-| Rounding | The total time is cut down to whole seconds and shared equally by the fewest openings |
+| Question | Value | Owner |
+|---|---|---|
+| How long does each proof hold? | A metered run 30 days, a commissioning test 180, counted to the END of the window (`FLOW_EVIDENCE_MAX_AGE_DAYS`) | accepted |
+| How long must a metered run be to prove a flow? | At least 10 minutes and 1 m3 (`FLOW_RUN_MIN_MINUTES`, `FLOW_RUN_MIN_M3`); a shorter one is passed over | accepted |
+| Which flow tests are plausible? | 60 s to 24 h, and 0.1 to 1000 m3/h (`FLOW_TEST_SEC`, `FLOW_TEST_M3_H`; the same numbers in v321) | not yet confirmed |
+| Who approves a flow test? | A second person with the `irrigation` specialty | accepted |
+| Who is "the agronomist"? | Whoever holds the `irrigation` specialty now, not the role of that name | shown, not in the question |
+| May the window outlive the evidence? | No: neither the water evidence's validity nor the flow's | not yet confirmed |
+| Does a single opening need a soak? | No; the run then states no soak | not yet confirmed |
+| Rounding | The total time is cut down to whole seconds and shared equally by the fewest openings | accepted |
 
 ## Decision
 
@@ -141,7 +146,7 @@ append-only events of one record: `recorded`, `approved`, `withdrawn`.
    the answer to the write and in the list the approver reads. Litres typed as cubic metres are only
    refused when the flow leaves the limits (0.1 to 1000 m3/h); otherwise the approver has to see it.
 
-**The approval rule was chosen, not decided by the owner.** It copies two neighbours: v186's
+**The approval rule was proposed here and accepted by the owner.** It copies two neighbours: v186's
 certificate, whose issuer cannot be its reviewer, and `require_specialist_approver` (ADR-0052), which
 manual irrigation already uses. The other candidate was ADR-0045's water sample, where one specialist
 is enough for a routine result; a valve's flow scales every opening after it, so it was not used.
