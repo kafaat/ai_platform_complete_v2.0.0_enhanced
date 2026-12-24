@@ -1741,10 +1741,11 @@
       "kind": "lineage_stage",
       "stage": "decision",
       "order": 3,
-      "evidence_count": 242,
+      "evidence_count": 246,
       "owners": [
         "database",
         "decision-service",
+        "field-management-service",
         "sahool-platform",
         "scout-ingest-service",
         "shared",
@@ -1848,6 +1849,8 @@
         "services/decision-service/tests/test_wx11_1_calibration_dataset.py",
         "services/decision-service/tests/test_wx11_3_model_promotion_decision.py",
         "services/decision-service/tests/test_wx11_4_model_activation_request.py",
+        "services/field-management-service/fm_task_authority.py",
+        "services/field-management-service/test_fm_task_authority_live_pg.py",
         "services/sahool-platform/api/agronomic_context_composer.py",
         "services/sahool-platform/api/agronomic_replay.py",
         "services/sahool-platform/api/api_models.py",
@@ -1905,6 +1908,7 @@
         "services/sahool-platform/api/water_decision_bridge.py",
         "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/api/water_twin_seed.py",
+        "services/sahool-platform/api/weather_advice.py",
         "services/sahool-platform/core/dispatch_notification.py",
         "services/sahool-platform/core/event_schema.py",
         "services/sahool-platform/core/execution_ledger_entry.py",
@@ -1969,6 +1973,7 @@
         "services/sahool-platform/tests/test_specialty_authority.py",
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "services/sahool-platform/tests/test_weather_field_timeline_link.py",
+        "services/sahool-platform/tests/test_weather_save_requires_recommended_window.py",
         "services/sahool-platform/tests/test_work_order_from_recommendation.py",
         "services/scout-ingest-service/media_api.py",
         "services/soil-service/execution_authority.py",
@@ -3256,7 +3261,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 507,
+      "evidence_count": 508,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3533,6 +3538,7 @@
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_compute.py",
         "services/sahool-platform/api/water_ledger_inputs.py",
+        "services/sahool-platform/api/weather_advice.py",
         "services/sahool-platform/api/yield_heuristics.py",
         "services/sahool-platform/api/yield_map_ingestion.py",
         "services/sahool-platform/api/zone_sampling.py",
@@ -4010,10 +4016,10 @@
         "services/sahool-platform/api/routers/tasks.py",
         "services/sahool-platform/api/routers/weather.py",
         "services/sahool-platform/api/water_decision_bridge.py",
-        "services/sahool-platform/core/event_schema.py"
+        "services/sahool-platform/api/weather_advice.py"
       ],
       "source_evidence_count": 654,
-      "target_evidence_count": 242,
+      "target_evidence_count": 246,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4124,7 +4130,7 @@
         "services/soil-service/p4_store.py",
         "services/soil-service/routers/p4_workflow.py"
       ],
-      "source_evidence_count": 242,
+      "source_evidence_count": 246,
       "target_evidence_count": 514,
       "static_supported": true,
       "runtime_verified": false
@@ -4394,7 +4400,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 77,
-      "target_evidence_count": 507,
+      "target_evidence_count": 508,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4404,5 +4410,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "7f058a50aeb0b72b4379075a74d5094a2b0537d67d972f3965b608b83ed6623f"
+  "content_sha256": "260fd1c30602d5fb8155bf0217055d64cf4c0b3373b42805ec75e4dc61c40e3f"
 }

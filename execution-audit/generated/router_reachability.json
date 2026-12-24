@@ -244,7 +244,7 @@
     },
     {
       "kind": "router",
-      "line": 38,
+      "line": 39,
       "module": "services.field-management-service.fm_task_inspection",
       "node_id": "services.field-management-service.fm_task_inspection:router",
       "route_count": 7,
@@ -1054,7 +1054,7 @@
     },
     {
       "kind": "router",
-      "line": 65,
+      "line": 70,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -1378,7 +1378,7 @@
     },
     {
       "kind": "router",
-      "line": 21,
+      "line": 23,
       "module": "services.sahool-platform.api.routers.internal_service",
       "node_id": "services.sahool-platform.api.routers.internal_service:router",
       "route_count": 2,
@@ -1468,7 +1468,7 @@
     },
     {
       "kind": "router",
-      "line": 91,
+      "line": 95,
       "module": "services.sahool-platform.api.routers.irrigation_recommendation",
       "node_id": "services.sahool-platform.api.routers.irrigation_recommendation:router",
       "route_count": 2,
@@ -2080,7 +2080,7 @@
     },
     {
       "kind": "router",
-      "line": 48,
+      "line": 51,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -2632,7 +2632,7 @@
     },
     {
       "expression": "fm_task_authority.build_router(lambda: TENANT, connect)",
-      "line": 539,
+      "line": 562,
       "module": "services/field-management-service/tests/test_field_task_routes_unit.py",
       "prefix": null,
       "resolved": false,
@@ -3001,7 +3001,7 @@
     },
     {
       "expression": "route.router",
-      "line": 201,
+      "line": 202,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3010,7 +3010,7 @@
     },
     {
       "expression": "route.router",
-      "line": 684,
+      "line": 685,
       "module": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
       "prefix": null,
       "resolved": false,
@@ -3414,7 +3414,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "3c688964b7d65d053ab79ef330ed1f3616559f09934e608cebda1ccbc8c39e5e",
+  "inventory_sha256": "a6103dc82de840c76615a15cb4c830b190090a82473fa209a0826f41321d6756",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4280,7 +4280,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 65,
+      "line": 70,
       "module": "services.sahool-platform.api.routers.economics",
       "node_id": "services.sahool-platform.api.routers.economics:router",
       "route_count": 3,
@@ -4640,7 +4640,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 21,
+      "line": 23,
       "module": "services.sahool-platform.api.routers.internal_service",
       "node_id": "services.sahool-platform.api.routers.internal_service:router",
       "route_count": 2,
@@ -4740,7 +4740,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 91,
+      "line": 95,
       "module": "services.sahool-platform.api.routers.irrigation_recommendation",
       "node_id": "services.sahool-platform.api.routers.irrigation_recommendation:router",
       "route_count": 2,
@@ -5420,7 +5420,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 48,
+      "line": 51,
       "module": "services.sahool-platform.api.routers.weather",
       "node_id": "services.sahool-platform.api.routers.weather:router",
       "route_count": 29,
@@ -5852,7 +5852,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/field-management-service/tests/test_field_task_routes_unit.py",
-      "line": 539,
+      "line": 562,
       "module": "services.field-management-service.tests.test_field_task_routes_unit",
       "source": null,
       "target_expression": "fm_task_authority.build_router(lambda: TENANT, connect)"
@@ -6180,7 +6180,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 201,
+      "line": 202,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"
@@ -6188,7 +6188,7 @@
     {
       "classification": "review_only_dynamic_or_unresolved_include",
       "file": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
-      "line": 684,
+      "line": 685,
       "module": "services.sahool-platform.tests.test_irrigation_runtime_orchestrator",
       "source": null,
       "target_expression": "route.router"

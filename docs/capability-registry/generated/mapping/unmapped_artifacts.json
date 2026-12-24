@@ -5572,10 +5572,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/field-management-service/fm_gateway.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/field-management-service/fm_task_costs.py",
     "kind": "backend"
   },
@@ -7717,10 +7713,6 @@
   },
   {
     "path": "services/sahool-platform/api/water_twin_seed.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/weather_advice.py",
     "kind": "backend"
   },
   {
@@ -13469,6 +13461,10 @@
   },
   {
     "path": "tests_v9/test_hourly_mpc_owner_scope_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_hourly_schedule_readers_live_pg.py",
     "kind": "tests"
   },
   {

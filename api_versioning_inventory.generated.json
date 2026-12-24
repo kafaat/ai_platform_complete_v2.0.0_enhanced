@@ -1316,7 +1316,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 385,
+    "line": 402,
     "method": "POST",
     "path": "/internal/field-tasks/tasks",
     "handler": "create_task",
@@ -1325,7 +1325,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 412,
+    "line": 429,
     "method": "PATCH",
     "path": "/internal/field-tasks/tasks/{task_id}",
     "handler": "update_task",
@@ -1334,7 +1334,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 433,
+    "line": 450,
     "method": "GET",
     "path": "/internal/field-tasks/events",
     "handler": "pending_events",
@@ -1343,7 +1343,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 444,
+    "line": 461,
     "method": "POST",
     "path": "/internal/field-tasks/events/ack",
     "handler": "ack_events",
@@ -1370,7 +1370,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 370,
+    "line": 371,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/inspection-assignees",
     "handler": "list_inspection_assignees",
@@ -1379,7 +1379,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 389,
+    "line": 390,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task",
     "handler": "get_pin_inspection_task",
@@ -1388,7 +1388,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 404,
+    "line": 405,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task",
     "handler": "assign_pin_inspection",
@@ -1397,7 +1397,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 454,
+    "line": 456,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff",
     "handler": "inspect_handoff",
@@ -1406,7 +1406,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 545,
+    "line": 548,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept",
     "handler": "accept_inspection",
@@ -1415,7 +1415,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 560,
+    "line": 563,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/reassign",
     "handler": "reassign_inspection",
@@ -1424,7 +1424,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 699,
+    "line": 703,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/finding",
     "handler": "record_inspection_finding",
@@ -5231,7 +5231,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 189,
+    "line": 200,
     "method": "GET",
     "path": "/api/v1/economics/cost-categories",
     "handler": "economics_categories_endpoint",
@@ -5240,7 +5240,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 195,
+    "line": 206,
     "method": "POST",
     "path": "/api/v1/economics/feasibility",
     "handler": "economics_feasibility_endpoint",
@@ -5249,7 +5249,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 313,
+    "line": 324,
     "method": "GET",
     "path": "/api/v1/economics/break-even",
     "handler": "economics_break_even_endpoint",
@@ -6662,7 +6662,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 75,
+    "line": 77,
     "method": "GET",
     "path": "/internal/fields/{field_id}/state",
     "handler": "internal_field_state",
@@ -6671,7 +6671,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 247,
+    "line": 249,
     "method": "POST",
     "path": "/internal/events/ai-advice",
     "handler": "internal_ai_advice_event",
@@ -7076,7 +7076,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_recommendation.py",
-    "line": 106,
+    "line": 109,
     "method": "POST",
     "path": "/api/v1/irrigation-recommendation",
     "handler": "irrigation_recommendation",
@@ -7085,7 +7085,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_recommendation.py",
-    "line": 201,
+    "line": 204,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/irrigation-recommendation",
     "handler": "field_irrigation_recommendation",

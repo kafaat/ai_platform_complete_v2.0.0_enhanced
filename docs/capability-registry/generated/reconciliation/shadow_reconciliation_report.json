@@ -132,14 +132,6 @@
     },
     {
       "assessed_maturity": 2,
-      "capability_id": "IRR-005",
-      "declared_maturity": 3,
-      "finding_id": "IRR-005:declared_above_evidence",
-      "kind": "declared_above_evidence",
-      "ratchet_identity": "IRR-005:declared_above_evidence:evidence-maturity"
-    },
-    {
-      "assessed_maturity": 2,
       "capability_id": "IRR-007",
       "declared_maturity": 3,
       "finding_id": "IRR-007:declared_above_evidence",
@@ -381,8 +373,10 @@
       "evidence_maturity": {
         "baseline_count": 40,
         "new": [],
-        "observed_count": 40,
-        "stale": []
+        "observed_count": 39,
+        "stale": [
+          "IRR-005:declared_above_evidence:evidence-maturity"
+        ]
       },
       "registry_reconciliation": {
         "baseline_count": 0,
@@ -391,7 +385,7 @@
         "stale": []
       }
     },
-    "decision": "PASS",
+    "decision": "BLOCK",
     "mode": "identity-exact-ratchet"
   },
   "schema": "sahool.capability-shadow-reconciliation/v1",

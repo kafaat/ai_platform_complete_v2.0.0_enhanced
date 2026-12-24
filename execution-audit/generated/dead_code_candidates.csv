@@ -116,8 +116,8 @@ medium,sahool-platform,function,state_payload,services/sahool-platform/api/canon
 medium,sahool-platform,function,build_canonical_salinity_state,services/sahool-platform/api/canonical_salinity_state.py,126,0,review_before_delete,False,False,False
 medium,sahool-platform,function,build_canonical_sprinkler_runoff_capability,services/sahool-platform/api/canonical_sprinkler_runoff_capability.py,58,0,review_before_delete,False,False,False
 medium,sahool-platform,function,sprinkler_capability_to_mpc_constraints,services/sahool-platform/api/canonical_sprinkler_runoff_capability.py,167,0,review_before_delete,False,False,False
-medium,sahool-platform,function,build_governed_vri_prescription,services/sahool-platform/api/canonical_vri_prescription.py,127,0,review_before_delete,False,False,False
-medium,sahool-platform,function,vri_prescription_to_translation_input,services/sahool-platform/api/canonical_vri_prescription.py,464,0,review_before_delete,False,False,False
+medium,sahool-platform,function,build_governed_vri_prescription,services/sahool-platform/api/canonical_vri_prescription.py,129,0,review_before_delete,False,False,False
+medium,sahool-platform,function,vri_prescription_to_translation_input,services/sahool-platform/api/canonical_vri_prescription.py,470,0,review_before_delete,False,False,False
 medium,sahool-platform,function,site_suitability,services/sahool-platform/api/coffee_advisor.py,59,0,review_before_delete,False,False,False
 medium,sahool-platform,function,cultivation_guide,services/sahool-platform/api/coffee_advisor.py,89,0,review_before_delete,False,False,False
 medium,sahool-platform,function,fetch_bundle,services/sahool-platform/api/connectors/openmeteo.py,491,0,review_before_delete,False,False,False
@@ -138,10 +138,10 @@ medium,sahool-platform,function,submit_irrigation_candidate,services/sahool-plat
 medium,sahool-platform,function,suggest_best_fit_plane,services/sahool-platform/api/earthworks.py,916,0,review_before_delete,False,False,False
 medium,sahool-platform,function,parse_survey_points_csv,services/sahool-platform/api/earthworks.py,984,0,review_before_delete,False,False,False
 medium,sahool-platform,function,grid_from_survey_points,services/sahool-platform/api/earthworks.py,1042,0,review_before_delete,False,False,False
-medium,sahool-platform,class,EventReplay,services/sahool-platform/api/event_replay.py,612,0,review_before_delete,False,False,False
+medium,sahool-platform,class,EventReplay,services/sahool-platform/api/event_replay.py,613,0,review_before_delete,False,False,False
 medium,sahool-platform,function,ndvi_evidence_entry,services/sahool-platform/api/evidence_policy.py,101,0,review_before_delete,False,False,False
 medium,sahool-platform,function,highest_severity,services/sahool-platform/api/failure_modes.py,355,0,review_before_delete,False,False,False
-medium,sahool-platform,function,insert_tenant_grants,services/sahool-platform/api/farm_scope.py,198,0,review_before_delete,False,False,False
+medium,sahool-platform,function,insert_tenant_grants,services/sahool-platform/api/farm_scope.py,230,0,review_before_delete,False,False,False
 medium,sahool-platform,function,monitoring_summary,services/sahool-platform/api/field_cameras.py,144,0,review_before_delete,False,False,False
 medium,sahool-platform,function,field_elevation_or_none,services/sahool-platform/api/field_context.py,591,0,review_before_delete,False,False,False
 medium,sahool-platform,class,FieldLifecycleEngine,services/sahool-platform/api/field_lifecycle.py,95,0,review_before_delete,False,False,False
