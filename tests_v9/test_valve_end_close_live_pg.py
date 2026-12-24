@@ -712,6 +712,26 @@ async def test_the_database_going_silent_does_not_delay_the_close(
     assert {g[1] for g in valve.got if g[0] == "CLOSE"} == {end["command_id"]}
 
 
+async def test_another_tenants_request_does_not_hold_the_end_close_of_a_silent_database(
+    service,
+    world,
+    valve,
+    silenced,
+    open_by,
+    running,  # noqa: F811
+):
+    """An opening noted without its field: the CLOSE takes it from the last registry read."""
+    tenant, _field, device = world
+    await open_by("manual")
+    await _until(lambda: _acked(tenant, "open"))
+    assert await service._registry_device(str(uuid.uuid4()), device) is None
+    for opening in service._openings.values():
+        opening.field_id = None
+    await silenced("established")
+    running(service)
+    await _until(lambda: "CLOSE" in valve.commands(valve.cs.ACCEPT))
+
+
 async def test_a_stuck_device_does_not_delay_the_close_of_another(
     service, world, valve, open_by, running, monkeypatch
 ):

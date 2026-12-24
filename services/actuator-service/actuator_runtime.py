@@ -16,6 +16,7 @@ import math
 import os
 import sys
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -386,8 +387,10 @@ def _device_dispatch_verdict(
 # ── F2 (ADR-0048 §5): a CLOSE to a known device is never refused because the registry is down ──
 # Every successful registry read remembers the device's owner, type and field. When a later read
 # fails, a CLOSE (and only a CLOSE) may use what was last read, with the fallback recorded. An
-# OPEN never does: it still needs a fresh read. A read that shows a different owner, or no row,
-# replaces or forgets the entry, so the tenant check is never relaxed by the cache.
+# OPEN never does: it still needs a fresh read. A device has one owner (``device_id`` is the
+# registry's primary key), so it has one entry. It changes hands when the registry shows the row to
+# another tenant, and goes when the registry shows no row to the tenant it belongs to. A tenant that
+# only names someone else's device is shown no row either, and that is no answer about the owner.
 _DEVICE_CACHE_MAX = 4096
 _device_cache: dict[str, dict] = {}
 
@@ -438,13 +441,22 @@ async def _db():
             cut.cancel()
 
 
-def _remember_device(device_id: str, record: dict | None) -> None:
-    """Remember (or forget) the last successful registry read of ``device_id``."""
-    if not record:
-        _device_cache.pop(device_id, None)
+def _remember_device(tenant_id: str, device_id: str, record: dict | None) -> None:
+    """Take over what the registry just answered to ``tenant_id`` about ``device_id``.
+
+    Only an owned device takes room. When there is none left, the tenant that holds the most
+    entries gives up the one it read longest ago: many devices of one tenant do not push out
+    another tenant's few.
+    """
+    if not record or str(record.get("tenant_id") or "") != str(tenant_id):
+        if _cached_close_target(device_id, tenant_id) is not None:
+            del _device_cache[device_id]
         return
-    if device_id not in _device_cache and len(_device_cache) >= _DEVICE_CACHE_MAX:
-        _device_cache.pop(next(iter(_device_cache)))
+    _device_cache.pop(device_id, None)  # re-inserted last: the first entry is the oldest read
+    if len(_device_cache) >= _DEVICE_CACHE_MAX:
+        held = Counter(known["tenant_id"] for known in _device_cache.values())
+        most = max(held, key=lambda tenant: (held[tenant], tenant == str(tenant_id)))
+        del _device_cache[next(d for d, k in _device_cache.items() if k["tenant_id"] == most)]
     _device_cache[device_id] = {
         "tenant_id": str(record.get("tenant_id") or ""),
         "type": str(record.get("type") or ""),
@@ -511,7 +523,7 @@ async def _validate_dispatch_device(
                     device_id,
                 )
         record = dict(row) if row else None
-        _remember_device(device_id, record)
+        _remember_device(tenant_id, device_id, record)
         ok, reason, device_field = _device_dispatch_verdict(
             record,
             tenant_id=tenant_id,
@@ -1137,6 +1149,7 @@ async def _authorize_device_control(
     # This read does not select the type: keep a type only if the same owner was read with it.
     prior = _device_cache.get(device_id) or {}
     _remember_device(
+        tenant_id,
         device_id,
         None
         if row is None
@@ -1860,7 +1873,7 @@ async def _registry_device(tenant_id: str, device_id: str) -> dict | None:
                 device_id,
             )
     record = dict(row) if row else None
-    _remember_device(device_id, record)
+    _remember_device(tenant_id, device_id, record)
     return record
 
 

@@ -101,8 +101,10 @@ These changes follow the independent review of #2012.
    - A dispatch CLOSE is no longer refused for `device_not_online`, `device_telemetry_stale`,
      `device_last_seen_missing` or a declared risk level.
    - An OPEN never uses the cache and is refused as before.
-   - The tenant check is unchanged. A read that shows another owner, or no row, replaces or
-     forgets the cached entry.
+   - The tenant check is unchanged. The entry changes hands when the registry shows the row to
+     another tenant, and goes when the registry shows no row to the tenant it belongs to. *(Changed
+     2026-12-24: any read without a row used to erase it, so a tenant that only named the device in
+     a request could make the owner's CLOSE fail during an outage.)*
    - One registry read, the pool's loan included, is limited to 5 s. An exhausted pool then
      behaves like an unreachable registry and cannot hold a CLOSE. Point 12 makes this bound hold
      when the database goes silent, too, and states it for the whole path.
@@ -185,11 +187,12 @@ Limits that remain:
   revocation store answers 503.
 - The cache lives in one process. After a restart, a CLOSE through an unreachable registry is
   refused until the device has been read once.
-- The cache holds one entry per device id. Under RLS another tenant's read of the device finds no
-  row and evicts the owner's entry. This fails closed: a CLOSE through an unreachable registry is
-  then refused until the owner's next successful read.
-- A device moved to another tenant can still be closed from the cache by its former owner until
-  the next successful read. It cannot be opened from the cache.
+- The cache holds 4096 devices per process. When it is full, the tenant that holds the most entries
+  loses the one it read longest ago. Ids that are not registered to the tenant that names them take no
+  room. With more devices than that in use, or several tenants that each register very many, a device
+  can be missing: its CLOSE through an unreachable registry is refused until it is read again.
+- A device moved to another tenant can still be closed from the cache by its former owner until this
+  process has read it successfully for either of the two. It cannot be opened from the cache.
 - A CLOSE sent without a queue row (an emergency close while the queue is unavailable) is not in
   the log until it is repeated with a row (point 18). A later OPEN is then refused until the earlier
   OPEN's duration elapses, which is the safe direction.
