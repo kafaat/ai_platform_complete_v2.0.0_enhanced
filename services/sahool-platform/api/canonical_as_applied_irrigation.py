@@ -44,6 +44,16 @@ APPLICATION_PROFILES = frozenset({PROFILE_SWEPT_CONTROLLER, PROFILE_FIXED_BLOCK_
 # The base is the METER (|meter - flow x time| / meter): the meter is the measurement the other
 # is checked against, so 100 m3 metered vs 117.5 by flow is a 17.5 % conflict, not 14.9 %.
 METER_FLOW_CONFLICT_TOLERANCE = 0.15
+# A fixed-block run cannot have delivered more than the capability graph's maximum flow over its
+# open time, counted from when the OPEN was sent: the device may have opened then and its ack come
+# later. The margin covers the meter; same +/-15 %.
+HARDWARE_FLOW_LIMIT_TOLERANCE = 0.15
+VOLUME_ABOVE_HARDWARE_LIMIT = "VOLUME_EXCEEDS_HARDWARE_FLOW_LIMIT"
+HARDWARE_LIMIT_NOT_ON_RECORD = "HARDWARE_FLOW_LIMIT_NOT_ON_RECORD"
+METER_ZERO_WHILE_FLOW_MEASURED = "METER_ZERO_WHILE_FLOW_MEASURED"
+METER_FLOW_CONFLICT_METER_WINS = "METER_FLOW_TIME_CONFLICT_METER_WINS"
+SHARED_METER_OVERLAP = "METER_SHARED_WITH_OVERLAPPING_VALVE"
+MANUAL_BOOKING_OVERLAP = "MANUAL_IRRIGATION_VERIFIED_FOR_SAME_WINDOW"
 # A bracketing meter reading must lie this close to the confirmed open (before it) and close
 # (after it). Hours-away readings bracket other water (an earlier or later run, a leak).
 METER_BRACKET_TOLERANCE_MINUTES = 10
@@ -698,6 +708,11 @@ def build_fixed_block_as_applied_truth(
     now: str | datetime,
     conflict_tolerance: float = METER_FLOW_CONFLICT_TOLERANCE,
     other_run_intervals: list[tuple[datetime, datetime]] = (),
+    maximum_flow_lps: float | None = None,
+    open_sent_at: datetime | None = None,
+    flow_time_excluded: str | None = None,
+    shared_meter_intervals: list[tuple[datetime, datetime]] = (),
+    manual_intervals: list[tuple[datetime, datetime]] = (),
 ) -> CanonicalAsAppliedIrrigationTruth:
     """As-applied truth of an automatic fixed-block (valve) run — pure.
 
@@ -714,6 +729,18 @@ def build_fixed_block_as_applied_truth(
     the conflict. An overrun above the plan is recorded and surfaced, not blocked: the water was
     applied, and hiding it would understate use. The irrigated area is the plan's block area
     (a valve wets a fixed block), stated as a limitation, so depth = volume / area.
+
+    ``flow_time_excluded`` names why flow x time may not measure this interval (``closing_command``);
+    the flow readings still count as proof that water ran.
+
+    Held (named blocker, evidence kept, nothing booked):
+
+    * more water than ``maximum_flow_lps`` (the capability graph the run was authorized with)
+      delivers from ``open_sent_at`` (the ack may be late) to the confirmed close. Without a limit
+      on record that is a limitation, never a default;
+    * a meter that did not move although any flow reading in the interval is positive;
+    * a meter that also measured another valve open at the same time (``shared_meter_intervals``);
+    * a verified manual irrigation of the field at the same time (``manual_intervals``).
     """
     current = _utc(now)
     blockers: list[str] = []
@@ -784,6 +811,8 @@ def build_fixed_block_as_applied_truth(
             or sum(1 for t in times if t >= midpoint) < FLOW_MIN_SAMPLES_PER_HALF
         ):
             flow_reason = "FLOW_SAMPLES_INSUFFICIENT"
+    if flow_time_excluded is not None:
+        flow_reason = flow_time_excluded
     mean_flow = sum(flow_values) / len(flow_values) if flow_values else None
     derived_volume = (
         mean_flow * runtime_minutes * 0.06
@@ -815,9 +844,11 @@ def build_fixed_block_as_applied_truth(
                     "meter_m3": actual_volume,
                     "flow_time_m3": derived_volume,
                     "relative_gap_to_meter": relative,
-                    "resolution": "meter_wins",
+                    "resolution": "meter_wins" if actual_volume > 0 else "held",
                 }
-                limitations.append("METER_FLOW_TIME_CONFLICT_METER_WINS")
+                limitations.append(METER_FLOW_CONFLICT_METER_WINS)
+        if actual_volume <= 0 and any(value > 0 for value in flow_values):
+            blockers.append(METER_ZERO_WHILE_FLOW_MEASURED)
     elif derived_volume is not None:
         volume_quality = VOLUME_QUALITY_DERIVED
         actual_volume = derived_volume
@@ -827,6 +858,25 @@ def build_fixed_block_as_applied_truth(
         actual_volume = None
         blockers.append("AS_APPLIED_VOLUME_NOT_MEASURED")
         limitations.extend(r for r in meter.get("reasons", []) if r != "METER_NOT_EVALUATED")
+    if actual_volume is not None:
+        if maximum_flow_lps is None:
+            limitations.append(HARDWARE_LIMIT_NOT_ON_RECORD)
+        else:
+            opened = min(actual_start, _utc(open_sent_at or actual_start))
+            longest_minutes = (actual_end - opened).total_seconds() / 60.0
+            deliverable = maximum_flow_lps * longest_minutes * 0.06
+            measurement["hardware_limit_m3"] = deliverable
+            if actual_volume > deliverable * (1.0 + HARDWARE_FLOW_LIMIT_TOLERANCE):
+                blockers.append(VOLUME_ABOVE_HARDWARE_LIMIT)
+        # A metered volume covers its bracket, which is wider than the run itself.
+        ends = [
+            _utc(meter[key]["at"]) for key in ("start_reading", "end_reading") if meter.get(key)
+        ]
+        first, last = min([actual_start, *ends]), max([actual_end, *ends])
+        if any(_utc(a) < last and _utc(b) > first for a, b in shared_meter_intervals):
+            blockers.append(SHARED_METER_OVERLAP)
+        if any(_utc(a) < actual_end and _utc(b) > actual_start for a, b in manual_intervals):
+            blockers.append(MANUAL_BOOKING_OVERLAP)
 
     actual_area = plan.planned_area_ha
     actual_depth = actual_volume / (actual_area * 10.0) if actual_volume is not None else None

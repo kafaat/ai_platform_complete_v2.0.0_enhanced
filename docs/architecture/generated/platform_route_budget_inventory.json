@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "3354facea30843ba4cf738ca906d1d474e3b8f3b806f715273a57ac1e6fe62f5",
+  "inventory_sha256": "0655d8e265ddcd4be4c4f568c80c7534600be979a05134dabd3fc1c6bee0ec66",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "d289898c033edca5346305d2dbcb7bc8ba7cb59efcb425ce26650d69754d54f4"
+    "policy_sha256": "094a3f16518c47191ccf72c391ebe602d56c5b212e95a1d24421ce9d08a737ec"
   },
   "routes": [
     {
@@ -66,7 +66,7 @@
     {
       "classification": "domain",
       "function": "delete_schedule",
-      "line": 461,
+      "line": 480,
       "method": "DELETE",
       "path": "/api/v1/irrigation/schedules/{schedule_id}",
       "source": "api/routers/irrigation.py"
@@ -1354,7 +1354,7 @@
     {
       "classification": "domain",
       "function": "field_water_efficiency",
-      "line": 204,
+      "line": 213,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/water-efficiency",
       "source": "api/routers/water_ledger.py"
@@ -1362,7 +1362,7 @@
     {
       "classification": "domain",
       "function": "list_water_ledger",
-      "line": 152,
+      "line": 161,
       "method": "GET",
       "path": "/api/v1/fields/{field_id}/water-ledger",
       "source": "api/routers/water_ledger.py"
@@ -1626,7 +1626,7 @@
     {
       "classification": "domain",
       "function": "irrigation_moisture_decision_endpoint",
-      "line": 482,
+      "line": 501,
       "method": "GET",
       "path": "/api/v1/irrigation/moisture-decision",
       "source": "api/routers/irrigation.py"
@@ -1642,7 +1642,7 @@
     {
       "classification": "domain",
       "function": "list_schedules",
-      "line": 411,
+      "line": 430,
       "method": "GET",
       "path": "/api/v1/irrigation/schedules",
       "source": "api/routers/irrigation.py"
@@ -1650,7 +1650,7 @@
     {
       "classification": "domain",
       "function": "irrigation_soil_types_endpoint",
-      "line": 476,
+      "line": 495,
       "method": "GET",
       "path": "/api/v1/irrigation/soil-types",
       "source": "api/routers/irrigation.py"
@@ -1658,7 +1658,7 @@
     {
       "classification": "domain",
       "function": "list_valves",
-      "line": 165,
+      "line": 183,
       "method": "GET",
       "path": "/api/v1/irrigation/valves",
       "source": "api/routers/irrigation.py"
@@ -3722,7 +3722,7 @@
     {
       "classification": "domain",
       "function": "upsert_water_ledger",
-      "line": 82,
+      "line": 84,
       "method": "POST",
       "path": "/api/v1/fields/{field_id}/water-ledger",
       "source": "api/routers/water_ledger.py"
@@ -3922,7 +3922,7 @@
     {
       "classification": "domain",
       "function": "create_schedule",
-      "line": 317,
+      "line": 336,
       "method": "POST",
       "path": "/api/v1/irrigation/schedules",
       "source": "api/routers/irrigation.py"
@@ -3930,7 +3930,7 @@
     {
       "classification": "domain",
       "function": "register_valve",
-      "line": 107,
+      "line": 125,
       "method": "POST",
       "path": "/api/v1/irrigation/valves",
       "source": "api/routers/irrigation.py"
@@ -3938,7 +3938,7 @@
     {
       "classification": "domain",
       "function": "set_valve_state",
-      "line": 187,
+      "line": 205,
       "method": "POST",
       "path": "/api/v1/irrigation/valves/{valve_id}/state",
       "source": "api/routers/irrigation.py"
@@ -3946,7 +3946,7 @@
     {
       "classification": "domain",
       "function": "irrigation_water_analysis",
-      "line": 501,
+      "line": 520,
       "method": "POST",
       "path": "/api/v1/irrigation/water-analysis",
       "source": "api/routers/irrigation.py"
@@ -3954,7 +3954,7 @@
     {
       "classification": "domain",
       "function": "record_water_quality_sample",
-      "line": 531,
+      "line": 550,
       "method": "POST",
       "path": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
       "source": "api/routers/irrigation.py"

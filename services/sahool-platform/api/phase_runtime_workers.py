@@ -627,6 +627,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
         manual_entry_takes_precedence,
         reported_irrigation,
     )
+    from api.water_ledger_compute import catch_up_past_days
     from api.water_ledger_inputs import (
         RAIN_RECONCILE_WINDOW_DAYS,
         RAIN_SOURCE_FORECAST,
@@ -694,6 +695,14 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         flush=True,
                     )
                     continue
+                try:  # apart: whatever becomes of the past days, today is computed
+                    async with conn.transaction():
+                        await _set_tenant(conn, row["tenant_id"])
+                        await catch_up_past_days(conn, field_id=field_id)
+                except Exception as exc:  # noqa: BLE001 — the days stay as they were, and hold
+                    logging.getLogger(__name__).warning(
+                        "past ledger days of %s not settled: %s", field_id, type(exc).__name__
+                    )
                 try:
                     # WORKER-TENANT-GUC-SET-OUTSIDE-ANY-TRANSACTION-01: set_config(…, true) يعيش داخل
                     # معاملةٍ فقط؛ بلاها يزول قبل القراءة التالية (صفر صفوف تحت FORCE RLS). ثلاث معاملات

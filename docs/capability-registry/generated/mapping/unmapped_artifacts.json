@@ -11804,6 +11804,10 @@
     "kind": "database"
   },
   {
+    "path": "tests_v9/fixtures/water_ledger_upsert_before_carry.sql",
+    "kind": "database"
+  },
+  {
     "path": "tests_v9/golden_advisor/test_advisor_golden_eval.py",
     "kind": "tests"
   },
