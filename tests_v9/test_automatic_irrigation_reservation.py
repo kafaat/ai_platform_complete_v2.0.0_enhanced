@@ -441,6 +441,13 @@ def test_sealed_plan_holds_the_gross_target_and_keeps_the_device_rounding_margin
     )
 
 
+@pytest.mark.parametrize("volume", ["target_volume_m3", "planned_volume_m3"])
+def test_an_ordinary_plan_that_also_names_a_volume_is_refused(volume):
+    plan = {"operation_type": "irrigation", "constraints": {"max_amount_mm": 8, volume: 320}}
+    with pytest.raises(mod.AutomaticReservationRefused, match="MIXED_PLAN_CONTRACTS"):
+        _amount(plan, area_ha=4)
+
+
 @pytest.mark.parametrize(
     "over",
     [
@@ -451,6 +458,7 @@ def test_sealed_plan_holds_the_gross_target_and_keeps_the_device_rounding_margin
         {"field_id": "neighbour"},
         {"season_id": "s-2"},
         {"planned_end": "2026-12-03T03:00:00Z"},
+        {"planned_start": "2026-01-01T03:00:00Z"},
         {"operation_type": "irrigation"},
         {"target_zone_ids": ["f-1"]},
     ],

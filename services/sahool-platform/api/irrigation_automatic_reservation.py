@@ -837,14 +837,14 @@ async def _hold_water(
     if reused and current[1]["state"] != "reserved":
         # Already started or settled: its request exists, the owner answers the replay.
         return []
-    # A retry is checked again, with the field's area locked, before it reuses the hold.
-    from shared import automatic_irrigation_run as run
-
-    signed = str(plan.get("operation_type") or "").strip().lower() == run.OPERATION
-    area = await conn.fetchval(_FIELD_AREA_SQL + " FOR SHARE", fields[0]) if signed else None
-    signed_volume = signed_reservation_volume(
-        plan, tenant_id=tenant_id, target_id=request.get("target_id"), area_ha=area
-    )
+    area = await conn.fetchval(_FIELD_AREA_SQL, fields[0])
+    signed_volume = None
+    if not reused or current[1]["ends_at"] > now:
+        # A retry is checked again before it reuses the hold. Once the window has closed nothing
+        # can open: the owner is asked, whatever has changed since, so that the water comes back.
+        signed_volume = signed_reservation_volume(
+            plan, tenant_id=tenant_id, target_id=request.get("target_id"), area_ha=area
+        )
     if reused:
         rows, charged = current
         if charged["ends_at"] > now and any(row["state"] != "reserved" for row in rows):
@@ -879,9 +879,7 @@ async def _hold_water(
         volume = (
             signed_volume
             if signed_volume is not None
-            else planned_volume_m3(
-                plan.get("constraints"), await conn.fetchval(_FIELD_AREA_SQL, fields[0])
-            )
+            else planned_volume_m3(plan.get("constraints"), area)
         )
         try:
             evidence = await reserve_field_volume(

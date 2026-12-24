@@ -736,6 +736,38 @@ async def test_a_changed_area_stops_a_retry_but_not_the_answer_of_a_run_that_sta
     assert (await _balance(ctx))[0] == 480
 
 
+@pytest.mark.parametrize("change", ["area", "approval"])
+async def test_after_its_window_a_signed_run_returns_its_water_whatever_changed(
+    auto, monkeypatch, change
+):
+    """An unknown answer, then a new area or a withdrawn approval: nothing can open any more."""
+    from api import irrigation_automatic_reservation as mod
+
+    ctx = auto
+    await _areas(ctx, 50, "f1")
+    await _budget(ctx, "1100")
+    authorization = _sign(ctx, "f1", target=0.05, planned=0.05)
+    plan = ctx["owner"].plans[authorization]
+    plan["planned_end"] = (datetime.now(UTC) + timedelta(seconds=2)).isoformat()
+    plan["constraints"]["valid_until"] = plan["planned_end"]
+    await _owner_says(ctx, 503, "decision-service timeout")
+    assert (await _refused(ctx, authorization))[0] == 503
+    ctx["owner"].before = None
+    if change == "area":
+        await _areas(ctx, 40, "f1")
+        refusal = "AQUIFER_SIGNED_AREA_MISMATCH"
+    else:
+        plan["review_state"] = "withdrawn"
+        refusal = "AQUIFER_SIGNED_APPROVAL_REQUIRED"
+    assert await _refused(ctx, authorization) == (409, refusal)
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+    await asyncio.sleep(2.2)
+    monkeypatch.setattr(mod, "_PLAN_CLOCK_SKEW", timedelta(0))
+    assert await _refused(ctx, authorization) == (409, "plan_expired")
+    assert await _states(ctx, authorization) == ["cancelled", "cancelled"]
+    assert ctx["owner"].requests == {}
+
+
 async def test_an_exhausted_budget_refuses_and_the_owner_is_never_asked(auto):
     ctx = auto
     await _budget(ctx, "599")

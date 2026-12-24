@@ -29,7 +29,8 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
 
 1. **Reserve, commit, then ask.** An execute that may open water on a well field first reserves in a
    short transaction. The connection is returned before decision-service is called. The field, window
-   and approved depth come from the owner's plan; the volume is that depth over `fields.area_ha`.
+   and approved depth come from the owner's plan; the volume is that depth over `fields.area_ha`,
+   or the approved volume itself for a signed run of ADR-0060.
    Nothing is taken from the browser body.
 2. **Same authority, same tables.** Rows carry `execution_ref_type='execution_request'` and the
    dispatch authorization id. The request's own id does not exist until the reservation is committed,

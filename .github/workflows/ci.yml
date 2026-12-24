@@ -1918,6 +1918,7 @@ jobs:
           MEASURED_EVIDENCE_JOURNEY_CERTIFICATION_REQUIRED: "1"
           WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
           AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED: "1"
+          AQUIFER_BUDGET_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_automatic_run_source_live_pg.py tests_v9/test_valve_flow_soak_records_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # F-D04 (v288): a model promotion writes its serving alias pending_external_ack, never
