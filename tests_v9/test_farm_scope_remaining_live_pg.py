@@ -1614,6 +1614,18 @@ def test_a_drawing_that_names_no_field_yet_is_its_authors(monkeypatch, flag):
         at = f"{path}/{mine.json()['id']}"
         theirs = await w.ask("a2", "PATCH", at, {"draft": False})
         assert theirs.status_code == (404 if flag else 200)
+        again = await w.ask("a2", "POST", path, {**shape, "id": mine.json()["id"]})
+        assert again.status_code == (409 if flag else 201), again.text[:300]
+        farmless = {**shape, "properties": {"fieldId": w.field["none"]}}
+        drawn = await w.ask("a", "POST", path, farmless)
+        if flag:
+            assert _code(drawn) == NO_FARM
+            assert (
+                _code(await w.ask("a", "PATCH", at, {"properties": farmless["properties"]}))
+                == NO_FARM
+            )
+        else:
+            assert drawn.status_code == 201, drawn.text[:300]
         taken = {"properties": {"fieldId": w.field["a"]}}
         assert (await w.ok("a", "PATCH", at, taken))["properties"]["fieldId"] == w.field["a"]
         await w.ok("a2", "DELETE", at)
