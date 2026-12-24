@@ -222,7 +222,8 @@ def test_registered_worker_is_an_executable_root_for_both_event_chains():
     ).read_text(encoding="utf-8")
     assert "sahool.events.irrigation.execution.completed" in text
     assert "sahool.events.season.closed" in text
-    assert "finalize_irrigation_closed_loop" in text
+    assert "await record_manual_execution_outcome(" in text
+    assert "await record_automatic_execution_outcome(" in text
     assert "process_season_closed_event" in text
     assert "await msg.ack()" in text
     # Redelivery is bounded (exponential nak, then dead letter + term) — no fixed 5 s forever.

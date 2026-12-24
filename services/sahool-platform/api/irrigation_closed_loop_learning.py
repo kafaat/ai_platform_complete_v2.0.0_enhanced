@@ -91,9 +91,9 @@ class IrrigationOutcomeEvidence:
     measured_at: str
     planned_depth_mm: float
     actual_depth_mm: float
-    depletion_before_mm: float
-    depletion_after_mm: float
-    expected_depletion_after_mm: float
+    depletion_before_mm: float | None
+    depletion_after_mm: float | None
+    expected_depletion_after_mm: float | None
     water_use_efficiency_kg_m3: float | None
     energy_kwh: float | None
     stress_days_observed: float | None
@@ -106,6 +106,95 @@ class IrrigationOutcomeEvidence:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+@dataclass(frozen=True, kw_only=True)
+class AutomaticDeliveryEvidence(IrrigationOutcomeEvidence):
+    """What a booked valve run proves, independent of any later crop or soil measurement."""
+
+    source: str = "automatic"
+    volume_quality: str
+    applied_volume_m3: float
+
+
+def build_automatic_delivery_evidence(
+    *, plan, reconciliation: dict[str, Any]
+) -> AutomaticDeliveryEvidence:
+    """Preserve measured delivery and its provenance without inventing a response target."""
+    from api.canonical_as_applied_irrigation import (
+        CanonicalAsAppliedIrrigationTruth,
+        as_applied_truth_to_water_ledger_event,
+    )
+
+    truth = CanonicalAsAppliedIrrigationTruth(**reconciliation["truth"])
+    event = as_applied_truth_to_water_ledger_event(truth)
+    depth = _finite(reconciliation["applied_depth_mm"])
+    volume = _finite(reconciliation["applied_volume_m3"])
+    before = reconciliation.get("depletion_before_mm")
+    after = reconciliation.get("applied_balance_depletion_mm")
+    if (
+        reconciliation.get("status") != "reconciled"
+        or reconciliation.get("ledger_booked") is not True
+        or reconciliation.get("reconciled") is not True
+        or event["status"] != "available"
+        or event["ledger_event_digest"] != reconciliation.get("water_ledger_event_digest")
+        or reconciliation.get("volume_quality") != truth.volume_quality
+        or depth is None
+        or depth < 0
+        or depth != truth.actual_depth_mm
+        or volume is None
+        or volume < 0
+        or volume != truth.actual_volume_m3
+        or reconciliation["observed_at"] != truth.actual_end_at
+        or reconciliation["as_applied_digest"] != truth.as_applied_digest
+        or truth.source_lineage.get("plan_digest") != plan.plan_digest
+        or truth.source_lineage.get("decision_content_digest") != plan.decision_content_digest
+        or truth.authorization_id != plan.authorization_id
+        or reconciliation["authorization_digest"] != plan.plan_digest
+        or reconciliation["execution_plan_digest"] != plan.plan_digest
+    ):
+        raise ValueError("AUTOMATIC_COMPLETION_EVIDENCE_MISMATCH")
+    if any(v is not None and (_finite(v) is None or v < 0) for v in (before, after)):
+        raise ValueError("AUTOMATIC_COMPLETION_INVALID_BALANCE")
+    digests = {
+        "decision_content_digest": plan.decision_content_digest,
+        "authorization_digest": reconciliation["authorization_digest"],
+        "execution_plan_digest": plan.plan_digest,
+        "as_applied_digest": reconciliation["as_applied_digest"],
+        "water_ledger_event_digest": reconciliation["water_ledger_event_digest"],
+    }
+    if not all(_is_digest(v) for v in digests.values()):
+        raise ValueError("AUTOMATIC_COMPLETION_INVALID_LINEAGE")
+    # The approved maximum depth is not a forecast of root-zone depletion. Neither the
+    # balance model nor the device's ACK is evidence that irrigation improved the crop.
+    reasons = ["NO_INDEPENDENT_POST_IRRIGATION_MEASUREMENT"]
+    if depth == 0:
+        reasons.append("NO_MEASURED_WATER_APPLIED")
+    payload = dict(
+        tenant_id=plan.tenant_id,
+        field_id=plan.field_id,
+        season_id=plan.season_id,
+        decision_id=plan.decision_id,
+        execution_plan_id=plan.execution_plan_id,
+        measured_at=event["observed_at"],
+        planned_depth_mm=plan.planned_depth_mm,
+        actual_depth_mm=depth,
+        depletion_before_mm=before,
+        depletion_after_mm=after,
+        depletion_after_basis=DEPLETION_BASIS_MODEL,
+        expected_depletion_after_mm=None,
+        water_use_efficiency_kg_m3=None,
+        energy_kwh=None,
+        stress_days_observed=None,
+        yield_t_ha=None,
+        source_digests=digests,
+        outcome_status="degraded",
+        reason_codes=reasons,
+        source="automatic",
+        volume_quality=truth.volume_quality,
+        applied_volume_m3=volume,
+    )
+    return AutomaticDeliveryEvidence(**payload, outcome_evidence_digest=_digest(payload))
 
 
 @dataclass(frozen=True)
@@ -319,7 +408,8 @@ def build_irrigation_closed_loop_record(
         "water_ledger_reconciled": water_ledger_event.get("status") == "persisted"
         and bool(water_ledger_event.get("reconciled")),
         "outcome_verified": outcome_evidence.outcome_status == "verified",
-        "learning_eligible": verified,
+        # Keep delivery-only records out of the independent sample count.
+        "learning_eligible": verified and outcome_evidence.expected_depletion_after_mm is not None,
         "source_lineage": lineage,
         "blocking_reasons": sorted(set(blocking)),
         "limitations": limitations,
@@ -341,7 +431,11 @@ def propose_governed_irrigation_learning(
     # حدٌّ أدنى ≤ 0 كان يُمرّر البوّابة على لا عيّنة (F5).
     if sample_count < max(1, int(minimum_samples)):
         limitations.append("MINIMUM_FIELD_SAMPLE_COUNT_NOT_MET")
-    independent = outcome_evidence.depletion_after_basis == DEPLETION_BASIS_OBSERVED
+    independent = (
+        outcome_evidence.depletion_after_basis == DEPLETION_BASIS_OBSERVED
+        and outcome_evidence.depletion_after_mm is not None
+        and outcome_evidence.expected_depletion_after_mm is not None
+    )
     blocked_reason = None
     if not independent:
         # F2: النضوبُ بعد الريّ محسوبٌ من الميزان لا مرصود — لا مقترح فيزياء تربة منه.
