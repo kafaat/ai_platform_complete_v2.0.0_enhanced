@@ -43,6 +43,9 @@ class FakeConn:
         self.reservations: list[dict] = []
         self.reservation_reads: list[tuple] = []
         self.emergency_reason: str | None = None
+        # DECISION-02: the water-quality gate reads the field's bound sources last (none here).
+        self.water_gate_reads: list[tuple] = []
+        self.water_gate_error = False
 
     @contextlib.asynccontextmanager
     async def transaction(self):
@@ -52,6 +55,8 @@ class FakeConn:
         return self.row
 
     async def fetchval(self, sql, *args):
+        if sql == "SELECT clock_timestamp()":
+            return datetime.now(UTC)
         if "field_irrigation_source_assignments" in sql:
             self.source_reads.append(args)
             if self.source_read_error:
@@ -76,6 +81,11 @@ class FakeConn:
         self.executed.append((" ".join(sql.split()), args))
 
     async def fetch(self, sql, *args):
+        if "field_irrigation_source_assignments" in sql:
+            self.water_gate_reads.append(args)
+            if self.water_gate_error:
+                raise TimeoutError("water source unavailable")
+            return []
         assert "irrigation_resource_reservations" in sql, sql
         self.reservation_reads.append(args)
         return self.reservations
@@ -665,6 +675,23 @@ def test_an_emergency_well_start_is_a_recorded_exception(monkeypatch):
         "emergency_reason": "frost protection, pump on site",
     }
     assert event["emergency_reason"] == "frost protection, pump on site"
+
+
+@pytest.mark.parametrize("emergency", [None, "frost protection, pump on site"])
+def test_an_unreadable_water_gate_refuses_the_start(monkeypatch, emergency):
+    """The last check before water flows fails closed; an emergency reason does not pass it."""
+    conn = FakeConn(_row("approved"))
+    conn.has_well = emergency is not None
+    conn.water_gate_error = True
+    _install(monkeypatch, conn)
+    req = route.ManualExecutionTransitionRequest(target_state="started", emergency_reason=emergency)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+        )
+    assert (exc.value.status_code, exc.value.detail) == (409, "water_source_binding_unresolved")
+    assert conn.water_gate_reads == [(TENANT, conn.row["field_id"])]
+    assert conn.executed == []
 
 
 def test_cancelling_after_a_reserved_start_requires_settlement(monkeypatch):

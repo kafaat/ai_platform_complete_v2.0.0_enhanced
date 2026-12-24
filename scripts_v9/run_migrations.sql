@@ -749,7 +749,9 @@
 \i migrations/v317_user_specialty_grants.sql
 \echo '═══ 302. v309_weather_registration_per_tenant.sql ═══'
 \i migrations/v309_weather_registration_per_tenant.sql
-\echo '═══ 303. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 303. v316_automatic_as_applied_producer.sql ═══'
+\i migrations/v316_automatic_as_applied_producer.sql
+\echo '═══ 304. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 304. v206_rls_final_hardening.sql ═══'
+\echo '═══ 305. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql
