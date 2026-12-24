@@ -1,0 +1,520 @@
+"""APPLIED-IRRIGATION-NEVER-MEASURED-01 — the pure contract of automatic as-applied measurement.
+
+A fixed-block (valve) run is bounded by device-confirmed acks; its volume is measured (meter
+delta), derived (flow x confirmed interval) or provisional (estimate, never booked). Units are
+explicit, resets and same-instant conflicts are never read as consumption, and meter vs flow
+disagreement keeps the meter and names the conflict. Live PostgreSQL behaviour (producer, RLS,
+replay, late arrival, ledger, next decision) is in test_automatic_as_applied_producer_live_pg.py.
+"""
+
+from __future__ import annotations
+
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+_PLATFORM = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
+if str(_PLATFORM) not in sys.path:
+    sys.path.insert(0, str(_PLATFORM))
+
+from api import canonical_as_applied_irrigation as aa  # noqa: E402
+
+T0 = datetime(2026, 12, 20, 6, 0, tzinfo=UTC)
+D = "d" * 64
+TENANT = "00000000-0000-0000-0000-0000000000a1"
+MACHINE = "00000000-0000-0000-0000-0000000000b1"
+CONTROLLER = "00000000-0000-0000-0000-0000000000c1"
+
+
+def _plan(volume=100.0, area=2.0):
+    return aa.build_authorized_irrigation_plan(
+        tenant_id=TENANT,
+        field_id="f1",
+        season_id="s1",
+        machine_id=MACHINE,
+        controller_id=CONTROLLER,
+        decision_id="dec",
+        authorization_id="auth",
+        execution_plan_id="plan-1",
+        planned_start_at=T0,
+        planned_end_at=T0 + timedelta(minutes=30),
+        planned_depth_mm=volume / (area * 10.0),
+        planned_volume_m3=volume,
+        planned_area_ha=area,
+        irrigation_capability_digest=D,
+        commissioning_certification_digest=D,
+        decision_content_digest=D,
+    )
+
+
+def _receipt(state, minutes, seq):
+    return aa.build_execution_receipt(
+        tenant_id=TENANT,
+        field_id="f1",
+        machine_id=MACHINE,
+        controller_id=CONTROLLER,
+        execution_plan_id="plan-1",
+        receipt_id=f"r{seq}",
+        state=state,
+        sequence_number=seq,
+        observed_at=T0 + timedelta(minutes=minutes),
+        controller_command_digest=D,
+        payload_digest=D,
+    )
+
+
+def _obs(kind, minutes, value, seq, unit=None, device=None):
+    return aa.build_as_applied_observation(
+        tenant_id=TENANT,
+        field_id="f1",
+        machine_id=MACHINE,
+        controller_id=CONTROLLER,
+        execution_plan_id="plan-1",
+        observation_type=kind,
+        sequence_number=seq,
+        observed_at=T0 + timedelta(minutes=minutes),
+        value=value,
+        unit=unit or ("m3" if kind == aa.METER_OBSERVATION_TYPE else "lps"),
+        source_message_id=f"plan-1|{device or 'wm1'}|s|{seq}",
+        payload_digest=D,
+    )
+
+
+CONFIRMED = [_receipt("running", 0, 1), _receipt("completed", 30, 2)]
+NOW = T0 + timedelta(hours=1)
+
+
+def _truth(receipts=CONFIRMED, observations=(), plan=None):
+    return aa.build_fixed_block_as_applied_truth(
+        plan=plan or _plan(), receipts=list(receipts), observations=list(observations), now=NOW
+    )
+
+
+def _meter(start, end, extra=()):
+    return [
+        _obs(aa.METER_OBSERVATION_TYPE, -5, start, 10),
+        *extra,
+        _obs(aa.METER_OBSERVATION_TYPE, 35, end, 19),
+    ]
+
+
+def test_meter_reading_is_measured_and_ledger_eligible():
+    truth = _truth(observations=_meter(1000.0, 1090.0))
+    assert truth.volume_quality == aa.VOLUME_QUALITY_MEASURED
+    assert truth.status == "verified" and truth.water_ledger_eligible
+    assert truth.actual_volume_m3 == pytest.approx(90.0)
+    assert truth.actual_depth_mm == pytest.approx(4.5)  # 90 m3 over 2 ha
+    event = aa.as_applied_truth_to_water_ledger_event(truth)
+    assert event["status"] == "available" and event["volume_quality"] == "measured_meter"
+
+
+def test_flow_times_confirmed_interval_is_derived():
+    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 10, 20, 25)]
+    truth = _truth(observations=flows)
+    assert truth.volume_quality == aa.VOLUME_QUALITY_DERIVED
+    assert truth.actual_volume_m3 == pytest.approx(50.0 * 30 * 0.06)  # 90 m3
+    assert truth.water_ledger_eligible
+
+
+def test_flow_outside_the_confirmed_interval_is_not_evidence():
+    truth = _truth(observations=[_obs("flow", 45, 50.0, 40)])
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+
+
+def test_no_telemetry_is_provisional_never_measured_never_booked():
+    truth = _truth()
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert truth.actual_volume_m3 is None and truth.actual_depth_mm is None
+    assert truth.provisional_volume_m3 == pytest.approx(100.0)
+    assert truth.status == "blocked" and not truth.water_ledger_eligible
+    assert "AS_APPLIED_VOLUME_NOT_MEASURED" in truth.blocking_reasons
+    assert aa.as_applied_truth_to_water_ledger_event(truth)["status"] == "blocked"
+
+
+def test_unconfirmed_close_makes_even_a_meter_provisional():
+    # The firmware's duration auto-close is a mesh broadcast: no MQTT ack bounds the run.
+    truth = _truth(receipts=[_receipt("running", 0, 1)], observations=_meter(1000.0, 1090.0))
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert "CLOSE_NOT_DEVICE_CONFIRMED" in truth.blocking_reasons
+
+
+def test_unconfirmed_open_is_provisional():
+    truth = _truth(receipts=[_receipt("completed", 30, 2)], observations=_meter(1.0, 91.0))
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert "OPEN_NOT_DEVICE_CONFIRMED" in truth.blocking_reasons
+
+
+def test_ledger_event_refuses_an_estimate_even_if_marked_verified():
+    truth = _truth(observations=_meter(1000.0, 1090.0))
+    forged = aa.CanonicalAsAppliedIrrigationTruth(
+        **{**truth.to_dict(), "volume_quality": aa.VOLUME_QUALITY_PROVISIONAL}
+    )
+    assert aa.as_applied_truth_to_water_ledger_event(forged) == {
+        "status": "blocked",
+        "blocking_reasons": ["AS_APPLIED_VOLUME_NOT_MEASURED"],
+    }
+
+
+def test_meter_reset_is_never_negative_and_marks_the_interval_unreliable():
+    reset = _obs(aa.METER_OBSERVATION_TYPE, 10, 3.0, 12)  # 1000 -> 3: rollover/replacement
+    truth = _truth(observations=_meter(1000.0, 40.0, extra=[reset]))
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    meter = truth.measurement["meter"]
+    assert meter["reliable"] is False and meter["volume_m3"] is None
+    assert meter["resets"] == [
+        {"at": (T0 + timedelta(minutes=10)).isoformat(), "from_m3": 1000.0, "to_m3": 3.0}
+    ]
+    assert "METER_RESET_IN_INTERVAL" in truth.limitations
+    # With flow present the run falls back to derived, still naming the reset.
+    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 10, 20, 25)]
+    fallback = _truth(observations=[*_meter(1000.0, 40.0, extra=[reset]), *flows])
+    assert fallback.volume_quality == aa.VOLUME_QUALITY_DERIVED
+    assert "METER_RESET_IN_INTERVAL" in fallback.limitations
+
+
+def test_reset_outside_the_interval_does_not_matter():
+    early = [_obs(aa.METER_OBSERVATION_TYPE, -60, 5000.0, 5)]  # then 1000 at -5: an old reset
+    truth = _truth(observations=[*early, *_meter(1000.0, 1090.0)])
+    assert truth.volume_quality == aa.VOLUME_QUALITY_MEASURED
+    assert truth.actual_volume_m3 == pytest.approx(90.0)
+
+
+def test_conflicting_readings_at_one_instant_are_not_read_as_consumption():
+    a = _obs(aa.METER_OBSERVATION_TYPE, 15, 1040.0, 13)
+    b = _obs(aa.METER_OBSERVATION_TYPE, 15, 1070.0, 14)
+    truth = _truth(observations=_meter(1000.0, 1090.0, extra=[a, b]))
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert "METER_READINGS_CONFLICT_SAME_INSTANT" in truth.limitations
+
+
+def test_meter_wins_over_flow_time_and_the_conflict_is_named_not_averaged():
+    flows = [_obs("flow", m, 20.0, 30 + m) for m in (5, 10, 20, 25)]  # 36 m3 by flow x time
+    truth = _truth(observations=[*_meter(1000.0, 1090.0), *flows])
+    assert truth.volume_quality == aa.VOLUME_QUALITY_MEASURED
+    assert truth.actual_volume_m3 == pytest.approx(90.0)  # not (90+36)/2
+    conflict = truth.measurement["conflict"]
+    assert conflict["kind"] == "METER_FLOW_TIME_CONFLICT"
+    assert conflict["resolution"] == "meter_wins"
+    assert "METER_FLOW_TIME_CONFLICT_METER_WINS" in truth.limitations
+
+
+def test_agreeing_meter_and_flow_record_no_conflict():
+    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 10, 20, 25)]  # 90 m3
+    truth = _truth(observations=[*_meter(1000.0, 1092.0), *flows])
+    assert truth.measurement["conflict"] is None
+
+
+def test_overrun_is_recorded_and_surfaced_not_blocked():
+    truth = _truth(observations=_meter(1000.0, 1150.0))  # 150 m3 against 100 planned
+    assert truth.status == "verified" and truth.actual_volume_m3 == pytest.approx(150.0)
+    assert truth.measurement["overrun_m3"] == pytest.approx(50.0)
+    assert "OVERRUN_ABOVE_PLAN" in truth.limitations
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "m3"),
+    [
+        (2.0, "m3", 2.0),
+        (2500.0, "L", 2.5),
+        (2500.0, "litre", 2.5),
+        (100.0, "gal_us", 0.3785411784),
+        (100.0, "gal_imp", 0.454609),
+    ],
+)
+def test_meter_units_are_explicit(value, unit, m3):
+    assert aa.meter_volume_to_m3(value, unit) == pytest.approx(m3)
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "lps"),
+    [
+        (2.0, "lps", 2.0),
+        (2.0, "L/s", 2.0),
+        (36.0, "m3/h", 10.0),
+        (60.0, "gpm_us", 3.785411784),
+        (60.0, "gpm_imp", 4.54609),
+    ],
+)
+def test_flow_units_are_explicit(value, unit, lps):
+    assert aa.flow_rate_to_lps(value, unit) == pytest.approx(lps)
+
+
+@pytest.mark.parametrize(
+    ("unit", "reason"),
+    [
+        ("gal", "METER_VOLUME_UNIT_AMBIGUOUS:gal"),
+        ("ft3", "METER_VOLUME_UNIT_UNKNOWN:ft3"),
+        ("", "METER_VOLUME_UNIT_UNKNOWN:-"),
+    ],
+)
+def test_unknown_or_ambiguous_volume_unit_is_refused(unit, reason):
+    with pytest.raises(ValueError, match=reason):
+        aa.meter_volume_to_m3(1.0, unit)
+
+
+def test_unknown_flow_unit_is_refused():
+    with pytest.raises(ValueError, match="FLOW_RATE_UNIT_AMBIGUOUS:gpm"):
+        aa.flow_rate_to_lps(1.0, "gpm")
+    with pytest.raises(ValueError, match="FLOW_RATE_UNIT_UNKNOWN:cfs"):
+        aa.flow_rate_to_lps(1.0, "cfs")
+
+
+def test_meter_observation_unit_is_m3_only():
+    with pytest.raises(ValueError, match="AS_APPLIED_OBSERVATION_UNIT_MISMATCH"):
+        _obs(aa.METER_OBSERVATION_TYPE, 0, 1.0, 1, unit="L")
+
+
+def test_quality_is_digest_bound():
+    measured = _truth(observations=_meter(1000.0, 1090.0))
+    again = _truth(observations=_meter(1000.0, 1090.0))
+    flows = [_obs("flow", m, 50.0, 30 + m) for m in (5, 10, 20, 25)]
+    derived = _truth(observations=flows)  # also 90 m3, but derived
+    assert measured.as_applied_digest == again.as_applied_digest
+    assert derived.actual_volume_m3 == pytest.approx(measured.actual_volume_m3)
+    assert derived.as_applied_digest != measured.as_applied_digest
+
+
+def test_swept_controller_truth_names_its_quality():
+    # The M2.11 contract is unchanged; its flow x runtime volume is labelled derived.
+    plan = _plan(volume=60.0, area=5.0)
+    receipts = [_receipt("running", 0, 1), _receipt("completed", 22, 2)]
+    observations = [
+        _obs("flow", 5, 50.0, 3),
+        _obs("pressure", 6, 2.5, 4, unit="bar"),
+        _obs("runtime", 7, 20.0, 5, unit="minutes"),
+        _obs("position", 8, 0.0, 6, unit="percent"),
+        _obs("position", 9, 100.0, 7, unit="percent"),
+    ]
+    truth = aa.build_canonical_as_applied_irrigation_truth(
+        plan=plan, receipts=receipts, observations=observations, now=T0 + timedelta(minutes=25)
+    )
+    assert truth.status == "verified"
+    assert truth.volume_quality == aa.VOLUME_QUALITY_DERIVED
+
+
+# ── review of #2010: one series per meter, tight and exclusive brackets, real flow coverage ──
+
+
+def test_two_meters_are_never_merged_into_one_series():
+    # Review L1: meter A 1000 before, meter B 5000 after read as 4000 m3 measured.
+    truth = _truth(
+        observations=[
+            _obs(aa.METER_OBSERVATION_TYPE, -5, 1000.0, 10, device="wmA"),
+            _obs(aa.METER_OBSERVATION_TYPE, 35, 5000.0, 11, device="wmB"),
+        ]
+    )
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert truth.actual_volume_m3 is None
+    assert "METER_SERIES_AMBIGUOUS" in truth.limitations
+
+
+def test_a_bracket_hours_away_is_not_a_measurement():
+    # Review P8: readings ~6 h either side of a 30-minute run bracket other water.
+    truth = _truth(
+        observations=[
+            _obs(aa.METER_OBSERVATION_TYPE, -355, 0.0, 10),
+            _obs(aa.METER_OBSERVATION_TYPE, 385, 900.0, 11),
+        ]
+    )
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert {"METER_START_READING_REQUIRED", "METER_END_READING_REQUIRED"} <= set(truth.limitations)
+
+
+def test_a_bracket_spanning_another_run_is_not_booked_twice():
+    # Review P2/L2: readings at -5 and 75 span run A (0-30) and run B (40-70).
+    obs = [
+        _obs(aa.METER_OBSERVATION_TYPE, -5, 1000.0, 10),
+        _obs(aa.METER_OBSERVATION_TYPE, 75, 1200.0, 11),
+    ]
+    run_b = [_receipt("running", 40, 31), _receipt("completed", 70, 32)]
+    a = aa.build_fixed_block_as_applied_truth(
+        plan=_plan(),
+        receipts=CONFIRMED,
+        observations=obs,
+        now=NOW + timedelta(hours=2),
+        other_run_intervals=[(T0 + timedelta(minutes=40), T0 + timedelta(minutes=70))],
+    )
+    b = aa.build_fixed_block_as_applied_truth(
+        plan=_plan(),
+        receipts=run_b,
+        observations=obs,
+        now=NOW + timedelta(hours=2),
+        other_run_intervals=[(T0, T0 + timedelta(minutes=30))],
+    )
+    assert a.volume_quality == b.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+
+
+def test_a_reading_between_two_runs_splits_the_water_once():
+    # A reading between A's close and B's open ends A and starts B: the total is counted once.
+    obs = [
+        _obs(aa.METER_OBSERVATION_TYPE, -5, 1000.0, 10),
+        _obs(aa.METER_OBSERVATION_TYPE, 35, 1090.0, 11),
+        _obs(aa.METER_OBSERVATION_TYPE, 75, 1200.0, 12),
+    ]
+    a = aa.build_fixed_block_as_applied_truth(
+        plan=_plan(),
+        receipts=CONFIRMED,
+        observations=obs,
+        now=NOW + timedelta(hours=2),
+        other_run_intervals=[(T0 + timedelta(minutes=40), T0 + timedelta(minutes=70))],
+    )
+    b = aa.build_fixed_block_as_applied_truth(
+        plan=_plan(),
+        receipts=[_receipt("running", 40, 31), _receipt("completed", 70, 32)],
+        observations=obs,
+        now=NOW + timedelta(hours=2),
+        other_run_intervals=[(T0, T0 + timedelta(minutes=30))],
+    )
+    assert a.volume_quality == b.volume_quality == aa.VOLUME_QUALITY_MEASURED
+    assert a.actual_volume_m3 + b.actual_volume_m3 == pytest.approx(200.0)
+
+
+def test_one_flow_sample_is_not_derived():
+    # Review P6: one sample at the open, extrapolated over 30 minutes.
+    truth = _truth(observations=[_obs("flow", 0, 50.0, 51)])
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert "FLOW_SAMPLES_INSUFFICIENT" in truth.limitations
+
+
+def test_flow_samples_bunched_at_one_end_are_not_derived():
+    truth = _truth(observations=[_obs("flow", m, 50.0, 60 + m) for m in (1, 2, 3)])
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert "FLOW_SAMPLES_INSUFFICIENT" in truth.limitations
+
+
+def test_flow_from_two_devices_is_ambiguous():
+    flows = [
+        _obs("flow", m, 50.0, 61 + m, device="fA" if m < 15 else "fB") for m in (5, 10, 20, 25)
+    ]
+    truth = _truth(observations=flows)
+    assert "FLOW_SERIES_AMBIGUOUS" in truth.limitations
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+
+
+@pytest.mark.parametrize(
+    ("meter_m3", "flow_m3", "conflict"),
+    [(100.0, 117.5, True), (117.5, 100.0, False), (100.0, 85.0, False), (100.0, 84.0, True)],
+)
+def test_conflict_is_measured_against_the_meter(meter_m3, flow_m3, conflict):
+    lps = flow_m3 / (30 * 0.06)
+    obs = [
+        _obs(aa.METER_OBSERVATION_TYPE, -1, 0.0, 41),
+        _obs(aa.METER_OBSERVATION_TYPE, 31, meter_m3, 42),
+        *[_obs("flow", m, lps, 43 + m) for m in (5, 10, 20, 25)],
+    ]
+    truth = _truth(observations=obs)
+    assert truth.actual_volume_m3 == pytest.approx(meter_m3)
+    assert (truth.measurement["conflict"] is not None) is conflict
+
+
+def test_valve_profile_is_digest_bound_and_swept_digest_unchanged():
+    swept = _plan()
+    valve = aa.build_authorized_irrigation_plan(
+        **{
+            k: v
+            for k, v in swept.to_dict().items()
+            if k not in {"plan_digest", "application_profile"}
+        },
+        application_profile=aa.PROFILE_FIXED_BLOCK_VALVE,
+    )
+    assert valve.plan_digest != swept.plan_digest
+    assert swept.application_profile == aa.PROFILE_SWEPT_CONTROLLER
+    with pytest.raises(ValueError, match="APPLICATION_PROFILE_INVALID"):
+        aa.build_authorized_irrigation_plan(
+            **{
+                k: v
+                for k, v in swept.to_dict().items()
+                if k not in {"plan_digest", "application_profile"}
+            },
+            application_profile="pivot",
+        )
+
+
+def test_a_bracket_inside_the_tolerance_that_spans_a_short_run_is_unreliable():
+    # Run B (32-36) sits between A's close (30) and A's end reading (39): A's delta holds B's water.
+    obs = [
+        _obs(aa.METER_OBSERVATION_TYPE, -2, 1000.0, 10),
+        _obs(aa.METER_OBSERVATION_TYPE, 39, 1100.0, 11),
+    ]
+    truth = aa.build_fixed_block_as_applied_truth(
+        plan=_plan(),
+        receipts=CONFIRMED,
+        observations=obs,
+        now=NOW,
+        other_run_intervals=[(T0 + timedelta(minutes=32), T0 + timedelta(minutes=36))],
+    )
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert "METER_BRACKET_SPANS_ANOTHER_RUN" in truth.limitations
+
+
+def test_a_meter_reading_with_no_identified_device_is_not_a_measurement():
+    # Review P1: two readings with no device identity may come from two meters.
+    def bare(minutes, value, seq):
+        return aa.build_as_applied_observation(
+            tenant_id=TENANT,
+            field_id="f1",
+            machine_id=MACHINE,
+            controller_id=CONTROLLER,
+            execution_plan_id="plan-1",
+            observation_type=aa.METER_OBSERVATION_TYPE,
+            sequence_number=seq,
+            observed_at=T0 + timedelta(minutes=minutes),
+            value=value,
+            unit="m3",
+            source_message_id=f"m{seq}",
+            payload_digest=D,
+        )
+
+    truth = _truth(observations=[bare(-5, 100.0, 11), bare(35, 5000.0, 12)])
+    assert truth.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    assert "METER_SERIES_UNIDENTIFIED" in truth.limitations
+
+
+def test_flow_needs_two_samples_in_each_half_of_the_interval():
+    # Review c02/P4: two samples at the two ends of the first half are not the whole run.
+    first_half = _truth(observations=[_obs("flow", m, 50.0, 70 + m) for m in (1, 14)])
+    assert first_half.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    one_per_half = _truth(observations=[_obs("flow", m, 50.0, 70 + m) for m in (1, 16)])
+    assert one_per_half.volume_quality == aa.VOLUME_QUALITY_PROVISIONAL
+    both = _truth(observations=[_obs("flow", m, 50.0, 70 + m) for m in (1, 14, 16, 29)])
+    assert both.volume_quality == aa.VOLUME_QUALITY_DERIVED
+
+
+def test_a_zero_meter_against_measured_flow_is_a_named_conflict():
+    # K16: the meter did not move while flow was measured: unbounded gap, named, meter kept.
+    flows = [_obs("flow", m, 50.0, 80 + m) for m in (5, 10, 20, 25)]
+    truth = _truth(observations=[*_meter(1000.0, 1000.0), *flows])
+    assert truth.volume_quality == aa.VOLUME_QUALITY_MEASURED
+    assert truth.actual_volume_m3 == pytest.approx(0.0)
+    conflict = truth.measurement["conflict"]
+    assert conflict is not None and conflict["relative_gap_to_meter"] is None
+    assert "METER_FLOW_TIME_CONFLICT_METER_WINS" in truth.limitations
+
+
+def test_command_open_intervals_pair_acks_and_skip_the_own_plan():
+    import api.irrigation_closed_loop_runtime as rt
+
+    def cmd(verb, minute, payload=None):
+        return {
+            "command": verb,
+            "payload": payload or {},
+            "device_acked_at": T0 + timedelta(minutes=minute),
+        }
+
+    commands = [
+        cmd("open", 0, {"execution_plan_id": "own", "duration_sec": 1800}),
+        cmd("close", 30, {"execution_plan_id": "own"}),
+        cmd("open", 32, {"execution_plan_id": "b", "duration_sec": 1800}),
+        cmd("close", 62, {"execution_plan_id": "b"}),
+        cmd("open", 100, {"duration_sec": 120}),  # manual, closed by its own timer
+        cmd("open", 200),  # no duration: the device's fail-safe maximum
+    ]
+    assert rt.command_open_intervals(commands, own_plan_id="own") == [
+        (T0 + timedelta(minutes=32), T0 + timedelta(minutes=62)),
+        (T0 + timedelta(minutes=100), T0 + timedelta(minutes=102)),
+        (T0 + timedelta(minutes=200), T0 + timedelta(minutes=230)),
+    ]

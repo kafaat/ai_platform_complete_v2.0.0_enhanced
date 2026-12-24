@@ -219,7 +219,73 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
             LEDGER_CHAIN_WINDOW,
         )
         status = ledger_chain_applied_water_status([dict(r) for r in chain])
+    if (
+        status == APPLIED_WATER_RECORDED
+        and (await provisional_automatic_runs(conn, field_id))["blocking"]
+    ):
+        # A device-confirmed automatic run whose water is still an estimate: irrigation happened
+        # and its amount is unknown. The balance lacks it, so it is an upper bound until the
+        # measurement is booked (APPLIED-IRRIGATION-NEVER-MEASURED-01).
+        status = APPLIED_WATER_VOLUME_UNTRACKED
     return status
+
+
+# v316 may not be applied yet: probe the column first, so the read never aborts the caller's
+# transaction on a database without it (and then there is no automatic run to find).
+_V316_PROFILE_COLUMN_SQL = (
+    "SELECT 1 AS present FROM information_schema.columns"
+    " WHERE table_name = 'as_applied_irrigation_runs' AND column_name = 'application_profile'"
+)
+#: How long an unmeasured automatic run holds the field's applied water at ``volume_untracked``.
+#: After it the run is carried as "unmeasured, upper-bound estimate" (named, not blocking): a
+#: run that ended on the device's own timer has no confirmed close and may never be measured,
+#: and it must not freeze the field's recommendation for a season.
+PROVISIONAL_RUN_BLOCKING_HOURS = 72
+#: Valve runs with a device-confirmed open whose water is not booked ('reconciled' only — a
+#: 'persisted' reconciliation is verified water that did NOT enter the balance). A run stops
+#: blocking once (a) its water is booked, (b) the ledger re-anchors after it (a person's entry,
+#: a zero depletion or a bootstrap row dated after the run, the chain's own anchor rule), or
+#: (c) PROVISIONAL_RUN_BLOCKING_HOURS have passed; (b) and (c) leave it listed as carried.
+_PROVISIONAL_AUTOMATIC_RUNS_SQL = (
+    "SELECT r.execution_plan_id, c.opened,"
+    " c.opened >= now() - make_interval(hours => $2) AS recent,"
+    " EXISTS (SELECT 1 FROM water_ledger l WHERE l.field_id = r.field_id"
+    " AND l.ledger_date > (c.opened AT TIME ZONE $3)::date"
+    " AND (l.created_by IS DISTINCT FROM $4 OR l.depletion_mm <= 0"
+    " OR l.decision LIKE '%bootstrap_assumed_field_capacity%')) AS anchored"
+    " FROM as_applied_irrigation_runs r"
+    " JOIN LATERAL (SELECT min(x.observed_at) AS opened FROM as_applied_irrigation_receipts x"
+    " WHERE x.run_id = r.id AND x.tenant_id = r.tenant_id"
+    " AND x.state IN ('accepted', 'running')) c ON c.opened IS NOT NULL"
+    " WHERE r.field_id = $1 AND r.application_profile = 'fixed_block_valve'"
+    " AND NOT EXISTS (SELECT 1 FROM irrigation_water_ledger_reconciliations w"
+    " WHERE w.run_id = r.id AND w.tenant_id = r.tenant_id AND w.status = 'reconciled')"
+    " ORDER BY r.execution_plan_id"
+)
+
+
+async def provisional_automatic_runs(conn, field_id) -> dict[str, list[str]]:
+    """The field's automatic runs whose applied water is still provisional.
+
+    ``blocking``: recent and not re-anchored — the balance is an upper bound because of them.
+    ``carried_unmeasured``: older or re-anchored — named as unmeasured estimates, not blocking.
+    """
+    out: dict[str, list[str]] = {"blocking": [], "carried_unmeasured": []}
+    if not await conn.fetch(_V316_PROFILE_COLUMN_SQL):  # no row: v316 not applied
+        return out
+    from api.water_ledger_compute import ledger_timezone
+
+    rows = await conn.fetch(
+        _PROVISIONAL_AUTOMATIC_RUNS_SQL,
+        field_id,
+        PROVISIONAL_RUN_BLOCKING_HOURS,
+        ledger_timezone(),
+        AUTO_CREATED_BY,
+    )
+    for r in rows:
+        key = "blocking" if r["recent"] and not r["anchored"] else "carried_unmeasured"
+        out[key].append(str(r["execution_plan_id"]))
+    return out
 
 
 #: Decisions the as-applied writers stored on rows they took before they wrote as reports.
