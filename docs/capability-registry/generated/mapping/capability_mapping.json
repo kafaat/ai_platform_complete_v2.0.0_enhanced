@@ -392,7 +392,7 @@
       ],
       "routes": [
         {
-          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:2824",
+          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:2827",
           "score": 8
         },
         {
@@ -14229,11 +14229,11 @@
           "score": 20
         },
         {
-          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:372",
+          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:302",
           "score": 20
         },
         {
-          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:183",
+          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:110",
           "score": 20
         }
       ],
@@ -14300,7 +14300,7 @@
           "score": 20
         },
         {
-          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:730",
+          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:660",
           "score": 20
         },
         {
@@ -85745,22 +85745,22 @@
         {
           "source": "services/actuator-service/actuator_runtime.py",
           "kind": "loader",
-          "line": 160
+          "line": 161
         },
         {
           "source": "services/actuator-service/cmd_signing_v2.py",
           "kind": "import",
-          "line": 2706
+          "line": 2709
         },
         {
           "source": "services/actuator-service/routers/commands.py",
           "kind": "import",
-          "line": 729
+          "line": 732
         },
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 2823
+          "line": 2826
         }
       ],
       "unresolved": []

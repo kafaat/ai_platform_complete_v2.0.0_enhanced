@@ -5152,6 +5152,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://iot_devices",
+      "to": "db://iot_devices",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/decision_confidence.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -5173,16 +5183,6 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/devices.py",
-      "from": "sahool-platform",
-      "from_kind": "component",
-      "protocol": "postgres",
-      "relation": "READS",
-      "resource": "db://iot_devices",
-      "to": "db://iot_devices",
-      "to_kind": "resource"
-    },
-    {
-      "evidence": "services/sahool-platform/api/routers/internal_service.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",

@@ -3004,7 +3004,7 @@
       "kind": "lineage_stage",
       "stage": "request",
       "order": 7,
-      "evidence_count": 53,
+      "evidence_count": 54,
       "owners": [
         "actuator-service",
         "database",
@@ -3059,6 +3059,7 @@
         "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
         "services/sahool-platform/api/irrigation_execution_request_port.py",
         "services/sahool-platform/api/irrigation_reservation_adapter.py",
+        "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/routers/decision_review.py",
         "services/sahool-platform/api/routers/internal_service.py",
@@ -4265,6 +4266,7 @@
         "services/raster-service/follow_up_runtime.py",
         "services/raster-service/routers/follow_up.py",
         "services/sahool-platform/api/decision_service_client.py",
+        "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/routers/decision_review.py",
         "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
@@ -4275,7 +4277,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 333,
-      "target_evidence_count": 53,
+      "target_evidence_count": 54,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4315,7 +4317,7 @@
         "services/vegetation-analysis-service/post_execution_bridge.py",
         "services/vegetation-analysis-service/routers/outcomes.py"
       ],
-      "source_evidence_count": 53,
+      "source_evidence_count": 54,
       "target_evidence_count": 64,
       "static_supported": true,
       "runtime_verified": false
@@ -4411,5 +4413,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "ba424c142fd63925cc3229567d499d8ed936b24a753c962f98f9c55e4061b3a4"
+  "content_sha256": "d28d30f358899f1ecdb242e2e6c7510e7bbd2bbef931502bed160e412a966046"
 }
