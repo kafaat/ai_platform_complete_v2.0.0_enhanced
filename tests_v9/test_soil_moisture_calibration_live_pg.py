@@ -17,6 +17,7 @@ import os
 import sys
 import uuid
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -907,6 +908,69 @@ async def test_the_volume_of_an_aborted_valve_run_is_water_the_ledger_lacks():
         assert await _anchored(live) == (False, "irrigation_time_unknown")
 
 
+async def test_a_run_across_midnight_is_booked_only_in_its_own_start_days_figure():
+    """Through the owner. The 19th at 23:00 to the 20th at 17:00, 30 mm, asked on the 21st."""
+
+    async def lacking(live):
+        day = (live.tenant, live.field, LEDGER_DAY, TZ)
+        window, _water = await _module()._anchor_window(live.admin, day)
+        assert window.why_not is None and window.not_before == _at("17:00")
+        return window.unbooked
+
+    figure = (
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, irrigation_mm, created_by)"
+        " VALUES ($1::uuid, $2, $3, 30, 'water-balance-auto')"
+    )
+    async with _Measured() as live:
+        await live.valve(_at("23:00", 19), _at("17:00"), mm=30)
+        assert await lacking(live)  # no row that day
+        stranger = str(uuid.uuid4())
+        await live.admin.execute(figure, stranger, live.field, _at("00:00", 19).date())
+        assert await lacking(live)  # another tenant's figure is not this field's
+        await live.admin.execute("DELETE FROM water_ledger WHERE field_id = $1", live.field)
+        await live.admin.execute(figure, live.tenant, live.field, _at("00:00", 19).date())
+        assert not await lacking(live)
+        await live.valve(_at("05:00", 19), _at("06:00", 19), mm=5, tenant=stranger)
+        assert not await lacking(live)
+        # Aden is UTC+3: 01:00 is still the 18th in UTC, and the 19th's figure must hold it too.
+        await live.valve(_at("01:00", 19), _at("02:00", 19), mm=5)
+        assert await lacking(live)
+
+
+@pytest.mark.parametrize(
+    "mm,created_by,reporter,missing",
+    [
+        # 0.7 + 0.1 is just under 0.8 in floating point: the same water.
+        (0.7 + 0.1, "water-balance-auto", None, False),
+        (0.79, "water-balance-auto", None, True),
+        # A figure nobody made from these runs may be other water, however large it is.
+        (40.0, "water-balance-auto", "farmer-1", True),
+        (40.0, "farmer-1", None, True),
+        (40.0, None, None, True),
+    ],
+)
+async def test_a_run_across_midnight_is_booked_only_by_the_workers_own_figure(
+    mm, created_by, reporter, missing
+):
+    """Aden is UTC+3: the first run starts at 01:00 on the 19th, still the 18th in UTC."""
+    async with _Measured() as live:
+        await live.valve(_at("01:00", 19), _at("17:00"), mm=Decimal("0.7"))
+        await live.valve(_at("05:00", 19), _at("06:00", 19), mm=Decimal("0.1"))
+        await live.admin.execute(
+            "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, irrigation_mm,"
+            " created_by, irrigation_reported_by) VALUES ($1::uuid, $2, $3, $4, $5, $6)",
+            live.tenant,
+            live.field,
+            _at("00:00", 19).date(),
+            mm,
+            created_by,
+            reporter,
+        )
+        day = (live.tenant, live.field, LEDGER_DAY, TZ)
+        window, _water = await _module()._anchor_window(live.admin, day)
+        assert window.not_before == _at("17:00") and window.unbooked is missing
+
+
 async def test_another_tenants_runs_are_out_without_relying_on_rls(monkeypatch):
     async with _Measured() as live, _Measured() as other:
         other.field = live.field
@@ -1042,6 +1106,75 @@ async def test_a_failed_read_keeps_the_start_and_what_it_said_of_the_rain(monkey
             "calibrated_sensor_not_checked:sensor_read_failed:RuntimeError",
             "calibrated_day_rain_unknown",
         ]
+
+
+async def test_a_start_is_kept_when_the_water_of_the_day_before_cannot_be_read(monkeypatch):
+    """Every pass over a day may be its last: the start is in today's row, and it stays."""
+    async with _Measured() as live:
+        _dr, first = await live.prior()
+        await live.admin.execute(
+            "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, decision, created_by)"
+            " VALUES ($1::uuid, $2, $3, $4, 'water-balance-auto')",
+            live.tenant,
+            live.field,
+            LEDGER_DAY,
+            "auto:prior_depletion_from_calibrated_sensor;" + ";".join(first["day_notes"]),
+        )
+        monkeypatch.setattr(
+            _module(), "YESTERDAY_BOOKED_WATER_SQL", "SELECT $1::uuid, $2::text, $3::date, 1 / 0"
+        )
+        dr, trace = await live.prior()
+        assert (dr, trace["reason"]) == (57.0, "stored_start_kept")
+        assert trace["day_notes"][1:] == [
+            "calibrated_sensor_not_checked:sensor_read_failed:DivisionByZeroError",
+            "calibrated_day_rain_unknown",
+        ]
+
+
+async def test_a_failed_read_keeps_only_this_tenants_start(monkeypatch):
+    """Through the owner, so RLS does not hide what the query forgot to filter."""
+
+    async def fails(*_args):
+        raise RuntimeError("read failed")
+
+    async with _Measured() as live:
+        _dr, first = await live.prior()
+        monkeypatch.setattr(_module(), "_calibrated_sensor_prior", fails)
+        await live.admin.execute(
+            "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, decision, created_by)"
+            " VALUES ($1::uuid, $2, $3, $4, 'water-balance-auto')",
+            str(uuid.uuid4()),
+            live.field,
+            LEDGER_DAY,
+            "auto:prior_depletion_from_calibrated_sensor;" + ";".join(first["day_notes"]),
+        )
+        dr, trace = await _prior(live.tenant, live.field, dsn=ADMIN)
+        assert (dr, trace["refusal"]) == (None, "sensor_read_failed:RuntimeError")
+
+
+async def test_a_day_whose_own_row_cannot_be_read_does_not_cost_the_transaction():
+    """Both reads fail in the database; the caller's transaction must still write the day."""
+
+    async def go(app):
+        # Shadows the real table for this session only: every read of it fails.
+        await app.execute("CREATE TEMP TABLE water_ledger (nothing int) ON COMMIT DROP")
+        out = await _module().calibrated_sensor_prior(
+            app,
+            tenant_id=live.tenant,
+            field_id=live.field,
+            ledger_date=LEDGER_DAY,
+            ledger_tz=TZ,
+            zone=ZONE,
+        )
+        return out, await app.fetchval("SELECT 1")
+
+    async with _Measured() as live:
+        (dr, trace), alive = await live.as_app(go)
+        assert (dr, trace["refusal"], alive) == (
+            None,
+            "sensor_read_failed:UndefinedColumnError",
+            1,
+        )
 
 
 # ── the farm operations ledger: a day, no time ──

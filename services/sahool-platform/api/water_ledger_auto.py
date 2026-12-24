@@ -122,6 +122,20 @@ _BOOTSTRAP_NOTE = "bootstrap_assumed_field_capacity"
 #: start itself is stored beside it (``water_ledger_inputs.CALIBRATED_START_NOTE``).
 CALIBRATED_ANCHOR_NOTE = "prior_depletion_from_calibrated_sensor"
 
+#: ``calibrated_sensor_not_checked:<reason>``: the day keeps the start an earlier pass measured,
+#: and the evidence behind it could not be read again. It is a limit of the balance like those of
+#: ``_BIASING_ASSUMPTIONS`` and lowers the confidence as they do; it carries its reason, so it is
+#: matched by its first part.
+CALIBRATED_NOT_CHECKED_NOTE = "calibrated_sensor_not_checked"
+
+#: The reading behind the day's start was withdrawn and nothing better is stored. The error of
+#: that balance has no known direction: it is not an upper bound, and its zero is not exact.
+DIRECTION_UNKNOWN_NOTE = "depletion_direction_unknown"
+
+
+def start_not_checked(notes) -> bool:
+    return any(note.partition(":")[0] == CALIBRATED_NOT_CHECKED_NOTE for note in notes)
+
 
 def applied_water_status(notes) -> str:
     """حالةُ الماء المضاف من أعلام القيد — مشتقّةٌ من ``notes`` لا من قائمةٍ ثانية.
@@ -187,6 +201,8 @@ def ledger_chain_applied_water_status(rows) -> str | None:
     for row in rows:
         notes = ledger_notes_from_decision(row.get("decision"))
         depletion = row.get("depletion_mm")
+        if notes is not None and DIRECTION_UNKNOWN_NOTE in notes:
+            return APPLIED_WATER_INHERITED_UNKNOWN  # no known beginning, whatever its figure
         if notes is None or (depletion is not None and float(depletion) <= 0.0):
             return APPLIED_WATER_RECORDED
         if applied_water_status(notes) != APPLIED_WATER_RECORDED:
@@ -576,7 +592,7 @@ def compute_daily_ledger_entry(
         # إلى المجموعة يُخفَّض أثرُه تلقائيّاً، ولا يُنسى سطرٌ ثانٍ يُحدَّث معه.
         "confidence": (
             CONFIDENCE_BOOTSTRAP
-            if (bootstrap or _BIASING_ASSUMPTIONS.intersection(notes))
+            if (bootstrap or _BIASING_ASSUMPTIONS.intersection(notes)) or start_not_checked(notes)
             else CONFIDENCE_AUTO
         ),
         "notes": notes,
