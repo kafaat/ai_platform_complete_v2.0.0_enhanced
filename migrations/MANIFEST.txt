@@ -963,6 +963,9 @@ v318_event_identity_and_trace_threads.sql
 #   in_progress/cancelled, version, who/when, actuals and an append-only input journal (one
 #   completion, then corrections); a guard trigger refuses illegal moves. No row rewritten. Before v240.
 v319_activity_lifecycle.sql
+# v320: corrective findings from reviewed inspection evidence, the farm asset register and as-built
+#   records (owner field-management-service, ADR-0057). Needs v287, v292, v295 and v185.
+v320_corrective_findings_assets_as_built.sql
 # v309: weather registrations unique per (cell, field), so per tenant; the answer no longer
 #   reveals another tenant's cell (lab receipt 1875-v2). Drops the per-cell PK and the cache FK;
 #   no row rewritten, v73 RLS unchanged and FORCE'd. Catalog-checked, re-run safe. Before v240.
@@ -973,7 +976,7 @@ v309_weather_registration_per_tenant.sql
 v316_automatic_as_applied_producer.sql
 # v321: measured flow of one valve and the soak an agronomist set for a field, as events in v186's
 #   commissioning tests (ADR-0060); irrigation_valves.binding_changed_at. Additive; no new table or
-#   writer; RLS unchanged. v320 is reserved for Farmland wave 5. Before v240.
+#   writer; RLS unchanged. Before v240.
 v321_valve_flow_and_field_soak_records.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).

@@ -232,7 +232,10 @@ def _run_runtime(monkeypatch, inp: dict) -> dict:
         monkeypatch.setattr(
             envelope,
             "gate_generation",
-            lambda _env, *, external: {"decision": envelope.DECISION_ALLOWED, "reason": "golden"},
+            lambda _env, *, external, provider, model: {
+                "decision": envelope.DECISION_ALLOWED,
+                "reason": "golden",
+            },
         )
         monkeypatch.setattr(runtime.ai_generation, "generate", AsyncMock(return_value=generated))
     else:

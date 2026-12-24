@@ -1,5 +1,5 @@
 {
-  "edge_count": 1420,
+  "edge_count": 1445,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -682,7 +682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:4281",
+      "evidence": "services/actuator-service/actuator_runtime.py:4290",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -1322,6 +1322,66 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://asset_as_built_versions",
+      "to": "db://asset_as_built_versions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_corrective_findings.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://corrective_finding_events",
+      "to": "db://corrective_finding_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_corrective_findings.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://corrective_findings",
+      "to": "db://corrective_findings",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://equipment",
+      "to": "db://equipment",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_corrective_findings.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://equipment_maintenance",
+      "to": "db://equipment_maintenance",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_scope.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farm_access_grants",
+      "to": "db://farm_access_grants",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/field-management-service/fm_verification_store.py",
       "from": "field-management-service",
       "from_kind": "component",
@@ -1332,6 +1392,36 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farm_asset_revisions",
+      "to": "db://farm_asset_revisions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_corrective_findings.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farm_assets",
+      "to": "db://farm_assets",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farm_assets",
+      "to": "db://farm_assets",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/field-management-service/fm_task_costs.py",
       "from": "field-management-service",
       "from_kind": "component",
@@ -1339,6 +1429,16 @@
       "relation": "READS",
       "resource": "db://farm_ledger_entries",
       "to": "db://farm_ledger_entries",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_scope.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farms",
+      "to": "db://farms",
       "to_kind": "resource"
     },
     {
@@ -1419,6 +1519,26 @@
       "relation": "READS",
       "resource": "db://field_tasks",
       "to": "db://field_tasks",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_scope.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
       "to_kind": "resource"
     },
     {
@@ -1492,6 +1612,26 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/field-management-service/fm_corrective_findings.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://inspection_evidence_versions",
+      "to": "db://inspection_evidence_versions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://inspection_evidence_versions",
+      "to": "db://inspection_evidence_versions",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/field-management-service/fm_task_inspection.py",
       "from": "field-management-service",
       "from_kind": "component",
@@ -1509,6 +1649,56 @@
       "relation": "READS",
       "resource": "db://inspection_handoffs",
       "to": "db://inspection_handoffs",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_hydraulic_nodes",
+      "to": "db://irrigation_hydraulic_nodes",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_machines",
+      "to": "db://irrigation_machines",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_pumps",
+      "to": "db://irrigation_pumps",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_system_specifications",
+      "to": "db://irrigation_system_specifications",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://irrigation_wells",
+      "to": "db://irrigation_wells",
       "to_kind": "resource"
     },
     {
@@ -1679,6 +1869,16 @@
       "relation": "READS",
       "resource": "db://task_expense_links",
       "to": "db://task_expense_links",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_scope.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://users",
+      "to": "db://users",
       "to_kind": "resource"
     },
     {
@@ -3773,6 +3973,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/fields.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://farms",
+      "to": "db://farms",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/internal_service.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -8722,7 +8932,7 @@
       "to_kind": "resource"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:95",
+      "evidence": "nginx/nginx.unified.conf:94",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8732,27 +8942,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:104",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "/api/agriai/",
-      "to": "agriai-engine",
-      "to_kind": "component"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:450",
-      "from": "gateway:nginx",
-      "from_kind": "gateway",
-      "protocol": "http",
-      "relation": "ROUTES_TO",
-      "resource": "/api/agriai/",
-      "to": "agriai-engine",
-      "to_kind": "component"
-    },
-    {
-      "evidence": "nginx/nginx.v9.conf:446",
+      "evidence": "nginx/nginx.v9.conf:443",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8872,7 +9062,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:85",
+      "evidence": "nginx/nginx.unified.conf:84",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8882,7 +9072,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:118",
+      "evidence": "nginx/nginx.unified.conf:113",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8892,7 +9082,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:111",
+      "evidence": "nginx/nginx.unified.conf:106",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8932,7 +9122,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:130",
+      "evidence": "nginx/nginx.unified.conf:127",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8942,7 +9132,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:463",
+      "evidence": "nginx/nginx.v9.conf:459",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8962,7 +9152,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:136",
+      "evidence": "nginx/nginx.unified.conf:130",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -8972,7 +9162,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.v9.conf:467",
+      "evidence": "nginx/nginx.v9.conf:462",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -9082,7 +9272,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:98",
+      "evidence": "nginx/nginx.unified.conf:97",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -9202,7 +9392,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:57",
+      "evidence": "nginx/nginx.unified.conf:56",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -9212,7 +9402,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:125",
+      "evidence": "nginx/nginx.unified.conf:120",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -9222,7 +9412,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:81",
+      "evidence": "nginx/nginx.unified.conf:80",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -9262,7 +9452,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:64",
+      "evidence": "nginx/nginx.unified.conf:63",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -9272,7 +9462,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:68",
+      "evidence": "nginx/nginx.unified.conf:67",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -9282,7 +9472,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:74",
+      "evidence": "nginx/nginx.unified.conf:73",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -9292,7 +9482,7 @@
       "to_kind": "runtime_upstream"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:127",
+      "evidence": "nginx/nginx.unified.conf:124",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -9472,7 +9662,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:61",
+      "evidence": "nginx/nginx.unified.conf:60",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -9488,6 +9678,16 @@
       "protocol": "http",
       "relation": "ROUTES_TO",
       "resource": "/api/agent/",
+      "to": "supervisor-agent",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "nginx/nginx.v9.conf:448",
+      "from": "gateway:nginx",
+      "from_kind": "gateway",
+      "protocol": "http",
+      "relation": "ROUTES_TO",
+      "resource": "/api/agriai/",
       "to": "supervisor-agent",
       "to_kind": "component"
     },
@@ -9562,7 +9762,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "nginx/nginx.unified.conf:89",
+      "evidence": "nginx/nginx.unified.conf:88",
       "from": "gateway:nginx",
       "from_kind": "gateway",
       "protocol": "http",
@@ -10159,6 +10359,56 @@
       "relation": "WRITES",
       "resource": "db://odoo_sync_state",
       "to": "db://odoo_sync_state",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://asset_as_built_versions",
+      "to": "db://asset_as_built_versions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_corrective_findings.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://corrective_finding_events",
+      "to": "db://corrective_finding_events",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_corrective_findings.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://corrective_findings",
+      "to": "db://corrective_findings",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://farm_asset_revisions",
+      "to": "db://farm_asset_revisions",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_farm_assets.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://farm_assets",
+      "to": "db://farm_assets",
       "to_kind": "resource"
     },
     {
@@ -14220,15 +14470,15 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 797,
-    "ROUTES_TO": 87,
-    "WRITES": 461
+    "READS": 818,
+    "ROUTES_TO": 86,
+    "WRITES": 466
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
     "gateway": {
-      "component_targets": 77,
-      "observed": 87,
+      "component_targets": 76,
+      "observed": 86,
       "runtime_upstream_targets": 10
     },
     "nats": {
@@ -14237,8 +14487,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1260,
-      "resolved": 1258,
+      "observed": 1286,
+      "resolved": 1284,
       "unresolved_component_paths": 0
     }
   }

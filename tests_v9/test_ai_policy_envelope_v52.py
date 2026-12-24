@@ -260,3 +260,50 @@ def test_tool_loop_without_allow_list_is_backward_compatible():
         timestamp=_TS,
     )
     assert out["tool_calls"][0]["outcome"] == "executed"
+
+
+def test_platform_allowlists_compose_with_privacy_and_exact_model_identity():
+    env = BUILDER.build_ai_policy_envelope(
+        _TENANT,
+        {
+            "ai_generation_allowed": True,
+            "external_data_sharing_level": "full_external",
+            "allowed_providers": [" claude ", "tts:edge_tts"],
+            "allowed_models": ["model-A"],
+        },
+    )
+    assert env["external_tts_providers"] == ["edge_tts"]
+    assert (
+        PE.gate_generation(env, external=True, provider="anthropic", model="model-A")["decision"]
+        == PE.DECISION_ALLOWED
+    )
+    assert (
+        PE.gate_generation(env, external=False, provider="local", model="model-A")["reason"]
+        == PE.REASON_PROVIDER_NOT_ALLOWED
+    )
+    assert (
+        PE.gate_generation(env, external=True, provider="anthropic", model="model-a")["reason"]
+        == PE.REASON_MODEL_NOT_ALLOWED
+    )
+    env["allowed_providers"] = ["tts:edge_tts", "unknown"]
+    assert (
+        PE.gate_generation(env, external=False, provider="local", model="model-A")["reason"]
+        == PE.REASON_PROVIDER_NOT_ALLOWED
+    )
+
+
+def test_invalid_restrictions_and_unimplemented_redaction_deny_generation():
+    env = BUILDER.build_ai_policy_envelope(
+        _TENANT, {"ai_generation_allowed": True, "allowed_models": "fixture"}
+    )
+    assert env["ai_generation_allowed"] is False
+    env.update(
+        policy_mode="redacted_external", ai_generation_allowed=True, external_llm_allowed=True
+    )
+    env["allowed_models"] = [" "]
+    assert PE.validate_envelope(env) == (False, PE.REASON_ENVELOPE_MALFORMED)
+    env.update(allowed_models=[], redaction_profile="not-implemented")
+    assert (
+        PE.gate_generation(env, external=True, provider="anthropic", model="fixture")["reason"]
+        == PE.REASON_REDACTION_UNSUPPORTED
+    )

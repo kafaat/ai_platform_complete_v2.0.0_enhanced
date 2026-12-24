@@ -9,12 +9,14 @@ high,sahool-platform,function,_require_field_in_caller_tenant,services/sahool-pl
 high,sahool-platform,function,_min_conf,services/sahool-platform/core/crop_inference.py,42,0,review_before_delete,False,False,False
 high,sahool-platform,class,_Day,services/sahool-platform/tests/test_season_spatial_provenance.py,95,0,review_before_delete,False,False,False
 low,agriai-engine,function,_request_validation_error,services/agriai-engine/main.py,125,0,review_before_delete,False,True,False
+low,ai-agronomist,function,observe_advisor_request,services/ai_agronomist/main.py,127,0,review_before_delete,False,True,False
 low,auth,function,tenant_header_middleware,services/auth/main.py,432,0,review_before_delete,False,True,False
 low,decision-service,function,_service_token_guard,services/decision-service/main.py,181,0,review_before_delete,False,True,False
 low,decision-service,function,_require_live_when_certifying,services/decision-service/tests/test_eligibility_assessment_live_pg.py,119,0,review_before_delete,False,False,True
 low,decision-service,function,mirror_runtime,services/decision-service/tests/test_p4_decision_service_runtime.py,12,0,review_before_delete,False,False,True
 low,decision-service,function,_clean_policy_env,services/decision-service/tests/test_sod_single_operator_self_approval.py,32,0,review_before_delete,False,False,True
 low,decision-service,function,specialists,services/decision-service/tests/test_wx10_7_decision_review.py,569,0,review_before_delete,False,False,True
+low,field-management-service,function,_refused_request,services/field-management-service/main.py,51,0,review_before_delete,False,True,False
 low,guardrails-engine,function,invalid_request_handler,services/guardrails-engine/main.py,384,0,review_before_delete,False,True,False
 low,guardrails-engine,function,workflow_unavailable_handler,services/guardrails-engine/main.py,391,0,review_before_delete,False,True,False
 low,knowledge-graph,function,_validation_error,services/knowledge-graph/main.py,63,0,review_before_delete,False,True,False
@@ -72,7 +74,7 @@ medium,ai-agronomist,class,InMemoryFeedbackRepository,services/ai_agronomist/fee
 medium,ai-agronomist,function,new_feedback_id,services/ai_agronomist/feedback_repository.py,73,0,review_before_delete,False,False,False
 medium,ai-agronomist,function,select_backend_name,services/ai_agronomist/field_boundary_backends.py,317,0,review_before_delete,False,False,False
 medium,ai-agronomist,class,PolicyEngine,services/ai_agronomist/policy_engine.py,11,0,review_before_delete,False,False,False
-medium,ai-agronomist,function,tool_allowed,services/ai_agronomist/policy_envelope.py,190,0,review_before_delete,False,False,False
+medium,ai-agronomist,function,tool_allowed,services/ai_agronomist/policy_envelope.py,218,0,review_before_delete,False,False,False
 medium,auth,function,verify_recovery_code,services/auth/mfa_crypto.py,209,0,review_before_delete,False,False,False
 medium,auth,function,register_failure,services/auth/mfa_crypto.py,222,0,review_before_delete,False,False,False
 medium,auth,function,consume_refresh_token,services/auth/session_tokens.py,142,0,review_before_delete,False,False,False

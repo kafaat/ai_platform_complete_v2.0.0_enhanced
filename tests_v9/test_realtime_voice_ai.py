@@ -139,7 +139,7 @@ async def test_voice_rejects_external_resolved_provider(monkeypatch):
     monkeypatch.setattr(
         runtime.ai_generation,
         "resolve_generation",
-        lambda _: SimpleNamespace(provider="openrouter"),
+        lambda _: SimpleNamespace(provider="openrouter", model="deepseek/deepseek-chat"),
     )
     generate = AsyncMock()
     monkeypatch.setattr(runtime.ai_generation, "generate", generate)
