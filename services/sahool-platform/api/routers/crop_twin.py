@@ -29,6 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
+from api import farm_scope
 from api.api_models import KeepsUndeclaredKeys
 from api.crop_decision_bridge import submit_crop_decision_candidate
 from api.crop_twin import TwinDay, crop_twin_state
@@ -349,8 +350,11 @@ async def crop_decision_candidate_endpoint(
         raise HTTPException(
             status_code=422, detail="crop_intelligence unavailable — no candidate (fail-closed)"
         )
+    submit = submit_crop_decision_candidate
+    if req.submit:  # a preview writes nothing
+        submit = farm_scope.granted(user, submit, field_id=req.field_id)
     try:
-        return await submit_crop_decision_candidate(
+        return await submit(
             crop_intelligence,
             gdd_product=st.get("gdd_product"),
             # DECISION-CENTER-UNIFY-01: relay the spectral trust basis (server-authoritative

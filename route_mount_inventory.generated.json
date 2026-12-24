@@ -268,7 +268,7 @@
     "service": "supervisor-agent",
     "has_fastapi": true,
     "direct_routes": 0,
-    "router_routes": 11,
+    "router_routes": 12,
     "delegates_to_router_registry": true,
     "delegates_to_app_factory": false,
     "delegates_to_runtime_module": false,

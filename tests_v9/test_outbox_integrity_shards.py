@@ -1,8 +1,9 @@
-"""The outbox integrity step runs in two shards, and no case may fall between them.
+"""The steps of Integration Tests that run in shards: no case may fall between the shards.
 
-The step was 566 s of a 45-minute job. ci.yml now runs its
-file under xdist without one case, then that case alone. These tests collect the file with the
-step's own arguments, and measure ``tests_v9/required_passes.py``, which makes a short shard red.
+The outbox integrity step was 566 s of a 45-minute job: ci.yml runs its file under xdist without
+one case, then that case alone. The field task step runs its files under xdist. These tests
+collect the files with each step's own arguments, and measure ``tests_v9/required_passes.py``,
+which makes a short shard red.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -20,38 +22,52 @@ import yaml
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
-FILE = "tests_v9/test_outbox_event_integrity_live.py"
 
 
-def _pytest(*args: str, cwd: Path = ROOT, **extra: str) -> subprocess.CompletedProcess[str]:
+def _pytest(
+    *args: str, cwd: Path = ROOT, seconds: float = 90, **extra: str
+) -> subprocess.CompletedProcess[str]:
+    """Run pytest; one that hangs fails here, with the stack of every one of its processes."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("TEST_", "OUTBOX_", "PYTEST_"))}
-    return subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *args],
+    command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *args]
+    with subprocess.Popen(
+        command,
         cwd=cwd,
-        env={**env, "PYTHONPATH": str(ROOT), **extra},
-        capture_output=True,
+        env={**env, "PYTHONPATH": str(ROOT), "PYTHONFAULTHANDLER": "1", **extra},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
-        timeout=120,
-        check=False,
-    )
+        start_new_session=True,  # the xdist workers too: they hold the pipes open
+    ) as process:
+        try:
+            out, err = process.communicate(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGABRT)
+            try:
+                out, err = process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                out, err = process.communicate()
+            pytest.fail(f"PYTEST_HUNG: no result after {seconds} s: {command}\n{out}\n{err}")
+    return subprocess.CompletedProcess(command, process.returncode, out, err)
 
 
 def _collect(*selection: str) -> list[str]:
     done = _pytest("--collect-only", "-q", "-o", "addopts=", "-m", "integration", *selection)
-    ids = [line for line in done.stdout.splitlines() if line.startswith(FILE + "::")]
+    ids = [line for line in done.stdout.splitlines() if line.startswith("tests_v9/")]
     assert done.returncode == 0 and ids, done.stdout + done.stderr
     return ids
 
 
-def _step() -> dict:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-    (step,) = [
-        s
-        for s in workflow["jobs"]["integration-tests"]["steps"]
-        if s.get("name", "").startswith("Outbox event integrity across a broker outage")
-    ]
-    return step
+WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+JOB = yaml.safe_load(WORKFLOW)["jobs"]["integration-tests"]
+STEPS = {
+    " ".join(step["name"].split()[:3]): step
+    for step in JOB["steps"]
+    if "tests_v9.required_passes" in step.get("run", "")
+}
+each_step = pytest.mark.parametrize("name", STEPS)
 
 
 def _shards(run: str) -> list[list[str]]:
@@ -63,45 +79,121 @@ def _after(call: list[str], option: str) -> str:
     return call[call.index(option) + 1]
 
 
-def test_the_shards_together_are_the_whole_file_once_and_their_floors_are_exact():
-    together, alone = _shards(_step()["run"])
-    apart = _after(together, "--deselect")
-    first, second = _collect(FILE, "--deselect", apart), _collect(apart)
-    assert apart in alone and FILE in together
-    assert sorted(first + second) == sorted(_collect(FILE)), "a case runs twice or not at all"
-    assert int(_after(together, "--required-passes")) == len(first)
-    assert int(_after(alone, "--required-passes")) == len(second)
-    for call in (together, alone):
+def test_the_sharded_steps_are_found():
+    assert list(STEPS) == ["Field task inspection", "Outbox event integrity"]
+
+
+@each_step
+def test_the_shards_together_are_every_file_once_and_their_floors_are_exact(name):
+    collected, files = [], set()
+    for call in _shards(STEPS[name]["run"]):
+        apart = ["--deselect", _after(call, "--deselect")] if "--deselect" in call else []
+        cases = [word for word in call if word.startswith("tests_v9/") and word not in apart]
+        shard = _collect(*cases, *apart)
+        assert int(_after(call, "--required-passes")) == len(shard)
         assert "tests_v9.required_passes" in call and "--cov-append" in call, call
         assert not {"||", "|", ";", "&", "-k"} & set(call), f"a red shard could go green: {call}"
+        collected += shard
+        files |= {case.split("::")[0] for case in cases}
+    assert sorted(collected) == sorted(_collect(*sorted(files))), "a case runs twice or not at all"
 
 
 def test_a_worker_never_uses_the_database_of_another(tmp_path):
     (tmp_path / "test_x.py").write_text(
+        "from pathlib import Path\n"
         "from tests_v9 import test_outbox_event_integrity_live as m\n"
         "def test_a(worker_id):\n"
         "    assert m.ADMIN_DSN.endswith('/x_' + worker_id), m.ADMIN_DSN\n"
-        "    assert m.APP_DSN.endswith('/y_' + worker_id), m.APP_DSN\n",
+        "    assert m.APP_DSN.endswith('/y_' + worker_id), m.APP_DSN\n"
+        "    first = next(m._WORKER_PORTS)\n"
+        "    assert first < m._free_port() < first + 1000\n"
+        "    Path(worker_id).write_text(str(first), encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    # An address, not a name: the module connects when it is imported, and a name whose DNS server
+    # does not answer keeps that import waiting long after its 5 s limit.
+    done = _pytest(
+        *("-c", os.devnull, "-n", "2", "--dist", "each", "test_x.py"),
+        cwd=tmp_path,
+        TEST_DATABASE_ADMIN_URL="postgresql://u:p@127.0.0.1:1/x",
+        TEST_DATABASE_URL="postgresql://u:p@127.0.0.1:1/y",
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    first, second = (
+        int((tmp_path / worker).read_text(encoding="utf-8")) for worker in ("gw0", "gw1")
+    )
+    assert abs(first - second) >= 1000, "two workers take their broker ports from one range"
+
+
+def test_a_run_that_hangs_fails_soon_and_shows_where(tmp_path):
+    (tmp_path / "test_x.py").write_text(
+        "import time\ndef test_a(): time.sleep(600)\n", encoding="utf-8"
+    )
+    with pytest.raises(pytest.fail.Exception, match=r"(?s)PYTEST_HUNG.*most recent call first"):
+        _pytest("-c", os.devnull, "-n", "1", "test_x.py", cwd=tmp_path, seconds=5)
+
+
+@each_step
+def test_a_failure_of_any_command_turns_the_step_red(name, tmp_path):
+    """The step's own text under GitHub's own shell, with every program replaced by a stub."""
+    assert set(STEPS[name]) == {"name", "env", "run"}, "no `if`, `shell` or `continue-on-error`"
+    assert not {"if", "continue-on-error"} & set(JOB)
+    # Either one replaces the shell below: `defaults` drops its -e, BASH_ENV runs a file before it.
+    assert "defaults" not in {*JOB, *yaml.safe_load(WORKFLOW)}
+    assert "BASH_ENV" not in WORKFLOW, "at any level, or written to GITHUB_ENV by a step"
+    calls = tmp_path / "calls"
+    stub = f'#!/bin/bash\necho "${{0##*/}}" >> {calls}\n[ "$(wc -l < {calls})" != "$FAILS" ]\n'
+    for program in ("psql", "pytest", "bash"):
+        (tmp_path / program).write_text(stub, encoding="utf-8")
+        (tmp_path / program).chmod(0o755)
+
+    def step(fails: int) -> tuple[int, list[str]]:
+        calls.write_text("", encoding="utf-8")
+        shell = ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", STEPS[name]["run"]]
+        path = f"{tmp_path}:/usr/bin:/bin"
+        done = subprocess.run(
+            shell, env={"PATH": path, "FAILS": str(fails)}, timeout=30, check=False
+        )
+        return done.returncode, calls.read_text(encoding="utf-8").split()
+
+    green, ran = step(0)
+    assert green == 0 and ran.count("pytest") == len(_shards(STEPS[name]["run"]))
+    assert ran.count("psql") >= 4, "every worker's database is created by a command of its own"
+    for number, program in enumerate(ran, 1):
+        red, before = step(number)
+        assert red != 0 and len(before) == number, f"{program} (call {number}) failed unnoticed"
+
+
+@each_step
+def test_each_worker_has_a_database_the_step_creates(name):
+    run, env = STEPS[name]["run"], STEPS[name]["env"]
+    call = _shards(run)[0]
+    workers = re.search(r"for worker in ([^;]+);", run)[1].split()
+    assert workers == [f"gw{n}" for n in range(int(_after(call, "-n")))]
+    prepared = env["TEST_DATABASE_URL"].rsplit("/", 1)[1]
+    assert env["TEST_DATABASE_ADMIN_URL"].endswith(f"/{prepared}")
+    assert f"CREATE DATABASE {prepared}_$worker OWNER sahool_test TEMPLATE {prepared}" in run
+    # The outbox file names its worker's database itself; every other file gets it from the plugin.
+    outbox = "tests_v9/test_outbox_event_integrity_live.py" in call
+    assert ("--database-per-worker" in call) != outbox
+
+
+def test_the_plugin_gives_each_worker_the_database_of_its_name(tmp_path):
+    (tmp_path / "test_x.py").write_text(
+        "import os\n"
+        "ADMIN, APP = os.environ['TEST_DATABASE_ADMIN_URL'], os.environ['TEST_DATABASE_URL']\n"
+        "def test_a(worker_id):\n"
+        "    assert (ADMIN, APP) == (f'postgresql://u:p@h:1/x_{worker_id}?a=b', f'postgresql://v@h/x_{worker_id}')\n",
         encoding="utf-8",
     )
     done = _pytest(
-        "-c",
-        os.devnull,
-        "-n",
-        "1",
-        "test_x.py",
+        *("-c", os.devnull, "-n", "2", "--dist", "each", "test_x.py"),
+        *("-p", "tests_v9.required_passes", "--required-passes", "1", "--database-per-worker"),
         cwd=tmp_path,
-        TEST_DATABASE_ADMIN_URL="postgresql://u:p@h:1/x",
-        TEST_DATABASE_URL="postgresql://u:p@h:1/y",
+        TEST_DATABASE_ADMIN_URL="postgresql://u:p@h:1/x?a=b",
+        TEST_DATABASE_URL="postgresql://v@h/x",
     )
-    assert done.returncode == 0, done.stdout + done.stderr
-
-
-def test_each_worker_has_a_database_the_step_creates():
-    run = _step()["run"]
-    workers = re.search(r"for worker in ([^;]+);", run)[1].split()
-    assert workers == [f"gw{n}" for n in range(int(_after(_shards(run)[0], "-n")))]
-    assert "sahool_outbox_integrity_$worker OWNER sahool_test TEMPLATE" in run
+    assert done.returncode == 0 and "2 passed" in done.stdout, done.stdout + done.stderr
 
 
 @pytest.mark.parametrize("workers", ["0", "2"])

@@ -37,6 +37,7 @@ from core.guardrails import check_guardrails
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
+from api import farm_scope
 from api.api_models import KeepsUndeclaredKeys
 from api.decision_service_client import AdviceChecked, cited_advice
 from api.decision_service_client import (
@@ -55,6 +56,14 @@ from api.platform_runtime import (
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+# The farm questions about dispatch_decisions, asked here for every module: they move with it.
+ON_VISIBLE_DISPATCH = farm_scope.on_visible_field("dispatch_decisions.field_id")
+# The write rule (``sc_field_writable``): a field with no farm is written by the owner only.
+ON_WRITABLE_DISPATCH = farm_scope.on_visible_field(
+    "dispatch_decisions.field_id", " AND seen.farm_id IS NOT NULL"
+)
+# Whether the caller may see the row $1; NULL when there is none.
+DISPATCH_SEEN = f"(SELECT {ON_VISIBLE_DISPATCH} FROM dispatch_decisions WHERE decision_id = $1)"
 
 _TRUTHY = {"1", "true", "yes", "on"}
 
@@ -327,6 +336,7 @@ async def execute_dispatch_endpoint(
     )
     try:
         async with tenant_connection(user) as conn:
+            await farm_scope.refuse_ungranted_field(conn, user, req.field_id)
 
             async def _persist(dec, _command, exec_status):
                 assert_platform_may_write_decision_sor("dispatch_decisions")
@@ -442,9 +452,12 @@ async def consume_dispatch_queue(
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
                 "SELECT * FROM dispatch_decisions WHERE exec_status = 'queued' "
+                f"AND {ON_WRITABLE_DISPATCH} "
                 "ORDER BY created_at ASC LIMIT $1 FOR UPDATE SKIP LOCKED",
                 limit,
             )
+            for row in rows:  # locks each field and asks again
+                await farm_scope.refuse_ungranted_field(conn, user, row["field_id"])
             assert_platform_may_write_decision_sor("dispatch_decisions")
             notifications = []
             for row in rows:
@@ -455,6 +468,8 @@ async def consume_dispatch_queue(
                     row["decision_id"],
                 )
                 notifications.append(build_dispatch_notification(row, chan))
+    except HTTPException:
+        raise
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("استهلاك طابور التوزيع", e) from e
     return {
@@ -484,13 +499,16 @@ async def list_dispatch_decisions(
             if field_id:
                 rows = await conn.fetch(
                     "SELECT * FROM dispatch_decisions WHERE field_id = $1 "
+                    f"AND {ON_VISIBLE_DISPATCH} "
                     "ORDER BY created_at DESC LIMIT $2",
                     field_id,
                     limit,
                 )
             else:
                 rows = await conn.fetch(
-                    "SELECT * FROM dispatch_decisions ORDER BY created_at DESC LIMIT $1", limit
+                    f"SELECT * FROM dispatch_decisions WHERE {ON_VISIBLE_DISPATCH} "
+                    "ORDER BY created_at DESC LIMIT $1",
+                    limit,
                 )
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق
         raise _db_unavailable("قراءة قرارات التوزيع", e) from e
@@ -514,6 +532,7 @@ async def list_dispatch_queue(
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
                 "SELECT * FROM dispatch_decisions WHERE exec_status = 'queued' "
+                f"AND {ON_VISIBLE_DISPATCH} "
                 "ORDER BY created_at ASC LIMIT $1",
                 limit,
             )
@@ -542,6 +561,9 @@ def _shape_ledger_row(row) -> dict:
         "recorded_by": row["recorded_by"],
         "recorded_at": recorded.isoformat() if recorded is not None else None,
     }
+
+
+_NO_SUCH_DISPATCH = "القرار غير موجود (أو لمستأجِر آخر)."
 
 
 class LedgerRecordRequest(BaseModel):
@@ -584,7 +606,8 @@ async def record_execution_outcome(
                 req.decision_id,
             )
             if row is None:
-                raise HTTPException(status_code=404, detail="القرار غير موجود (أو لمستأجِر آخر).")
+                raise HTTPException(status_code=404, detail=_NO_SUCH_DISPATCH)
+            await farm_scope.refuse_ungranted_field(conn, user, row["field_id"], _NO_SUCH_DISPATCH)
             try:
                 target = assert_transition(row["exec_status"], outcome)  # dispatched→outcome
             except ValueError as e:
@@ -665,14 +688,14 @@ async def list_execution_ledger(
         raise HTTPException(
             status_code=404, detail="ميزة موزِّع القرار غير مُفعَّلة (اضبط SAHOOL_DECISION_DISPATCH)."
         )
-    clauses, args = [], []
+    clauses, args = [farm_scope.ON_VISIBLE_LEDGER], []
     if field_id:
         args.append(field_id)
         clauses.append(f"field_id = ${len(args)}")
     if decision_id:
         args.append(decision_id)
         clauses.append(f"decision_id = ${len(args)}")
-    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    where = " WHERE " + " AND ".join(clauses)
     args.append(limit)
     try:
         async with tenant_connection(user) as conn:

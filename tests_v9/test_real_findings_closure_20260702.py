@@ -106,10 +106,13 @@ def test_nginx_unified_upstreams_match_compose_service_names():
         # 8080 لا 80: الصورة غيرُ الجذريّة تستمع 8080؛ و"frontend:80" كان يطابق كِلا المنفذين نصّاً.
         "frontend:8080",
         "local-ai-rag:8000",
-        "agriai-engine:8000",
         "erp-bridge:8126",
     ]:
         assert expected in src
+    assert "agriai-engine:8000" not in src, (
+        "only the v9 gateway asks the Platform for the caller's field grant before AgriAI computes; "
+        "a unified-gateway route would reach the engine without that check (PR 2048)"
+    )
 
 
 def test_agent_store_fails_closed_in_production_when_redis_requested():

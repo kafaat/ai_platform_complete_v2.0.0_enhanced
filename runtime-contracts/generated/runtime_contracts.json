@@ -737,6 +737,8 @@
         ],
         "metrics": [],
         "routes": [
+          "services/field-management-service/fm_corrective_findings.py",
+          "services/field-management-service/fm_farm_assets.py",
           "services/field-management-service/fm_scouting_drafts.py",
           "services/field-management-service/fm_scouting_tasks.py",
           "services/field-management-service/fm_task_authority.py",
@@ -2812,6 +2814,7 @@
         "configuration": [
           "services/supervisor-agent/main.py",
           "services/supervisor-agent/router_registry.py",
+          "services/supervisor-agent/routers/agriai.py",
           "services/supervisor-agent/server_facts.py",
           "services/supervisor-agent/skills/advisory_skill.py",
           "services/supervisor-agent/skills/crop_model_skill.py",
@@ -2823,6 +2826,7 @@
         ],
         "routes": [
           "services/supervisor-agent/routers/agent.py",
+          "services/supervisor-agent/routers/agriai.py",
           "services/supervisor-agent/routers/health.py"
         ],
         "tracing": []

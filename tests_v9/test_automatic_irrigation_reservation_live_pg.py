@@ -102,6 +102,17 @@ class Owner:
                 } | plan
         raise HTTPException(404, detail={"detail": "execution plan not found"})
 
+    async def get_decision_agronomic_evidence(self, decision_id, *, tenant_id=None):
+        """The stored decision, as the farm check reads it."""
+        for plan in self.plans.values():
+            if plan["decision_id"] == decision_id and plan["tenant_id"] == tenant_id:
+                return {
+                    "authoritative": True,
+                    "tenant_id": tenant_id,
+                    "decision": {"decision_id": decision_id, "field_id": plan["field_id"]},
+                }
+        raise HTTPException(404, detail={"detail": "decision not found"})
+
     async def create_execution_request(
         self, authorization, payload, *, tenant_id=None, requested_by=None
     ):
@@ -164,7 +175,11 @@ async def auto(manual_live, monkeypatch):  # noqa: F811
     monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
     monkeypatch.setattr(platform_runtime, "_DB_POOL", ctx["pool"])
     owner = Owner(ctx, ctx["pool"])
-    for name in ("get_execution_plan_state", "create_execution_request"):
+    for name in (
+        "get_execution_plan_state",
+        "get_decision_agronomic_evidence",
+        "create_execution_request",
+    ):
         monkeypatch.setattr(decision_service_client, name, getattr(owner, name))
     ctx["dry"] = f"aq-dry-{uuid4()}"  # a field with no well (and no governed path)
     for key in ("f1", "f2", "dry"):
@@ -2297,7 +2312,10 @@ async def test_a_caller_without_the_farm_cannot_hold_its_water(auto, monkeypatch
     await ctx["admin"].execute("UPDATE fields SET farm_id=$2 WHERE field_id=$1", ctx["f1"], farm)
     monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "true")
     authorization = ctx["owner"].authorize(ctx["f1"])
-    assert await _refused(ctx, authorization) == (409, "AQUIFER_FIELD_AREA_UNPROVEN")
+    # The farm is asked first: the answer is the one for a decision that does not exist, and
+    # neither the plan nor the water was looked at.
+    assert await _refused(ctx, authorization) == (404, "decision not found")
+    assert ctx["owner"].plan_reads == 0
     assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
     await ctx["admin"].execute(
         "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"

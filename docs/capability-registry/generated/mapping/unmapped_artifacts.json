@@ -5016,6 +5016,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/ai_agronomist/advisor_metrics.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/ai_agronomist/advisor_request.py",
     "kind": "backend"
   },
@@ -5576,6 +5580,10 @@
     "kind": "tests"
   },
   {
+    "path": "services/field-management-service/fm_as_built.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/field-management-service/fm_task_costs.py",
     "kind": "backend"
   },
@@ -5589,6 +5597,10 @@
   },
   {
     "path": "services/field-management-service/test_fm_task_authority_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/field-management-service/tests/test_corrective_findings_assets_unit.py",
     "kind": "tests"
   },
   {
@@ -11024,6 +11036,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/supervisor-agent/routers/agriai.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/supervisor-agent/routers/health.py",
     "kind": "backend"
   },
@@ -11981,6 +11997,10 @@
   },
   {
     "path": "tests_v9/test_agriai_engine_hardening_adr0056.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_agriai_owner_scope.py",
     "kind": "tests"
   },
   {

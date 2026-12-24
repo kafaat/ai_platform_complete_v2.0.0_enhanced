@@ -1,7 +1,7 @@
 {
   "$comment": "كتاباتٌ لم يأذن بها docs/architecture/db_ownership.yml — مَعدودةٌ لا محكومٌ عليها. لم يُثبَت أنّ كلّاً منها خطأ؛ بعضُها قد يكون العقدُ هو المخطئ فيه. الأساسُ راتشِتٌ ينزل ولا يصعد: يُخفَّض بنقل الكتابة إلى مالكها أو بتصحيح العقد بأساسٍ مُعلَن.",
   "contract": "docs/architecture/db_ownership.yml",
-  "measured_on": "d4fd95560a349c71b23fb8680f6b788cfb2dee51",
+  "measured_on": "de330d85c207e86581bffa3b1e3949e0cfe65f72",
   "reads": {
     "$comment": "جهةُ القراءة: readers المُعلَنون مقابل حرفيّات SQL المقيسة (بايثون، f-string نصّاً واحداً). خمسُ مجموعاتٍ راتشِتٌ في الاتّجاهين، مَعدودةٌ لا محكومٌ عليها، وdeclared_writer_unobserved مُبلَّغٌ لا حاجب. 'لم يُرصَد' ليس 'لا يقرأ' ولا 'لا يكتب': dynamic_table_sql_sites يعدّ ما لا يُرى جدولُه ساكناً، وtable_name_value_sites قرينةُ قراءةٍ أو كتابةٍ عبر مُساعد.",
     "declared_reader_unobserved": [
@@ -330,6 +330,7 @@
       },
       "irrigation_hydraulic_nodes": {
         "measured_readers": [
+          "field-management-service",
           "sahool-platform"
         ],
         "table_name_value_sites": []
@@ -342,6 +343,7 @@
       },
       "irrigation_machines": {
         "measured_readers": [
+          "field-management-service",
           "sahool-platform"
         ],
         "table_name_value_sites": []
@@ -354,6 +356,7 @@
       },
       "irrigation_pumps": {
         "measured_readers": [
+          "field-management-service",
           "sahool-platform"
         ],
         "table_name_value_sites": []
@@ -378,6 +381,7 @@
       },
       "irrigation_wells": {
         "measured_readers": [
+          "field-management-service",
           "sahool-platform"
         ],
         "table_name_value_sites": []
@@ -682,7 +686,6 @@
       "irrigation_capability_graph_nodes",
       "irrigation_commissioning_certifications",
       "irrigation_commissioning_evidence",
-      "irrigation_commissioning_tests_v2",
       "irrigation_configs",
       "irrigation_controller_command_requests",
       "irrigation_controller_handshakes",
@@ -888,12 +891,6 @@
         ]
       },
       "irrigation_outcome_evidence": {
-        "measured_writers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "irrigation_system_specifications": {
         "measured_writers": [
           "sahool-platform"
         ],

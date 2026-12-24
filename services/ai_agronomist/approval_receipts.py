@@ -25,7 +25,11 @@ from shared.ai import advice_audit_receipt as contract
 from . import tool_governance
 from .agent_stores import APPROVAL_RECEIPT_FIELD, ApprovalWriteUnconfirmedError, is_scoped_draft
 from .tool_executor import OUTCOME_FAILED, OUTCOME_PENDING_APPROVAL
-from .tool_loop import APPROVAL_NOT_PERSISTED, APPROVAL_WRITE_UNCONFIRMED
+from .tool_loop import (
+    APPROVAL_NOT_PERSISTED,
+    APPROVAL_WRITE_UNCONFIRMED,
+    TOOL_AUDIT_UNCONFIRMED,
+)
 
 logger = logging.getLogger("ai_agronomist.approval_receipts")
 
@@ -122,15 +126,18 @@ class HeldApprovals:
                 receipt = {"receipt_id": str(UUID(str(event["receipt_id"]))), "field_id": field_id}
                 request = {**request, APPROVAL_RECEIPT_FIELD: receipt}
                 reason = self._store(request)
-            self._write_audit(self._audits.pop(approval_id, None), reason)
+            audit_confirmed = self._write_audit(self._audits.pop(approval_id, None), reason)
             if reason is None:
-                calls.append(call)
+                calls.append(call if audit_confirmed else {**call, TOOL_AUDIT_UNCONFIRMED: True})
                 stored.append(request)
                 continue
             reasons.append(reason)
             failed = {k: v for k, v in call.items() if k != "approval_id"}
             failed.update(outcome=OUTCOME_FAILED, reason=reason, result_summary=reason)
-            calls.append(tool_governance.sanitize_tool_result(failed))
+            failed = tool_governance.sanitize_tool_result(failed)
+            if not audit_confirmed:
+                failed[TOOL_AUDIT_UNCONFIRMED] = True
+            calls.append(failed)
         # A pending approval no tool call names was never offered for storage: not a real one.
         reasons += [refused or APPROVAL_NOT_PERSISTED for _ in by_id]
         if not reasons:
@@ -156,9 +163,9 @@ class HeldApprovals:
             return APPROVAL_NOT_PERSISTED
         return None
 
-    def _write_audit(self, record: dict[str, Any] | None, reason: str | None) -> None:
+    def _write_audit(self, record: dict[str, Any] | None, reason: str | None) -> bool:
         if record is None:
-            return
+            return False
         if reason is not None:
             record = {
                 **record,
@@ -170,6 +177,8 @@ class HeldApprovals:
             self._save_audit(record)
         except Exception as exc:  # noqa: BLE001 — as emit_audit: the audit never breaks the call
             logger.warning("tool audit not stored %s: %s", record.get("tool"), type(exc).__name__)
+            return False
+        return True
 
 
 def _unavailable() -> HTTPException:

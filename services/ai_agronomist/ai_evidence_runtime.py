@@ -1831,7 +1831,12 @@ async def build_evidence_response(
         # local_only envelope permits local generation while blocking external calls.
         _cfg = ai_generation.resolve_generation(req.model)
         _external = _cfg is not None and ai_generation.provider_is_external(_cfg.provider)
-        _gen_gate = policy_envelope.gate_generation(_envelope, external=_external)
+        _gen_gate = policy_envelope.gate_generation(
+            _envelope,
+            external=_external,
+            provider=_cfg.provider if _cfg is not None else None,
+            model=_cfg.model if _cfg is not None else None,
+        )
         policy_envelope_decision = _gen_gate
         if voice_read_only and _external:
             raise HTTPException(403, "voice_external_generation_forbidden")
@@ -2063,6 +2068,9 @@ async def build_evidence_response(
         "policy_envelope_present": _envelope is not None,
         "harness": harness,
         "tool_calls": all_tool_calls,
+        "tool_audit_unconfirmed": any(
+            call.get(tool_loop.TOOL_AUDIT_UNCONFIRMED) is True for call in all_tool_calls
+        ),
         "pending_approvals": all_pending_approvals,
         **withheld,
         "tool_calls_truncated": bool(tool_result.get("truncated")) or provider_tool_truncated,

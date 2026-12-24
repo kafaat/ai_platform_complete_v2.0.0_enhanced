@@ -45,6 +45,7 @@ OUTCOME_TOOL_BLOCKED_BY_POLICY = "tool_blocked_by_policy"
 # The approval store refused or failed to persist the request: no approval exists to decide.
 APPROVAL_NOT_PERSISTED = "approval_not_persisted"
 APPROVAL_WRITE_UNCONFIRMED = "approval_write_unconfirmed"
+TOOL_AUDIT_UNCONFIRMED = "tool_audit_unconfirmed"
 
 
 async def run_tool_calls_in_thread(
@@ -158,7 +159,9 @@ def run_tool_calls(
                 "field_id": params.get("field_id"),
                 "result_summary": "blocked:tool_not_in_allowed_tools",
             }
-            emit_audit(_audit_from_result(result, tenant_id, actor, timestamp), audit_saver)
+            _record_audit(
+                result, _audit_from_result(result, tenant_id, actor, timestamp), audit_saver
+            )
             results.append(result)
             handled += 1
             continue
@@ -173,7 +176,9 @@ def run_tool_calls(
             ok, reason = tool_governance.validate_tool_args(name, params)
         if not ok:
             result = tool_governance.malformed_result(name, call_id, reason or "invalid_arguments")
-            emit_audit(_audit_from_result(result, tenant_id, actor, timestamp), audit_saver)
+            _record_audit(
+                result, _audit_from_result(result, tenant_id, actor, timestamp), audit_saver
+            )
             results.append(result)
             handled += 1
             continue
@@ -195,7 +200,9 @@ def run_tool_calls(
                 "field_id": params.get("field_id"),
                 "result_summary": "skipped:duplicate_tool_call",
             }
-            emit_audit(_audit_from_result(result, tenant_id, actor, timestamp), audit_saver)
+            _record_audit(
+                result, _audit_from_result(result, tenant_id, actor, timestamp), audit_saver
+            )
             results.append(result)
             handled += 1
             continue
@@ -287,15 +294,14 @@ def run_tool_calls(
         if model:
             audit_record["model"] = model
         audit_record.setdefault("field_id", params.get("field_id"))
-        emit_audit(audit_record, audit_saver)
         # V58.2b — sanitize the result before it re-enters the model context (tool-result
         # prompt-injection / poisoning defence). Pending-approval envelopes are NOT sanitized:
         # they carry approval metadata (approval_id/input_hash) the UI needs verbatim and are
         # never fed back to the LLM as tool output.
-        if result.get("outcome") == OUTCOME_PENDING_APPROVAL:
-            results.append(result)
-        else:
-            results.append(tool_governance.sanitize_tool_result(result))
+        if result.get("outcome") != OUTCOME_PENDING_APPROVAL:
+            result = tool_governance.sanitize_tool_result(result)
+        _record_audit(result, audit_record, audit_saver)
+        results.append(result)
         handled += 1
 
     return {
@@ -305,6 +311,11 @@ def run_tool_calls(
         "handled_count": handled,
         "budget_exhausted": budget_exhausted,
     }
+
+
+def _record_audit(result: dict[str, Any], record: dict[str, Any], saver: AuditSaver | None) -> None:
+    if not emit_audit(record, saver):
+        result[TOOL_AUDIT_UNCONFIRMED] = True
 
 
 def audit_unreadable_answer(

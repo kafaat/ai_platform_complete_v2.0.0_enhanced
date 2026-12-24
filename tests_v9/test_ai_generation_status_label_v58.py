@@ -74,3 +74,62 @@ async def test_chat_reports_why_no_generated_answer_was_published(
     assert response["generation_provider"] is None
     assert response["generation_model"] is None
     assert UNCHECKED_TEXT not in response["answer_ar"]
+
+
+@pytest.mark.parametrize(
+    ("restrictions", "expected", "attempts"),
+    [
+        ({"allowed_providers": ["vllm"]}, "provider_not_in_tenant_allowlist", 0),
+        ({"allowed_models": ["different"]}, "model_not_in_tenant_allowlist", 0),
+        ({"allowed_providers": ["ollama"], "allowed_models": ["fixture"]}, None, 1),
+    ],
+)
+async def test_chat_uses_owner_restrictions_before_contacting_the_provider(
+    monkeypatch, restrictions, expected, attempts
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        runtime,
+        "_fetch_canonical_field_state",
+        AsyncMock(
+            return_value={
+                "ai_context_pack": {
+                    "ai_policy_envelope": {
+                        "version": "v52",
+                        "policy_mode": "local_only",
+                        "allowed_tools": [],
+                        "external_llm_allowed": False,
+                        "ai_generation_allowed": True,
+                        **restrictions,
+                    }
+                }
+            }
+        ),
+    )
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"annotations": []}))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
+    monkeypatch.setattr(runtime, "_generation_allowed", lambda _: True)
+    monkeypatch.setattr(
+        runtime.ai_generation,
+        "resolve_generation",
+        lambda _: SimpleNamespace(provider="local", model="fixture"),
+    )
+    generate = AsyncMock(return_value=None)
+    monkeypatch.setattr(runtime.ai_generation, "generate", generate)
+    monkeypatch.setattr(runtime.tool_loop, "run_tool_calls_in_thread", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        runtime, "_record_ai_advice_event", AsyncMock(return_value={"status": "recorded"})
+    )
+    response = await runtime.build_evidence_response(
+        AdvisorQuery(question="ما قياسات الحقل؟"),
+        endpoint_mode="chat",
+        x_tenant_id=TENANT,
+        save_agent_tool_audit=lambda _: None,
+        save_pending_approval=lambda _: None,
+    )
+    assert generate.await_count == attempts
+    if expected:
+        assert response["generation_status"] == "blocked_by_policy"
+        assert response["policy_envelope_decision"]["reason"] == expected
