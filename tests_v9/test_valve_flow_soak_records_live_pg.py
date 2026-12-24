@@ -363,6 +363,20 @@ async def test_another_actuator_or_field_voids_the_proof_even_if_it_comes_back(m
         assert (await _equipment(farm, elsewhere))["flow_evidence"] is None
 
 
+async def test_a_metered_run_alone_does_not_outlive_the_actuators_replacement(monkeypatch):
+    """No flow test here: only the time of the change stands between the old run and the new fit."""
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        valve, device = await farm.valve(field)
+        await farm.metered_run(field, device)
+        assert (await _equipment(farm, field))["flow_evidence"]["valve_id"] == valve
+        for fitted in (None, device):  # taken off, and put back: perhaps on another valve body
+            await farm.admin.execute(
+                "UPDATE irrigation_valves SET device_id = $2 WHERE valve_id = $1", valve, fitted
+            )
+        assert (await _equipment(farm, field))["flow_evidence"] is None
+
+
 async def test_a_valve_registered_again_starts_without_proof(monkeypatch):
     async with _AutoFarm(monkeypatch) as farm:
         field = await farm.ready_field()
