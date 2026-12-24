@@ -11918,6 +11918,7 @@
         "services/field-management-service/tests/test_field_management_pg_isolation_integration.py",
         "services/scout-ingest-service/tests/test_ingest_live.py",
         "services/scout-ingest-service/tests/test_media_live.py",
+        "tests_v9/test_actuator_open_duration_live_pg.py",
         "tests_v9/test_canonical_observations_live_pg.py",
         "tests_v9/test_crop_root_policy_rls_integration.py",
         "tests_v9/test_d1_raster_queue_rls_live_pg.py",
@@ -12101,6 +12102,11 @@
           "signal": "filename:test_"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_actuator_open_duration_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_ai_approval_audit_v55.py",
           "signal": "pytest.mark.unit"
@@ -12238,11 +12244,6 @@
         {
           "evidence_type": "unit",
           "path": "tests_v9/test_infra_hardening_72h_static.py",
-          "signal": "pytest.mark.unit"
-        },
-        {
-          "evidence_type": "unit",
-          "path": "tests_v9/test_irrigation_closed_loop_learning.py",
           "signal": "pytest.mark.unit"
         },
         {
@@ -12500,7 +12501,6 @@
         "tests_v9/test_execution_lineage_migrations.py",
         "tests_v9/test_field_state_projection.py",
         "tests_v9/test_infra_hardening_72h_static.py",
-        "tests_v9/test_irrigation_closed_loop_learning.py",
         "tests_v9/test_jobs_role_isolation.py",
         "tests_v9/test_live_pg_evidence_guard.py",
         "tests_v9/test_notification_delivery_migration.py",

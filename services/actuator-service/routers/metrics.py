@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import actuator_runtime as main
 from fastapi import APIRouter
+from fastapi.responses import PlainTextResponse
 
 router = APIRouter()
 
@@ -28,3 +29,11 @@ async def idempotency_metrics():
         "metrics": dict(main._IDEM_METRICS),
         "local_store_size": len(main._dedup_last_fired),
     }
+
+
+@router.get("/metrics", response_class=PlainTextResponse)
+async def prometheus_metrics():
+    """The end-of-opening CLOSE for Prometheus (ADR-0048, addendum 4). No tenant or device labels."""
+    return PlainTextResponse(
+        main.end_close_metrics_text(), media_type="text/plain; version=0.0.4; charset=utf-8"
+    )

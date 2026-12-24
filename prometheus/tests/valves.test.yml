@@ -1,0 +1,72 @@
+# Scenarios for the valve alerts of ../alerts.yml (ADR-0048, addendum 4).
+# Run: promtool test rules prometheus/tests/valves.test.yml
+# (tests_v9/test_valve_alert_rules_promtool.py does, where promtool is installed.)
+rule_files: [../alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: unconfirmed, the service dies, the alert stays; the service returns with 0, it clears
+    interval: 15s
+    input_series:
+      - {series: 'sahool_actuator_unconfirmed_closes{instance="a",job="actuator-service"}', values: '0x20 1x20 _x400 0x40'}
+      - {series: 'up{job="actuator-service",instance="a"}', values: '1x41 0x400 1x40'}
+    promql_expr_test:
+      - {expr: 'count(ALERTS{alertname="SahoolValveCloseUnconfirmed",alertstate="firing"})', eval_time: 4m, exp_samples: []}
+      - {expr: 'count(ALERTS{alertname="SahoolValveCloseUnconfirmed",alertstate="firing"})', eval_time: 8m, exp_samples: [{labels: '{}', value: 1}]}
+      - {expr: 'count(ALERTS{alertname="SahoolValveCloseUnconfirmed",alertstate="firing"})', eval_time: 100m, exp_samples: [{labels: '{}', value: 1}]}
+      - {expr: 'count(ALERTS{alertname="SahoolValveCloseUnconfirmed",alertstate="firing"})', eval_time: 118m, exp_samples: []}
+      - {expr: 'count(ALERTS{alertname="SahoolValveServiceDown",alertstate="firing"})', eval_time: 8m, exp_samples: []}
+      - {expr: 'count(ALERTS{alertname="SahoolValveServiceDown",alertstate="firing"})', eval_time: 15m, exp_samples: [{labels: '{}', value: 1}]}
+      - {expr: 'count(ALERTS{alertname="SahoolValveServiceDown",alertstate="firing"})', eval_time: 118m, exp_samples: []}
+
+  - name: no such target at all
+    interval: 15s
+    input_series:
+      - {series: 'up{job="other"}', values: '1x100'}
+    promql_expr_test:
+      - {expr: 'count(ALERTS{alertname="SahoolValveServiceDown",alertstate="firing"})', eval_time: 10m, exp_samples: [{labels: '{}', value: 1}]}
+      - {expr: 'count(ALERTS{alertname=~"SahoolValveOpeningsNotRead|SahoolValveCloseUnconfirmed"})', eval_time: 10m, exp_samples: []}
+
+  - name: a CLOSE given up raises its alert for an hour
+    interval: 15s
+    input_series:
+      - {series: 'sahool_actuator_end_closes_given_up_total{instance="a"}', values: '0x20 1x400'}
+    promql_expr_test:
+      - {expr: 'count(ALERTS{alertname="SahoolValveCloseGivenUp",alertstate="firing"})', eval_time: 10m, exp_samples: [{labels: '{}', value: 1}]}
+      - {expr: 'count(ALERTS{alertname="SahoolValveCloseGivenUp",alertstate="firing"})', eval_time: 90m, exp_samples: []}
+
+  - name: openings not read, then read again
+    interval: 15s
+    input_series:
+      - {series: 'sahool_actuator_openings_read_age_seconds{instance="a"}', values: '0+15x40 5x200'}
+      - {series: 'sahool_actuator_end_close_enabled{instance="a"}', values: '1x240'}
+      - {series: 'sahool_actuator_unconfirmed_closes{instance="a"}', values: '0x240'}
+    promql_expr_test:
+      - {expr: 'count(ALERTS{alertname="SahoolValveOpeningsNotRead",alertstate="firing"})', eval_time: 4m, exp_samples: []}
+      - {expr: 'count(ALERTS{alertname="SahoolValveOpeningsNotRead",alertstate="firing"})', eval_time: 9m, exp_samples: [{labels: '{}', value: 1}]}
+      - {expr: 'count(ALERTS{alertname="SahoolValveOpeningsNotRead",alertstate="firing"})', eval_time: 40m, exp_samples: []}
+
+  # From 10m on the database is down and the service restarts every four minutes, one failed scrape
+  # each time. The age never reaches 300 s and no process reports a number of valves. From 50m on
+  # the database is back.
+  - name: restarts every four minutes with the database down
+    interval: 15s
+    input_series:
+      - {series: 'sahool_actuator_openings_read_age_seconds{instance="a"}', values: '5x39 0+15x14 _ 0+15x14 _ 0+15x14 _ 0+15x14 _ 0+15x14 _ 0+15x14 _ 0+15x14 _ 0+15x14 _ 0+15x14 _ 0+15x14 _ 5x80'}
+      - {series: 'sahool_actuator_end_close_enabled{instance="a"}', values: '1x39 1x14 _ 1x14 _ 1x14 _ 1x14 _ 1x14 _ 1x14 _ 1x14 _ 1x14 _ 1x14 _ 1x14 _ 1x80'}
+      - {series: 'sahool_actuator_unconfirmed_closes{instance="a"}', values: '0x39 _x160 0x80'}
+    promql_expr_test:
+      - {expr: 'max(max_over_time(sahool_actuator_openings_read_age_seconds[1h]))', eval_time: 49m, exp_samples: [{labels: '{}', value: 210}]}
+      - {expr: 'count(ALERTS{alertname="SahoolValveOpeningsNotRead"})', eval_time: 10m, exp_samples: []}
+      - {expr: 'count(ALERTS{alertname="SahoolValveOpeningsNotRead",alertstate="firing"})', eval_time: 22m, exp_samples: [{labels: '{}', value: 1}]}
+      - {expr: 'count_over_time(ALERTS{alertname="SahoolValveOpeningsNotRead",alertstate="firing"}[20m])', eval_time: 49m, exp_samples: [{labels: '{alertname="SahoolValveOpeningsNotRead",alertstate="firing",severity="warning",domain="iot"}', value: 81}]}
+      - {expr: 'count(ALERTS{alertname="SahoolValveOpeningsNotRead"})', eval_time: 65m, exp_samples: []}
+
+  - name: switched off, nothing is read and nothing is expected
+    interval: 15s
+    input_series:
+      - {series: 'up{job="actuator-service",instance="a"}', values: '1x100'}
+      - {series: 'sahool_actuator_end_close_enabled{instance="a"}', values: '0x100'}
+      - {series: 'sahool_actuator_unconfirmed_closes{instance="a"}', values: '0x100'}
+      - {series: 'sahool_actuator_openings_read_age_seconds{instance="a"}', values: '0x100'}
+    promql_expr_test:
+      - {expr: 'count(ALERTS{alertname=~"SahoolValve.*"})', eval_time: 20m, exp_samples: []}

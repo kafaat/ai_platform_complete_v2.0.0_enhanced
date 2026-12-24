@@ -3536,11 +3536,13 @@
         "GET /api/v1/commands/{command_id} @ services/sahool-platform/api/routers/commands.py:27",
         "GET /health @ services/actuator-service/routers/health.py:21",
         "GET /healthz @ services/actuator-service/routers/health.py:21",
+        "GET /metrics @ services/actuator-service/routers/metrics.py:35",
         "GET /readyz @ services/actuator-service/routers/health.py:33",
         "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:273",
-        "GET /v1/commands @ services/actuator-service/routers/commands.py:170",
-        "GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:196",
-        "GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:18",
+        "GET /v1/commands @ services/actuator-service/routers/commands.py:172",
+        "GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:198",
+        "GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:19",
+        "GET /v1/openings/unconfirmed-closes @ services/actuator-service/routers/commands.py:223",
         "POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:108",
         "POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:188",
         "POST /api/v1/learning/activation-commands/{activation_command_id}/claim @ services/sahool-platform/api/routers/decision_review.py:756",
@@ -3622,7 +3624,7 @@
           "path": "migrations/v238_actuator_delivery_state.sql"
         }
       ],
-      "rationale": "Capability linkage generated conservatively from repository inventories: services=2, apis=21, tests=25, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
+      "rationale": "Capability linkage generated conservatively from repository inventories: services=2, apis=23, tests=25, ui=0, mobile=0. Runtime and production certification remain manual evidence gates.",
       "competitive": {
         "FieldView": null,
         "CropX": null,
@@ -3631,7 +3633,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 4
+        "tests": 6
       }
     },
     {

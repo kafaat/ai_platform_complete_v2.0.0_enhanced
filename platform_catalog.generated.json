@@ -70,6 +70,23 @@
     },
     {
       "approval_required": false,
+      "capability_id": "actuator-service.openings.unconfirmed-closes",
+      "consumers": [
+        "frontend"
+      ],
+      "curated": false,
+      "derived_from": "route",
+      "entrypoints": [
+        "GET /v1/openings/unconfirmed-closes"
+      ],
+      "idempotency_required": false,
+      "kind": "query",
+      "owner": "actuator-service",
+      "producer": "actuator-service",
+      "required_context": []
+    },
+    {
+      "approval_required": false,
       "capability_id": "agriai-engine.plan",
       "consumers": [],
       "curated": false,
@@ -18086,7 +18103,7 @@
   ],
   "counts": {
     "backend_components": 33,
-    "capabilities": 854,
+    "capabilities": 855,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 101,
     "capabilities_idempotent": 80,
@@ -18097,9 +18114,9 @@
     "duplicate_groups_classified": 12,
     "indicator_products": 34,
     "ownership_conflicts": 0,
-    "route_rows": 1194,
+    "route_rows": 1196,
     "ui_waivers": 55,
-    "unique_method_path": 1071
+    "unique_method_path": 1072
   },
   "cross_service_duplicate_method_paths": [
     {
@@ -18220,6 +18237,7 @@
       "classification": "standard_observability",
       "classified": true,
       "components": [
+        "actuator-service",
         "agriai-engine",
         "ai_agronomist",
         "auth",
@@ -18361,7 +18379,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "e3c033379ffac2ee482b67b23ce1d5da74607f2bb0c6a3edd4c7ba8bfc80dcfc",
+  "fingerprint": "9eb6da467a768efdc25d79731cf79d3a697c7b6eb4a566a480dd5356350649c7",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
