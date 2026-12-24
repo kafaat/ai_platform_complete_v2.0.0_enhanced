@@ -8,20 +8,27 @@ from datetime import UTC, datetime
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from api.decision_service_client import get_execution_plan_state
+from api.farm_scope import (
+    ON_VISIBLE_MANUAL,
+    locked_manual_execution,
+    refuse_ungranted_field,
+)
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
     CURRENT_CERTIFICATE_SQL,
+    CommissioningAnswer,
     CommissioningCertificate,
-    CommissioningCertificateInput,
+    CommissioningRequest,
     ExecutionAuthorization,
     ExecutionAuthorizationRequest,
     authorize_execution,
     build_commissioning_certificate,
     persist_commissioning_certificate,
+    store_commissioning_record,
 )
 from api.irrigation_engineering_contracts import CapabilityGraphPublicationRequest
 from api.irrigation_engineering_workspace import (
@@ -126,11 +133,14 @@ async def publish_capability_graph(
 
 
 # ── IRR-X1.1 Digital Commissioning Runtime ───────────────────────────────────
-@router.post("/commissioning/certificates", response_model=CommissioningCertificate)
+@router.post("/commissioning/certificates", response_model=CommissioningAnswer)
 async def issue_commissioning_certificate(
-    req: CommissioningCertificateInput,
+    req: CommissioningRequest,
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
-) -> CommissioningCertificate:
+    idempotency_key: str | None = Header(None),
+) -> CommissioningAnswer:
+    if hasattr(req, "record"):  # a valve's flow test or a field's soak (ADR-0060)
+        return await store_commissioning_record(user, req, idempotency_key)
     if str(req.tenant_id) != str(user.tenant_id):
         raise HTTPException(status_code=403, detail="tenant mismatch")
     certificate = build_commissioning_certificate(req)
@@ -141,11 +151,9 @@ async def issue_commissioning_certificate(
             )
     except Exception as exc:
         # Preserve conflict semantics for duplicate version/digest; do not claim persistence.
-        if "duplicate" in str(exc).lower() or "unique" in str(exc).lower():
-            raise HTTPException(
-                status_code=409, detail="commissioning certificate conflict"
-            ) from exc
-        raise
+        if not any(word in str(exc).lower() for word in ("duplicate", "unique")):
+            raise
+        raise HTTPException(409, "commissioning certificate conflict") from exc
     return certificate
 
 
@@ -155,11 +163,7 @@ async def get_current_commissioning_certificate(
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_VIEW)),
 ) -> CommissioningCertificate:
     async with tenant_connection(user) as conn:
-        row = await conn.fetchrow(
-            CURRENT_CERTIFICATE_SQL,
-            str(user.tenant_id),
-            system_id,
-        )
+        row = await conn.fetchrow(CURRENT_CERTIFICATE_SQL, str(user.tenant_id), system_id)
     if row is None:
         raise HTTPException(status_code=404, detail="NO_VALID_COMMISSIONING_CERTIFICATE")
     snapshot = row["snapshot"]
@@ -218,7 +222,7 @@ async def list_manual_executions(
     """
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
-            """SELECT execution_id, field_id, season_id, system_id, recommendation_id,
+            f"""SELECT execution_id, field_id, season_id, system_id, recommendation_id,
                       decision_id, execution_plan_id, plan_digest, water_truth_digest, execution_mode, state, target_depth_mm, target_volume_m3,
                       nominal_flow_m3_h, valid_from, valid_until, approved_at,
                       started_at, stopped_at, confirmed_at, verified_at,
@@ -226,7 +230,7 @@ async def list_manual_executions(
                       as_applied_digest, verification, created_at, updated_at
                  FROM irrigation_manual_executions
                 WHERE tenant_id=$1::uuid AND field_id=$2
-                  AND ($3::text IS NULL OR season_id=$3)
+                  AND ($3::text IS NULL OR season_id=$3) AND {ON_VISIBLE_MANUAL}
                 ORDER BY created_at DESC
                 LIMIT 100""",
             str(user.tenant_id),
@@ -262,6 +266,9 @@ async def create_manual_execution(
                 raise HTTPException(
                     status_code=404, detail="AUTHORITATIVE_MANUAL_IRRIGATION_PLAN_NOT_FOUND"
                 )
+            await refuse_ungranted_field(
+                conn, user, source["field_id"], "AUTHORITATIVE_MANUAL_IRRIGATION_PLAN_NOT_FOUND"
+            )
             now = datetime.now(UTC)
             if source["valid_until"] <= now:
                 raise HTTPException(status_code=409, detail="EXECUTION_PLAN_EXPIRED")
@@ -372,12 +379,7 @@ async def transition_manual_execution_endpoint(
 ) -> dict:
     async with tenant_connection(user) as conn:
         async with conn.transaction():
-            row = await conn.fetchrow(
-                "SELECT * FROM irrigation_manual_executions WHERE execution_id=$1::uuid FOR UPDATE",
-                execution_id,
-            )
-            if row is None:
-                raise HTTPException(status_code=404, detail="MANUAL_EXECUTION_NOT_FOUND")
+            row = await locked_manual_execution(conn, user, execution_id)
             current = ManualExecutionState(row["state"])
             if req.target_state in {ManualExecutionState.VERIFIED, ManualExecutionState.RECONCILED}:
                 raise HTTPException(
@@ -456,12 +458,7 @@ async def confirm_manual_execution(
 ) -> ManualConfirmationResult:
     async with tenant_connection(user) as conn:
         async with conn.transaction():
-            row = await conn.fetchrow(
-                "SELECT * FROM irrigation_manual_executions WHERE execution_id=$1::uuid FOR UPDATE",
-                execution_id,
-            )
-            if row is None:
-                raise HTTPException(status_code=404, detail="MANUAL_EXECUTION_NOT_FOUND")
+            row = await locked_manual_execution(conn, user, execution_id)
             if row["state"] != ManualExecutionState.STOPPED.value:
                 raise HTTPException(
                     status_code=409, detail="EXECUTION_MUST_BE_STOPPED_BEFORE_CONFIRMATION"
@@ -551,12 +548,7 @@ async def verify_manual_execution(
     rejected: ManualVerificationResult | None = None
     async with tenant_connection(user) as conn:
         async with conn.transaction():
-            row = await conn.fetchrow(
-                "SELECT * FROM irrigation_manual_executions WHERE execution_id=$1::uuid FOR UPDATE",
-                execution_id,
-            )
-            if row is None:
-                raise HTTPException(status_code=404, detail="MANUAL_EXECUTION_NOT_FOUND")
+            row = await locked_manual_execution(conn, user, execution_id)
             if row["state"] != ManualExecutionState.CONFIRMED.value:
                 raise HTTPException(
                     status_code=409, detail="EXECUTION_MUST_BE_CONFIRMED_BEFORE_VERIFICATION"
@@ -666,13 +658,11 @@ async def reconcile_manual_execution_to_water_ledger(
                 payload = existing["payload"] or {}
                 if isinstance(payload, str):
                     payload = json.loads(payload)
+                await refuse_ungranted_field(
+                    conn, user, payload.get("field_id"), "MANUAL_EXECUTION_NOT_FOUND"
+                )
                 return {**payload, "idempotent_replay": True}
-            row = await conn.fetchrow(
-                "SELECT * FROM irrigation_manual_executions WHERE execution_id=$1::uuid FOR UPDATE",
-                execution_id,
-            )
-            if row is None:
-                raise HTTPException(status_code=404, detail="MANUAL_EXECUTION_NOT_FOUND")
+            row = await locked_manual_execution(conn, user, execution_id)
             execution = dict(row)
             for key in ("as_applied", "confirmation", "verification"):
                 if isinstance(execution.get(key), str):

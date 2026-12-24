@@ -102,6 +102,10 @@ class Store:
 
 @pytest.fixture
 def handler():
+    from api.farm_scope import (
+        refuse_ungranted_field,  # the real one: off, it asks nothing
+    )
+
     store = Store()
 
     @asynccontextmanager
@@ -123,6 +127,7 @@ def handler():
         "UTC": UTC,
         "HTTPException": HTTPException,
         "tenant_connection": tenant_connection,
+        "refuse_ungranted_field": refuse_ungranted_field,
         "Depends": lambda value: value,
         "require_permission": lambda value: value,
         "Permission": SimpleNamespace(IRRIGATION_MANAGE="irrigation:manage"),

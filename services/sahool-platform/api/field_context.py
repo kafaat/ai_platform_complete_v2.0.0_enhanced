@@ -348,6 +348,38 @@ async def read_ai_context_events(conn, field_id, tenant_id, limit):
     return rows
 
 
+async def read_field_history(conn, field_id: str, limit: int) -> list[dict]:
+    """The field's own events, newest first, each with the recurring issues it shows
+    (``GET /api/v1/fields/{field_id}/history``); none for a field the caller may not see."""
+    from api.farm_scope import on_visible_field
+    from api.platform_runtime import _issue_tags_from_event
+
+    rows = await conn.fetch(
+        f"""
+        SELECT event_id, event_type, payload, occurred_at
+        FROM events
+        WHERE entity_type = 'field' AND entity_id = $1
+          AND {on_visible_field("events.entity_id")}
+        ORDER BY occurred_at DESC
+        LIMIT $2
+        """,
+        field_id,
+        max(1, min(limit, 1000)),  # قصّ [1..1000]: limit≤0 يرمي/يُفرغ بلا داعٍ
+    )
+    out_events: list[dict] = []
+    for r in rows:
+        payload = r["payload"] if isinstance(r["payload"], dict) else {}
+        out_events.append(
+            {
+                "event_id": str(r["event_id"]),
+                "event_type": r["event_type"],
+                "occurred_at": r["occurred_at"].isoformat() if r["occurred_at"] else "",
+                "issue_tags": _issue_tags_from_event(r["event_type"], payload),
+            }
+        )
+    return out_events
+
+
 async def read_ai_context_drawings(conn, field_id, tenant_id):
     async with conn.transaction():  # savepoint: an optional read must not abort the pack
         rows = await conn.fetch(
