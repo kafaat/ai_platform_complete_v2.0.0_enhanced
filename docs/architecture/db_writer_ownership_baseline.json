@@ -160,7 +160,6 @@
       "irrigation_pumps::sahool-platform",
       "irrigation_sprinkler_packages::sahool-platform",
       "irrigation_target_bindings::sahool-platform",
-      "irrigation_water_quality_samples::sahool-platform",
       "irrigation_water_sources::sahool-platform",
       "irrigation_wells::sahool-platform",
       "machine_control_profiles::sahool-platform",
@@ -389,12 +388,6 @@
         "table_name_value_sites": []
       },
       "irrigation_target_bindings": {
-        "measured_readers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
-      },
-      "irrigation_water_quality_samples": {
         "measured_readers": [
           "sahool-platform"
         ],

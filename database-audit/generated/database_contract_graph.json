@@ -18501,9 +18501,12 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/canonical_well_capability.py",
         "services/sahool-platform/api/irrigation_source_binding.py"
       ],
-      "code_writers": [],
+      "code_writers": [
+        "services/sahool-platform/api/canonical_well_capability.py"
+      ],
       "created_in": "v170_water_source_well_digital_twin.sql",
       "has_tenant_id": true,
       "has_tenant_id_at_creation": true,
@@ -18562,6 +18565,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/canonical_well_capability.py",
         "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"

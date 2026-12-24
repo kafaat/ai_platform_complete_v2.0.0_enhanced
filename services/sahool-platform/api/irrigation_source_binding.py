@@ -78,6 +78,7 @@ from core.irrigation_water_analysis import BLEND_ION_FIELDS, compute_blend_water
 from api.canonical_well_capability import (
     AQUIFER_ALLOCATION_UNVERIFIED,
     DECISION_GRADE_SAMPLE_QUALITIES,
+    wq_source_state_sql,
 )
 from api.irrigation_capacity_reservation import (
     PeriodVolumeBudget,
@@ -97,43 +98,41 @@ from api.lexicographic_irrigation_mpc import DECISION_DEPTH_PLACES
 # Sorted for a deterministic bound parameter (list, not set — asyncpg binds text[]).
 DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 
-# Resolve active bindings and their evidence in one tenant-scoped statement. The lateral lookup
-# can use the (tenant_id, water_source_id, sampled_at) index and retains the latest eligible sample
-# observed no later than the evaluation instant, even if its EC is missing. For equal sample times,
-# prefer missing EC, then highest EC, so conflicting evidence cannot select a less restrictive
-# result; use id for a stable tie. During the v312 rollout, nullable ion keys are decoded
+# Resolve active bindings and their evidence in one tenant-scoped statement, over the
+# (tenant_id, water_source_id, sampled_at) index. The latest eligible sample observed no later than
+# the evaluation instant is kept even if its EC is missing. For equal sample times, prefer missing
+# EC, then highest EC, so conflicting evidence cannot select a less restrictive result; id breaks
+# a stable tie. During the v312 rollout, nullable ion keys are decoded
 # from the selected sample: a missing column is SQL NULL, and observed zeros stay numeric.
 # Keep the tenant, sample selection and salinity evidence in the same statement.
-ACTIVE_BINDINGS_SQL = """
+# DECISION-02: which samples count (corrections, rejections) and the three hazards that block
+# without waiting come from one definition shared with the writer (wq_source_state_sql).
+ACTIVE_BINDINGS_SQL = f"""
 SELECT a.water_source_id,
        a.priority,
        a.mixing_ratio,
        s.maximum_allowed_ec_ds_m,
-       latest.sample_id,
+       latest.id AS sample_id,
        latest.ec_ds_m,
        latest.sampled_at,
        latest.quality,
        ions.sodium_meq_l,
        ions.calcium_meq_l,
        ions.magnesium_meq_l,
-       CASE WHEN latest.quality IS NULL THEN EXISTS (
-           SELECT 1 FROM irrigation_water_quality_samples any_sample
-           WHERE any_sample.tenant_id = a.tenant_id AND any_sample.water_source_id = a.water_source_id
-             AND any_sample.sampled_at <= $2
-       ) ELSE false END AS non_decision_grade_sample_present
+       latest.id IS NULL AND state.any_sample AS non_decision_grade_sample_present,
+       state.pending_hazard AS pending_hazard_present,
+       state.unvalidated_hazard AS unvalidated_hazard_present,
+       state.late_hazard AS late_hazard_present,
+       state.stop_review_recorders
 FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
-LEFT JOIN LATERAL (
-    SELECT q.id AS sample_id, q.ec_ds_m, q.sampled_at, q.quality, to_jsonb(q) AS sample
-    FROM irrigation_water_quality_samples q
-    WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
-      AND q.sampled_at <= $2
-      AND q.quality = ANY($3::text[])
-    ORDER BY q.sampled_at DESC, q.ec_ds_m DESC NULLS FIRST, q.id ASC
-    LIMIT 1
-) latest ON true
-LEFT JOIN LATERAL jsonb_to_record(latest.sample) AS ions(
+CROSS JOIN LATERAL (
+    {wq_source_state_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m")}
+) state
+LEFT JOIN irrigation_water_quality_samples latest
+  ON latest.id = state.latest_id AND latest.tenant_id = a.tenant_id
+LEFT JOIN LATERAL jsonb_to_record(to_jsonb(latest)) AS ions(
     sodium_meq_l numeric, calcium_meq_l numeric, magnesium_meq_l numeric
 ) ON true
 WHERE a.field_id = $1
@@ -261,6 +260,11 @@ def _sample_ion(value: Any) -> float | None:
     return ion
 
 
+def pending_hazard_from_row(row: Any, key: str = "pending_hazard_present") -> bool:
+    """DECISION-02: a row that cannot prove there is no pending or unvalidated hazard blocks."""
+    return row.get(key, True) is not False
+
+
 async def resolve_active_bindings(
     conn: Any, field_id: str, *, now: datetime
 ) -> list[dict[str, Any]]:
@@ -294,6 +298,12 @@ async def resolve_active_bindings(
                 "maximum_allowed_ec_ds_m": _float(row["maximum_allowed_ec_ds_m"]),
                 "water_quality": water_quality,
                 "non_decision_grade_sample_present": row["non_decision_grade_sample_present"],
+                "pending_hazard_present": pending_hazard_from_row(row),
+                "unvalidated_hazard_present": pending_hazard_from_row(
+                    row, "unvalidated_hazard_present"
+                ),
+                "late_hazard_present": pending_hazard_from_row(row, "late_hazard_present"),
+                "stop_review_recorders": list(row.get("stop_review_recorders") or []),
             }
         )
     return bindings
