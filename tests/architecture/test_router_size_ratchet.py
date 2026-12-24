@@ -106,9 +106,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 901 → 859 (permissions carrier, 2026-12-23): the signed approver and the specialist check
     # live beside the grants (api.routers.rbac); one helper maps "decision-service down" to 503.
     # 859 → 850 (water carrier, 2026-12-23): the execution request lives beside its water gate.
-    # 850 → 832 (farm scope): storing the source of a manual irrigation plan, with its farm check,
-    # moved to api.farm_scope.store_manual_source.
-    "services/sahool-platform/api/routers/decision_review.py": 832,
+    # 850 → 829 (farm scope): storing the source of a manual irrigation plan, with its farm check,
+    # moved to api.farm_scope.store_manual_source; (ADR-0058) the execute call beside the water it holds.
+    "services/sahool-platform/api/routers/decision_review.py": 829,
 }
 
 
