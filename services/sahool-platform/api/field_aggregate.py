@@ -451,8 +451,8 @@ _PHI_OVERRIDE_KEYS = frozenset({"phi_override", "phi_override_reason"})
 def lifecycle_event_payload(field_id: str, row: Any, transition: str, entry: dict | None) -> dict:
     """حمولة حدث أمر دورة الحياة: حمولة النشاط + النسخة والأمر وفرق القيد.
 
-    النسخة تجعل كلّ حدث مميّزاً: تصحيحان في اليوم نفسه حدثان لا واحد يُسقطه dedup
-    اليوميّ (``emit_event``: بصمة الحمولة + التاريخ)، ويُتتبَّع كلٌّ بفرقه."""
+    النسخة تجعل كلّ حدث مميّزاً: تصحيحان في اليوم نفسه حدثان، ويُتتبَّع كلٌّ بفرقه. منذ v318
+    لا تُسقط ``emit_event`` المتشابه في اليوم، بل المعاد بمعرّف الأمر نفسه (ADR-0050)."""
     payload = activity_event_payload(
         field_id,
         row["season_id"],

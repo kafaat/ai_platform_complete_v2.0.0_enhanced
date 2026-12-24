@@ -50,7 +50,7 @@ belongs here; no other service delegates.
    Idempotency digest) or, with `activity_id`, a lifecycle command (200). The list and create
    responses add the lifecycle fields; the old fields are unchanged.
 6. **Events and PHI.** Every lifecycle event carries the row version, the command and the
-   journal delta, so two same-day corrections are two events under the daily dedup. Completing
+   journal delta, so two same-day corrections are two distinct events. Completing
    a harvest, or moving its date, runs the PHI gate with the override given in that command
    only; an override stored when the harvest was planned does not carry over. Correcting its
    quantity or cost does not run it again. A replaced `phi_check` that held an override is kept
