@@ -74,7 +74,7 @@ medium,ai-agronomist,class,InMemoryFeedbackRepository,services/ai_agronomist/fee
 medium,ai-agronomist,function,new_feedback_id,services/ai_agronomist/feedback_repository.py,73,0,review_before_delete,False,False,False
 medium,ai-agronomist,function,select_backend_name,services/ai_agronomist/field_boundary_backends.py,317,0,review_before_delete,False,False,False
 medium,ai-agronomist,class,PolicyEngine,services/ai_agronomist/policy_engine.py,11,0,review_before_delete,False,False,False
-medium,ai-agronomist,function,tool_allowed,services/ai_agronomist/policy_envelope.py,218,0,review_before_delete,False,False,False
+medium,ai-agronomist,function,tool_allowed,services/ai_agronomist/policy_envelope.py,219,0,review_before_delete,False,False,False
 medium,auth,function,verify_recovery_code,services/auth/mfa_crypto.py,209,0,review_before_delete,False,False,False
 medium,auth,function,register_failure,services/auth/mfa_crypto.py,222,0,review_before_delete,False,False,False
 medium,auth,function,consume_refresh_token,services/auth/session_tokens.py,142,0,review_before_delete,False,False,False
