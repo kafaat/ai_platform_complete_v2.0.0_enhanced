@@ -385,9 +385,11 @@ _IRRIGATION_COLUMNS = (
 # اسمُ الجدول حرفيٌّ في كلّ عبارة (لا يُركَّب من مُدخل)؛ الأعمدةُ وحدها ثابتٌ مُدرَج.
 _PENDING_SQL = {
     "model_promotion": f"SELECT {_MODEL_COLUMNS} FROM governed_model_promotion_candidates"
-    " WHERE NOT (status = ANY($1::text[])) ORDER BY created_at, id LIMIT $2",
+    " WHERE NOT (status = ANY($1::text[]))"
+    " ORDER BY status = 'blocked', created_at, id LIMIT $2",
     "irrigation": f"SELECT {_IRRIGATION_COLUMNS} FROM irrigation_learning_proposals"
-    " WHERE NOT (status = ANY($1::text[])) ORDER BY created_at, id LIMIT $2",
+    " WHERE NOT (status = ANY($1::text[]))"
+    " ORDER BY status = 'blocked', created_at, id LIMIT $2",
 }
 _LOCK_SQL = {
     "model_promotion": f"SELECT {_MODEL_COLUMNS} FROM governed_model_promotion_candidates"
@@ -429,7 +431,8 @@ async def list_pending_learning_proposals(conn, *, kind: str | None, limit: int)
     for name in (kind,) if kind else LEARNING_PROPOSAL_KINDS:
         rows = await conn.fetch(_PENDING_SQL[name], terminal, limit)
         items.extend(_proposal_item(name, row) for row in rows)
-    items.sort(key=lambda item: item["created_at"])
+    # What a person can act on comes first: each automatic run adds a blocked row, and the page ends.
+    items.sort(key=lambda item: (item["status"] == "blocked", item["created_at"]))
     return items[:limit]
 
 

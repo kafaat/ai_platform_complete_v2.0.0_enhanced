@@ -566,6 +566,21 @@ def event_source_readiness() -> dict[str, Any]:
     }
 
 
+REQUIRED_TABLES = (
+    "decision_learning_runs",
+    "governed_model_promotion_candidates",
+    "as_applied_irrigation_runs",
+    "canonical_as_applied_irrigation_truths",
+    "irrigation_water_ledger_reconciliations",
+    "irrigation_outcome_evidence",
+    "irrigation_closed_loop_records",
+    "irrigation_learning_proposals",
+    "events",
+    "event_outbox",
+    "canonical_projection_requests",
+)
+
+
 async def preflight() -> dict[str, Any]:
     """Fail-closed connectivity/schema check and return auditable facts."""
     import asyncpg
@@ -583,33 +598,14 @@ async def preflight() -> dict[str, Any]:
     conn = await asyncpg.connect(database_url)
     try:
         missing = await conn.fetch(
-            """SELECT required.name FROM (VALUES
-               ('decision_learning_runs'),
-               ('governed_model_promotion_candidates'),
-               ('as_applied_irrigation_runs'), ('canonical_as_applied_irrigation_truths'),
-               ('irrigation_water_ledger_reconciliations'), ('irrigation_outcome_evidence'),
-               ('irrigation_closed_loop_records'), ('irrigation_learning_proposals'),
-               ('events'),('event_outbox'),('canonical_projection_requests')
-             ) AS required(name)
-             WHERE to_regclass('public.' || required.name) IS NULL"""
+            "SELECT name FROM unnest($1::text[]) AS required(name)"
+            " WHERE to_regclass('public.' || name) IS NULL",
+            list(REQUIRED_TABLES),
         )
         if missing:
             raise RuntimeError(
                 "missing runtime tables: " + ",".join(str(r["name"]) for r in missing)
             )
-        tables = [
-            "decision_learning_runs",
-            "governed_model_promotion_candidates",
-            "as_applied_irrigation_runs",
-            "canonical_as_applied_irrigation_truths",
-            "irrigation_water_ledger_reconciliations",
-            "irrigation_outcome_evidence",
-            "irrigation_closed_loop_records",
-            "irrigation_learning_proposals",
-            "events",
-            "event_outbox",
-            "canonical_projection_requests",
-        ]
     finally:
         await conn.close()
 
@@ -632,7 +628,7 @@ async def preflight() -> dict[str, Any]:
         await nc.drain()
 
     return {
-        "database": {"required_tables": tables, "status": "passed"},
+        "database": {"required_tables": list(REQUIRED_TABLES), "status": "passed"},
         "jetstream": {"subject_streams": subject_streams, "status": "passed"},
         "event_source": event_source,
     }

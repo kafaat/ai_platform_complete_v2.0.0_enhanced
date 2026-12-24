@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -23,7 +25,7 @@ from tests_v9.test_automatic_as_applied_producer_live_pg import (
     pytestmark as _producer_marks,
 )
 
-pytestmark = list(_producer_marks)
+pytestmark = [pytest.mark.integration, *_producer_marks]
 
 
 async def _events(live, kind="irrigation.execution.completed"):
@@ -233,3 +235,122 @@ async def test_fixed_valve_evidence_does_not_depend_on_finalizer_order(monkeypat
             "SELECT payload FROM irrigation_outcome_evidence WHERE tenant_id=$1::uuid", live.tenant
         )
         assert json.loads(data)["expected_depletion_after_mm"] is None
+
+
+_RECONCILIATION = "UPDATE irrigation_water_ledger_reconciliations SET {} WHERE tenant_id=$1::uuid"
+_TRUTH = "UPDATE canonical_as_applied_irrigation_truths SET {} WHERE tenant_id=$1::uuid"
+_RUN = "UPDATE as_applied_irrigation_runs SET {} WHERE tenant_id=$1::uuid"
+_ALTERED = {
+    "not_booked": (_RECONCILIATION.format("status='persisted'"), None),
+    "never_reconciled": (_RECONCILIATION.format("reconciled_at=NULL"), None),
+    "swept_run": (_RUN.format("application_profile='swept_controller'"), None),
+    "truth_unverified": (_TRUTH.format("verification_status='unverified'"), None),
+    "truth_blocked": (_TRUTH.format("status='blocked'"), None),
+    "truth_ineligible": (_TRUTH.format("water_ledger_eligible=false"), None),
+    "truth_snapshot": (_TRUTH.format("snapshot=snapshot || '{\"actual_depth_mm\": 9}'"), None),
+    "plan_digest": (_RUN.format("plan_digest=repeat('0',64)"), "PLAN_MISMATCH"),
+    "plan_depth": (_RUN.format("planned_depth_mm=planned_depth_mm+1"), "PLAN_MISMATCH"),
+    "booked_depth": (_RECONCILIATION.format("applied_depth_mm=9"), "POINTER_MISMATCH"),
+    "authorization": (
+        _RECONCILIATION.format(
+            "payload=jsonb_set(payload,'{authorization_digest}',to_jsonb(repeat('0',64)))"
+        ),
+        "EVIDENCE_MISMATCH",
+    ),
+}
+
+
+@pytest.mark.parametrize("altered", _ALTERED)
+async def test_stored_rows_that_disagree_are_never_learned_from(monkeypatch, altered):
+    from workers import canonical_execution_learning_worker as worker
+
+    sql, refusal = _ALTERED[altered]
+    async with Live(monkeypatch) as live:
+        plan, opened, closed = await _measured_run(live)
+        await live.produce(plan, opened, closed)
+        (event,) = await _events(live)
+        async with live.admin.transaction():
+            await live.admin.execute("SET LOCAL session_replication_role = replica")
+            assert (await live.admin.execute(sql, live.tenant)) == "UPDATE 1"
+        if refusal:
+            with pytest.raises(ValueError, match=refusal):
+                await worker.handle_envelope(live.app_pool, event)
+        else:
+            answer = await worker.handle_envelope(live.app_pool, event)
+            assert worker.result_is_not_ready(event, answer), answer
+        for table in ("irrigation_outcome_evidence", "irrigation_learning_proposals"):
+            count = f"SELECT count(*) FROM {table} WHERE tenant_id=$1::uuid"  # noqa: S608
+            assert await live.admin.fetchval(count, live.tenant) == 0
+        assert not await _events(live, "irrigation.closed_loop.completed")
+
+
+async def test_only_a_booked_fixed_valve_run_is_announced_and_never_without_its_event(monkeypatch):
+    async with Live(monkeypatch) as live:
+        plan, opened, closed = await _measured_run(live)
+        booked = await live.produce(plan, opened, closed)
+        emit = live.rt._emit_automatic_completion
+        result = {**booked["reconciliation"], "ledger_booked": True}
+        # Without a connection: these two return before they need one.
+        assert (
+            await emit(None, SimpleNamespace(application_profile="swept_controller"), result)
+            is None
+        )
+        assert await emit(None, plan, {**result, "ledger_booked": False}) is None
+        transaction = live.admin.transaction()
+        await transaction.start()
+        try:
+            # An emitter that answers nothing, seen by this transaction alone.
+            schema = f"silent_{uuid.uuid4().hex}"
+            await live.admin.execute(
+                f"CREATE SCHEMA {schema};"
+                f"CREATE FUNCTION {schema}.emit_event(text,text,text,uuid,jsonb,text,text,uuid,"
+                "timestamptz) RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid';"
+                f"SET LOCAL search_path = {schema}, public"
+            )
+            with pytest.raises(RuntimeError, match="AUTOMATIC_COMPLETION_EVENT_REQUIRED"):
+                await emit(live.admin, plan, result)
+        finally:
+            await transaction.rollback()
+
+
+async def test_preflight_names_every_table_the_worker_writes_or_reads(monkeypatch):
+    from workers import canonical_execution_learning_worker as worker
+
+    async with Live(monkeypatch) as live:
+        known = await live.admin.fetchval(
+            "SELECT count(*) FROM unnest($1::text[]) t WHERE to_regclass('public.' || t) IS NOT NULL",
+            list(worker.REQUIRED_TABLES),
+        )
+    assert known == len(set(worker.REQUIRED_TABLES)) == len(worker.REQUIRED_TABLES)
+    assert {
+        "as_applied_irrigation_runs",
+        "canonical_as_applied_irrigation_truths",
+        "irrigation_water_ledger_reconciliations",
+        "irrigation_outcome_evidence",
+        "irrigation_closed_loop_records",
+        "irrigation_learning_proposals",
+    } <= set(worker.REQUIRED_TABLES)
+
+
+async def test_blocked_delivery_rows_never_hide_a_proposal_ready_for_review(monkeypatch):
+    from api.learning_feedback import list_pending_learning_proposals
+
+    async with Live(monkeypatch) as live:
+        for n, status in enumerate(("blocked", "blocked", "review_ready")):
+            await live.admin.execute(
+                """INSERT INTO irrigation_learning_proposals
+                   (tenant_id,field_id,season_id,proposal_id,status,review_required,auto_adjust,
+                    proposed_parameter_changes,source_lineage,evidence_digest,proposal_digest,created_at)
+                   VALUES ($1::uuid,$2,'s',$3,$4,TRUE,FALSE,'{}','{}',$5,$5,now()+$6*interval '1 s')""",
+                live.tenant,
+                live.field_id,
+                f"p{n}-{uuid.uuid4().hex}",
+                status,
+                uuid.uuid4().hex * 2,
+                n,
+            )
+        async with live.app_pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", live.tenant)
+            for kind in (None, "irrigation"):
+                page = await list_pending_learning_proposals(conn, kind=kind, limit=2)
+                assert [item["status"] for item in page] == ["review_ready", "blocked"], kind

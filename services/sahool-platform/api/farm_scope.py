@@ -294,6 +294,7 @@ def on_visible_field(row_field: str, more: str = "") -> str:
 
 ON_VISIBLE_LEDGER = on_visible_field("execution_ledger.field_id")
 ON_VISIBLE_MANUAL = on_visible_field("irrigation_manual_executions.field_id")
+_ON_VISIBLE_RUN = on_visible_field("as_applied_irrigation_runs.field_id")
 
 
 async def refuse_ungranted_field(conn, user, field_id: str | None, missing=None) -> None:
@@ -428,6 +429,9 @@ def _seen() -> dict[str, str]:
         "dispatch_decision": DISPATCH_SEEN,
         "irrigation_manual_execution": f"(SELECT {ON_VISIBLE_MANUAL} "
         "FROM irrigation_manual_executions WHERE execution_id::text = $1)",
+        # Its completion event is a pointer without a field: the stored run says where it is.
+        "irrigation_execution_plan": f"(SELECT bool_and({_ON_VISIBLE_RUN}) "
+        "FROM as_applied_irrigation_runs WHERE execution_plan_id = $1)",
     }
 
 

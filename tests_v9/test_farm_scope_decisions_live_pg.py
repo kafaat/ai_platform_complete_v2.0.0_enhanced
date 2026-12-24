@@ -1702,6 +1702,46 @@ def test_dispatch_decisions_and_their_ledger_follow_the_grants(monkeypatch):
     _run(monkeypatch, "on", case)
 
 
+def test_the_history_of_an_automatic_run_follows_its_field(monkeypatch):
+    """Its completion event is a pointer that names no field; the stored run does."""
+
+    async def case(w):
+        for key in ("a", "b"):
+            plan = f"plan-{key}-{w.tag}"
+            await w.admin.execute(
+                """INSERT INTO as_applied_irrigation_runs
+                   (tenant_id,field_id,season_id,machine_id,controller_id,decision_id,
+                    authorization_id,execution_plan_id,plan_digest,planned_depth_mm,
+                    planned_volume_m3,planned_area_ha,irrigation_capability_digest,
+                    commissioning_certification_digest,decision_content_digest)
+                   VALUES ($1::uuid,$2,'s',gen_random_uuid(),gen_random_uuid(),'d','z',$3,
+                           $4,5,50,1,$4,$4,$4)""",
+                w.tenant,
+                w.field[key],
+                plan,
+                "a" * 64,
+            )
+            await w.admin.execute(
+                "SELECT emit_event('irrigation.execution.completed','irrigation_execution_plan',"
+                "$1::text,$2::uuid,$3::jsonb,'system',NULL::text,NULL::uuid,now())",
+                plan,
+                w.tenant,
+                json.dumps({"source": "automatic", "run_id": "r", "ledger_event_digest": "x"}),
+            )
+        for who, key, count in (
+            ("a", "a", 1),
+            ("a", "b", 0),
+            ("nobody", "a", 0),
+            ("owner", "b", 1),
+        ):
+            page = await w.ok(
+                who, "GET", f"/api/v1/events/irrigation_execution_plan/plan-{key}-{w.tag}"
+            )
+            assert len(page["events"]) == count, (who, key, page)
+
+    _run(monkeypatch, "on", case)
+
+
 def _done(decision) -> dict:
     return {"decision_id": decision, "outcome": "executed"}
 
