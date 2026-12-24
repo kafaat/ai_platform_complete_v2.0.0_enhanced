@@ -1792,11 +1792,13 @@ IRR-006,test,tests_v9/test_irrigation_schedule_conflict_v29_5_op.py,7,applied
 IRR-007,api,GET /api/v1/commands/{command_id} @ services/sahool-platform/api/routers/commands.py:27,3,applied
 IRR-007,api,GET /health @ services/actuator-service/routers/health.py:21,3,applied
 IRR-007,api,GET /healthz @ services/actuator-service/routers/health.py:21,3,applied
+IRR-007,api,GET /metrics @ services/actuator-service/routers/metrics.py:35,3,applied
 IRR-007,api,GET /readyz @ services/actuator-service/routers/health.py:33,3,applied
 IRR-007,api,GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:273,2,applied
-IRR-007,api,GET /v1/commands @ services/actuator-service/routers/commands.py:170,3,applied
-IRR-007,api,GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:196,5,applied
-IRR-007,api,GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:18,3,applied
+IRR-007,api,GET /v1/commands @ services/actuator-service/routers/commands.py:172,3,applied
+IRR-007,api,GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:198,5,applied
+IRR-007,api,GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:19,3,applied
+IRR-007,api,GET /v1/openings/unconfirmed-closes @ services/actuator-service/routers/commands.py:223,3,applied
 IRR-007,api,POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:108,3,applied
 IRR-007,api,POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:188,3,applied
 IRR-007,api,POST /api/v1/learning/activation-commands/{activation_command_id}/claim @ services/sahool-platform/api/routers/decision_review.py:756,3,applied
@@ -1841,6 +1843,8 @@ IRR-007,test,tests_v9/test_portfolio_command_shape.py,3,applied
 IRR-007,test,tests_v9/test_rls_instructions_do_not_teach_a_command_line_password.py,3,applied
 IRR-007,test,tests_v9/test_telegram_command_contract.py,3,applied
 IRR-007,test,tests_v9/test_v238_actuator_delivery_state_live_pg.py,3,applied
+IRR-007,test,tests_v9/test_valve_alert_rules_promtool.py,3,applied
+IRR-007,test,tests_v9/test_valve_end_close_live_pg.py,3,applied
 IRR-008,service,services/decision-service/main.py,10,applied
 IRR-008,service,services/sahool-platform/api/main.py,10,applied
 IRR-009,api,GET /api/v1/crop-cards/variety/{variety_id}/salinity-suitability @ services/sahool-platform/api/routers/crop_cards.py:85,3,applied

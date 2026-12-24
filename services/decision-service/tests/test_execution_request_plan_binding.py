@@ -605,3 +605,68 @@ def test_receipt_locks_the_request_before_the_attempt_like_the_claim(monkeypatch
     )
     assert result["status"] == "ok"
     assert conn.locks == ["decision_execution_requests", "decision_execution_delivery_attempts"]
+
+
+# ── the device id reaches the actuator as it is written ──
+@pytest.mark.parametrize("name", ["valve-7 ", " valve-7", "valve-7\n", "valve-7\u00a0"])
+@pytest.mark.parametrize("where", ["target", "command", "nested", "alias"])
+@pytest.mark.parametrize("command", ["irrigate", "close"])
+def test_a_padded_device_id_is_refused_at_creation(monkeypatch, name, where, command):
+    """It was accepted here (compared after ``strip``) and then refused by the actuator for good:
+    its registry has no device with that id. A CLOSE that can never be delivered is no safer."""
+    request = _request()
+    request.command_payload["command"] = command
+    if where == "target":
+        request.target_id = name
+    elif where == "command":
+        request.command_payload["device_id"] = name
+    elif where == "nested":
+        request.command_payload["payload"]["device_id"] = name
+    else:
+        request.command_payload["device"] = name
+    result, conn = _create(monkeypatch, _plan(), request)
+    assert result == {"status": "conflict", "reason": "device_id_not_canonical"}
+    assert conn.inserted is None and not conn.outbox
+
+
+# ── one duration, whichever layer names it ──
+@pytest.mark.parametrize(
+    ("outer", "inner", "reason"),
+    [
+        (600, 600, None),
+        (None, 600, None),
+        (900, 600, "conflicting_duration_fields"),
+        (60, 600, "conflicting_duration_fields"),
+        (True, 1, "conflicting_duration_fields"),
+        ("600", 600, "conflicting_duration_fields"),
+        (600, None, "open_command_requires_duration_sec"),
+    ],
+)
+def test_an_outer_duration_must_equal_the_one_the_actuator_reads(monkeypatch, outer, inner, reason):
+    """The actuator reads the nested ``duration_sec`` alone. A different one beside the command
+    would be approved and never run."""
+    request = _request()
+    request.command_payload.pop("duration_sec", None)
+    if outer is not None:
+        request.command_payload["duration_sec"] = outer
+    request.command_payload["payload"]["duration_sec"] = inner
+    if inner is None:
+        del request.command_payload["payload"]["duration_sec"]
+    layers = [request.command_payload, request.command_payload["payload"]]
+    assert persistence._equipment_open_duration_violation(layers) == reason
+    result, conn = _create(monkeypatch, _plan(), request)
+    assert result.get("reason") == reason
+    assert (conn.inserted is None) is (reason is not None)
+
+
+def test_a_claim_says_how_much_of_the_plan_window_is_left(monkeypatch):
+    """The adapter refuses an OPEN that would outlast the window; it has no other way to know."""
+    conn = _ClaimConn(requested_at=NOW, planned_end=datetime.now(UTC) + timedelta(seconds=300))
+    left = _claim(monkeypatch, conn)["plan_window_remaining_s"]
+    assert 290 < left <= 300
+    assert (
+        _claim(monkeypatch, _ClaimConn(requested_at=NOW, planned_end=None))[
+            "plan_window_remaining_s"
+        ]
+        is None
+    )

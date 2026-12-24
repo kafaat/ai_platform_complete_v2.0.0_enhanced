@@ -125,6 +125,7 @@
 | `/command` تحكّم الجهاز | actuator_runtime.py:476 (JWT), 507-525 (ownership), 288 (mirror 503) | JWT + Postgres + SoR up |
 | `FEATURE_DISPATCH_ACTUATOR` | actuator_runtime.py:58 | OFF افتراضاً — جسر القرار→actuator |
 | `FEATURE_MANUAL_ACTUATOR_COMMANDS` / `_AUTOMATION_RULES_ACTUATION` | actuator_runtime.py:56-57 | OFF افتراضاً |
+| `FEATURE_ACTUATOR_END_CLOSE` / `ACTUATOR_END_CLOSE_TENANT_IDS` | actuator_runtime.py | OFF افتراضاً — إغلاق ترسله الخدمة عند نهاية كلّ فتح (ADR-0048، الملحق 4) |
 | `PHYSICAL_ACTUATION_ENABLED` | phase_runtime_workers.py:299؛ compose v9.yml:2136 | OFF — عامل actuator-dispatch |
 | خدمات compose opt-in | docker-compose.v9.yml:2113-2156 (actuator-dispatch-worker), 1922-1965 (outbox-worker) | جميعها `PHYSICAL_ACTUATION_ENABLED=false` |
 | MQTT broker | mosquitto v9.yml:1299-1307 | لازم للتسليم الفعليّ |
