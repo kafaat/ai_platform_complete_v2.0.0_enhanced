@@ -11,6 +11,7 @@ SPEC = importlib.util.spec_from_file_location(
 mod = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mod)
 client = TestClient(mod.app)
+ASYNC_CLIENT = httpx.AsyncClient  # the real one: the fixtures below replace the module's
 
 pytestmark = pytest.mark.unit
 
@@ -387,3 +388,87 @@ def test_ground_preserves_the_owner_rejection_of_a_page_request(platform_identit
     assert len(seen) == 1
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "invalid_ground_page_request"
+
+
+# ── farm scope (ADR-0053): the platform says whether this user may see the field ─────────────
+FIELD = "/api/v1/fields/fld_a"
+
+
+@pytest.fixture
+def scoped(platform_identity, monkeypatch):
+    """The platform limits this user to their farms; ``answer`` is what it says of the field."""
+    platform_identity["body"]["user"]["farm_scope_enforced"] = True
+    state = {"answer": httpx.Response(200, json={"field_id": "fld_a"}), "paths": []}
+
+    def handler(request):
+        state["paths"].append(request.url.path)
+        if request.url.path == "/api/v1/auth/me":
+            return httpx.Response(200, json=platform_identity["body"])
+        if request.url.path == FIELD:
+            assert request.headers["Authorization"] == "Bearer x"
+            if isinstance(state["answer"], Exception):
+                raise state["answer"]
+            return state["answer"]
+        return httpx.Response(200, json={"decisions": [{"decision_id": "d"}], "count": 1})
+
+    monkeypatch.setattr(
+        mod.httpx,
+        "AsyncClient",
+        lambda **kw: ASYNC_CLIENT(transport=httpx.MockTransport(handler), **kw),
+    )
+    return state
+
+
+def _ask():
+    return client.get(
+        "/v1/fields/fld_a/remote-sensing-workspace",
+        params={"season_id": "s1", "include": "decisions"},
+        headers={"Authorization": "Bearer x", "X-Tenant-Id": "t"},
+    )
+
+
+def test_a_field_the_platform_shows_is_answered(scoped):
+    response = _ask()
+    assert response.status_code == 200
+    assert response.json()["sections"]["decisions"]["count"] == 1
+    assert scoped["paths"] == ["/api/v1/auth/me", FIELD, "/v1/decisions"]
+
+
+@pytest.mark.parametrize(
+    "answer, status, detail",
+    [
+        (httpx.Response(404, json={"detail": "x"}), 404, "workspace_field_not_found"),
+        (httpx.Response(401, json={}), 401, "workspace_access_denied"),
+        (httpx.Response(403, json={}), 403, "workspace_access_denied"),
+        (httpx.Response(500, json={"field_id": "fld_a"}), 503, "workspace_field_scope_unavailable"),
+        (httpx.Response(503, json={}), 503, "workspace_field_scope_unavailable"),
+        (httpx.Response(302, headers={"Location": "/"}), 503, "workspace_field_scope_unavailable"),
+        (httpx.Response(200, text="not json"), 503, "workspace_field_scope_unavailable"),
+        (httpx.Response(200, json=[]), 503, "workspace_field_scope_unavailable"),
+        (httpx.Response(200, json={}), 503, "workspace_field_scope_unavailable"),
+        (
+            httpx.Response(200, json={"field_id": "fld_b"}),
+            503,
+            "workspace_field_scope_unavailable",
+        ),
+        (httpx.ReadTimeout("slow"), 503, "workspace_field_scope_unavailable"),
+        (httpx.ConnectError("down"), 503, "workspace_field_scope_unavailable"),
+    ],
+)
+def test_no_other_service_is_asked_unless_the_platform_shows_the_field(
+    scoped, answer, status, detail
+):
+    scoped["answer"] = answer
+    response = _ask()
+    assert (response.status_code, response.json()) == (status, {"detail": detail})
+    assert scoped["paths"] == ["/api/v1/auth/me", FIELD]
+
+
+@pytest.mark.parametrize("said", [None, False], ids=["absent", "false"])
+def test_without_farm_scope_the_field_is_not_asked(scoped, platform_identity, said):
+    user = platform_identity["body"]["user"]
+    del user["farm_scope_enforced"]
+    if said is not None:
+        user["farm_scope_enforced"] = said
+    assert _ask().status_code == 200
+    assert scoped["paths"] == ["/api/v1/auth/me", "/v1/decisions"]

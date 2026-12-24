@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from api.api_models import ExternalPriorBlendRequest
 from api.calibration_ingest import evaluate_prediction_candidate
+from api.farm_scope import ON_VISIBLE_RECOMMENDATION_OUTCOME
 from api.learning_feedback import list_pending_learning_proposals, record_learning_proposal_review
 from api.platform_runtime import (
     _db_unavailable,
@@ -101,13 +102,14 @@ async def learning_activation_status(
             try:
                 async with conn.transaction():  # savepoint — يعزل غياب الجدول
                     row = await conn.fetchrow(
-                        """SELECT COUNT(*) AS total,
+                        f"""SELECT COUNT(*) AS total,
                                   COUNT(*) FILTER (WHERE actual_yield_t_ha IS NOT NULL) AS completed,
                                   COUNT(*) FILTER (WHERE accepted) AS accepted,
                                   COUNT(*) FILTER (
                                       WHERE matured_within_lag AND actual_yield_t_ha IS NOT NULL
                                   ) AS within_lag
-                           FROM recommendation_outcomes"""
+                           FROM recommendation_outcomes
+                           WHERE {ON_VISIBLE_RECOMMENDATION_OUTCOME}"""
                     )
                 total = int(row["total"] or 0)
                 completed = int(row["completed"] or 0)
@@ -153,7 +155,8 @@ async def _read_prediction_outcomes(user: UserSchema, crop_id: str | None):
                     "crop AS crop_id, farm_id::text AS fid, accepted, matured_within_lag "
                     "FROM recommendation_outcomes "
                     "WHERE predicted_yield_t_ha IS NOT NULL "
-                    "AND actual_yield_t_ha IS NOT NULL"
+                    "AND actual_yield_t_ha IS NOT NULL "
+                    f"AND {ON_VISIBLE_RECOMMENDATION_OUTCOME}"
                 )
                 params: list = []
                 if crop_id:

@@ -11392,3 +11392,11 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** إعادة مراجعة `e0541d7b2` (متابعة [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038))، والنصّ في [ADR-0053](../../docs/adr/ADR-0053-signed-tenant-on-internal-paths-and-server-farm-scope.md).
 - **شرطٌ قبل تشغيل المفتاح:** إغلاق `services/remote-sensing-workspace-bff/main.py` وقوائم الأحداث الفاشلة ومسارات إعادتها في `services/sahool-platform/api/routers/admin.py`.
 - **شرطٌ مستقلّ عن المفتاح:** لا يُستهلَك طلب تنفيذ من نوع `task` حتى يأخذ المستهلِك الحقلَ من القرار؛ `decision-service` لا يقارن حقلَه بحقل القرار كما يفعل لـ`equipment`. ولا مستهلِك له اليوم.
+
+## F180-N06 — تحديث رابع 2026-12-24: قُرّاء بلا مزرعة، وما بقي قبل المفتاح
+
+- **الحالة:** open — مُنفَّذ في الشيفرة على فرع غير مدموج، والمفتاح مطفأ، ولم يُقَس في الإنتاج.
+- **المصدر:** قائمة «Not covered» في [ADR-0053](../../docs/adr/ADR-0053-signed-tenant-on-internal-paths-and-server-farm-scope.md) (متابعة [#2042](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2042)).
+- **أُغلق مع المفتاح مشغَّلاً:** قوائم الأحداث الفاشلة ومسارات إعادتها للمالك وحده بالاسم (`dead_letter_owner_only`)؛ ومساحة عمل الاستشعار تسأل المنصّة عن الحقل أوّلاً وتُغلَق إن لم تُجِب؛ والتوصيات المخزَّنة ونتائجها وأعداد التعلّم المشتقّة منها.
+- **الأخطر الباقي:** `services/sahool-platform/api/routers/irrigation.py` — مدير مزرعة أ يغيّر حالة صمّام مزرعة ب ويحذف جدولها. اختباراتها فشلٌ متوقَّع صارم في `tests_v9/test_farm_scope_remaining_live_pg.py`.
+- **وُجد أثناء العمل:** `POST /api/v1/irrigation/valves` لا يفحص الحقل، فيُسجَّل صمّام على حقل مستأجِر آخر والمفتاح مطفأ أيضاً؛ و`POST /api/v1/sync` مع المفتاح يُغلق تعديلاً مشروعاً لمستخدم آخر كـ`conflict` فيضيع؛ و`/api/vegetation/` و`/api/raster/` تفحصان المستأجِر وحده.

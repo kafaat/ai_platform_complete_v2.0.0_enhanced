@@ -299,6 +299,8 @@ ON_WRITABLE_DISPATCH = on_visible_field(
 )
 ON_VISIBLE_LEDGER = on_visible_field("execution_ledger.field_id")
 ON_VISIBLE_MANUAL = on_visible_field("irrigation_manual_executions.field_id")
+ON_VISIBLE_RECOMMENDATION = on_visible_field("recommendations.field_id")
+ON_VISIBLE_RECOMMENDATION_OUTCOME = on_visible_field("recommendation_outcomes.field_id")
 # An outcome that names no field is on its decision's field.
 ON_VISIBLE_OUTCOME = on_visible_field(
     "COALESCE(outcome_record.field_id, (SELECT d.field_id FROM decision_record d "
@@ -343,6 +345,23 @@ async def decision_of_outcome(conn, user, decision_id: str | None, field_id: str
     if field_id or not decision_id:
         await refuse_ungranted_field(conn, user, field_id)
     return stored
+
+
+async def refuse_ungranted_recommendation_outcome(conn, user, req) -> None:
+    """Before the outcome of a recommendation is compared, repeated or stored: the field it names
+    is written (:func:`refuse_ungranted_field`), and the recommendation it names, with the outcome
+    already kept for that recommendation, is one the caller may see. 404 otherwise."""
+    if not _limited(user) or not user.farm_scope_loaded:
+        return
+    await refuse_ungranted_field(conn, user, req.field_id)
+    if req.recommendation_id and await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM recommendations "
+        f"WHERE rec_id = $1 AND NOT {ON_VISIBLE_RECOMMENDATION}) "
+        "OR EXISTS (SELECT 1 FROM recommendation_outcomes "
+        f"WHERE recommendation_id = $1 AND NOT {ON_VISIBLE_RECOMMENDATION_OUTCOME})",
+        req.recommendation_id,
+    ):
+        raise HTTPException(404, "recommendation not found")
 
 
 async def store_manual_source(conn, user, source_args: tuple) -> None:
@@ -399,6 +418,22 @@ async def locked_manual_execution(conn, user, execution_id: str):
 def _limited(user) -> bool:
     """Whether a decision-service answer must be cut to the caller's farms."""
     return enforcement_requested() and getattr(user.role, "value", user.role) != "owner"
+
+
+def refuse_dead_letter(user) -> None:
+    """403 ``dead_letter_owner_only`` for anyone but the owner. A failed event cannot always be tied
+    to a farm (some name no field, some name it where it is not looked for), so none is shown or
+    requeued on a guess, not even one on the caller's own farm. Asked inside
+    ``tenant_connection``; off ``SAHOOL_FARM_SCOPE_ENFORCE`` nothing is refused."""
+    if _limited(user) and user.farm_scope_loaded:
+        raise HTTPException(
+            403,
+            {
+                "reason_code": "dead_letter_owner_only",
+                "message_ar": "الأحداث الفاشلة وإعادة جدولتها لمالك المستأجِر وحده "
+                "عند تفعيل نطاق المزارع.",
+            },
+        )
 
 
 async def visible_fields(user, field_ids) -> set[str] | None:
@@ -487,6 +522,20 @@ def _linked(kind: str) -> str:
 
 
 _ON_VISIBLE_COMMAND = on_visible_field("(commands.payload->>'field_id')")
+_KNOWN_COMMAND = (
+    "SELECT EXISTS (SELECT 1 FROM commands WHERE command_id = $1::uuid "
+    f"AND (actor_id = $2 OR {_ON_VISIBLE_COMMAND}))"
+)
+
+
+async def command_known(conn, user, command_id: str) -> bool:
+    """Whether the caller may know that a stored command exists: its sender, the owner, and who may
+    see the field its payload names. Many name none; those stay with the sender and the owner."""
+    if not _limited(user) or not user.farm_scope_loaded:
+        return True
+    return await conn.fetchval(_KNOWN_COMMAND, command_id, str(user.user_id))
+
+
 # A lineage link is on the farm of what it refers to. A reference with no row in the platform's
 # own tables is the owner's to link and to read.
 ON_VISIBLE_LINK = (

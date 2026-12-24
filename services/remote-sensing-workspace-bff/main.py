@@ -118,13 +118,39 @@ def _task_service_headers(tenant: str) -> dict[str, str]:
     }
 
 
+async def _require_visible_field(
+    client: httpx.AsyncClient, authorization: str, field_id: str
+) -> None:
+    """Ask the platform whether this user may see the field (ADR-0053, farm scope).
+
+    The decision and task services answer this service for the whole tenant, so it is asked before
+    any of them. The platform's own field read is the answer: 200 with that very field, or 404 for
+    a field on a farm the user was not given and for one that does not exist. Anything else is no
+    answer, and nothing is shown.
+    """
+    try:
+        response = await client.get(
+            f"{PLATFORM_URL}/api/v1/fields/{field_id}", headers={"Authorization": authorization}
+        )
+        if response.status_code == 404:
+            raise HTTPException(404, detail="workspace_field_not_found")
+        if response.status_code in {401, 403}:
+            raise HTTPException(response.status_code, detail="workspace_access_denied")
+        response.raise_for_status()
+        if response.json()["field_id"] != field_id:
+            raise ValueError("answered for another field")
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(503, detail="workspace_field_scope_unavailable") from exc
+
+
 async def _workspace_identity(
-    client: httpx.AsyncClient, authorization: str, requested_tenant: str
+    client: httpx.AsyncClient, authorization: str, requested_tenant: str, field_id: str
 ) -> str:
     """Ask the existing session/RBAC owner before using internal service authority.
 
     Never mint a trusted tenant header from the caller's X-Tenant-Id. The
-    permission list is computed by the platform's canonical has_permission.
+    permission list is computed by the platform's canonical has_permission. When the platform
+    says the user's farms limit what they may see, the field is asked too.
     """
     try:
         response = await client.get(
@@ -136,6 +162,7 @@ async def _workspace_identity(
         user = response.json()["user"]
         tenant = user["tenant_id"]
         permissions = user["permissions"]
+        farm_scoped = user.get("farm_scope_enforced")
         if not isinstance(tenant, str) or not _ID_RE.fullmatch(tenant):
             raise ValueError("invalid trusted tenant")
         if not isinstance(permissions, list) or not all(isinstance(p, str) for p in permissions):
@@ -144,6 +171,8 @@ async def _workspace_identity(
         raise HTTPException(503, detail="workspace_identity_unavailable") from exc
     if tenant != requested_tenant or "recommendation:view" not in permissions:
         raise HTTPException(403, detail="workspace_access_denied")
+    if farm_scoped:
+        await _require_visible_field(client, authorization, field_id)
     return tenant
 
 
@@ -221,7 +250,7 @@ async def workspace(
     # proxy variables. This also keeps tenant-scoped upstream traffic inside
     # the SAHOOL network boundary.
     async with httpx.AsyncClient(timeout=TIMEOUT, trust_env=False) as client:
-        tenant = await _workspace_identity(client, authorization, tenant_id)
+        tenant = await _workspace_identity(client, authorization, tenant_id, field_id)
         headers = {"Authorization": authorization, "X-Tenant-Id": tenant}
         decision_headers: dict[str, str] = {}
         if sections & {"decisions", "outcomes", "overview"}:

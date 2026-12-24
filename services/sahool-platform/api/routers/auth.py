@@ -23,6 +23,7 @@ from jwt.exceptions import InvalidTokenError
 
 from api import platform_runtime
 from api.api_models import LoginRequest, TokenResponse
+from api.farm_scope import enforcement_requested
 from api.platform_runtime import (
     _ALLOWED_ISS,
     _DEV_AUTH_ENABLED,
@@ -87,16 +88,21 @@ def login(req: LoginRequest):
 
 @router.get("/api/v1/auth/me")
 def auth_me(user: UserSchema = Depends(get_current_user)):
-    """alias لـ/api/v1/me — التطبيق يستدعي هذا المسار."""
-    return {
-        "user": {
-            "user_id": user.user_id,
-            "tenant_id": user.tenant_id,
-            "role": user.role.value,
-            "name_ar": user.name_ar,
-            "permissions": sorted(p.value for p in Permission if has_permission(user, p)),
-        }
+    """alias لـ/api/v1/me — التطبيق يستدعي هذا المسار.
+
+    ``farm_scope_enforced`` is there, and true, only for a caller whose farms limit what they may
+    see: a service without a database (remote-sensing-workspace-bff) then asks
+    ``GET /api/v1/fields/{field_id}`` before it answers about a field (ADR-0053)."""
+    me = {
+        "user_id": user.user_id,
+        "tenant_id": user.tenant_id,
+        "role": user.role.value,
+        "name_ar": user.name_ar,
+        "permissions": sorted(p.value for p in Permission if has_permission(user, p)),
     }
+    if enforcement_requested() and me["role"] != "owner":
+        me["farm_scope_enforced"] = True
+    return {"user": me}
 
 
 @router.post("/api/v1/auth/logout")

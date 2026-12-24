@@ -42,7 +42,12 @@ from api.decision_sor_mode import (
     assert_platform_may_write_decision_sor,
     get_platform_decision_sor_mode,
 )
-from api.farm_scope import on_the_fields_farm
+from api.farm_scope import (
+    ON_VISIBLE_RECOMMENDATION,
+    enforcement_requested,
+    on_the_fields_farm,
+    refuse_ungranted_recommendation_outcome,
+)
 from api.field_context import _resolve_recommendation_policy
 from api.field_models import FieldRecommendationRequest
 from api.idempotency import _idem_key, _idempotent, model_digest
@@ -561,10 +566,11 @@ async def _cutover_outcome_labels(user, req: OutcomeRecordRequest) -> dict:
     unavailable ⇒ 503 and no write, never a fall back to client labels.
     """
     try:
-        if not req.recommendation_id:  # nothing sealed to read: labels stay unverified
-            labels = await _server_outcome_labels(None, req)
+        if not req.recommendation_id and not enforcement_requested():
+            labels = await _server_outcome_labels(None, req)  # nothing sealed: stays unverified
         else:
             async with tenant_connection(user) as conn:
+                await refuse_ungranted_recommendation_outcome(conn, user, req)
                 labels = await _server_outcome_labels(conn, req)
     except HTTPException:
         raise
@@ -640,6 +646,7 @@ async def record_recommendation_outcome(
     # Pre-cutover bridge: platform is the only authoritative writer.
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_recommendation_outcome(conn, user, req)
 
             async def _work():
                 assert_platform_may_write_decision_sor("recommendation_outcomes")
@@ -760,10 +767,10 @@ async def get_recommendation(
 
     async with tenant_connection(user) as conn:
         row = await conn.fetchrow(
-            """SELECT rec_id, farm_id, field_id, crop, delivered, reason_ar,
+            f"""SELECT rec_id, farm_id, field_id, crop, delivered, reason_ar,
                       recommendation, cross_reference, provenance, issued_at, created_at
                FROM recommendations
-               WHERE rec_id = $1
+               WHERE rec_id = $1 AND {ON_VISIBLE_RECOMMENDATION}
                ORDER BY created_at DESC
                LIMIT 1""",
             rec_id,
