@@ -1267,11 +1267,23 @@ def test_nothing_unknown_is_inherited_from_a_persons_balance():
 
 
 @pytest.mark.unit
-def test_a_day_after_a_person_wrote_without_a_balance_is_not_estimated_again():
-    """What the worker started from is not known. Nothing before it moved, so it keeps quiet."""
+def test_a_person_who_wrote_to_a_skipped_day_without_its_balance_did_so_after_the_estimate():
+    """A worker that finds such a day last starts from field capacity, so an estimate is older
+    than the entry: what the person says of the day's water is counted, or said to be unknown."""
     gap = "missing_days_consumption_estimated"
     note = {**_past_day(2, None, by="u1"), "irrigation_mm": 4.0}
     rows = [_past_day(1, 5.0, _START), note, _past_day(3, 9.0, gap)]
+    assert _caught_up(rows)[:2] == ({3: (11.0, f"auto:{gap}")}, [])
+    rows[1] = {**note, "irrigation_mm": None}
+    unseen = f"auto:{gap};missing_days_irrigation_unobserved"
+    assert _caught_up(rows)[:2] == ({3: (15.0, unseen)}, [])
+
+
+@pytest.mark.unit
+def test_a_day_after_a_computed_day_that_lost_its_balance_cannot_be_estimated_again():
+    gap = "missing_days_consumption_estimated"
+    lost = {**_past_day(2, None), "decision": "auto:daily_balance"}
+    rows = [_past_day(1, 5.0, _START), lost, _past_day(3, 9.0, gap)]
     assert _caught_up(rows) == ({}, [], [])
 
 
@@ -1439,35 +1451,153 @@ def test_a_zero_that_follows_from_a_day_since_corrected_is_not_exact():
     assert (str(day), missing) == ("2026-11-03", [])
 
 
+_GAP = "missing_days_consumption_estimated"
+
+
+def _anchored(rows, runs=None):
+    """``rows`` oldest first: the anchor's day and what is missing, by day."""
+    import datetime as dt
+
+    from api.water_ledger_auto import ledger_anchor
+
+    rows = [{"created_at": None, **row} for row in reversed(rows)]
+    runs = {dt.date(2026, 11, d): {"mm": mm, "untracked": n} for d, (mm, n) in (runs or {}).items()}
+    day, _at, missing = ledger_anchor(
+        [r for r in rows if r["depletion_mm"] is not None], rows, runs
+    )
+    return day and day.day, [(name.split(":")[0], int(name[-2:])) for name in missing]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("report", [None, 0.0, 4.0])
+def test_a_day_estimated_over_skipped_ones_shows_whether_the_day_before_them_moved(report):
+    """Day 1 stated at 30 mm; day 2 skipped, with or without a report; 5 mm a day."""
+    between = [] if report is None else [_past_day(2, None, mm=report, reporter="u1")]
+    right = 40.0 - (report or 0.0)
+    not_recomputed = [("ledger_day_not_recomputed", 3)]
+
+    def read(stored, *later):
+        return _anchored(
+            [_past_day(1, 30.0, by="u1"), *between, _past_day(3, stored, _GAP), *later]
+        )
+
+    assert read(right) == (1, [])  # it rests on the person's balance, as a day after it would
+    assert read(right - 20.0) == (None, not_recomputed)  # corrected upwards since
+    assert read(right + 20.0) == (None, not_recomputed)  # and downwards
+    # A zero that follows from a balance that is too low is not exact; one that is too high, is.
+    zero = _past_day(4, 0.0, mm=90.0, reporter="u1")
+    assert read(right - 20.0, zero) == (None, not_recomputed)
+    assert read(right + 20.0, zero) == (4, [])
+
+
+@pytest.mark.unit
+def test_the_runs_of_a_skipped_day_are_in_the_estimate():
+    rows = [_past_day(1, 30.0, by="u1"), _past_day(3, 34.0, _GAP)]
+    assert _anchored(rows, {2: (6.0, 0)}) == (1, [])
+    assert _anchored(rows) == (None, [("ledger_day_not_recomputed", 3)])
+
+
+@pytest.mark.unit
+def test_a_day_whose_past_cannot_be_told_is_named_and_a_zero_after_it_is_not_exact():
+    unread = [
+        [_past_day(2, None), _past_day(3, 40.0, _GAP)],
+        [{**_past_day(2, 35.0), "irrigation_mm": None}],
+        [{**_past_day(2, 35.0), "etc_mm": None}],
+    ]
+    unread[0][0]["decision"] = "auto:daily_balance"  # computed, and its balance withdrawn since
+    zero = _past_day(4, 0.0, mm=90.0, reporter="u1")
+    for days in unread:
+        rows = [_past_day(1, 30.0, by="u1"), *days]
+        named = [("ledger_day_not_recomputed", rows[-1]["ledger_date"].day)]
+        assert _anchored(rows) == (None, named)
+        assert _anchored([*rows, zero]) == (None, named)
+        # A new balance ends it, whatever is behind.
+        assert _anchored([*rows, _past_day(4, 20.0, by="u1")]) == (4, [])
+
+
+@pytest.mark.unit
+def test_an_as_applied_row_from_before_reports_is_named_when_the_day_before_it_was_written_later():
+    legacy = {"created_by": "as_applied:x", "decision": "measured_as_applied"}
+    booked = {**_past_day(2, 35.0, mm=9.0), **legacy, "updated_at": _at(2, 12)}
+    zero = _past_day(3, 0.0, mm=90.0, reporter="u1")
+    for hour, named in ((11, []), (13, [("ledger_day_not_recomputed", 2)])):
+        rows = [{**_past_day(1, 30.0, by="u1"), "updated_at": _at(2, hour)}, booked]
+        assert _anchored(rows) == (None, named)
+        assert _anchored([*rows, zero]) == (None if named else 3, named)
+
+
+@pytest.mark.unit
+def test_a_day_with_a_start_of_its_own_or_the_oldest_one_is_not_asked_what_came_before():
+    from api.water_ledger_auto import CALIBRATED_ANCHOR_NOTE
+
+    first = _past_day(1, 30.0, by="u1")
+    own = [
+        {**_past_day(3, 40.0), "taw_mm": None},  # a person's figure on the older code
+        _past_day(3, 40.0, CALIBRATED_ANCHOR_NOTE),  # a reading, from before starts were stored
+        _past_day(3, 5.0, _START),
+    ]
+    for row in own:
+        assert _anchored([first, row])[1] == []
+    assert _anchored([_past_day(3, 40.0, _GAP)]) == (None, [])
+    assert _anchored([_past_day(3, 40.0)]) == (None, [])
+
+
+@pytest.mark.unit
+def test_a_day_that_lost_its_balance_leaves_the_next_on_an_estimate():
+    """The person withdrew day 2's 60 mm: day 3 stands on nothing that is in the ledger."""
+    rows = [_past_day(1, 30.0, by="u1"), _past_day(2, None, by="u1"), _past_day(3, 65.0)]
+    assert _anchored(rows) == (None, [("ledger_day_not_recomputed", 3)])
+    unseen = f"auto:{_GAP};missing_days_irrigation_unobserved"
+    rows[1]["irrigation_mm"] = None
+    assert _caught_up(rows)[:2] == ({3: (40.0, unseen)}, [])
+
+
 # ── what a held field says to a person ──
 
 
 @pytest.mark.unit
-async def test_a_hold_names_the_field_every_reason_and_what_frees_it(monkeypatch):
+def test_a_hold_names_the_field_every_reason_and_what_frees_it():
     from api import water_ledger_auto as auto
 
     names = ["entry_order_not_kept:2026-11-05", "irrigation_run:7", "plan-1"]
-
-    async def runs(_conn, _field_id):
-        return {"blocking": names, "carried_unmeasured": []}
-
-    monkeypatch.setattr(auto, "provisional_automatic_runs", runs)
-    hold = await auto.applied_water_hold(None, "field-1", auto.APPLIED_WATER_VOLUME_UNTRACKED)
+    hold = auto.hold_in_words("field-1", "حقل الوادي", names)
     assert hold["field_id"] == "field-1" and hold["freed_by"] == "new_depletion_entry"
-    assert "field-1" in hold["message_ar"] and "depletion_mm" in hold["message_ar"]
+    assert hold["field_name"] == "حقل الوادي" and hold["entry_column"] == "depletion_mm"
+    # A person reads the sentence: no id, no column name, and what to do about each open water.
+    said = " ".join([hold["message_ar"], *(r["text_ar"] for r in hold["reasons"])])
+    assert "حقل الوادي" in said and "2026-11-05" in said
+    assert not any(raw in said for raw in ("field-1", "depletion_mm", "irrigation_run", "plan-1"))
+    assert all(words in said for words in ("صمّام", "ريٍّ يدويٍّ بدأ", "هدفُ الريّ اليدويّ"))
+    assert "field-1" in auto.hold_in_words("field-1", None, names)["message_ar"]
     assert [(r["code"], r.get("ledger_date"), r.get("record")) for r in hold["reasons"]] == [
         ("entry_order_not_kept", "2026-11-05", None),
         ("water_not_in_balance", None, "irrigation_run:7"),
         ("water_not_in_balance", None, "plan-1"),
     ]
-    for name, reason in zip(names, hold["reasons"], strict=True):
-        assert name.removeprefix("entry_order_not_kept:") in reason["text_ar"]
     notes = auto.applied_water_limitation_notes(auto.APPLIED_WATER_VOLUME_UNTRACKED, hold)
     assert len(notes) == 2 and hold["message_ar"] in notes[1]
+    assert auto.hold_in_words("field-1", None, []) is None
 
-    names.clear()
-    unrecorded = auto.APPLIED_WATER_UNRECORDED
-    assert await auto.applied_water_hold(None, "field-1", unrecorded) is None
+
+@pytest.mark.unit
+@pytest.mark.parametrize("note", [_INHERITED, "depletion_direction_unknown"])
+def test_a_marked_day_is_a_reason_until_a_later_start(note):
+    from api.water_ledger_auto import marked_days
+
+    def named(*rows):
+        return [int(name[-2:]) for name in marked_days(list(reversed(rows)))]
+
+    first, marked, today = _past_day(1, 5.0, _START), _past_day(2, 9.0, note), _past_day(3, 14.0)
+    assert named(first, marked, today) == [2]
+    assert named(first, marked, {**today, "decision": f"auto:{note}"}) == [3, 2]
+    assert named(first, marked, _past_day(3, None, mm=4.0, reporter="u1")) == [2]
+    assert named(first, marked, _past_day(3, 14.0, _START)) == []
+    assert named(first, marked, _past_day(3, 14.0, by="u1")) == []
+    assert named(first, marked, {**today, "taw_mm": None}) == []  # a person's, on the older code
+    assert named(first, _past_day(2, 9.0, "irrigation_unobserved"), today) == []
+    # A zero is exact over an upper bound, and not over a balance that may be too low.
+    zero = _past_day(3, 0.0, mm=90.0, reporter="u1")
+    assert named(first, marked, zero) == ([] if note == _INHERITED else [2])
 
 
 @pytest.mark.unit
@@ -1477,5 +1607,6 @@ def test_every_name_that_holds_a_field_by_day_has_words_for_a_person():
     from api import water_ledger_auto as auto
 
     source = Path(auto.__file__).read_text(encoding="utf-8")
-    names = set(re.findall(r'f"([a-z_]+):\{(?:day|row\[.ledger_date.\])\}"', source))
-    assert len(names) >= 3 and names <= set(auto._HOLD_REASON_AR)
+    found = set(re.findall(r'f"\{?(\w+)\}?:\{(?:day|row\[.ledger_date.\])\}"', source))
+    names = {getattr(auto, name, name) for name in found}
+    assert len(names) >= 4 and names <= set(auto._HOLD_REASON_AR)

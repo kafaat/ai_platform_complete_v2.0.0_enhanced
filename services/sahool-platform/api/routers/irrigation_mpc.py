@@ -110,6 +110,18 @@ async def _latest_ledger_depletion(user: UserSchema, field_id: str) -> float | N
         return None
 
 
+async def _applied_water(user: UserSchema, field_id: str) -> dict:
+    """Whether the stored balance holds the field's water: said beside every amount built on it."""
+    from api.water_ledger_auto import applied_water_facts
+
+    try:
+        async with tenant_connection(user) as conn:
+            return await applied_water_facts(conn, field_id)
+    except Exception:
+        logger.warning("applied water read failed for field=%s", field_id, exc_info=True)
+        return {"applied_water_status": "unreadable", "applied_water_hold": None}
+
+
 @router.post("/api/v1/irrigation/mpc/plan")
 async def irrigation_mpc_plan(
     req: MpcPlanRequest, user: UserSchema = Depends(get_current_user)
@@ -164,6 +176,7 @@ async def irrigation_mpc_plan(
         "mode": "simulation",
         "execution_allowed": False,
         "recommendation_only": True,
+        **({} if manual_depletion else await _applied_water(user, req.field_id)),
     }
 
     if req.submit:
@@ -678,6 +691,7 @@ async def irrigation_mpc_recommendation(
             "canonical_limitations": list(canonical.limitations),
         },
         **stop_review,
+        **await _applied_water(user, field_id),
     }
     if aquifer is not None:
         out["facts_provenance"]["aquifer_allocation"] = {
@@ -740,7 +754,7 @@ async def irrigation_mpc_hourly_recommendation(
     # ثبات العقد: توصية-فقط صراحةً حتى لو أعاد المنسّق حمولة blocked مبكّرة.
     result.setdefault("recommendation_only", True)
     result.setdefault("execution_allowed", False)
-    return result
+    return {**result, **await _applied_water(user, field_id)}
 
 
 # ═══════════ المسار الراجع القابل للقياس (Closed-loop reconciliation) ═══════════

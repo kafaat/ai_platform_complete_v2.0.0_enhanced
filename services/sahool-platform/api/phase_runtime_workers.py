@@ -697,14 +697,18 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         flush=True,
                     )
                     continue
-                try:  # apart: whatever becomes of the past days, today is computed
-                    async with conn.transaction():
-                        await _set_tenant(conn, row["tenant_id"])
-                        await catch_up_past_days(conn, field_id=field_id)
-                except Exception as exc:  # noqa: BLE001 — the days stay as they were, and hold
-                    logging.getLogger(__name__).warning(
-                        "past ledger days of %s not settled: %s", field_id, type(exc).__name__
-                    )
+
+                async def settle_past_days(tenant=row["tenant_id"], field_id=field_id):
+                    try:  # apart: whatever becomes of the past days, today is computed
+                        async with conn.transaction():
+                            await _set_tenant(conn, tenant)
+                            await catch_up_past_days(conn, field_id=field_id)
+                    except Exception as exc:  # noqa: BLE001 — the days stay as they were, and hold
+                        logging.getLogger(__name__).warning(
+                            "past ledger days of %s not settled: %s", field_id, type(exc).__name__
+                        )
+
+                await settle_past_days()
                 try:
                     # WORKER-TENANT-GUC-SET-OUTSIDE-ANY-TRANSACTION-01: set_config(…, true) يعيش داخل
                     # معاملةٍ فقط؛ بلاها يزول قبل القراءة التالية (صفر صفوف تحت FORCE RLS). ثلاث معاملات
@@ -889,7 +893,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                 flush=True,
                             )
                     try:
-                        rain_updates, rebuilt_prev_depletion = rebuild_rain_chain(
+                        rain_updates, _carry = rebuild_rain_chain(
                             window_rows, observed, today, AUTO_CREATED_BY, withdrawn=withdrawn
                         )
                     except Exception as exc:  # noqa: BLE001 — a row that cannot be rebuilt keeps its values
@@ -903,7 +907,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             ),
                             flush=True,
                         )
-                        rain_updates, rebuilt_prev_depletion = [], None
+                        rain_updates = []
                     t_max, t_min = day0.get("temp_max_c"), day0.get("temp_min_c")
                     # ميّز «هطول معلن = 0» عن «هطول مفقود» — الأخير يُفترَض 0 بإعلان لا صامتاً.
                     _precip = day0.get("precipitation_mm")
@@ -972,14 +976,18 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                         )
                                         if not str(status).endswith(" 1"):
                                             raise _RainChainChanged(str(upd["ledger_date"]))
-                                if (
-                                    rebuilt_prev_depletion is not None
-                                    and prev is not None
-                                    and rain_updates[-1]["ledger_date"] == prev["ledger_date"]
-                                ):
-                                    prev_depletion = rebuilt_prev_depletion
                             except _RainChainChanged:
                                 pass
+                            else:
+                                # The rain changed what the days after it rest on, skipped days
+                                # between them included. Today starts from the balance as stored.
+                                await settle_past_days()
+                                prev_depletion = await conn.fetchval(
+                                    "SELECT depletion_mm FROM water_ledger"
+                                    " WHERE field_id=$1 AND ledger_date=$2",
+                                    field_id,
+                                    prev["ledger_date"],
+                                )
                         kc = crop_kc.kc
                         zone = await ledger_root_zone(
                             conn,

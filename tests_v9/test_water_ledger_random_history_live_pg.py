@@ -99,6 +99,23 @@ class Model:
     waters: list[Water] = field(default_factory=list)
     stated: dict[dt.date, tuple[float, dt.datetime]] = field(default_factory=dict)
     measured: dict[dt.date, tuple[float, dt.datetime]] = field(default_factory=dict)
+    #: The rain of each past day, as far as the archive has told the worker.
+    fell: dict[dt.date, float] = field(default_factory=dict)
+
+    def rain(self, day: dt.date, rows: dict) -> float:
+        """The day's effective rain: the archive's, or the forecast the ledger says it rests on.
+
+        A day after skipped ones keeps its forecast, and a skipped day has none: the platform
+        says both (``ledger_chain_forecast_rain``, ``missing_days_consumption_estimated``).
+        """
+        from api.water_balance import _effective_rain
+
+        row = rows.get(day)
+        if row is None or not (row["decision"] or "").startswith("auto:"):
+            return 0.0
+        estimated = "missing_days_consumption_estimated" in row["decision"]
+        fell = row["rain_mm"] if estimated else self.fell.get(day, row["rain_mm"])
+        return _effective_rain(fell or 0.0)
 
     def applied(self, day: dt.date, by: dt.datetime) -> float:
         """What a person who watched the field knows of ``day`` at the time ``by``."""
@@ -128,7 +145,8 @@ class Model:
                 level = max(level - sum(w.mm for w in late), 0.0)
         while day <= newest:
             computed = next(rows[d] for d in sorted(rows) if d >= day and rows[d]["etc_mm"])
-            level += computed["etc_mm"] - sum(w.mm for w in waters if w.day == day)
+            level += computed["etc_mm"] - self.rain(day, rows)
+            level -= sum(w.mm for w in waters if w.day == day)
             level = min(max(level, 0.0), computed["taw_mm"])
             day += _DAY
         return max(level - sum(w.mm for w in waters if w.day > newest), 0.0)
@@ -152,6 +170,13 @@ class History:
     """One field, its events in time order, and the platform they reach."""
 
     days = _DAYS
+    #: The share of days without weather: nothing is computed on them.
+    skipped = 0.15
+    #: How many days back a person dates a new balance.
+    states_back = (-1, 0, 0, 0, 1, 1, 2, 3)
+    #: The share of days whose water a person reports in the evening, and what else happens a day.
+    evenings = 0.6
+    actions = range(1, 4)
 
     def __init__(self, live, seed: int):
         self.live, self.rng, self.seed = live, random.Random(seed), seed
@@ -166,6 +191,7 @@ class History:
         self.now = self.midnight(0)
         self.reports: dict[dt.date, float] = {}
         self.taps: dict[str, list[Water]] = {}  # the platform's valves, and what runs from them
+        self.from_before: dict = {}  # the balances stated through the older code
 
     # ── the clock ──
     @property
@@ -273,16 +299,25 @@ class History:
             starts = self.midnight(day)
             if rng.random() < 0.12:
                 self.at(starts + 5 * _MIN, self.probe_reads)
-            if rng.random() < 0.85:  # otherwise a day without weather: nothing is computed
+            if rng.random() < 1 - self.skipped:
                 for minute in sorted(rng.sample(range(10, 1435), 4)):
                     self.at(starts + minute * _MIN, self.worker)
-            if rng.random() < 0.6:
+            if rng.random() < self.evenings:
                 self.at(starts + rng.randrange(1200, 1400) * _MIN, self.person_reports, 0)
-            for action in rng.choices(actions, weights, k=rng.randrange(1, 4)):
+            for action in rng.choices(
+                actions, weights, k=rng.randrange(self.actions.start, self.actions.stop)
+            ):
                 self.at(starts + rng.randrange(20, 1430) * _MIN, action)
 
     def amount(self) -> float:
         return round(self.rng.uniform(2.0, 14.0), 1)
+
+    # ── the weather ──
+    def forecast(self) -> float:
+        return 0.0
+
+    def archive(self, first: dt.date, last: dt.date) -> dict[dt.date, float] | None:
+        """The rain that fell, or ``None``: no archive in this history."""
 
     # ── what the platform is told ──
     async def worker(self):
@@ -614,7 +649,7 @@ class History:
             await self.post(day, irrigation_mm=self.reports[day])
 
     async def person_states(self):
-        day = max(self.today - self.rng.choice([-1, 0, 0, 0, 1, 1, 2, 3]) * _DAY, self.first)
+        day = max(self.today - self.rng.choice(self.states_back) * _DAY, self.first)
         body = {"irrigation_mm": self.day_total(day)} if self.rng.random() < 0.2 else {}
         value = round(self.rng.uniform(0.0, 45.0), 1)
         if self.model.stated.get(day, (None,))[0] == value:
@@ -648,7 +683,12 @@ class History:
             status = await self.live.auto.resolve_applied_water_status(conn, self.field, latest)
             held = (await self.live.auto.provisional_automatic_runs(conn, self.field))["blocking"]
         rows = await self.rows()
-        for day, (value, _at) in self.model.stated.items():
+        for day, (value, at) in list(self.model.stated.items()):
+            if self.from_before.get(day) == (value, at):
+                # The older route left the day with the worker, whose next pass wrote over it.
+                if rows[day]["depletion_mm"] != value:
+                    del self.model.stated[day]
+                continue
             assert rows[day]["depletion_mm"] == value, f"{day}: a person's figure was written over"
             assert rows[day]["created_by"] == "farmer"
         if latest is None or latest["depletion_mm"] is None:
@@ -723,7 +763,8 @@ class Live:
         self.mp.delenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", raising=False)
 
         async def forecast(lat, lon, days=2):
-            day = {"temp_max_c": 33.0, "temp_min_c": 19.0, "precipitation_mm": 0.0}
+            day = {"temp_max_c": 33.0, "temp_min_c": 19.0}
+            day["precipitation_mm"] = self.history.forecast()
             return {"days": [{**day, "date": self.history.today.isoformat()}]}
 
         async def et0(**_kw):
@@ -733,8 +774,14 @@ class Live:
                 "quality_status": "validated",
             }
 
-        async def archive(*_a, **_kw):
-            raise ConnectionError("no archive in this history")
+        async def archive(_lat, _lon, *, start_date, end_date, **_kw):
+            fell = self.history.archive(
+                dt.date.fromisoformat(start_date), dt.date.fromisoformat(end_date)
+            )
+            if fell is None:
+                raise ConnectionError("no archive in this history")
+            days = [{"date": d.isoformat(), "precipitation_mm": mm} for d, mm in fell.items()]
+            return {"source": "open-meteo-archive", "model": "era5", "days": days}
 
         platform_prior = inputs.calibrated_sensor_prior
 
@@ -805,6 +852,62 @@ class Live:
                 await conn.execute(
                     f"DELETE FROM {table} WHERE tenant_id = $1::uuid", history.tenant
                 )
+
+
+class SkippedDays(History):
+    """Many days without weather, earlier balances corrected across them, and rain that the
+    archive tells days later. The older code writes the ledger until a moment of the history.
+
+    The rule under test is the same: what a pass has not carried over a skipped day is named.
+    """
+
+    skipped = 0.4
+    states_back = (0, 1, 1, 2, 2, 3)
+    evenings = 0.9
+    actions = range(0, 2)  # little water that nobody reports: it would hold the field by itself
+
+    def __init__(self, live, seed: int, older=None):
+        super().__init__(live, seed)
+        self.older = older  # ends the older code
+        self.fell = {
+            self.first + day * _DAY: self.rng.choice([0.0, 0.0, 12.0, 25.0])
+            for day in range(self.days + 2)
+        }
+
+    def plan(self):
+        super().plan()
+        rng = self.rng
+        for day in range(2, self.days):
+            if rng.random() < 0.4:
+                self.at(self.midnight(day) + rng.randrange(20, 1430) * _MIN, self.person_states)
+        if self.older:
+            self.at(self.midnight(rng.randrange(3, 7)) + rng.randrange(1430) * _MIN, self.upgraded)
+
+    async def upgraded(self):
+        self.say("==== upgraded ====")
+        self.older.undo()
+        self.older, self.from_before = None, dict(self.model.stated)
+
+    def forecast(self) -> float:
+        return self.rng.choice([0.0, 0.0, 12.0, 25.0])
+
+    def archive(self, first: dt.date, last: dt.date) -> dict[dt.date, float] | None:
+        if self.older or self.rng.random() < 0.5:
+            return None
+        self.told = {day: mm for day, mm in self.fell.items() if first <= day <= last}
+        return self.told
+
+    async def worker(self):
+        self.told = {}
+        if self.older:
+            self.say("worker")
+            return await self.live.workers.run_water_ledger_once(self.live.admin)
+        await super().worker()
+        self.model.fell.update(self.told)
+
+    async def check(self):
+        if not self.older:
+            await super().check()
 
 
 async def test_a_recorded_balance_holds_all_the_water_of_any_history(monkeypatch):
@@ -910,6 +1013,7 @@ class Corrected(Older):
 
     days = 5
     #: day -> [(minute, what, mm, days ahead)]
+    QUIET: list = []  # a day on which nobody enters anything
     ENTRIES = {
         # As in the lab's scenario 3008: a balance, and 15 h later water reported for its day.
         "water after a balance": {2: [(300, "states", 22.1, 0), (1200, "waters", 4.3, 0)]},
@@ -939,17 +1043,19 @@ class Corrected(Older):
     def plan(self):
         for day in range(self.days):
             entries = self.ENTRIES[self.kind].get(day, [])
-            if not any(what == "waters" for _minute, what, _mm, _ahead in entries):
+            if entries is not self.QUIET and not any(e[1] == "waters" for e in entries):
                 entries = [*entries, (1000, "waters", 0.0, 0)]
             for minute, what, mm, ahead in entries:
                 self.at(self.midnight(day) + minute * _MIN, getattr(self, what), mm, ahead)
             for minute in (600, 1300):
                 self.at(self.midnight(day) + (minute + 1) * _MIN, self.worker)
 
-    async def waters(self, mm: float, _ahead: int = 0):
+    async def waters(self, mm: float, ahead: int = 0):
+        day = self.today + ahead * _DAY
         if mm:
-            self.model.waters.append(Water("by_hand", mm, self.today, self.now))
-        await self.post(self.today, irrigation_mm=mm)
+            ended = min(self.now, self.day_ends(day))
+            self.model.waters.append(Water("by_hand", mm, day, ended))
+        await self.post(day, irrigation_mm=mm)
 
     async def states(self, mm: float, ahead: int = 0):
         day = self.today + ahead * _DAY
@@ -961,18 +1067,50 @@ async def _nothing(*_args, **_kwargs) -> dict:
     return {}
 
 
-async def _written_before(monkeypatch, field: Older):
-    """Let ``field`` live its history on the route and the worker as they were."""
+def _older_code(before, live: Live):
+    """The route and the worker as they were."""
     from api import water_ledger_compute as compute
 
-    router = field.live.router
+    router = live.router
+    before.setattr(router, "LEDGER_UPSERT_SQL", _WRITE_BEFORE_CARRY.read_text(encoding="utf-8"))
+    before.setattr(router, "day_before_entry", _nothing)
+    before.setattr(router, "carry_entry", _nothing)
+    before.setattr(router, "keep_report_times", _nothing)
+    before.setattr(compute, "catch_up_past_days", _nothing)
+
+
+async def _written_before(monkeypatch, field: Older):
+    """Let ``field`` live its history on the route and the worker as they were."""
     with monkeypatch.context() as before:
-        before.setattr(router, "LEDGER_UPSERT_SQL", _WRITE_BEFORE_CARRY.read_text(encoding="utf-8"))
-        before.setattr(router, "day_before_entry", _nothing)
-        before.setattr(router, "carry_entry", _nothing)
-        before.setattr(router, "keep_report_times", _nothing)
-        before.setattr(compute, "catch_up_past_days", _nothing)
+        _older_code(before, field.live)
         await field.run()
+
+
+@pytest.mark.parametrize("written_by", ["this code", "the older code first"])
+async def test_a_recorded_balance_holds_all_the_water_over_skipped_days(monkeypatch, written_by):
+    claims = recorded = compared = 0
+    async with Live(monkeypatch) as live:
+        for seed in range(_FIRST_SEED, _FIRST_SEED + _HISTORIES):
+            before = pytest.MonkeyPatch() if written_by != "this code" else None
+            if before:
+                _older_code(before, live)
+            history = SkippedDays(live, seed, before)
+            try:
+                await history.run()
+            except Exception as failure:
+                steps = "\n".join(history.log)
+                raise AssertionError(f"RANDOM_WATER_SEED={seed}\n{steps}\n{failure}") from failure
+            finally:
+                if before:
+                    before.undo()
+                await live.forget(history)
+            claims, recorded = claims + history.claims, recorded + history.recorded
+            compared += bool(history.model.fell)
+    assert _HISTORIES < 25 or (claims >= 3 * _HISTORIES and recorded and compared), (
+        claims,
+        recorded,
+        compared,
+    )
 
 
 @pytest.mark.parametrize(
@@ -1073,6 +1211,261 @@ async def test_a_new_balance_ends_what_an_older_ledger_cannot_say(monkeypatch, k
             status, held, off = await next_day(field.days + 1)
             assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
         finally:
+            await live.forget(field)
+
+
+class Behind(Corrected):
+    """An earlier balance corrected on the older code with a skipped day in between: day 2 has no
+    weather, day 3 is computed on an estimate of it, and the correction is of day 1."""
+
+    days = 5
+    ENTRIES = {
+        "up": {3: [(1320, "states", 45.0, -2)]},
+        "down": {0: [(500, "states", 60.0, 0)], 3: [(1320, "states", 5.0, -2)]},
+        "up, then a zero": {
+            3: [(1320, "states", 45.0, -2)],
+            4: [(1200, "waters", 40.0, 0)],
+        },
+        # A person's note took day 2 over after day 3 was computed.
+        "up, a note on the skipped day": {
+            2: Corrected.QUIET,
+            3: [(1310, "notes", 0.0, -1), (1320, "states", 45.0, -2)],
+        },
+        "up, a note on the skipped day, then a zero": {
+            2: Corrected.QUIET,
+            3: [(1310, "notes", 0.0, -1), (1320, "states", 45.0, -2)],
+            4: [(1200, "waters", 40.0, 0)],
+        },
+        # Nothing was corrected: the day's own water was entered after the estimate.
+        "water on the skipped day": {
+            2: Corrected.QUIET,
+            3: [(1000, "waters", 0.0, 0), (1320, "waters", 12.0, -1)],
+        },
+    }
+    #: stored less true at the switch.
+    WRONG = {
+        "up": -31.2,
+        "down": 61.9,
+        "up, then a zero": -25.7,
+        "up, a note on the skipped day": -31.2,
+        "up, a note on the skipped day, then a zero": -25.7,
+        "water on the skipped day": 12.0,
+    }
+
+    def __init__(self, live, seed: int, kind: str):
+        super().__init__(live, seed, kind)
+        self.days = 5 if "zero" in kind else 4
+
+    def plan(self):
+        super().plan()
+        self.events = [e for e in self.events if e[2] != self.worker or self.day_of(e[0]) != 2]
+
+    def day_of(self, when: dt.datetime) -> int:
+        return (when.astimezone(_TZ).date() - self.first).days
+
+    async def notes(self, mm: float, ahead: int):
+        await self.post(self.today + ahead * _DAY, soil_moisture_pct=30.0, irrigation_mm=mm)
+
+
+@pytest.mark.parametrize("kind", sorted(Behind.ENTRIES))
+async def test_a_correction_the_older_code_left_behind_a_skipped_day_is_named(monkeypatch, kind):
+    async with Live(monkeypatch) as live:
+        field = Behind(live, _FIRST_SEED, kind)
+        try:
+            await _written_before(monkeypatch, field)
+            status, held, off = await field.reads()
+            assert off == pytest.approx(field.WRONG[kind], abs=_ROUNDING_MM)
+            assert status != "recorded"
+            assert held == [f"ledger_day_not_recomputed:{field.first + 3 * _DAY}"]
+            # The ledger still says it all, so the next pass carries it. Nobody enters anything.
+            field.now = field.midnight(field.days) + 60 * _MIN
+            await live.set_clock(field)
+            await field.waters(0.0)
+            await field.worker()
+            status, held, off = await field.reads()
+            assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
+        finally:
+            await live.forget(field)
+
+
+async def test_every_answer_with_an_amount_says_that_the_field_is_held(monkeypatch):
+    async with Live(monkeypatch) as live:
+        from api.routers import irrigation_mpc as mpc
+
+        field = Behind(live, _FIRST_SEED, "up")
+        plan = {"field_id": field.field, "forecast": [{"et0_mm": 6.0, "kc": 1.0}], "taw_mm": 90.0}
+
+        async def answers() -> list[dict]:
+            hourly = mpc.HourlyRecommendationRequest(persist=False)
+            return [
+                await mpc.irrigation_mpc_plan(mpc.MpcPlanRequest(**plan), user=field.user()),
+                await mpc.irrigation_mpc_hourly_recommendation(
+                    field.field, hourly, user=field.user()
+                ),
+            ]
+
+        try:
+            await _written_before(monkeypatch, field)
+            for said in await answers():
+                assert said["applied_water_status"] == "volume_untracked"
+                hold = said["applied_water_hold"]
+                assert [r["code"] for r in hold["reasons"]] == ["ledger_day_not_recomputed"]
+                assert hold["field_name"] == field.field  # its name in this file
+            own = mpc.MpcPlanRequest(**plan, initial_depletion_mm=20.0)  # no figure of the ledger's
+            assert "applied_water_status" not in await mpc.irrigation_mpc_plan(
+                own, user=field.user()
+            )
+            field.now = field.midnight(field.days) + 60 * _MIN
+            await live.set_clock(field)
+            await field.waters(0.0)
+            await field.worker()
+            for said in await answers():
+                assert said["applied_water_status"] == "recorded"
+                assert said["applied_water_hold"] is None
+        finally:
+            await live.forget(field)
+
+
+async def test_water_reported_onto_an_older_balance_says_how_to_free_the_field(monkeypatch):
+    """25 mm stated on the older code for a day the worker had computed, then 6 mm through this
+    one: the row cannot be computed again. Its mark made the status unknown and gave no reason."""
+    async with Live(monkeypatch) as live:
+        field = Upgraded(live, _FIRST_SEED)
+        field.total = _nothing
+
+        async def facts() -> dict:
+            from api.platform_runtime import tenant_connection
+
+            async with tenant_connection(field.user()) as conn:
+                return await live.auto.applied_water_facts(conn, field.field)
+
+        try:
+            with monkeypatch.context() as before:
+                _older_code(before, live)
+                await field.run()
+                field.model.stated[field.today] = (25.0, field.now)
+                await field.post(field.today, irrigation_mm=0.0)
+                await field.worker()
+                await field.post(field.today, depletion_mm=25.0)
+            await field.on(field.days - 1, 1400)
+            await field.post(field.today, irrigation_mm=6.0)
+            for day in (field.days, field.days + 1):
+                said = await facts()
+                assert said["applied_water_status"] == "inherited_unknown"
+                (reason,) = said["applied_water_hold"]["reasons"]
+                stated_on = (field.first + (field.days - 1) * _DAY).isoformat()
+                assert reason["code"] == "ledger_day_not_recomputed"
+                assert reason["ledger_date"] == stated_on
+                await field.on(day, 60)
+                await field.post(field.today, irrigation_mm=0.0)
+                await field.worker()
+            await field.post(field.today, depletion_mm=30.0)
+            assert (await facts())["applied_water_hold"] is None
+            await field.on(field.days + 2, 60)
+            await field.post(field.today, irrigation_mm=0.0)
+            await field.worker()
+            assert await facts() == {"applied_water_status": "recorded", "applied_water_hold": None}
+        finally:
+            await live.forget(field)
+
+
+async def test_a_past_that_no_pass_can_tell_holds_the_field_until_a_new_balance(monkeypatch):
+    """The balance of a day the worker had computed was withdrawn, and the estimate on the day
+    after the next went on without it: no zero proves that, no pass can, a new balance does."""
+    async with Live(monkeypatch) as live:
+        field = Behind(live, _FIRST_SEED, "up")
+        try:
+            await _written_before(monkeypatch, field)
+            await field.planted(
+                "UPDATE water_ledger SET decision = 'auto:daily_balance' WHERE field_id = $1"
+                " AND ledger_date = $2",
+                field.field,
+                field.first + 2 * _DAY,
+            )
+            named = [f"ledger_day_not_recomputed:{field.first + 3 * _DAY}"]
+            for day, mm in ((4, 0.0), (5, 80.0), (6, 0.0)):
+                field.now = field.midnight(day) + 60 * _MIN
+                await live.set_clock(field)
+                await field.waters(mm)
+                await field.worker()
+                rows = await field.rows()
+                assert (rows[field.today]["depletion_mm"] == 0.0) == (day == 5)
+                status, held, _off = await field.reads()
+                assert status != "recorded" and held == named, day
+            field.now += _MIN
+            await live.set_clock(field)
+            await field.states(20.0)
+            assert await field.held() == []
+        finally:
+            await live.forget(field)
+
+
+class Rain(Behind):
+    """On this code: the archive corrects the rain of day 2, and day 3 has no weather."""
+
+    ENTRIES = {"rain": {0: [(300, "states", 60.0, 0)]}}
+
+    def __init__(self, live, foreseen: float, fell: float, told_on: int, reported: bool):
+        super().__init__(live, _FIRST_SEED, "rain")
+        self.days, self.foreseen, self.told_on, self.reported = 4, foreseen, told_on, reported
+        self.fell = {self.first + d * _DAY: fell if d == 2 else 0.0 for d in range(9)}
+
+    def plan(self):
+        Corrected.plan(self)
+        self.events = [
+            e
+            for e in self.events
+            if self.day_of(e[0]) != 3 or (self.reported and e[2] != self.worker)
+        ]
+
+    def forecast(self) -> float:
+        return self.foreseen if self.day_of(self.now) == 2 else 0.0
+
+    def archive(self, first: dt.date, last: dt.date) -> dict[dt.date, float] | None:
+        if self.day_of(self.now) < self.told_on:
+            return None
+        self.model.fell = {day: mm for day, mm in self.fell.items() if first <= day <= last}
+        return self.model.fell
+
+
+@pytest.mark.parametrize("reported", [True, False], ids=["reported", "no row"])
+@pytest.mark.parametrize("told_on", [4, 5])
+@pytest.mark.parametrize(("foreseen", "fell"), [(25.0, 0.0), (0.0, 40.0)])
+async def test_archive_rain_reaches_today_over_a_skipped_day_in_the_same_pass(
+    monkeypatch, foreseen, fell, told_on, reported
+):
+    """``told_on`` 5: day 4 was computed on an estimate before the archive had the rain. The
+    deficit bridge offered 44.94 mm in the lab where 7.5 mm were missing."""
+    from api import water_decision_bridge as bridge
+
+    entries = []
+
+    async def candidate(*, entry, **_kwargs):
+        entries.append(entry)
+        return {"status": "candidate_created"}
+
+    monkeypatch.setattr(bridge, "process_water_deficit", candidate)
+    async with Live(monkeypatch) as live:
+        monkeypatch.setenv("WATER_DEFICIT_DECISION_BRIDGE_ENABLED", "true")
+        field = Rain(live, foreseen, fell, told_on, reported)
+        try:
+            await field.run()
+            for day in range(4, told_on + 1):
+                field.now = field.midnight(day) + 5 * _MIN
+                await live.set_clock(field)
+                await field.waters(0.0)
+                field.now = field.midnight(day) + 60 * _MIN
+                await live.set_clock(field)
+                await field.worker()
+            assert field.model.fell, "the archive was not asked"
+            truth = field.model.depletion(await field.rows(), field.today, field.today)
+            status, held, off = await field.reads()
+            assert held == [] and abs(off) <= _ROUNDING_MM, (off, truth)
+            assert (status == "recorded") == reported, status
+            assert entries[-1]["depletion_mm"] == pytest.approx(truth, abs=_ROUNDING_MM)
+            assert bridge.applied_water_is_recorded(entries[-1]) == reported
+        finally:
+            await field.planted("DELETE FROM events WHERE tenant_id = $1::uuid", field.tenant)
             await live.forget(field)
 
 

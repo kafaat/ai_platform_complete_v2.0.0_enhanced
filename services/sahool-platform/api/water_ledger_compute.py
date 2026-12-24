@@ -569,6 +569,26 @@ _COMPLETED_RUNS_SQL = (
     " AND started_at >= ($3::date::timestamp AT TIME ZONE $2)"
     " AND started_at < ($4::date::timestamp AT TIME ZONE $2) GROUP BY 1"
 )
+
+
+async def completed_runs(conn, field_id: str, first, end) -> dict:
+    """The completed valve runs of each day from ``first`` up to ``end``: depth, and how many
+    have none."""
+    runs = await conn.fetch(_COMPLETED_RUNS_SQL, field_id, ledger_timezone(), first, end)
+    return {r["day"]: r for r in runs}
+
+
+async def skipped_days_runs(conn, field_id: str, rows) -> dict:
+    """:func:`completed_runs` of the days that a balance of ``rows`` (newest first) skipped."""
+    balances = [r for r in rows if r["depletion_mm"] is not None]
+    gaps = [
+        (before["ledger_date"], row["ledger_date"])
+        for row, before in zip(balances, balances[1:], strict=False)
+        if (row["ledger_date"] - before["ledger_date"]).days > 1
+    ]
+    return await completed_runs(conn, field_id, gaps[-1][0], gaps[0][1]) if gaps else {}
+
+
 _DAY_WATER_SQL = (
     "UPDATE water_ledger SET irrigation_mm = $3, updated_at = now()"
     " WHERE field_id = $1 AND ledger_date = $2 AND created_by = $4"
@@ -599,9 +619,9 @@ async def catch_up_past_days(conn, *, field_id: str) -> list[str]:
         rows = [dict(r) for r in reversed(rows) if r["ledger_date"] < today]
         if not rows:
             return [], []
-        first = rows[0]["ledger_date"]
-        runs = await conn.fetch(_COMPLETED_RUNS_SQL, field_id, ledger_timezone(), first, today)
-        return plan_catch_up(rows, {r["day"]: r for r in runs})
+        return plan_catch_up(
+            rows, await completed_runs(conn, field_id, rows[0]["ledger_date"], today)
+        )
 
     updates, unreached = await plan()
     if not updates and not unreached:
@@ -646,7 +666,7 @@ def plan_catch_up(rows, runs) -> tuple[list[dict], list[tuple]]:
         is_persons_total,
         ledger_notes_from_decision,
     )
-    from api.water_ledger_inputs import SAME_BALANCE_MM, _gone, _rebuilt_on
+    from api.water_ledger_inputs import SAME_BALANCE_MM, _gone
 
     unknown = ("irrigation_unobserved", "irrigation_volume_untracked")
 
@@ -676,10 +696,7 @@ def plan_catch_up(rows, runs) -> tuple[list[dict], list[tuple]]:
         if STALE_CHAIN_NOTE in kept and known and not _gone(row):
             kept.remove(STALE_CHAIN_NOTE)
         row.update(changes, decision="auto:" + (";".join(kept) or "daily_balance"))
-        if _ESTIMATED in notes:
-            again = _after_skipped_days(row, before, rows, runs)
-        else:
-            again = _rebuilt_on(row, before, AUTO_CREATED_BY)
+        again = computed_again(row, before, rows, runs)
         if again is None:
             if moved:
                 unreached.append((day, DIRECTION_UNKNOWN_NOTE if moved > 0 else STALE_CHAIN_NOTE))
@@ -711,27 +728,57 @@ _ESTIMATED_WATER = (
 )
 
 
+def follows_skipped_days(row, before) -> bool:
+    """Does the worker's ``row`` start from an estimate of days that have no balance?"""
+    from api.water_ledger_auto import ledger_notes_from_decision, starts_itself
+
+    if _ESTIMATED in (ledger_notes_from_decision(row["decision"]) or []):
+        return True
+    gap = before is not None and (row["ledger_date"] - before["ledger_date"]).days > 1
+    return gap and not starts_itself(row)
+
+
+def computed_again(row, before, rows, runs) -> dict | None:
+    """The worker's ``row`` as its own figures give it on the balance ``before`` it.
+
+    Asked of the figures, not of ``updated_at``: any write to a row moves that (a report of
+    irrigation, say) while its balance still stands on what it was computed from. ``rows``: the
+    ledger's days, those without a balance included; ``runs``: :func:`completed_runs`. Both are
+    read for a day that follows skipped ones only. ``None``: it cannot be told.
+    """
+    from api.water_ledger_auto import AUTO_CREATED_BY
+    from api.water_ledger_inputs import _rebuilt_on
+
+    if follows_skipped_days(row, before):
+        return _after_skipped_days(row, before, rows, runs)
+    return _rebuilt_on(row, before, AUTO_CREATED_BY)
+
+
 def _after_skipped_days(row, before, rows, runs) -> dict | None:
     """``row``, which follows skipped days, estimated again from the balance ``before`` them.
 
     As the worker does (``compute_daily_ledger_entry``): each skipped day used today's ETc and got
-    the water stored for it. ``None`` when a person wrote to one of the days without a balance:
-    what the worker then started from is not known.
+    the water stored for it. A person who wrote to one of the days without giving its balance did
+    so later: a worker that finds such a day last starts from field capacity, not from an
+    estimate. ``None`` when the worker had computed one of the days and its balance is gone.
     """
-    from api.water_ledger_auto import AUTO_CREATED_BY, gap_irrigation_by_day
+    from api.water_ledger_auto import (
+        AUTO_CREATED_BY,
+        gap_irrigation_by_day,
+        ledger_notes_from_decision,
+    )
     from api.water_ledger_inputs import _row_rebuildable, rebuild_ledger_row
 
-    notes = [
-        n
-        for n in row["decision"].removeprefix("auto:").split(";")
-        if not n.startswith("missing_days_")
-    ]
+    notes = ledger_notes_from_decision(row["decision"])
+    if before is None or notes is None:
+        return None
+    notes = [n for n in notes if not n.startswith("missing_days_")]
     plain = {**row, "decision": "auto:" + (";".join(notes) or "daily_balance")}
-    if before is None or not _row_rebuildable(plain, AUTO_CREATED_BY) or row["rain_mm"] < 0:
+    if not _row_rebuildable(plain, AUTO_CREATED_BY) or row["rain_mm"] < 0:
         return None
     first, day = before["ledger_date"], row["ledger_date"]
     between = [r for r in rows if first < r["ledger_date"] < day]
-    if any(r["created_by"] != AUTO_CREATED_BY or r["decision"] is not None for r in between):
+    if any(r["created_by"] == AUTO_CREATED_BY and r["decision"] is not None for r in between):
         return None
     water, unobserved, untracked = gap_irrigation_by_day(
         [{"d": d, "mm": r["mm"], "untracked": r["untracked"], "runs": 1} for d, r in runs.items()],
@@ -740,7 +787,8 @@ def _after_skipped_days(row, before, rows, runs) -> dict | None:
         {
             r["ledger_date"]: float(r["irrigation_mm"])
             for r in between
-            if r["irrigation_reported_by"] is not None and r["irrigation_mm"] is not None
+            if r["irrigation_mm"] is not None
+            and (r["irrigation_reported_by"] is not None or r["created_by"] != AUTO_CREATED_BY)
         },
     )
     start, taw = float(before["depletion_mm"]), float(row["taw_mm"])
