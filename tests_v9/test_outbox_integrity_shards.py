@@ -60,9 +60,8 @@ def _collect(*selection: str) -> list[str]:
     return ids
 
 
-JOB = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"][
-    "integration-tests"
-]
+WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+JOB = yaml.safe_load(WORKFLOW)["jobs"]["integration-tests"]
 STEPS = {
     " ".join(step["name"].split()[:3]): step
     for step in JOB["steps"]
@@ -139,6 +138,9 @@ def test_a_failure_of_any_command_turns_the_step_red(name, tmp_path):
     """The step's own text under GitHub's own shell, with every program replaced by a stub."""
     assert set(STEPS[name]) == {"name", "env", "run"}, "no `if`, `shell` or `continue-on-error`"
     assert not {"if", "continue-on-error"} & set(JOB)
+    # Either one replaces the shell below: `defaults` drops its -e, BASH_ENV runs a file before it.
+    assert "defaults" not in {*JOB, *yaml.safe_load(WORKFLOW)}
+    assert "BASH_ENV" not in WORKFLOW, "at any level, or written to GITHUB_ENV by a step"
     calls = tmp_path / "calls"
     stub = f'#!/bin/bash\necho "${{0##*/}}" >> {calls}\n[ "$(wc -l < {calls})" != "$FAILS" ]\n'
     for program in ("psql", "pytest", "bash"):
