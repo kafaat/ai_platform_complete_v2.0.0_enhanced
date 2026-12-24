@@ -272,10 +272,9 @@ async def field_irrigation_recommendation(
                 )
         # أحدث استنزاف + عمره (نضارة) — مفقود يبقى None (لا صفر مُختلَق).
         lrow = await fetch_latest_ledger_row(conn, field_id)
-        # UNRECORDED-IRRIGATION-READ-AS-ZERO-APPLIED-WATER-01: علَمُ القيد يوميٌّ لا يرث —
-        # يومٌ مُسجَّلٌ فوق أيّامٍ بلا سجلّ استنزافُه الموروث مبنيٌّ على ريٍّ مجهول. فحين يقول
-        # أحدثُ قيدٍ «مُسجَّل» تُمشى السلسلةُ إلى مرساتها (لا يُقرأ يومُه وحدَه).
+        # UNRECORDED-IRRIGATION-READ-AS-ZERO-APPLIED-WATER-01: حالةُ السلسلة كلِّها لا علَمُ يومها.
         from api.water_ledger_auto import (
+            applied_water_hold,
             applied_water_limitation_notes,
             depletion_is_upper_bound,
             irrigation_known,
@@ -284,6 +283,7 @@ async def field_irrigation_recommendation(
         )
 
         applied_status = await resolve_applied_water_status(conn, field_id, lrow)
+        applied_hold = await applied_water_hold(conn, field_id, applied_status) if lrow else None
         forecast_rain = await resolve_forecast_rain_in_chain(conn, field_id) if lrow else None
         soil_row = await latest_lab_texture_row(conn, field_id)  # WS-D.2b: نسيج مخبريّ ⇒ TAW
         field_elevation = await _field_elevation_m(conn, field_id)
@@ -307,7 +307,7 @@ async def field_irrigation_recommendation(
     # UNRECORDED-IRRIGATION-READ-AS-ZERO-APPLIED-WATER-01: ثقةُ القيد المنخفضة لا تقول
     # **لماذا**. قيدٌ آليٌّ بلا صفِّ ريّ استنزافُه حدٌّ أعلى (الريُّ قُرِئ صفراً لأنّه
     # مجهول) — يُسمّى في المخرَج ولا يُخصَم مرّةً ثانية من الثقة (القيدُ خصمه أصلاً).
-    applied_water_limitations = applied_water_limitation_notes(applied_status)
+    applied_water_limitations = applied_water_limitation_notes(applied_status, applied_hold)
 
     # WS-D.2b: نسيج مخبريّ حقيقيّ ⇒ TAW أدقّ + نَسَب مصدر صريح + خفض ثقة عند fallback.
     texture_lab = extract_texture(soil_row["result"]) if soil_row else None
@@ -387,8 +387,8 @@ async def field_irrigation_recommendation(
         "taw_source": taw_source,
         "soil_provenance": soil_prov,
         "ledger_age_hours": round(ledger_age_hours, 1) if ledger_age_hours is not None else None,
-        # None = القيدُ لم يُعلِن (يدويّ/قديم) — لا يُفترَض «مُسجَّلاً».
-        "applied_water_status": applied_status,
+        "applied_water_status": applied_status,  # None = القيدُ لم يُعلِن: لا يُفترَض «مُسجَّلاً»
+        "applied_water_hold": applied_hold,  # why the field is held, and what frees it
         "irrigation_known": irrigation_known(applied_status),
         # الريُّ مجهول ⇒ ``depletion_mm=None`` وهذا الحدُّ الأعلى باسمه (لا يُقرأ استنزافاً).
         "depletion_upper_bound_mm": depletion_upper_bound_mm,

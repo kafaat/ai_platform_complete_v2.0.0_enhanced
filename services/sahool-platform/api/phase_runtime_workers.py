@@ -621,13 +621,15 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
     from api.soil_enrichment import extract_texture, latest_lab_texture_row
     from api.water_ledger_auto import (
         AUTO_CREATED_BY,
+        applied_water_hold,
         compute_daily_ledger_entry,
         forecast_day_for_ledger_date,
         gap_irrigation_by_day,
         manual_entry_takes_precedence,
         reported_irrigation,
+        resolve_applied_water_status,
     )
-    from api.water_ledger_compute import catch_up_past_days
+    from api.water_ledger_compute import catch_up_past_days, lock_field_ledger
     from api.water_ledger_inputs import (
         RAIN_RECONCILE_WINDOW_DAYS,
         RAIN_SOURCE_FORECAST,
@@ -695,14 +697,18 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                         flush=True,
                     )
                     continue
-                try:  # apart: whatever becomes of the past days, today is computed
-                    async with conn.transaction():
-                        await _set_tenant(conn, row["tenant_id"])
-                        await catch_up_past_days(conn, field_id=field_id)
-                except Exception as exc:  # noqa: BLE001 — the days stay as they were, and hold
-                    logging.getLogger(__name__).warning(
-                        "past ledger days of %s not settled: %s", field_id, type(exc).__name__
-                    )
+
+                async def settle_past_days(tenant=row["tenant_id"], field_id=field_id):
+                    try:  # apart: whatever becomes of the past days, today is computed
+                        async with conn.transaction():
+                            await _set_tenant(conn, tenant)
+                            await catch_up_past_days(conn, field_id=field_id)
+                    except Exception as exc:  # noqa: BLE001 — the days stay as they were, and hold
+                        logging.getLogger(__name__).warning(
+                            "past ledger days of %s not settled: %s", field_id, type(exc).__name__
+                        )
+
+                await settle_past_days()
                 try:
                     # WORKER-TENANT-GUC-SET-OUTSIDE-ANY-TRANSACTION-01: set_config(…, true) يعيش داخل
                     # معاملةٍ فقط؛ بلاها يزول قبل القراءة التالية (صفر صفوف تحت FORCE RLS). ثلاث معاملات
@@ -887,7 +893,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                 flush=True,
                             )
                     try:
-                        rain_updates, rebuilt_prev_depletion = rebuild_rain_chain(
+                        rain_updates, _carry = rebuild_rain_chain(
                             window_rows, observed, today, AUTO_CREATED_BY, withdrawn=withdrawn
                         )
                     except Exception as exc:  # noqa: BLE001 — a row that cannot be rebuilt keeps its values
@@ -901,7 +907,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             ),
                             flush=True,
                         )
-                        rain_updates, rebuilt_prev_depletion = [], None
+                        rain_updates = []
                     t_max, t_min = day0.get("temp_max_c"), day0.get("temp_min_c")
                     # ميّز «هطول معلن = 0» عن «هطول مفقود» — الأخير يُفترَض 0 بإعلان لا صامتاً.
                     _precip = day0.get("precipitation_mm")
@@ -927,6 +933,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                     # المعاملة الثانية: سياق المستأجر من جديد (كان يزول بانتهاء الأولى)، ثمّ القيدُ وحده.
                     async with conn.transaction():
                         await _set_tenant(conn, row["tenant_id"])
+                        await lock_field_ledger(conn, field_id)
                         prev_depletion = (
                             float(prev["depletion_mm"])
                             if prev and prev["depletion_mm"] is not None
@@ -969,14 +976,18 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                         )
                                         if not str(status).endswith(" 1"):
                                             raise _RainChainChanged(str(upd["ledger_date"]))
-                                if (
-                                    rebuilt_prev_depletion is not None
-                                    and prev is not None
-                                    and rain_updates[-1]["ledger_date"] == prev["ledger_date"]
-                                ):
-                                    prev_depletion = rebuilt_prev_depletion
                             except _RainChainChanged:
                                 pass
+                            else:
+                                # The rain changed what the days after it rest on, skipped days
+                                # between them included. Today starts from the balance as stored.
+                                await settle_past_days()
+                                prev_depletion = await conn.fetchval(
+                                    "SELECT depletion_mm FROM water_ledger"
+                                    " WHERE field_id=$1 AND ledger_date=$2",
+                                    field_id,
+                                    prev["ledger_date"],
+                                )
                         kc = crop_kc.kc
                         zone = await ledger_root_zone(
                             conn,
@@ -1115,8 +1126,19 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                             continue  # الإنسان سيّد الدفتر — كُتِب القيد بعد قراءتنا.
                         processed += 1
                     # Governed bridge: candidate creation is deterministic and default-off.
-                    from api.water_decision_bridge import process_water_deficit
+                    from api.water_decision_bridge import bridge_enabled, process_water_deficit
 
+                    applied_hold = None
+                    if bridge_enabled():
+                        # The day's own notes do not know water that is in no row, and the bridge
+                        # approves only a balance that is stated as recorded.
+                        async with conn.transaction():
+                            await _set_tenant(conn, row["tenant_id"])
+                            applied_status = await resolve_applied_water_status(
+                                conn, field_id, entry
+                            )
+                            applied_hold = await applied_water_hold(conn, field_id, applied_status)
+                        entry = {**entry, "applied_water_status": applied_status}
                     bridge_result = await process_water_deficit(
                         tenant_id=str(row["tenant_id"]),
                         field_id=field_id,
@@ -1148,6 +1170,7 @@ async def run_water_ledger_once(pool: asyncpg.Pool, *, batch_size: int = 50) -> 
                                     {
                                         **bridge_result,
                                         "field_id": field_id,
+                                        "applied_water_hold": applied_hold,
                                         "season_id": str(row["season_id"])
                                         if row["season_id"]
                                         else None,
