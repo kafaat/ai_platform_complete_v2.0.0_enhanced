@@ -157,6 +157,7 @@ class History:
         self.first = _REAL.now(_TZ).date() - 12 * _DAY
         self.now = self.midnight(0)
         self.reports: dict[dt.date, float] = {}
+        self.taps: dict[str, list[Water]] = {}  # the platform's valves, and what runs from them
 
     # ── the clock ──
     @property
@@ -206,6 +207,43 @@ class History:
             await self.live.set_clock(self)
             await what(*args)
             await self.check()
+        await self.ends()
+
+    async def ends(self):
+        """Whatever happened, a balance stated once all the water has ended holds the field no
+        longer: nothing is held for good."""
+        self.now = max(self.now, self.midnight(_DAYS))
+        stops = (self.run_ends, self.tap_closes, self.manual_stops, self.valve_closes)
+        for _when, _order, what, args in sorted(self.events):
+            if what in stops:
+                self.now += _MIN
+                await self.live.set_clock(self)
+                await what(*args)
+        for tap, waters in self.taps.items():
+            if waters:
+                await self.tap_closes(tap)
+        for water in self.model.waters:
+            water.ended = self.now if water.ended == _NEVER else water.ended
+        await self.planted(  # a run without a valve has nothing that ends it but itself
+            "UPDATE irrigation_runs SET stopped_at = $2, status = 'completed'"
+            " WHERE field_id = $1 AND valve_id IS NULL AND status = 'running'",
+            self.field,
+            self.now,
+        )
+        self.now += 60 * _MIN  # past the firmware's own limit
+        await self.live.set_clock(self)
+        # An entry may be dated ahead: the next one is for its day.
+        day = max([self.today, *(d for d in await self.rows())])
+        self.model.stated[day] = (50.0, self.now)
+        await self.post(day, depletion_mm=50.0)
+        await self.check()
+        assert (held := await self.held()) == [], f"held for good: {held}"
+
+    async def held(self) -> list[str]:
+        from api.platform_runtime import tenant_connection
+
+        async with tenant_connection(self.user()) as conn:
+            return (await self.live.auto.provisional_automatic_runs(conn, self.field))["blocking"]
 
     def midnight(self, day: int) -> dt.datetime:
         return dt.datetime.combine(self.first + day * _DAY, dt.time(), _TZ).astimezone(dt.UTC)
@@ -215,6 +253,7 @@ class History:
         kinds = [
             (self.run_opens, 4),
             (self.valve_opens, 3),
+            (self.tap_opens, 1),
             (self.manual_starts, 2),
             (self.farm_record, 3),
             (self.person_reports, 5),
@@ -287,6 +326,53 @@ class History:
             "aborted" if case == "aborted" else "completed",
             None if case == "unmeasured" else water.mm,
         )
+
+    async def tap_opens(self):
+        """OPEN through the platform's own route, often for a valve that is open already."""
+        if len(self.taps) < 2:
+            out = await self.live.valves.register_valve(
+                self.live.valves.ValveRequest(name="v", field_id=self.field), None, self.user()
+            )
+            self.taps[out["valve_id"]] = []
+        tap = self.rng.choice(sorted(self.taps))
+        for _ in range(self.rng.choice([1, 2, 2])):
+            water = Water("tap", self.amount(), self.today)
+            self.say(f"{tap} opens ({water.mm} mm)")
+            self.taps[tap].append(water)
+            self.model.waters.append(water)
+            await self.tap(tap, "open")
+            self.now += dt.timedelta(seconds=1)
+            await self.live.set_clock(self)
+        if self.rng.random() < 0.9:
+            self.at(self.now + self.rng.randrange(5, 1500) * _MIN, self.tap_closes, tap)
+
+    async def tap(self, tap: str, status: str):
+        request = self.live.valves.ValveStateRequest(status=status)
+        await self.live.valves.set_valve_state(tap, request, None, self.user())
+
+    async def tap_closes(self, tap: str):
+        """By the route; as the route did before (it ended the newest run); or with no run ended."""
+        how = self.rng.choices(["now", "newest_only", "no_run"], [5, 4, 1])[0]
+        self.say(f"{tap} closes, {how}")
+        for water in self.taps[tap]:
+            water.ended = self.now
+        self.taps[tap] = []
+        if how == "now":
+            return await self.tap(tap, "closed")
+        await self.planted(
+            "UPDATE irrigation_valves SET status = 'closed', last_changed_at = $2"
+            " WHERE valve_id = $1",
+            tap,
+            self.now,
+        )
+        if how == "newest_only":
+            await self.planted(
+                "UPDATE irrigation_runs SET stopped_at = $2, status = 'completed' WHERE id = ("
+                "SELECT id FROM irrigation_runs WHERE valve_id = $1 AND status = 'running'"
+                " ORDER BY started_at DESC LIMIT 1)",
+                tap,
+                self.now,
+            )
 
     async def valve_opens(self):
         """An automatic irrigation: a dispatched command, or a run registered from its receipts."""
@@ -599,8 +685,10 @@ class Live:
         from api import water_ledger_auto as auto
         from api import water_ledger_inputs as inputs
         from api import weather_service_client as weather
+        from api.routers import irrigation as valves
         from api.routers import water_ledger as router
 
+        self.valves = valves
         self.runtime, self.workers, self.auto, self.router = runtime, workers, auto, router
         # An unqualified now() is this schema's before it is the server's.
         clock = {"search_path": f"{self.schema}, pg_catalog, public"}
@@ -700,6 +788,7 @@ class Live:
                 "irrigation_manual_ledger_reconciliations",
                 "irrigation_manual_executions",
                 "irrigation_runs",
+                "irrigation_valves",
                 "farm_water_records",
                 "farm_operation_ledger",
                 "water_ledger",
@@ -730,4 +819,4 @@ async def test_a_recorded_balance_holds_all_the_water_of_any_history(monkeypatch
         return
     # Not true because nothing was ever claimed.
     assert claims >= 10 * _HISTORIES and recorded >= _HISTORIES, (claims, recorded)
-    assert kinds == {"run", "automatic", "manual", "farm", "by_hand"}, kinds
+    assert kinds == {"run", "automatic", "manual", "farm", "by_hand", "tap"}, kinds

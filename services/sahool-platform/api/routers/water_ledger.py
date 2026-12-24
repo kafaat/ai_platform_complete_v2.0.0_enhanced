@@ -45,6 +45,7 @@ from api.water_ledger_compute import (
     LEDGER_SELECT_COLS,
     LEDGER_UPSERT_SQL,
     carry_entry,
+    day_before_entry,
     is_irrigation_report,
     ledger_write_columns,
     normalize_ledger_input,
@@ -117,6 +118,7 @@ async def upsert_water_ledger(
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, field_id)
+            before = await day_before_entry(conn, field_id=field_id, entry=norm, columns=columns)
             await conn.execute(
                 LEDGER_UPSERT_SQL,
                 str(user.tenant_id),
@@ -140,7 +142,9 @@ async def upsert_water_ledger(
                 AUTO_CREATED_BY,
                 user.user_id,
             )
-            chain = await carry_entry(conn, field_id=field_id, entry=norm, columns=columns)
+            chain = await carry_entry(
+                conn, field_id=field_id, entry=norm, columns=columns, before=before
+            )
     except HTTPException:
         raise  # 404 (حقل خارج المستأجِر) يصعد كما هو
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق (لا ادّعاء حفظ)

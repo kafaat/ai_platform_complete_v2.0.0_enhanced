@@ -121,6 +121,12 @@ The first version could book the wrong water, and the same water twice, as measu
     until then the row's figure is not the one its inputs give, and it holds the field by name
     (`ledger_day_not_recomputed:<day>`). A today that followed a skipped day does not
     show this and is marked instead.
+  - **A day made drier behind a skipped day** (a report lowered from 12 to 2 mm, less rain, more ETc)
+    leaves the old balance too low, not an upper bound. The first day not reached is marked
+    `depletion_direction_unknown`, and a zero that rests on it is no longer read as exact or
+    `recorded`; the response asks for today's depletion. Known limit: until then the recommendation
+    still names the stored figure `depletion_upper_bound_mm` (it gives no amount from it), and a farm
+    record lowered or withdrawn behind a skipped day still gets the mark of an upper bound.
   - **What a balance holds is read from its rows, not from its dates.** A person's day total holds
     the runs that ended before it was stated. A valve run is in a computed day only when the day's
     figure is the sum of that day's completed runs. Water on a skipped day is in the next balance if
@@ -129,9 +135,28 @@ The first version could book the wrong water, and the same water twice, as measu
     A manual irrigation holds from its start until it is booked or an anchor follows it.
   - **A completed run with a volume of 0 is no water** and holds nothing: the record states the
     volume. A run without a volume, still running or aborted is unmeasured water and holds.
-  - **An unchanged depletion needs the next day's entry.** Since the same figure for the same day
-    does not show that it follows the water, the exit when the true value has not changed is the next
-    day's depletion; the refusal and the advice say so. There is no other one.
+  - **A CLOSE ends every `running` run of its valve.** `POST …/valves/{id}/state` ended the newest run
+    only, so OPEN, OPEN, CLOSE left the first one running and it held its field for good: the web
+    client sends CLOSE only for a valve it shows open. No volume is booked, so the field stays
+    `volume_untracked` until a person states a balance after that CLOSE.
+  - **A run left `running` before that ends on read, by evidence only** (`run_closed_sql`): at the
+    earliest CLOSE recorded after it opened, which is the stop time of a completed run of the same
+    valve opened later, or `last_changed_at` of a valve recorded closed. The water counts up to that
+    moment. A run's age ends nothing: a valve still recorded open, of unknown state, or whose close
+    has no time holds, and so does a run that names no valve. Rewriting the stored rows was rejected:
+    it needs a migration, and the reader can be corrected later while a rewritten time cannot. The
+    rule that lets a probe reading start a day uses the same evidence.
+  - **Irrigation that never stopped has no exit by entry alone.** A depletion entered while a valve is
+    still open does not hold what flows after it. The advice therefore says: close the valve first.
+    After the CLOSE either a depletion or the irrigation's amount, reported on the day it began (a
+    day the worker computes), releases the field. The amount is what the mobile app can send, for the
+    last 30 days. **No client has a form for a depletion** (checked 2026-12-24): the web application
+    writes nothing to the water ledger. An older run then needs the API.
+  - **An unchanged depletion needs another entry.** The same figure for the same day does not show
+    that it follows the water. The exits are the next day's depletion, which the refusal and the
+    advice name, or another figure for the same day, even when the first one is restored after it
+    (20, 20.1, 20). If the next day's entry was made ahead, repeating its figure on that day does not
+    release either: the field holds until another figure or the entry of the day after.
   - A verified manual irrigation refused on such a day is no longer called retryable: the refusal says
     whether its water is already in the person's figure or came after it, and what to do.
   - A person's depletion on a day the worker computed now makes the day that person's (`created_by`).

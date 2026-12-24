@@ -439,24 +439,64 @@ def ledger_today() -> _dt.date:
     return _dt.datetime.now(ZoneInfo(ledger_timezone())).date()
 
 
-async def carry_entry(conn, *, field_id: str, entry: dict, columns) -> dict:
-    """What a person just wrote to a day, carried into the balances that rest on it."""
+async def day_before_entry(conn, *, field_id: str, entry: dict, columns):
+    """The day as it is before the entry, locked until the entry is carried. ``None`` when it has
+    no row, or when the entry is not one that :func:`carry_changed_day` carries."""
+    if entry["depletion_mm"] is not None or _CARRIED_COLUMNS.isdisjoint(columns):
+        return None
+    rows = await conn.fetch(
+        "SELECT irrigation_mm, rain_mm, etc_mm FROM water_ledger"
+        " WHERE field_id = $1 AND ledger_date = $2 FOR UPDATE",
+        field_id,
+        entry["ledger_date"],
+    )
+    return rows[0] if rows else None
+
+
+#: What of a day, besides a stated depletion, changes the balances that rest on it.
+_CARRIED_COLUMNS = frozenset({"irrigation_mm", "rain_mm", "etc_mm"})
+
+
+async def carry_entry(conn, *, field_id: str, entry: dict, columns, before) -> dict:
+    """What a person just wrote to a day (``before``: as it was), carried into the balances."""
     day = entry["ledger_date"]
     if entry["depletion_mm"] is not None:
         return await carry_persons_balance(conn, field_id=field_id, day=day)
-    if {"irrigation_mm", "rain_mm", "etc_mm"}.isdisjoint(columns):
+    if _CARRIED_COLUMNS.isdisjoint(columns):
         return {}
     return await carry_changed_day(
-        conn, field_id=field_id, day=day, total=entry["irrigation_mm"] is not None
+        conn,
+        field_id=field_id,
+        day=day,
+        total=entry["irrigation_mm"] is not None,
+        drier=is_drier(before, entry, columns),
     )
 
 
-async def carry_changed_day(conn, *, field_id: str, day, total: bool) -> dict:
+def is_drier(before, entry: dict, columns) -> bool:
+    """Does the entry take water from the day as it was stored (``before``), or add to its use?"""
+    if before is None:
+        return False
+    if any(
+        (before[c] or 0) > (entry[c] or 0) for c in ("irrigation_mm", "rain_mm") if c in columns
+    ):
+        return True
+    used = before["etc_mm"]
+    return (
+        "etc_mm" in columns
+        and used is not None
+        and (entry["etc_mm"] is None or entry["etc_mm"] > used)
+    )
+
+
+async def carry_changed_day(conn, *, field_id: str, day, total: bool, drier: bool = False) -> dict:
     """Water a person reported for a day the worker computed, carried through today's balance.
 
     The worker computes today only, so a figure for an earlier day would stay in its row and reach
     no balance. The day and the worker's days after it are rebuilt as a verified booking's are; a
-    day that cannot be is marked, and holds the field. ``total``: the person said how much water
+    day that cannot be is marked, and holds the field. ``drier``
+    (:func:`is_drier`): the change leaves such a day's balance too low, so its mark is not the one
+    of an upper bound, and no zero that rests on it is exact. ``total``: the person said how much water
     the day had, so its flags of unobserved or unmeasured irrigation go (as in the worker's pass).
 
     Today's row is left to the worker's next pass: until then it is not the figure its own inputs
@@ -465,10 +505,15 @@ async def carry_changed_day(conn, *, field_id: str, day, total: bool) -> dict:
     """
     from api.irrigation_closed_loop_runtime import (
         _PAST_CHAIN_SQL,
+        STALE_CHAIN_NOTE,
         plan_verified_chain_recompute,
         store_rebuilt_chain,
     )
-    from api.water_ledger_auto import AUTO_CREATED_BY, ledger_notes_from_decision
+    from api.water_ledger_auto import (
+        AUTO_CREATED_BY,
+        DIRECTION_UNKNOWN_NOTE,
+        ledger_notes_from_decision,
+    )
 
     today, one = ledger_today(), _dt.timedelta(days=1)
     rows = [dict(r) for r in await conn.fetch(_PAST_CHAIN_SQL, field_id, day - one, today + one)]
@@ -487,7 +532,9 @@ async def carry_changed_day(conn, *, field_id: str, day, total: bool) -> dict:
     )
     if day == today:
         updates = []
-    recomputed, stale_from = await store_rebuilt_chain(conn, field_id, updates, stale_from)
+    recomputed, stale_from = await store_rebuilt_chain(
+        conn, field_id, updates, stale_from, DIRECTION_UNKNOWN_NOTE if drier else STALE_CHAIN_NOTE
+    )
     out = {
         "balance_recomputed_by_worker": stale_from is None and (day == today or uncomputed),
         "ledger_recomputed_dates": recomputed,

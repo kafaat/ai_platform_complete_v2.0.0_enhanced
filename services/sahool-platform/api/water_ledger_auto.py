@@ -180,11 +180,25 @@ def _carries_unknown_applied_water(prev_status: str | None, prev_depletion_mm: f
     return prev_status in _APPLIED_WATER_UNKNOWN and prev_depletion_mm > 0.0
 
 
+def _zero_is_exact(older) -> bool:
+    """A computed zero is exact unless it rests on a balance that may be too low."""
+    from api.water_ledger_inputs import measured_start
+
+    for row in older:
+        notes = ledger_notes_from_decision(row.get("decision"))
+        if notes is not None and DIRECTION_UNKNOWN_NOTE in notes:
+            return False
+        if notes is None or _BOOTSTRAP_NOTE in notes or measured_start(row) is not None:
+            return True  # a start of its own
+    return True
+
+
 def ledger_chain_applied_water_status(rows) -> str | None:
     """حالةُ الماء المضاف **للسلسلة** التي يقوم عليها أحدثُ قيد — لا ليومه وحدَه.
 
     ``rows``: قيودُ الدفتر للحقل، الأحدثُ أوّلاً، كلٌّ بمفتاحَي ``decision`` و``depletion_mm``.
-    يمشي إلى الخلف حتّى مرساة: قيدٌ يدويّ (الإنسان سيّد الدفتر) · استنزافٌ صفر (مضبوط) ·
+    يمشي إلى الخلف حتّى مرساة: قيدٌ يدويّ (الإنسان سيّد الدفتر) · استنزافٌ صفر (مضبوط، إلّا
+    فوق قيدٍ مجهول الاتّجاه: ``_zero_is_exact``) ·
     تهيئةٌ بريٍّ مقيس. قيدٌ ريُّه مجهولٌ قبل المرساة ⇒ ``inherited_unknown``. **ونفادُ النافذة
     بلا مرساة ⇒ ``inherited_unknown``**: لا دليلَ أنّ السلسلة بدأت من حالةٍ معلومة، والغيابُ
     لا يُقرأ «مُسجَّلاً».
@@ -201,13 +215,16 @@ def ledger_chain_applied_water_status(rows) -> str | None:
     own = applied_water_status(head)
     if own != APPLIED_WATER_RECORDED:
         return own
-    for row in rows:
+    for at, row in enumerate(rows):
         notes = ledger_notes_from_decision(row.get("decision"))
         depletion = row.get("depletion_mm")
         if notes is not None and DIRECTION_UNKNOWN_NOTE in notes:
             return APPLIED_WATER_INHERITED_UNKNOWN  # no known beginning, whatever its figure
-        if notes is None or (depletion is not None and float(depletion) <= 0.0):
+        if notes is None:
             return APPLIED_WATER_RECORDED
+        if depletion is not None and float(depletion) <= 0.0:
+            exact = _zero_is_exact(rows[at + 1 :])
+            return APPLIED_WATER_RECORDED if exact else APPLIED_WATER_INHERITED_UNKNOWN
         if applied_water_status(notes) != APPLIED_WATER_RECORDED:
             return APPLIED_WATER_INHERITED_UNKNOWN
         if _BOOTSTRAP_NOTE in notes:
@@ -265,6 +282,29 @@ _V316_PROFILE_COLUMN_SQL = (
     " to_regclass('as_applied_irrigation_runs') AND attname = 'application_profile'"
     " AND NOT attisdropped"
 )
+
+
+def run_closed_sql(run: str) -> str:
+    """When valve run ``run`` (an alias of ``irrigation_runs``) without a stop time ended, or NULL.
+
+    An older CLOSE ended the newest run of its valve only and left the others ``running``. The
+    valve is one thing: the CLOSE that ended a run opened later ended this one too, and so did the
+    one that left the valve recorded closed. The earliest of them is when the water stopped. A
+    run's age says nothing, and a valve still recorded open ends nothing.
+    """
+    return (
+        "(SELECT min(c.closed) FROM ("
+        "SELECT v.last_changed_at AS closed FROM irrigation_valves v"
+        f" WHERE v.valve_id = {run}.valve_id AND v.tenant_id = {run}.tenant_id"
+        " AND v.status = 'closed'"
+        " UNION ALL"
+        " SELECT n.stopped_at FROM irrigation_runs n"
+        f" WHERE n.valve_id = {run}.valve_id AND n.tenant_id = {run}.tenant_id"
+        f" AND n.status = 'completed' AND n.started_at > {run}.started_at) c"
+        f" WHERE c.closed > {run}.started_at)"
+    )
+
+
 #: Every water the platform has evidence of since ``$3``, whatever became of it. Python decides
 #: which of it today's balance holds (:class:`_Balance`). ``day`` is the ledger day whose row would
 #: hold it, ``last_day`` the local day it ended on, ``booked`` a verified booking into that row.
@@ -279,11 +319,11 @@ _V316_PROFILE_COLUMN_SQL = (
 #:   It needs neither the settlement task nor decision-service;
 #: * a manual irrigation that was started, whatever state it is in since;
 #: * a valve run of the platform's own table: a completed one of a stored 0 mm is no water (the
-#:   worker reads it so too), one without a volume is an unmeasured irrigation, and one that never
-#:   stopped has no end;
+#:   worker reads it so too), one without a volume is an unmeasured irrigation, and one that
+#:   nobody stopped ends when its valve is known to have closed (:func:`run_closed_sql`), or never;
 #: * a completed operation of the farm ledger. It has a day and no time: it ended with its day, or
 #:   on the day of a person's own balance when it was recorded.
-_WATER_SQL = """
+_WATER_SQL = f"""
 SELECT 'automatic' AS source, r.execution_plan_id AS name, TRUE AS registered,
        w.ledger_date AS day, (c.ended AT TIME ZONE $2)::date AS last_day, c.ended,
        w.ledger_date IS NOT NULL AS booked, NULL::float8 AS volume_mm, TRUE AS completed
@@ -334,7 +374,8 @@ SELECT 'run', 'irrigation_run:' || i.id, FALSE, (i.started_at AT TIME ZONE $2)::
        (e.ended AT TIME ZONE $2)::date, e.ended, FALSE, i.volume_mm::float8,
        i.status = 'completed'
   FROM irrigation_runs i
- CROSS JOIN LATERAL (SELECT COALESCE(i.stopped_at, $9::timestamptz) AS ended) e
+ CROSS JOIN LATERAL (
+       SELECT COALESCE(i.stopped_at, {run_closed_sql("i")}, $9::timestamptz) AS ended) e
  WHERE i.field_id = $1
    AND (e.ended >= $3::date::timestamp AT TIME ZONE $2
         OR i.started_at >= $3::date::timestamp AT TIME ZONE $2)
@@ -665,12 +706,14 @@ _APPLIED_WATER_LIMITATION = {
     APPLIED_WATER_VOLUME_UNTRACKED: (
         "applied_water_volume_untracked — رُصدت ريّةٌ بلا حجم: الماءُ المضاف أدنى "
         "تقدير، فالاستنزافُ وكمّيّةُ الريّ الموصى بها حدٌّ أعلى. ينتهي ذلك بحجز الماء المقيس "
-        "أو بإدخال استنزاف اليوم بعد انتهاء الماء. والرقمُ نفسُه إن أُعيد لليوم نفسه لا يُثبت أنّه "
+        "أو بإدخال استنزاف اليوم بعد انتهاء الماء؛ فإن كان صمّامٌ في الحقل ما زال مسجَّلاً مفتوحاً "
+        "فأغلِقه أوّلاً. وريّةُ الصمّام تنتهي أيضاً بتسجيل كمّيّتها كلّها في يوم بدئها بعد إغلاقه. والرقمُ نفسُه إن أُعيد لليوم نفسه لا يُثبت أنّه "
         "بعد الماء: إن لم يتغيّر الاستنزافُ حقّاً فأدخِل استنزاف اليوم التالي."
     ),
     APPLIED_WATER_INHERITED_UNKNOWN: (
         "applied_water_inherited_unknown — ريُّ يوم القيد مُسجَّل، لكنّ الاستنزافَ موروثٌ من "
-        "أيّامٍ بلا سجلّ ريّ: الريُّ فيها مجهولٌ لا صفر، فالاستنزافُ حدٌّ أعلى. ينتهي ذلك "
+        "أيّامٍ بلا سجلّ ريّ: الريُّ فيها مجهولٌ لا صفر، فالاستنزافُ حدٌّ أعلى. وإن خُفِّض بلاغُ ريٍّ سابقٌ أو غُيِّر "
+        "استنزافُ يومٍ سابقٍ ولم يبلغه التصحيح فقد يكون الاستنزافُ أعلى من هذا الرقم. ينتهي ذلك "
         "بإدخال استنزاف اليوم."
     ),
 }

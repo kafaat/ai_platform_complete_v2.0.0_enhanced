@@ -232,6 +232,7 @@ class World(Live):
                 "farm_water_records",
                 "farm_operation_ledger",
                 "irrigation_runs",
+                "irrigation_valves",
                 "irrigation_manual_ledger_reconciliations",
                 "irrigation_manual_executions",
                 "canonical_irrigation_capability_graphs",
@@ -1617,16 +1618,19 @@ async def _run_row(
     *,
     volume: float | None = 20,
     status: str = "completed",
+    valve: str | None = None,
+    tenant: str | None = None,
 ):
     await world._planted(
         "INSERT INTO irrigation_runs (tenant_id, field_id, started_at, stopped_at, status,"
-        " volume_mm) VALUES ($1::uuid, $2, $3, $4, $5, $6)",
-        world.tenant,
+        " volume_mm, valve_id) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)",
+        tenant or world.tenant,
         world.field_id,
         started,
         stopped,
         status,
         volume,
+        valve,
     )
 
 
@@ -1908,6 +1912,33 @@ async def test_an_unchanged_depletion_is_stated_again_by_the_next_day(world):
     says = world.wla.applied_water_limitation_notes("volume_untracked")[0]
     assert "اليوم التالي" in says, says
     await _person_posts(world, _today(), depletion_mm=0.0)
+    assert await _blocking(world) == []
+
+
+async def test_another_figure_and_the_first_one_again_state_the_day_again(world):
+    noon = _local_noon(1)
+    await _worker_chain(world, 8, 60.0)
+    await _person_posts(world, _days_ago(1), depletion_mm=20.0)
+    await _entered_at(world, _days_ago(1), noon - 60 * MIN)
+    await world.irrigate(noon)
+    await _person_posts(world, _days_ago(1), depletion_mm=20.0)
+    assert len(await _blocking(world)) == 1
+    for figure in (20.1, 20.0):
+        await _person_posts(world, _days_ago(1), depletion_mm=figure)
+    assert await _blocking(world) == []
+
+
+async def test_a_figure_entered_ahead_and_repeated_on_its_day_still_holds(world):
+    """The day's entry was made the day before: only the entry of the day after, or another
+    figure, shows that it follows the water."""
+    noon, tomorrow = _local_noon(1), _today() + dt.timedelta(days=1)
+    await _worker_chain(world, 8, 60.0)
+    await _person_posts(world, _today(), depletion_mm=20.0)
+    await _entered_at(world, _today(), noon - 60 * MIN)
+    await world.irrigate(noon)
+    await _person_posts(world, _today(), depletion_mm=20.0)
+    assert len(await _blocking(world)) == 1
+    await _person_posts(world, tomorrow, depletion_mm=20.0)
     assert await _blocking(world) == []
 
 
@@ -2861,3 +2892,273 @@ async def test_one_replica_runs_the_pass_and_a_claimed_period_is_not_run_again(w
     assert await world.booked(open_req) == [], "another replica ran this period"
     await world.tick()
     assert len(await world.booked(open_req)) == 1
+
+
+# A valve run that nobody closed. ``_record_run_ledger`` used to close the newest run only.
+
+
+async def _valve(world, tenant: str | None = None) -> str:
+    from api.irrigation_models import ValveRequest
+    from api.routers import irrigation as route
+
+    out = await route.register_valve(
+        ValveRequest(name="v", field_id=world.field_id), idem=None, user=world._user(tenant)
+    )
+    return out["valve_id"]
+
+
+async def _toggle(world, valve: str, *states: str, tenant: str | None = None):
+    from api.irrigation_models import ValveStateRequest
+    from api.routers import irrigation as route
+
+    for state in states:
+        out = await route.set_valve_state(
+            valve, ValveStateRequest(status=state), idem=None, user=world._user(tenant)
+        )
+        assert out["status"] == state
+
+
+async def _valve_seen(world, valve: str, state: str, changed: dt.datetime | None):
+    await world.admin.execute(
+        "UPDATE irrigation_valves SET status = $2, last_changed_at = $3 WHERE valve_id = $1",
+        valve,
+        state,
+        changed,
+    )
+
+
+async def _runs(world, valve: str):
+    return await world.admin.fetch(
+        "SELECT * FROM irrigation_runs WHERE valve_id = $1 ORDER BY started_at", valve
+    )
+
+
+@pytest.mark.parametrize("settlement", ["true", "false"])
+async def test_a_close_ends_every_run_of_its_valve(world, monkeypatch, settlement):
+    """The web's toggle sends a CLOSE only for a valve it shows open: there is no second one."""
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED", settlement)
+    await _worker_chain(world, 8, 60.0)
+    valve = await _valve(world)
+    await _toggle(world, valve, "open", "open")
+    await _person_posts(world, _today(), depletion_mm=20.0)
+    assert len(await _blocking(world)) == 2, "stated while the water was still running"
+    await _toggle(world, valve, "closed")
+    runs = await _runs(world, valve)
+    assert [r["status"] for r in runs] == ["completed"] * 2
+    assert runs[0]["stopped_at"] == runs[1]["stopped_at"] > runs[1]["started_at"]
+    assert [(r["volume_l"], r["volume_mm"]) for r in runs] == [(None, None)] * 2
+    assert len(await _blocking(world)) == 2, "it ended after that entry"
+    assert await world.next_decision_status() == "volume_untracked"
+    await _person_posts(world, _today(), depletion_mm=12.0)
+    assert await _blocking(world) == []
+    assert await world.next_decision_status() is None
+
+
+async def test_a_close_leaves_the_runs_that_had_ended(world):
+    valve = await _valve(world)
+    await _toggle(world, valve, "open", "closed")
+    (ended,) = await _runs(world, valve)
+    await _toggle(world, valve, "closed", "open", "closed")
+    first, second = await _runs(world, valve)
+    assert first["stopped_at"] == ended["stopped_at"] < second["stopped_at"]
+
+
+async def test_the_apps_own_report_after_the_close_releases_the_field(world):
+    """What the phone sends: the day and its water. Neither client has a form for a depletion."""
+    await _worker_chain(world, 8, 60.0)
+    valve = await _valve(world)
+    await _toggle(world, valve, "open", "open")
+    await _person_posts(world, _today(), irrigation_mm=12.0)
+    await _worker_day(world, _today(), irrigation=12.0)
+    assert len(await _blocking(world)) == 2, "reported while the water was still running"
+    await _toggle(world, valve, "closed")
+    assert len(await _blocking(world)) == 2
+    await _person_posts(world, _today(), irrigation_mm=15.0)
+    await _worker_day(world, _today(), irrigation=15.0)
+    assert await _blocking(world) == []
+    assert await world.next_decision_status() == "recorded"
+    from api.water_ledger_auto import applied_water_limitation_notes
+
+    (advice,) = applied_water_limitation_notes("volume_untracked")
+    assert "فأغلِقه أوّلاً" in advice and "كمّيّتها كلّها في يوم بدئها" in advice
+
+
+async def test_a_close_ends_the_runs_of_its_own_valve_only(world):
+    await _worker_chain(world, 8, 60.0)
+    first, second = await _valve(world), await _valve(world)
+    await _toggle(world, second, "open")
+    await _toggle(world, first, "open", "open", "closed")
+    (running,) = await _runs(world, second)
+    assert running["status"] == "running" and running["stopped_at"] is None
+    await _person_posts(world, _today(), depletion_mm=20.0)
+    assert await _blocking(world) == [f"irrigation_run:{running['id']}"], "the water still runs"
+    await _toggle(world, second, "closed")
+    assert await _blocking(world) == [f"irrigation_run:{running['id']}"]
+    await _person_posts(world, _today(), depletion_mm=12.0)
+    assert await _blocking(world) == []
+
+
+async def test_a_close_of_another_tenant_ends_nothing(world):
+    """Under row-level security, and for a role that bypasses it."""
+    from types import SimpleNamespace
+
+    from api.irrigation_models import ValveStateRequest
+    from api.routers.irrigation import _record_run_ledger
+
+    await _worker_chain(world, 8, 60.0)
+    mine, theirs = await _valve(world), await _valve(world, world.other)
+    await _valve_seen(world, mine, "open", _ago(120))
+    await _run_row(world, _ago(120), None, status="running", valve=mine)
+    await _toggle(world, theirs, "open", "open", "closed", tenant=world.other)
+    # Rows whose text names the other tenant's valve: one of theirs, closed by them, one of ours.
+    await _run_row(world, _ago(90), None, status="running", valve=mine, tenant=world.other)
+    await _run_row(world, _ago(120), None, status="running", valve=theirs)
+    await _record_run_ledger(
+        world.admin,
+        SimpleNamespace(tenant_id=world.other),
+        mine,
+        world.field_id,
+        ValveStateRequest(status="closed"),
+    )
+    runs = {str(r["tenant_id"]): r for r in await _runs(world, mine)}
+    assert runs[world.other]["status"] == "completed"
+    assert runs[world.tenant]["status"] == "running"
+    await _person_posts(world, _today(), depletion_mm=20.0)
+    named = next(r for r in await _runs(world, theirs) if str(r["tenant_id"]) == world.tenant)
+    held = sorted(f"irrigation_run:{r['id']}" for r in (runs[world.tenant], named))
+    assert await _blocking(world) == held
+    unrestricted = await world.wla.provisional_automatic_runs(world.admin, world.field_id)
+    assert unrestricted["blocking"] == held
+
+
+_OLD = 200 * 24 * 60  # minutes: far before the ledger's first row
+
+# (what the platform knows of the valve, is the 200-day-old run over)
+_EVIDENCE = {
+    "nothing": (None, False),
+    "valve_closed_since": (("closed", _OLD - 60), True),
+    "valve_open": (("open", _OLD - 60), False),
+    "valve_unknown": (("unknown", _OLD - 60), False),
+    "valve_closed_before_it_opened": (("closed", _OLD + 60), False),
+    "valve_closed_at_an_unknown_time": (("closed", None), False),
+    "a_later_run_was_closed": ("later", True),
+    "a_later_run_still_runs": ("later_running", False),
+    "a_later_run_was_aborted": ("later_aborted", False),
+    "an_earlier_run_was_closed": ("earlier", False),
+    "a_later_run_of_another_valve": ("other_valve", False),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_EVIDENCE))
+async def test_an_old_run_nobody_closed_ends_by_evidence_never_by_its_age(world, case):
+    evidence, over = _EVIDENCE[case]
+    await _worker_chain(world, 8, 60.0)
+    valve = await _valve(world)
+    await _run_row(world, _ago(_OLD), None, volume=None, status="running", valve=valve)
+    (orphan,) = await _runs(world, valve)
+    if isinstance(evidence, tuple):
+        state, minutes = evidence
+        await _valve_seen(world, valve, state, None if minutes is None else _ago(minutes))
+    elif evidence:
+        await _run_row(
+            world,
+            _ago(_OLD + 30 if evidence == "earlier" else _OLD - 30),
+            None if evidence == "later_running" else _ago(_OLD - 60),
+            status={"later_running": "running", "later_aborted": "aborted"}.get(
+                evidence, "completed"
+            ),
+            valve=await _valve(world) if evidence == "other_valve" else valve,
+        )
+    held = f"irrigation_run:{orphan['id']}"
+    assert (held in await _blocking(world)) is not over
+    if over:
+        assert await world.next_decision_status() == "recorded"
+        return
+    await _person_posts(world, _today(), depletion_mm=20.0)
+    assert held in await _blocking(world), "nothing says that it stopped"
+    # The exit the advice names: close the valve, then enter the depletion.
+    await _toggle(world, valve, "closed")
+    await _person_posts(world, _today(), depletion_mm=12.0)
+    assert await _blocking(world) == []
+
+
+@pytest.mark.parametrize("known_by", ["the_valve", "a_later_run"])
+@pytest.mark.parametrize("entered", ["before_the_end", "after_the_end"])
+async def test_the_water_of_an_orphan_counts_until_the_moment_that_ended_it(
+    world, known_by, entered
+):
+    noon = _local_noon(2)
+    await _worker_chain(world, 8, 60.0)
+    valve = await _valve(world)
+    await _run_row(world, noon - 120 * MIN, None, volume=None, status="running", valve=valve)
+    (orphan,) = await _runs(world, valve)
+    if known_by == "the_valve":
+        await _valve_seen(world, valve, "closed", noon)
+    else:
+        # The valve was opened again since: that is another run, and says nothing of this one.
+        await _run_row(world, noon - 60 * MIN, noon, volume=0, valve=valve)
+        await _run_row(world, noon + 60 * MIN, noon + 90 * MIN, volume=0, valve=valve)
+        await _valve_seen(world, valve, "open", noon + 120 * MIN)
+    await _person_posts(world, _days_ago(2), depletion_mm=20.0)
+    late = -30 if entered == "before_the_end" else 30
+    await _entered_at(world, _days_ago(2), noon + late * MIN)
+    held = [f"irrigation_run:{orphan['id']}"] if entered == "before_the_end" else []
+    assert await _blocking(world) == held
+
+
+async def test_an_orphan_that_ended_lets_a_reading_start_the_day_again(world):
+    from api import water_ledger_inputs as inputs
+
+    valve, noon = await _valve(world), _local_noon(20)
+    await _run_row(world, noon, None, volume=None, status="running", valve=valve)
+    day = (world.tenant, world.field_id, _today(), "Asia/Aden")
+    window, _ = await inputs._anchor_window(world.admin, day)
+    assert window.why_not == "irrigation_end_unknown"
+    await _valve_seen(world, valve, "closed", _local_noon(1))
+    window, _ = await inputs._anchor_window(world.admin, day)
+    assert (window.why_not, window.not_before) == (None, _local_noon(1))
+    assert window.unbooked, "its water is in no row"
+    await _valve_seen(world, valve, "closed", noon + 60 * MIN)
+    window, _ = await inputs._anchor_window(world.admin, day)
+    assert (window.why_not, window.not_before) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("first", "then", "exact"),
+    [
+        ({"irrigation_mm": 12.0}, {"irrigation_mm": 2.0}, False),
+        ({"irrigation_mm": 2.0}, {"irrigation_mm": 12.0}, True),
+        ({"rain_mm": 12.0}, {"rain_mm": 2.0}, False),
+        ({"rain_mm": 2.0}, {"rain_mm": 12.0}, True),
+        ({"etc_mm": 5.0}, {"etc_mm": 9.0}, False),
+        ({"etc_mm": 9.0}, {"etc_mm": 5.0}, True),
+    ],
+)
+async def test_a_day_made_drier_behind_a_skipped_day_leaves_no_upper_bound(
+    world, first, then, exact
+):
+    """12 mm corrected to 2: the old balance is 10 mm too low, and a zero on it is not exact."""
+    await _worker_chain(world, 8, 60.0)
+    await world.admin.execute(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _days_ago(2),
+    )
+    await _set_day(world, _days_ago(4), **first)
+    await _set_day(world, _days_ago(1), decision="auto:missing_days_consumption_estimated")
+    out = await _person_posts(world, _days_ago(4), **then)
+    assert out["ledger_chain_stale_from"] == _days_ago(1).isoformat()
+    note = await world.admin.fetchval(
+        "SELECT decision FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _days_ago(1),
+    )
+    marks = {True: "irrigation_unknown_inherited", False: "depletion_direction_unknown"}
+    assert note.endswith(f";{marks[exact]}"), note
+    assert await world.next_decision_status() == "inherited_unknown"
+    before = (await _balances(world))[1]
+    await _worker_day(world, _today(), irrigation=before + 6.0)
+    assert (await _balances(world))[0] == 0.0
+    assert await world.next_decision_status() == ("recorded" if exact else "inherited_unknown")
+    await _person_posts(world, _today(), depletion_mm=10.0)
+    assert await world.next_decision_status() is None and await _blocking(world) == []

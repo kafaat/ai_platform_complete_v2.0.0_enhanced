@@ -41,6 +41,7 @@ from api.water_ledger_auto import (
     CALIBRATED_NOT_CHECKED_NOTE,
     DIRECTION_UNKNOWN_NOTE,
     ledger_notes_from_decision,
+    run_closed_sql,
     start_not_checked,
 )
 
@@ -1244,7 +1245,8 @@ SENSOR_READING_SQL = (
 #: run that started yesterday, or that was still running into it, counts. A run with no stop time
 #: that started before the end of yesterday counts however long ago it started: its water may
 #: still have been going in when the probe read, so its end is unknown (an orphan run that was
-#: never closed blocks the anchor until it is closed; it is named, not guessed).
+#: never closed blocks the anchor until its valve is known to have closed; it is named, not
+#: guessed: ``run_closed_sql``).
 YESTERDAY_IRRIGATION_SQL = (
     "SELECT COUNT(*) FILTER (WHERE stopped_at IS NULL) AS open_runs,"
     " MAX(stopped_at) AS last_stop,"
@@ -1271,9 +1273,10 @@ YESTERDAY_IRRIGATION_SQL = (
     " WHERE x.tenant_id = r.tenant_id AND x.field_id = r.field_id"
     " AND (x.started_at AT TIME ZONE $4)::date = w.ledger_date)))"
     " AS unbooked_earlier_runs"
-    " FROM irrigation_runs r"
-    " WHERE tenant_id = $1::uuid AND field_id = $2"
-    " AND started_at < ($3::date::timestamp AT TIME ZONE $4)"
+    " FROM (SELECT i.id, i.tenant_id, i.field_id, i.started_at, i.volume_mm,"
+    f" COALESCE(i.stopped_at, {run_closed_sql('i')}) AS stopped_at FROM irrigation_runs i"
+    " WHERE i.tenant_id = $1::uuid AND i.field_id = $2) r"
+    " WHERE started_at < ($3::date::timestamp AT TIME ZONE $4)"
     " AND (stopped_at IS NULL OR stopped_at >= (($3::date - 1)::timestamp AT TIME ZONE $4))"
 )
 
