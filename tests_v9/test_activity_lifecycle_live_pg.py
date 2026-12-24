@@ -1029,6 +1029,7 @@ def test_the_database_keeps_an_execution_as_it_was_recorded(monkeypatch):
         done = await api.plan()
         await api.command(done, "complete", 1, actual_quantity=10)
         planned = await api.plan(batch=False)
+        before = [dict(r) for r in await live.rows()]
         bump = "version = version + 1"
 
         def update(sets, version=bump):
@@ -1059,6 +1060,7 @@ def test_the_database_keeps_an_execution_as_it_was_recorded(monkeypatch):
                 "UPDATE activities SET version = version + 2 WHERE activity_id = $1": jump,
             },
         )
+        assert [dict(r) for r in await live.rows()] == before  # no refused write left a trace
 
     _run(monkeypatch, case)
 
