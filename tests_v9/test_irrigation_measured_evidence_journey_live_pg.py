@@ -276,8 +276,8 @@ class _Farm(_World):
             self.tenant,
         )
 
-    async def watered_field(self, *, depletion=(56, 60, 64), taw=120, raw=60, efficiency=80):
-        """A field whose last three ledger days are the worker's own computed rows."""
+    async def computed_field(self, balances, *, etc=4.0, taw=120, raw=60, efficiency=80):
+        """A field whose last three ledger days are the worker's, with these stored balances."""
         field = await self.field(elevation=2300.0)
         await self.admin.execute(
             "UPDATE fields SET area_ha = $2, irrigation_efficiency_pct = $3 WHERE field_id = $1",
@@ -285,25 +285,45 @@ class _Farm(_World):
             AREA_HA,
             efficiency,
         )
-        last = min(_today(), dt.datetime.now(UTC).date())
-        for days_ago, mm in zip((2, 1, 0), depletion, strict=True):
+        for days_ago, mm in zip((2, 1, 0), balances, strict=True):
             await self.ledger(
                 field,
-                last - dt.timedelta(days=days_ago),
+                self.last_day - dt.timedelta(days=days_ago),
                 depletion_mm=mm,
-                deficit_mm=mm,
+                deficit_mm=max(0.0, mm - raw),
                 decision="auto:bootstrap_assumed_field_capacity"
                 if days_ago == 2
                 else "auto:daily_balance",
                 confidence=0.7,
                 created_by="water-balance-auto",
-                etc_mm=4.0,
+                etc_mm=etc,
                 irrigation_mm=0.0,
                 rain_mm=0.0,
                 rain_source="station_observed",
                 taw_mm=taw,
                 raw_mm=raw,
             )
+        return field
+
+    @property
+    def last_day(self):
+        return min(_today(), dt.datetime.now(UTC).date())
+
+    async def state_depletion(self, field, mm) -> dict:
+        """The grower measured the soil two days ago and enters its depletion for that day."""
+        day = (self.last_day - dt.timedelta(days=2)).isoformat()
+        path = f"/api/v1/fields/{field}/water-ledger"
+        return await self.call("POST", path, {"ledger_date": day, "depletion_mm": mm})
+
+    async def watered_field(self, *, stated=56, etc=4.0, **kw):
+        """The worker opened the ledger at field capacity, the only start it can assume; the
+        grower then stated the depletion found in the soil, and the platform carried it through
+        the worker's two days since: ``stated``, plus one ``etc``, plus two."""
+        field = await self.computed_field((etc, 2 * etc, 3 * etc), etc=etc, **kw)
+        entry = await self.state_depletion(field, stated)
+        assert len(entry["ledger_recomputed_dates"]) == 2, entry
+        today = await self.row(field, self.last_day)
+        assert float(today["depletion_mm"]) == pytest.approx(stated + 2 * etc)
         return field
 
     def declared(self, field, efficiency) -> dict:
@@ -501,6 +521,31 @@ async def test_a_replay_snapshot_stores_its_cursor_time(monkeypatch):
         }
 
 
+# ── a balance that stands on nothing, and the entry that settles it ─────────────────────────
+async def test_a_stated_depletion_releases_a_balance_its_own_figures_do_not_give(monkeypatch):
+    """A ledger opened at field capacity with 4 mm of crop water use cannot stand at 56 mm. Its
+    56, 60 and 64 mm are no basis for a refill until a person says what the soil holds; then the
+    same figures are, because a measurement carries them."""
+    async with _Farm(monkeypatch) as farm:
+        field = await farm.computed_field((56, 60, 64))
+        await farm.root_policy()
+        held = await farm.advice(field)
+        assert held["recommendation"] is None and held["status"] == "insufficient_data"
+        assert held["inputs"]["applied_water_status"] == "volume_untracked"
+        assert held["inputs"]["depletion_mm"] is None
+        assert held["inputs"]["depletion_upper_bound_mm"] == 64
+        path = f"/api/v1/fields/{field}/irrigation-recommendation"
+        manual = {"submit_to_decision": True, "manual_execution": farm.declared(field, 0.8)}
+        refused = await farm.call("POST", path, manual, expect=409)
+        assert refused["detail"] == "manual_water_changed_or_applied_unknown"
+
+        await farm.state_depletion(field, 56)
+        released = await farm.advice(field)
+        assert released["inputs"]["applied_water_status"] == "recorded"
+        assert released["inputs"]["depletion_mm"] == 64
+        assert released["recommendation"]["target_refill_mm"] == pytest.approx(51.2)
+
+
 # ── the declared manual system ──────────────────────────────────────────────────────────────
 async def test_a_declared_system_turns_the_net_refill_into_the_gross_volume(
     monkeypatch, decision_service
@@ -588,7 +633,7 @@ async def test_a_manual_plan_states_the_depth_to_pump_and_books_what_the_soil_ke
     monkeypatch, decision_service
 ):
     async with _Farm(monkeypatch, decision_service) as farm:
-        field = await farm.watered_field(depletion=(1, 1.5, 2), taw=4, raw=2)
+        field = await farm.watered_field(stated=1, etc=0.5, taw=4, raw=2)
         approved = await farm.approved(field)
         recommendation = approved["value"]["recommendation"]
         assert recommendation["target_refill_mm"] == pytest.approx(NET_MM)
@@ -620,7 +665,7 @@ async def test_without_a_usable_efficiency_the_plan_is_refused_by_name(
     monkeypatch, decision_service, recorded, problem
 ):
     async with _Farm(monkeypatch, decision_service) as farm:
-        field = await farm.watered_field(depletion=(1, 1.5, 2), taw=4, raw=2, efficiency=recorded)
+        field = await farm.watered_field(stated=1, etc=0.5, taw=4, raw=2, efficiency=recorded)
         approved = await farm.approved(field)
         application = approved["value"]["recommendation"]["application"]
         assert application["gross_refill_mm"] is None

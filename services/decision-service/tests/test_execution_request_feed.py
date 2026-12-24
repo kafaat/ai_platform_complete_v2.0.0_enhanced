@@ -486,3 +486,28 @@ def test_the_sql_and_the_actuator_agree_on_what_a_close_is():
 
     expected = [is_safe_direction(p.get("command") or p.get("cmd")) for p in payloads]
     assert _run(answers()) == expected and True in expected and False in expected
+
+
+def test_a_claim_says_how_much_of_the_plan_window_is_left():
+    """The request fitted its window when it was created. What is left when it is claimed decides
+    whether the actuator may still open (ADR-0048, addendum 4); a repeated claim says it anew."""
+    from persistence import claim_execution_request
+
+    def left(req_id: str) -> float | None:
+        claim = _run(
+            claim_execution_request(
+                tenant_id=TENANT,
+                execution_request_id=req_id,
+                adapter_id="actuator-service",
+                adapter_kind="equipment",
+                delivery_token="token-" + req_id,
+            )
+        )
+        assert claim["status"] == "ok", claim
+        return claim["plan_window_remaining_s"]
+
+    bounded = _queue_equipment_request(*_run(_seed_authorized_chain(plan_window_s=700)))
+    first = left(bounded)
+    assert 690 < first <= 700
+    assert left(bounded) < first
+    assert left(_queue_equipment_request(*_run(_seed_authorized_chain()))) is None

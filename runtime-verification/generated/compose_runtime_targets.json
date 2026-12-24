@@ -4,7 +4,7 @@
   "production_certified": false,
   "runtime_verified": false,
   "schema_version": 1,
-  "source_plan_sha256": "9ae7900d51ece552f15201af5896b545775be6a0b0e878856afaeef8668c5f7d",
+  "source_plan_sha256": "4b80a3e4d2866076c78235b0da877d5e2d47c15c47bd2a39a6c4333c010d5082",
   "targets": [
     {
       "base_url": "http://sahool-actuator-service:8000",
@@ -544,5 +544,5 @@
       "source_service": "weather-service"
     }
   ],
-  "targets_sha256": "77d84d860377b9eaf31c0be7b19b39cb50fdad5d1cd245140f6695b4b243dc6c"
+  "targets_sha256": "0124a6467f0273e3950e312541598e537e88981b32ac03d2817cb6287474e3ac"
 }

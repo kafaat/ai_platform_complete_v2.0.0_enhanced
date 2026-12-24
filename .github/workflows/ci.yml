@@ -2077,13 +2077,17 @@ jobs:
       # APPLIED-IRRIGATION-NEVER-MEASURED-01 (v316, ADR-0049): the automatic as-applied producer
       # writes measured / derived / provisional water from device acks and meter telemetry, replay
       # safe and tenant scoped; the next decision and the outcome read it. Restricted role.
+      # The second file runs the whole loop: a decision-service process, the actuator's dispatch
+      # and ack code, then the platform scheduler's settlement task (ADR-0049). The third file
+      # checks `recorded` against its own water balance over seeded random histories
+      # (RANDOM_WATER_HISTORIES runs more).
       - name: Automatic as-applied measurement (v316, restricted role)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
           AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs tests_v9/test_automatic_as_applied_producer_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs tests_v9/test_automatic_as_applied_producer_live_pg.py tests_v9/test_automatic_settlement_sweep_live_pg.py tests_v9/test_water_ledger_random_history_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W1-14/W1-12: the ledger accepts a same-tenant season from seasons or farm_season_projects
       # (v281 trigger), reports refuse to sum currencies, and the pesticide gate reads its farm
       # context from the ledger. The flag turns any skip into a failure.
@@ -2185,6 +2189,14 @@ jobs:
           ACTUATOR_OPEN_DURATION_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_actuator_open_duration_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # ADR-0048, addendum 4: the service sends CLOSE at the end of an opening, repeats it until the device acknowledges one, and counts the ones nobody acknowledged; across restart, two replicas and a silent database. Also the kill switch after an OPEN, CLOSE deduplication, readings side by side, the plan window at dispatch and the reasons of a failed publish. The flag turns any skip into a failure.
+      - name: Valves are closed at the end of an opening (ADR-0048 addendum 4, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          VALVE_END_CLOSE_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_valve_end_close_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # LIVE-SUITES-OWNER-URL-SEEDING-01: the Field and Water twins read the active season, not
       # fields.crop, and judge NDVI by its own time; another tenant's field is 404. The owner URL
       # seeds rows only; the routers run on the restricted role. The flag turns any skip into a failure.

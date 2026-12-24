@@ -363,6 +363,8 @@ async def test_listeners_use_aiomqtt_two_messages_iterator(act, monkeypatch, lis
     assert client_options[0][1]["tls_context"] == "verified-context"
     if listener == "mqtt_sensor_listener":
         assert ("sahool/+/+/telemetry/+/mesh", 1) in subscriptions
+        for _ in range(20):  # the readings are looked at beside the listener, not inside it
+            await asyncio.sleep(0)
         assert act.evaluate_rules.await_count == 3
     else:
         act.handle_device_ack.assert_awaited_once_with(TOPIC, _payload())

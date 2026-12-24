@@ -1,13 +1,13 @@
 {
   "fail_closed": true,
-  "ledger_sha256": "12f0d0f044130a117e0230f9579b9167e782ecbb8ea00ed66a447c737ceadc06",
-  "plan_sha256": "9ae7900d51ece552f15201af5896b545775be6a0b0e878856afaeef8668c5f7d",
+  "ledger_sha256": "72f6db85aead94aa7cc0b5e51e383c377594bf33cd4b36f39c09c2e4c9f987c2",
+  "plan_sha256": "4b80a3e4d2866076c78235b0da877d5e2d47c15c47bd2a39a6c4333c010d5082",
   "schema_version": "2.0",
   "services": [
     {
       "evidence_files": [],
       "latest_valid_evidence": null,
-      "planned_probe_count": 4,
+      "planned_probe_count": 5,
       "probeable": true,
       "production_certified": false,
       "runtime_verified": false,

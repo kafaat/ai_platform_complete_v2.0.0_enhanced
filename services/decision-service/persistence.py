@@ -2424,7 +2424,12 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
     """IRRIGATION-MANUAL-EXECUTION-NOT-RECHECKED-AT-ACTION-01 — the live state a manual execution
     re-checks at start and at confirm: the plan's digest and window, the version it was derived
     from, and the decision's CURRENT version and review state. Read-only and tenant-scoped; the
-    caller (platform) fails closed on any mismatch. ``bound`` is the server's own verdict."""
+    caller (platform) fails closed on any mismatch. ``bound`` is the server's own verdict.
+
+    It also returns what the plan approved (field, season, zones, targets, constraints) and what was
+    dispatched under it (authorization, execution request). These live only in this service's
+    database, and the platform needs them to settle an automatic run after its valve receipts
+    arrive (ADR-0049 wiring): by then the request is terminal and in no queue feed."""
     conn = await _connect()
     try:
         async with conn.transaction():
@@ -2434,10 +2439,20 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                 SELECT p.execution_plan_id, p.decision_id, p.request_hash, p.status,
                        p.planned_start, p.planned_end, p.operation_type,
                        p.decision_value_digest AS plan_decision_value_digest,
-                       d.review_state, d.decision_value_digest AS current_decision_value_digest
+                       p.target_zone_ids, p.required_resources, p.constraints,
+                       d.review_state, d.decision_value_digest AS current_decision_value_digest,
+                       d.field_id,
+                       COALESCE(d.season_id, d.decision_value->>'season_id') AS season_id,
+                       a.dispatch_authorization_id, a.authorized_at,
+                       x.execution_request_id, x.target_type, x.target_id, x.command_payload
                   FROM decision_execution_plans p
                   JOIN decision_record d
                     ON d.tenant_id = p.tenant_id AND d.decision_id = p.decision_id
+                  LEFT JOIN decision_dispatch_authorizations a
+                    ON a.tenant_id = p.tenant_id AND a.execution_plan_id = p.execution_plan_id
+                  LEFT JOIN decision_execution_requests x
+                    ON x.tenant_id = a.tenant_id
+                   AND x.dispatch_authorization_id = a.dispatch_authorization_id
                  WHERE p.tenant_id = $1::uuid AND p.execution_plan_id = $2
                 """,
                 tenant_id,
@@ -2471,6 +2486,23 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
         "decision_value_digest": plan_digest,
         "current_decision_value_digest": row["current_decision_value_digest"],
         "bound": bound,
+        "field_id": row["field_id"],
+        "season_id": row["season_id"],
+        "target_zone_ids": _jsonish(row["target_zone_ids"]) or [],
+        "required_resources": _jsonish(row["required_resources"]) or [],
+        "constraints": _jsonish(row["constraints"]) or {},
+        "dispatch_authorization_id": row["dispatch_authorization_id"],
+        "authorized_at": _iso(row["authorized_at"]),
+        "execution_request": (
+            {
+                "execution_request_id": row["execution_request_id"],
+                "target_type": row["target_type"],
+                "target_id": row["target_id"],
+                "command_payload": _jsonish(row["command_payload"]) or {},
+            }
+            if row["execution_request_id"]
+            else None
+        ),
     }
 
 
@@ -3062,6 +3094,13 @@ def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime)
     }:
         return "command_plan_mismatch"
     target_id = str(payload.target_id or "").strip()
+    # The adapter looks the device up by the id as it is written: a padded one is no device there,
+    # and the request would be refused for good after it had been accepted here.
+    named = [payload.target_id, *_layer_values(layers, ("device_id", "device"))]
+    if payload.target_type == "equipment" and any(
+        isinstance(name, str) and name != name.strip() for name in named
+    ):
+        return "device_id_not_canonical"
     resources = _jsonish(plan.get("required_resources")) or []
     plan_targets = {
         str(r.get(k)).strip()
@@ -3486,12 +3525,18 @@ async def claim_execution_request(
                 return {"status": "conflict", "reason": "plan_expired"}
             if _plan_not_started(plan["planned_start"], now):
                 return {"status": "conflict", "reason": "plan_not_started"}
-            later_close = await _later_close_requested_at(conn, request)
+            # What the adapter must know and cannot: a CLOSE asked for later, and how much of the
+            # plan's window is left. A duration that fitted when the request was created need not
+            # fit any more; seconds left, not a time, so that its clock does not matter.
+            planned_end = _as_utc(plan["planned_end"])
+            at_dispatch = {
+                "later_close_requested_at": await _later_close_requested_at(conn, request),
+                "plan_window_remaining_s": (planned_end - now).total_seconds()
+                if planned_end
+                else None,
+            }
             if prior:
-                return {
-                    **_authoritative_delivery(prior, replay=True),
-                    "later_close_requested_at": later_close,
-                }
+                return {**_authoritative_delivery(prior, replay=True), **at_dispatch}
             attempt_id = (
                 "del_"
                 + hashlib.sha256(f"{tenant_id}:{execution_request_id}".encode()).hexdigest()[:20]
@@ -3524,10 +3569,7 @@ async def claim_execution_request(
                     "adapter_kind": adapter_kind,
                 },
             )
-            return {
-                **_authoritative_delivery(row, replay=False),
-                "later_close_requested_at": later_close,
-            }
+            return {**_authoritative_delivery(row, replay=False), **at_dispatch}
     finally:
         await conn.close()
 
