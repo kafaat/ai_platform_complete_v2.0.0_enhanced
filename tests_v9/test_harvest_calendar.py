@@ -8,6 +8,8 @@ from api import harvest_models as hr
 from core.engines.harvest_traceability import custody_event_hash_of
 from fastapi import HTTPException
 
+pytestmark = pytest.mark.unit
+
 
 def test_local_harvest_day_and_no_future_weighing(monkeypatch):
     now = datetime(2026, 1, 1, 21, 30, tzinfo=UTC)
