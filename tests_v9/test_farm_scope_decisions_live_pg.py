@@ -1123,6 +1123,10 @@ def test_a_field_answered_for_something_else_is_not_believed(monkeypatch, decisi
         monkeypatch.setattr(client, "get_decision_agronomic_evidence", other)
         not_applied = (503, "decision-service unavailable — review not applied")
         await w.refused("a", not_applied, *w.review(candidate))
+        # The altered answer alone was the reason: with the real one the same review is applied.
+        monkeypatch.setattr(client, "get_decision_agronomic_evidence", real)
+        review = await w.ok("a", *w.review(candidate))
+        assert (review["decision_id"], review["state"]) == (candidate["decision_id"], "approved")
 
     _run(monkeypatch, "on", case, decisions)
 
@@ -1262,9 +1266,10 @@ def test_a_plan_or_a_task_does_not_hand_on_another_farms_field(monkeypatch, deci
         if flag:
             for command in (theirs, {"field_id": w.field["a"], "payload": theirs}):
                 await w.refused("a", NO_FIELD, "POST", path, task(command))
-            await w.ok("a", "POST", path, task({"field_id": f"{w.field['a']} "}))
+            request = await w.ok("a", "POST", path, task({"field_id": f"{w.field['a']} "}))
         else:
-            await w.ok("a", "POST", path, task(theirs))
+            request = await w.ok("a", "POST", path, task(theirs))
+        assert (request["execution_plan_id"], request["state"]) == (plan, "queued"), request
 
     _run(monkeypatch, flag, case, decisions)
 
@@ -1729,8 +1734,9 @@ def test_a_dispatch_is_requested_on_a_granted_field_only(monkeypatch):
         await w.refused("a", NO_FIELD, "POST", path, body(w.field["b"]))
         await w.refused("a", NO_FARM, "POST", path, body(w.field["none"]))
         await w.refused("a", NO_FARM, "POST", path, body(None))
-        await w.ok("a", "POST", path, body(w.field["a"]))
-        await w.ok("owner", "POST", path, body(w.field["b"]))
+        for who, key in (("a", "a"), ("owner", "b")):
+            answer = await w.ok(who, "POST", path, body(w.field[key]))
+            assert answer["audit"]["field_id"] == w.field[key], (who, answer)
 
     _run(monkeypatch, "on", case)
 
@@ -1870,8 +1876,10 @@ def test_an_outcome_is_not_measured_against_another_farms_runs(monkeypatch):
                     "irrigation_comparison": pair}  # fmt: skip
 
         path = "/api/v1/outcome/measure"
-        await w.ok("a", "POST", path, body("a"))
-        await w.ok("owner", "POST", path, body("b"))
+        for who, key in (("a", "a"), ("owner", "b")):
+            compared = (await w.ok(who, "POST", path, body(key)))["irrigation_comparison"]
+            pair = [compared["baseline_execution_id"], compared["candidate_execution_id"]]
+            assert pair == runs[key], (who, compared)
         missing = (404, "IRRIGATION_COMPARISON_EVIDENCE_NOT_FOUND")
         await w.refused("a", missing, "POST", path, body("b"))
 

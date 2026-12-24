@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 from api.event_bus import EventSource
+from api.farm_scope import on_visible_field
 
 # عتبة نسبة النجاح التي تحت‌ها تُقترَح مراجعة المعايرة. ⚠ تقديريّة.
 _LOW_SUCCESS_THRESHOLD = 0.6
@@ -819,6 +820,16 @@ async def process_season_closed_event(
         "promotion_candidate": {**candidate, "candidate_digest": candidate_digest},
         "event_id": str(outbox_event_id) if outbox_event_id else None,
     }
+
+
+# The farm questions about ``recommendation_outcomes``, asked here for every module: they move with
+# the table (S5-EXEC-01). The second: whether the recommendation $1 has an outcome on a farm the
+# caller may not see.
+ON_VISIBLE_RECOMMENDATION_OUTCOME = on_visible_field("recommendation_outcomes.field_id")
+HIDDEN_RECOMMENDATION_OUTCOME = (
+    "EXISTS (SELECT 1 FROM recommendation_outcomes "
+    f"WHERE recommendation_id = $1 AND NOT {ON_VISIBLE_RECOMMENDATION_OUTCOME})"
+)
 
 
 async def existing_recommendation_outcome(conn, tenant_id: str, recommendation_id: str):

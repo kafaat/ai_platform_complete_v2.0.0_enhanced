@@ -30,14 +30,13 @@ from api.decision_service_client import decision_get_json
 from api.decision_sor_mode import get_platform_decision_sor_mode
 from api.farm_scope import (
     FARM_SCOPE_UNAVAILABLE,
-    ON_VISIBLE_DECISION,
-    ON_VISIBLE_DISPATCH,
-    ON_VISIBLE_OUTCOME,
     on_visible_field,
     visible_fields,
 )
 from api.learning_summary import summarize_learning_with_reconciled_outcomes
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
+from api.routers.decision_dispatch import ON_VISIBLE_DISPATCH
+from api.routers.decision_record import ON_VISIBLE_DECISION, ON_VISIBLE_OUTCOME
 
 router = APIRouter()
 

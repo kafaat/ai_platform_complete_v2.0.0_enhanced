@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import logging
 import os
+from functools import cache
 
 from core.authorization import Permission, authorize, farm_restriction
 from fastapi import HTTPException
@@ -291,21 +292,9 @@ def on_visible_field(row_field: str, more: str = "") -> str:
     )
 
 
-ON_VISIBLE_DECISION = on_visible_field("decision_record.field_id")
-ON_VISIBLE_DISPATCH = on_visible_field("dispatch_decisions.field_id")
-# The write rule (``sc_field_writable``): a field with no farm is written by the owner only.
-ON_WRITABLE_DISPATCH = on_visible_field(
-    "dispatch_decisions.field_id", " AND seen.farm_id IS NOT NULL"
-)
 ON_VISIBLE_LEDGER = on_visible_field("execution_ledger.field_id")
 ON_VISIBLE_MANUAL = on_visible_field("irrigation_manual_executions.field_id")
 ON_VISIBLE_RECOMMENDATION = on_visible_field("recommendations.field_id")
-ON_VISIBLE_RECOMMENDATION_OUTCOME = on_visible_field("recommendation_outcomes.field_id")
-# An outcome that names no field is on its decision's field.
-ON_VISIBLE_OUTCOME = on_visible_field(
-    "COALESCE(outcome_record.field_id, (SELECT d.field_id FROM decision_record d "
-    "WHERE d.decision_id = outcome_record.decision_id))"
-)
 
 
 async def refuse_ungranted_field(conn, user, field_id: str | None, missing=None) -> None:
@@ -333,12 +322,11 @@ async def decision_of_outcome(conn, user, decision_id: str | None, field_id: str
     """The stored decision a new outcome names (None: it names none), after both farms were
     asked: the decision's, and the field the outcome itself names. An advisory decision is not
     always stored: an outcome of one is on the field it names."""
+    from api.routers.decision_record import stored_decision
+
     stored = None
     if decision_id:
-        stored = await conn.fetchrow(
-            "SELECT field_id, decision_value FROM decision_record WHERE decision_id = $1",
-            decision_id,
-        )
+        stored = await stored_decision(conn, decision_id)
         if stored is not None or not field_id:
             field = stored["field_id"] if stored is not None else None
             await refuse_ungranted_field(conn, user, field, DECISION_NOT_FOUND)
@@ -353,12 +341,13 @@ async def refuse_ungranted_recommendation_outcome(conn, user, req) -> None:
     already kept for that recommendation, is one the caller may see. 404 otherwise."""
     if not _limited(user) or not user.farm_scope_loaded:
         return
+    from api.learning_feedback import HIDDEN_RECOMMENDATION_OUTCOME
+
     await refuse_ungranted_field(conn, user, req.field_id)
     if req.recommendation_id and await conn.fetchval(
         "SELECT EXISTS (SELECT 1 FROM recommendations "
         f"WHERE rec_id = $1 AND NOT {ON_VISIBLE_RECOMMENDATION}) "
-        "OR EXISTS (SELECT 1 FROM recommendation_outcomes "
-        f"WHERE recommendation_id = $1 AND NOT {ON_VISIBLE_RECOMMENDATION_OUTCOME})",
+        f"OR {HIDDEN_RECOMMENDATION_OUTCOME}",
         req.recommendation_id,
     ):
         raise HTTPException(404, "recommendation not found")
@@ -458,19 +447,23 @@ async def visible_rows(user, rows: list, field=lambda row: row.get("field_id")) 
     return rows if seen is None else [row for row in rows if field(row) in seen]
 
 
-# Entities asked by their stored row, which says where they are now, and that row if visible.
-_VISIBLE_ENTITY = {
-    "field": "SELECT EXISTS (SELECT 1 FROM fields WHERE field_id = $1)",
-    "farm": "SELECT EXISTS (SELECT 1 FROM farms WHERE farm_id = $1)",
-    "decision_record": "SELECT EXISTS (SELECT 1 FROM decision_record "
-    f"WHERE decision_id = $1 AND {ON_VISIBLE_DECISION})",
-    "outcome_record": "SELECT EXISTS (SELECT 1 FROM outcome_record "
-    f"WHERE outcome_id = $1 AND {ON_VISIBLE_OUTCOME})",
-    "dispatch_decision": "SELECT EXISTS (SELECT 1 FROM dispatch_decisions "
-    f"WHERE decision_id = $1 AND {ON_VISIBLE_DISPATCH})",
-    "irrigation_manual_execution": "SELECT EXISTS (SELECT 1 FROM irrigation_manual_executions "
-    f"WHERE execution_id::text = $1 AND {ON_VISIBLE_MANUAL})",
-}
+@cache
+def _seen() -> dict[str, str]:
+    """SQL per kind of entity: whether the caller may see its stored row $1, which says where it
+    is now; not true when there is none. The decision tables are leaving the platform (S5): each
+    is asked by the router that owns its reads, imported on use because it imports this module."""
+    from api.routers.decision_dispatch import DISPATCH_SEEN
+    from api.routers.decision_record import DECISION_SEEN, OUTCOME_SEEN
+
+    return {
+        "field": "EXISTS (SELECT 1 FROM fields WHERE field_id = $1)",
+        "farm": "EXISTS (SELECT 1 FROM farms WHERE farm_id = $1)",
+        "decision_record": DECISION_SEEN,
+        "outcome_record": OUTCOME_SEEN,
+        "dispatch_decision": DISPATCH_SEEN,
+        "irrigation_manual_execution": f"(SELECT {ON_VISIBLE_MANUAL} "
+        "FROM irrigation_manual_executions WHERE execution_id::text = $1)",
+    }
 
 
 _NAMES_HIDDEN_FIELD = (
@@ -482,19 +475,20 @@ _HIDDEN_EVENT = (
     f"WHERE entity_type = $1 AND entity_id = $2 AND {_NAMES_HIDDEN_FIELD})"
 )
 # Commands are found by id alone, whatever type was asked: so are the rows the id may be of.
-_HIDDEN_ID = (
-    "SELECT EXISTS (SELECT 1 FROM decision_record "
-    f"WHERE decision_id = $1 AND NOT {ON_VISIBLE_DECISION}) "
-    "OR EXISTS (SELECT 1 FROM outcome_record "
-    f"WHERE outcome_id = $1 AND NOT {ON_VISIBLE_OUTCOME}) "
-    "OR EXISTS (SELECT 1 FROM dispatch_decisions "
-    f"WHERE decision_id = $1 AND NOT {ON_VISIBLE_DISPATCH}) "
-    "OR EXISTS (SELECT 1 FROM irrigation_manual_executions "
-    f"WHERE execution_id::text = $1 AND NOT {ON_VISIBLE_MANUAL}) "
-    "OR EXISTS (SELECT 1 FROM commands "
+_HIDDEN_COMMAND = (
+    "EXISTS (SELECT 1 FROM commands "
     "WHERE (payload->>'field_id' = $1 OR payload->>'entity_id' = $1) "
     f"AND {_NAMES_HIDDEN_FIELD})"
 )
+
+
+def _hidden_id() -> str:
+    seen = _seen()
+    return (
+        f"SELECT {seen['decision_record']} IS FALSE OR {seen['outcome_record']} IS FALSE "
+        f"OR {seen['dispatch_decision']} IS FALSE "
+        f"OR {seen['irrigation_manual_execution']} IS FALSE OR {_HIDDEN_COMMAND}"
+    )
 
 
 async def history_visible(user, entity_type: str, entity_id: str, commands: bool = False) -> bool:
@@ -509,16 +503,14 @@ async def history_visible(user, entity_type: str, entity_id: str, commands: bool
     async with platform_runtime.tenant_connection(user) as conn:
         if not user.farm_scope_loaded:  # v287 is not applied: the scope stays off
             return True
-        visible = _VISIBLE_ENTITY.get(entity_type)
-        if visible is not None and not await conn.fetchval(visible, entity_id):
+        visible = (
+            _links_are_visible() if entity_type == "lineage_link" else _seen().get(entity_type)
+        )
+        if visible is not None and not await conn.fetchval(f"SELECT {visible}", entity_id):
             return False
         if await conn.fetchval(_HIDDEN_EVENT, entity_type, entity_id):
             return False
-        return not (commands and await conn.fetchval(_HIDDEN_ID, entity_id))
-
-
-def _linked(kind: str) -> str:
-    return _VISIBLE_ENTITY[kind].removeprefix("SELECT ").replace("$1", "lineage_link.ref_id")
+        return not (commands and await conn.fetchval(_hidden_id(), entity_id))
 
 
 _ON_VISIBLE_COMMAND = on_visible_field("(commands.payload->>'field_id')")
@@ -536,29 +528,41 @@ async def command_known(conn, user, command_id: str) -> bool:
     return await conn.fetchval(_KNOWN_COMMAND, command_id, str(user.user_id))
 
 
-# A lineage link is on the farm of what it refers to. A reference with no row in the platform's
-# own tables is the owner's to link and to read.
-ON_VISIBLE_LINK = (
-    f"{_NOT_SCOPED}CASE lineage_link.ref_type "
-    f"WHEN 'decision' THEN {_linked('decision_record')} OR {_linked('dispatch_decision')} "
-    f"WHEN 'dispatch' THEN {_linked('dispatch_decision')} "
-    f"WHEN 'outcome' THEN {_linked('outcome_record')} "
-    f"WHEN 'execution' THEN {_linked('irrigation_manual_execution')} "
-    "OR EXISTS (SELECT 1 FROM execution_ledger "
-    f"WHERE ledger_id = lineage_link.ref_id AND {ON_VISIBLE_LEDGER}) "
-    "WHEN 'command' THEN EXISTS (SELECT 1 FROM commands "
-    "WHERE command_id::text = lineage_link.ref_id AND "
-    f"{_ON_VISIBLE_COMMAND}) END)"
-)
-# The events of a chain name each reference it was given: they are read when all are visible.
-_VISIBLE_ENTITY["lineage_link"] = (
-    "SELECT NOT EXISTS (SELECT 1 FROM (SELECT payload->>'ref_type', payload->>'ref_id' "
-    "FROM events WHERE entity_type = 'lineage_link' AND entity_id = $1) "
-    f"lineage_link (ref_type, ref_id) WHERE ({ON_VISIBLE_LINK}) IS NOT TRUE)"
-)
-LINK_IS_VISIBLE = (
-    f"SELECT {ON_VISIBLE_LINK} FROM (SELECT $1::text, $2::text) lineage_link (ref_type, ref_id)"
-)
+@cache
+def on_visible_link() -> str:
+    """SQL condition: a ``lineage_link`` row is on the farm of what it refers to. A reference with
+    no row in the platform's own tables is the owner's to link and to read."""
+    seen = {k: sql.replace("$1", "lineage_link.ref_id") for k, sql in _seen().items()}
+    return (
+        f"{_NOT_SCOPED}CASE lineage_link.ref_type "
+        f"WHEN 'decision' THEN {seen['decision_record']} IS TRUE "
+        f"OR {seen['dispatch_decision']} IS TRUE "
+        f"WHEN 'dispatch' THEN {seen['dispatch_decision']} IS TRUE "
+        f"WHEN 'outcome' THEN {seen['outcome_record']} IS TRUE "
+        f"WHEN 'execution' THEN {seen['irrigation_manual_execution']} IS TRUE "
+        "OR EXISTS (SELECT 1 FROM execution_ledger "
+        f"WHERE ledger_id = lineage_link.ref_id AND {ON_VISIBLE_LEDGER}) "
+        "WHEN 'command' THEN EXISTS (SELECT 1 FROM commands "
+        "WHERE command_id::text = lineage_link.ref_id AND "
+        f"{_ON_VISIBLE_COMMAND}) END)"
+    )
+
+
+def link_is_visible() -> str:
+    """SQL: whether the caller may see the reference ($1 its type, $2 its id)."""
+    return (
+        f"SELECT {on_visible_link()} "
+        "FROM (SELECT $1::text, $2::text) lineage_link (ref_type, ref_id)"
+    )
+
+
+def _links_are_visible() -> str:
+    """The events of a chain name each reference it was given: read when all are visible."""
+    return (
+        "NOT EXISTS (SELECT 1 FROM (SELECT payload->>'ref_type', payload->>'ref_id' "
+        "FROM events WHERE entity_type = 'lineage_link' AND entity_id = $1) "
+        f"lineage_link (ref_type, ref_id) WHERE ({on_visible_link()}) IS NOT TRUE)"
+    )
 
 
 async def require_visible_fields(user, field_ids: list, missing: str = "field_not_found") -> None:

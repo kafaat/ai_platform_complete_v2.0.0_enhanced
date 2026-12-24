@@ -20,8 +20,8 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.execution_feedback import shape_execution_feedback
-from api.farm_scope import ON_VISIBLE_DECISION
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
+from api.routers.decision_record import ON_VISIBLE_DECISION
 
 router = APIRouter()
 

@@ -56,6 +56,14 @@ from api.platform_runtime import (
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+# The farm questions about dispatch_decisions, asked here for every module: they move with it.
+ON_VISIBLE_DISPATCH = farm_scope.on_visible_field("dispatch_decisions.field_id")
+# The write rule (``sc_field_writable``): a field with no farm is written by the owner only.
+ON_WRITABLE_DISPATCH = farm_scope.on_visible_field(
+    "dispatch_decisions.field_id", " AND seen.farm_id IS NOT NULL"
+)
+# Whether the caller may see the row $1; NULL when there is none.
+DISPATCH_SEEN = f"(SELECT {ON_VISIBLE_DISPATCH} FROM dispatch_decisions WHERE decision_id = $1)"
 
 _TRUTHY = {"1", "true", "yes", "on"}
 
@@ -444,7 +452,7 @@ async def consume_dispatch_queue(
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
                 "SELECT * FROM dispatch_decisions WHERE exec_status = 'queued' "
-                f"AND {farm_scope.ON_WRITABLE_DISPATCH} "
+                f"AND {ON_WRITABLE_DISPATCH} "
                 "ORDER BY created_at ASC LIMIT $1 FOR UPDATE SKIP LOCKED",
                 limit,
             )
@@ -491,14 +499,14 @@ async def list_dispatch_decisions(
             if field_id:
                 rows = await conn.fetch(
                     "SELECT * FROM dispatch_decisions WHERE field_id = $1 "
-                    f"AND {farm_scope.ON_VISIBLE_DISPATCH} "
+                    f"AND {ON_VISIBLE_DISPATCH} "
                     "ORDER BY created_at DESC LIMIT $2",
                     field_id,
                     limit,
                 )
             else:
                 rows = await conn.fetch(
-                    f"SELECT * FROM dispatch_decisions WHERE {farm_scope.ON_VISIBLE_DISPATCH} "
+                    f"SELECT * FROM dispatch_decisions WHERE {ON_VISIBLE_DISPATCH} "
                     "ORDER BY created_at DESC LIMIT $1",
                     limit,
                 )
@@ -524,7 +532,7 @@ async def list_dispatch_queue(
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
                 "SELECT * FROM dispatch_decisions WHERE exec_status = 'queued' "
-                f"AND {farm_scope.ON_VISIBLE_DISPATCH} "
+                f"AND {ON_VISIBLE_DISPATCH} "
                 "ORDER BY created_at ASC LIMIT $1",
                 limit,
             )

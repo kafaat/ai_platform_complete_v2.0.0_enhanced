@@ -24,8 +24,11 @@ from pydantic import BaseModel, Field, field_validator
 
 from api.api_models import ExternalPriorBlendRequest
 from api.calibration_ingest import evaluate_prediction_candidate
-from api.farm_scope import ON_VISIBLE_RECOMMENDATION_OUTCOME
-from api.learning_feedback import list_pending_learning_proposals, record_learning_proposal_review
+from api.learning_feedback import (
+    ON_VISIBLE_RECOMMENDATION_OUTCOME,
+    list_pending_learning_proposals,
+    record_learning_proposal_review,
+)
 from api.platform_runtime import (
     _db_unavailable,
     get_current_user,

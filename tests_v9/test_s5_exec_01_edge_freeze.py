@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -101,3 +102,25 @@ def test_runtime_surface_growth_is_fail_closed_even_if_observed_graph_is_regener
     mutated = dict(data)
     mutated["runtime_migration_surface_fingerprint_sha256"] = "0" * 64
     assert "RUNTIME_MIGRATION_SURFACE_FINGERPRINT_DRIFT" in mod.invariant_findings(mutated)
+
+
+def test_platform_sources_hold_exactly_the_frozen_edges_whatever_the_stored_graph_says():
+    """The freeze is checked against ``dependency_graph.generated.json``, which a branch may leave
+    old: new readers of the decision tables then stay unseen until the next regeneration (#2042).
+    Here the platform's own sources are read, with the graph's rule for a read and a write."""
+    frozen = json.loads(
+        (ROOT / "docs/architecture/s5_exec_01_edge_freeze.json").read_text(encoding="utf-8")
+    )
+    verbs = {"reads": "FROM|JOIN", "writes": r"INSERT\s+INTO|UPDATE|DELETE\s+FROM"}
+    sources = {
+        path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8")
+        for path in (ROOT / "services/sahool-platform").rglob("*.py")
+        if "tests" not in path.parts and not path.name.startswith("test_")
+    }
+    for table in mod.IDENTITIES:
+        for relation, verb in verbs.items():
+            asked = re.compile(rf'\b(?:{verb})\s+(?:(?:public|core)\.)?"?{table}"?', re.I)
+            stored = frozen["migration_batches"][table]["runtime"][relation]
+            assert sorted(rel for rel, text in sources.items() if asked.search(text)) == [
+                edge["evidence"] for edge in stored
+            ], (table, relation)
