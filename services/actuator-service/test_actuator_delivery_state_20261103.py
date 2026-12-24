@@ -840,7 +840,7 @@ def test_a_v1_ack_moves_a_command_only_for_an_allowlisted_device(wired, monkeypa
 _DISPATCH_IDEMPOTENCY_KEY = "exec-req-1:idem"
 
 
-def _run_dispatch(act, monkeypatch, *, command="open_valve"):
+def _run_dispatch(act, monkeypatch, *, command="open_valve", water_preopen=None):
     """One consumer cycle over one queued decision request; returns (receipts, wire ids)."""
     item = {
         "execution_request_id": "exec-req-1",
@@ -877,8 +877,12 @@ def _run_dispatch(act, monkeypatch, *, command="open_valve"):
     async def clear(*_a, **_k):
         return False, None
 
+    async def allow_water(_client, **_binding):
+        return None
+
     monkeypatch.setattr(act, "_decision_request", decision)
     monkeypatch.setattr(act, "_validate_dispatch_device", device_ok)
+    monkeypatch.setattr(act, "_water_preopen_blocker", water_preopen or allow_water)
     monkeypatch.setattr(act, "is_actuation_halted", clear)
     monkeypatch.setattr(act, "ACTUATOR_DELIVERY_TOKEN_KEY", "unit-test-delivery-key")
     processed = asyncio.run(act.run_dispatch_consumer_once(None, TENANT, allowlist={"low"}))
@@ -976,6 +980,53 @@ def test_a_failed_dispatch_publish_is_recorded_publish_failed(wired, monkeypatch
     assert row is not None and row["delivery_state"] == "publish_failed", (
         f"a failed dispatch publish must be recorded publish_failed: {row}"
     )
+
+
+def test_fresh_water_refusal_holds_open_after_mqtt_connect(wired, monkeypatch):
+    act, _, _ = wired
+    sequence = []
+
+    class Broker(_FakeMQTT):
+        async def __aenter__(self):
+            sequence.append("connected")
+            return self
+
+        async def publish(self, *_a, **_kw):
+            pytest.fail("a water-blocked OPEN reached the broker")
+
+    async def refuse_water(_client, **binding):
+        sequence.append("water_check")
+        assert binding == {
+            "tenant_id": TENANT,
+            "field_id": "field-9",
+            "device_id": "valve-a",
+            "duration_ms": 60_000,
+            "execution_request_id": "exec-req-1",
+        }
+        return "water_salinity_gate_blocked"
+
+    monkeypatch.setattr(act, "MQTTClient", Broker)
+    receipts, wire_ids = _run_dispatch(act, monkeypatch, water_preopen=refuse_water)
+    assert sequence == ["connected", "water_check"]
+    assert wire_ids == []
+    assert receipts[0]["receipt_status"] == "failed"
+    payload = receipts[0]["receipt_payload"]
+    assert payload["device_validation"] == "water_salinity_gate_blocked"
+    assert payload["published"] is False
+
+
+def test_governed_close_does_not_consult_water_gate(wired, monkeypatch):
+    act, _, _ = wired
+
+    async def unexpected_water_check(*_a, **_kw):
+        pytest.fail("a CLOSE waits on the water owner")
+
+    receipts, wire_ids = _run_dispatch(
+        act, monkeypatch, command="close", water_preopen=unexpected_water_check
+    )
+    assert len(wire_ids) == 1
+    assert _FakeMQTT.published[0][1]["cmd"] == "CLOSE"
+    assert receipts[0]["receipt_status"] == "accepted"
 
 
 def test_recovery_of_acked_dispatch_reuses_evidence_without_publishing(wired, monkeypatch):

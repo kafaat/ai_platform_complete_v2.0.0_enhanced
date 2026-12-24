@@ -197,6 +197,22 @@ async def tenant_connection(user):
             yield conn
 
 
+@asynccontextmanager
+async def tenant_read_snapshot(actor):
+    """Pin a read-only, tenant-scoped owner snapshot for a service decision."""
+    async with get_pool().acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            await conn.execute(
+                "SELECT set_config('app.current_tenant', $1, true), "
+                "       set_config('app.current_user_id', $2, true), "
+                "       set_config('app.current_role', $3, true)",
+                str(actor.tenant_id),
+                str(actor.user_id),
+                actor.role.value,
+            )
+            yield conn
+
+
 # قائمة بيضاء صريحة دنيا لأنواع الأحداث التي لا يجوز فيها «كتابة عمل بلا حدث»: أحداث
 # الحوكمة/المال/تبدّل الحالة (توزيع قرار/تنفيذ، سجلّ قرار/نتيجة، نَسَب التنفيذ، تبدّل
 # حالة الصمّام الفيزيائيّ، تعيين/تدقيق المعايرة). لهذه الأنواع: لو فشل إدراج الـoutbox

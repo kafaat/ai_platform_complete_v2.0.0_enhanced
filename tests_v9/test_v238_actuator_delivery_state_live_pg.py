@@ -497,8 +497,8 @@ async def test_a_decision_dispatched_command_reaches_device_acked_on_a_signed_ac
 
 @pytest.fixture
 def dispatch_case(runtime, monkeypatch):
-    """Real queue/outcome transactions and signed wire messages. Only the broker and
-    upstream decision/device inputs are synthetic."""
+    """Real queue/outcome transactions and signed wire messages. The broker and
+    upstream decision, device and water-authorization inputs are synthetic."""
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -551,14 +551,33 @@ def dispatch_case(runtime, monkeypatch):
     monkeypatch.setattr(runtime, "is_actuation_halted", AsyncMock(return_value=(False, None)))
     monkeypatch.setattr(runtime, "ACTUATOR_DELIVERY_TOKEN_KEY", "test-fixture-key")
     monkeypatch.setattr(runtime, "MQTTClient", Broker)
+    water_preopen = AsyncMock(return_value=None)
+    monkeypatch.setattr(runtime, "_water_preopen_blocker", water_preopen)
     return SimpleNamespace(
         run=run,
+        water_preopen=water_preopen,
         item=item,
         messages=messages,
         receipts=receipts,
         states=queued_at_publish,
         cid=item["execution_request_id"],
     )
+
+
+async def test_queue_gate_records_water_refusal_without_publishing(dispatch_case, tenants):
+    case = dispatch_case
+    tenant, _ = tenants
+    case.water_preopen.return_value = "water_salinity_gate_blocked"
+
+    await case.run(tenant)
+
+    case.water_preopen.assert_awaited_once()
+    assert case.messages == []
+    assert case.receipts[-1]["receipt_status"] == "failed"
+    receipt = case.receipts[-1]["receipt_payload"]
+    assert receipt["device_validation"] == "water_salinity_gate_blocked"
+    assert receipt["published"] is False
+    assert (await _row(tenant, case.cid))["delivery_state"] == "publish_failed"
 
 
 async def test_queue_gate_concurrent_recovery_and_tenant_isolation(dispatch_case, tenants):

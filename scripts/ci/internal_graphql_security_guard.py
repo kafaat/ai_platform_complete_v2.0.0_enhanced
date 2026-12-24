@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,7 +42,17 @@ def _decorated_function_source(path: Path, route: str) -> str:
 def main() -> int:
     for route in ["/internal/fields/{field_id}/state", "/internal/events/ai-advice"]:
         src = _decorated_function_source(PLATFORM_INTERNAL, route)
-        if "Depends(_require_service_token)" not in src:
+        if route == "/internal/fields/{field_id}/state":
+            router_source = _text(PLATFORM_INTERNAL)
+            if (
+                "Depends(_require_field_state_service)" not in src
+                or "_require_service_token(x_agent_token)" not in router_source
+                or not re.search(r"verify_request_tenant\(\s*ACTUATOR_WATER\s*,", router_source)
+            ):
+                raise SystemExit(
+                    "internal field state needs legacy service and pre-open assertion checks"
+                )
+        elif "Depends(_require_service_token)" not in src:
             raise SystemExit(f"internal route missing service-token dependency: {route}")
         # W0-05 (fields-5/routes-5): the shared token alone must not choose the tenant.
         if "verify_platform_internal_tenant" not in src:
