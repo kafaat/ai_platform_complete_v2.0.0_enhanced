@@ -426,7 +426,8 @@ def build_agromanagement(
         limit = _number(am["max_duration_days"])
         if limit is None or limit < 1 or limit != int(limit):
             _fail("agromanagement_invalid", "max_duration_days")
-        if start + timedelta(days=int(limit)) < end:
+        # الطرح لا الجمع: ``start + limit`` قد يتجاوز آخر تاريخٍ ممثَّل (OverflowError ⇒ 500).
+        if int(limit) < (end - start).days:
             end, end_type, end_from = (
                 start + timedelta(days=int(limit)),
                 "maturity",

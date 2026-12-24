@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from typing import Any
 
 
@@ -17,6 +18,17 @@ def _hash(x: Any) -> str:
     return hashlib.sha256(
         json.dumps(x, sort_keys=True, separators=(",", ":"), default=str).encode()
     ).hexdigest()
+
+
+def _number(value: Any, code: str) -> float:
+    """``float(value)`` or the typed code: the caller never sees Python's conversion text."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(code) from exc
+    if not math.isfinite(number):
+        raise ValueError(code)
+    return number
 
 
 def crop_card_to_model(card: dict[str, Any]) -> dict[str, Any]:
@@ -56,15 +68,18 @@ def soil_profile_to_model(profile: dict[str, Any]) -> dict[str, Any]:
     missing = [k for k in required if profile.get(k) is None]
     if missing:
         raise ValueError("soil_profile_missing:" + ",".join(missing))
-    fc = float(profile["field_capacity"])
-    wp = float(profile["wilting_point"])
-    depth = float(profile["rootable_depth_cm"])
+    fc, wp, depth = (
+        _number(profile[key], f"soil_profile_invalid:{key}")
+        for key in ("field_capacity", "wilting_point", "rootable_depth_cm")
+    )
     if not 0 <= wp < fc <= 1:
         raise ValueError("soil_hydraulics_invalid")
     return {
         **profile,
         # plant-available water over the rootable depth (mm): (FC-WP) * depth_cm * 10
-        "available_water_mm": round((fc - wp) * depth * 10.0, 3),
+        "available_water_mm": _number(
+            round((fc - wp) * depth * 10.0, 3), "soil_profile_invalid:rootable_depth_cm"
+        ),
         "soil_parameter_hash": _hash(profile),
     }
 
@@ -89,13 +104,18 @@ def weather_series_to_model(snapshot: dict[str, Any]) -> dict[str, Any]:
 
 
 def irrigation_to_model(profile: dict[str, Any], history: dict[str, Any]) -> dict[str, Any]:
-    eff = float(profile.get("application_efficiency", 0))
+    eff = _number(profile.get("application_efficiency", 0), "irrigation_efficiency_invalid")
     if not 0 < eff <= 1:
         raise ValueError("irrigation_efficiency_invalid")
     events = history.get("irrigation_events") or []
     if not isinstance(events, list):
         raise ValueError("irrigation_events_invalid")
-    gross = sum(float(e.get("depth_mm", 0)) for e in events if isinstance(e, dict))
+    gross = sum(
+        _number(e.get("depth_mm", 0), f"irrigation_event_invalid:{i}:depth_mm")
+        for i, e in enumerate(events)
+        if isinstance(e, dict)
+    )
+    _number(gross, "irrigation_total_out_of_range")
     return {
         "irrigation_mm": round(gross * eff, 3),
         "gross_irrigation_mm": round(gross, 3),

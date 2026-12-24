@@ -1217,171 +1217,242 @@
             "sahool:agent:approval:*",
             "sahool:agent:approvals:pending",
             "sahool:agent:audit",
+            "sahool:agent:audit:*",
             "sahool:agent:request:*"
           ],
           "channels": [],
           "evidence": [
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 34,
+              "line": 40,
               "needle": "_APPROVAL_KEY = \"sahool:agent:approval:\"",
               "why": "key"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 35,
+              "line": 41,
               "needle": "_APPROVAL_PENDING_SET = \"sahool:agent:approvals:pending\"",
               "why": "key"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 36,
+              "line": 45,
               "needle": "_AUDIT_LIST = \"sahool:agent:audit\"",
-              "why": "key"
+              "why": "key (former shared audit list: read, and trimmed by the total bound or the expiry)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 263,
+              "line": 46,
+              "needle": "_AUDIT_TENANT_PREFIX = \"sahool:agent:audit:\"",
+              "why": "key prefix (one rolling audit list per tenant, EVD-03)"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 52,
+              "needle": "_AUDIT_DECISIONS = \"%approval:\"",
+              "why": "key prefix under the tenant audit prefix (approval decisions, one list per tenant)"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 59,
+              "needle": "AUDIT_MEASURING_KEY = _AUDIT_TENANT_PREFIX",
+              "why": "key under the tenant audit prefix (claim of the one writer that measures stored lists)"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 717,
               "needle": "pipe.set(key, payload, nx=True, ex=self._ttl)",
               "why": "SET NX EX inside MULTI (create-once approval)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 297,
+              "line": 758,
               "needle": "pipe.set(key, payload, xx=True, keepttl=True)",
               "why": "SET XX KEEPTTL inside MULTI (decision)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 265,
+              "line": 719,
               "needle": "pipe.sadd(_APPROVAL_PENDING_SET, aid)",
               "why": "SADD inside MULTI (pending approval index)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 301,
+              "line": 762,
               "needle": "pipe.srem(_APPROVAL_PENDING_SET, aid)",
               "why": "SREM inside MULTI"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 313,
+              "line": 777,
               "needle": "self._c.smembers(_APPROVAL_PENDING_SET)",
               "why": "SMEMBERS"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 308,
+              "line": 772,
               "needle": "raw = self._c.get(_APPROVAL_KEY",
               "why": "GET"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 290,
+              "line": 748,
               "needle": "raw = pipe.get(key)",
               "why": "GET on the watched connection"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 258,
+              "line": 712,
               "needle": "pipe.watch(key)",
               "why": "WATCH"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 262,
+              "line": 716,
               "needle": "pipe.multi()",
               "why": "MULTI"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 267,
+              "line": 721,
               "needle": "replies = pipe.execute()",
               "why": "EXEC"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 260,
+              "line": 714,
               "needle": "pipe.unwatch()",
               "why": "UNWATCH (redis-py Pipeline.reset also sends UNWATCH on exit while watching)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 342,
-              "needle": "pipe.rpush(_AUDIT_LIST, payload)",
-              "why": "RPUSH inside MULTI (append audit record)"
+              "line": 889,
+              "needle": "pipe.rpush(key, payload)",
+              "why": "RPUSH inside MULTI (append to the tenant's audit list)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 343,
-              "needle": "pipe.ltrim(_AUDIT_LIST, -self._max, -1)",
-              "why": "LTRIM in the append transaction (rolling audit window)"
+              "line": 888,
+              "needle": "pipe.ltrim(name, count, -1)",
+              "why": "LTRIM in the append transaction (per-tenant cap, total byte bound, expiry; also trims the former shared list)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 347,
+              "line": 890,
+              "needle": "pipe.expire(key, self._ttl",
+              "why": "EXPIRE in the append transaction (selector: tenant audit keys only)"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 867,
+              "needle": "pipe.watch(AUDIT_LEDGER_KEY)",
+              "why": "WATCH on the audit size ledger"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 868,
+              "needle": "pipe.get(AUDIT_LEDGER_KEY)",
+              "why": "GET the audit size ledger on the watched connection"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 891,
+              "needle": "pipe.set(AUDIT_LEDGER_KEY, ledger.to_json())",
+              "why": "SET the audit size ledger in the append transaction"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 963,
+              "needle": "self._c.set(AUDIT_MEASURING_KEY, \"1\", nx=True, ex=_AUDIT_MEASURE_CLAIM_S)",
+              "why": "SET NX EX takes the measuring claim"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 999,
+              "needle": "self._c.set(AUDIT_MEASURING_KEY, \"0\", xx=True, px=1)",
+              "why": "SET XX PX releases it (no DEL is granted)"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 917,
               "needle": "self._c.lrange(_AUDIT_LIST",
-              "why": "LRANGE"
+              "why": "LRANGE (former shared list, filtered by tenant, one page per reply)"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 386,
+              "line": 928,
+              "needle": "self._c.lrange(key, -limit, -1)",
+              "why": "LRANGE (the tenant's own audit list)"
+            },
+            {
+              "path": "services/ai_agronomist/agent_stores.py",
+              "line": 1037,
               "needle": "client.ping()",
               "why": "PING"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 431,
+              "line": 1082,
               "needle": "_ADVISOR_REQUEST_KEY = \"sahool:agent:request:\"",
               "why": "Key namespace for advisor request claims and response replay"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 507,
+              "line": 1179,
               "needle": "self._command(connection, \"WATCH\", *keys)",
               "why": "WATCH request, response and admission keys on the pinned connection"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 509,
+              "line": 1181,
               "needle": "self._command(connection, \"UNWATCH\")",
               "why": "UNWATCH before returning the pinned connection to the pool"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 519,
+              "line": 1196,
               "needle": "self._command(connection, \"MULTI\")",
               "why": "MULTI starts the conditional replay ledger transition"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 522,
+              "line": 1198,
               "needle": "self._command(connection, \"EXEC\")",
               "why": "EXEC applies the replay transition only while the watch holds"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 527,
+              "line": 1204,
               "needle": "self._command(connection, \"WAITAOF\", 1, 0, _ADVISOR_AOF_TIMEOUT_MS)",
               "why": "WAITAOF after EXEC confirms fsync on the same connection"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 579,
+              "line": 1258,
               "needle": "self._command(connection, \"GET\", admission_key)",
               "why": "GET reads admission accounting on the watched connection"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 631,
+              "line": 1490,
               "needle": "(\"SET\", admission_key, json.dumps(entries)),",
               "why": "SET updates admission accounting within the conditional replay transaction"
             },
             {
               "path": "services/ai_agronomist/agent_stores.py",
-              "line": 576,
+              "line": 1255,
               "needle": "return f\"{_ADVISOR_REQUEST_KEY}admission:{shard:02x}\"",
               "why": "Admission shards use the existing advisor request namespace"
+            }
+          ],
+          "selectors": [
+            {
+              "commands": [
+                "expire"
+              ],
+              "keys": [
+                "sahool:agent:audit:*"
+              ]
             }
           ]
         }

@@ -165,9 +165,12 @@ def run_tool_calls(
 
         # V58.2b — reject malformed/missing-required/bad-enum args BEFORE any execution
         # or approval request (explicit outcome, fail-closed — never run with silent {}).
-        ok, reason = tool_governance.validate_tool_args(
-            name, raw_params if raw_params is not None else {}
-        )
+        # SAFE-01 — arguments that are not one JSON object are refused first, with their own
+        # reason; ``params`` is ``{}`` only when the call carried no ``params`` key at all.
+        reason = tool_governance.malformed_arguments_reason(call)
+        ok = reason is None
+        if ok:
+            ok, reason = tool_governance.validate_tool_args(name, params)
         if not ok:
             result = tool_governance.malformed_result(name, call_id, reason or "invalid_arguments")
             emit_audit(_audit_from_result(result, tenant_id, actor, timestamp), audit_saver)
@@ -302,6 +305,23 @@ def run_tool_calls(
         "handled_count": handled,
         "budget_exhausted": budget_exhausted,
     }
+
+
+def audit_unreadable_answer(
+    audit_saver: AuditSaver | None,
+    *,
+    tenant_id: str,
+    actor: str,
+    timestamp: str,
+    provider: str,
+    model: str,
+) -> None:
+    """A provider answer nested too deeply to parse: no call in it ran, and none can be named."""
+    result = tool_governance.malformed_result(
+        "unreadable_provider_answer", "", tool_governance.TOOL_ARGUMENTS_MALFORMED
+    )
+    record = _audit_from_result(result, tenant_id, actor, timestamp)
+    emit_audit({**record, "provider": provider, "model": model}, audit_saver)
 
 
 def _audit_from_result(

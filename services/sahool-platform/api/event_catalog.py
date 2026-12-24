@@ -413,6 +413,8 @@ _CATALOG: dict[str, DomainEvent] = {
             "decision_authority",
             "runtime",
             "advisory_validation",
+            # ADR-0055: one event per advice; a replay returns this event's receipt.
+            "advice_fingerprint",
         ),
     ),
     # ── تتبّع سلسلة الإمداد (traceability): الحصاد والحيازة وخرائط الإنتاجيّة ──────

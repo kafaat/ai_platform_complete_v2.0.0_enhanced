@@ -189,10 +189,13 @@ def test_query_endpoint_runs_tool_loop_off_the_event_loop(monkeypatch):
     def handler(req):
         u = str(req.url)
         if "/internal/fields/" in u:
+            # ADR-0055: an unkeyed advisor request reads the owner projection read-only.
+            assert req.url.params["projection_read_only"] == "true"
             pack = {"field_id": "f1", "tenant_id": "t1"}
             return httpx.Response(
                 200,
                 json={
+                    "projection_mode": "read_only",
                     "canonical_field_state": {
                         "schema_version": "canonical_field_state.v1",
                         "field_id": "f1",

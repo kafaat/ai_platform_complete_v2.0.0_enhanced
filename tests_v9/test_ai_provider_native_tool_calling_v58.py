@@ -49,6 +49,7 @@ class _Client:
                 {
                     "choices": [
                         {
+                            "finish_reason": "tool_calls",
                             "message": {
                                 "content": None,
                                 "tool_calls": [
@@ -61,7 +62,7 @@ class _Client:
                                         },
                                     }
                                 ],
-                            }
+                            },
                         }
                     ]
                 }
@@ -92,6 +93,7 @@ def test_extracts_openai_and_anthropic_tool_calls():
         {
             "choices": [
                 {
+                    "finish_reason": "tool_calls",
                     "message": {
                         "tool_calls": [
                             {
@@ -102,7 +104,7 @@ def test_extracts_openai_and_anthropic_tool_calls():
                                 },
                             }
                         ]
-                    }
+                    },
                 }
             ]
         },
@@ -113,9 +115,10 @@ def test_extracts_openai_and_anthropic_tool_calls():
     acalls = G._extract_provider_tool_calls(
         acfg,
         {
+            "stop_reason": "tool_use",
             "content": [
                 {"type": "tool_use", "id": "a1", "name": "get_alerts", "input": {"field_id": "f"}}
-            ]
+            ],
         },
     )
     assert acalls[0]["tool"] == "get_alerts"
@@ -128,13 +131,16 @@ def test_empty_provider_payload_has_no_tool_calls(wire):
 
 
 @pytest.mark.parametrize("arguments", ["{invalid-json", "[1, 2]", "null", 5])
-def test_malformed_arguments_stay_empty_and_unknown_tool_reaches_governed_denial(arguments):
+def test_malformed_arguments_are_marked_for_governed_refusal(arguments):
+    # SAFE-01: params stay ``{}`` for the echo back to the provider, but the call is marked so
+    # the governed loop refuses it (``tool_arguments_malformed``) instead of running it.
     cfg = G.GenConfig("openrouter", "u", {}, "m", "openai_chat")
     calls = G._extract_provider_tool_calls(
         cfg,
         {
             "choices": [
                 {
+                    "finish_reason": "tool_calls",
                     "message": {
                         "tool_calls": [
                             {
@@ -142,25 +148,30 @@ def test_malformed_arguments_stay_empty_and_unknown_tool_reaches_governed_denial
                                 "function": {"name": "unregistered_tool", "arguments": arguments},
                             }
                         ]
-                    }
+                    },
                 }
             ]
         },
     )
-    assert calls == [{"id": "unknown-1", "tool": "unregistered_tool", "params": {}}]
+    assert calls == [
+        {"id": "unknown-1", "tool": "unregistered_tool", "params": {}, "arguments_malformed": True}
+    ]
 
 
-def test_malformed_messages_input_stays_empty():
+def test_malformed_messages_input_is_marked_for_governed_refusal():
     cfg = G.GenConfig("anthropic", "u", {}, "m", "messages")
     calls = G._extract_provider_tool_calls(
         cfg,
         {
+            "stop_reason": "tool_use",
             "content": [
                 {"type": "tool_use", "id": "unknown-2", "name": "unregistered_tool", "input": []}
-            ]
+            ],
         },
     )
-    assert calls == [{"id": "unknown-2", "tool": "unregistered_tool", "params": {}}]
+    assert calls == [
+        {"id": "unknown-2", "tool": "unregistered_tool", "params": {}, "arguments_malformed": True}
+    ]
 
 
 @pytest.mark.asyncio

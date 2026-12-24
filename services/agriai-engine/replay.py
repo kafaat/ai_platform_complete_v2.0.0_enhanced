@@ -5,6 +5,11 @@
 في المحتوى المُبصَم — أيّ طوابع زمنيّة تُحقن من المُستدعي.
 
 verify_replay(inputs, prior_hash) ⇒ True فقط إذا طابقت إعادة الحساب البصمة السابقة.
+
+حدود ما تُثبته (AGR-05، ADR-0056): ``verify_replay`` **إعادةُ حسابٍ لبصمة مدخلات** يقدّمها المُنادي،
+لا برهانٌ على أنّ المحرّك أنتج مخرَجاً سابقاً بعينه — فالمحرّك لا يحفظ مخرجاته ولا يوقّعها.
+المقارنة الممكنة: المُنادي الذي احتفظ بالردّ السابق يُعيد حساب ``compute_output_hash`` عليه
+ويقارنه بـ``output_hash`` الذي أعاده المحرّك حينها، مع ``engine_version`` نفسها.
 """
 
 from __future__ import annotations
@@ -19,10 +24,13 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from evidence_bundle import canonical_bytes, canonical_json  # noqa: E402
+from evidence_bundle import canonical_bytes, canonical_json, content_hash  # noqa: E402
 
+# مصدر النسخة الوحيد (AGR-04): ``main.VERSION`` يُشتقّ من هنا، و``ENGINE_VERSION`` كذلك. كانتا
+# "10.0.0" في main و"agriai-engine/9.1.0" هنا، فتُعلن ``/healthz`` نسخةً وتُبصِم الردودُ بأخرى.
+SERVICE_VERSION = "10.0.0"
 # نسخة المحرّك تدخل في المحتوى المُبصَم: ترقية المنطق ⇒ بصمات مختلفة عمداً.
-ENGINE_VERSION = "agriai-engine/9.1.0"
+ENGINE_VERSION = f"agriai-engine/{SERVICE_VERSION}"
 
 
 def compute_replay_hash(inputs: Any, *, engine_version: str = ENGINE_VERSION) -> str:
@@ -65,6 +73,15 @@ def verify_replay(inputs: Any, prior_hash: str, *, engine_version: str = ENGINE_
     if not prior_hash:
         return False
     return compute_replay_hash(inputs, engine_version=engine_version) == str(prior_hash)
+
+
+def compute_output_hash(result: dict[str, Any]) -> str:
+    """sha256 قانونيّ لجسم ردٍّ بلا حقل ``output_hash`` نفسه (AGR-05).
+
+    يُعيده المحرّك مع كلّ ردّ محاكاة/خطّة/توصية؛ لا يحفظه. فائدته للمُنادي الذي يحتفظ بالردّ:
+    إعادة حسابه لاحقاً تكشف أيّ تعديلٍ في الردّ المحفوظ. ``ValueError`` على قيمٍ غير منتهية.
+    """
+    return content_hash({k: v for k, v in result.items() if k != "output_hash"})
 
 
 def canonicalize(inputs: Any) -> str:

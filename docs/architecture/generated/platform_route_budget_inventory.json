@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 626
   },
-  "inventory_sha256": "763e33b09224b7a5fda775b94ea932bd35ecf45fc0d4e10cce27e3f9c3a869a9",
+  "inventory_sha256": "0dfc291067276e8c0360fae518d8c0b00b45123fd506d444f0d79962815b4621",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "6065a96851780aa2056c7e1b5e72cb5fd66581492aca191ce2c98e88c428b2c0"
+    "policy_sha256": "8834c740a833d621dd2419ce8170a68c7945596d8984c80dec9cb803058aa657"
   },
   "routes": [
     {
@@ -610,7 +610,7 @@
     {
       "classification": "domain",
       "function": "list_dispatch_decisions",
-      "line": 458,
+      "line": 468,
       "method": "GET",
       "path": "/api/v1/decision/dispatch/decisions",
       "source": "api/routers/decision_dispatch.py"
@@ -618,7 +618,7 @@
     {
       "classification": "domain",
       "function": "list_dispatch_queue",
-      "line": 490,
+      "line": 500,
       "method": "GET",
       "path": "/api/v1/decision/dispatch/queue",
       "source": "api/routers/decision_dispatch.py"
@@ -666,7 +666,7 @@
     {
       "classification": "domain",
       "function": "list_execution_ledger",
-      "line": 643,
+      "line": 653,
       "method": "GET",
       "path": "/api/v1/decision/ledger",
       "source": "api/routers/decision_dispatch.py"
@@ -682,7 +682,7 @@
     {
       "classification": "domain",
       "function": "list_decision_records",
-      "line": 704,
+      "line": 709,
       "method": "GET",
       "path": "/api/v1/decision/records",
       "source": "api/routers/decision_record.py"
@@ -698,7 +698,7 @@
     {
       "classification": "domain",
       "function": "get_decision_lineage",
-      "line": 661,
+      "line": 666,
       "method": "GET",
       "path": "/api/v1/decision/{decision_id}/lineage",
       "source": "api/routers/decision_record.py"
@@ -1026,7 +1026,7 @@
     {
       "classification": "domain",
       "function": "get_field_lineage",
-      "line": 758,
+      "line": 763,
       "method": "GET",
       "path": "/api/v1/field/{field_id}/lineage",
       "source": "api/routers/decision_record.py"
@@ -3122,7 +3122,7 @@
     {
       "classification": "domain",
       "function": "compose_crop_twin",
-      "line": 249,
+      "line": 251,
       "method": "POST",
       "path": "/api/v1/crop-twin/compose",
       "source": "api/routers/crop_twin.py"
@@ -3130,7 +3130,7 @@
     {
       "classification": "domain",
       "function": "crop_decision_endpoint",
-      "line": 490,
+      "line": 497,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision",
       "source": "api/routers/crop_twin.py"
@@ -3138,7 +3138,7 @@
     {
       "classification": "domain",
       "function": "crop_decision_candidate_endpoint",
-      "line": 307,
+      "line": 309,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision-candidate",
       "source": "api/routers/crop_twin.py"
@@ -3146,7 +3146,7 @@
     {
       "classification": "domain",
       "function": "profit_aware_decision_endpoint",
-      "line": 617,
+      "line": 624,
       "method": "POST",
       "path": "/api/v1/crop-twin/decision/profit-aware",
       "source": "api/routers/crop_twin.py"
@@ -3162,7 +3162,7 @@
     {
       "classification": "domain",
       "function": "consume_dispatch_queue",
-      "line": 410,
+      "line": 420,
       "method": "POST",
       "path": "/api/v1/decision/dispatch/consume",
       "source": "api/routers/decision_dispatch.py"
@@ -3170,7 +3170,7 @@
     {
       "classification": "domain",
       "function": "evaluate_dispatch_endpoint",
-      "line": 210,
+      "line": 212,
       "method": "POST",
       "path": "/api/v1/decision/dispatch/evaluate",
       "source": "api/routers/decision_dispatch.py"
@@ -3178,7 +3178,7 @@
     {
       "classification": "domain",
       "function": "execute_dispatch_endpoint",
-      "line": 258,
+      "line": 260,
       "method": "POST",
       "path": "/api/v1/decision/dispatch/execute",
       "source": "api/routers/decision_dispatch.py"
@@ -3186,7 +3186,7 @@
     {
       "classification": "domain",
       "function": "record_execution_outcome",
-      "line": 547,
+      "line": 557,
       "method": "POST",
       "path": "/api/v1/decision/ledger",
       "source": "api/routers/decision_dispatch.py"
@@ -3210,7 +3210,7 @@
     {
       "classification": "domain",
       "function": "record_decision",
-      "line": 374,
+      "line": 371,
       "method": "POST",
       "path": "/api/v1/decision/record",
       "source": "api/routers/decision_record.py"
@@ -3218,7 +3218,7 @@
     {
       "classification": "domain",
       "function": "unified_decision_endpoint",
-      "line": 141,
+      "line": 143,
       "method": "POST",
       "path": "/api/v1/decision/unified",
       "source": "api/routers/decision_dispatch.py"
@@ -3874,7 +3874,7 @@
     {
       "classification": "domain",
       "function": "irrigation_plan_endpoint",
-      "line": 111,
+      "line": 113,
       "method": "POST",
       "path": "/api/v1/irrigation-plan",
       "source": "api/routers/irrigation_plan.py"
@@ -4138,7 +4138,7 @@
     {
       "classification": "domain",
       "function": "record_outcome",
-      "line": 507,
+      "line": 512,
       "method": "POST",
       "path": "/api/v1/outcome/record",
       "source": "api/routers/decision_record.py"
@@ -4626,7 +4626,7 @@
     {
       "classification": "domain",
       "function": "internal_ai_advice_event",
-      "line": 242,
+      "line": 246,
       "method": "POST",
       "path": "/internal/events/ai-advice",
       "source": "api/routers/internal_service.py"

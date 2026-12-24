@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from services.ai_agronomist import agent_stores as S  # noqa: E402
+from tests_v9.advisor_receipt_support import owner_verifies, with_receipt  # noqa: E402
 
 # SEC-3: /v1/approvals/* now require the trusted internal service token
 # (X-Agent-Token == SAHOOL_AGENT_TOKEN). The resume-endpoint tests provision the
@@ -104,7 +105,8 @@ def test_resume_endpoint_reads_stored_approved_and_hands_off(monkeypatch):
     # فالجسمُ وحدَه لا يُنشئ سجلّاً. التهيئةُ هي ما تغيّر — لا التأكيدات أدناه.
     # Create-once store: a fresh one per test, so the fixed id cannot collide across tests.
     monkeypatch.setattr(M, "_APPROVAL_STORE", S.InMemoryApprovalStore())
-    M._APPROVAL_STORE.create(dict(approval_obj))
+    M._APPROVAL_STORE.create(with_receipt(approval_obj))
+    owner_verifies(monkeypatch)
     # approve first (stores the approved record) ...
     ok = client.post(
         "/v1/approvals/approve",

@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from services.ai_agronomist.main import app  # noqa: E402
+from tests_v9.advisor_receipt_support import owner_verifies, with_receipt  # noqa: E402
 
 # SEC-3: /v1/approvals/* are now internal write endpoints guarded by the trusted
 # service token (X-Agent-Token == SAHOOL_AGENT_TOKEN). Tests provision the secret
@@ -67,7 +68,8 @@ def seeded(monkeypatch):
 
     # Approvals are create-once: each test gets a fresh store, so the fixed id cannot collide.
     monkeypatch.setattr(M, "_APPROVAL_STORE", InMemoryApprovalStore())
-    record = _pending_request()
+    record = with_receipt(_pending_request())
+    owner_verifies(monkeypatch)
     M._APPROVAL_STORE.create(record)
     return record
 

@@ -126,7 +126,9 @@ async def test_the_advice_event_hands_plans_to_soil_service():
             201, json={"stored": 1, "unchanged": 0, "conflicting": 0, "skipped": 0}
         )
     )
-    receipt = await internal_service._hand_plans_to_soil_service(_advice([{"plan": {}}]))
+    receipt = await internal_service._hand_plans_to_soil_service(
+        _advice([{"plan": {}}]), persisted=True
+    )
     assert receipt["stored"] == 1
     assert route.calls.last.request.headers["X-Tenant-Id"] == _TENANT
 
@@ -136,6 +138,8 @@ async def test_a_failed_hand_off_is_reported_and_no_plan_is_assumed_stored():
     respx.post(f"{_BASE}/v1/fields/f-1/soil/sampling-plan-copies").mock(
         return_value=httpx.Response(503, json={"detail": "database unavailable"})
     )
-    receipt = await internal_service._hand_plans_to_soil_service(_advice([{"plan": {}}]))
+    receipt = await internal_service._hand_plans_to_soil_service(
+        _advice([{"plan": {}}]), persisted=True
+    )
     assert receipt["stored"] == 0 and "503" in receipt["error"]
-    assert await internal_service._hand_plans_to_soil_service(_advice([])) is None
+    assert await internal_service._hand_plans_to_soil_service(_advice([]), persisted=True) is None
