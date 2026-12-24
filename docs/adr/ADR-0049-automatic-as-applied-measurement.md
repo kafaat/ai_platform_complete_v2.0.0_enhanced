@@ -138,13 +138,38 @@ The first version could book the wrong water, and the same water twice, as measu
     after skipped ones is estimated again by the worker's own rule. A person's depletion, a measured
     start and a bootstrap stay as they are. Water without a stored depth stays unknown and says so.
     It belongs to the hourly worker (`WATER_LEDGER_AUTO_ENABLED`), not to the settlement task.
+  - **One writer of a field's days at a time** (`lock_field_ledger`, a lock held to the end of the
+    transaction). An entry, a booking, a farm record and the worker each write their own day and go on
+    into others: a balance into the days after it, water also into the day before. Two of them on
+    nearby days could each hold the day the other waited for. PostgreSQL then ended one, and a person
+    got a 503. Locking the days in date order instead was rejected: every writer would have to lock
+    them all before its own, and a day that has no row yet cannot be locked.
   - **A ledger older than this code is read by what it can say.** Before, `created_at` of a day with a
-    report was when the row was opened, not when the report was made. A tenant's first entry through
-    this code stores `water_report_times_since` in `settings` (scope `irrigation`); only rows opened
-    since then are asked for the time of their report. An older reported total counts as the whole
-    day's, which is how the worker always used it: the cost is that an old run which nobody measured
-    and which followed that report on the same day is not named.
-    Rejected: a new column (a migration), and naming every such day (each metered field held).
+    report was when the row was opened, not when the report was made. `water_report_times_since` in
+    `settings` (scope `irrigation`) says since when this code runs, and only rows opened since then are
+    asked for the time of their report. An older reported total counts as the whole day's up to that
+    moment, which is how the worker always used it.
+    - **Who stores it: the worker, before the first field of its first pass**, which is when its
+      container starts. A person's first entry stores it when no pass came before (the worker is
+      off, or late). It was the first entry alone, and water measured after the upgrade on a day with
+      an older total was dropped without a name until somebody wrote (the lab's seeds 1303 and 1494:
+      5.0 mm reported, the upgrade, 8.7 mm two hours later, status `recorded`). It stands apart from
+      the settling of past days, so neither a field that fails there nor a slow pass delays it.
+      Reading never stores it, and nothing is stored from what was read without it.
+    - **Scope: the tenant.** The moment is the deployment's and the same for every field, whether or
+      not somebody wrote about it, so one entry on one field speaks for all the fields of that tenant.
+      Per field was rejected: a field nobody writes to would never get one. One per deployment has no
+      place in `settings`, whose rows belong to a tenant; a pass stores the same moment for all.
+    - **Too late loses water, too early only holds.** With a moment that is too early, a total entered
+      by an instance of the old code after it (a rolling update, a rollback) is read as of the time
+      its row was opened, and the field holds by name until a balance is stated.
+    - **Known limit: water of a day whose total was entered through the older code, after that total
+      and before the moment.** It is not named, and the balance is too high by it. That is so for
+      water nobody measured, for a completed run with its volume (7.1 mm in the lab's histories), for
+      a measured farm record (5.2 mm), and for all the water of a day whose total was entered before
+      the day began (up to the moment). The same total sent again does not end it: like an unchanged
+      depletion (below) it is no new statement. One new balance per field does.
+    - Rejected: a new column (a migration), and naming every such day (each metered field held).
   - **Known limit: what the older code lost of a person's balance.** Water reported after a balance
     left no trace of the order, so the balance is too high by that water. A balance entered for a day
     the worker had already computed was written over by its next pass, so the worker's own figure
@@ -184,7 +209,9 @@ The first version could book the wrong water, and the same water twice, as measu
     that it follows the water. The exits are the next day's depletion, which the refusal and the
     advice name, or another figure for the same day, even when the first one is restored after it
     (20, 20.1, 20). If the next day's entry was made ahead, repeating its figure on that day does not
-    release either: the field holds until another figure or the entry of the day after.
+    release either: the field holds until another figure or the entry of the day after. The change that
+    reserves automatic irrigation (ADR-0058, not merged when this was written) adds one more: the same
+    figure with a new note in `decision` that says when it was checked.
   - A verified manual irrigation refused on such a day is no longer called retryable: the refusal says
     whether its water is already in the person's figure or came after it, and what to do.
   - A person's depletion on a day the worker computed now makes the day that person's (`created_by`).

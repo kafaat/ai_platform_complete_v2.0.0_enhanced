@@ -264,6 +264,7 @@ class _World:
 
     async def __aexit__(self, *exc):
         await self.pool.close()
+        await self.admin.execute("DELETE FROM settings WHERE tenant_id = $1::uuid", self.tenant)
         for field_id in self.fields:
             await self.admin.execute("DELETE FROM water_ledger WHERE field_id = $1", field_id)
             await self.admin.execute("DELETE FROM seasons WHERE field_id = $1", field_id)
@@ -324,6 +325,15 @@ def test_elevation_reaches_et0_provenance_is_stored_and_yesterdays_rain_is_obser
             )
             processed = await w.workers.run_water_ledger_once(w.pool)
             mine = [c for c in w.et0_calls if c["lat_deg"] in (15.35, 15.99)]
+            # ADR-0049: a pass under the jobs role stores since when reports have a time.
+            assert (
+                await w.admin.fetchval(
+                    "SELECT count(*) FROM settings WHERE tenant_id = $1::uuid AND scope = 'irrigation'"
+                    " AND key = 'water_report_times_since'",
+                    w.tenant,
+                )
+                == 1
+            )
             return (
                 processed,
                 mine,

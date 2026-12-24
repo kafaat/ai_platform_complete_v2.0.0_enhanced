@@ -25,6 +25,7 @@ failure prints the seed and the steps that led to it.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import heapq
 import json
@@ -61,6 +62,8 @@ pytestmark.append(
 
 _HISTORIES = int(os.getenv("RANDOM_WATER_HISTORIES", "25"))
 _FIRST_SEED = int(os.getenv("RANDOM_WATER_SEED", "20261224"))
+#: Histories that once showed a fault: a manual irrigation that stops after the last day.
+_KNOWN_SEEDS = (77310206,) if "RANDOM_WATER_SEED" not in os.environ else ()
 _DAYS = 8
 _TZ = ZoneInfo("Asia/Aden")
 _MIN = dt.timedelta(minutes=1)
@@ -204,10 +207,8 @@ class History:
             self.first - 40 * _DAY,
         )
         self.plan()
-        while self.events:
+        while self.events and self.events[0][0] < self.midnight(self.days):  # the rest: ``ends``
             when, _order, what, args = heapq.heappop(self.events)
-            if when >= self.midnight(self.days):
-                break
             self.now = max(when, self.now + dt.timedelta(seconds=1))  # one thing at a time
             await self.live.set_clock(self)
             await what(*args)
@@ -817,7 +818,7 @@ async def test_a_recorded_balance_holds_all_the_water_of_any_history(monkeypatch
     async with Live(monkeypatch) as live:
         # How much a history claims depends on its seed, so a run that claimed too little goes on
         # with the next seeds. One that has not claimed enough after twice as many has failed.
-        for seed in range(_FIRST_SEED, _FIRST_SEED + 2 * _HISTORIES):
+        for seed in (*_KNOWN_SEEDS, *range(_FIRST_SEED, _FIRST_SEED + 2 * _HISTORIES)):
             if seed >= _FIRST_SEED + _HISTORIES and (_HISTORIES < 25 or proven()):
                 break
             history = History(live, seed)
@@ -969,6 +970,7 @@ async def _written_before(monkeypatch, field: Older):
         before.setattr(router, "day_before_entry", _nothing)
         before.setattr(router, "carry_entry", _nothing)
         before.setattr(router, "keep_report_times", _nothing)
+        before.setattr(field.live.auto, "keep_report_times", _nothing)
         before.setattr(compute, "catch_up_past_days", _nothing)
         await field.run()
 
@@ -1054,5 +1056,167 @@ async def test_a_new_balance_ends_what_an_older_ledger_cannot_say(monkeypatch, k
             assert (held, off) == ([], 0.0)
             status, held, off = await next_day(field.days + 1)
             assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
+        finally:
+            await live.forget(field)
+
+
+class Upgraded(Older):
+    """The platform is upgraded at 20:00 of the last day, whose total a person gave at 12:00."""
+
+    days = 3
+
+    def __init__(self, live, seed: int, tenant: str | None = None):
+        super().__init__(live, seed, "upgraded")
+        self.tenant = tenant or self.tenant
+
+    def plan(self):
+        for day in range(self.days):
+            starts = self.midnight(day)
+            self.at(starts + 600 * _MIN, self.worker)
+            self.at(starts + 720 * _MIN, self.total)
+            self.at(starts + 780 * _MIN, self.worker)
+
+    async def total(self):
+        self.model.waters.append(Water("by_hand", 5.0, self.today, self.now - 60 * _MIN))
+        await self.post(self.today, irrigation_mm=5.0)
+
+    async def ends(self):
+        await self.on(self.days - 1, 1200)
+
+    async def on(self, day: int, minute: int):
+        self.now = self.midnight(day) + minute * _MIN
+        await self.live.set_clock(self)
+
+    async def since(self) -> dt.datetime | None:
+        return await self.live.admin.fetchval(
+            "SELECT created_at FROM settings WHERE tenant_id = $1::uuid"
+            " AND key = 'water_report_times_since'",
+            self.tenant,
+        )
+
+
+async def test_water_after_the_first_pass_is_not_in_a_total_from_before_it(monkeypatch):
+    """The lab's seeds 1303 and 1494: 5.0 mm reported, the upgrade, 8.7 mm two hours after it.
+    It was read as part of the 5.0, and the balance lacked it with nothing that said so."""
+    async with Live(monkeypatch) as live:
+        field = Upgraded(live, _FIRST_SEED)
+        try:
+            await _written_before(monkeypatch, field)
+            # None of this may keep the pass from saying since when: a field without a tenant, one
+            # the worker skips, and a past that cannot be settled.
+            await field.planted("INSERT INTO fields (field_id, name) VALUES ($1, $1)", "wl-nobody")
+            await field.planted(
+                "UPDATE fields SET elevation_m = NULL WHERE field_id = $1", field.field
+            )
+            await field.on(field.days - 1, 1239)
+            upgraded = field.now
+            await field.worker()
+            assert await field.since() == upgraded
+            await field.planted(
+                "UPDATE fields SET elevation_m = 2250 WHERE field_id = $1", field.field
+            )
+
+            await field.on(field.days - 1, 1358)
+            await field.valve_run(True)
+            for _pass in range(2):
+                status, held, _off = await field.reads()
+                assert status == "volume_untracked", status
+                assert [name.split(":")[0] for name in held] == ["irrigation_run"], held
+                await History.check(field)
+                await field.worker()
+            assert await field.since() == upgraded  # once
+            await field.on(field.days, 60)
+            field.model.stated[field.today] = (20.0, field.now)
+            await field.post(field.today, depletion_mm=20.0)
+            await field.worker()
+            assert await field.held() == []
+            await History.check(field)
+        finally:
+            await field.planted("DELETE FROM fields WHERE field_id = 'wl-nobody'")
+            await live.forget(field)
+
+
+async def test_without_the_worker_the_first_entry_speaks_for_every_field_of_the_tenant(monkeypatch):
+    """The moment is when this code began to run, not when somebody wrote about a field."""
+    async with Live(monkeypatch) as live:
+        quiet = Upgraded(live, _FIRST_SEED)
+        written = Upgraded(live, _FIRST_SEED + 1, quiet.tenant)
+        stranger = Upgraded(live, _FIRST_SEED + 2)
+        fields = (quiet, written, stranger)
+
+        async def valve_runs(minute: int):
+            for field in fields:
+                await field.on(field.days - 1, minute)
+                await field.valve_run(True)
+            return [sum("irrigation_run:" in h for h in await f.held()) for f in fields]
+
+        try:
+            for field in fields:
+                await _written_before(monkeypatch, field)
+            # Known limit: what flows between the upgrade and that entry is in no balance unnamed.
+            assert await valve_runs(1210) == [0, 0, 0]
+            await written.on(written.days - 1, 1230)
+            first_entry = written.now
+            await written.post(written.today, irrigation_mm=9.0)
+            assert [await field.since() for field in fields] == [first_entry, first_entry, None]
+
+            # Nobody wrote to the quiet field since: its next water is named all the same.
+            assert await valve_runs(1300) == [1, 1, 0]
+            await stranger.worker()  # the first pass of the worker, late: its own tenant only
+            assert [await field.since() for field in fields] == [
+                first_entry,
+                first_entry,
+                stranger.now,
+            ]
+            assert await valve_runs(1400) == [2, 2, 1]
+        finally:
+            for field in fields:
+                await live.forget(field)
+
+
+async def test_a_past_that_cannot_be_settled_costs_today_nothing(monkeypatch):
+    from api import water_ledger_compute as compute
+
+    async def fails(conn, *, field_id):
+        await conn.execute("SELECT 1 / 0")
+
+    async with Live(monkeypatch) as live:
+        field = Upgraded(live, _FIRST_SEED)
+        try:
+            await _written_before(monkeypatch, field)
+            await field.on(field.days, 60)
+            with monkeypatch.context() as broken:
+                broken.setattr(compute, "catch_up_past_days", fails)
+                await field.worker()
+            row = (await field.rows())[field.today]
+            assert row["created_by"] == "water-balance-auto" and row["depletion_mm"] is not None
+            assert await field.since() == field.now
+        finally:
+            await live.forget(field)
+
+
+async def test_a_pass_that_may_rewrite_past_days_waits_for_an_entry_being_carried(monkeypatch):
+    """Late archive rain changes several days in one transaction, as an entry does."""
+    from api.water_ledger_compute import lock_field_ledger
+
+    async with Live(monkeypatch) as live:
+        field = Upgraded(live, _FIRST_SEED)
+        try:
+            await field.run()  # nothing to settle: the write of today is what waits
+            await field.on(field.days, 60)
+            async with live.app.acquire() as entry, entry.transaction():
+                await lock_field_ledger(entry, field.field)
+                worker = asyncio.create_task(field.worker())
+                for _ in range(200):
+                    waits = await entry.fetchval(
+                        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+                        " AND pg_backend_pid() = ANY(pg_blocking_pids(pid))"
+                    )
+                    if waits or worker.done():
+                        break
+                    await asyncio.sleep(0.05)
+                assert waits and not worker.done()
+            await asyncio.wait_for(worker, 20)
+            assert (await field.rows())[field.today]["depletion_mm"] is not None
         finally:
             await live.forget(field)

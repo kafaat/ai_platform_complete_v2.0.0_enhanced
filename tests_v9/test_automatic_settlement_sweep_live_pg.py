@@ -3301,3 +3301,125 @@ async def test_two_people_correcting_one_day_do_not_miss_which_way_it_went(world
     )
     assert day["irrigation_mm"] == 12.0
     assert after["decision"].endswith(";irrigation_unknown_inherited"), after["decision"]
+
+
+@pytest.mark.parametrize("status", ["completed", "aborted", "running"])
+async def test_only_a_completed_run_is_the_water_of_a_past_day(world, status):
+    """The volume of a run cut short or still running is not the water it applied."""
+    from api.platform_runtime import tenant_connection
+    from api.water_ledger_compute import catch_up_past_days
+
+    await _worker_chain(world, 8, 60.0)
+    noon = _local_noon(2)
+    await _run_row(
+        world,
+        noon,
+        None if status == "running" else noon + 20 * MIN,
+        volume=5.0,
+        status=status,
+    )
+    async with tenant_connection(world._user()) as conn:
+        await catch_up_past_days(conn, field_id=world.field_id)
+    counted = 5.0 if status == "completed" else 0.0
+    found = await _balances(world)
+    assert [found[ago] for ago in (3, 2, 1)] == [42.0, 48.0 - counted, 54.0 - counted]
+
+
+async def _writes_a_days_water(world, what: str, day: dt.date):
+    """One writer of a past day's water, in a transaction of its own."""
+    from api.platform_runtime import tenant_connection
+    from api.water_ledger_compute import catch_up_past_days, project_farm_water_to_ledger
+
+    if what == "balance":
+        return await _person_posts(world, day, depletion_mm=20.0)
+    if what == "report":
+        return await _person_posts(world, day, irrigation_mm=4.0)
+    async with tenant_connection(world._user()) as conn:
+        if what == "worker":
+            return await catch_up_past_days(conn, field_id=world.field_id)
+        if what == "farm record":
+            return await project_farm_water_to_ledger(
+                conn,
+                tenant_id=str(world.tenant),
+                field_id=world.field_id,
+                record_date=day,
+                reporter="farmer",
+                auto_created_by="water-balance-auto",
+            )
+        return await world.rt.book_verified_irrigation(
+            conn,
+            field_id=world.field_id,
+            observed_at=_local_noon((_today() - day).days),
+            gross_depth_mm=5.0,
+            reporter="as_applied:x",
+        )
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        # (who, days ago): each writes its own day, and goes on into the other's.
+        (("balance", 3), ("report", 2)),
+        (("balance", 3), ("booking", 2)),
+        (("farm record", 2), ("balance", 3)),
+        (("report", 2), ("worker", 3)),
+    ],
+)
+async def test_two_writers_of_nearby_days_do_not_wait_for_each_other(
+    world, monkeypatch, first, second
+):
+    """A balance goes on into the days after its own, a report also reads the day before. Each
+    held its day and waited for the other's: PostgreSQL ended one, and its author got a 503."""
+    from api.routers import water_ledger as route
+
+    await _worker_chain(world, 8, 60.0)
+    # Two first entries of a tenant already wait for each other: both would write this.
+    await world.wla.keep_report_times(world.admin, world.field_id)
+    if second[0] == "worker":  # something to settle
+        await _set_day(world, _days_ago(3), irrigation_mm=7.0, irrigation_reported_by="farmer-1")
+    if first[0] == "farm record":
+        await _farm_record(world, _days_ago(2), _local_noon(2))
+    wrote, waits = (
+        [],
+        (
+            "SELECT count(*) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0"
+            " AND datname = current_database()"
+        ),
+    )
+
+    def meets_the_other(module, name):
+        goes_on = getattr(module, name)
+
+        async def wrapped(*args, **kwargs):
+            wrote.append(name)
+            for _ in range(200):
+                if len(wrote) == 2 or await world.admin.fetchval(waits):
+                    break
+                await asyncio.sleep(0.05)
+            else:
+                raise AssertionError("the other one neither wrote nor waited")
+            return await goes_on(*args, **kwargs)
+
+        monkeypatch.setattr(module, name, wrapped)
+
+    meets_the_other(route, "carry_entry")
+    meets_the_other(world.rt, "_recompute_past_chain")
+    tasks = [asyncio.create_task(_writes_a_days_water(world, first[0], _days_ago(first[1])))]
+    while not wrote and not tasks[0].done():
+        await asyncio.sleep(0.02)
+    tasks.append(asyncio.create_task(_writes_a_days_water(world, second[0], _days_ago(second[1]))))
+    done = await asyncio.gather(*tasks, return_exceptions=True)
+    assert not [out for out in done if isinstance(out, BaseException)], done
+    # Each balance is the one its figures give on the day before: neither missed the other.
+    rows = await world.admin.fetch(
+        "SELECT ledger_date, depletion_mm, COALESCE(irrigation_mm, 0) AS mm FROM water_ledger"
+        " WHERE field_id = $1 AND ledger_date BETWEEN $2 AND $3 ORDER BY ledger_date",
+        world.field_id,
+        _days_ago(3),
+        _days_ago(1),
+    )
+    assert rows[1]["mm"] > 0
+    assert rows[0]["depletion_mm"] == (20.0 if "balance" in (first[0], second[0]) else 35.0)
+    for before, row in zip(rows, rows[1:], strict=False):
+        gives = max(before["depletion_mm"] + 6.0 - row["mm"], 0.0)
+        assert row["depletion_mm"] == pytest.approx(gives, abs=0.02)

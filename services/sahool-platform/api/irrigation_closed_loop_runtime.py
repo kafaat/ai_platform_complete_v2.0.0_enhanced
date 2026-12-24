@@ -41,7 +41,7 @@ from api.canonical_as_applied_irrigation import (
 from api.event_bus import EventSource
 from api.persisted_canonical_repositories import decode_jsonb
 from api.water_ledger_auto import AUTO_CREATED_BY
-from api.water_ledger_compute import hold_until_next_pass, ledger_timezone
+from api.water_ledger_compute import hold_until_next_pass, ledger_timezone, lock_field_ledger
 from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
 
 _logger = logging.getLogger(__name__)
@@ -509,6 +509,7 @@ async def book_verified_irrigation(
         return out
     infiltrated = float(gross_depth_mm) * efficiency
     out["infiltrated_depth_mm"] = infiltrated
+    await lock_field_ledger(conn, field_id)
     stored = await conn.fetchval(
         _VERIFIED_REPORT_UPSERT_SQL, field_id, ledger_date, infiltrated, AUTO_CREATED_BY, reporter
     )

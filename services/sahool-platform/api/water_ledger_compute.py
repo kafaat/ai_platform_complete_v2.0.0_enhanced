@@ -439,9 +439,18 @@ def ledger_today() -> _dt.date:
     return _dt.datetime.now(ZoneInfo(ledger_timezone())).date()
 
 
+async def lock_field_ledger(conn, field_id: str) -> None:
+    """Hold the field's ledger until the transaction ends. Taken before a write that goes on into
+    other days: each starts from its own day, so two of them could wait for each other."""
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"water-ledger:days:{field_id}"
+    )
+
+
 async def day_before_entry(conn, *, field_id: str, entry: dict, columns):
     """The day as it is before the entry, locked until the entry is carried. ``None`` when it has
     no row, or when the entry is not one that :func:`carry_changed_day` carries."""
+    await lock_field_ledger(conn, field_id)
     if entry["depletion_mm"] is not None or _CARRIED_COLUMNS.isdisjoint(columns):
         return None
     rows = await conn.fetch(
@@ -598,6 +607,7 @@ async def catch_up_past_days(conn, *, field_id: str) -> list[str]:
     if not updates and not unreached:
         return []
     # Again under lock: a person may have written to one of the days since.
+    await lock_field_ledger(conn, field_id)
     first = min([u["ledger_date"] for u in updates] + [day for day, _note in unreached])
     await conn.fetch(_PAST_CHAIN_SQL, field_id, first, today)
     updates, unreached = await plan()
@@ -833,6 +843,7 @@ async def project_farm_water_to_ledger(
     """
     day = parse_ledger_date(record_date)
     await conn.execute(FARM_WATER_DAY_LOCK_SQL, farm_water_day_lock_key(tenant_id, field_id, day))
+    await lock_field_ledger(conn, field_id)
     row = await conn.fetchrow(FARM_WATER_DAY_SQL, tenant_id, field_id, day, ledger_timezone())
     base = {"ledger_date": day.isoformat(), "source": IRRIGATION_SOURCE_FARM_LEDGER}
     records = int(row["records"] or 0) if row else 0

@@ -404,8 +404,9 @@ _SAME_DEPTH_MM = 0.005
 #: When this tenant's ledger began to keep the time of a report. ``created_at`` of a day whose
 #: total a person reported is when they reported it only since then; in an older row it is when
 #: the row was opened, usually by the day's first pass, before any of its water. The setting is
-#: written once, with the first entry a person makes through this code, and only its own
-#: ``created_at`` counts.
+#: written once, by the first pass of the worker, or with a person's first entry when that comes
+#: before it, and only its own ``created_at`` counts. It says when this code began to run, which is
+#: one moment for all the tenant's fields, so whatever writes it first writes it for all of them.
 REPORT_TIMES_SETTING = "water_report_times_since"
 _REPORT_TIMES_SQL = (
     "SELECT s.created_at FROM fields f JOIN settings s ON s.tenant_id = f.tenant_id"
@@ -413,15 +414,29 @@ _REPORT_TIMES_SQL = (
 )
 _KEEP_REPORT_TIMES_SQL = (
     "INSERT INTO settings (setting_id, tenant_id, scope, key, updated_by, created_at, updated_at)"
-    " SELECT 'set_' || substr(md5(tenant_id::text || $2), 1, 32), tenant_id, 'irrigation', $2,"
-    " $3, now(), now() FROM fields WHERE field_id = $1"
+    " SELECT 'set_' || substr(md5(tenant_id::text || $1), 1, 32), tenant_id, 'irrigation', $1,"
+    " $2, now(), now() FROM ({tenants}) t"
     " ON CONFLICT (tenant_id, scope, key) DO NOTHING"
+)
+_TENANT_OF_FIELD_SQL = "SELECT tenant_id FROM fields WHERE field_id = $3"
+#: In one order, so that two passes at once wait for each other and never both ways.
+_TENANTS_WITH_FIELDS_SQL = (
+    "SELECT DISTINCT tenant_id FROM fields WHERE tenant_id IS NOT NULL ORDER BY tenant_id"
 )
 
 
-async def keep_report_times(conn, field_id: str) -> None:
-    """From now on ``created_at`` of a reported day is the time of the report."""
-    await conn.execute(_KEEP_REPORT_TIMES_SQL, field_id, REPORT_TIMES_SETTING, AUTO_CREATED_BY)
+async def keep_report_times(conn, field_id: str | None = None) -> None:
+    """From now on ``created_at`` of a reported day is the time of the report.
+
+    For the tenant of ``field_id``; without one, for every tenant the connection can see.
+    """
+    tenants = _TENANTS_WITH_FIELDS_SQL if field_id is None else _TENANT_OF_FIELD_SQL
+    await conn.execute(
+        _KEEP_REPORT_TIMES_SQL.format(tenants=tenants),
+        REPORT_TIMES_SETTING,
+        AUTO_CREATED_BY,
+        *(() if field_id is None else (field_id,)),
+    )
 
 
 def ledger_anchor(rows) -> tuple[_dt.date | None, _dt.datetime | None, list[str]]:

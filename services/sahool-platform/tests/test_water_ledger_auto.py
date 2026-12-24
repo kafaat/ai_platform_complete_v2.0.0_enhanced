@@ -1201,6 +1201,58 @@ def test_a_day_after_skipped_ones_is_estimated_again_with_their_water():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("said", "runs", "depletion", "says"),
+    [
+        # Nobody recorded water on the skipped day, whatever the row said of it before.
+        ("missing_days_irrigation_volume_untracked", {}, 15.0, ["irrigation_unobserved"]),
+        # A run of 4 mm beside one without a volume: the 4 count, and the rest stays unknown.
+        (
+            "missing_days_irrigation_unobserved",
+            {2: (4.0, 1)},
+            11.0,
+            ["irrigation_volume_untracked"],
+        ),
+        ("missing_days_irrigation_unobserved", {2: (4.0, 0)}, 11.0, []),
+    ],
+)
+def test_a_day_after_skipped_ones_says_what_is_not_known_of_them(said, runs, depletion, says):
+    gap = "missing_days_consumption_estimated"
+    rows = [_past_day(1, 5.0, _START), _past_day(3, 15.0, gap, said)]
+    rebuilt, _unreached, _updates = _caught_up(rows, runs)
+    decision = ";".join([gap, *(f"missing_days_{note}" for note in says)])
+    assert rebuilt == {3: (depletion, f"auto:{decision}")}
+
+
+@pytest.mark.unit
+def test_a_balance_two_hundredths_off_is_another_one_and_a_rounding_is_not():
+    for stored, rebuilt in ((10.01, {}), (9.99, {}), (10.02, {2: (10.0, "auto:daily_balance")})):
+        assert _caught_up([_past_day(1, 5.0, _START), _past_day(2, stored)])[0] == rebuilt
+
+
+@pytest.mark.unit
+def test_a_day_that_only_got_its_flag_back_moves_no_balance_after_it():
+    """Day 2 is written for its flag, a rounding away. Day 3 cannot be computed, and need not be."""
+    rows = [
+        _past_day(1, 5.0, _START),
+        _past_day(2, 10.01, "irrigation_unobserved"),
+        {**_past_day(3, 15.0), "taw_mm": None},
+    ]
+    rebuilt, unreached, _updates = _caught_up(rows, {2: (0.0, 0)})
+    assert rebuilt == {2: (10.0, "auto:daily_balance")} and unreached == []
+
+
+@pytest.mark.unit
+def test_what_rests_on_a_balance_of_unknown_direction_keeps_its_flag():
+    """Day 2 cannot be computed again, and may be too low. Its water is recorded all the same."""
+    lost = {**_past_day(2, 10.0, "depletion_direction_unknown"), "taw_mm": None}
+    rows = [_past_day(1, 5.0, _START), lost, _past_day(3, 15.0, _INHERITED)]
+    assert _caught_up(rows) == ({}, [], [])
+    known = {**_past_day(2, 10.0), "taw_mm": None}
+    assert _caught_up([rows[0], known, rows[2]])[0] == {3: (15.0, "auto:daily_balance")}
+
+
+@pytest.mark.unit
 def test_a_day_with_booked_or_farm_water_does_not_get_its_runs_as_well():
     booked = _past_day(2, 4.0, mm=6.0, reporter="as_applied:" + "a" * 64)
     farm = {**_past_day(3, 2.0, mm=7.0), "irrigation_source": "farm_ledger"}
