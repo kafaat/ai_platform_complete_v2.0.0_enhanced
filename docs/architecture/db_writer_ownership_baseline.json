@@ -79,7 +79,6 @@
       "soil_readings::sahool-platform",
       "soil_reclamation_assessments::sahool-platform",
       "soil_reclamation_economics::sahool-platform",
-      "soil_regional_calibrations::sahool-platform",
       "soil_runtime_certification_evidence::sahool-platform",
       "soil_runtime_certification_runs::sahool-platform",
       "soil_salinity_products::sahool-platform",
@@ -454,6 +453,7 @@
       },
       "soil_regional_calibrations": {
         "measured_readers": [
+          "sahool-platform",
           "soil-service"
         ],
         "table_name_value_sites": [
@@ -802,12 +802,6 @@
         "table_name_value_sites": [
           "services/sahool-platform/api/phase9_autonomous_farm_os.py"
         ]
-      },
-      "canonical_as_applied_irrigation_truths": {
-        "measured_writers": [
-          "sahool-platform"
-        ],
-        "table_name_value_sites": []
       },
       "canonical_root_zone_profiles": {
         "measured_writers": [

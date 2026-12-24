@@ -18189,7 +18189,8 @@
       "code_readers": [
         "services/sahool-platform/api/phase_runtime_workers.py",
         "services/sahool-platform/api/routers/fields.py",
-        "services/sahool-platform/api/routers/irrigation.py"
+        "services/sahool-platform/api/routers/irrigation.py",
+        "services/sahool-platform/api/water_ledger_inputs.py"
       ],
       "code_writers": [
         "services/sahool-platform/api/routers/irrigation.py"
@@ -22312,6 +22313,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/water_ledger_inputs.py",
         "services/soil-service/p4_measurements.py",
         "services/soil-service/soil_store.py",
         "services/soil-service/test_p4_owner_measurement_pg.py",
@@ -22350,6 +22352,7 @@
       "code_readers": [
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/freshness_store.py",
+        "services/sahool-platform/api/water_ledger_inputs.py",
         "services/soil-service/p1_store.py",
         "services/soil-service/p4_measurements.py",
         "services/soil-service/soil_store.py",
@@ -22685,7 +22688,10 @@
     },
     {
       "code_readers": [
-        "services/soil-service/p4_store.py"
+        "services/sahool-platform/api/water_ledger_inputs.py",
+        "services/soil-service/p4_store.py",
+        "services/soil-service/routers/p5_certification.py",
+        "services/soil-service/test_soil_sensor_calibration_live_pg.py"
       ],
       "code_writers": [],
       "created_in": "v165_soil_p5_validation_calibration_certification.sql",
@@ -23463,6 +23469,7 @@
         "services/sahool-platform/api/routers/water_twin.py",
         "services/sahool-platform/api/water_ledger_auto.py",
         "services/sahool-platform/api/water_ledger_compute.py",
+        "services/sahool-platform/api/water_ledger_inputs.py",
         "services/sahool-platform/core/farm_operations_ledger.py",
         "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
         "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",

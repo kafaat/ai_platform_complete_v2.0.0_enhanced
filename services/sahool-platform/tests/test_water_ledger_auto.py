@@ -300,6 +300,8 @@ def test_confidence_is_derived_from_the_notes_not_from_a_second_list():
         "missing_days_consumption_estimated",
         "missing_days_irrigation_unobserved",
         "missing_days_irrigation_volume_untracked",
+        # emitted through ``calibrated_sensor_notes`` (water_ledger_inputs)
+        "calibrated_day_rain_unknown",
     }, "علَمٌ في المجموعة لا تُصدِره الدالّة — حراسةٌ على لا شيء"
 
 

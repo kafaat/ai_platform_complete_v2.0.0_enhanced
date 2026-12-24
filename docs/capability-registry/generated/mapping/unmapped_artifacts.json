@@ -7708,10 +7708,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/water_ledger_inputs.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/water_twin.py",
     "kind": "backend"
   },
@@ -10452,10 +10448,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_water_ledger_inputs.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_water_twin_sensor_join.py",
     "kind": "tests"
   },
@@ -10756,6 +10748,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/sensor_calibration.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/soil_science.py",
     "kind": "backend"
   },
@@ -10957,6 +10953,10 @@
   },
   {
     "path": "services/soil-service/test_soil_router_decomposition_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_sensor_calibration_live_pg.py",
     "kind": "tests"
   },
   {
@@ -15064,6 +15064,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_soil_moisture_calibration_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_soil_moisture_eligibility_policy.py",
     "kind": "tests"
   },
@@ -15089,6 +15093,10 @@
   },
   {
     "path": "tests_v9/test_soil_script_entrypoint.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_soil_sensor_calibration.py",
     "kind": "tests"
   },
   {
@@ -15545,6 +15553,10 @@
   },
   {
     "path": "tests_v9/test_water_ledger_age_limit.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_water_ledger_calibrated_sensor_live_pg.py",
     "kind": "tests"
   },
   {

@@ -188,7 +188,7 @@
     },
     {
       "path": "services/sahool-platform/api/phase_runtime_workers.py",
-      "sha256": "0509b6436b82bb2bb6f7bc9679089f88209c75d61e507a06b11ac3d28a3b6fe9"
+      "sha256": "66b19f0d69624204c977d5b79a8ada343f959364f9936eaf3936b533e5edde9b"
     },
     {
       "path": "services/sahool-platform/api/platform_runtime.py",
@@ -252,7 +252,7 @@
     },
     {
       "path": "services/soil-service/p4_store.py",
-      "sha256": "4ae6b7c1e2e19e84e4af6f230448392982fb66ae2ccf516595125ab298b317b8"
+      "sha256": "20ea974b6d7adbd9a4d14043704e224026431676fee4932b62398450368a088b"
     },
     {
       "path": "services/soil-service/p5_history.py",
@@ -261,6 +261,10 @@
     {
       "path": "services/soil-service/plan_copy_store.py",
       "sha256": "3e21741cc83d05bae0a945dc0d4d62a1fd95494e4dbf70f0a09f41abbb477fc2"
+    },
+    {
+      "path": "services/soil-service/routers/p5_certification.py",
+      "sha256": "14fa7fd00f0339a7fcecc01d1a6bf4ae82158c35ab05292d513401549bad5fb3"
     },
     {
       "path": "services/soil-service/soil_store.py",
@@ -294,8 +298,8 @@
     "services/raster-service/cache_invalidation_worker.py:126",
     "services/sahool-platform/api/phase_runtime_store.py:100",
     "services/sahool-platform/api/phase_runtime_store.py:101",
-    "services/sahool-platform/api/phase_runtime_workers.py:60",
     "services/sahool-platform/api/phase_runtime_workers.py:61",
+    "services/sahool-platform/api/phase_runtime_workers.py:62",
     "services/sahool-platform/workers/canonical_execution_learning_worker.py:204",
     "services/soil-service/p1_store.py:11",
     "services/soil-service/p2_store.py:32",

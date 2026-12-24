@@ -1628,7 +1628,8 @@ jobs:
             services/soil-service/test_soil_p5_history.py \
             services/soil-service/test_p4_owner_measurement_pg.py \
             services/soil-service/test_soil_p5_dataset_readback.py \
-            services/soil-service/test_soil_p4_learning_owner.py
+            services/soil-service/test_soil_p4_learning_owner.py \
+            services/soil-service/test_soil_sensor_calibration_live_pg.py
       - name: IRR-F01 fresh-schema certification (Gate A + Gate B1)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
@@ -1851,6 +1852,31 @@ jobs:
           WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_water_ledger_et0_provenance_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # SM-01..08: the approved soil-moisture calibration reaches the platform's water ledger through
+      # the real worker, as the restricted role. These files skip without a database, so the step
+      # fails on any skip (the market MCP pattern) instead of passing green on nothing.
+      - name: Soil moisture calibration into the water ledger (SM-01..08, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          SOIL_CALIBRATION_CERTIFICATION_REQUIRED: "1"
+          # The worker test's harness module reads its own switch; it must be strict here too.
+          WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: |
+          pytest -v -m integration -rs --cov=services --cov-config=config/coverage-live-integration.rc \
+            --cov-append --cov-report= \
+            tests_v9/test_soil_moisture_calibration_live_pg.py \
+            tests_v9/test_water_ledger_calibrated_sensor_live_pg.py \
+            --junitxml="$RUNNER_TEMP/soil-calibration.xml"
+          python - "$RUNNER_TEMP/soil-calibration.xml" <<'PYRESULT'
+          import sys
+          from xml.etree import ElementTree
+
+          cases = ElementTree.parse(sys.argv[1]).findall(".//testcase")
+          if not cases or any(case.find("skipped") is not None for case in cases):
+              raise SystemExit("Soil calibration certification requires executed tests without skips")
+          PYRESULT
       # F-D04 (v288): a model promotion writes its serving alias pending_external_ack, never
       # active, and the model worker claims each promotion once (requested | blocked | skipped),
       # so the default disabled configuration does not re-pick it every cycle. Real writer on a

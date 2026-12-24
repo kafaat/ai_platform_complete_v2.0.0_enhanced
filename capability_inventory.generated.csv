@@ -783,6 +783,7 @@ soil-service.soil.calibrations.build,command,soil-service,POST /v1/soil/calibrat
 soil-service.soil.calibrations.calibration_id,command,soil-service,POST /v1/soil/calibrations/{calibration_id}/evaluate,frontend,route,False
 soil-service.soil.cutover.readiness,query,soil-service,GET /v1/soil/cutover/readiness,frontend,route,False
 soil-service.soil.decode.modbus,command,soil-service,POST /v1/soil/decode/modbus,frontend,route,False
+soil-service.soil.fields.field_id,command,soil-service,POST /v1/soil/fields/{field_id}/sensor-calibrations|POST /v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve,frontend,route,False
 soil-service.soil.ingest,command,soil-service,POST /v1/soil/ingest,frontend,route,False
 soil-service.soil.irrigation-water.samples,command,soil-service,POST /v1/soil/irrigation-water/samples,frontend,route,False
 soil-service.soil.irrigation-water.sources,query,soil-service,GET /v1/soil/irrigation-water/sources/{source_id}/profile,frontend,route,False

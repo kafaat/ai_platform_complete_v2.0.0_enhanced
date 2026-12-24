@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import json
+import uuid
+from datetime import UTC, datetime
+
 import main
 import p4_store
+import sensor_calibration
 from fastapi import APIRouter, Header, HTTPException
 from p5_certification import build_calibration, build_learning_manifest, certify, evaluate_promotion
 from pydantic import ValidationError
@@ -295,3 +300,101 @@ async def _evaluate_owner_calibration(artifact, t):
     return evaluate_promotion(artifact, source_records=rows, owner_records=rows).model_dump(
         mode="json"
     )
+
+
+# ─── SM-03: field calibration of a soil-moisture probe (candidate, then approved) ───────────────
+# Stored in soil_regional_calibrations (v165) under product_type soil_moisture_sensor_linear, one
+# row per version: approving writes a new approved row and leaves the candidate as it was. The
+# platform's water balance applies only an approved version (api/water_ledger_inputs.py).
+
+
+async def _sensor_calibration(calibration_id: str, tenant_id: str):
+    async with main._pool.acquire() as conn, conn.transaction():
+        await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant_id)
+        row = await conn.fetchrow(
+            "SELECT field_id, status, payload FROM soil_regional_calibrations"
+            " WHERE calibration_id=$1 AND tenant_id=$2 AND product_type=$3",
+            calibration_id,
+            tenant_id,
+            sensor_calibration.PRODUCT_TYPE,
+        )
+    if row is None:
+        return None
+    payload = row["payload"]
+    return json.loads(payload) if isinstance(payload, str) else payload
+
+
+async def _save_sensor_calibration(
+    t: str, record: dict, governorate: str, *, insert_only: bool = False
+):
+    return await p4_store.save(
+        main._pool,
+        table="soil_regional_calibrations",
+        id_column="calibration_id",
+        record_id=record["calibration_id"],
+        tenant_id=t,
+        field_id=record["field_id"],
+        extra={
+            "governorate": governorate,
+            "crop": None,
+            "product_type": sensor_calibration.PRODUCT_TYPE,
+            "status": record["status"],
+        },
+        payload={**record, "governorate": governorate},
+        insert_only=insert_only,
+    )
+
+
+@router.post("/v1/soil/fields/{field_id}/sensor-calibrations", status_code=201)
+async def build_sensor_calibration(field_id: str, payload: dict, x_agent_token: str = Header(None)):
+    """Fit a candidate from oven-dry reference samples taken beside the probe."""
+    t = await _ctx(field_id, x_agent_token)
+    try:
+        record = sensor_calibration.candidate(
+            calibration_id="smc_" + uuid.uuid4().hex[:20],
+            field_id=field_id,
+            request=payload,
+            now=datetime.now(UTC),
+        )
+    except sensor_calibration.CalibrationRefused as exc:
+        raise HTTPException(422, exc.code) from exc
+    return await _save_sensor_calibration(t, record, str(payload.get("governorate") or "field"))
+
+
+@router.post(
+    "/v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve", status_code=201
+)
+async def approve_sensor_calibration(
+    field_id: str, calibration_id: str, payload: dict, x_agent_token: str = Header(None)
+):
+    """A specialist approves a candidate for a validity window; a new approved row is written."""
+    t = await _ctx(field_id, x_agent_token)
+    stored = await _sensor_calibration(calibration_id, t)
+    if stored is None or stored.get("field_id") != field_id:
+        raise HTTPException(404, "calibration not found")
+    if stored.get("status") == "candidate" and (
+        await _sensor_calibration(sensor_calibration.approved_id(calibration_id), t)
+    ):
+        # Already approved: say so before judging the new request's window (the insert below
+        # is what decides a concurrent pair).
+        raise HTTPException(409, "candidate_already_approved")
+    try:
+        record = sensor_calibration.approved(
+            stored,
+            approved_by=payload.get("approved_by"),
+            valid_from=payload.get("valid_from"),
+            valid_until=payload.get("valid_until"),
+            now=datetime.now(UTC),
+        )
+    except sensor_calibration.CalibrationRefused as exc:
+        raise HTTPException(422, exc.code) from exc
+    record["calibration_id"] = sensor_calibration.approved_id(calibration_id)
+    # Approved once. The row's id derives from the candidate's and the INSERT does nothing on
+    # conflict, so the database decides: of two approvals, sequential or concurrent, only the
+    # first writes; the other is refused. (A read-then-write check let both through, #2006 N1.)
+    saved = await _save_sensor_calibration(
+        t, record, str(stored.get("governorate") or "field"), insert_only=True
+    )
+    if saved is None:
+        raise HTTPException(409, "candidate_already_approved")
+    return saved

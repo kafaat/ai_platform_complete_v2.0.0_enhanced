@@ -9776,7 +9776,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 37,
+    "line": 42,
     "method": "POST",
     "path": "/v1/fields/{field_id}/soil/validations",
     "handler": "create_validation",
@@ -9785,7 +9785,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 52,
+    "line": 57,
     "method": "POST",
     "path": "/v1/soil/calibrations/build",
     "handler": "create_calibration",
@@ -9794,7 +9794,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 125,
+    "line": 130,
     "method": "POST",
     "path": "/v1/soil/calibrations/{calibration_id}/evaluate",
     "handler": "evaluate_calibration",
@@ -9803,7 +9803,7 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 154,
+    "line": 159,
     "method": "POST",
     "path": "/v1/soil/production-certifications",
     "handler": "create_certification",
@@ -9812,10 +9812,28 @@
   {
     "service": "soil-service",
     "file": "services/soil-service/routers/p5_certification.py",
-    "line": 179,
+    "line": 184,
     "method": "POST",
     "path": "/v1/soil/learning-datasets",
     "handler": "create_learning_dataset",
+    "classification": "versioned"
+  },
+  {
+    "service": "soil-service",
+    "file": "services/soil-service/routers/p5_certification.py",
+    "line": 346,
+    "method": "POST",
+    "path": "/v1/soil/fields/{field_id}/sensor-calibrations",
+    "handler": "build_sensor_calibration",
+    "classification": "versioned"
+  },
+  {
+    "service": "soil-service",
+    "file": "services/soil-service/routers/p5_certification.py",
+    "line": 364,
+    "method": "POST",
+    "path": "/v1/soil/fields/{field_id}/sensor-calibrations/{calibration_id}/approve",
+    "handler": "approve_sensor_calibration",
     "classification": "versioned"
   },
   {

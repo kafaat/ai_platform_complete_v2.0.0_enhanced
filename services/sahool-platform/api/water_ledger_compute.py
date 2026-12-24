@@ -378,7 +378,12 @@ async def _refresh_farm_chain(conn, *, field_id, booked_date, today):
     from api.irrigation_closed_loop_runtime import _recompute_past_chain
 
     return await _recompute_past_chain(
-        conn, field_id=field_id, booked_date=booked_date, today=today
+        conn,
+        field_id=field_id,
+        booked_date=booked_date,
+        today=today,
+        water_at=None,  # a farm record has a day and no time: it ends the next day's anchor
+        water_ref=IRRIGATION_SOURCE_FARM_LEDGER,
     )
 
 

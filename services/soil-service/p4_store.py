@@ -43,7 +43,10 @@ async def save(
     field_id: str,
     payload: dict,
     extra: dict | None = None,
+    insert_only: bool = False,
 ):
+    """Upsert a product row; with ``insert_only`` an existing id is left as it is and None is
+    returned, so the first writer wins in one statement (no check-then-write race)."""
     extra = extra or {}
     _validate_write(_PRODUCTS, table, id_column, extra)
     async with pool.acquire() as conn:
@@ -56,8 +59,11 @@ async def save(
                 + [json.dumps(payload, default=str)]
             )
             ph = ",".join(f"${i}" for i in range(1, len(vals) + 1))
-            sql = f"INSERT INTO {table} ({','.join(cols)}) VALUES ({ph}) ON CONFLICT ({id_column}) DO UPDATE SET payload=EXCLUDED.payload RETURNING payload"
+            conflict = "DO NOTHING" if insert_only else "DO UPDATE SET payload=EXCLUDED.payload"
+            sql = f"INSERT INTO {table} ({','.join(cols)}) VALUES ({ph}) ON CONFLICT ({id_column}) {conflict} RETURNING payload"
             row = await conn.fetchrow(sql, *vals)
+            if row is None:
+                return None
             return json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
 
 
