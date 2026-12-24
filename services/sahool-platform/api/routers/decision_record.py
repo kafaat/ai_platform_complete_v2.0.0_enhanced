@@ -388,10 +388,10 @@ async def record_decision(
     service_payload = AdviceChecked(service_payload)
     mode = get_platform_decision_sor_mode()
     if mode.strict_decision_service_required:
-        async with farm_scope.on_granted_farm(user, field_id=req.field_id):
-            service_result = await _mirror_decision_to_service(
-                service_payload, tenant_id=str(user.tenant_id)
-            )
+        await farm_scope.refuse_ungranted_write(user, field_id=req.field_id)
+        service_result = await _mirror_decision_to_service(
+            service_payload, tenant_id=str(user.tenant_id)
+        )
         if not owner_write_confirmed(service_result, decision_id=did, tenant=str(user.tenant_id)):
             raise HTTPException(
                 status_code=503, detail="decision-service لم يثبت كتابة القرار السلطوية"
@@ -533,10 +533,10 @@ async def record_outcome(
     }
     mode = get_platform_decision_sor_mode()
     if mode.strict_decision_service_required:
-        async with farm_scope.on_granted_farm(user, req.decision_id and did, req.field_id):
-            service_result = await _mirror_outcome_to_service(
-                service_payload, tenant_id=str(user.tenant_id)
-            )
+        await farm_scope.refuse_ungranted_write(user, req.decision_id and did, req.field_id)
+        service_result = await _mirror_outcome_to_service(
+            service_payload, tenant_id=str(user.tenant_id)
+        )
         if not owner_write_confirmed(service_result, decision_id=did, tenant=str(user.tenant_id)):
             raise HTTPException(
                 status_code=503, detail="decision-service لم يثبت كتابة النتيجة السلطوية"

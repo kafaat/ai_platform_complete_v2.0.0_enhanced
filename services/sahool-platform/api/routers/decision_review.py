@@ -37,8 +37,11 @@ _ENGINE_DOWN_CODES = {502, 503, 504}
 _REVIEW_STATES = {"approve": "approved", "reject": "rejected"}
 
 
-def _reraise(exc: HTTPException, unavailable: str):
-    """decision-service down → 503 with ``unavailable``; its own refusals propagate verbatim."""
+def _reraise(exc: HTTPException, unavailable: str, user=None, missing: str = ""):
+    """decision-service down → 503 with ``unavailable``; its own refusals propagate verbatim
+    (``missing``: except that another decision's row is not found, for a scoped ``user``)."""
+    if missing:
+        farm_scope.refuse_mismatch(user, exc, missing)
     if exc.status_code in _ENGINE_DOWN_CODES and not exc.headers:  # headers: our own Retry-After
         raise HTTPException(status_code=503, detail=unavailable) from exc
     raise exc
@@ -334,7 +337,8 @@ async def authorize_execution_plan_dispatch(
             authorized_by=user.user_id,
         )
     except HTTPException as exc:
-        _reraise(exc, "decision-service dispatch authorization unavailable")
+        unavailable = "decision-service dispatch authorization unavailable"
+        _reraise(exc, unavailable, user, "execution plan not found")
     require_authoritative_response(
         # A caller without a tenant has nothing a receipt can be bound to: fail closed.
         result if user.tenant_id else None,
@@ -384,7 +388,8 @@ async def create_authorized_execution_request(
             requested_by=user.user_id,
         )
     except HTTPException as exc:
-        _reraise(exc, "decision-service execution unavailable")
+        unavailable = "decision-service execution unavailable"
+        _reraise(exc, unavailable, user, "dispatch authorization not found")
     require_authoritative_response(
         result,
         tenant_id=str(user.tenant_id),
@@ -445,7 +450,8 @@ async def verify_execution_outcome_boundary(
             verified_by=user.user_id,
         )
     except HTTPException as exc:
-        _reraise(exc, "decision-service outcome verification unavailable")
+        unavailable = "decision-service outcome verification unavailable"
+        _reraise(exc, unavailable, user, "terminal execution request not found")
     require_authoritative_response(
         result if user.tenant_id else None,
         tenant_id=str(user.tenant_id),

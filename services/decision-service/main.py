@@ -1394,12 +1394,15 @@ async def learning_summary(
     }
 
 
+NO_NUL = r"^[^\x00]*$"  # PostgreSQL text has no NUL: 422, not the store's 500
+
+
 @app.get("/v1/decisions")
 async def list_decisions(
-    field_id: str | None = None,
-    decision_type: str | None = None,
+    field_id: str | None = Query(None, pattern=NO_NUL),
+    decision_type: str | None = Query(None, pattern=NO_NUL),
     limit: int = Query(50, ge=1, le=200),
-    outcome_id: str | None = None,
+    outcome_id: str | None = Query(None, pattern=NO_NUL),
     x_tenant_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
     """``outcome_id``: only the decision that outcome is of. It is named back in the answer, so a

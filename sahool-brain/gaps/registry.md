@@ -11337,3 +11337,9 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **الحالة:** open — مُنفَّذ في الشيفرة على فرع محلّيّ غير مدموج، والمفتاح مطفأ، ولم يُقَس في الإنتاج. المسارات وجوابُ كلٍّ منها في [ADR-0053](../../docs/adr/ADR-0053-signed-tenant-on-internal-paths-and-server-farm-scope.md).
 - **المصدر:** قياس مراجع [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038) على `d0eea6ed3`، والشاهد `tests_v9/test_farm_scope_decisions_live_pg.py`.
 - **يبقى مفتوحاً قبل تشغيل المفتاح:** جداول الريّ والصمّامات، و`recommendations`/`recommendation_outcomes`، وأدلّة المعايرة الإقليميّة، ودفتر المزامنة، وقصّ `decision-service` عند 200 قرار قبل سؤال المزرعة.
+
+## F180-N06 — تحديث ثانٍ 2026-12-24: قُرّاء الأحداث والاتّصال المُمسَك
+
+- **الحالة:** open — مُنفَّذ في الشيفرة على فرع غير مدموج، والمفتاح مطفأ، ولم يُقَس في الإنتاج.
+- **المصدر:** مراجعة `f41f525e4` (متابعة [#2038](https://github.com/kafaat/ai_platform_complete_v2.0.0_enhanced/pull/2038))، والشاهد `tests_v9/test_farm_scope_decisions_live_pg.py`.
+- **يبقى مفتوحاً أيضاً قبل تشغيل المفتاح:** قوائم الأحداث الفاشلة في `services/sahool-platform/api/routers/admin.py`، ومساحة العمل في `services/remote-sensing-workspace-bff/main.py`، وتاريخ الكيانات التي لا تُسمّي أحداثُها حقلاً، وأجوبة 409 التي تسبق مقارنة القرار في `decision-service`.

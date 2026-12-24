@@ -49,7 +49,6 @@ from __future__ import annotations
 
 import logging
 import os
-from contextlib import asynccontextmanager
 
 from core.authorization import Permission, authorize, farm_restriction
 from fastapi import HTTPException
@@ -268,12 +267,18 @@ async def insert_tenant_grants(conn, tenant_id: str, grants: list[tuple[str, str
 # Their tables carry tenant RLS only, and decision-service uses its own connection, so the caller's
 # farm is asked of the row's field, under the v287 policy on ``fields``. All of it is silent while
 # the operator flag is off, and for the owner. A read leaves out, or answers as missing, what is on
-# a farm that was not granted; a write is refused before its first row, its field locked until the
-# write is done. A row whose field cannot be resolved is the owner's.
+# a farm that was not granted; a write is refused before its first row, the platform's own with
+# its field locked until it is done. A row whose field cannot be resolved is the owner's.
 OWNER_PAGE = 200  # the longest page decision-service returns
 # decision-service's own answers for an unknown decision and outcome, as its client passes them on.
 DECISION_NOT_FOUND = {"detail": "decision not found"}
 OUTCOME_NOT_FOUND = {"detail": "verified outcome not found"}
+
+
+_NOT_SCOPED = (
+    "(current_setting('app.enforce_farm_scope', true) IS DISTINCT FROM 'on' "
+    "OR current_setting('app.current_role', true) = 'owner' OR "
+)
 
 
 def on_visible_field(row_field: str, more: str = "") -> str:
@@ -282,9 +287,7 @@ def on_visible_field(row_field: str, more: str = "") -> str:
     if "." not in row_field:  # inside the sub-select a bare field_id would be the field's own
         raise ValueError("row_field must be qualified")
     return (
-        "(current_setting('app.enforce_farm_scope', true) IS DISTINCT FROM 'on' "
-        "OR current_setting('app.current_role', true) = 'owner' "
-        f"OR EXISTS (SELECT 1 FROM fields seen WHERE seen.field_id = {row_field}{more}))"
+        f"{_NOT_SCOPED}EXISTS (SELECT 1 FROM fields seen WHERE seen.field_id = {row_field}{more}))"
     )
 
 
@@ -326,15 +329,17 @@ async def refuse_ungranted_field(conn, user, field_id: str | None, missing=None)
 
 async def decision_of_outcome(conn, user, decision_id: str | None, field_id: str | None):
     """The stored decision a new outcome names (None: it names none), after both farms were
-    asked: the decision's, and the field the outcome itself names."""
+    asked: the decision's, and the field the outcome itself names. An advisory decision is not
+    always stored: an outcome of one is on the field it names."""
     stored = None
     if decision_id:
         stored = await conn.fetchrow(
             "SELECT field_id, decision_value FROM decision_record WHERE decision_id = $1",
             decision_id,
         )
-        field = stored["field_id"] if stored is not None else None
-        await refuse_ungranted_field(conn, user, field, DECISION_NOT_FOUND)
+        if stored is not None or not field_id:
+            field = stored["field_id"] if stored is not None else None
+            await refuse_ungranted_field(conn, user, field, DECISION_NOT_FOUND)
     if field_id or not decision_id:
         await refuse_ungranted_field(conn, user, field_id)
     return stored
@@ -379,8 +384,10 @@ async def visible_rows(user, rows: list, field=lambda row: row.get("field_id")) 
     return rows if seen is None else [row for row in rows if field(row) in seen]
 
 
-# Entities whose history is a decision's or a manual irrigation's, and their row if visible.
+# Entities asked by their stored row, which says where they are now, and that row if visible.
 _VISIBLE_ENTITY = {
+    "field": "SELECT EXISTS (SELECT 1 FROM fields WHERE field_id = $1)",
+    "farm": "SELECT EXISTS (SELECT 1 FROM farms WHERE farm_id = $1)",
     "decision_record": "SELECT EXISTS (SELECT 1 FROM decision_record "
     f"WHERE decision_id = $1 AND {ON_VISIBLE_DECISION})",
     "outcome_record": "SELECT EXISTS (SELECT 1 FROM outcome_record "
@@ -392,19 +399,72 @@ _VISIBLE_ENTITY = {
 }
 
 
-async def visible_events(user, entity_type: str, entity_id: str, page: dict) -> dict:
-    """A page of an entity's history, without the events of a decision, its outcome, its dispatch
-    or a manual irrigation on a farm the caller was not given. The entity's stored row says which
-    field it is on now, as for its other reads; the page answers as for an unknown entity."""
+_NAMES_HIDDEN_FIELD = (
+    "payload->>'field_id' IS NOT NULL "
+    "AND NOT EXISTS (SELECT 1 FROM fields seen WHERE seen.field_id = payload->>'field_id')"
+)
+_HIDDEN_EVENT = (
+    "SELECT EXISTS (SELECT 1 FROM events "
+    f"WHERE entity_type = $1 AND entity_id = $2 AND {_NAMES_HIDDEN_FIELD})"
+)
+# Commands are found by id alone, whatever type was asked: so are the rows the id may be of.
+_HIDDEN_ID = (
+    "SELECT EXISTS (SELECT 1 FROM decision_record "
+    f"WHERE decision_id = $1 AND NOT {ON_VISIBLE_DECISION}) "
+    "OR EXISTS (SELECT 1 FROM outcome_record "
+    f"WHERE outcome_id = $1 AND NOT {ON_VISIBLE_OUTCOME}) "
+    "OR EXISTS (SELECT 1 FROM dispatch_decisions "
+    f"WHERE decision_id = $1 AND NOT {ON_VISIBLE_DISPATCH}) "
+    "OR EXISTS (SELECT 1 FROM irrigation_manual_executions "
+    f"WHERE execution_id::text = $1 AND NOT {ON_VISIBLE_MANUAL}) "
+    "OR EXISTS (SELECT 1 FROM commands "
+    "WHERE (payload->>'field_id' = $1 OR payload->>'entity_id' = $1) "
+    f"AND {_NAMES_HIDDEN_FIELD})"
+)
+
+
+async def history_visible(user, entity_type: str, entity_id: str, commands: bool = False) -> bool:
+    """Whether the caller may read the events of an entity (``commands``: and the commands that
+    name it): those of a field, a farm, a decision, its outcome, its dispatch or a manual
+    irrigation by its stored row, as its other reads; of any other entity by the fields its own
+    events name. What is hidden is answered as an unknown entity's."""
     from api import platform_runtime
 
-    visible = _VISIBLE_ENTITY.get(entity_type)
-    if visible is None or not _limited(user):
-        return page
+    if not _limited(user):
+        return True
     async with platform_runtime.tenant_connection(user) as conn:
-        if await conn.fetchval(visible, entity_id):
-            return page
-    return {**page, "events": [], "next_cursor": None}
+        if not user.farm_scope_loaded:  # v287 is not applied: the scope stays off
+            return True
+        visible = _VISIBLE_ENTITY.get(entity_type)
+        if visible is not None and not await conn.fetchval(visible, entity_id):
+            return False
+        if await conn.fetchval(_HIDDEN_EVENT, entity_type, entity_id):
+            return False
+        return not (commands and await conn.fetchval(_HIDDEN_ID, entity_id))
+
+
+def _linked(kind: str) -> str:
+    return _VISIBLE_ENTITY[kind].removeprefix("SELECT ").replace("$1", "lineage_link.ref_id")
+
+
+_ON_VISIBLE_COMMAND = on_visible_field("(commands.payload->>'field_id')")
+# A lineage link is on the farm of what it refers to. A reference with no row in the platform's
+# own tables is the owner's to link and to read.
+ON_VISIBLE_LINK = (
+    f"{_NOT_SCOPED}CASE lineage_link.ref_type "
+    f"WHEN 'decision' THEN {_linked('decision_record')} OR {_linked('dispatch_decision')} "
+    f"WHEN 'dispatch' THEN {_linked('dispatch_decision')} "
+    f"WHEN 'outcome' THEN {_linked('outcome_record')} "
+    f"WHEN 'execution' THEN {_linked('irrigation_manual_execution')} "
+    "OR EXISTS (SELECT 1 FROM execution_ledger "
+    f"WHERE ledger_id = lineage_link.ref_id AND {ON_VISIBLE_LEDGER}) "
+    "WHEN 'command' THEN EXISTS (SELECT 1 FROM commands "
+    "WHERE command_id::text = lineage_link.ref_id AND "
+    f"{_ON_VISIBLE_COMMAND}) END)"
+)
+LINK_IS_VISIBLE = (
+    f"SELECT {ON_VISIBLE_LINK} FROM (SELECT $1::text, $2::text) lineage_link (ref_type, ref_id)"
+)
 
 
 async def require_visible_fields(user, field_ids: list, missing: str = "field_not_found") -> None:
@@ -425,6 +485,8 @@ def visible_lineage(user, read):
     async def scoped(path, caller, params, **kwargs):
         result = dict(await read(path, caller, {**params, "limit": OWNER_PAGE}, **kwargs))
         limit, parent = params["limit"], (result.get("decision") or {}).get("field_id")
+        if any(len(result.get(k) or []) >= OWNER_PAGE for k in ("decisions", "outcomes")):
+            result["truncated"] = True  # the service's page was full: there may be more
         if result.get("decision") is not None:
             kept = await visible_rows(user, [result["decision"]])
             result["decision"] = kept[0] if kept else None
@@ -499,6 +561,17 @@ async def _decision_field(user, decision_id: str) -> str | None:
     return decision.get("field_id")
 
 
+async def _stored_decision(user, decision_id: str) -> dict | None:
+    """decision-service's row for ``decision_id``; None when it stores none."""
+    from urllib.parse import quote
+
+    from api.decision_service_client import read_decision_owner
+
+    path = f"/v1/decisions/{quote(decision_id, safe='')}/lineage"
+    result = await read_decision_owner(path, user, {"limit": 1}, decision_id=decision_id)
+    return result.get("decision")
+
+
 async def require_visible_decision(user, decision_id: str, stored: dict | None = None) -> None:
     """404 for a decision on a farm the caller was not given (``stored``: its row, if read)."""
     if _limited(user):
@@ -540,20 +613,26 @@ async def refuse_hidden_replay(user, outcome_id: str) -> None:
             raise HTTPException(409, "idempotency_key_in_use")
 
 
-@asynccontextmanager
-async def on_granted_farm(user, decision_id=None, field_id=None, outcome_id=None):
-    """Hold the row locks of the fields a write through decision-service is about, after asking
-    the scope: the stored decision's or outcome's field, the field the new row names, or both.
-    That service writes with its own connection and knows no farm scope: asked here, at the write,
-    and the field stays on its farm until it has answered. A new row that names nothing is
-    refused. Nothing is read or locked for the owner or with the flag off."""
+async def refuse_ungranted_write(user, decision_id=None, field_id=None, outcome_id=None) -> None:
+    """Ask the scope right before a write through decision-service, which knows none: for the
+    stored decision's or outcome's field, the field the new row names, or both. A new row that
+    names nothing is refused. Nothing is read or locked for the owner or with the flag off.
+
+    The field is locked while it is asked, so a move under way is waited for, and no platform
+    connection is held while the service answers: its client may need one itself (an advice
+    receipt), and requests that each hold one and wait for another use up the pool. A move or a
+    revoked grant that lands between this check and the service's commit leaves what the same
+    write made a moment earlier leaves; every next step is asked again."""
     from api import platform_runtime
 
     if not _limited(user):
-        yield
         return
     fields = []
-    if decision_id:
+    if decision_id and field_id:  # an outcome, whose advisory decision may not be stored
+        stored = await _stored_decision(user, decision_id)
+        if stored is not None:
+            fields.append((stored.get("field_id"), DECISION_NOT_FOUND))
+    elif decision_id:
         fields.append((await _decision_field(user, decision_id), DECISION_NOT_FOUND))
     if outcome_id:
         fields.append((await _outcome_field(user, outcome_id), OUTCOME_NOT_FOUND))
@@ -562,22 +641,37 @@ async def on_granted_farm(user, decision_id=None, field_id=None, outcome_id=None
     async with platform_runtime.tenant_connection(user) as conn:
         for field, missing in fields:
             await refuse_ungranted_field(conn, user, field, missing)
-        yield
 
 
 def granted(user, call, **about):
-    """``call`` made inside :func:`on_granted_farm`."""
+    """``call``, after :func:`refuse_ungranted_write`."""
 
     async def scoped(*args, **kwargs):
-        async with on_granted_farm(user, **about):
-            return await call(*args, **kwargs)
+        await refuse_ungranted_write(user, **about)
+        return await call(*args, **kwargs)
 
     return scoped
 
 
+_OF_ANOTHER_DECISION = {
+    "decision_id_mismatch",
+    "execution_plan_id_mismatch",
+    "dispatch_authorization_id_mismatch",
+}
+
+
+def refuse_mismatch(user, exc: HTTPException, missing: str) -> None:
+    """The service's not-found answer (``missing``) in place of its 409 for a plan, authorization
+    or request that is another decision's: the 409 tells that such a row exists."""
+    detail = exc.detail.get("detail") if isinstance(exc.detail, dict) else exc.detail
+    if _limited(user) and exc.status_code == 409 and detail in _OF_ANOTHER_DECISION:
+        raise HTTPException(404, {"detail": missing}) from exc
+
+
 def visible_queue(user, call):
     """The review queue without the decisions of farms the caller was not given. The service is
-    asked for its longest page, so that its cut is not made on the other farms' decisions."""
+    asked for its longest page, so that its cut is not made on the other farms' decisions; when
+    that page was full there may be more, and the answer says ``truncated``."""
     if not _limited(user):
         return call
 
@@ -586,7 +680,8 @@ def visible_queue(user, call):
         items = result.get("items")
         if not isinstance(items, list) or result.get("count") != len(items):
             return result  # the route refuses it
+        cut = {"truncated": True} if len(items) >= OWNER_PAGE else {}
         items = (await visible_rows(user, items))[:limit]
-        return {**result, "items": items, "count": len(items)}
+        return {**result, "items": items, "count": len(items), **cut}
 
     return scoped

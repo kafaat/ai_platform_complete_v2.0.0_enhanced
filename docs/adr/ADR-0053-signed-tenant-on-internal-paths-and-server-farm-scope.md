@@ -319,7 +319,8 @@ One rule, asked of the row's field in `api/farm_scope.py` with the checks this A
   one row that is not visible answers the route's own "not found";
 - a **write** follows `refuse_unwritable_field` (same lock of the field row, same `sc_field_writable`) before
   its first row: 404, the route's own, for a farm that was not granted, 403 `farm_access_denied` for a field
-  with no farm. When decision-service is the writer, the lock is held until it has answered;
+  with no farm. When decision-service is the writer, the field is asked right before the call and nothing is
+  held during it (see below);
 - a row whose field cannot be resolved is the owner's; the owner keeps every farm; with the switch off
   nothing is asked, locked or changed.
 
@@ -329,32 +330,59 @@ One rule, asked of the row's field in `api/farm_scope.py` with the checks this A
 | `POST .../manual-executions` (reserves nothing yet) | write, on the plan's field |
 | `POST .../manual-executions/{id}/transition` (approve books the well reservation, start, stop, cancel) | write, before the reservation |
 | `POST .../manual-executions/{id}/confirm` (settles the reservation), `/verify`, `/reconcile` | write, also on a replayed booking |
-| `GET /api/v1/decisions/review-queue` | list, from decision-service's longest page (200) |
+| `GET /api/v1/decisions/review-queue` | list, from decision-service's longest page (200); `truncated: true` when that page was full |
 | `GET /api/v1/decisions/{id}/agronomic-evidence` | one row |
 | `POST /api/v1/decisions/{id}/review` (approve, reject), `/execution-plan` | write; not found before its kind or the specialty it needs is told |
-| `POST /api/v1/execution-plans/{id}/authorize-dispatch` | write |
-| `POST /api/v1/dispatch-authorizations/{id}/execute` (first call and replay) | write; the water check before it is not asked about a field that is not visible |
-| `POST /api/v1/execution-requests/{id}/verify-outcome`, `POST /api/v1/outcomes/{id}/learning-attribution` | write |
-| `POST /api/v1/decision/record`, `POST /api/v1/outcome/record` (both stores) | write; a reused key of the other farm is 409 and names nothing |
+| `POST /api/v1/execution-plans/{id}/authorize-dispatch` | write; the plan of another decision is not found |
+| `POST /api/v1/dispatch-authorizations/{id}/execute` (first call and replay) | write; the same for an authorization; the water check before it is not asked about a field that is not visible |
+| `POST /api/v1/execution-requests/{id}/verify-outcome`, `POST /api/v1/outcomes/{id}/learning-attribution` | write; the same for a request |
+| `POST /api/v1/decision/record`, `POST /api/v1/outcome/record` (both stores) | write; a reused key of the other farm is 409 and names nothing; an outcome of a decision that is not stored (an advisory one) is on the field it names |
 | `GET /api/v1/decision/records`, `/decision/{id}/lineage`, `/field/{id}/lineage`, `/decision/{id}/explain` | list or one row (both stores) |
 | `POST /api/v1/decision/dispatch/execute`, `/dispatch/consume`, `POST /api/v1/decision/ledger` | write; the queue consumer takes only rows it may write |
 | `GET /api/v1/decision/dispatch/decisions`, `/dispatch/queue`, `/decision/ledger`, `/decision/impact`, `/decision/economics` | list; totals from the rows left |
 | `GET /api/v1/decision/learning`, `GET /api/v1/learning/calibration-dataset` | list; totals recomputed, no fingerprint of a cut set |
-| `GET /api/v1/learning/summary`, `/execution/feedback`, `/operations/summary`, `/fields/{id}/agronomic-replay`, `/fields/{id}/decision-confidence`, `GET /api/v1/events/{type}/{id}` | list; totals from the rows left |
+| `GET /api/v1/learning/summary`, `/execution/feedback`, `/operations/summary`, `/fields/{id}/agronomic-replay`, `/fields/{id}/decision-confidence` | list; totals from the rows left |
+| `GET /api/v1/events/{type}/{id}`, `GET /api/v1/lineage/{type}/{id}` | answered as an unknown entity's: a field, a farm, a decision, its outcome, its dispatch or a manual run by its stored row, any other entity by the `field_id` its events carry; the lineage also by the commands that name the id |
+| `GET /api/v1/fields/{id}/history` | list |
+| `POST /api/v1/lineage/link`, `GET /api/v1/lineage/{lineage_id}` (`FEATURE_UNIFIED_LINEAGE`) | each reference by its row; one with no row in the platform's tables is the owner's to link and to read |
 | `POST /api/v1/outcome/measure` | only runs that are visible are evidence |
 | `POST /api/v1/fields/{id}/irrigation-recommendation`, `/irrigation/mpc/recommendation`, `POST /api/v1/crop-twin/decision-candidate` | write, when they submit a decision |
 | `POST /api/v1/weather/recommendations/from-operation-plan` | write |
-| `GET /api/v1/evidence/map`, `/fields/{id}/twin`, `/fields/{id}/input-traceability`, `/fields/{id}/seasons/{id}/state` | already through `fields` or `seasons` (v287) |
+| `GET /api/v1/fields/{id}/unified-timeline`, `/evidence/map`, `/fields/{id}/twin`, `/fields/{id}/input-traceability`, `/fields/{id}/seasons/{id}/state` | already through `fields` or `seasons` (v287) |
+
+**Nothing is held while decision-service answers.** An earlier version kept the field's row locked, with its
+connection, until the service had answered. The service's client may itself read the platform's database (to
+verify an advice receipt), so requests that each held a connection and waited for another used up the pool:
+six candidates with a receipt on a pool of four never finished, and unrelated reads waited with them. Now the
+field is locked, asked and released, then the service is called. A farm move or a revoked grant that commits
+between the check and the service's commit therefore does not stop that one write: it leaves what the same
+write made a moment before the move leaves. Every later step (plan, authorize, execute, verify, attribute, and
+the manual run) asks again and answers 404. The answer is not turned into a 404 afterwards, because the row is
+written. One case leaves a half: a manual plan stored by the service while its field moves is refused as a
+source of a manual run (404); the same request repeated by someone who may write the field completes it.
 
 **Not covered, open before the switch goes on:**
 
+- history routes hide an entity by its row or by the `field_id` in its events; an entity whose events name no
+  field (equipment, inventory, an irrigation valve's state changes when its creation is not recorded) is
+  tenant-wide;
+- `GET /api/v1/admin/events/dead-letter` and `/admin/outbox/dead-letter` list the ids of failed events of the
+  whole tenant to a manager, and their requeue routes act on them;
+- `GET /api/v1/commands/{id}` tells that a command id exists, and nothing about it;
+- `GET /v1/fields/{id}/remote-sensing-workspace` of `remote-sensing-workspace-bff` shows a field's decisions and
+  outcomes to any user of the tenant: that service checks the tenant only and has no database to ask;
+- a 409 of decision-service that comes before it compares decisions (`authorization_not_executable`,
+  `execution_plan_not_planned`, `execution_request_not_terminal`, a reused idempotency key) still tells a
+  caller who knows another farm's plan, authorization or request id that it exists. So does an outcome that
+  names a stored decision of another farm (404) beside one that is not stored (accepted);
 - `GET /api/v1/irrigation/schedules` without a field, `DELETE` of a schedule, the valve routes, and the
   schedule and valve counts of the operations summary: tenant-wide;
 - `recommendations` and `recommendation_outcomes` in `routers/recommendations.py` and `routers/learning.py`,
   regional calibration evidence (`routers/calibration.py`) and the offline journal `POST /api/v1/sync`: tenant-wide;
 - the review queue is cut by decision-service at 200 decisions of the tenant, before the farm is asked: with
-  more than 200 pending on other farms a manager may not see all of his own. The same holds for the
-  records read from decision-service, and the calibration dataset is cut at the caller's limit;
+  more than 200 pending on other farms a manager may not see all of his own, and the answer says `truncated`.
+  The same holds for the records read from decision-service. The calibration dataset is cut at the caller's
+  limit and does not say so;
 - in strict mode the learning summary leaves an outcome that names no field to the owner;
 - `POST /api/v1/irrigation-plan` names no field: its decision is stored and only the owner sees it.
 
@@ -365,4 +393,5 @@ the phase workers, the reservation lifecycle worker, and decision-service's own 
 **Deploy decision-service with the platform.** An outcome's farm is asked through a new optional filter,
 `GET /v1/decisions?outcome_id=`, which names the filter back. A decision-service without it is not believed:
 with the switch on, a non-owner's learning attribution, and a repeated outcome record in strict mode,
-answer 503. The other routes do not need it.
+answer 503. The learning summary in strict mode needs the decisions' `field_id` in the service's answer:
+without it a non-owner gets 503, not a summary of zero decisions. The other routes do not need it.

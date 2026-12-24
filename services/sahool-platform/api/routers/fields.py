@@ -50,6 +50,7 @@ from api.api_models import (
     ZoningRequest,
 )
 from api.command_store import CommandStore
+from api.farm_scope import on_visible_field
 from api.field_context import (
     _field_season_context,
     _field_weather_context,
@@ -3485,10 +3486,11 @@ async def field_history(
     try:
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
-                """
+                f"""
                 SELECT event_id, event_type, payload, occurred_at
                 FROM events
                 WHERE entity_type = 'field' AND entity_id = $1
+                  AND {on_visible_field("events.entity_id")}
                 ORDER BY occurred_at DESC
                 LIMIT $2
                 """,

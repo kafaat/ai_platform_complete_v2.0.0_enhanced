@@ -29,6 +29,7 @@ from pydantic import AwareDatetime, BaseModel, StrictBool, ValidationError
 from api.decision_service_client import decision_get_json
 from api.decision_sor_mode import get_platform_decision_sor_mode
 from api.farm_scope import (
+    FARM_SCOPE_UNAVAILABLE,
     ON_VISIBLE_DECISION,
     ON_VISIBLE_DISPATCH,
     ON_VISIBLE_OUTCOME,
@@ -142,6 +143,9 @@ async def _owner_summary(user: UserSchema) -> dict:
     named = [*snapshot.decisions, *snapshot.outcomes, *snapshot.recommendations]
     seen = await visible_fields(user, [row.field_id for row in named])
     if seen is not None:
+        if any("field_id" not in row.model_fields_set for row in snapshot.decisions):
+            # An older decision-service names no field: said, not summarized as zero decisions.
+            raise HTTPException(503, FARM_SCOPE_UNAVAILABLE)
         for name in ("decisions", "outcomes", "recommendations"):
             rows = [row for row in getattr(snapshot, name) if row.field_id in seen]
             setattr(snapshot, name, rows)

@@ -9,7 +9,10 @@ NOSUPERUSER NOBYPASSRLS role, and a real decision-service on its own throwaway d
 * every step, by a manager granted farm A, on a field of farm B, of no farm and of farm A, by a
   manager with no grant, and by the owner, with nothing written by a refusal in either database;
 * a grant revoked between the list and the approval, and a field moved to the other farm while its
-  approval waits, are both refused; a field cannot move while decision-service writes;
+  approval waits, are both refused; a field that moves while decision-service writes takes the
+  written row with it, and the next step is refused;
+* no request holds a platform connection while it waits for another one or for decision-service:
+  more writers than the pool has connections all finish, and other reads are not delayed;
 * with the flag off every one of those steps is answered as before.
 
 Seeded with ``TEST_DATABASE_ADMIN_URL`` (rows of a random tenant). ``FARM_SCOPE_DECISIONS_``
@@ -20,11 +23,15 @@ every case is a declared skip that says why.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import importlib
+import importlib.util
 import json
 import os
 import re
 import sys
+import time
+import traceback
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -71,6 +78,7 @@ from tests_v9.test_server_farm_scope_live_pg import RING, WINDOW  # noqa: E402
 PLATFORM = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
 MANUAL = "/api/v1/irrigation/engineering/manual-executions"
 MIN, HOUR = timedelta(minutes=1), timedelta(hours=1)
+POOL = 4  # connections of the platform's pool
 NO_RUN = (404, "MANUAL_EXECUTION_NOT_FOUND")
 NO_PLAN = (404, "AUTHORITATIVE_MANUAL_IRRIGATION_PLAN_NOT_FOUND")
 NO_DECISION = (404, "decision not found")
@@ -118,6 +126,30 @@ def decisions(request):
         yield request.getfixturevalue("decision_service")
 
 
+_HELD = contextvars.ContextVar("pool_connections_held", default=0)
+
+
+def _watch_pool(mp) -> list[str]:
+    """Where a request asked the (real) pool for a connection while it held one already."""
+    nested, pool = [], asyncpg.pool.Pool
+    acquire, release = pool._acquire, pool.release
+
+    async def acquired(self, timeout):
+        if _HELD.get():
+            nested.append("".join(traceback.format_stack(limit=8)))
+        connection = await acquire(self, timeout)
+        _HELD.set(_HELD.get() + 1)
+        return connection
+
+    async def released(self, connection, **kwargs):
+        _HELD.set(_HELD.get() - 1)
+        return await release(self, connection, **kwargs)
+
+    mp.setattr(pool, "_acquire", acquired)
+    mp.setattr(pool, "release", released)
+    return nested
+
+
 def _code(response) -> tuple[int, str | None]:
     detail = response.json().get("detail") if response.status_code >= 400 else None
     if isinstance(detail, dict):
@@ -152,7 +184,8 @@ class World:
         for name, value in STRICT.items():
             self.mp.setenv(name, value) if self.strict else self.mp.delenv(name, raising=False)
         self.admin = await asyncpg.connect(ADMIN_DSN)
-        self.pool = await asyncpg.create_pool(DSN, min_size=1, max_size=4)
+        self.nested = _watch_pool(self.mp)
+        self.pool = await asyncpg.create_pool(DSN, min_size=1, max_size=POOL)
         assert await self.pool.fetchval(
             "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname = current_user"
         ), "TEST_DATABASE_URL must be a NOBYPASSRLS role, or scope is not measured"
@@ -193,7 +226,10 @@ class World:
 
     async def __aexit__(self, *exc):
         await self.platform.aclose()
-        await self.pool.close()
+        try:
+            await asyncio.wait_for(self.pool.close(), 10)
+        except TimeoutError:  # requests that wait for each other's connection never give theirs
+            self.pool.terminate()
         await self.admin.close()
 
     async def grant(self, who, farm, active=True):
@@ -347,6 +383,7 @@ def _run(monkeypatch, flag, case, decision_url=None, strict=False):
     async def body():
         async with World(monkeypatch, flag, decision_url, strict) as world:
             await case(world)
+            assert not world.nested, world.nested[0]
 
     asyncio.run(body())
 
@@ -558,35 +595,268 @@ def test_an_edit_of_the_field_that_stays_open_is_a_503_and_nothing_is_approved(
     _run(monkeypatch, "on", case, decisions)
 
 
-@pytest.mark.parametrize("flag", ["on", None], ids=["flag-on", "flag-off"])
-def test_the_field_stays_on_its_farm_until_decision_service_has_answered(
-    monkeypatch, decisions, flag
+async def _move(w, key="a", to="b"):
+    async with w.admin.transaction():
+        await w.admin.execute("SET LOCAL lock_timeout = '2s'")
+        await w.admin.execute(
+            "UPDATE fields SET farm_id = $2 WHERE field_id = $1", w.field[key], w.farm[to]
+        )
+
+
+def test_a_field_that_moves_while_decision_service_answers_takes_the_decision_with_it(
+    monkeypatch, decisions
 ):
+    """The approval stands, as one made just before the move; no later step follows from it."""
+
     async def case(w):
         from api.routers import decision_review as route
 
-        moved = []
-        real = route.ds_review_decision
+        real, held = route.ds_review_decision, []
 
         async def review(*args, **kwargs):
-            try:
-                async with w.admin.transaction():
-                    await w.admin.execute("SET LOCAL lock_timeout = '200ms'")
-                    await w.admin.execute(
-                        "UPDATE fields SET farm_id = $2 WHERE field_id = $1",
-                        w.field["a"],
-                        w.farm["b"],
-                    )
-                moved.append(True)
-            except asyncpg.LockNotAvailableError:
-                moved.append(False)
+            held.append(w.pool.get_size() - w.pool.get_idle_size())
+            await _move(w)  # nothing keeps the field
             return await real(*args, **kwargs)
 
         monkeypatch.setattr(route, "ds_review_decision", review)
-        await w.ok("a", *w.review(await w.candidate("a")))
-        assert moved == [flag is None]  # off: nothing is read or locked
+        candidate = await w.candidate("a")
+        approved = await w.ok("a", *w.review(candidate))
+        assert held == [0]  # no platform connection while the service is asked
+        plan = w.plan(candidate, approved["review_id"], w.field["a"])
+        await w.refused("a", NO_DECISION, *plan)
+        assert (await w.ok("a", "GET", "/api/v1/decisions/review-queue"))["count"] == 0
+        await w.ok("owner2", *plan)
+
+    _run(monkeypatch, "on", case, decisions)
+
+
+def test_a_plan_whose_field_moves_meanwhile_is_no_source_of_a_manual_run(monkeypatch, decisions):
+    async def case(w):
+        from api import decision_service_client as client
+
+        real = client.create_execution_plan
+
+        async def create(*args, **kwargs):
+            stored = await real(*args, **kwargs)
+            await _move(w)
+            return stored
+
+        monkeypatch.setattr(client, "create_execution_plan", create)
+        candidate = await w.candidate("a")
+        review = await w.ok("a2", *w.review(candidate))
+        plan = w.plan(candidate, review["review_id"], w.field["a"])
+        assert _code(await w.ask("a", *plan)) == NO_FIELD
+        count = (
+            "SELECT count(*) FROM irrigation_manual_execution_sources WHERE tenant_id = $1::uuid"
+        )
+        assert await w.admin.fetchval(count, w.tenant) == 0
+        # The same request again, by someone who may: decision-service replays its plan.
+        monkeypatch.setattr(client, "create_execution_plan", real)
+        await w.ok("owner", *plan)
+        assert await w.admin.fetchval(count, w.tenant) == 1
+
+    _run(monkeypatch, "on", case, decisions)
+
+
+# ── a request holds one platform connection, and none across a call ──────────────────────────
+async def _advice(w, key) -> str:
+    """The receipt of advice about the field, as the owner route stores it."""
+    return str(
+        await w.admin.fetchval(
+            "INSERT INTO events (event_type, entity_type, entity_id, tenant_id, actor_id, payload,"
+            " payload_hash, source) VALUES ('ai.suggestion.generated', 'field', $1, $2::uuid,"
+            " 'service:ai_agronomist', $3::jsonb, $4, 'web') RETURNING event_id",
+            w.field[key],
+            w.tenant,
+            json.dumps({"field_id": w.field[key], "runtime": "ai_agronomist"}),
+            "c" * 64,
+        )
+    )
+
+
+async def _gdd(*, daily_t_min, daily_t_max, base_c, upper_cutoff_c, method, **_):
+    """The weather engine's answer (that service does not run here)."""
+    daily = [round((a + b) / 2 - base_c, 3) for a, b in zip(daily_t_min, daily_t_max, strict=True)]
+    thresholds = {"base_c": base_c, "upper_cutoff_c": upper_cutoff_c, "method": method}
+    return {
+        "product": "gdd",
+        "calculation_version": "gdd/daily/1.0.0",
+        "daily_gdd": daily,
+        "accumulated_gdd": round(sum(daily), 3),
+        "thresholds_used": thresholds,
+        "valid_period": {"days": len(daily)},
+        "limitations": [],
+        "derived_from": "canonical_daily_weather_series",
+        "gdd_lineage_id": "gddseq/live",
+        "contributing_state_ids": [f"snap-{i}" for i in range(len(daily))],
+        "series_quality_status": "validated",
+    }
+
+
+def _twin(w, key, **more) -> tuple[str, str, dict]:
+    day = {"t_min_c": 12.0, "t_max_c": 26.0, "et0_mm": 5.0}
+    body = {"field_id": w.field[key], "season_id": "s-1", "crop": "wheat", "stage": "mid",
+            "forecast": [day, day], "ndvi": 0.6, "spectral_product_ids": ["sp-1"],
+            "soil": {"texture": "loam"}, "submit": True, **more}  # fmt: skip
+    return "POST", "/api/v1/crop-twin/decision-candidate", body
+
+
+def _open_twin(monkeypatch):
+    from api.routers import crop_twin
+
+    monkeypatch.setenv("CROP_TWIN_DIRECT_DECISION_ENABLED", "1")
+    monkeypatch.setattr(crop_twin, "get_gdd_product", _gdd)
+
+
+async def _reads(w, busy) -> tuple[int, float]:
+    """An unrelated read again and again while ``busy`` is not done: how many, and the slowest."""
+    count, slowest = 0, 0.0
+    while not busy.done():
+        started = time.monotonic()
+        await asyncio.wait_for(w.ok("nobody", "GET", MANUAL, field_id=w.field["none"]), 5)
+        count, slowest = count + 1, max(slowest, time.monotonic() - started)
+        await asyncio.sleep(0.02)
+    return count, slowest
+
+
+@pytest.mark.parametrize("flag", ["on", None], ids=["flag-on", "flag-off"])
+def test_more_candidates_with_a_receipt_than_connections_are_all_stored(
+    monkeypatch, decisions, flag
+):
+    async def case(w):
+        _open_twin(monkeypatch)
+        receipt = await _advice(w, "a")
+        bodies = [
+            _twin(w, "a", advice_receipt_id=receipt, season_id=f"s-{i}") for i in range(3 * POOL)
+        ]
+        busy = asyncio.gather(*(w.ok("a", *body) for body in bodies))
+        reads = asyncio.create_task(_reads(w, busy))
+        await asyncio.wait_for(busy, 25)
+        count, slowest = await reads
+        assert count and slowest < 4, (count, slowest)
+        stored = (await w.service("GET", "/v1/decisions", limit=200))["decisions"]
+        assert len(stored) == len(bodies)
+        print(f"12 candidates, pool {POOL}: {count} reads, slowest {slowest:.3f} s")
 
     _run(monkeypatch, flag, case, decisions)
+
+
+def test_approvals_on_a_slow_decision_service_do_not_delay_a_read(monkeypatch, decisions):
+    async def case(w):
+        from api.routers import decision_review as route
+
+        real = route.ds_review_decision
+
+        async def review(*args, **kwargs):
+            await asyncio.sleep(3)
+            return await real(*args, **kwargs)
+
+        monkeypatch.setattr(route, "ds_review_decision", review)
+        candidates = [await w.candidate("a") for _ in range(3 * POOL)]
+        started = time.monotonic()
+        busy = asyncio.gather(*(w.ok("a", *w.review(c)) for c in candidates))
+        reads = asyncio.create_task(_reads(w, busy))
+        await busy
+        took = time.monotonic() - started
+        count, slowest = await reads
+        # Held across the call: three rounds of 3 s, and a read waits for the end of one.
+        assert slowest < 2.5 and took < 8, (count, slowest, took)
+        print(f"12 approvals of 3 s: {took:.2f} s, {count} reads, slowest {slowest:.3f} s")
+
+    _run(monkeypatch, "on", case, decisions)
+
+
+def test_a_crop_twin_candidate_is_stored_for_a_granted_farm_only(monkeypatch, decisions):
+    async def case(w):
+        _open_twin(monkeypatch)
+        await w.refused("a", NO_FIELD, *_twin(w, "b"))
+        await w.refused("a", NO_FARM, *_twin(w, "none"))
+        await w.refused("nobody", NO_FIELD, *_twin(w, "a"))
+        await w.ok("a", *_twin(w, "b", submit=False))  # a preview of the caller's own inputs
+        await w.ok("a", *_twin(w, "a"))
+        await w.ok("owner", *_twin(w, "b"))
+
+    _run(monkeypatch, "on", case, decisions)
+
+
+@pytest.mark.parametrize("flag", ["on", None], ids=["flag-on", "flag-off"])
+def test_an_mpc_candidate_is_sent_for_a_granted_farm_only(monkeypatch, flag):
+    """The water facts and the last call are written by hand; fields, grants and check are real."""
+
+    async def case(w):
+        from api.canonical_water_state import CanonicalWaterState
+        from api.routers import irrigation_mpc as route
+
+        sent = []
+
+        async def water(_user, field_id, _days):
+            forecast = [
+                {"date": f"2026-07-{13 + i}", "et0_mm": 7.0, "kc": 1.1, "rain_mm": 0.0}
+                for i in range(5)
+            ]
+            return CanonicalWaterState(
+                schema_version="sahool.canonical_water_state.v1", tenant_id=w.tenant,
+                field_id=field_id, season_id="s1", crop="wheat", growth_stage="flowering",
+                depletion_mm=45.0, depletion_confidence=0.9, ledger_date="2026-07-13",
+                ledger_age_hours=3.0, taw_mm=100.0, raw_fraction=0.5, raw_mm=50.0,
+                root_depth_m=0.9, soil_texture="governed_hydraulic_profile", forecast=forecast,
+                evidence={}, quality_status="verified", operational_eligible=True, limitations=[],
+                water_state_digest="a" * 64, weather_snapshot_digest="b" * 64,
+                soil_profile_digest="c" * 64, season_state_digest="d" * 64,
+            )  # fmt: skip
+
+        async def emit(decision, **_kwargs):
+            sent.append(decision.field_id)
+            return {"status": "candidate_created"}
+
+        monkeypatch.setenv("LEXICOGRAPHIC_MPC_BRIDGE_ENABLED", "1")
+        monkeypatch.setattr(route, "_source_canonical_water", water)
+        monkeypatch.setattr(route, "emit_mpc_candidate", emit)
+
+        def ask(key):
+            path = f"/api/v1/fields/{w.field[key]}/irrigation/mpc/recommendation"
+            return "POST", path, {"horizon_days": 5, "submit": True}
+
+        if flag:
+            await w.refused("a", NO_FARM, *ask("none"))
+            hidden = await w.ok("a", *ask("b"))
+            assert hidden["reason"] == "field_not_owned" and sent == []
+        else:
+            await w.ok("nobody", *ask("none"))
+            assert sent == [w.field["none"]]
+        assert (await w.ok("a", *ask("a")))["emit"]["status"] == "candidate_created"
+        assert sent[-1] == w.field["a"]
+
+    _run(monkeypatch, flag, case)
+
+
+@pytest.mark.parametrize("flag", ["on", None], ids=["flag-on", "flag-off"])
+def test_a_kept_irrigation_plan_is_a_decision_on_its_field(monkeypatch, flag):
+    """The plan keeps the field only when it cites that field's advice."""
+
+    async def case(w):
+        monkeypatch.setenv("SAHOOL_AUTO_PERSIST_DECISIONS", "1")
+
+        async def ask(key):
+            body = {"field_id": w.field[key], "forecast": [{"et0_mm": 5.0, "kc": 1.0}],
+                    "soil_texture": "loam", "advice_receipt_id": await _advice(w, key)}  # fmt: skip
+            return "POST", "/api/v1/irrigation-plan", body
+
+        if flag:
+            await w.refused("a", NO_FARM, *await ask("none"))
+            hidden = await w.ask("a", *await ask("b"))
+            assert hidden.status_code in (403, 404), hidden.text
+        else:
+            assert (await w.ok("nobody", *await ask("none")))["persisted"]
+        assert (await w.ok("a", *await ask("a")))["persisted"]
+        rows = await w.admin.fetch(
+            "SELECT field_id FROM decision_record WHERE tenant_id = $1::uuid", w.tenant
+        )
+        assert {r["field_id"] for r in rows} == {
+            w.field[k] for k in (("a",) if flag else ("a", "none"))
+        }
+
+    _run(monkeypatch, flag, case)
 
 
 # ── the review of a decision, and what follows it ────────────────────────────────────────────
@@ -610,6 +880,32 @@ def test_the_review_queue_and_its_count_leave_out_the_other_farm(monkeypatch, de
     _run(monkeypatch, "on", case, decisions)
 
 
+@pytest.mark.parametrize("flag", ["on", None], ids=["flag-on", "flag-off"])
+def test_a_queue_cut_by_the_services_page_says_so(monkeypatch, decisions, flag):
+    async def case(w):
+        path = "/api/v1/decisions/review-queue"
+        first = await w.candidate("a")
+        assert "truncated" not in await w.ok("a", "GET", path)
+        for start in range(0, 200, 25):  # decision-service's longest page, all newer
+            await asyncio.gather(*(w.candidate("b") for _ in range(start, start + 25)))
+        page = await w.ok("a", "GET", path)
+        records = await w.ok("a", "GET", "/api/v1/decision/records")
+        if flag:
+            assert page["truncated"] is True and page["count"] == len(page["items"]) <= 1
+        else:
+            assert "truncated" not in page and page["count"] == 100
+        assert "truncated" not in records  # the platform's own rows are cut after the filter
+        assert "truncated" not in await w.ok("owner", "GET", path)
+        for name, value in STRICT.items():  # decision-service's rows are
+            monkeypatch.setenv(name, value)
+        records = await w.ok("a", "GET", "/api/v1/decision/records")
+        assert ("truncated" in records) is bool(flag), records["count"]
+        if flag:
+            assert first["decision_id"] not in {d["decision_id"] for d in records["decisions"]}
+
+    _run(monkeypatch, flag, case, decisions)
+
+
 def test_with_the_flag_off_the_review_queue_is_the_tenants(monkeypatch, decisions):
     async def case(w):
         ids = {(await w.candidate(key))["decision_id"] for key in ("a", "b", "none", "gone")}
@@ -617,6 +913,43 @@ def test_with_the_flag_off_the_review_queue_is_the_tenants(monkeypatch, decision
         assert {i["decision_id"] for i in page["items"]} == ids and page["count"] == 4
 
     _run(monkeypatch, None, case, decisions)
+
+
+async def _open_request(w: World, key: str) -> tuple[str, str, str]:
+    """The ids of a planned, authorized and executed (not yet verified) inspection."""
+    candidate = await w.candidate(key, "scouting")
+    decision = candidate["decision_id"]
+    review = await w.ok("owner2", *w.review(candidate))
+    plan = await w.ok("owner", *w.plan(candidate, review["review_id"], w.field[key], "inspection"))
+    plan = plan["execution_plan_id"]
+    names = {
+        "decision_id": decision,
+        "review_id": review["review_id"],
+        "candidate_lineage_id": candidate["candidate_lineage_id"],
+        "policy_version": "p1",
+        "weather_snapshot_id": "w1",
+        "resource_snapshot_id": "r1",
+        "idempotency_key": f"a-{decision}",
+    }
+    path = f"/api/v1/execution-plans/{plan}/authorize-dispatch"
+    authorization = (await w.ok("owner", "POST", path, names))["dispatch_authorization_id"]
+    names = {
+        "dispatch_authorization_id": authorization,
+        "execution_plan_id": plan,
+        "decision_id": decision,
+        "target_type": "task",
+        "target_id": "t1",
+        "operation_type": "inspection",
+        "idempotency_key": f"x-{decision}",
+    }
+    path = f"/api/v1/dispatch-authorizations/{authorization}/execute"
+    request = (await w.ok("owner", "POST", path, names))["execution_request_id"]
+    adapter = {"adapter_id": "ad1", "delivery_token": "t" * 32}
+    path = f"/v1/execution-requests/{request}"
+    await w.service("POST", f"{path}/claim", {**adapter, "adapter_kind": "task"})
+    receipt = {**adapter, "receipt_id": f"rc-{decision}", "receipt_status": "accepted"}
+    await w.service("POST", f"{path}/receipt", receipt)
+    return plan, authorization, request
 
 
 async def _carry_out(w: World, key: str, by: str, checker: str, refused=()):
@@ -712,6 +1045,163 @@ def test_with_the_flag_off_any_manager_carries_out_a_decision(monkeypatch, decis
     _run(monkeypatch, None, case, decisions)
 
 
+@pytest.mark.parametrize("flag", ["on", None], ids=["flag-on", "flag-off"])
+def test_a_plan_of_another_farm_named_with_the_callers_own_decision_is_unknown(
+    monkeypatch, decisions, flag
+):
+    """decision-service's 409 for a plan, an authorization or a request of another decision told
+    farm A's manager that it exists."""
+
+    async def case(w):
+        mine = (await w.candidate("a", "scouting"))["decision_id"]
+        theirs = await _open_request(w, "b")
+        named = {
+            "review_id": "r", "candidate_lineage_id": "l", "policy_version": "p1",
+            "weather_snapshot_id": "w1", "resource_snapshot_id": "r1", "receipt_id": "rc",
+            "verification_state": "verified_success", "evidence_snapshot_id": "ev1",
+            "target_type": "task", "target_id": "t1", "operation_type": "inspection",
+        }  # fmt: skip
+
+        def steps(plan, authorization, request):
+            ids = {"execution_plan_id": plan, "dispatch_authorization_id": authorization}
+            body = {**named, **ids, "decision_id": mine, "idempotency_key": uuid.uuid4().hex}
+            for path in (
+                f"/api/v1/execution-plans/{plan}/authorize-dispatch",
+                f"/api/v1/dispatch-authorizations/{authorization}/execute",
+                f"/api/v1/execution-requests/{request}/verify-outcome",
+            ):
+                yield path, body
+
+        absent = steps("no-plan", "no-authorization", "no-request")
+        for (path, body), (other, asked) in zip(steps(*theirs), absent, strict=True):
+            unknown = await w.ask("a", "POST", other, asked)
+            found = await w.ask("a", "POST", path, body)
+            assert unknown.status_code == 404, unknown.text
+            if flag:
+                assert (found.status_code, found.json()) == (404, unknown.json()), found.text
+            else:
+                assert found.status_code == 409, found.text
+            assert (await w.ask("owner", "POST", path, body)).status_code == 409
+
+    _run(monkeypatch, flag, case, decisions)
+
+
+def test_a_grant_is_asked_before_the_specialty_of_a_decision(monkeypatch, decisions):
+    """With SAHOOL_SPECIALTY_ENFORCE on, the refusal names the specialty of the decision's type."""
+
+    async def case(w):
+        monkeypatch.setenv("SAHOOL_SPECIALTY_ENFORCE", "on")
+        candidate = await w.candidate("b")
+        unknown = w.review({**candidate, "decision_id": "no-such-decision"})
+        assert _code(await w.ask("a", *unknown)) == NO_DECISION
+        await w.refused("a", NO_DECISION, *w.review(candidate))
+        # The granted manager is told what is missing.
+        told = await w.ask("a", *w.review(await w.candidate("a")))
+        assert told.status_code == 403 and _code(told) != NO_FARM, told.text
+
+    _run(monkeypatch, "on", case, decisions)
+
+
+@pytest.mark.parametrize("wrong", ["authoritative", "tenant_id", "decision_id"])
+def test_a_field_answered_for_something_else_is_not_believed(monkeypatch, decisions, wrong):
+    """The field is taken from an authoritative answer about this decision of this tenant."""
+
+    async def case(w):
+        from api import decision_service_client as client
+
+        real = client.get_decision_agronomic_evidence
+
+        async def other(decision_id, **kwargs):
+            result = await real(decision_id, **kwargs)
+            if wrong == "decision_id":
+                result["decision"] = {**result["decision"], wrong: "another"}
+            else:
+                result[wrong] = "another"
+            return result
+
+        candidate = await w.candidate("a")
+        monkeypatch.setattr(client, "get_decision_agronomic_evidence", other)
+        not_applied = (503, "decision-service unavailable — review not applied")
+        await w.refused("a", not_applied, *w.review(candidate))
+
+    _run(monkeypatch, "on", case, decisions)
+
+
+def test_an_outcome_id_of_another_tenant_is_not_looked_up(monkeypatch, decisions):
+    """decision-service's own database: one outcome id, two tenants, one field each."""
+
+    async def case(w):
+        async def record(tenant, field):
+            mine, w.tenant = w.tenant, tenant
+            made = await w.service(
+                "POST", "/v1/decisions/record", _decision(field) | {"created_by": "p"}
+            )
+            body = {"decision_id": made["decision_id"], "outcome_id": f"o-{tenant}"}
+            await w.service("POST", "/v1/outcomes/record", body)
+            w.tenant = mine
+            return made["decision_id"]
+
+        other = str(uuid.uuid4())
+        await record(other, "field-of-the-other-tenant")
+        decision = await record(w.tenant, w.field["a"])
+        found = await w.service("GET", "/v1/decisions", outcome_id=f"o-{w.tenant}")
+        assert [d["decision_id"] for d in found["decisions"]] == [decision]
+        found = await w.service("GET", "/v1/decisions", outcome_id=f"o-{other}")
+        assert found["decisions"] == [] and found["outcome_id"] == f"o-{other}"
+
+    _run(monkeypatch, "on", case, decisions)
+
+
+def test_the_outcome_of_another_tenant_is_not_looked_up_by_a_role_without_rls(monkeypatch):
+    """The tenant is in decision-service's statement too, not only in the policy of its role."""
+    path = PLATFORM.parent / "decision-service" / "persistence.py"
+    spec = importlib.util.spec_from_file_location("decision_service_persistence", path)
+    persistence = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(persistence)
+
+    async def case(w):
+        monkeypatch.setattr(persistence, "_connect", lambda: asyncpg.connect(ADMIN_DSN))
+        mine = (await w.ok("owner", "POST", "/api/v1/decision/record", _decision(w.field["a"])))[
+            "decision_id"
+        ]
+        found = {}
+        for tenant in (w.tenant, str(uuid.uuid4())):  # both outcomes name this tenant's decision
+            await w.admin.execute(
+                "INSERT INTO outcome_record (outcome_id, tenant_id, decision_id, planned, actual,"
+                " metrics, created_by) VALUES ($1, $2::uuid, $3, '{}', '{}', '{}', 'p')",
+                f"o-{tenant}",
+                tenant,
+                mine,
+            )
+            found[tenant == w.tenant] = await persistence.list_decision_records(
+                tenant_id=w.tenant,
+                field_id=None,
+                decision_type=None,
+                limit=5,
+                outcome_id=f"o-{tenant}",
+            )
+        assert found[True]["count"] == 1 and found[False]["count"] == 0
+
+    _run(monkeypatch, "on", case)
+
+
+def test_a_nul_in_a_name_asked_of_decision_service_is_a_422(monkeypatch, decisions):
+    async def case(w):
+        async with httpx.AsyncClient(trust_env=False) as client:
+            for name in ("outcome_id", "field_id", "decision_type"):
+                headers = {"Authorization": f"Bearer {TOKEN}", "X-Tenant-Id": w.tenant}
+                answer = await client.get(
+                    f"{w.decision_url}/v1/decisions", params={name: "a\0b"}, headers=headers
+                )
+                assert answer.status_code == 422, (name, answer.text)
+        body = {"model_id": "m", "label": "success", "evidence_snapshot_id": "e",
+                "idempotency_key": "k"}  # fmt: skip
+        answer = await w.ask("a", "POST", "/api/v1/outcomes/a%00b/learning-attribution", body)
+        assert answer.status_code == 422, answer.text
+
+    _run(monkeypatch, "on", case, decisions)
+
+
 def test_an_older_decision_service_that_ignores_the_outcome_is_not_believed(monkeypatch, decisions):
     async def case(w):
         from api import decision_service_client as client
@@ -805,6 +1295,16 @@ def test_decisions_and_outcomes_are_recorded_and_read_on_granted_farms(
         await w.ok("a", "POST", outcome, {"decision_id": ids["a"], "planned": PLANNED,
                                           "actual": ACTUAL})  # fmt: skip
 
+        # An advisory decision is not always stored: its outcome is on the field it names.
+        advised = {"decision_id": f"dec_{w.tag}", "planned": PLANNED, "actual": ACTUAL}
+        await w.ok("a", "POST", outcome, advised | {"field_id": w.field["a"]})
+        await w.refused("a", NO_FIELD, "POST", outcome, advised | {"field_id": w.field["b"]})
+        await w.refused("a", NO_FARM, "POST", outcome, advised | {"field_id": w.field["none"]})
+        await w.ok("owner", "POST", outcome, advised | {"field_id": w.field["b"]})
+        for who, key, orphans in (("a", "a", 1), ("a", "b", 0), ("owner", "b", 1)):
+            page = await w.ok(who, "GET", f"/api/v1/field/{w.field[key]}/lineage")
+            assert len(page["orphan_outcomes"]) == orphans, (who, key, page)
+
         # Reads.
         async def records(who, **params):
             page = await w.ok(who, "GET", "/api/v1/decision/records", **params)
@@ -856,6 +1356,205 @@ def test_with_the_flag_off_records_are_the_tenants(monkeypatch, decisions, stric
         assert page["count"] == 4
 
     _run(monkeypatch, None, case, decisions, strict)
+
+
+@pytest.mark.parametrize("strict", [False, True], ids=["platform-sor", "decision-service-sor"])
+def test_the_yields_of_the_other_farm_are_not_in_the_summary(monkeypatch, decisions, strict):
+    async def case(w):
+        monkeypatch.setenv("FEATURE_LEARNING_DASHBOARD", "1")
+
+        async def add(key):
+            if strict:
+                body = {"recommendation_id": uuid.uuid4().hex, "field_id": w.field[key],
+                        "outcome": "accepted", "metadata": YIELD}  # fmt: skip
+                await w.service("POST", "/v1/recommendation-outcomes", body)
+                return
+            await w.admin.execute(
+                "INSERT INTO recommendation_outcomes (tenant_id, crop, field_id, recommendation_id,"
+                " matured_within_lag, predicted_yield_t_ha, actual_yield_t_ha, accepted)"
+                " VALUES ($1::uuid, 'wheat', $2, $3, TRUE, 5, 5, TRUE)",
+                w.tenant,
+                w.field[key],
+                uuid.uuid4().hex,
+            )
+
+        async def read(who):
+            page = await w.ok(who, "GET", "/api/v1/learning/summary")
+            return re.sub(r'"(generated|evaluated)_at": ?"[^"]*"', "", json.dumps(page))
+
+        empty = await read("a")
+        await add("b")
+        assert await read("a") == empty != await read("owner")
+        await add("a")
+        assert await read("a") != empty
+
+    _run(monkeypatch, "on", case, decisions, strict)
+
+
+YIELD = {"crop": "wheat", "predicted_yield_t_ha": 5, "actual_yield_t_ha": 5,
+         "accepted": True, "matured_within_lag": True}  # fmt: skip
+
+
+@pytest.mark.parametrize("flag", ["on", None], ids=["flag-on", "flag-off"])
+def test_a_summary_from_an_older_decision_service_is_refused_not_zero(monkeypatch, decisions, flag):
+    async def case(w):
+        from api.routers import learning_summary as route
+
+        real = route.decision_get_json
+
+        async def older(*args, **kwargs):
+            page = await real(*args, **kwargs)
+            for row in page["decisions"]:
+                del row["field_id"]
+            return page
+
+        monkeypatch.setenv("FEATURE_LEARNING_DASHBOARD", "1")
+        monkeypatch.setattr(route, "decision_get_json", older)
+        path = "/api/v1/learning/summary"
+        await w.ok("a", "GET", path)  # nothing to misreport
+        await w.candidate("a")
+        answer = await w.ask("a", "GET", path)
+        if flag:
+            assert _code(answer) == (503, "farm_scope_unavailable"), answer.text
+        else:
+            assert answer.status_code == 200, answer.text
+        await w.ok("owner", "GET", path)
+
+    _run(monkeypatch, flag, case, decisions, True)
+
+
+# ── every reader of the event and command tables ─────────────────────────────────────────────
+async def _event(w, kind, entity, payload):
+    await w.admin.execute(
+        "SELECT emit_event('test.happened'::text, $1::text, $2::text, $3::uuid, $4::jsonb,"
+        " 'system'::text, 'x'::text, NULL::uuid, now())",
+        kind,
+        entity,
+        w.tenant,
+        json.dumps(payload),
+    )
+
+
+async def _command(w, payload) -> str:
+    return str(
+        await w.admin.fetchval(
+            "INSERT INTO commands (command_id, command_type, actor_id, tenant_id, payload, source,"
+            " status) VALUES ($1::uuid, 'field.update', 'x', $2::uuid, $3::jsonb, 'web', 'pending')"
+            " RETURNING command_id",
+            str(uuid.uuid4()),
+            w.tenant,
+            json.dumps(payload),
+        )
+    )
+
+
+async def _entities(w, key) -> dict[str, str]:
+    """An entity of every kind on the field, each with an event that is not empty."""
+    field = w.field[key]
+    decision = (await w.ok("owner", "POST", "/api/v1/decision/record", _decision(field)))[
+        "decision_id"
+    ]
+    body = {"decision_id": decision, "field_id": field, "planned": PLANNED, "actual": ACTUAL}
+    outcome = (await w.ok("owner", "POST", "/api/v1/outcome/record", body))["outcome_id"]
+    out = {
+        "decision_record": decision,
+        "outcome_record": outcome,
+        "dispatch_decision": (await _dispatches(w, (key,)))[key],
+        "irrigation_manual_execution": await w.run("owner", key),
+        "field": field,
+        "farm": w.farm[key],
+        "recommendation": f"rec-{key}-{w.tag}",
+        "irrigation_schedule": f"sch-{key}-{w.tag}",
+    }
+    named = ("recommendation", "irrigation_schedule")
+    for kind, entity in out.items():
+        await _event(w, kind, entity, {"field_id": field} if kind in named else {})
+    return out
+
+
+HISTORIES = ("/api/v1/events", "/api/v1/lineage")
+
+
+@pytest.mark.parametrize("flag", ["on", None], ids=["flag-on", "flag-off"])
+def test_no_history_of_the_other_farm_is_read_by_any_name(monkeypatch, decisions, flag):
+    async def case(w):
+        mine, theirs = await _entities(w, "a"), await _entities(w, "b")
+
+        async def read(who, path, kind, entity):
+            page = await w.ok(who, "GET", f"{path}/{kind}/{entity}")
+            return json.loads(json.dumps(page).replace(entity, "x")), page
+
+        for path in HISTORIES:
+            for kind, entity in theirs.items():
+                unknown = (await read("a", path, kind, "no-such"))[0]
+                unknown = json.loads(json.dumps(unknown).replace("no-such", "x"))
+                found, page = await read("a", path, kind, entity)
+                assert (found == unknown) is bool(flag), (path, kind, page)
+                assert (await read("owner", path, kind, entity))[0] != unknown, (path, kind)
+                own = (await read("a", path, kind, mine[kind]))[0]
+                assert own != unknown, (path, kind)
+
+        # Commands are found by the id alone: asked under another type they are the same rows.
+        await _command(w, {"field_id": w.field["b"]})
+        await _command(w, {"field_id": w.field["a"]})
+        for kind, entity in theirs.items():
+            await _command(w, {"entity_id": entity})
+            page = await w.ok("a", "GET", f"/api/v1/lineage/anything/{entity}")
+            hidden = kind in ("field", "decision_record", "outcome_record", "dispatch_decision",
+                              "irrigation_manual_execution")  # fmt: skip
+            assert bool(page["commands_count"]) is not (flag and hidden), (kind, page)
+        page = await w.ok("a", "GET", f"/api/v1/lineage/field/{w.field['a']}")
+        assert page["commands_count"] == 1
+
+        # The field's own history.
+        for who, key, count in (("a", "b", 0 if flag else 1), ("a", "a", 1), ("owner", "b", 1)):
+            page = await w.ok(who, "GET", f"/api/v1/fields/{w.field[key]}/history")
+            assert len(page["events"]) == page["total_events"], page
+            assert bool(page["events"]) is bool(count), (who, key, page)
+
+    _run(monkeypatch, flag, case, decisions)
+
+
+@pytest.mark.parametrize("flag", ["on", None], ids=["flag-on", "flag-off"])
+def test_a_lineage_link_is_of_what_it_refers_to(monkeypatch, decisions, flag):
+    """Each reference has one link for good: farm A's manager took that of farm B's decision."""
+
+    async def case(w):
+        monkeypatch.setenv("FEATURE_UNIFIED_LINEAGE", "1")
+        path, refs = "/api/v1/lineage/link", {}
+        for key in ("a", "b"):
+            made = await _entities(w, key)
+            refs[key] = [
+                ("decision", made["decision_record"]),
+                ("decision", made["dispatch_decision"]),
+                ("dispatch", made["dispatch_decision"]),
+                ("outcome", made["outcome_record"]),
+                ("execution", made["irrigation_manual_execution"]),
+                ("command", await _command(w, {"field_id": w.field[key]})),
+            ]
+        chain = f"lin_{w.tag}"
+
+        def body(ref):
+            return {"ref_type": ref[0], "ref_id": ref[1], "lineage_id": chain}
+
+        missing = (404, "LINEAGE_REF_NOT_FOUND")
+        for ref in refs["b"] + [("decision", "no-such")]:
+            if flag:
+                await w.refused("a", missing, "POST", path, body(ref))
+            await w.ok("owner" if flag else "a", "POST", path, body(ref))
+        for ref in refs["a"]:
+            await w.ok("a", "POST", path, body(ref))
+
+        async def links(who):
+            page = await w.ok(who, "GET", f"/api/v1/lineage/{chain}")
+            assert page["count"] == len(page["links"])
+            return {(link["ref_type"], link["ref_id"]) for link in page["links"]}
+
+        everything = {*refs["a"], *refs["b"], ("decision", "no-such")}
+        assert await links("owner") == everything
+        assert await links("a") == ({*refs["a"]} if flag else everything)
+
+    _run(monkeypatch, flag, case, decisions)
 
 
 # ── the platform's own dispatch decisions, their ledger, histories and summaries ─────────────
