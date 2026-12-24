@@ -755,7 +755,9 @@
 \i migrations/v309_weather_registration_per_tenant.sql
 \echo '═══ 305. v316_automatic_as_applied_producer.sql ═══'
 \i migrations/v316_automatic_as_applied_producer.sql
-\echo '═══ 306. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 306. v321_valve_flow_and_field_soak_records.sql ═══'
+\i migrations/v321_valve_flow_and_field_soak_records.sql
+\echo '═══ 307. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 307. v206_rls_final_hardening.sql ═══'
+\echo '═══ 308. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql
