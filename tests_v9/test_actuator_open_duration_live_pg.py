@@ -3,8 +3,8 @@
 The rules engine is the one path that reads the opening command from the database
 (``automation_rules.action_payload``, jsonb) and writes its outcome back
 (``device_commands_log``). Measured here with the real pool (``TEST_DATABASE_URL``, NOSUPERUSER
-NOBYPASSRLS), the real registry, the real kill-switch read and the real queue writers; only the
-broker is replaced by a recorder:
+NOBYPASSRLS), the real registry, the real kill-switch read and the real queue writers. The
+broker is replaced by a recorder. Dispatch fixtures supply the upstream Decision and water verdicts:
 
 * a rule that opens without a duration is recorded ``rejected`` (with its reason) and leaves no
   ``queued`` row and nothing on the broker;
@@ -33,6 +33,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 
 import pytest
@@ -166,6 +167,8 @@ async def runtime(monkeypatch):
         _Broker.published = []
         monkeypatch.setattr(mod, "_pool", pool)
         monkeypatch.setattr(mod, "MQTTClient", _Broker)
+        # Synthetic dispatch requests exercise the real queue and broker timing after owner approval.
+        monkeypatch.setattr(mod, "_water_preopen_blocker", AsyncMock(return_value=None))
         monkeypatch.setattr(mod, "ACTUATOR_MODE", "real")
         monkeypatch.setattr(mod, "FEATURE_AUTOMATION_RULES_ACTUATION", "true")
         monkeypatch.setattr(mod, "ACTUATOR_IDEMPOTENCY_MODE", "local")
