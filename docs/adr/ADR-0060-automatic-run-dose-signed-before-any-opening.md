@@ -125,7 +125,9 @@ append-only events of one record: `recorded`, `approved`, `withdrawn`.
    decision-service and refuses it (409 `automatic_run_evidence_not_in_force`, naming what `changed`)
    unless the valve and its actuator, the flow proof, the soak, the area and the efficiency are still
    exactly those the run was sealed with. A newer proof also counts as a change: ask for the advice
-   again. This is one more read on each approval and no lock.
+   again. No lock is taken. While the platform's switch is on, EVERY approval, of any decision type,
+   needs this one extra read to succeed: when decision-service cannot answer it, the approval is
+   refused (503).
 8. **Both units are answered.** The server gives the computed flow as `flow_m3_h` and `flow_l_s`, in
    the answer to the write and in the list the approver reads. Litres typed as cubic metres are only
    refused when the flow leaves the limits (0.1 to 1000 m3/h); otherwise the approver has to see it.
@@ -166,6 +168,10 @@ therefore the first proof a valve can get.
 - With the flag off a request that does not name `automatic_execution` behaves as before. One that
   names it is refused (`automatic_irrigation_run_disabled`); before, the unknown key was ignored.
 - Approving any decision reads its row once more inside the same transaction.
+- **decision-service's switch is the one that decides** whether a sealed run is stored, approved and
+  planned. The platform's only opens the request and the re-read at approval: with only the
+  platform's off, a run that is already pending can still be approved, WITHOUT that re-read. To stop
+  pending runs, turn decision-service's switch off.
 - Both services read one switch. If only the platform has it on, a decision-service that RUNS THIS
   CODE refuses to store the decision. An older one stores it unchecked, and would let any plan be
   made from it. So the order is fixed: deploy decision-service first, then the platform, then turn

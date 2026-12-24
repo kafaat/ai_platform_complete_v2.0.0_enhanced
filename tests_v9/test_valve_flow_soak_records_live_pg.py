@@ -149,9 +149,10 @@ async def test_a_run_whose_evidence_is_gone_is_not_approved(
     async with _AutoFarm(monkeypatch, decision_service) as farm:
         await farm.root_policy()
         await farm.specialty("agronomist")
+        sealed = []
 
-        async def submitted():
-            field = await farm.ready_field(area_ha=4)
+        async def submitted(area_ha=4):
+            field = await farm.ready_field(area_ha=area_ha)
             valve, _device = await farm.valve(field)
             test = await farm.flow_test(valve)
             soak = await farm.record("field_soak", field_id=field, soak_sec=300, reason=WHY)
@@ -160,7 +161,9 @@ async def test_a_run_whose_evidence_is_gone_is_not_approved(
             )
             queue = await farm.call("GET", "/api/v1/decisions/review-queue", person="reviewer")
             item = next(i for i in queue["items"] if i["decision_id"] == advice["decision_id"])
-            lineage = json.loads(item["decision_value"])["candidate_lineage_id"]
+            value = json.loads(item["decision_value"])
+            sealed.append(value[SOURCE])
+            lineage = value["candidate_lineage_id"]
 
             async def review(expect, action="approve", tag="ok"):
                 body = {
@@ -219,6 +222,16 @@ async def test_a_run_whose_evidence_is_gone_is_not_approved(
         done = await review(200)
         await withdraw(test)
         assert (await review(200))["review_id"] == done["review_id"]
+
+        # One opening uses no soak: none was sealed, so the one on record is no change, and
+        # withdrawing it takes nothing from this run.
+        for withdrawn in (False, True):
+            *_facts, soak, review = await submitted(area_ha=0.12)
+            assert (sealed[-1]["opening_count"], sealed[-1]["soak_evidence_digest"]) == (1, None)
+            assert soak["state"] == "in_force"
+            if withdrawn:
+                await withdraw(soak)
+            await review(200)
 
 
 async def test_the_valve_list_shows_what_counts_and_what_waits(monkeypatch):
@@ -807,6 +820,62 @@ async def test_a_replay_tells_what_the_record_is_now(monkeypatch):
         )
         moved = await farm.record("valve_flow_approval", key=key, **seen)
         assert moved["state"] == "valve_changed"
+
+
+async def test_a_replay_shows_nothing_of_a_farm_its_sender_lost(monkeypatch):
+    """Farm scope on (v287): the key opens the record only for whoever may still see its field."""
+    async with _AutoFarm(monkeypatch) as farm:
+        field, place = await farm.ready_field(), f"farm-{uuid.uuid4().hex[:8]}"
+        valve, _device = await farm.valve(field)
+        await farm.specialty("agronomist")
+        people = [farm.people[name].user_id for name in ("agronomist", "technician")]
+        grant = "UPDATE farm_access_grants SET is_active = $2 WHERE farm_id = $1"
+        try:
+            await farm.admin.execute(
+                "INSERT INTO farms (farm_id, tenant_id, name) VALUES ($1, $2::uuid, $1)",
+                place,
+                farm.tenant,
+            )
+            await farm.admin.execute(
+                "UPDATE fields SET farm_id = $2 WHERE field_id = $1", field, place
+            )
+            await farm.admin.executemany(
+                "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                " VALUES ($1::uuid, $2, $3, 'test')",
+                [(farm.tenant, person, place) for person in people],
+            )
+            monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+            soak = {"field_id": field, "soak_sec": 300, "reason": WHY}
+            measured = {
+                "valve_id": valve,
+                "measured_volume_m3": 60.0,
+                "duration_sec": 900,
+                "instrument": "meter",
+                "tested_at": dt.datetime.now(UTC).isoformat(),
+            }
+            sent = [("field_soak", "agronomist", soak), ("valve_flow_test", "technician", measured)]
+            sent = [(*request, str(uuid.uuid4())) for request in sent]
+            first = [await farm.record(r, person=p, key=k, **body) for r, p, body, k in sent]
+            seen = {key: first[1][key] for key in ("record_id", "content_digest")}
+            sent.append(("valve_flow_approval", "agronomist", seen, str(uuid.uuid4())))
+            first.append(await farm.record(sent[2][0], key=sent[2][3], **seen))
+            first[1] = first[2]  # the same test, approved since
+
+            for active in (True, False, True):
+                await farm.admin.execute(grant, place, active)
+                for (record, person, body, key), told in zip(sent, first, strict=True):
+                    expect = 200 if active else 404
+                    answer = await farm.record(
+                        record, person=person, key=key, expect=expect, **body
+                    )
+                    if active:
+                        assert answer == told
+                    else:
+                        assert isinstance(answer, str) and told["record_id"] not in answer
+        finally:
+            await farm.admin.execute("UPDATE fields SET farm_id = NULL WHERE field_id = $1", field)
+            for table in ("farm_access_grants", "farms"):
+                await farm.admin.execute(f"DELETE FROM {table} WHERE farm_id = $1", place)  # noqa: S608
 
 
 async def test_concurrent_writes_leave_one_approval_and_one_newest_soak(monkeypatch):
