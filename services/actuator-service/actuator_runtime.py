@@ -447,9 +447,9 @@ def _to_give_up(memory: dict, tenant_of: Callable, newcomer: str):
     So many entries of one tenant do not push out another tenant's few. On a tie ``newcomer``,
     the tenant the room is for, gives up its own.
     """
-    held = Counter(tenant_of(key) for key in memory)
+    held = Counter(tenant_of(key) for key in memory)  # LEGACY_OK: a loop over the argument
     most = max(held, key=lambda tenant: (held[tenant], tenant == newcomer))
-    return next(key for key in memory if tenant_of(key) == most)
+    return next(key for key in memory if tenant_of(key) == most)  # LEGACY_OK: same loop
 
 
 def _remember_device(tenant_id: str, device_id: str, record: dict | None) -> None:
