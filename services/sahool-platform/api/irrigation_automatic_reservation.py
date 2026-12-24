@@ -1039,13 +1039,13 @@ async def _reserve_for_execute(
 
     tenant_id = str(user.tenant_id) if user.tenant_id else None
     plan = await get_execution_plan_state(request["execution_plan_id"], tenant_id=tenant_id)
-    required = {"field_id", "constraints", "decided_at", "dispatch_authorization_id"}
+    required = {"field_id", "constraints", "decided_at", "decision_id", "dispatch_authorization_id"}
     if not required | {"execution_request"} <= set(plan):
-        # An older decision-service: it cannot say which field, how much or when it was decided.
+        # An older decision-service: it cannot say which decision, field and depth, or when.
         raise AutomaticReservationRefused("AQUIFER_PLAN_STATE_INCOMPLETE", 503)
     if plan["dispatch_authorization_id"] != dispatch_authorization_id:
         raise AutomaticReservationRefused("execution_plan_id_mismatch")
-    if plan.get("decision_id") != request["decision_id"]:
+    if plan["decision_id"] != request["decision_id"]:
         # Rights are asked for the decision the caller names. The owner refuses this too, but only
         # after the water of the plan's field was held, or a refusal had named what holds it.
         raise AutomaticReservationRefused("decision_id_mismatch")

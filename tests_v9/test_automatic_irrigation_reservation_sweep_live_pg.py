@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from decimal import Decimal
 
 import asyncpg
@@ -24,6 +25,8 @@ from test_manual_irrigation_reservation_live_pg import (
 )
 
 from tests_v9.test_automatic_settlement_sweep_live_pg import (
+    _ADMIN_DSN,
+    _APP_DSN,
     MIN,
     World,
     _ago,
@@ -31,7 +34,16 @@ from tests_v9.test_automatic_settlement_sweep_live_pg import (
     decision_service,  # noqa: F401 — the fixture this module builds on
 )
 
-pytestmark = pytest.mark.integration
+# A shared run without the two databases skips here; a certified run may not.
+if not (_ADMIN_DSN and _APP_DSN) and os.getenv("AQUIFER_BUDGET_CERTIFICATION_REQUIRED") == "1":
+    raise RuntimeError("AQUIFER_BUDGET_CERTIFICATION_REQUIRED=1 without a database")
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        not (_ADMIN_DSN and _APP_DSN),
+        reason="needs TEST_DATABASE_ADMIN_URL and TEST_DATABASE_URL (live DB, restricted role)",
+    ),
+]
 
 
 class WellWorld(World):
@@ -441,6 +453,27 @@ async def test_a_run_ended_by_its_end_of_opening_close_settles_once(well):
     await well.sweep()
     assert len(await well.booked(run)) == 1
     assert await _balance(well.ctx) == (80, 0, 920)
+
+
+@pytest.mark.parametrize(("closed_after", "ends_the_run"), [(59, True), (61, False)])
+async def test_a_close_confirmed_too_late_keeps_the_planned_water(well, closed_after, ends_the_run):
+    """The CLOSE that ends a run is confirmed within the longest opening (30 minutes) and 30 more.
+    After a longer outage a good meter reading settles nothing, and the field waits for a person."""
+    await _budget(well.ctx, "1000")
+    opened = _ago(90)
+    run, _ = await well.irrigate(opened, minutes=closed_after)
+    await well.metered(opened - 2 * MIN, opened + (closed_after + 2) * MIN, 80.0)
+    item = _one(await well.sweep(), run)
+    if ends_the_run:
+        assert item["outcome"] == "settled", item
+        assert await _balance(well.ctx) == (80, 0, 920)
+        return
+    assert (item["outcome"], item["reasons"][0]) == ("unsettled", "NO_DEVICE_CONFIRMED_CLOSE")
+    assert await well.booked(run) == []
+    assert await well.states(run) == ["active", "active"]
+    proven, held, _ = await _balance(well.ctx)
+    assert proven == 0 and held >= 100, "the planned 100 m3, not the metered 80"
+    assert await _refused_request(well) == (409, "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED")
 
 
 async def test_a_refused_reading_after_an_unreserved_run_was_booked_counts_nowhere(

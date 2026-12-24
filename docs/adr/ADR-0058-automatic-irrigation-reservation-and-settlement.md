@@ -247,6 +247,16 @@ SELECT r.tenant_id, r.reservation_id, r.execution_ref_id AS dispatch_authorizati
  ORDER BY window_ended;
 ```
 
+**A CLOSE confirmed too late leaves the run held, even with a good meter reading.** The CLOSE that
+ends a run is one the device confirms within 60 minutes of confirming the OPEN: the longest opening
+time (30 minutes, whatever this opening asked for) and 30 more. One sent later, for example after
+actuator-service was down and restarted, ends nothing on record. The sweep then answers `unsettled`,
+`NO_DEVICE_CONFIRMED_CLOSE`: the well's share stays reduced by the planned volume, not the metered
+one, and the field's next automatic opening is refused as `AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED`.
+Neither ends by waiting. A person who reads the meter and enters the field's depletion frees the
+field (§9); the planned volume stays held on the well until someone settles it, which no route does
+yet. After an outage of actuator-service longer than that, run the query above.
+
 Age releases none of them. A person who has proof that the valve never opened may cancel one with
 `transition_irrigation_reservation` and a written reason; no route does it.
 
@@ -319,6 +329,8 @@ The other preconditions are in `.env.example`.
   module does not help: the ratchet forbids compensation. Pasting these 1,800 lines into
   `irrigation_authoritative_reservation.py` would satisfy the check, but the platform would grow by
   the same logic with nothing left to show it; it stays open to the owner as a choice.
+  The number of platform modules is a separate guard and is not raised: it stays at 689, because the
+  dispatch relay's 71-line mapper moved, unchanged, into the relay worker, which alone called it.
 - **Outside this gate.** actuator-service's own `POST /v1/command` and automation rules publish
   without an authorization. Both are off by default (`FEATURE_MANUAL_ACTUATOR_COMMANDS`,
   `FEATURE_AUTOMATION_RULES_ACTUATION`); switching either on for a well field bypasses the

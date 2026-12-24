@@ -532,6 +532,38 @@ async def test_another_decisions_plan_holds_no_water_and_names_nothing(auto):
     assert len(owner.asked) == asked
 
 
+async def test_another_decision_is_refused_before_a_request_is_replayed(auto):
+    """The authorization has its request already, so a replay reserves nothing: the plan must still
+    be the named decision's before the owner is asked anything about it."""
+    ctx = auto
+    await _budget(ctx, "2500")
+    owner = ctx["owner"]
+    held, other = owner.authorize(ctx["f1"]), owner.authorize(ctx["f2"])
+    await _execute(ctx, held)
+    before, asked = await _rows(ctx, held), len(owner.asked)
+    another = owner.plans[other]["decision_id"]
+    assert await _refused(ctx, held, decision_id=another) == (409, "decision_id_mismatch")
+    assert len(owner.asked) == asked, "the owner was asked to replay another decision's request"
+    assert await _rows(ctx, held) == before
+    assert (await _execute(ctx, held))["replay"] is True
+
+
+async def test_an_owner_that_does_not_name_the_decision_is_an_incomplete_owner(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    owner = ctx["owner"]
+    authorization = owner.authorize(ctx["f1"])
+    request = _request(ctx, authorization)
+    del owner.plans[authorization]["decision_id"]
+    with pytest.raises(HTTPException) as err:
+        await ctx["route"].create_authorized_execution_request(
+            authorization, request, user=_user(ctx)
+        )
+    assert err.value.status_code == 503, err.value.detail
+    assert "AQUIFER_PLAN_STATE_INCOMPLETE" in str(err.value.detail)
+    assert owner.asked == [] and await _rows(ctx, authorization) == []
+
+
 async def test_a_command_that_does_not_name_its_plan_could_never_be_settled(auto):
     ctx = auto
     await _budget(ctx, "2500")
