@@ -1,7 +1,7 @@
 service,file,line,method,path,function
-actuator-service,services/actuator-service/routers/commands.py,26,POST,/v1/command,send_command
-actuator-service,services/actuator-service/routers/commands.py,135,GET,/v1/commands,list_commands
-actuator-service,services/actuator-service/routers/commands.py,161,GET,/v1/commands/{command_id},get_command
+actuator-service,services/actuator-service/routers/commands.py,50,POST,/v1/command,send_command
+actuator-service,services/actuator-service/routers/commands.py,170,GET,/v1/commands,list_commands
+actuator-service,services/actuator-service/routers/commands.py,196,GET,/v1/commands/{command_id},get_command
 actuator-service,services/actuator-service/routers/health.py,21,GET,/healthz,health
 actuator-service,services/actuator-service/routers/health.py,21,GET,/health,health
 actuator-service,services/actuator-service/routers/health.py,33,GET,/readyz,readyz
