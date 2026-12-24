@@ -6,7 +6,7 @@
     "architecture_domain": "execution",
     "component_kind": "service",
     "python_files": 20,
-    "python_loc": 7975,
+    "python_loc": 8082,
     "tests": 8,
     "routes": 9,
     "main": "services/actuator-service/main.py",

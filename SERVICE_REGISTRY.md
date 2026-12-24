@@ -7,7 +7,7 @@
 ## Inventory summary
 
 - Services discovered: **33**
-- Python LOC discovered: **437,939**
+- Python LOC discovered: **438,046**
 - Routes discovered: **1206**
 - Largest service concentration: **sahool-platform**
 - Protected product decision: **MapHub default must be raw field satellite image / truecolor, not weather and not NDVI-only.**
@@ -16,7 +16,7 @@
 
 | Service | Display domain | Component ID | Architecture domain | Kind | Python files | LOC | Tests | Routes | Main | Docker | Requirements | Risk |
 |---|---|---|---|---|---:|---:|---:|---:|---|---|---|---|
-| `actuator-service` | IoT Actuation | `actuator-service` | execution | service | 20 | 7975 | 8 | 9 | `services/actuator-service/main.py` | `services/actuator-service/Dockerfile` | `services/actuator-service/requirements.txt` | `normal` |
+| `actuator-service` | IoT Actuation | `actuator-service` | execution | service | 20 | 8082 | 8 | 9 | `services/actuator-service/main.py` | `services/actuator-service/Dockerfile` | `services/actuator-service/requirements.txt` | `normal` |
 | `agriai-engine` | AI Advisor | `agriai-engine` | simulation-experimental | service | 19 | 3310 | 5 | 9 | `services/agriai-engine/main.py` | `services/agriai-engine/Dockerfile` | `services/agriai-engine/requirements.txt` | `normal` |
 | `ai_agronomist` | AI Advisor | `ai_agronomist` | agents | service | 48 | 11636 | 2 | 15 | `services/ai_agronomist/main.py` | `services/ai_agronomist/Dockerfile` | `services/ai_agronomist/requirements.txt` | `normal` |
 | `auth` | Identity & Access | `auth` | identity | service | 23 | 3397 | 2 | 29 | `services/auth/main.py` | `services/auth/Dockerfile` | `services/auth/requirements.txt` | `normal` |
