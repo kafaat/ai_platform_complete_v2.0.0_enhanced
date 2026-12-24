@@ -10,7 +10,9 @@ An as-built version records what was measured on an asset, from an approved insp
 version, against a stored irrigation specification named by id and digest. The comparison is
 computed here and stored with the version. If a value differs, the request is refused until it
 carries a reason, so a difference is never accepted silently. A quantity nobody measured reads
-``as_built_unknown``. Recording one changes neither the design nor the register.
+``as_built_unknown``. ``design_comparison`` says how many measured quantities the design could be
+compared on, and ``design_relation`` whether the design is of the asset's own field or nothing
+links the two. Recording one changes neither the design nor the register.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from fm_as_built import (
     Measurements,
     compare,
     differences,
+    summary,
     unit_errors,
 )
 from fm_farm_scope import db_refusal, require_farm
@@ -41,6 +44,9 @@ from fm_gateway import (
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 router = APIRouter(prefix="/internal/field-tasks")
+
+# An answer holds the newest revisions and as-built versions up to this many, and says when it cut.
+MAX_HISTORY = 100
 
 Kind = Literal["well", "pump", "pivot", "valve", "tank", "main_line", "road", "building"]
 Status = Literal["planned", "under_construction", "in_service", "out_of_service", "retired"]
@@ -195,12 +201,13 @@ async def _load(conn, caller: Caller, farm_id: str, asset_id: UUID) -> dict:
     revisions = await conn.fetch(
         "SELECT revision, name, parent_asset_id, status, geometry, reason, recorded_by, "
         "recorded_at FROM farm_asset_revisions "
-        "WHERE tenant_id=$1::uuid AND farm_id=$2 AND asset_id=$3 ORDER BY revision",
+        "WHERE tenant_id=$1::uuid AND farm_id=$2 AND asset_id=$3 ORDER BY revision DESC LIMIT $4",
         *scope,
+        MAX_HISTORY + 1,
     )
     versions = await conn.fetch(
-        """SELECT b.version, b.design_specification_id, b.design_digest, b.measurements,
-                  b.geometry, b.comparison, b.difference_reason, b.evidence_field_id,
+        """SELECT b.version, b.design_specification_id, b.design_digest, b.design_relation,
+                  b.measurements, b.geometry, b.comparison, b.difference_reason, b.evidence_field_id,
                   b.evidence_task_id, b.evidence_version, b.evidence_digest, b.recorded_by,
                   b.recorded_at,
                   EXISTS (SELECT 1 FROM irrigation_system_specifications d
@@ -211,14 +218,16 @@ async def _load(conn, caller: Caller, farm_id: str, asset_id: UUID) -> dict:
                              AND d.specification_id=b.design_specification_id)
                       AS newer_design_exists
              FROM asset_as_built_versions b
-            WHERE b.tenant_id=$1::uuid AND b.farm_id=$2 AND b.asset_id=$3 ORDER BY b.version""",
+            WHERE b.tenant_id=$1::uuid AND b.farm_id=$2 AND b.asset_id=$3
+            ORDER BY b.version DESC LIMIT $4""",
         *scope,
+        MAX_HISTORY + 1,
     )
     reference = reference_of(row)
     live = None
     if reference:
         live = await conn.fetchrow(REFERENCES[reference[0]][1], caller.tenant_id, reference[1])
-    history = [dict(r) | {"geometry": _json(r["geometry"])} for r in revisions]
+    history = [dict(r) | {"geometry": _json(r["geometry"])} for r in _oldest_first(revisions)]
     current = history[-1]
     return {
         "asset_id": row["asset_id"],
@@ -234,13 +243,29 @@ async def _load(conn, caller: Caller, farm_id: str, asset_id: UUID) -> dict:
         },
         **{k: current[k] for k in ("revision", "name", "parent_asset_id", "status", "geometry")},
         "revisions": history,
-        "as_built": [
-            dict(v)
-            | {k: _json(v[k]) for k in ("measurements", "geometry", "comparison")}
-            | {"has_differences": bool(differences(_json(v["comparison"])))}
-            for v in versions
-        ],
+        "revisions_truncated": len(revisions) > MAX_HISTORY,
+        "as_built": [_version(v) for v in _oldest_first(versions)],
+        "as_built_truncated": len(versions) > MAX_HISTORY,
     }
+
+
+def _oldest_first(newest_first: list) -> list:
+    return newest_first[:MAX_HISTORY][::-1]
+
+
+def _version(row) -> dict:
+    parsed = {k: _json(row[k]) for k in ("measurements", "geometry", "comparison")}
+    has_design = row["design_specification_id"] is not None
+    return (
+        dict(row)
+        | parsed
+        | {"design_comparison": summary(parsed["comparison"], has_design=has_design)}
+    )
+
+
+def _numbered(history: list[dict], key: str, number: int) -> dict | None:
+    """The entry with this number, or None when it is older than the answer goes back."""
+    return next((entry for entry in history if entry[key] == number), None)
 
 
 async def _insert_revision(conn, caller: Caller, farm_id: str, asset_id, revision: int, req):
@@ -305,8 +330,8 @@ async def _lock(conn, caller: Caller) -> None:
     )
 
 
-def same_revision(stored: dict, req: AssetRevision, caller: Caller) -> bool:
-    return (
+def same_revision(stored: dict | None, req: AssetRevision, caller: Caller) -> bool:
+    return stored is not None and (
         stored["recorded_by"],
         stored["name"],
         stored["status"],
@@ -328,8 +353,8 @@ async def _revise(conn, caller: Caller, farm_id: str, asset_id: UUID, req: Asset
     await _lock(conn, caller)
     asset = await _load(conn, caller, farm_id, asset_id)
     if req.expected_revision != asset["revision"]:
-        if req.expected_revision < asset["revision"] and same_revision(
-            asset["revisions"][req.expected_revision], req, caller
+        if same_revision(
+            _numbered(asset["revisions"], "revision", req.expected_revision + 1), req, caller
         ):
             return asset
         raise HTTPException(409, "asset_revision_conflict")
@@ -339,9 +364,9 @@ async def _revise(conn, caller: Caller, farm_id: str, asset_id: UUID, req: Asset
     return await _load(conn, caller, farm_id, asset_id)
 
 
-def same_as_built(stored: dict, req: AsBuilt, caller: Caller) -> bool:
+def same_as_built(stored: dict | None, req: AsBuilt, caller: Caller) -> bool:
     design = (req.design.specification_id, req.design.digest) if req.design else (None, None)
-    return (
+    return stored is not None and (
         stored["recorded_by"],
         (stored["design_specification_id"], stored["design_digest"]),
         stored["measurements"],
@@ -382,10 +407,9 @@ async def _record(conn, caller: Caller, farm_id: str, asset_id: UUID, req: AsBui
     await _lock(conn, caller)
     asset = await _load(conn, caller, farm_id, asset_id)
     recorded = asset["as_built"]
-    if req.expected_version != len(recorded):
-        if req.expected_version < len(recorded) and same_as_built(
-            recorded[req.expected_version], req, caller
-        ):
+    version = recorded[-1]["version"] if recorded else 0
+    if req.expected_version != version:
+        if same_as_built(_numbered(recorded, "version", req.expected_version + 1), req, caller):
             return asset
         raise HTTPException(409, "as_built_version_conflict")
     check_geometry_kind(asset["kind"], req.geometry)
@@ -418,7 +442,7 @@ async def _record(conn, caller: Caller, farm_id: str, asset_id: UUID, req: AsBui
         caller.tenant_id,
         farm_id,
         asset_id,
-        len(recorded) + 1,
+        version + 1,
         req.design and req.design.specification_id,
         req.design and req.design.digest,
         json.dumps({k: m.model_dump(mode="json") for k, m in req.measurements.items()}),
@@ -497,7 +521,7 @@ async def list_assets(
 async def read_asset(
     farm_id: str, asset_id: UUID, caller: Caller = Depends(caller_dependency(FIELD_VIEW))
 ):
-    """The asset, its revisions, the referenced row as it is now, and every as-built version."""
+    """The asset, the referenced row as it is now, and its newest revisions and as-built versions."""
     try:
         async with caller_connection(caller) as conn:
             await require_farm(conn, caller, farm_id)

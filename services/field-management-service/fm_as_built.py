@@ -1,9 +1,15 @@
 """What was installed against what was designed (v320, ADR-0057). Pure: no database, no I/O.
 
-A design is a stored irrigation specification (v185): a flat JSON object whose numeric keys carry
-their unit in the name (``design_flow_lps``, ``length_m``). An as-built measurement of a design
-quantity uses that key, so both numbers are in one unit. Nothing is rounded and no tolerance is
-applied: whether a difference is acceptable is a person's decision, recorded as a reason.
+A design is a stored irrigation specification (v185). Its only writer today is sahool-platform's
+``persist_manual_specification``, which stores two quantities, ``irrigated_area_ha`` and
+``application_efficiency``, beside identity and provenance. So most of what a person measures (a
+flow, a length) has no design value to be compared with. ``summary`` says how many measured
+quantities were compared, and a version with none never reads as matching its design. The
+comparison itself is generic: a quantity a later writer stores is compared without a change here.
+
+A measurement of a design quantity uses the design's key, whose name fixes the unit. Nothing is
+rounded and no tolerance is applied: whether a difference is acceptable is a person's decision,
+recorded as a reason.
 """
 
 from __future__ import annotations
@@ -12,17 +18,34 @@ import math
 from typing import Annotated, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
     StrictFloat,
     StrictInt,
     StringConstraints,
+    field_validator,
     model_validator,
 )
 
 EARTH_RADIUS_M = 6_371_008.8
 MAX_POSITIONS = 5000
+# No quantity of a farm comes near it, and differences and percentages of it stay finite.
+MAX_MAGNITUDE = 1e12
+# What a stored specification says about itself, and the comparison's own geometry row.
+NOT_A_QUANTITY = frozenset(
+    {
+        "tenant_id",
+        "field_id",
+        "season_id",
+        "system_id",
+        "evidence_level",
+        "source_reference",
+        "observed_at",
+        "geometry",
+    }
+)
 
 GEOMETRY_OF_KIND = {
     "well": ("Point",),
@@ -68,7 +91,7 @@ def _is_position(value) -> bool:
         isinstance(value, list)
         and len(value) == 2
         and all(isinstance(n, int | float) and not isinstance(n, bool) for n in value)
-        and all(map(math.isfinite, value))
+        # False for NaN and infinity, and exact for an integer no float can hold.
         and abs(value[0]) <= 180
         and abs(value[1]) <= 90
     )
@@ -87,8 +110,25 @@ class Measurement(BaseModel):
     unit: str | None = Field(default=None, min_length=1, max_length=20)
     method: str | None = Field(default=None, min_length=1, max_length=200)
 
+    @field_validator("value")
+    @classmethod
+    def _magnitude(cls, value):
+        if _number(value) and abs(value) > MAX_MAGNITUDE:
+            raise ValueError("no measured quantity is this large")
+        return value
 
-MeasurementKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,79}$")]
+
+def _is_a_quantity(key: str) -> str:
+    if key in NOT_A_QUANTITY:
+        raise ValueError("this key identifies a design; it is not measured")
+    return key
+
+
+MeasurementKey = Annotated[
+    str,
+    StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,79}$"),
+    AfterValidator(_is_a_quantity),
+]
 Measurements = Annotated[dict[MeasurementKey, Measurement], Field(max_length=100)]
 
 
@@ -167,6 +207,31 @@ def distance_m(a: list, b: list) -> float:
         + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
     )
     return 2 * EARTH_RADIUS_M * math.asin(min(1.0, math.sqrt(h)))
+
+
+def summary(comparison: list[dict], *, has_design: bool) -> dict:
+    """How much of a version could be compared with its design, so that nothing reads as a match.
+
+    Counts measured quantities. The geometry is left out: it is compared with the register, not
+    with a design.
+    """
+    measured = [r for r in comparison if r["key"] != "geometry" and r["as_built"] is not None]
+    compared = [r for r in measured if r["status"] in ("matches", "differs")]
+    left_out = [r["key"] for r in measured if r not in compared]
+    if not has_design:
+        result = "no_design"
+    elif not compared:
+        result = "nothing_compared"
+    elif differences(compared):
+        result = "differs"
+    else:
+        result = "some_compared_match" if left_out else "all_compared_match"
+    return {
+        "result": result,
+        "measured": len(measured),
+        "compared": len(compared),
+        "not_compared": left_out,
+    }
 
 
 def differences(comparison: list[dict]) -> list[dict]:

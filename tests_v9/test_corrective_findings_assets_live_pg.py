@@ -6,7 +6,8 @@ that the database refuses what the service would refuse. The inspection evidence
 finding is produced by the service's own hand-off routes, never inserted.
 
 Covered: another tenant, another farm, the same person doing and verifying, closing without later
-evidence, a request sent twice, two concurrent transitions, and v320 applied twice.
+evidence, a request sent twice, two concurrent transitions, a second round after a reopen, the
+farm of a referenced row, designs that are not the asset's, and v320 applied twice.
 
 The schema owner seeds only what other services write (users, farms, fields, pins, grants,
 equipment and its maintenance, irrigation rows).
@@ -48,6 +49,7 @@ DSN = os.getenv(
 )
 ADMIN_DSN = os.getenv("TEST_DATABASE_ADMIN_URL", DSN)
 TOKEN = "corrective-live-" + uuid.uuid4().hex
+DONE_REQUIRED = "done_maintenance_required"
 TABLES = (
     "corrective_findings",
     "corrective_finding_events",
@@ -321,6 +323,20 @@ class Live:
     async def done(self, owner="worker"):
         finding = await self.planned(await self.finding(), owner)
         return await self.act(owner, finding, "complete")
+
+    async def maintenance(self, equipment, status="done", days_ago=0):
+        """A row of the platform's maintenance log, which this service only reads."""
+        name = f"cf-m-{uuid.uuid4().hex[:10]}"
+        await self.admin.execute(
+            "INSERT INTO equipment_maintenance (maintenance_id, tenant_id, equipment_id, kind,"
+            " status, performed_date) VALUES ($1,$2::uuid,$3,'repair',$4,$5)",
+            name,
+            self.tenant,
+            equipment,
+            status,
+            datetime.now(UTC).date() - timedelta(days=days_ago) if status == "done" else None,
+        )
+        return name
 
     async def as_role(self, name, statement, *args, enforce=False, tenant=None):
         """One statement as the restricted role with the caller's GUCs, rolled back."""
@@ -605,24 +621,10 @@ def test_closing_needs_reviewed_evidence_recorded_after_the_action():
 def test_an_equipment_finding_completes_only_with_its_done_maintenance():
     async def target():
         async with Live() as s:
-
-            async def maintenance(name, equipment, status, performed):
-                await s.admin.execute(
-                    "INSERT INTO equipment_maintenance (maintenance_id, tenant_id, equipment_id,"
-                    " kind, status, performed_date) VALUES ($1,$2::uuid,$3,'repair',$4,$5)",
-                    name,
-                    s.tenant,
-                    equipment,
-                    status,
-                    performed,
-                )
-                return name
-
-            tag, today = uuid.uuid4().hex[:8], datetime.now(UTC).date()
-            plan = await maintenance(f"m1-{tag}", s.equipment, "planned", None)
-            other = await maintenance(f"m2-{tag}", s.equipment2, "done", today)
-            stale = await maintenance(f"m3-{tag}", s.equipment, "done", today - timedelta(days=9))
-            repair = await maintenance(f"m4-{tag}", s.equipment, "done", today)
+            plan = await s.maintenance(s.equipment, "planned")
+            other = await s.maintenance(s.equipment2)
+            stale = await s.maintenance(s.equipment, days_ago=9)
+            repair = await s.maintenance(s.equipment)
 
             finding = await s.finding(equipment=s.equipment)
             assert finding["equipment_id"] == s.equipment
@@ -671,6 +673,114 @@ def test_an_equipment_finding_completes_only_with_its_done_maintenance():
                 ),
                 "maintenance_not_for_finding_equipment",
             )
+
+    run(target())
+
+
+def test_a_finding_on_an_asset_takes_the_equipment_the_asset_stands_for():
+    async def target():
+        async with Live() as s:
+            pump = await register(
+                s, "Pump", "pump", reference={"type": "equipment", "id": s.equipment}
+            )
+            # The inspection names no equipment; the asset does.
+            finding = await s.finding(asset_id=pump["asset_id"])
+            assert finding["equipment_id"] == s.equipment
+            planned = await s.planned(finding)
+            await s.refused(s.act("worker", planned, "complete", status=409), DONE_REQUIRED)
+            repair = await s.maintenance(s.equipment)
+            done = await s.act("worker", planned, "complete", maintenance_id=repair)
+            assert done["state"] == "action_done"
+            # The database refuses a finding that leaves the asset's equipment out.
+            await s.sql_refused(
+                "reviewer",
+                "finding_equipment_mismatch",
+                "INSERT INTO corrective_findings (tenant_id, field_id, farm_id, source_task_id,"
+                " source_evidence_version, source_evidence_digest, asset_id, severity, title,"
+                " client_operation_id, request_digest, raised_by) SELECT tenant_id, field_id,"
+                " farm_id, source_task_id, source_evidence_version, source_evidence_digest,"
+                " asset_id, severity, title, gen_random_uuid(), request_digest, raised_by"
+                " FROM corrective_findings WHERE finding_id = $1::uuid",
+                finding["finding_id"],
+            )
+            # Evidence about one machine and an asset that is another one do not go together.
+            evidence = await s.inspection(equipment=s.equipment2)
+            await s.refused(
+                s.post(
+                    "reviewer",
+                    s.findings,
+                    s.raise_body(evidence, asset_id=pump["asset_id"]),
+                    status=422,
+                ),
+                "finding_equipment_mismatch",
+            )
+
+    run(target())
+
+
+def test_a_reopened_finding_needs_maintenance_of_its_own_round():
+    async def target():
+        async with Live() as s:
+            first = await s.maintenance(s.equipment)
+            between = await s.maintenance(s.equipment, days_ago=2)
+            finding = await s.finding(equipment=s.equipment)
+            done = await s.act("worker", await s.planned(finding), "complete", maintenance_id=first)
+            # The first round happened days ago; only the schema owner can move its clock.
+            await s.admin.execute("SET session_replication_role = replica")
+            for table, column in (
+                ("corrective_findings", "raised_at"),
+                ("corrective_finding_events", "occurred_at"),
+            ):
+                await s.admin.execute(
+                    f"UPDATE {table} SET {column} = {column} - interval '5 days'"
+                    " WHERE finding_id = $1::uuid",
+                    finding["finding_id"],
+                )
+            await s.admin.execute("SET session_replication_role = DEFAULT")
+            planned = await s.planned(await s.act("reviewer", done, "reopen"))
+            await s.refused(
+                s.act("worker", planned, "complete", status=409, maintenance_id=first),
+                "maintenance_already_used",
+            )
+            # Performed after the finding was raised, but before it was reopened.
+            await s.refused(
+                s.act("worker", planned, "complete", status=409, maintenance_id=between),
+                DONE_REQUIRED,
+            )
+            again = await s.maintenance(s.equipment)
+            done = await s.act("worker", planned, "complete", maintenance_id=again)
+            assert done["state"] == "action_done"
+
+    run(target())
+
+
+def test_whoever_completed_any_round_verifies_none():
+    async def target():
+        async with Live() as s:
+            done = await s.done(owner="reviewer")
+            planned = await s.planned(await s.act("reviewer2", done, "reopen"))
+            done = await s.act("worker", planned, "complete")
+            task, version = await s.inspection(approve_by="reviewer2")
+            named = {"evidence_task_id": task, "evidence_version": version}
+            read = await s.get("reviewer", f"{s.findings}/{done['finding_id']}")
+            assert read["allowed_actions"] == ["reopen"]
+            await s.refused(
+                s.act("reviewer", done, "close", status=403, **named), "self_verification_refused"
+            )
+            own, version = await s.inspection(approve_by="reviewer")
+            await s.refused(
+                s.act(
+                    "reviewer2",
+                    done,
+                    "close",
+                    status=403,
+                    evidence_task_id=own,
+                    evidence_version=version,
+                ),
+                "closing_evidence_reviewed_by_action_owner",
+            )
+            closed = await s.act("reviewer2", done, "close", **named)
+            assert closed["state"] == "closed"
 
     run(target())
 
@@ -773,6 +883,37 @@ def test_an_inactive_account_writes_nothing():
                     due_at=due(),
                 ),
                 "account_inactive_or_role_changed",
+            )
+
+    run(target())
+
+
+def test_an_inactive_owner_writes_nothing_on_a_field_without_a_farm():
+    async def target():
+        async with Live() as s:
+            body = s.raise_body(await s.inspection())
+            await s.admin.execute("UPDATE fields SET farm_id=NULL WHERE field_id=$1", s.field)
+            await s.refused(s.post("reviewer", s.findings, body, status=403), "farm_access_denied")
+            await s.admin.execute("UPDATE users SET active=false WHERE id::text=$1", s.uid("owner"))
+            await s.refused(
+                s.post("owner", s.findings, body, status=403), "account_inactive_or_role_changed"
+            )
+            await s.admin.execute("UPDATE users SET active=true WHERE id::text=$1", s.uid("owner"))
+            raised = await s.post("owner", s.findings, body)
+            assert raised["farm_id"] is None
+
+    run(target())
+
+
+def test_a_finding_on_a_farm_without_a_grant_is_refused():
+    async def target():
+        async with Live() as s:
+            body = s.raise_body(await s.inspection())
+            away = f"/fields/{s.field2}/corrective-findings"
+            await s.refused(s.post("reviewer", away, body, status=403), "farm_access_denied")
+            # An owner reaches the field, and the evidence of another field is still not its own.
+            await s.refused(
+                s.post("owner", away, body, status=404), "inspection_evidence_not_found"
             )
 
     run(target())
@@ -885,12 +1026,13 @@ async def register(s, name, kind, *, status=200, who="manager", **over):
     )
 
 
-async def node(s, node_type, farm):
+async def node(s, node_type, farm, field=None):
     project = await s.admin.fetchval(
-        "INSERT INTO irrigation_projects (tenant_id, farm_id, name) VALUES ($1::uuid,$2,'p')"
-        " RETURNING id",
+        "INSERT INTO irrigation_projects (tenant_id, farm_id, field_id, name)"
+        " VALUES ($1::uuid,$2,$3,'p') RETURNING id",
         s.tenant,
         farm,
+        field,
     )
     return str(
         await s.admin.fetchval(
@@ -1017,59 +1159,215 @@ def test_an_asset_cannot_reference_what_is_not_its_own():
     run(target())
 
 
+def test_the_farm_of_a_reference_is_read_through_its_project_and_its_field():
+    async def target():
+        async with Live() as s:
+            for farm, field, code in (
+                (None, s.field2, "asset_reference_other_farm"),
+                (s.farm, s.field2, "asset_reference_other_farm"),
+                (s.farm2, s.field, "asset_reference_other_farm"),
+                (None, None, "asset_reference_farm_unknown"),
+                (None, "no-such-field", "asset_reference_farm_unknown"),
+                (s.farm, "no-such-field", "asset_reference_farm_unknown"),
+            ):
+                valve = await node(s, "valve", farm, field)
+                reference = {"type": "hydraulic_node", "id": valve}
+                await s.refused(register(s, "V", "valve", status=422, reference=reference), code)
+            # A machine names a field of its own: it counts beside its project's farm.
+            await node(s, "valve", s.farm)
+            for field, status in ((s.field2, 422), (s.field, 200)):
+                machine = await s.admin.fetchval(
+                    "INSERT INTO irrigation_machines (tenant_id, project_id, field_id, name,"
+                    " machine_type) SELECT tenant_id, id, $3, 'm', 'center_pivot'"
+                    " FROM irrigation_projects WHERE tenant_id=$1::uuid AND farm_id=$2"
+                    " AND field_id IS NULL RETURNING id",
+                    s.tenant,
+                    s.farm,
+                    field,
+                )
+                got = await register(
+                    s,
+                    "M",
+                    "pivot",
+                    status=status,
+                    reference={"type": "machine", "id": str(machine)},
+                )
+                assert status == 200 or got["detail"] == "asset_reference_other_farm"
+            for farm, field in ((None, s.field), (s.farm, None), (s.farm, s.field)):
+                valve = await node(s, "valve", farm, field)
+                await register(s, "V", "valve", reference={"type": "hydraulic_node", "id": valve})
+
+    run(target())
+
+
+def test_a_retired_asset_frees_its_row_and_takes_nothing_new():
+    async def target():
+        async with Live() as s:
+            reference = {"type": "equipment", "id": s.equipment}
+            wrong = await register(s, "Pump A", "pump", reference=reference)
+            child = await register(s, "Valve", "valve", parent_asset_id=wrong["asset_id"])
+            state = {
+                "expected_revision": 1,
+                "name": "Pump A",
+                "status": "retired",
+                "parent_asset_id": None,
+                "geometry": None,
+                "reason": "wrong row",
+            }
+            base = f"/farms/{s.farm}/assets"
+            await s.post("manager", f"{base}/{wrong['asset_id']}/revisions", state)
+            right = await register(s, "Pump A", "pump", reference=reference)
+            assert right["asset_id"] != wrong["asset_id"]
+            await s.refused(
+                register(s, "New", "valve", status=409, parent_asset_id=wrong["asset_id"]),
+                "asset_parent_retired",
+            )
+            # A child it already had can still be described, or moved to the new asset.
+            moved = state | {"name": "Valve", "status": "out_of_service", "reason": "r"}
+            path = f"{base}/{child['asset_id']}/revisions"
+            await s.post("manager", path, moved | {"parent_asset_id": wrong["asset_id"]})
+            await s.post(
+                "manager",
+                path,
+                moved | {"expected_revision": 2, "parent_asset_id": right["asset_id"]},
+            )
+            task, version = await s.inspection()
+            await s.refused(
+                s.post(
+                    "reviewer",
+                    f"{base}/{wrong['asset_id']}/as-built",
+                    as_built(s, task, version, None, {"depth_m": {"value": 9, "unit": "m"}}),
+                    status=409,
+                ),
+                "asset_retired",
+            )
+
+    run(target())
+
+
+def test_an_asset_answers_with_its_latest_revisions_only():
+    async def target():
+        async with Live() as s:
+            road = await register(s, "Road", "road")
+            await s.admin.execute("SET session_replication_role = replica")
+            await s.admin.execute(
+                "INSERT INTO farm_asset_revisions (tenant_id, farm_id, asset_id, revision, name,"
+                " status, reason, recorded_by) SELECT tenant_id, farm_id, asset_id, n, name,"
+                " status, 'r' || n, recorded_by FROM farm_asset_revisions,"
+                " generate_series(2, 130) n WHERE asset_id = $1::uuid",
+                road["asset_id"],
+            )
+            await s.admin.execute("SET session_replication_role = DEFAULT")
+            path = f"/farms/{s.farm}/assets/{road['asset_id']}"
+            read = await s.get("worker", path)
+            assert (read["revision"], len(read["revisions"])) == (130, 100)
+            assert [read["revisions"][n]["revision"] for n in (0, -1)] == [31, 130]
+            assert read["revisions_truncated"] is True
+            assert read["as_built_truncated"] is False
+            state = {
+                "expected_revision": 130,
+                "name": "Road",
+                "status": "in_service",
+                "parent_asset_id": None,
+                "geometry": None,
+                "reason": "graded",
+            }
+            assert (await s.post("manager", f"{path}/revisions", state))["revision"] == 131
+            assert (await s.post("manager", f"{path}/revisions", state))["revision"] == 131
+
+    run(target())
+
+
 # ── as-built ────────────────────────────────────────────────────────────────
+
+
+async def design(s, field, tenant=None):
+    """A specification as the platform stores it (build_manual_source in
+    irrigation_engineering_workspace.py): two quantities, then identity and provenance."""
+    sid, digest = f"cf-spec-{uuid.uuid4().hex[:8]}", uuid.uuid4().hex * 2
+    tenant = tenant or s.tenant
+    specification = {
+        "tenant_id": tenant,
+        "field_id": field,
+        "season_id": "s1",
+        "system_id": sid,
+        "irrigated_area_ha": 4.0,
+        "application_efficiency": 0.8,
+        "evidence_level": "user_declared",
+        "source_reference": "drawing 7",
+        "observed_at": "2026-12-01T00:00:00+00:00",
+    }
+    await s.admin.execute(
+        "INSERT INTO irrigation_system_specifications (specification_id, tenant_id, field_id,"
+        " system_id, specification, content_digest) VALUES ($1,$2::uuid,$3,$1,$4::jsonb,$5)",
+        sid,
+        tenant,
+        field,
+        json.dumps(specification),
+        digest,
+    )
+    return {"specification_id": sid, "digest": digest}
+
+
+def as_built(s, task, version, named, measurements, **over):
+    return {
+        "expected_version": 0,
+        "design": named,
+        "measurements": measurements,
+        "evidence": {"field_id": s.field, "task_id": task, "version": version},
+    } | over
+
+
+FLOW = {"flow_lps": {"value": 27.0, "unit": "l/s", "method": "flow meter"}}
+RAW_AS_BUILT = (
+    "INSERT INTO asset_as_built_versions (tenant_id, farm_id, asset_id, version,"
+    " design_specification_id, design_digest, measurements, comparison, difference_reason,"
+    " evidence_field_id, evidence_task_id, evidence_version, evidence_digest, recorded_by)"
+    " SELECT tenant_id, farm_id, asset_id, version + 1, design_specification_id, design_digest,"
+    " measurements, {comparison}, {reason}, evidence_field_id, evidence_task_id,"
+    " evidence_version, evidence_digest, recorded_by FROM asset_as_built_versions"
+    " WHERE asset_id = $1::uuid ORDER BY version DESC LIMIT 1"
+)
 
 
 def test_as_built_shows_the_differences_from_the_design_and_keeps_the_unknown():
     async def target():
         async with Live() as s:
-
-            async def design(field):
-                sid, digest = f"cf-spec-{uuid.uuid4().hex[:8]}", uuid.uuid4().hex * 2
-                await s.admin.execute(
-                    "INSERT INTO irrigation_system_specifications (specification_id, tenant_id,"
-                    " field_id, system_id, specification, content_digest)"
-                    " VALUES ($1,$2::uuid,$3,$1,$4::jsonb,$5)",
-                    sid,
-                    s.tenant,
-                    field,
-                    json.dumps({"design_flow_lps": 30.0, "length_m": 400, "name": "P1"}),
-                    digest,
-                )
-                return {"specification_id": sid, "digest": digest}
-
-            named = await design(s.field)
+            named = await design(s, s.field)
             point = {"type": "Point", "coordinates": [44.2, 15.3]}
             pivot = await register(s, "Pivot 1", "pivot", geometry=point)
             task, version = await s.inspection()
             path = f"/farms/{s.farm}/assets/{pivot['asset_id']}/as-built"
-            body = {
-                "expected_version": 0,
-                "design": named,
-                "measurements": {"design_flow_lps": {"value": 27.0, "method": "flow meter"}},
-                "evidence": {"field_id": s.field, "task_id": task, "version": version},
-            }
+            body = as_built(s, task, version, named, {"irrigated_area_ha": {"value": 3.6}} | FLOW)
             refused = await s.post("reviewer", path, body, status=422)
             assert refused["detail"]["code"] == "difference_reason_required"
-            assert [d["key"] for d in refused["detail"]["differences"]] == ["design_flow_lps"]
-            body["difference_reason"] = "pump runs at 90%"
+            assert [d["key"] for d in refused["detail"]["differences"]] == ["irrigated_area_ha"]
+            body["difference_reason"] = "the last span is not built"
             asset = await s.post("reviewer", path, body)
             assert (await s.post("reviewer", path, body))["as_built"] == asset["as_built"]
             [built] = asset["as_built"]
-            assert built["has_differences"] is True
             assert built["design_digest"] == named["digest"]
             status = {row["key"]: row["status"] for row in built["comparison"]}
             assert status == {
-                "design_flow_lps": "differs",
-                "length_m": "as_built_unknown",
+                "irrigated_area_ha": "differs",
+                "application_efficiency": "as_built_unknown",
+                "flow_lps": "not_in_design",
                 "geometry": "as_built_unknown",
             }
+            assert built["design_comparison"] == {
+                "result": "differs",
+                "measured": 2,
+                "compared": 1,
+                "not_compared": ["flow_lps"],
+            }
+            # Nothing links this pivot to a field, so the record says nobody checked the design.
+            assert built["design_relation"] == "not_checkable"
             # The register is not moved by what was measured.
             assert asset["geometry"] == point
 
             for change, code, answer in (
                 ({"design": named | {"digest": "0" * 64}}, "design_reference_mismatch", 409),
-                ({"design": await design(s.field2)}, "design_not_found", 404),
+                ({"design": await design(s, s.field2)}, "design_not_found", 404),
                 ({"expected_version": 5}, "as_built_version_conflict", 409),
             ):
                 await s.refused(
@@ -1089,19 +1387,172 @@ def test_as_built_shows_the_differences_from_the_design_and_keeps_the_unknown():
                 ),
                 "as_built_evidence_not_reviewed",
             )
-            # The table refuses a stored difference without a reason, whoever writes it.
+            # The table refuses a stored difference without a reason, whoever writes it, and a
+            # comparison that leaves the difference out.
+            one = uuid.UUID(pivot["asset_id"])
+            for comparison, reason, code in (
+                ("comparison", "NULL", "23514"),
+                ("'[]'::jsonb", "NULL", "as_built_comparison_incomplete"),
+                (
+                    "replace(comparison::text, 'differs', 'matches')::jsonb",
+                    "NULL",
+                    "as_built_comparison_incomplete",
+                ),
+            ):
+                await s.sql_refused(
+                    "reviewer",
+                    code,
+                    RAW_AS_BUILT.format(comparison=comparison, reason=reason),
+                    one,
+                )
+            # The control: the same row with its reason is accepted.
+            copy = RAW_AS_BUILT.format(comparison="comparison", reason="difference_reason")
+            await s.as_role("reviewer", copy, one)
+
+    run(target())
+
+
+def test_a_version_none_of_whose_quantities_are_in_the_design_is_not_a_match():
+    async def target():
+        async with Live() as s:
+            pivot = await register(s, "Pivot 1", "pivot")
+            task, version = await s.inspection()
+            path = f"/farms/{s.farm}/assets/{pivot['asset_id']}/as-built"
+            asset = await s.post(
+                "reviewer", path, as_built(s, task, version, await design(s, s.field), FLOW)
+            )
+            assert asset["as_built"][0]["design_comparison"] == {
+                "result": "nothing_compared",
+                "measured": 1,
+                "compared": 0,
+                "not_compared": ["flow_lps"],
+            }
+            asset = await s.post(
+                "reviewer", path, as_built(s, task, version, None, FLOW, expected_version=1)
+            )
+            assert asset["as_built"][1]["design_comparison"]["result"] == "no_design"
+            assert asset["as_built"][1]["design_relation"] is None
+
+    run(target())
+
+
+def test_a_design_of_something_else_is_refused():
+    async def target():
+        async with Live() as s:
+            other = f"cf-field3-{uuid.uuid4().hex[:8]}"
+            await s.admin.execute(
+                "INSERT INTO fields (field_id, name, farm_id, tenant_id) VALUES ($1,$1,$2,$3::uuid)",
+                other,
+                s.farm,
+                s.tenant,
+            )
+            task, version = await s.inspection()
+            valve = await register(
+                s,
+                "Valve",
+                "valve",
+                reference={"type": "hydraulic_node", "id": await node(s, "valve", None, s.field)},
+            )
+            path = f"/farms/{s.farm}/assets/{valve['asset_id']}/as-built"
+            await s.refused(
+                s.post(
+                    "reviewer",
+                    path,
+                    as_built(s, task, version, await design(s, other), FLOW),
+                    status=422,
+                ),
+                "design_not_for_asset",
+            )
+            asset = await s.post(
+                "reviewer", path, as_built(s, task, version, await design(s, s.field), FLOW)
+            )
+            assert asset["as_built"][0]["design_relation"] == "same_field"
+            # An irrigation specification is not the design of a road, whatever its field.
+            road = await register(s, "Road", "road")
+            await s.refused(
+                s.post(
+                    "reviewer",
+                    f"/farms/{s.farm}/assets/{road['asset_id']}/as-built",
+                    as_built(s, task, version, await design(s, s.field), FLOW),
+                    status=422,
+                ),
+                "design_not_for_asset",
+            )
+
+    run(target())
+
+
+def test_as_built_takes_no_evidence_of_another_farm_and_no_design_of_another_tenant():
+    async def target():
+        async with Live() as s:
+            tank = await register(s, "Tank", "tank")
+            path = f"/farms/{s.farm}/assets/{tank['asset_id']}/as-built"
+            task, version = await s.inspection()
+            foreign = await design(s, s.fieldx, s.other)
+            await s.refused(
+                s.post("reviewer", path, as_built(s, task, version, foreign, FLOW), status=404),
+                "design_not_found",
+            )
+            await s.admin.execute(
+                "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                " VALUES ($1::uuid, $2, $3, 'test-seed')",
+                s.tenant,
+                s.uid("reviewer"),
+                s.farm2,
+            )
+            away, away_version = await s.inspection(field=s.field2)
+            evidence = {"field_id": s.field2, "task_id": away, "version": away_version}
+            await s.refused(
+                s.post(
+                    "reviewer",
+                    path,
+                    as_built(s, task, version, None, FLOW, evidence=evidence),
+                    status=409,
+                ),
+                "as_built_evidence_not_reviewed",
+            )
+            await s.post("reviewer", path, as_built(s, task, version, None, FLOW))
             await s.sql_refused(
                 "reviewer",
-                "23514",
-                "INSERT INTO asset_as_built_versions (tenant_id, farm_id, asset_id, version,"
-                " design_specification_id, design_digest, measurements, comparison,"
-                " evidence_field_id, evidence_task_id, evidence_version, evidence_digest,"
-                " recorded_by) SELECT tenant_id, farm_id, asset_id, 2, design_specification_id,"
-                " design_digest, measurements, comparison, evidence_field_id, evidence_task_id,"
-                " evidence_version, evidence_digest, recorded_by FROM asset_as_built_versions"
-                " WHERE asset_id = $1::uuid",
-                uuid.UUID(pivot["asset_id"]),
+                "design_reference_mismatch",
+                RAW_AS_BUILT.format(comparison="comparison", reason="NULL").replace(
+                    "design_specification_id, design_digest, measurements, comparison, NULL",
+                    f"'{foreign['specification_id']}', '{foreign['digest']}', measurements,"
+                    " comparison, NULL",
+                ),
+                uuid.UUID(tank["asset_id"]),
             )
+
+    run(target())
+
+
+@pytest.mark.parametrize(
+    "literal",
+    ["1" + "0" * 400, "1e308", "-1e308", "Infinity", "NaN"],
+    ids=["int-10e400", "1e308", "-1e308", "inf", "nan"],
+)
+def test_a_number_nobody_can_measure_is_refused_by_name_not_by_a_crash(literal):
+    async def target():
+        async with Live() as s:
+            tank = await register(s, "Tank", "tank")
+            base = f"/farms/{s.farm}/assets"
+            headers = s.headers("reviewer") | {"content-type": "application/json"}
+            task, version = await s.inspection()
+            named = await design(s, s.field)
+            body = as_built(s, task, version, named, {"irrigated_area_ha": {"value": 424242}})
+            text = json.dumps(body | {"difference_reason": "r"}).replace("424242", literal)
+            res = await s.http.post(
+                f"{base}/{tank['asset_id']}/as-built", content=text, headers=headers
+            )
+            assert res.status_code == 422, (res.status_code, res.text[:300])
+            point = {"type": "Point", "coordinates": [424242, 15]}
+            text = json.dumps(asset_body("T", "tank", geometry=point)).replace("424242", literal)
+            res = await s.http.post(
+                base,
+                content=text,
+                headers=s.headers("manager") | {"content-type": "application/json"},
+            )
+            assert res.status_code == 422, (res.status_code, res.text[:300])
 
     run(target())
 
@@ -1113,12 +1564,19 @@ def test_history_cannot_be_changed_by_anyone():
     async def target():
         async with Live() as s:
             finding = await s.finding()
-            await register(s, "Well", "well")
+            well = await register(s, "Well", "well")
+            task, version = await s.inspection()
+            await s.post(
+                "reviewer",
+                f"/farms/{s.farm}/assets/{well['asset_id']}/as-built",
+                as_built(s, task, version, None, FLOW),
+            )
             for table, column in (
                 ("corrective_findings", "title"),
                 ("corrective_finding_events", "note"),
                 ("farm_assets", "kind"),
                 ("farm_asset_revisions", "name"),
+                ("asset_as_built_versions", "difference_reason"),
             ):
                 for statement in (
                     f"UPDATE {table} SET {column}={column}",

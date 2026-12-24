@@ -11321,3 +11321,10 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `docs/farmland/PHASE2_BASELINE_main_35c305c2.md` القسم 07.
 - **الباقي:** (1) خطط تفتيش ونماذج قبول مبنيّة على بنود المعايير. (2) البند المسمّى في المخالفة مُصرَّح لا مُتحقَّق: السجلّ شفرة داخل `services/soil-service/standards_registry.py` بلا مسار بحث، والجواب يقول `declared_not_checked`. (3) لا شاشة ويب أو جوّال للمخالفات والأصول، ولا طبقة أصول على الخريطة. (4) الصيانة التنبّئيّة. (5) لا حدث ولا إشعار عند تأخّر مخالفة: التأخّر يُقرأ من القائمة (`overdue=true`).
 - **شرط الإغلاق:** كلّ بند بطلب مستقلّ أو قرار مكتوب من المالك باستبعاده.
+
+## AS-BUILT-DESIGN-HOLDS-TWO-QUANTITIES-01 — التصميم المخزَّن لا يحمل إلا كمّيّتين فلا يُقارَن تدفّق ولا طول
+
+- **الحالة:** open — لا إصلاح بعد؛ والجواب يصرّح بها.
+- **المصدر:** `services/sahool-platform/api/irrigation_engineering_workspace.py:1318` (`build_manual_source` يبني المواصفة) و`services/sahool-platform/api/irrigation_state_guard.py:323` (الكاتب الوحيد لـ`irrigation_system_specifications`): `irrigated_area_ha` و`application_efficiency` فقط.
+- **الأثر:** تدفّق أو طول مقيس على أصل لا يجد قيمة تصميم. يخزّن `services/field-management-service/fm_as_built.py` النسخة ويقول `nothing_compared` أو `some_compared_match` مع أسماء ما لم يُقارَن. والمواصفة تسمّي حقلاً لا أصلاً، فالأصل بلا صفّ ريّ مرتبط بحقل يُكتب له `not_checkable`.
+- **شرط الإغلاق:** كاتب يخزّن كمّيّات التصميم الهندسيّ (تدفّق وطول وضغط) ويربطها بالأصل، باختبار يقارن قيمة مقيسة بقيمة كتبها هو.

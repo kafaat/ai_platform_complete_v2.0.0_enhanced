@@ -4,7 +4,8 @@ Shared by fm_corrective_findings.py and fm_farm_assets.py. The farm rule is ADR-
 reaches every farm of the tenant, any other role only a farm with an active row in
 ``farm_access_grants`` (v287, keyed by the JWT ``sub``), whatever ``SAHOOL_FARM_SCOPE_ENFORCE``
 says. A missing grant is a refusal, never "every farm". A field with no farm recorded stays
-readable to the tenant and is written only by an owner, as v287's policies decide.
+readable to the tenant and is written only by an owner, as v287's policies decide. Either way the
+caller's account is read again before a write.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ _REFUSAL_STATUS = {
     "finding_equipment_mismatch": 422,
     "asset_reference_kind_mismatch": 422,
     "asset_reference_other_farm": 422,
+    "asset_reference_farm_unknown": 422,
+    "design_not_for_asset": 422,
     "asset_parent_cycle": 422,
 }
 _STORE_REFUSALS = {
@@ -69,8 +72,13 @@ async def require_farm(conn, caller: Caller, farm_id: str, *, write: bool = Fals
         farm_id,
     ):
         raise HTTPException(403, "farm_access_denied")
-    # The role claim may outlive the account: before a write, the account is read again.
-    if write and await account_role(conn, caller, caller.user_id) != caller.role:
+    if write:
+        await _require_live_account(conn, caller)
+
+
+async def _require_live_account(conn, caller: Caller) -> None:
+    """The role claim may outlive the account: before a write, the account is read again."""
+    if await account_role(conn, caller, caller.user_id) != caller.role:
         raise HTTPException(403, "account_inactive_or_role_changed")
 
 
@@ -84,8 +92,10 @@ async def require_field(conn, caller: Caller, field_id: str, *, write: bool = Fa
     if row is None:
         raise HTTPException(404, "field_not_found")
     if row["farm_id"] is None:
-        if write and caller.role != "owner":
-            raise HTTPException(403, "farm_access_denied")
+        if write:
+            if caller.role != "owner":
+                raise HTTPException(403, "farm_access_denied")
+            await _require_live_account(conn, caller)
         return None
     await require_farm(conn, caller, row["farm_id"], write=write)
     return row["farm_id"]

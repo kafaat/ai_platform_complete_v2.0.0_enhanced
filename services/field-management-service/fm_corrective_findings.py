@@ -8,12 +8,13 @@ evidence version that a reviewer approved and that is still the current one. The
 
 Who may do what: a reviewer (``inspection:review``) raises, closes and reopens; a manager
 (``field:edit``) plans, which names the owner and the due date; only that owner completes. The
-person who completed the action cannot close it, and closing names inspection evidence recorded
-after the completion and approved by someone other than them. v320's triggers hold these rules
-for every writer; this module checks the request and maps the refusals.
+person who completed the action, in any round, cannot close it, and closing names inspection
+evidence recorded after the completion and approved by someone other than them. v320's triggers
+hold these rules for every writer; this module checks the request and maps the refusals.
 
 Work on equipment stays the platform's maintenance record (``POST /api/v1/equipment/{id}/
-maintenance``, v23/v295): a finding on equipment completes only with a done record of it.
+maintenance``, v23/v295): a finding on equipment, named by the evidence or by the asset, completes
+only with a done record of it. After a reopen the record must be a new one.
 
 The clause is what the person declared: soil-service owns the standards registry and nothing here
 resolves a clause, so every answer says ``clause_basis: declared_not_checked``.
@@ -134,27 +135,27 @@ def _utc(value: datetime) -> str:
 # ── the finding as the caller sees it (pure) ────────────────────────────────
 
 
-def allowed_actions(state: str, owner_user_id: str, done_by: str | None, caller: Caller):
+def allowed_actions(state: str, owner_user_id: str, done_by: set[str], caller: Caller):
     """What this caller may try next. A close still needs its evidence, a completion its record."""
     return [
         action
         for action in NEXT_ACTIONS[state]
         if caller.can(ACTION_PERMISSION[action])
         and not (action == "complete" and caller.user_id != owner_user_id)
-        and not (action == "close" and caller.user_id == done_by)
+        and not (action == "close" and caller.user_id in done_by)
     ]
 
 
 def view(finding: dict, events: list[dict], caller: Caller, now: datetime | None = None) -> dict:
     last = events[-1]
-    done = next((e["actor"] for e in reversed(events) if e["action"] == "complete"), None)
+    done_by = {e["actor"] for e in events if e["action"] == "complete"}
     return _header(finding) | {
         "state": last["state"],
         "revision": last["revision"],
         "owner_user_id": last["owner_user_id"],
         "due_at": last["due_at"],
         "overdue": last["state"] != "closed" and last["due_at"] < (now or datetime.now(UTC)),
-        "allowed_actions": allowed_actions(last["state"], last["owner_user_id"], done, caller),
+        "allowed_actions": allowed_actions(last["state"], last["owner_user_id"], done_by, caller),
         "events": events,
     }
 
@@ -284,6 +285,11 @@ async def _raise(conn, caller: Caller, field_id: str, req: FindingRaise) -> dict
         conn, caller, field_id, req.source_task_id, req.source_evidence_version
     )
     await _require_owner_account(conn, caller, req.owner_user_id, req.due_at)
+    equipment_id = evidence["equipment_id"] or await conn.fetchval(
+        "SELECT equipment_id FROM farm_assets WHERE tenant_id=$1::uuid AND asset_id=$2",
+        caller.tenant_id,
+        req.asset_id,
+    )
     finding_id = await conn.fetchval(
         """INSERT INTO corrective_findings
             (tenant_id, field_id, farm_id, source_task_id, source_evidence_version,
@@ -297,7 +303,7 @@ async def _raise(conn, caller: Caller, field_id: str, req: FindingRaise) -> dict
         req.source_task_id,
         req.source_evidence_version,
         evidence["digest"],
-        evidence["equipment_id"],
+        equipment_id,
         req.asset_id,
         req.standard_ref,
         req.clause_id,

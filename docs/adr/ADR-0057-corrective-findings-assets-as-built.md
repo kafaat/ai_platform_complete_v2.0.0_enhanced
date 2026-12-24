@@ -27,21 +27,34 @@ What it did not hold:
    digest. The life cycle is `open -> action_planned -> action_done -> closed`, with `reopened`
    after `action_done` or `closed`. A close names another approved evidence version of the same
    field, recorded after the action was completed.
-2. **Separation of duties is in the database.** Only the named owner completes. The person who
-   completed cannot close, and evidence that this person approved does not count, whoever closes.
-   v320's triggers refuse both for any writer; the routes only report the refusal.
+2. **Separation of duties is in the database.** Only the named owner completes. Whoever completed
+   any round of a finding cannot close it, and evidence that person approved does not count,
+   whoever closes. v320's triggers refuse both for any writer; the routes only report the refusal.
 3. **History is append-only.** A finding is one row and one row per event; the state is derived from
    the last event. `UPDATE`, `DELETE` and `TRUNCATE` are refused by trigger and revoked.
-4. **Equipment work stays the platform's record.** A finding on equipment completes only when it
-   names a `done` maintenance record of that equipment, performed on or after the day of the
-   finding. This service reads that record and never writes one.
+4. **Equipment work stays the platform's record.** A finding is on equipment when its evidence
+   names it or its asset stands for it; if the two disagree, the finding is refused. It completes
+   only when it names a `done` maintenance record of that equipment, performed on or after the day
+   the round began (the finding, or its last reopening) and not used by an earlier round. This
+   service reads that record and never writes one.
 5. **An asset is an identity with revisions.** It may reference one existing row (equipment, well,
    pump, machine, hydraulic node). The reference is a tenant foreign key and the row is read live.
-   A row of a project that names another farm is refused, and one row stands behind one asset that
-   is not retired.
-6. **An as-built version shows its differences.** It names the design by id and digest, and the
-   comparison is stored with it. A version that differs is refused until it carries a reason. A
-   design quantity nobody measured is stored as `as_built_unknown`.
+   An irrigation row's farm is read from its project, the project's field and the machine's own
+   field. If any of them names another farm the row is refused, and so is one whose farm nothing
+   names (`asset_reference_farm_unknown`). One row stands behind one asset that is not retired. A
+   retired asset takes no new revision, child or as-built version.
+6. **An as-built version shows its differences, and how much was compared.** It names the design by
+   id and digest, and the comparison is stored with it. A version that differs is refused until it
+   carries a reason, and the database refuses a comparison that leaves a measured value or a
+   difference out. A design quantity nobody measured is stored as `as_built_unknown`.
+   The only writer of `irrigation_system_specifications` stores two quantities, the irrigated area
+   and the application efficiency. So a measured flow or length usually has nothing to be compared
+   with. Every version says how many measured quantities were compared and which were not, and one
+   with none reads `nothing_compared`, never a match.
+   A specification names a field, not an asset. Where the asset's irrigation row leads to a field,
+   the specification must be of that field (`same_field`). Where nothing links the asset to a
+   field, the version stores `not_checkable`. A road or a building takes no irrigation
+   specification.
 7. **Ownership and access.** The five tables belong to field-management-service. The routes sit
    under the existing `/api/v1/field-tasks/` gateway location, so nginx and the platform's route
    budget are unchanged. No permission is added. A caller who is not an owner needs an active
@@ -64,6 +77,16 @@ What it did not hold:
 
 ## Limits
 
+- A writer with raw SQL can post-date `recorded_at` on inspection evidence (v274 does not set it),
+  and so make old evidence look newer than the action. The inspection routes never write it.
+- The parent-cycle check relies on READ COMMITTED, which the service uses. Two writers under
+  REPEATABLE READ could each miss the other's change and close a cycle.
+- Equipment, wells, pumps, machines and hydraulic nodes that an asset or a finding names can no
+  longer be deleted: the foreign keys refuse it, also after the asset is retired.
+- A `not_checkable` design is only known to be of a field on the same farm.
+- An answer holds the newest 100 revisions and 100 as-built versions of an asset and says when it
+  left older ones out. A retried command older than that answers 409 instead of the current state.
+- An asset that is retired keeps the children it already has until each is moved.
 - `actor`, the tenant and the role come from session settings that the connecting service sets, as
   in v275. The database checks that the writer is the caller named there, not who that person is.
 - The recorder of the closing evidence may be the person who did the action. A different person must

@@ -26,6 +26,7 @@ DROP TABLE IF EXISTS asset_as_built_versions, corrective_finding_events, correct
 DROP FUNCTION IF EXISTS asset_as_built_guard();
 DROP FUNCTION IF EXISTS farm_asset_revision_guard();
 DROP FUNCTION IF EXISTS farm_asset_guard();
+DROP FUNCTION IF EXISTS irrigation_row_place(uuid, uuid, uuid, uuid, uuid);
 DROP FUNCTION IF EXISTS corrective_finding_event_guard();
 DROP FUNCTION IF EXISTS corrective_finding_guard();
 DROP FUNCTION IF EXISTS inspection_version_approver(uuid, text, uuid, integer, text);

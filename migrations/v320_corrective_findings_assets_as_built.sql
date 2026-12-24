@@ -6,16 +6,18 @@
 --    the last event. raise -> open, plan -> action_planned, complete -> action_done,
 --    close -> closed, reopen -> reopened (then plan again). The database, not only the service,
 --    refuses: a source that is not the current approved version; a completion by anyone but the
---    action's owner; a close by the person who did the action, or without approved inspection
---    evidence recorded after the action; an equipment finding completed without a done
---    maintenance record (v23/v295) of that equipment. The maintenance record stays the
---    platform's: this file reads it and never writes one.
+--    action's owner; a close by anyone who completed the action in any round, or without approved
+--    inspection evidence recorded after the action; a finding on equipment (named by the evidence
+--    or by the asset) completed without a done maintenance record (v23/v295) of that equipment
+--    and of that round. The maintenance record stays the platform's: this file reads it and never
+--    writes one.
 -- 2. farm_assets + farm_asset_revisions: identity and the row the asset stands for
 --    (equipment v23, well/pump/machine/main line v168, hydraulic node v171), which is referenced
 --    and never copied. Name, parent, status and geometry are append-only revisions.
 -- 3. asset_as_built_versions: what was measured on an asset, against a stored irrigation
 --    specification (v185) named by id and digest. The differences the service computed are stored
---    with the version, and one that differs needs a written reason.
+--    with the version, none may be left out, and one that differs needs a written reason. Whether
+--    the design is of the asset's own field, or nothing links the two, is stored by name.
 --
 -- maintenance_id has no foreign key on purpose: equipment_maintenance belongs to sahool-platform
 -- and is deleted with its equipment, and a key here would change that. The guard checks the row
@@ -183,6 +185,10 @@ CREATE TABLE IF NOT EXISTS asset_as_built_versions (
     version integer NOT NULL CHECK (version > 0),
     design_specification_id text,
     design_digest char(64),
+    -- Set by the guard, never by the writer. A specification names a field, not an asset:
+    -- same_field = the asset's referenced irrigation row belongs to that field;
+    -- not_checkable = nothing links the asset to a field, so nobody checked the relation.
+    design_relation text CHECK (design_relation IN ('same_field', 'not_checkable')),
     measurements jsonb NOT NULL CHECK (jsonb_typeof(measurements) = 'object'),
     geometry jsonb CHECK (geometry IS NULL
         OR geometry->>'type' IN ('Point', 'LineString', 'Polygon')),
@@ -205,7 +211,7 @@ CREATE TABLE IF NOT EXISTS asset_as_built_versions (
     CONSTRAINT asset_as_built_evidence_fk FOREIGN KEY (evidence_task_id, evidence_version)
         REFERENCES inspection_evidence_versions (task_id, version) ON DELETE RESTRICT,
     CONSTRAINT asset_as_built_design_pair_ck
-        CHECK ((design_specification_id IS NULL) = (design_digest IS NULL)),
+        CHECK (num_nonnulls(design_specification_id, design_digest, design_relation) IN (0, 3)),
     CONSTRAINT asset_as_built_content_ck
         CHECK (measurements <> '{}'::jsonb OR geometry IS NOT NULL),
     -- A recorded difference is never silent.
@@ -270,20 +276,19 @@ BEGIN
     SELECT equipment_id INTO v_equipment FROM public.inspection_evidence_versions
      WHERE tenant_id = NEW.tenant_id AND task_id = NEW.source_task_id
        AND version = NEW.source_evidence_version;
-    IF NEW.equipment_id IS DISTINCT FROM v_equipment THEN
+    -- The equipment is what the evidence names, or what the asset stands for; two answers that
+    -- disagree are refused, and a finding that leaves the known one out is refused too.
+    SELECT equipment_id INTO v_asset_equipment FROM public.farm_assets
+     WHERE tenant_id = NEW.tenant_id AND asset_id = NEW.asset_id;
+    IF NEW.equipment_id IS DISTINCT FROM COALESCE(v_equipment, v_asset_equipment)
+       OR COALESCE(v_asset_equipment, v_equipment) IS DISTINCT FROM
+          COALESCE(v_equipment, v_asset_equipment) THEN
         RAISE EXCEPTION 'finding_equipment_mismatch' USING ERRCODE = 'SH030';
     END IF;
     PERFORM 1 FROM public.fields WHERE tenant_id = NEW.tenant_id AND field_id = NEW.field_id
        AND farm_id IS NOT DISTINCT FROM NEW.farm_id;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'finding_farm_mismatch' USING ERRCODE = 'SH030';
-    END IF;
-    IF NEW.asset_id IS NOT NULL THEN
-        SELECT equipment_id INTO v_asset_equipment FROM public.farm_assets
-         WHERE tenant_id = NEW.tenant_id AND asset_id = NEW.asset_id;
-        IF v_asset_equipment <> v_equipment THEN
-            RAISE EXCEPTION 'finding_equipment_mismatch' USING ERRCODE = 'SH030';
-        END IF;
     END IF;
     RETURN NEW;
 END $$;
@@ -296,7 +301,9 @@ CREATE OR REPLACE FUNCTION corrective_finding_event_guard() RETURNS trigger LANG
 DECLARE
     v_finding record;
     v_prior record;
-    v_done record;
+    v_round_start timestamptz;
+    v_done_at timestamptz;
+    v_completers text[];
     v_maintenance_status text;
     v_performed_on date;
     v_evidence record;
@@ -318,19 +325,19 @@ BEGIN
         END IF;
         RETURN NEW;
     END IF;
-    IF NOT (CASE NEW.action
+    IF (CASE NEW.action
         WHEN 'plan' THEN v_prior.action IN ('raise', 'plan', 'reopen')
         WHEN 'complete' THEN v_prior.action = 'plan'
         WHEN 'close' THEN v_prior.action = 'complete'
         WHEN 'reopen' THEN v_prior.action IN ('complete', 'close')
-        ELSE false END) THEN
+        ELSE false END) IS NOT TRUE THEN
         RAISE EXCEPTION 'finding_transition_not_allowed' USING ERRCODE = 'SH030';
     END IF;
     IF NEW.action <> 'plan' AND (NEW.owner_user_id IS DISTINCT FROM v_prior.owner_user_id
                                  OR NEW.due_at IS DISTINCT FROM v_prior.due_at) THEN
         RAISE EXCEPTION 'owner_and_due_date_change_only_in_a_plan' USING ERRCODE = 'SH030';
     END IF;
-    IF NEW.action = 'complete' AND NEW.actor <> v_prior.owner_user_id THEN
+    IF NEW.action = 'complete' AND NEW.actor IS DISTINCT FROM v_prior.owner_user_id THEN
         RAISE EXCEPTION 'action_owner_required' USING ERRCODE = 'SH030';
     END IF;
 
@@ -343,19 +350,31 @@ BEGIN
             RAISE EXCEPTION 'maintenance_not_for_finding_equipment' USING ERRCODE = 'SH030';
         END IF;
     END IF;
+    -- A reopened finding says the earlier work was not enough, so its record does not count again.
+    IF NEW.action = 'complete' AND EXISTS (
+        SELECT 1 FROM public.corrective_finding_events
+         WHERE tenant_id = NEW.tenant_id AND finding_id = NEW.finding_id AND action = 'complete'
+           AND maintenance_id = NEW.maintenance_id) THEN
+        RAISE EXCEPTION 'maintenance_already_used' USING ERRCODE = 'SH030';
+    END IF;
+    v_round_start := COALESCE(
+        (SELECT max(occurred_at) FROM public.corrective_finding_events
+          WHERE tenant_id = NEW.tenant_id AND finding_id = NEW.finding_id AND action = 'reopen'),
+        v_finding.raised_at);
     -- The work on equipment is the platform's maintenance record: no second work order here.
     IF NEW.action = 'complete' AND v_finding.equipment_id IS NOT NULL
        AND (NEW.maintenance_id IS NULL OR v_maintenance_status IS DISTINCT FROM 'done'
             OR v_performed_on IS NULL
-            OR v_performed_on < (v_finding.raised_at AT TIME ZONE 'UTC')::date) THEN
+            OR v_performed_on < (v_round_start AT TIME ZONE 'UTC')::date) THEN
         RAISE EXCEPTION 'done_maintenance_required' USING ERRCODE = 'SH030';
     END IF;
 
     IF NEW.action = 'close' THEN
-        SELECT actor, occurred_at INTO v_done FROM public.corrective_finding_events
-         WHERE tenant_id = NEW.tenant_id AND finding_id = NEW.finding_id AND action = 'complete'
-         ORDER BY revision DESC LIMIT 1;
-        IF NEW.actor = v_done.actor THEN
+        -- Whoever completed any round of this finding verifies none of them.
+        SELECT array_agg(actor), max(occurred_at) INTO v_completers, v_done_at
+          FROM public.corrective_finding_events
+         WHERE tenant_id = NEW.tenant_id AND finding_id = NEW.finding_id AND action = 'complete';
+        IF (NEW.actor <> ALL (v_completers)) IS NOT TRUE THEN
             RAISE EXCEPTION 'self_verification_refused' USING ERRCODE = 'SH030';
         END IF;
         v_approver := public.inspection_version_approver(NEW.tenant_id, NEW.field_id,
@@ -363,13 +382,13 @@ BEGIN
         IF v_approver IS NULL THEN
             RAISE EXCEPTION 'closing_evidence_not_reviewed' USING ERRCODE = 'SH030';
         END IF;
-        IF v_approver = v_done.actor THEN
+        IF (v_approver <> ALL (v_completers)) IS NOT TRUE THEN
             RAISE EXCEPTION 'closing_evidence_reviewed_by_action_owner' USING ERRCODE = 'SH030';
         END IF;
         SELECT recorded_at, equipment_id INTO v_evidence FROM public.inspection_evidence_versions
          WHERE tenant_id = NEW.tenant_id AND task_id = NEW.evidence_task_id
            AND version = NEW.evidence_version;
-        IF v_evidence.recorded_at <= v_done.occurred_at THEN
+        IF (v_evidence.recorded_at > v_done_at) IS NOT TRUE THEN
             RAISE EXCEPTION 'closing_evidence_predates_action' USING ERRCODE = 'SH030';
         END IF;
         IF v_finding.equipment_id IS NOT NULL
@@ -383,37 +402,64 @@ DROP TRIGGER IF EXISTS corrective_finding_event_guard ON corrective_finding_even
 CREATE TRIGGER corrective_finding_event_guard BEFORE INSERT ON corrective_finding_events
     FOR EACH ROW EXECUTE FUNCTION corrective_finding_event_guard();
 
--- What a foreign key cannot say: the node is of the asset's kind, the irrigation project the row
--- belongs to does not name another farm (a project that names no farm is accepted), and one row
--- stands behind one asset that is not retired. The advisory lock serialises two registrations.
+-- Where the irrigation row behind an asset is, by the project it belongs to: every farm that its
+-- project, the project's field or the machine's own field names, and that field. No row: the asset
+-- references none (or names one that does not exist, which its foreign key refuses).
+CREATE OR REPLACE FUNCTION irrigation_row_place(
+    p_tenant uuid, p_node uuid, p_pump uuid, p_machine uuid, p_well uuid
+) RETURNS TABLE (farm_ids text[], field_id text, field_known boolean)
+    LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    SELECT array_remove(ARRAY[p.farm_id, pf.farm_id, mf.farm_id]::text[], NULL),
+           COALESCE(r.field_id, p.field_id),
+           (p.field_id IS NULL OR pf.field_id IS NOT NULL)
+               AND (r.field_id IS NULL OR mf.field_id IS NOT NULL)
+      FROM (
+        SELECT n.project_id, NULL::text AS field_id FROM public.irrigation_hydraulic_nodes n
+         WHERE n.tenant_id = p_tenant AND n.id = p_node
+        UNION ALL
+        SELECT u.project_id, NULL FROM public.irrigation_pumps u
+         WHERE u.tenant_id = p_tenant AND u.id = p_pump
+        UNION ALL
+        SELECT m.project_id, m.field_id FROM public.irrigation_machines m
+         WHERE m.tenant_id = p_tenant AND m.id = p_machine
+        UNION ALL
+        SELECT s.project_id, NULL FROM public.irrigation_wells w
+          LEFT JOIN public.irrigation_water_sources s
+            ON s.tenant_id = w.tenant_id AND s.id = w.water_source_id
+         WHERE w.tenant_id = p_tenant AND w.id = p_well
+      ) r
+      LEFT JOIN public.irrigation_projects p ON p.tenant_id = p_tenant AND p.id = r.project_id
+      LEFT JOIN public.fields pf ON pf.tenant_id = p_tenant AND pf.field_id = p.field_id
+      LEFT JOIN public.fields mf ON mf.tenant_id = p_tenant AND mf.field_id = r.field_id
+$$;
+
+-- What a foreign key cannot say: the node is of the asset's kind; the irrigation row is on this
+-- farm, by its project and by that project's field, and a row whose farm nothing names is refused;
+-- and one row stands behind one asset that is not retired. The advisory lock serialises two
+-- registrations.
 CREATE OR REPLACE FUNCTION farm_asset_guard() RETURNS trigger LANGUAGE plpgsql
     SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-    v_farm text;
+    v_place record;
     v_node text;
 BEGIN
     NEW.registered_at := clock_timestamp();
     IF NEW.hydraulic_node_id IS NOT NULL THEN
         SELECT node_type INTO v_node FROM public.irrigation_hydraulic_nodes
          WHERE tenant_id = NEW.tenant_id AND id = NEW.hydraulic_node_id;
-        IF v_node <> (CASE NEW.kind WHEN 'tank' THEN 'reservoir' ELSE NEW.kind END) THEN
+        IF FOUND AND v_node IS DISTINCT FROM (CASE NEW.kind WHEN 'tank' THEN 'reservoir' ELSE NEW.kind END) THEN
             RAISE EXCEPTION 'asset_reference_kind_mismatch' USING ERRCODE = 'SH030';
         END IF;
     END IF;
-    SELECT p.farm_id INTO v_farm FROM public.irrigation_projects p
-     WHERE p.tenant_id = NEW.tenant_id AND p.id = COALESCE(
-        (SELECT project_id FROM public.irrigation_hydraulic_nodes
-          WHERE tenant_id = NEW.tenant_id AND id = NEW.hydraulic_node_id),
-        (SELECT project_id FROM public.irrigation_pumps
-          WHERE tenant_id = NEW.tenant_id AND id = NEW.pump_id),
-        (SELECT project_id FROM public.irrigation_machines
-          WHERE tenant_id = NEW.tenant_id AND id = NEW.machine_id),
-        (SELECT s.project_id FROM public.irrigation_wells w
-           JOIN public.irrigation_water_sources s
-             ON s.id = w.water_source_id AND s.tenant_id = w.tenant_id
-          WHERE w.tenant_id = NEW.tenant_id AND w.id = NEW.well_id));
-    IF v_farm <> NEW.farm_id THEN
-        RAISE EXCEPTION 'asset_reference_other_farm' USING ERRCODE = 'SH030';
+    SELECT * INTO v_place FROM public.irrigation_row_place(NEW.tenant_id, NEW.hydraulic_node_id,
+        NEW.pump_id, NEW.machine_id, NEW.well_id);
+    IF FOUND THEN
+        IF NEW.farm_id <> ANY (v_place.farm_ids) THEN
+            RAISE EXCEPTION 'asset_reference_other_farm' USING ERRCODE = 'SH030';
+        END IF;
+        IF v_place.farm_ids = '{}' OR NOT v_place.field_known THEN
+            RAISE EXCEPTION 'asset_reference_farm_unknown' USING ERRCODE = 'SH030';
+        END IF;
     END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended('farm-assets:' || NEW.tenant_id::text, 0));
     PERFORM 1 FROM public.farm_assets a
@@ -442,13 +488,20 @@ BEGIN
     NEW.recorded_at := clock_timestamp();
     -- One hierarchy change at a time per tenant, so two concurrent ones cannot close a cycle.
     PERFORM pg_advisory_xact_lock(hashtextextended('farm-assets:' || NEW.tenant_id::text, 0));
-    SELECT revision, status INTO v_prior FROM public.farm_asset_revisions
+    SELECT revision, status, parent_asset_id INTO v_prior FROM public.farm_asset_revisions
      WHERE tenant_id = NEW.tenant_id AND asset_id = NEW.asset_id ORDER BY revision DESC LIMIT 1;
     IF NEW.revision IS DISTINCT FROM COALESCE(v_prior.revision, 0) + 1 THEN
         RAISE EXCEPTION 'asset_revision_conflict' USING ERRCODE = 'SH030';
     END IF;
     IF v_prior.status = 'retired' THEN
         RAISE EXCEPTION 'asset_retired' USING ERRCODE = 'SH030';
+    END IF;
+    -- A child it already had keeps its parent until it is moved; a new one is refused.
+    IF NEW.parent_asset_id IS DISTINCT FROM v_prior.parent_asset_id
+       AND (SELECT r.status FROM public.farm_asset_revisions r
+             WHERE r.tenant_id = NEW.tenant_id AND r.asset_id = NEW.parent_asset_id
+             ORDER BY r.revision DESC LIMIT 1) = 'retired' THEN
+        RAISE EXCEPTION 'asset_parent_retired' USING ERRCODE = 'SH030';
     END IF;
     WHILE v_ancestor IS NOT NULL LOOP
         IF v_ancestor = NEW.asset_id THEN
@@ -466,21 +519,60 @@ CREATE TRIGGER farm_asset_revision_guard BEFORE INSERT ON farm_asset_revisions
 
 CREATE OR REPLACE FUNCTION asset_as_built_guard() RETURNS trigger LANGUAGE plpgsql
     SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    v_asset record;
+    v_design jsonb;
+    v_design_field text;
+    v_asset_field text;
 BEGIN
     NEW.recorded_at := clock_timestamp();
+    NEW.design_relation := NULL;
+    -- The register's lock, so the asset is not retired while this is written.
+    PERFORM pg_advisory_xact_lock(hashtextextended('farm-assets:' || NEW.tenant_id::text, 0));
+    SELECT a.kind, a.hydraulic_node_id, a.pump_id, a.machine_id, a.well_id, r.status, r.geometry
+      INTO v_asset FROM public.farm_assets a
+      JOIN public.farm_asset_revisions r ON r.tenant_id = a.tenant_id AND r.asset_id = a.asset_id
+     WHERE a.tenant_id = NEW.tenant_id AND a.asset_id = NEW.asset_id
+     ORDER BY r.revision DESC LIMIT 1;
+    IF v_asset.status = 'retired' THEN
+        RAISE EXCEPTION 'asset_retired' USING ERRCODE = 'SH030';
+    END IF;
     IF NEW.version IS DISTINCT FROM (
         SELECT COALESCE(max(version), 0) + 1 FROM public.asset_as_built_versions
          WHERE tenant_id = NEW.tenant_id AND asset_id = NEW.asset_id) THEN
         RAISE EXCEPTION 'as_built_version_conflict' USING ERRCODE = 'SH030';
     END IF;
     IF NEW.design_specification_id IS NOT NULL THEN
-        PERFORM 1 FROM public.irrigation_system_specifications s
+        SELECT s.specification, s.field_id INTO v_design, v_design_field
+          FROM public.irrigation_system_specifications s
           JOIN public.fields f ON f.tenant_id = s.tenant_id AND f.field_id = s.field_id
          WHERE s.tenant_id = NEW.tenant_id AND s.specification_id = NEW.design_specification_id
            AND s.content_digest = NEW.design_digest::text AND f.farm_id = NEW.farm_id;
         IF NOT FOUND THEN
             RAISE EXCEPTION 'design_reference_mismatch' USING ERRCODE = 'SH030';
         END IF;
+        SELECT p.field_id INTO v_asset_field FROM public.irrigation_row_place(NEW.tenant_id,
+            v_asset.hydraulic_node_id, v_asset.pump_id, v_asset.machine_id, v_asset.well_id) p;
+        -- An irrigation specification is not the design of a road or a building.
+        IF v_asset.kind IN ('road', 'building') OR v_asset_field <> v_design_field THEN
+            RAISE EXCEPTION 'design_not_for_asset' USING ERRCODE = 'SH030';
+        END IF;
+        NEW.design_relation := CASE WHEN v_asset_field IS NULL THEN 'not_checkable'
+                                    ELSE 'same_field' END;
+    END IF;
+    -- Every measured value is in the comparison, and one that is not the design's (or, for the
+    -- geometry, the register's) says 'differs', which the table then refuses without a reason.
+    PERFORM 1 FROM (
+        SELECT m.key, v_design -> m.key AS expected, m.value -> 'value' AS measured
+          FROM jsonb_each(NEW.measurements) m
+        UNION ALL
+        SELECT 'geometry', v_asset.geometry, NEW.geometry WHERE NEW.geometry IS NOT NULL) v
+     WHERE NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(NEW.comparison) c
+         WHERE c ->> 'key' = v.key AND (c ->> 'status' = 'differs') = COALESCE(
+            NULLIF(v.expected, 'null'::jsonb) <> NULLIF(v.measured, 'null'::jsonb), false));
+    IF FOUND THEN
+        RAISE EXCEPTION 'as_built_comparison_incomplete' USING ERRCODE = 'SH030';
     END IF;
     PERFORM 1 FROM public.fields WHERE tenant_id = NEW.tenant_id
        AND field_id = NEW.evidence_field_id AND farm_id = NEW.farm_id;

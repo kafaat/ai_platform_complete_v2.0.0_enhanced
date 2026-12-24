@@ -724,8 +724,8 @@ tables:
     readers: []
     source: "migrations/v320_corrective_findings_assets_as_built.sql"
   farm_assets:
-    # Its insert guard (v320) also reads irrigation_projects and irrigation_water_sources, in SQL
-    # and under the caller's policies, to refuse a row whose project names another farm.
+    # The v320 guards also read irrigation_projects and irrigation_water_sources, in SQL and under
+    # the caller's policies, to find the farm and the field of the irrigation row an asset names.
     owner: field-management-service
     writers: [field-management-service]
     readers: []

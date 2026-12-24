@@ -7,6 +7,7 @@ caller sees it, replay identity, the design comparison, geometry, and the refusa
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 from datetime import UTC, datetime, timedelta
@@ -173,6 +174,13 @@ def test_each_state_offers_only_what_the_caller_may_do():
     assert seen(planned, owner)["allowed_actions"] == ["complete"]
     assert seen(planned, worker)["allowed_actions"] == []
     assert seen(done, reviewer)["allowed_actions"] == ["close", "reopen"]
+    # A second round changes the owner, not who has already acted.
+    twice = [
+        *reopened,
+        event(5, "plan", "action_planned", owner="8"),
+        event(6, "complete", "action_done", actor="8", owner="8"),
+    ]
+    assert seen(twice, caller("owner", "9"))["allowed_actions"] == ["reopen"]
     # The person who did the action never verifies it, whatever their role.
     assert seen(done, caller("owner", "9"))["allowed_actions"] == ["reopen"]
     assert seen(closed, reviewer)["allowed_actions"] == ["reopen"]
@@ -258,6 +266,8 @@ SQUARE = [[44.0, 15.0], [44.1, 15.0], [44.1, 15.1], [44.0, 15.0]]
         ("Point", [44.2]),
         ("Point", [44.2, 95.0]),
         ("Point", [15.3, float("nan")]),
+        ("Point", [10**400, 1]),
+        ("Point", [44.2, float("-inf")]),
         ("Point", [True, 1]),
         ("Point", "44,15"),
         ("LineString", [[44.0, 15.0]]),
@@ -322,14 +332,35 @@ def measure(**values):
     return {k: fm_as_built.Measurement(value=v) for k, v in values.items()}
 
 
+# What the platform stores: build_manual_source's specification, persisted by
+# irrigation_state_guard.persist_manual_specification, the only writer of the v185 table.
 DESIGN = {
-    "name": "Pivot 1",
-    "manufacturer": "Acme",
-    "design_flow_lps": 30.0,
-    "length_m": 400,
-    "elevation_change_m": 0.0,
-    "supply_voltage_v": None,
+    "tenant_id": TENANT,
+    "field_id": "f1",
+    "season_id": "s1",
+    "system_id": "sys-1",
+    "irrigated_area_ha": 4.0,
+    "application_efficiency": 0.8,
+    "evidence_level": "user_declared",
+    "source_reference": "drawing 7",
+    "observed_at": "2026-12-01T00:00:00+00:00",
 }
+
+
+def test_the_design_of_these_tests_is_the_one_the_platform_stores():
+    source = ROOT / "services/sahool-platform/api/irrigation_engineering_workspace.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    [build] = [
+        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "build_manual_source"
+    ]
+    [stored] = [
+        n.value
+        for n in ast.walk(build)
+        if isinstance(n, ast.Assign) and n.targets[0].id == "specification"
+    ]
+    assert [k.value for k in stored.keys] == list(DESIGN)
+    quantities = {k for k, v in DESIGN.items() if fm_as_built._number(v)}
+    assert set(DESIGN) - quantities == set(fm_as_built.NOT_A_QUANTITY) - {"geometry"}
 
 
 def rows(design, measurements, geometry=None, registered=None):
@@ -338,37 +369,73 @@ def rows(design, measurements, geometry=None, registered=None):
 
 def test_missing_values_stay_unknown_and_differences_are_shown():
     found = rows(
-        DESIGN,
-        measure(
-            design_flow_lps=27.0,
-            elevation_change_m=1.5,
-            supply_voltage_v=380,
-            manufacturer="Other",
-        )
-        | {"pipe_wall_mm": fm_as_built.Measurement(value=4, unit="mm")},
+        DESIGN | {"slope_pct": 0.0, "riser_height_m": None},
+        measure(irrigated_area_ha=3.0, slope_pct=1.5, riser_height_m=2)
+        | {"flow_lps": fm_as_built.Measurement(value=27, unit="l/s")},
     )
-    assert found["length_m"] == {
-        "key": "length_m",
-        "design": 400,
+    assert found["application_efficiency"] == {
+        "key": "application_efficiency",
+        "design": 0.8,
         "as_built": None,
         "status": "as_built_unknown",
     }
-    flow = found["design_flow_lps"]
-    assert (flow["status"], flow["difference"], flow["difference_pct"]) == ("differs", -3.0, -10.0)
+    area = found["irrigated_area_ha"]
+    assert (area["status"], area["difference"], area["difference_pct"]) == ("differs", -1.0, -25.0)
     # A design of zero has no percentage; the absolute difference is still there.
-    assert found["elevation_change_m"]["difference"] == 1.5
-    assert found["elevation_change_m"]["difference_pct"] is None
-    assert found["supply_voltage_v"]["status"] == "design_unknown"
-    assert found["manufacturer"]["status"] == "differs"
-    assert found["pipe_wall_mm"]["status"] == "not_in_design"
+    assert found["slope_pct"]["difference"] == 1.5
+    assert found["slope_pct"]["difference_pct"] is None
+    assert found["riser_height_m"]["status"] == "design_unknown"
+    assert found["flow_lps"]["status"] == "not_in_design"
     assert found["geometry"]["status"] == "as_built_unknown"
-    assert "name" not in found
+    assert not set(found) & fm_as_built.NOT_A_QUANTITY - {"geometry"}
 
 
 def test_equal_values_match_and_an_explicit_null_is_unknown():
-    found = rows(DESIGN, measure(length_m=400.0, design_flow_lps=None, manufacturer="Acme"))
-    assert found["length_m"]["status"] == found["manufacturer"]["status"] == "matches"
-    assert found["design_flow_lps"]["status"] == "as_built_unknown"
+    found = rows(DESIGN, measure(irrigated_area_ha=4, application_efficiency=None))
+    assert found["irrigated_area_ha"]["status"] == "matches"
+    assert found["application_efficiency"]["status"] == "as_built_unknown"
+
+
+@pytest.mark.parametrize(
+    ("measured", "result", "compared", "left_out"),
+    [
+        ({"irrigated_area_ha": 4, "application_efficiency": 0.8}, "all_compared_match", 2, []),
+        ({"irrigated_area_ha": 4, "flow_lps": 27}, "some_compared_match", 1, ["flow_lps"]),
+        ({"irrigated_area_ha": 3, "flow_lps": 27}, "differs", 1, ["flow_lps"]),
+        ({"flow_lps": 27, "length_m": 400}, "nothing_compared", 0, ["flow_lps", "length_m"]),
+        ({"irrigated_area_ha": None}, "nothing_compared", 0, []),
+        ({}, "nothing_compared", 0, []),
+    ],
+)
+def test_a_version_says_how_much_of_it_was_compared(measured, result, compared, left_out):
+    summary = fm_as_built.summary(
+        fm_as_built.compare(DESIGN, measure(**measured), None, None), has_design=True
+    )
+    assert summary == {
+        "result": result,
+        "measured": sum(v is not None for v in measured.values()),
+        "compared": compared,
+        "not_compared": left_out,
+    }
+
+
+def test_a_registered_geometry_that_matches_is_not_a_design_that_matches():
+    here = {"type": "Point", "coordinates": [44.2, 15.3]}
+    comparison = fm_as_built.compare(DESIGN, {}, here, here)
+    assert fm_as_built.summary(comparison, has_design=True)["result"] == "nothing_compared"
+    assert fm_as_built.summary(comparison, has_design=False)["result"] == "no_design"
+
+
+@pytest.mark.parametrize("key", ["system_id", "evidence_level", "geometry"])
+def test_an_identity_of_the_design_is_not_a_measurement(key):
+    body = {
+        "expected_version": 0,
+        "design": None,
+        "measurements": {key: {"value": "x"}},
+        "evidence": {"field_id": "f1", "task_id": str(uuid4()), "version": 1},
+    }
+    with pytest.raises(ValidationError):
+        assets.AsBuilt.model_validate(body)
 
 
 def test_a_measured_point_reports_its_offset_from_the_register():
@@ -384,17 +451,17 @@ def test_a_measured_point_reports_its_offset_from_the_register():
 def test_a_design_key_fixes_the_unit_and_any_other_number_must_state_one():
     m = fm_as_built.Measurement
     given = {
-        "design_flow_lps": m(value=30, unit="l/min"),
-        "length_m": m(value=400),
+        "irrigated_area_ha": m(value=9, unit="acre"),
+        "application_efficiency": m(value=0.8),
         "depth_m": m(value=9),
         "wall_mm": m(value=4, unit="mm"),
         "material": m(value="PVC"),
     }
-    assert fm_as_built.unit_errors(DESIGN, given) == ["depth_m", "design_flow_lps"]
+    assert fm_as_built.unit_errors(DESIGN, given) == ["depth_m", "irrigated_area_ha"]
 
 
 def test_measured_values_are_finite_numbers_text_or_null():
-    for bad in (float("inf"), float("nan"), True, [1], ""):
+    for bad in (float("inf"), float("nan"), True, [1], "", 10**400, 1e308, -(10**13)):
         with pytest.raises(ValidationError):
             fm_as_built.Measurement(value=bad)
 
