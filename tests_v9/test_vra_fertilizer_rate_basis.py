@@ -10,6 +10,7 @@ The ISOXML preview wrote kg/ha into DDI 0006, whose unit is mg/m².
 from __future__ import annotations
 
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,7 @@ from services.ai_agronomist import vra_prescription_engine as V  # noqa: E402
 _G = {"type": "Polygon", "coordinates": [[[44.0, 16.0], [44.1, 16.0], [44.1, 16.1], [44.0, 16.0]]]}
 
 
-def _run(**extra):
+def _run(evidence_context=None, **extra):
     zones = [
         {"zone_id": "z1", "productivity_class": "high", "geometry": _G, "area_ha": 2.0},
         {"zone_id": "z2", "productivity_class": "medium", "geometry": _G, "area_ha": 2.0},
@@ -37,7 +38,9 @@ def _run(**extra):
         "allow_estimated": True,
         "crop": "wheat",
     }
-    return V.generate_vra_prescription({**params, **extra}, field_id="f1")
+    return V.generate_vra_prescription(
+        {**params, **extra}, field_id="f1", evidence_context=evidence_context
+    )
 
 
 @pytest.mark.parametrize(
@@ -97,7 +100,18 @@ def test_product_basis_keeps_the_stated_product_rate():
 
 
 def test_lime_keeps_its_unit_path_without_a_fertilizer_basis():
-    out = _run(product_type="lime")
+    ph = {
+        "result_id": "r-ph",
+        "quality_status": "approved",
+        "analyte": "ph",
+        "value": 5.4,
+        "unit": "1",
+        "sampled_on": (date.today() - timedelta(days=30)).isoformat(),
+        "depth_cm_from": 0,
+        "depth_cm_to": 20,
+    }
+    lab = {"approved_soil_lab": {"owner": "sahool-platform", "field_id": "f1", "results": [ph]}}
+    out = _run(product_type="lime", base_rate=2, evidence_context=lab)
     assert out["vra_prescription"]["unit"] == "t_ha"
     assert "rate_basis" not in out["prescription_zones"][0]
 

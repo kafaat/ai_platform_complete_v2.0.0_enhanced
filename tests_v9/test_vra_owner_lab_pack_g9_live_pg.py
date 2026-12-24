@@ -70,7 +70,13 @@ _ZONES = [
 
 # Fertilizer VRA needs an explicit rate basis (no invented default rate); these tests measure
 # lab eligibility, so they declare a product basis at the former default of 120 kg/ha.
-_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+_BASIS = {
+    "rate_basis": "product",
+    "base_rate": 120,
+    "product_ref": "TSP 0-46-0",
+    "nutrient": "P2O5",
+    "product_grade_pct": 46,
+}
 
 
 def _platform():
@@ -212,7 +218,7 @@ async def _scenario(
             sampled_on=today - timedelta(days=10),
             results=[
                 ("ph", 7.9, "1", "saturated_paste_ph", "approved"),
-                ("phosphorus_mg_kg", 12.0, "mg/kg", "olsen", "approved"),
+                ("phosphorus_mg_kg", 8.0, "mg/kg", "olsen", "approved"),
             ],
         )
         # A newer sample whose results are not reviewed: not lab evidence.
@@ -384,6 +390,6 @@ def test_reopened_sample_keeps_approved_owner_evidence(monkeypatch):
     test_unapproved_and_other_tenant_results_are_not_used(scenario)
     soil = scenario["lab_context_soil"]
     assert soil["approved"] is True
-    assert soil["phosphorus_mg_kg"] == 12.0
+    assert soil["phosphorus_mg_kg"] == 8.0
     assert soil["ph"] == 7.9
     assert scenario["bare_context_soil"] is None

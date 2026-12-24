@@ -22,7 +22,13 @@ pytestmark = pytest.mark.unit
 
 # Fertilizer VRA needs an explicit rate basis (no default rate); a product basis
 # keeps the historical 120 kg/ha base these tests compare against.
-_FERT_BASIS = {"rate_basis": "product", "base_rate": 120, "product_ref": "urea 46-0-0"}
+_FERT_BASIS = {
+    "rate_basis": "product",
+    "base_rate": 120,
+    "product_ref": "TSP 0-46-0",
+    "nutrient": "P2O5",
+    "product_grade_pct": 46,
+}
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,7 +59,7 @@ _ZONES = [
 _SAMPLED_ON = date.today() - timedelta(days=29)
 
 
-def _row(analyte="phosphorus_mg_kg", value="12.0", **over):
+def _row(analyte="phosphorus_mg_kg", value="8.0", **over):
     row = {
         "sample_id": "s-1",
         "sampled_on": _SAMPLED_ON,
@@ -91,7 +97,7 @@ def test_block_passes_the_approved_result_with_method_unit_date_and_approval_ref
     assert p == {
         "result_id": "r-phosphorus_mg_kg",
         "analyte": "phosphorus_mg_kg",
-        "value": 12.0,
+        "value": 8.0,
         "unit": "mg/kg",
         "method_code": "olsen",
         "quality_status": "approved",
