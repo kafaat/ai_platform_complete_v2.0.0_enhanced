@@ -1437,8 +1437,8 @@ jobs:
         run: |
           bash scripts/ci/apply_migration_manifest.sh \
             --port 5433 --user sahool_test --db sahool_test
-      # تشخيصٌ لا يحجب (طلبُ المالك بعد التشغيل 38092839653، #1160): psql هنا غلافُ حاويةٍ من
-      # provision_pg_client.sh يمرّر PGPASSWORD/PGHOST/PGPORT/PGUSER/PGDATABASE ولا يمرّر PGOPTIONS،
+      # تشخيصٌ لا يحجب (طلبُ المالك بعد التشغيل 38092839653، #1160): psql هنا غلافٌ من
+      # provision_pg_client.sh (عميلُ الصورة منسوخاً أو حاويتُها) يمرّر PGPASSWORD/PGHOST/PGPORT/PGUSER/PGDATABASE ولا يمرّر PGOPTIONS،
       # فمسارُ PGOPTIONS يُعيد off بينما مسارُ SET داخل الجلسة يُعيد on. يُطبَع المساران ليبقى السببُ
       # مقيساً في السجلّ؛ العقدُ الحاجب هو الاختبارُ الحيّ (tests_v9/test_apply_in_compose_live_pg.py).
       - name: Read-only session diagnostic — PGOPTIONS route vs in-session SET route (report-only)
@@ -2289,6 +2289,10 @@ jobs:
       # permissions, a `sahool` stream that is away beside another one loses nothing. The relay drains every
       # tenant's held rows, so the proof runs on its own database (manifest applied, the same
       # grants as the pre-v292 step); the module refuses a database holding foreign events.
+      # The cases mostly wait (90 s and 100 s outages), so four workers run them, each on its own
+      # copy of the prepared database; the one that measures CPU cost then runs alone. The floors
+      # add up to every case of the file (tests_v9/test_outbox_integrity_shards.py), and a shard
+      # that passes fewer is a failure.
       - name: Outbox event integrity across a broker outage (F180-N01, real-PG, JetStream, restricted role)
         env:
           PGPASSWORD: test_password
@@ -2296,6 +2300,7 @@ jobs:
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_outbox_integrity
           NATS_SERVER_BIN: /tmp/sahool-nats-server-v2.15.0/nats-server-v2.15.0-linux-amd64/nats-server
           OUTBOX_EVENT_INTEGRITY_CERTIFICATION_REQUIRED: "1"
+          PYTHONPATH: .
           COVERAGE_FILE: .coverage.integration-auth
         run: |
           psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
@@ -2310,7 +2315,17 @@ jobs:
           GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sahool_app_test;
           GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sahool_app_test;
           SQL
+          for worker in gw0 gw1 gw2 gw3; do
+            psql -h localhost -p 5433 -U sahool_test -d postgres -v ON_ERROR_STOP=1 \
+              -c "DROP DATABASE IF EXISTS sahool_outbox_integrity_$worker" \
+              -c "CREATE DATABASE sahool_outbox_integrity_$worker OWNER sahool_test TEMPLATE sahool_outbox_integrity"
+          done
           pytest -v -m integration -rs tests_v9/test_outbox_event_integrity_live.py \
+            -n 4 --dist worksteal -p tests_v9.required_passes --required-passes 36 \
+            --deselect tests_v9/test_outbox_event_integrity_live.py::test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order \
+            --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+          pytest -v -m integration -rs -p tests_v9.required_passes --required-passes 1 \
+            tests_v9/test_outbox_event_integrity_live.py::test_a_30k_backlog_claims_in_under_a_second_and_drains_in_order \
             --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # Wave 3 (#1587, CI-LIVE-PG-COVERAGE-UNREPORTED-01): the platform journeys below ran only in the shared run, which collects no coverage, so the code they reach read as uncovered on codecov/patch. Each now also runs here with its switch (a skip is a failure) and appends to the job coverage. Each module connects as the schema owner from TEST_DATABASE_ADMIN_URL and serves requests through a throwaway NOBYPASSRLS role it creates.
       # G3 (F-D06, F-D09): a work order creates its one field task behind its flag, and closing the task records an attributed outcome.
