@@ -17,6 +17,7 @@ from fractions import Fraction
 import pytest
 from api.irrigation_engineering_workspace import (
     AutomaticIrrigationIntent,
+    _proven_flow_m3_h,
     automatic_run_numbers,
     build_automatic_source,
     digest,
@@ -416,6 +417,26 @@ def test_stale_flow_evidence_is_refused_when_it_expires_before_the_window_ends()
             intent=window,
             equipment=equipment(flow_evidence=evidence(measured_at=stale)),
         )
+
+
+def test_the_exact_limits_of_a_metered_run():
+    """10 minutes, 1 m3 and 30 days are inside; the next smaller or later is not."""
+    now = datetime.now(UTC)
+    place = ("fld_1", "v-1", "act-1", now)
+
+    def proven(until=now, **changes):
+        return _proven_flow_m3_h(flow_evidence(**changes), *place, until)
+
+    assert proven(runtime_minutes=10, volume_m3=1) == 6.0
+    assert proven(runtime_minutes=30.0, volume_m3=1.0) == 2.0
+    for less in ({"runtime_minutes": 9.999999, "volume_m3": 1.0}, {"volume_m3": 0.999999}):
+        with pytest.raises(ValueError, match="automatic_valve_flow_unproven"):
+            proven(**less)
+    ended = now - timedelta(days=2)
+    edge = ended + timedelta(days=30)
+    assert proven(edge, measured_at=ended.isoformat()) == 240.0
+    with pytest.raises(ValueError, match="automatic_valve_flow_evidence_stale"):
+        proven(edge + timedelta(microseconds=1), measured_at=ended.isoformat())
 
 
 def test_an_approved_commissioning_test_of_this_valve_proves_its_flow():

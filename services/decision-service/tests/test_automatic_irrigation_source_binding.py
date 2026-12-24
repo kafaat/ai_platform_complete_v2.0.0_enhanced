@@ -13,7 +13,9 @@ from types import SimpleNamespace
 import pytest
 from persistence import (
     SELF_APPROVAL_EXCLUDED_VALUE_KEYS,
+    _automatic_flow_violation,
     _automatic_run_expected,
+    _evidence_flow_m3_h,
     _execution_request_plan_violation,
     _plan_operation_violation,
     automatic_approval_refusal,
@@ -489,6 +491,20 @@ def test_a_key_nobody_checks_is_refused_wherever_it_hides(path):
     assert violation(value) == UNKNOWN
 
 
+@pytest.mark.parametrize("limit", ["max_irrigation_mm", "max_amount_mm", "max_duration_minutes"])
+@pytest.mark.parametrize("where", [(), ("constraints",), ("recommendation", "limits", 0)])
+def test_no_second_limit_stands_beside_the_signed_run(limit, where):
+    """The reservation and the request read these names as the limit of a plan: the one number the
+    person signed is the run's own."""
+    value = decision_value()
+    body = {limit: 640.0}
+    for step in reversed(where):
+        body = [body] if step == 0 else {step: body}
+    assert violation({**value, "note": "no limit"}) is None
+    assert violation({**value, **body}) == "automatic_run_has_another_limit"
+    assert recorded({**value, **body}) == "automatic_run_has_another_limit"
+
+
 def test_evidence_that_is_no_mapping_is_refused_by_name():
     for path, new, reason in (
         ((SRC, "water_truth", "weather"), "text", UNKNOWN),
@@ -592,6 +608,23 @@ def test_the_metered_run_is_of_this_valve_and_long_enough_to_mean_something():
     value[SRC]["proven_flow_m3_h"] = 1.8
     redigest(value[SRC])
     assert recorded(value) == "automatic_irrigation_source_flow_unproven"
+
+
+def test_the_exact_limits_of_a_metered_run():
+    """10 minutes, 1 m3 and 30 days are inside; the next smaller or later is not."""
+
+    def flow(minutes, volume):
+        evidence = {"kind": "metered_run", "volume_quality": "measured_meter"}
+        return _evidence_flow_m3_h({**evidence, "runtime_minutes": minutes, "volume_m3": volume})
+
+    assert (flow(10, 1), flow(10.0, 1.0), flow(30.0, 1.0)) == (6, 6, 2)
+    assert flow(9.999999, 1.0) is flow(10.0, 0.999999) is None
+    source = decision_value()[SRC]
+    measured = datetime.fromisoformat(source["flow_evidence"]["measured_at"])
+    edge = measured + timedelta(days=30)
+    assert _automatic_flow_violation(source, edge) is None
+    late = _automatic_flow_violation(source, edge + timedelta(microseconds=1))
+    assert late == "automatic_valve_flow_evidence_stale"
 
 
 def test_an_implausible_efficiency_is_refused_even_when_it_adds_up():

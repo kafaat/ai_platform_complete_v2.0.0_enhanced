@@ -633,6 +633,8 @@ async def test_the_owner_refuses_a_run_that_was_not_sealed_by_these_rules(
             (changed((), "note", "\x00"), "decision_unstorable"),
         ):
             await store(422, f"automatic_irrigation_{reason}", decision_value=value)
+        beside = changed((), "constraints", {"max_irrigation_mm": 640.0})
+        await store(422, "automatic_run_has_another_limit", decision_value=beside)
         for where, key in (((), "recommendation"), (("recommendation",), "application")):
             await store(422, decision_value=changed(where, key, "text"))
         await store(

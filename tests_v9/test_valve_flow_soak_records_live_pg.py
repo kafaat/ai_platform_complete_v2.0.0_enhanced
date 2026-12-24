@@ -141,6 +141,86 @@ async def test_recorded_then_accepted_then_withdrawn_then_refused_by_name(
         assert await farm.refused(field) == "automatic_valve_flow_unproven"
 
 
+async def test_a_run_whose_evidence_is_gone_is_not_approved(
+    monkeypatch,
+    decision_service,  # noqa: F811
+):
+    """Submitted while the evidence was in force, reviewed after it was not."""
+    async with _AutoFarm(monkeypatch, decision_service) as farm:
+        await farm.root_policy()
+        await farm.specialty("agronomist")
+
+        async def submitted():
+            field = await farm.ready_field(area_ha=4)
+            valve, _device = await farm.valve(field)
+            test = await farm.flow_test(valve)
+            soak = await farm.record("field_soak", field_id=field, soak_sec=300, reason=WHY)
+            advice = await farm.advice(
+                field, submit_to_decision=True, automatic_execution=farm.window(field)
+            )
+            queue = await farm.call("GET", "/api/v1/decisions/review-queue", person="reviewer")
+            item = next(i for i in queue["items"] if i["decision_id"] == advice["decision_id"])
+            lineage = json.loads(item["decision_value"])["candidate_lineage_id"]
+
+            async def review(expect, action="approve", tag="ok"):
+                body = {
+                    "action": action,
+                    "reason": "seen",
+                    "candidate_lineage_id": lineage,
+                    "decision_value_digest": item["decision_value_digest"],
+                    "expected_state": "pending_approval",
+                    "idempotency_key": f"{tag}-{advice['decision_id']}",
+                    "policy_version": "p1",
+                }
+                path = f"/api/v1/decisions/{advice['decision_id']}/review"
+                return await farm.call("POST", path, body, person="reviewer", expect=expect)
+
+            return field, valve, test, soak, review
+
+        def withdraw(record):
+            return farm.record("withdrawal", record_id=record["record_id"], reason="no longer true")
+
+        def update(table, change, key, value):
+            return farm.admin.execute(
+                f"UPDATE {table} SET {change} WHERE {key} = $1",  # noqa: S608
+                value,
+            )
+
+        for changed, change in (
+            (["flow_evidence"], lambda f, v, test, soak: withdraw(test)),
+            (["soak_evidence"], lambda f, v, test, soak: withdraw(soak)),
+            (
+                ["valve", "flow_evidence"],
+                lambda f, v, *_: update("irrigation_valves", "device_id = NULL", "valve_id", v),
+            ),
+            (["flow_evidence"], lambda f, v, *_: farm.flow_test(v, m3=50.0)),
+            (
+                ["soak_evidence"],
+                lambda f, *_: farm.record("field_soak", field_id=f, soak_sec=900, reason=WHY),
+            ),
+            (["irrigated_area_ha"], lambda f, *_: update("fields", "area_ha = 5", "field_id", f)),
+            (
+                ["application_efficiency"],
+                lambda f, *_: update("fields", "irrigation_efficiency_pct = 70", "field_id", f),
+            ),
+        ):
+            *facts, review = await submitted()
+            await change(*facts)
+            refused = (await review(409))["detail"]
+            assert refused == {"error": "automatic_run_evidence_not_in_force", "changed": changed}
+        await review(200, action="reject", tag="no")  # it can always be turned down
+
+        # Nothing changed: approved. Sent again after a withdrawal, the owner's answer stands, since
+        # the approval happened; what must stop then is the plan's opening, which nothing here does.
+        _field, _valve, test, _soak, review = await submitted()
+        await farm.flow_test(
+            _valve, m3=61.0, approve=False
+        )  # a test nobody approved changes nothing
+        done = await review(200)
+        await withdraw(test)
+        assert (await review(200))["review_id"] == done["review_id"]
+
+
 async def test_the_valve_list_shows_what_counts_and_what_waits(monkeypatch):
     async with _AutoFarm(monkeypatch) as farm:
         field = await farm.ready_field()

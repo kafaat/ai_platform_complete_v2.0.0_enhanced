@@ -2380,6 +2380,24 @@ def _automatic_soak_violation(source: dict[str, Any]) -> str | None:
     return None if proven else "automatic_irrigation_source_soak_unproven"
 
 
+def _another_plan_limit(value: dict[str, Any]) -> bool:
+    """A plan limit named anywhere in the decision outside its source, however deep.
+
+    The person signed the run's own numbers; ``max_irrigation_mm`` beside them is a second amount.
+    """
+    limits = {key for _reason, keys, _command in _PLAN_QUANTITY_LIMITS for key, _factor in keys}
+    left: list[Any] = [{key: v for key, v in value.items() if key != automatic_run.SOURCE_KEY}]
+    while left:
+        part = left.pop()
+        if isinstance(part, dict):
+            if not limits.isdisjoint(part):
+                return True
+            left.extend(part.values())
+        elif isinstance(part, list):
+            left.extend(part)
+    return False
+
+
 def _unknown_automatic_key(source: dict[str, Any]) -> bool:
     """A key this service does not check, in the source or in the evidence it carries.
 
@@ -2405,6 +2423,8 @@ def _automatic_source_violation(value: dict[str, Any], field_id: Any, tenant_id:
     source = value[automatic_run.SOURCE_KEY]
     if not isinstance(source, dict) or source.get("schema_version") != automatic_run.SCHEMA_VERSION:
         return "automatic_irrigation_source_invalid"
+    if _another_plan_limit(value):
+        return "automatic_run_has_another_limit"
     if any(key not in source for key in (*_AUTOMATIC_REQUIRED, *_AUTOMATIC_EVIDENCE)):
         return "automatic_irrigation_source_incomplete"
     water = source["water_truth"]

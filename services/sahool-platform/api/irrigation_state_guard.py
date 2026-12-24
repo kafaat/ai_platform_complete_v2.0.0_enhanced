@@ -475,6 +475,35 @@ async def seal_automatic_source(connect, intent, *, tenant_id: str, field_id: st
         )
 
 
+async def changed_run_evidence(connect, source: dict, *, tenant_id: str, field_id: str) -> list:
+    """What a sealed run rests on that the records no longer say: withdrawn, replaced or changed.
+
+    Read when somebody approves the run, not when it is planned or opened. No lock: a withdrawal
+    committed after this read is not seen here.
+    """
+    from api.irrigation_engineering_workspace import _sealed, _single_valve, digest
+
+    async with connect() as conn:
+        equipment = await recorded_run_equipment(conn, tenant_id, field_id)
+    flow, soak = equipment["flow_evidence"], equipment["soak_evidence"]
+    flow = flow and digest(_sealed(flow, automatic_run.FLOW_EVIDENCE_KEYS[flow["kind"]]))
+    soak = soak and digest(_sealed(soak, automatic_run.SOAK_EVIDENCE_KEYS))
+    try:
+        valve = _single_valve(equipment["valves"])
+    except ValueError:
+        valve = None
+    holds = {
+        "irrigated_area_ha": equipment["irrigated_area_ha"] == source.get("irrigated_area_ha"),
+        "application_efficiency": equipment["application_efficiency"]
+        == source.get("application_efficiency"),
+        "valve": valve == (source.get("valve_id"), source.get("actuator_device_id")),
+        "flow_evidence": flow is not None and flow == source.get("flow_evidence_digest"),
+        # One opening uses no soak: none was sealed, and none has to be in force.
+        "soak_evidence": source.get("soak_evidence_digest") in (None, soak),
+    }
+    return [name for name, still in holds.items() if not still]
+
+
 #: Half the last digit of ``fields.irrigation_efficiency_pct`` (NUMERIC(5,2) percent), as a
 #: fraction: a declared 0.6667 is the recorded 66.67 %, a declared 0.67 is not.
 _EFFICIENCY_ROUNDING = 0.00005 + 1e-9
