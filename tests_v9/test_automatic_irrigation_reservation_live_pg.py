@@ -514,6 +514,24 @@ async def test_an_older_owner_or_another_plan_is_refused_before_any_command(auto
     assert owner.asked == []
 
 
+async def test_another_decisions_plan_holds_no_water_and_names_nothing(auto):
+    """A caller's rights are asked for the decision it names. The plan it names must be that
+    decision's, before a refusal can tell what the plan's field holds."""
+    ctx = auto
+    await _budget(ctx, "2500")
+    owner = ctx["owner"]
+    held, other = owner.authorize(ctx["f1"]), owner.authorize(ctx["f1"])
+    await _execute(ctx, held)
+    asked = len(owner.asked)
+    for authorization, field in ((other, "f1"), (owner.authorize(ctx["f2"]), "f2")):
+        mine = owner.plans[held]["decision_id"]
+        said = await _refused(ctx, authorization, decision_id=mine)
+        assert said == (409, "decision_id_mismatch"), field
+        assert ctx["said"] == "decision_id_mismatch"
+        assert await _rows(ctx, authorization) == []
+    assert len(owner.asked) == asked
+
+
 async def test_a_command_that_does_not_name_its_plan_could_never_be_settled(auto):
     ctx = auto
     await _budget(ctx, "2500")

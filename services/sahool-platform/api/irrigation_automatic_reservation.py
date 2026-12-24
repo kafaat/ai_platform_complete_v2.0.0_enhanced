@@ -1045,6 +1045,10 @@ async def _reserve_for_execute(
         raise AutomaticReservationRefused("AQUIFER_PLAN_STATE_INCOMPLETE", 503)
     if plan["dispatch_authorization_id"] != dispatch_authorization_id:
         raise AutomaticReservationRefused("execution_plan_id_mismatch")
+    if plan.get("decision_id") != request["decision_id"]:
+        # Rights are asked for the decision the caller names. The owner refuses this too, but only
+        # after the water of the plan's field was held, or a refusal had named what holds it.
+        raise AutomaticReservationRefused("decision_id_mismatch")
     if plan["execution_request"]:
         return []  # The command already exists: this call can only replay or be refused.
 
