@@ -16,6 +16,7 @@ Same requirements and switch as tests_v9/test_automatic_run_source_live_pg.py.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import json
 import pathlib
@@ -73,6 +74,67 @@ async def _count(farm, **where):
         farm.tenant,
         *where.values(),
     )
+
+
+async def _raw_flow_test(farm, field, valve, device, ended):
+    """Fifteen measured minutes in raw SQL as the application's role: v321's trigger, no route."""
+    by = farm.people["technician"].user_id
+    async with farm.app_pool.acquire() as conn, conn.transaction():
+        await conn.execute(
+            "SELECT set_config('app.current_tenant', $1, true),"
+            " set_config('app.current_user_id', $2, true)",
+            farm.tenant,
+            by,
+        )
+        await conn.execute(
+            f"INSERT INTO {TABLE} (test_id, tenant_id, field_id, system_id, test_type,"  # noqa: S608
+            " outcome, tested_at, snapshot, content_digest, recorded_by, valve_id,"
+            " actuator_device_id, measured_volume_m3, measured_duration_sec, instrument)"
+            " VALUES ($1, $2::uuid, $3, $4, 'valve_flow', 'not_graded', $5, '{}', $6, $7,"
+            " $8, $9, 60, 900, 'meter')",
+            uuid.uuid4().hex,
+            farm.tenant,
+            field,
+            f"valve:{valve}",
+            ended,
+            uuid.uuid4().hex * 2,
+            by,
+            valve,
+            device,
+        )
+
+
+@contextlib.asynccontextmanager
+async def _farm_scope_on(farm, monkeypatch, *places):
+    """The operator's flag on (v287), and for each ``(field, people)`` a farm of its own that holds
+    the field, if any, and that only those people were given. Yields the farms' ids."""
+    ids = [f"farm-{uuid.uuid4().hex[:8]}" for _place in places]
+    try:
+        for place, (field, people) in zip(ids, places, strict=True):
+            await farm.admin.execute(
+                "INSERT INTO farms (farm_id, tenant_id, name) VALUES ($1, $2::uuid, $1)",
+                place,
+                farm.tenant,
+            )
+            await farm.admin.execute(
+                "UPDATE fields SET farm_id = $2 WHERE field_id = $1", field, place
+            )
+            await farm.admin.executemany(
+                "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                " VALUES ($1::uuid, $2, $3, 'test')",
+                [(farm.tenant, farm.people[person].user_id, place) for person in people],
+            )
+        monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+        yield ids
+    finally:
+        await farm.admin.execute(
+            "UPDATE fields SET farm_id = NULL WHERE farm_id = ANY ($1::text[])", ids
+        )
+        for table in ("farm_access_grants", "farms"):
+            await farm.admin.execute(
+                f"DELETE FROM {table} WHERE farm_id = ANY ($1::text[])",  # noqa: S608
+                ids,
+            )
 
 
 # ── the whole path ───────────────────────────────────────────────────────────
@@ -612,32 +674,6 @@ async def test_the_database_itself_refuses_a_test_begun_before_the_row_or_the_re
         ended = dt.datetime.now(UTC) - dt.timedelta(minutes=1)
         started, tick = ended - dt.timedelta(seconds=900), dt.timedelta(microseconds=1)
 
-        async def insert():
-            by = farm.people["technician"].user_id
-            async with farm.app_pool.acquire() as conn, conn.transaction():
-                await conn.execute(
-                    "SELECT set_config('app.current_tenant', $1, true),"
-                    " set_config('app.current_user_id', $2, true)",
-                    farm.tenant,
-                    by,
-                )
-                await conn.execute(
-                    f"INSERT INTO {TABLE} (test_id, tenant_id, field_id, system_id, test_type,"  # noqa: S608
-                    " outcome, tested_at, snapshot, content_digest, recorded_by, valve_id,"
-                    " actuator_device_id, measured_volume_m3, measured_duration_sec, instrument)"
-                    " VALUES ($1, $2::uuid, $3, $4, 'valve_flow', 'not_graded', $5, '{}', $6, $7,"
-                    " $8, $9, 60, 900, 'meter')",
-                    uuid.uuid4().hex,
-                    farm.tenant,
-                    field,
-                    f"valve:{valve}",
-                    ended,
-                    uuid.uuid4().hex * 2,
-                    by,
-                    valve,
-                    device,
-                )
-
         year = dt.timedelta(days=365)
         for created, rebound, taken in (
             (started - year, None, True),
@@ -649,10 +685,78 @@ async def test_the_database_itself_refuses_a_test_begun_before_the_row_or_the_re
         ):
             await farm.stands_since(valve, created, rebound)
             if taken:
-                await insert()
+                await _raw_flow_test(farm, field, valve, device, ended)
                 continue
             with pytest.raises(asyncpg.CheckViolationError, match="present actuator"):
-                await insert()
+                await _raw_flow_test(farm, field, valve, device, ended)
+
+
+async def test_a_flow_test_waits_for_whoever_is_changing_the_valve(monkeypatch):
+    """The valve's actuator is being changed and the change is not committed: neither the trigger
+    alone nor the route may decide by the actuator that is on its way out."""
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        valve, device = await farm.valve(field)
+        _elsewhere, another = await farm.valve(await farm.ready_field())
+        binds = "UPDATE irrigation_valves SET device_id = $2 WHERE valve_id = $1"
+
+        async def in_sql():
+            ended = dt.datetime.now(UTC) - dt.timedelta(minutes=1)
+            try:
+                await _raw_flow_test(farm, field, valve, device, ended)
+            except asyncpg.CheckViolationError as exc:
+                assert "present actuator" in str(exc)
+                return "refused"
+            return "recorded"
+
+        async def by_the_route():
+            ended = dt.datetime.now(UTC) - dt.timedelta(minutes=1)
+            answer = await farm.flow_test(valve, ended=ended, approve=False, expect=expect)
+            assert expect == 200 or answer == {"error": "valve_changed_since_test"}, answer
+            return "recorded" if expect == 200 else "refused"
+
+        async def waits_for(writer, task):
+            """True once the database itself says that a session is held up by the writer's."""
+            async with asyncio.timeout(20):
+                while not task.done():
+                    if await farm.admin.fetchval(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity"
+                        " WHERE datname = current_database() AND $1 = ANY (pg_blocking_pids(pid)))",
+                        writer.get_server_pid(),
+                    ):
+                        return True
+                    await asyncio.sleep(0.01)
+            return False
+
+        for record in (in_sql, by_the_route):
+            for bound, commits in (
+                ([another], False),  # thought better of: the test is of the valve as it stands
+                ([another], True),
+                ([device], True),  # it stands as another now, and gets its first one back
+                ([None, device], True),  # off and on again: the same actuator, a new binding
+            ):
+                expect = 409 if commits else 200
+                before = await _count(farm, field_id=field)
+                async with farm.app_pool.acquire() as writer:
+                    change = writer.transaction()
+                    await change.start()
+                    task = None
+                    try:
+                        await writer.execute(
+                            "SELECT set_config('app.current_tenant', $1, true)", farm.tenant
+                        )
+                        for to in bound:
+                            assert await writer.execute(binds, valve, to) == "UPDATE 1"
+                        task = asyncio.create_task(record())
+                        waited = await waits_for(writer, task)
+                    finally:
+                        await (change.commit() if commits else change.rollback())
+                        said = await asyncio.gather(*[task] if task else [], return_exceptions=True)
+                case = (record.__name__, bound, commits)
+                assert (waited, said) == (True, ["refused" if commits else "recorded"]), case
+                assert await _count(farm, field_id=field) == before + (not commits), case
+                assert await _proof(farm, field) is None
+            await farm.stands_since(valve, dt.datetime.now(UTC) - dt.timedelta(days=365))
 
 
 async def test_a_session_cannot_put_its_own_tables_before_the_guard(monkeypatch):
@@ -1019,26 +1123,12 @@ async def test_a_replay_tells_what_the_record_is_now(monkeypatch):
 async def test_a_replay_shows_nothing_of_a_farm_its_sender_lost(monkeypatch):
     """Farm scope on (v287): the key opens the record only for whoever may still see its field."""
     async with _AutoFarm(monkeypatch) as farm:
-        field, place = await farm.ready_field(), f"farm-{uuid.uuid4().hex[:8]}"
+        field = await farm.ready_field()
         valve, _device = await farm.valve(field)
         await farm.specialty("agronomist")
-        people = [farm.people[name].user_id for name in ("agronomist", "technician")]
         grant = "UPDATE farm_access_grants SET is_active = $2 WHERE farm_id = $1"
-        try:
-            await farm.admin.execute(
-                "INSERT INTO farms (farm_id, tenant_id, name) VALUES ($1, $2::uuid, $1)",
-                place,
-                farm.tenant,
-            )
-            await farm.admin.execute(
-                "UPDATE fields SET farm_id = $2 WHERE field_id = $1", field, place
-            )
-            await farm.admin.executemany(
-                "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
-                " VALUES ($1::uuid, $2, $3, 'test')",
-                [(farm.tenant, person, place) for person in people],
-            )
-            monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+        people = ("agronomist", "technician")
+        async with _farm_scope_on(farm, monkeypatch, (field, people)) as (place,):
             soak = {"field_id": field, "soak_sec": 300, "reason": WHY}
             measured = {
                 "valve_id": valve,
@@ -1066,10 +1156,43 @@ async def test_a_replay_shows_nothing_of_a_farm_its_sender_lost(monkeypatch):
                         assert answer == told
                     else:
                         assert isinstance(answer, str) and told["record_id"] not in answer
-        finally:
-            await farm.admin.execute("UPDATE fields SET farm_id = NULL WHERE field_id = $1", field)
-            for table in ("farm_access_grants", "farms"):
-                await farm.admin.execute(f"DELETE FROM {table} WHERE farm_id = $1", place)  # noqa: S608
+
+
+async def test_only_a_manager_of_the_fields_own_farm_approves_or_withdraws(monkeypatch):
+    """Farm scope on (v287), two managers of one tenant with the same specialty: the one of another
+    farm changes nothing here, with the record's id and digest in hand."""
+    from core.canonical_schemas import UserRole, UserSchema
+
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        valve, _device = await farm.valve(field)
+        for name in ("manager", "neighbour"):
+            farm.people[name] = UserSchema(
+                user_id=str(uuid.uuid4()),
+                tenant_id=farm.tenant,
+                role=UserRole.MANAGER,
+                name_ar="u",
+            )
+            await farm.specialty(name)
+        own, other = (field, ("technician", "manager")), (None, ("neighbour",))
+        async with _farm_scope_on(farm, monkeypatch, own, other):
+            test = await farm.flow_test(valve, approve=False)
+            soak = await farm.record(
+                "field_soak", person="manager", field_id=field, soak_sec=300, reason=WHY
+            )
+            seen = {key: test[key] for key in ("record_id", "content_digest")}
+            for record, body, state in (
+                ("valve_flow_approval", seen, "in_force"),
+                ("withdrawal", {"record_id": test["record_id"], "reason": WHY}, "withdrawn"),
+                ("withdrawal", {"record_id": soak["record_id"], "reason": WHY}, "withdrawn"),
+            ):
+                before = await _count(farm, field_id=field)
+                refused = await farm.record(record, person="neighbour", expect=404, **body)
+                assert isinstance(refused, str) and body["record_id"] not in refused
+                assert await _count(farm, field_id=field) == before
+                done = await farm.record(record, person="manager", **body)
+                assert (done["record_id"], done["state"]) == (body["record_id"], state)
+                assert await _count(farm, field_id=field) == before + 1
 
 
 async def test_concurrent_writes_leave_one_approval_and_one_newest_soak(monkeypatch):
