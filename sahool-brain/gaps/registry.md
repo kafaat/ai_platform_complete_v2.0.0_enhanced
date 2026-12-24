@@ -9700,6 +9700,7 @@ The 2026-09-22 `closed` wording above was broader than its witness for the `even
 - **المصدر:** `services/sahool-platform/api/irrigation_authoritative_reservation.py:46` يستدعي `reserve_and_request_dispatch_db` بلا `resolve_period_volume_budget`؛ و`aquifer_period_budget_resolver` و`settle_aquifer_reservation` و`revoke_aquifer_budget` في `services/sahool-platform/api/irrigation_source_binding.py` بلا مستدعٍ إنتاجيّ.
 - **الأثر:** مسارا MPC يرفعان `AQUIFER_ALLOCATION_UNVERIFIED` لحقول الآبار ذات الحصّة المعتمدة ويسقفان **التوصية** بالحصّة، لكنّ الإرسال لا يخصمها ولا يعيد التحقّق منها. التوصيات وحدها، لا تشغيل.
 - **العلاج المقترح:** تمرير المحلِّل في مسار الحجز المحكوم ورفض عقد المصدر/البئر بلا محلِّل، ثمّ ربط التسوية بمسار الإغلاق.
+- **تحديث 2026-12-24 (فرع محلّيّ فوق #2004 و#2010، غير مدفوع؛ الحالة تبقى open — partial):** الريّ الآليّ صار يحجز ويُسوّي عبر السلطة نفسها، خلف `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` المُطفأ (ADR-0058): الحجز يُثبَّت قبل نداء decision-service في [`irrigation_automatic_reservation.py`](../../services/sahool-platform/api/irrigation_automatic_reservation.py)، والتسوية تُستدعى من `record_automatic_irrigation_as_applied` بعد كتابة السجلّ. **يبقى قبل الإغلاق:** الدمج، وتشغيل الراية بعد شروطها في `.env.example`، وريّةٌ حقيقيّة تُراجَع على عدّادها، ومسار مصالحة لما يبقى محجوزاً (`publish_failed`/مؤقّت/فوق الحصّة)، ومسارا actuator-service المباشران (`FEATURE_MANUAL_ACTUATOR_COMMANDS`، `FEATURE_AUTOMATION_RULES_ACTUATION`) خارج هذه البوّابة.
 
 ## AQUIFER-BUDGET-ACCOUNTING-EDGES-01 — حدود محاسبة ميزانيّة الحوض
 

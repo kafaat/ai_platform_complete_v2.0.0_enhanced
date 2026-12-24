@@ -1,0 +1,98 @@
+# ADR-0058 — Automatic irrigation holds its aquifer water before the command and settles it by the as-applied record
+
+- **Status:** Proposed. It applies owner DECISION-01 (ADR-0046) to the automatic path. It is not
+  accepted until the owner approves it, it is merged, and a lab receipt covers the resulting tree.
+- **Date:** 2026-12-24
+- **Scope:** `services/sahool-platform/api/irrigation_automatic_reservation.py` (new) and
+  `api/irrigation_execution_reservation.py` (new: what the manual path already did, extracted). One call each from
+  the execute route in `api/routers/decision_review.py`, from `record_automatic_irrigation_as_applied`
+  and from the Phase 9 dispatch route. `services/decision-service` returns more of a plan it already
+  stores. No new route, table, column or migration.
+- **Gap:** `IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01`.
+
+## Context
+
+Since ADR-0046 a manual run on a well field reserves water through `reserve_authoritative_intent`
+and settles it through `settle_aquifer_reservation`. An automatic run did neither, so it could take
+an aquifer above its approved share and leave no trace in the budget. ADR-0049 gave the automatic
+path a measured as-applied record, which is what a settlement needs.
+
+The platform turns an authorization into a command at one point, `POST
+/api/v1/dispatch-authorizations/{id}/execute`. decision-service then stores one execution request
+per authorization, and actuator-service consumes it.
+
+## Decision
+
+Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
+
+1. **Reserve, commit, then ask.** An execute that may open water on a well field first reserves in a
+   short transaction. The connection is returned before decision-service is called. The field, window
+   and approved depth come from the owner's plan; the volume is that depth over `fields.area_ha`.
+   Nothing is taken from the browser body.
+2. **Same authority, same tables.** Rows carry `execution_ref_type='execution_request'` and the
+   dispatch authorization id. The request's own id does not exist until the reservation is committed,
+   and decision-service allows one request per authorization, so the authorization is the stable key.
+3. **The owner's answer decides.**
+
+   | Answer | Reservation |
+   |---|---|
+   | created or replayed | held |
+   | timeout, 5xx, 408, 425, 429 | held; the same authorization reuses it |
+   | `execution_request_already_exists` | held |
+   | any other 4xx | released, if every attempt that relied on it was refused |
+   | crash, or some attempt unanswered | held; a later execute of the same authorization reuses it, or releases it once the window has closed and the owner reports no request |
+
+4. **Settle where the as-applied record is written**, in the same transaction, inside a savepoint:
+
+   | As-applied evidence | Reservation |
+   |---|---|
+   | device confirmed the OPEN | active, even if the window has passed |
+   | measured or derived volume | settled; the remainder returns to the share |
+   | measured above the reservation | settled in full and flagged `AUTOMATIC_USE_EXCEEDED_RESERVATION` |
+   | measured above what the share can take | held, flagged `AQUIFER_SHARE_EXCEEDED`, volume recorded |
+   | provisional | held and visible; nothing booked |
+   | `simulated` or `device_rejected`, and no other OPEN of the plan | released |
+   | `publish_failed`, `expired`, no record | held: none of these proves the valve stayed closed |
+
+   A fault while settling keeps the as-applied evidence and leaves the water held.
+   Reservations already made are settled whatever the flag says later.
+5. **Fail closed for OPEN only.** On a well field a missing budget, binding, field area, bounded
+   window, depth limit, v298 or v316 is a named refusal and no command is requested. A close or stop
+   is recognised before any read and never enters this code. A field with no well is served as before.
+6. **Other ways in.** An `irrigation` *task* on a well field is refused: nothing would measure or
+   settle it, and `manual_irrigation` already has its governed path. Phase 9's IoT dispatch route
+   refuses `apply_irrigation` on a well field: it carries no authorization and no volume.
+
+## Alternatives considered
+
+- **Reserve inside decision-service.** Rejected. The budget and the reservation tables belong to the
+  platform; this would be a second reservation path or a cross-service write.
+- **Create the request, then reserve.** Rejected. The actuator polls the queue, so a valve could open
+  before the reservation, and a refusal would then need a recall.
+- **Hold the transaction open during the owner call.** Rejected. A slow decision-service would hold
+  the aquifer lock and pool connections, and a lost answer would still be ambiguous.
+- **Release on any error.** Rejected. A timeout may have created the request; the valve would then
+  open without water held.
+- **A new `execution_ref_type` or an outbox table for attempts (v321).** Not needed. v195 already
+  accepts `execution_request`, and its append-only events record each attempt.
+- **Send the reservation id to decision-service.** Not needed. The authorization id is already the
+  link, and the request digest and its idempotency stay untouched.
+- **Take the volume from the command's `amount_mm`.** Rejected. It comes from the request body.
+- **Reserve from `max_duration_sec` when a plan has no depth.** Rejected for now. It needs a proven
+  flow per valve; the safe default is a refusal.
+
+## Consequences and what remains
+
+- **Order of rollout.** Deploy decision-service first: without the wider plan state every open on a
+  well field answers `AQUIFER_PLAN_STATE_INCOMPLETE`. The other preconditions are in `.env.example`.
+- **Commands must name their plan.** `payload.execution_plan_id` is required on a well field, because
+  the as-applied producer attributes water by it.
+- **Water stays held on doubt.** A crashed execute nobody repeats, `publish_failed`, `expired`, provisional and above-share runs keep
+  the share reduced until reconciled. No reconciliation route is added here (ADR-0046 leaves the same
+  open).
+- **Outside this gate.** actuator-service's own `POST /v1/command` and automation rules publish
+  without an authorization. Both are off by default (`FEATURE_MANUAL_ACTUATOR_COMMANDS`,
+  `FEATURE_AUTOMATION_RULES_ACTUATION`); switching either on for a well field bypasses the
+  reservation. So would a holder of the decision-service token calling its execute endpoint directly.
+- **Not proven here.** No real device, meter or aquifer budget was used. The live tests use
+  PostgreSQL with synthetic, clearly labelled budgets and device rows.
