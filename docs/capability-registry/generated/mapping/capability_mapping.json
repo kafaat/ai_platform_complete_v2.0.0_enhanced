@@ -15,26 +15,26 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 49,
-    "files_scanned": 8323,
+    "files_scanned": 8326,
     "files_by_kind": {
       "backend": 1354,
       "database": 410,
       "governance": 92,
       "mobile": 429,
       "other": 2369,
-      "tests": 3042,
+      "tests": 3045,
       "web": 627
     },
-    "unmapped_artifacts": 3947,
-    "ambiguous_artifacts": 304,
+    "unmapped_artifacts": 3950,
+    "ambiguous_artifacts": 305,
     "files_by_reading": {
-      "python_functional": 4605,
-      "raw": 3718
+      "python_functional": 4607,
+      "raw": 3719
     },
-    "test_dependency_files": 2372,
-    "test_dependency_edges": 7663,
+    "test_dependency_files": 2373,
+    "test_dependency_edges": 7665,
     "test_dependency_bounded_files": 1373,
-    "test_dependency_unresolved_relations": 23
+    "test_dependency_unresolved_relations": 26
   },
   "capabilities": [
     {
@@ -392,7 +392,7 @@
       ],
       "routes": [
         {
-          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:2824",
+          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3271",
           "score": 8
         },
         {
@@ -27825,6 +27825,10 @@
           "score": 9
         },
         {
+          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3271",
+          "score": 9
+        },
+        {
           "value": "/api/v1/regional/bulletin @ services/sahool-platform/api/routers/regional_bulletin.py:70",
           "score": 8
         }
@@ -29302,6 +29306,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_actuator_open_duration_live_pg.py",
+          "score": 9,
+          "signals": [
+            "content:rls",
+            "content:row level security"
+          ]
+        },
+        {
           "path": "tests_v9/test_canonical_observations_live_pg.py",
           "score": 9,
           "signals": [
@@ -29459,14 +29471,6 @@
           "signals": [
             "content:rls",
             "content:row level security"
-          ]
-        },
-        {
-          "path": "tests_v9/test_irrigation_closed_loop_learning.py",
-          "score": 8,
-          "signals": [
-            "content:rls",
-            "content:Tenant RLS"
           ]
         }
       ],
@@ -30266,11 +30270,11 @@
       "production_certified": false,
       "evidence_truncated": {
         "database": 910,
-        "tests": 2
+        "tests": 3
       },
       "evidence_counts": {
         "backend": 17,
-        "routes": 19,
+        "routes": 20,
         "database": 100,
         "events": 46,
         "web": 0,
@@ -41451,6 +41455,10 @@
       "kind": "tests"
     },
     {
+      "path": "prometheus/tests/valves.test.yml",
+      "kind": "tests"
+    },
+    {
       "path": "scripts/ci/test_impact.py",
       "kind": "tests"
     },
@@ -52063,6 +52071,14 @@
       "kind": "tests"
     },
     {
+      "path": "tests_v9/test_valve_alert_rules_promtool.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_valve_end_close_live_pg.py",
+      "kind": "tests"
+    },
+    {
       "path": "tests_v9/test_vegetation_container_contract_guard.py",
       "kind": "tests"
     },
@@ -58999,6 +59015,28 @@
           "signals": [
             "content:field boundary",
             "content:field workspace"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "tests_v9/test_actuator_open_duration_live_pg.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "SEC-001",
+          "score": 9,
+          "signals": [
+            "content:rls",
+            "content:row level security"
+          ]
+        },
+        {
+          "capability_id": "DEC-004",
+          "score": 8,
+          "signals": [
+            "content:Execution request",
+            "dedup:Execution request=execution request"
           ]
         }
       ]
@@ -85869,17 +85907,17 @@
         {
           "source": "services/actuator-service/cmd_signing_v2.py",
           "kind": "import",
-          "line": 2706
+          "line": 3153
         },
         {
           "source": "services/actuator-service/routers/commands.py",
           "kind": "import",
-          "line": 729
+          "line": 753
         },
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 2823
+          "line": 3270
         }
       ],
       "unresolved": []
@@ -106569,7 +106607,7 @@
         {
           "source": "scripts/architecture/build_platform_catalog.py",
           "kind": "loader",
-          "line": 358
+          "line": 360
         },
         {
           "source": "scripts/architecture/build_platform_catalog.py",
@@ -107495,6 +107533,11 @@
         "tree_wide_scan"
       ],
       "edges": [
+        {
+          "source": "services/actuator-service/actuator_runtime.py",
+          "kind": "source_read",
+          "line": 374
+        },
         {
           "source": "services/indicators-service/main.py",
           "kind": "loader",
@@ -116834,6 +116877,34 @@
         }
       ],
       "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_valve_end_close_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "unresolved_dynamic_relation"
+      ],
+      "edges": [
+        {
+          "source": "tests_v9/test_actuator_open_duration_live_pg.py",
+          "kind": "import",
+          "line": 34
+        }
+      ],
+      "unresolved": [
+        {
+          "line": 793,
+          "import": "routers.commands"
+        },
+        {
+          "line": 794,
+          "import": "routers.metrics"
+        },
+        {
+          "line": 854,
+          "import": "routers.commands"
+        }
+      ]
     },
     {
       "test": "tests_v9/test_variety_policy_resolution.py",

@@ -11,7 +11,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/commands.py",
-    "line": 170,
+    "line": 172,
     "method": "GET",
     "path": "/v1/commands",
     "handler": "list_commands",
@@ -20,10 +20,19 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/commands.py",
-    "line": 196,
+    "line": 198,
     "method": "GET",
     "path": "/v1/commands/{command_id}",
     "handler": "get_command",
+    "classification": "versioned"
+  },
+  {
+    "service": "actuator-service",
+    "file": "services/actuator-service/routers/commands.py",
+    "line": 223,
+    "method": "GET",
+    "path": "/v1/openings/unconfirmed-closes",
+    "handler": "list_unconfirmed_closes",
     "classification": "versioned"
   },
   {
@@ -56,11 +65,20 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/metrics.py",
-    "line": 18,
+    "line": 19,
     "method": "GET",
     "path": "/v1/idempotency/metrics",
     "handler": "idempotency_metrics",
     "classification": "versioned"
+  },
+  {
+    "service": "actuator-service",
+    "file": "services/actuator-service/routers/metrics.py",
+    "line": 35,
+    "method": "GET",
+    "path": "/metrics",
+    "handler": "prometheus_metrics",
+    "classification": "infra"
   },
   {
     "service": "agriai-engine",
