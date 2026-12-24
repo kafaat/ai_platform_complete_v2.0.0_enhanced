@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 # EventBus تُستورَد مباشرةً من وحدتها الحقيقيّة (نفس الرمز الذي كان main يستورده)
 # لإزالة F401 من main بعد نقل هذه الدالّة.
 from api.event_bus import HISTORY_PAGE_MAX, EventBus, InvalidHistoryCursor
+from api.farm_scope import history_visible
 from api.platform_runtime import get_current_user, get_pool, tenant_connection
 
 router = APIRouter()
@@ -44,8 +45,11 @@ async def entity_events(
     async with tenant_connection(user) as conn:
         bus = EventBus(get_pool(), conn=conn)
         try:
-            return await bus.query_entity_history_page(
+            page = await bus.query_entity_history_page(
                 entity_type, entity_id, limit=limit, cursor=cursor, order=order
             )
         except InvalidHistoryCursor as exc:
             raise HTTPException(status_code=422, detail=f"cursor غير صالح: {exc}") from exc
+    if not await history_visible(user, entity_type, entity_id):
+        return {**page, "events": [], "next_cursor": None}
+    return page

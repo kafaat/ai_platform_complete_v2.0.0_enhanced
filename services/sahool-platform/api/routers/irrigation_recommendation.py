@@ -21,6 +21,7 @@ from core.canonical_schemas import UserSchema
 from core.season_phenology import resolve_crop_id, stage_kc
 from fastapi import APIRouter, Depends, HTTPException
 
+from api import farm_scope
 from api.canonical_spectral_state import resolve_canonical_spectral_state
 from api.canonical_water_stress import (
     SPECTRAL_MAX_AGE_DAYS,
@@ -67,7 +68,9 @@ from api.irrigation_state_guard import (
     field_water_supply,
     forecast_rain_bound_state,
     ledger_trigger_basis,
+    named_conflict,
     persist_manual_specification,
+    seal_automatic_source,
     state_depth_to_pump,
     unavailable_candidate,
     unknown_applied_water_state,
@@ -91,6 +94,7 @@ from api.weather_service_client import (
     get_irrigation_et0_product as _engine_et0,
 )
 from shared.agronomy.numeric_validation import NumericInputError
+from shared.automatic_irrigation_run import SOURCE_KEY as AUTOMATIC_SOURCE
 
 router = APIRouter()
 
@@ -222,7 +226,7 @@ async def field_irrigation_recommendation(
 
     canonical = None
     calibration = None
-    if req.manual_execution:
+    if execution := req.execution_intent():
         if not has_permission(user, Permission.IRRIGATION_MANAGE):
             raise HTTPException(
                 status_code=403, detail="manual irrigation specification requires irrigation manage"
@@ -241,9 +245,9 @@ async def field_irrigation_recommendation(
         season_id = season["season_id"] if season else None
         irrigation_type = await field_irrigation_type(conn, field_id, season)
         rainfed = irrigation_type == "rainfed"
-        if rainfed and req.manual_execution:
+        if rainfed and execution:
             raise HTTPException(409, detail="rainfed_supplemental_capability_unverified")
-        if req.manual_execution:
+        if execution:
             from api.canonical_water_state import (
                 MAX_LEDGER_AGE_HOURS,
                 CanonicalWaterState,
@@ -262,15 +266,10 @@ async def field_irrigation_recommendation(
             current = await active_season_row(conn, field_id)
             if (current["season_id"] if current else None) != season_id:
                 raise HTTPException(409, detail="manual_season_changed_during_evaluation")
-            try:
+            with named_conflict():
                 canonical = manual_canonical_snapshot(
-                    resolved.to_dict(),
-                    str(season_id),
-                    req.manual_execution.season_id,
-                    MAX_LEDGER_AGE_HOURS,
+                    resolved.to_dict(), str(season_id), execution.season_id, MAX_LEDGER_AGE_HOURS
                 )
-            except ValueError as exc:
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
         # أحدث استنزاف + عمره (نضارة) — مفقود يبقى None (لا صفر مُختلَق).
         lrow = await fetch_latest_ledger_row(conn, field_id)
         # UNRECORDED-IRRIGATION-READ-AS-ZERO-APPLIED-WATER-01: حالةُ السلسلة كلِّها لا علَمُ يومها.
@@ -446,10 +445,8 @@ async def field_irrigation_recommendation(
     # fields-16: ارتفاع الحقل المسجَّل لا 2000م ثابتة؛ مجهولٌ ⇒ None فيُعلِن المحرّك degraded.
     elevation_m = field_elevation
     if canonical is not None:
-        try:
+        with named_conflict():
             field_lat, field_lon, elevation_m = manual_canonical_location(canonical)
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
     if elevation_m is None:
         state["limitations"] = [
             *state["limitations"],
@@ -518,10 +515,8 @@ async def field_irrigation_recommendation(
 
     # Manual source uses canonical elevation and a current dated server forecast.
     if canonical is not None:
-        try:
+        with named_conflict():
             validate_manual_weather_date(wx, date.today())
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     # G15: يوم المحرّك/التجاوز، وإلّا تاريخ الخادم الفعليّ — لا ثابت 100 (مُعلَن المصدر).
     wx_doy, wx_doy_source = resolve_day_of_year(wx.get("day_of_year"))
@@ -652,10 +647,9 @@ async def field_irrigation_recommendation(
     ):
         approval_state, submit_limitation = ac1.blocked_state()
     elif req.submit_to_decision:
-        # **عقدُ التسجيل هو عقدُ `crop_decision_bridge` نفسُه.** كان هذا المسار يرسل
-        # `recommendation` و`status` — حقلين لا يقرؤهما المُسجِّل — فتُحفَظ قيمةٌ فارغة،
-        # ثمّ يُستنتَج `pending_approval` **محلّيّاً** من غياب استثناء. أي إعلانُ نجاحٍ
-        # بلا شاهدٍ عليه، في مسارٍ يقود إلى ماءٍ يُصرَف.
+        # **عقدُ التسجيل هو عقدُ `crop_decision_bridge` نفسُه.** كان هذا المسار يرسل `recommendation`
+        # و`status` — حقلين لا يقرؤهما المُسجِّل — فتُحفَظ قيمةٌ فارغة، ثمّ يُستنتَج `pending_approval`
+        # محلّيّاً من غياب استثناء: إعلانُ نجاحٍ بلا شاهد، في مسارٍ يقود إلى ماءٍ يُصرَف.
         candidate = irrigation_candidate_record(
             rec,
             field_id=field_id,
@@ -671,24 +665,27 @@ async def field_irrigation_recommendation(
         candidate["recommendation"]["application"] = rec["application"]
         if calibration is not None:
             candidate["provenance"]["raw_calibration"] = calibration
+        if execution:
+            run_evidence = {
+                "tenant_id": str(user.tenant_id),
+                "field_id": field_id,
+                "season_id": str(season_id),
+                "canonical": canonical,
+                "applied_status": applied_status,
+                "recommendation": rec,
+                "weather": wx,
+                "et0": et0_prod,
+            }
+        if req.automatic_execution:
+            candidate[AUTOMATIC_SOURCE] = await seal_automatic_source(
+                lambda: tenant_connection(user), execution, **run_evidence
+            )
         if req.manual_execution:
-            try:
-                source = build_manual_source(
-                    intent=req.manual_execution,
-                    tenant_id=str(user.tenant_id),
-                    field_id=field_id,
-                    season_id=str(season_id),
-                    canonical=canonical,
-                    applied_status=applied_status,
-                    recommendation=rec,
-                    weather=wx,
-                    et0=et0_prod,
-                )
-            except ValueError as exc:
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
-            # Persist the declared specification before submission. It is not an approval;
-            # decision-service reviews the exact source, including declaration provenance.
+            with named_conflict():
+                source = build_manual_source(intent=execution, **run_evidence)
+            # Saved before submission, not an approval: decision-service reviews the exact source.
             async with tenant_connection(user) as conn:
+                await farm_scope.refuse_ungranted_field(conn, user, field_id)
                 await persist_manual_specification(conn, source, str(user.user_id))
             candidate["manual_execution_source"] = source
         # IRRIGATION-CANDIDATE-HAS-NO-LINEAGE-01: بلا `candidate_lineage_id` كان الاعتمادُ يفشل دائماً
@@ -704,12 +701,12 @@ async def field_irrigation_recommendation(
             "decision_type": "irrigation",
             "stage": CANDIDATE_STAGE,
             "decision_value": candidate,
-            "created_by": getattr(user, "username", None) or getattr(user, "user_id", None),
+            "created_by": getattr(user, "user_id", None),  # what an approver is compared with
             "provenance": irrigation_decision_provenance(rec, evidence_refs=evidence_ids),
             **ac1.record_fields,
         }
         try:
-            res = await _submit_candidate_to_decision(
+            res = await farm_scope.granted(user, _submit_candidate_to_decision, field_id=field_id)(
                 record_payload, getattr(user, "tenant_id", None)
             )
             decision_id = res.get("decision_id") or res.get("id")

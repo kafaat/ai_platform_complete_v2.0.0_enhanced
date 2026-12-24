@@ -27,11 +27,11 @@ INT-003,IoT and sensors,irrigation,actuator-service,1,5,11,0,1,6,83,ui
 INT-004,External machinery integrations,precision,sahool-platform,0,0,0,0,0,1,17,"service,api,test,ui,mobile"
 IRR-001,Water source registry,irrigation,sahool-platform,1,1,1,0,0,5,67,"ui,mobile"
 IRR-002,Water quality samples,irrigation,sahool-platform,1,2,3,0,0,1,67,"ui,mobile"
-IRR-003,Field water-source binding,irrigation,sahool-platform,1,0,3,0,0,4,50,"api,ui,mobile"
+IRR-003,Field water-source binding,irrigation,sahool-platform,1,0,4,0,0,4,50,"api,ui,mobile"
 IRR-004,Water balance,irrigation,sahool-platform,1,1,4,0,0,3,67,"ui,mobile"
 IRR-005,Irrigation recommendation,irrigation,sahool-platform,1,11,24,0,4,5,83,ui
 IRR-006,Irrigation scheduling,irrigation,sahool-platform,1,4,10,0,1,0,83,ui
-IRR-007,Pump and valve control,irrigation,actuator-service+sahool-platform,2,23,25,0,0,6,67,"ui,mobile"
+IRR-007,Pump and valve control,irrigation,actuator-service+sahool-platform,2,23,25,0,0,8,67,"ui,mobile"
 IRR-008,Execution verification,irrigation,decision-service+sahool-platform,2,0,0,0,0,0,33,"api,test,ui,mobile"
 IRR-009,Water suitability multi-hazard,irrigation,sahool-platform,1,7,14,0,0,11,67,"ui,mobile"
 IRR-010,Leaching and drainage safety,irrigation,sahool-platform,1,2,5,1,0,1,83,mobile

@@ -15,13 +15,14 @@ from pydantic import BaseModel, Field, StrictFloat, StrictInt, field_validator
 
 # منطق نقيّ (v29.5-op-2/3) مُستخرَج إلى وحدة بلا fastapi كي يُختبَر في طبقة الوحدة؛
 # يُعاد تصديره هنا فيبقى api.routers.irrigation يستورده من irrigation_models كما هو.
-from api.irrigation_engineering_workspace import ManualIrrigationIntent
+from api.irrigation_engineering_workspace import AutomaticIrrigationIntent, ManualIrrigationIntent
 from api.irrigation_logic import (  # noqa: F401  (re-export)
     plan_run_ledger_action,
     schedules_overlap,
     valve_close_volume_conflict,
 )
 from api.irrigation_recommendation_policy import validate_irrigation_efficiency
+from shared import automatic_irrigation_run as automatic_run
 from shared.agronomy.numeric_validation import FiniteInteger, FiniteNumber, FiniteNumericInput
 from shared.weather_input_contract import Et0WeatherInput
 
@@ -198,6 +199,18 @@ class FieldIrrigationRequest(FiniteNumericInput, Et0WeatherInput):
     submit_to_decision: bool = False
     yield_value_per_ha: FiniteNumber | None = None
     manual_execution: ManualIrrigationIntent | None = None
+    # ADR-0060: a season and a window; every number of the run comes from records.
+    automatic_execution: AutomaticIrrigationIntent | None = None
+
+    def execution_intent(self) -> ManualIrrigationIntent | AutomaticIrrigationIntent | None:
+        """The one run this request declares, if any. An automatic one only while its flag is on."""
+        if self.automatic_execution is None:
+            return self.manual_execution
+        if not automatic_run.automatic_runs_enabled():
+            raise HTTPException(status_code=409, detail=automatic_run.DISABLED)
+        if self.manual_execution is not None:
+            raise HTTPException(status_code=422, detail="manual_and_automatic_execution_together")
+        return self.automatic_execution
 
     def has_manual_evidence_overrides(self) -> bool:
         return any(

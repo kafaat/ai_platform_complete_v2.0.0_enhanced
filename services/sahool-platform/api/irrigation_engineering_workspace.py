@@ -26,7 +26,11 @@ from pydantic import (
     model_validator,
 )
 
+from api.irrigation_commissioning_runtime import tested_flow_m3_h
 from api.irrigation_network import HourlyScenario, PumpingTest, simulate_hours
+from shared import automatic_irrigation_run as automatic_run
+from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
+from shared.security.specialty_authority import same_actor
 
 # Catch-can diagnostics are local to the irrigation engineering workspace.
 EvidenceText = Annotated[
@@ -1366,12 +1370,14 @@ def build_manual_source(
         "source_reference": intent.source_reference,
         "observed_at": intent.observed_at.isoformat(),
     }
-    water = {
-        "canonical": canonical,
-        "applied_water_status": applied_status,
-        "weather": weather,
-        "et0": et0,
-    }
+    water = _as_postgres_returns_it(
+        {
+            "canonical": canonical,
+            "applied_water_status": applied_status,
+            "weather": weather,
+            "et0": et0,
+        }
+    )
     gross = net / intent.application_efficiency
     volume = gross * intent.irrigated_area_ha * 10
     if not math.isfinite(gross) or not math.isfinite(volume):
@@ -1392,6 +1398,318 @@ def build_manual_source(
         "water_truth": water,
         "valid_from": intent.valid_from.isoformat(),
         "valid_until": intent.valid_until.isoformat(),
+    }
+
+
+# ── Automatic run (ADR-0060): the numbers a person signs before a valve may ever open. ──
+# decision-service recomputes them with its own code (persistence._automatic_run_expected).
+
+
+class AutomaticIrrigationIntent(BaseModel):
+    """What the operator states: the season and the window. Every number comes from records."""
+
+    model_config = ConfigDict(extra="forbid")
+    season_id: str = Field(min_length=1, max_length=128)
+    valid_from: datetime
+    valid_until: datetime
+
+    @model_validator(mode="after")
+    def explicit_window(self):
+        if not self.season_id.strip():
+            raise ValueError("season must be explicit")
+        if any(
+            v.tzinfo is None or v.utcoffset() is None for v in (self.valid_from, self.valid_until)
+        ):
+            raise ValueError("window timestamps need timezone")
+        if self.valid_until <= datetime.now(UTC) or self.valid_until <= self.valid_from:
+            raise ValueError("execution window invalid")
+        return self
+
+
+def _as_postgres_returns_it(value: Any) -> Any:
+    """The same evidence with its numbers as jsonb gives them back, so that its digest holds.
+
+    jsonb has no -0.0 and writes 1e16 without a point. Everything else comes back as it was.
+    """
+    if isinstance(value, dict):
+        return {key: _as_postgres_returns_it(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_as_postgres_returns_it(item) for item in value]
+    if isinstance(value, float) and math.isfinite(value):
+        return int(value) if abs(value) >= 1e16 else value + 0.0  # -0.0 + 0.0 is 0.0
+    return value
+
+
+def _sealed(evidence: dict, keys: frozenset[str]) -> dict:
+    """What the contract names of this evidence. decision-service refuses any other key."""
+    return _as_postgres_returns_it({key: evidence[key] for key in evidence if key in keys})
+
+
+def _positive_number(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value)) and float(value) > 0
+    except OverflowError:
+        return False
+
+
+def automatic_run_numbers(
+    *,
+    net_depth_mm: float,
+    application_efficiency: float,
+    irrigated_area_ha: float,
+    flow_m3_h: float,
+    soak_sec: int | None,
+    window_sec: int,
+) -> dict:
+    """Net depth to gross, volume, and equal openings of whole seconds; or a named refusal.
+
+    Rounding rule: the time is cut DOWN to whole seconds and shared equally, so the openings can
+    fall short of the approved volume (by less than one second each, stated in
+    ``volume_shortfall_m3``) and can never exceed it. The arithmetic is exact on the decimal
+    values as written: 51.2 / 0.8 is 64, not 64.00000000000001.
+    """
+    amounts = (net_depth_mm, application_efficiency, irrigated_area_ha, flow_m3_h)
+    if not all(_positive_number(value) for value in amounts):
+        raise ValueError("automatic_run_number_invalid")
+    if soak_sec is not None and (type(soak_sec) is not int or soak_sec < 0):
+        raise ValueError("automatic_soak_invalid")
+    net, efficiency, area, flow = (Fraction(repr(value)) for value in amounts)
+    gross = net / efficiency
+    volume = gross * area * 10  # 1 mm on 1 ha is 10 m3
+    try:
+        depth_mm, volume_m3 = float(gross), float(volume)
+    except OverflowError:
+        raise ValueError("automatic_run_number_invalid") from None
+    open_sec = math.floor(volume * 3600 / flow)
+    if open_sec < 1:
+        raise ValueError(automatic_run.RUN_TOO_SHORT)
+    count = math.ceil(Fraction(open_sec, automatic_run.MAX_OPEN_DURATION_SEC))
+    each = open_sec // count
+    if count * each > window_sec:
+        raise ValueError(automatic_run.RUN_DOES_NOT_FIT_WINDOW)
+    if count == 1:
+        soak_sec = None
+    elif soak_sec is None:
+        raise ValueError(automatic_run.SOAK_MISSING)
+    run_sec = count * each + (count - 1) * (soak_sec or 0)
+    if run_sec > window_sec:
+        raise ValueError(automatic_run.RUN_DOES_NOT_FIT_WINDOW)
+    planned = count * each * flow / 3600
+    return {
+        "target_depth_mm": depth_mm,
+        "target_volume_m3": volume_m3,
+        "opening_count": count,
+        "opening_duration_sec": each,
+        "soak_sec": soak_sec,
+        "run_duration_sec": run_sec,
+        "planned_volume_m3": float(planned),
+        "volume_shortfall_m3": float(volume - planned),
+    }
+
+
+def _aware(value: Any) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    return moment if moment.utcoffset() is not None else None
+
+
+def _single_valve(valves: list[dict]) -> tuple[str, str]:
+    """(valve, its actuator): exactly one valve on the field, moved by an actuator of its own."""
+    if not valves:
+        raise ValueError("automatic_valve_unknown")
+    if len(valves) > 1:
+        raise ValueError("automatic_valve_not_single")
+    device_id = str(valves[0].get("device_id") or "").strip()
+    if not device_id:
+        raise ValueError("automatic_valve_has_no_actuator")
+    if valves[0].get("valves_on_device") != 1:
+        raise ValueError("automatic_actuator_moves_other_valves")
+    return str(valves[0]["valve_id"]), device_id
+
+
+def _named(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _metered_flow(evidence: dict) -> Fraction | None:
+    """A verified run whose volume a meter read, over its minutes, when it was long enough."""
+    volume, minutes = evidence.get("volume_m3"), evidence.get("runtime_minutes")
+    if (
+        evidence.get("volume_quality") != automatic_run.FLOW_VOLUME_QUALITY
+        or not all(_positive_number(value) for value in (volume, minutes))
+        or volume < automatic_run.FLOW_RUN_MIN_M3
+        or minutes < automatic_run.FLOW_RUN_MIN_MINUTES
+    ):
+        return None
+    return Fraction(repr(volume)) * 60 / Fraction(repr(minutes))
+
+
+def _tested_flow(evidence: dict) -> Fraction | None:
+    """A commissioning test that somebody else approved, inside plausible limits."""
+    if not all(
+        _named(evidence.get(key)) for key in ("test_id", "recorded_by", "approved_by")
+    ) or same_actor(evidence["recorded_by"], evidence["approved_by"]):
+        return None
+    return tested_flow_m3_h(evidence.get("volume_m3"), evidence.get("duration_sec"))
+
+
+_FLOW_OF = {"metered_run": _metered_flow, "commissioning_test": _tested_flow}
+
+
+def _proven_flow_m3_h(
+    evidence: dict | None,
+    field_id: str,
+    valve_id: str,
+    device_id: str,
+    now: datetime,
+    until: datetime,
+) -> float:
+    """The flow this very valve showed under a meter or in a test; a design flow proves nothing."""
+    evidence = evidence or {}
+    kind, measured_at = evidence.get("kind"), _aware(evidence.get("measured_at"))
+    if (
+        kind not in automatic_run.FLOW_EVIDENCE_MAX_AGE_DAYS
+        or evidence.get("field_id") != field_id
+        or evidence.get("valve_id") != valve_id
+        or evidence.get("actuator_device_id") != device_id
+        or measured_at is None
+        or measured_at > now
+        or (flow := _FLOW_OF[kind](evidence)) is None
+    ):
+        raise ValueError("automatic_valve_flow_unproven")
+    if until > measured_at + timedelta(days=automatic_run.FLOW_EVIDENCE_MAX_AGE_DAYS[kind]):
+        raise ValueError(automatic_run.FLOW_EVIDENCE_STALE)
+    try:
+        return float(flow)
+    except OverflowError:
+        raise ValueError("automatic_valve_flow_unproven") from None
+
+
+def _soak_seconds(evidence: dict | None, field_id: str, now: datetime) -> int | None:
+    """The soak an agronomist set for this field. None when nobody did: there is no default."""
+    if evidence is None:
+        return None
+    set_at, soak_sec = _aware(evidence.get("set_at")), evidence.get("soak_sec")
+    if (
+        evidence.get("field_id") != field_id
+        or not all(_named(evidence.get(key)) for key in ("record_id", "set_by"))
+        or set_at is None
+        or set_at > now
+        or type(soak_sec) is not int
+        or not 0 <= soak_sec <= automatic_run.MAX_SOAK_SEC
+    ):
+        raise ValueError("automatic_soak_invalid")
+    return soak_sec
+
+
+def _automatic_window_seconds(intent: AutomaticIrrigationIntent, water_until, now: datetime) -> int:
+    """Whole seconds still available for the run, inside every limit on the window."""
+    until = _aware(water_until)
+    if until is None or intent.valid_until > until:
+        raise ValueError("automatic_window_exceeds_water_evidence_validity")
+    if intent.valid_until <= now:
+        raise ValueError("automatic_window_expired")
+    if intent.valid_until - intent.valid_from > timedelta(seconds=automatic_run.MAX_WINDOW_SEC):
+        raise ValueError(automatic_run.WINDOW_TOO_LONG)
+    return math.floor((intent.valid_until - max(intent.valid_from, now)).total_seconds())
+
+
+def build_automatic_source(
+    *,
+    intent: AutomaticIrrigationIntent,
+    tenant_id: str,
+    field_id: str,
+    season_id: str,
+    canonical: dict,
+    applied_status: str | None,
+    recommendation: dict,
+    weather: dict,
+    et0: dict,
+    equipment: dict,
+) -> dict:
+    """The sealed ``automatic_execution_source``, or ``ValueError`` naming what is missing.
+
+    ``equipment`` is what the records hold (``irrigation_state_guard.recorded_run_equipment``):
+    efficiency, area, the field's valves, the valve's flow evidence and the field's soak. Nothing
+    here has a default.
+    """
+    now = datetime.now(UTC)
+    if intent.season_id != season_id:
+        raise ValueError("automatic_season_changed")
+    if any(
+        canonical.get(key) != value
+        for key, value in (
+            ("tenant_id", tenant_id),
+            ("field_id", field_id),
+            ("season_id", season_id),
+        )
+    ):
+        raise ValueError("automatic_water_scope_mismatch")
+    if canonical.get("operational_eligible") is not True or applied_status != "recorded":
+        raise ValueError("automatic_water_not_operational_or_applied_unknown")
+    if recommendation.get("should_irrigate") is not True or recommendation.get(
+        "requires_expert_review"
+    ):
+        raise ValueError("automatic_recommendation_not_eligible")
+    net = recommendation.get("target_refill_mm")
+    if not _positive_number(net):
+        raise ValueError("automatic_net_depth_unresolved")
+    efficiency = equipment.get("application_efficiency")
+    if not _positive_number(efficiency) or efficiency > 1:
+        raise ValueError("automatic_application_efficiency_unknown")
+    if efficiency < MIN_APPLICATION_EFFICIENCY:
+        raise ValueError("automatic_application_efficiency_implausible")
+    if (recommendation.get("application") or {}).get("application_efficiency") != efficiency:
+        raise ValueError("automatic_application_efficiency_changed")
+    area = equipment.get("irrigated_area_ha")
+    if not _positive_number(area):
+        raise ValueError("automatic_field_area_unknown")
+    window_sec = _automatic_window_seconds(intent, canonical.get("valid_until"), now)
+    valve_id, device_id = _single_valve(equipment.get("valves") or [])
+    flow_evidence, soak = equipment.get("flow_evidence"), equipment.get("soak_evidence")
+    until = intent.valid_until
+    flow = _proven_flow_m3_h(flow_evidence, field_id, valve_id, device_id, now, until)
+    flow_evidence = _sealed(flow_evidence, automatic_run.FLOW_EVIDENCE_KEYS[flow_evidence["kind"]])
+    run = automatic_run_numbers(
+        net_depth_mm=net,
+        application_efficiency=efficiency,
+        irrigated_area_ha=area,
+        flow_m3_h=flow,
+        soak_sec=_soak_seconds(soak, field_id, now),
+        window_sec=window_sec,
+    )
+    # A single opening uses no soak, so none is sealed as if it did.
+    soak = None if run["soak_sec"] is None else _sealed(soak, automatic_run.SOAK_EVIDENCE_KEYS)
+    bodies = {"canonical": canonical, "weather": weather, "et0": et0}
+    water = {"applied_water_status": applied_status} | {
+        name: _sealed(body, automatic_run.WATER_TRUTH_KEYS[name]) for name, body in bodies.items()
+    }
+    return {
+        "schema_version": automatic_run.SCHEMA_VERSION,
+        "tenant_id": tenant_id,
+        "field_id": field_id,
+        "season_id": season_id,
+        "net_depth_mm": net,
+        "application_efficiency": efficiency,
+        "efficiency_source": automatic_run.EFFICIENCY_SOURCE,
+        "irrigated_area_ha": area,
+        "area_source": automatic_run.AREA_SOURCE,
+        "valve_id": valve_id,
+        "actuator_device_id": device_id,
+        "proven_flow_m3_h": flow,
+        **run,
+        "valid_from": intent.valid_from.isoformat(),
+        "valid_until": intent.valid_until.isoformat(),
+        "flow_evidence": flow_evidence,
+        "flow_evidence_digest": digest(flow_evidence),
+        "soak_evidence": soak,
+        "soak_evidence_digest": None if soak is None else digest(soak),
+        "water_truth": water,
+        "water_truth_digest": digest(water),
     }
 
 

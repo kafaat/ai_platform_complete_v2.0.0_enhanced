@@ -30,7 +30,10 @@ def test_decision_sor_returns_plan_digest_and_bff_registers_only_proven_irrigati
     assert 'result.get("authoritative") is True' in bff
     assert 'result.get("persisted") is True' in bff
     assert 'req.operation_type.strip().lower() == "manual_irrigation"' in bff
-    assert "irrigation_manual_execution_sources" in bff
+    # The write itself lives beside the farm grants; the BFF is its only caller.
+    assert bff.count("farm_scope.store_manual_source(") == 1
+    scope = (ROOT / "services/sahool-platform/api/farm_scope.py").read_text(encoding="utf-8")
+    assert "INSERT INTO irrigation_manual_execution_sources" in scope
 
 
 def test_database_enforces_source_identity_and_tenant_isolation():

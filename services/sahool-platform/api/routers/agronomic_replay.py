@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.agronomic_replay import build_agronomic_replay, historical_weather_replay_row
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
+from api.routers.decision_record import ON_VISIBLE_DECISION, ON_VISIBLE_OUTCOME
 
 router = APIRouter()
 
@@ -97,13 +98,13 @@ async def agronomic_replay_endpoint(
             decisions, decision_status = await _rows(
                 conn,
                 "SELECT decision_id, decision_type, confidence, created_at FROM decision_record "
-                f"WHERE field_id = $1 ORDER BY created_at DESC LIMIT {_PER_TRACK_LIMIT}",
+                f"WHERE field_id = $1 AND {ON_VISIBLE_DECISION} ORDER BY created_at DESC LIMIT {_PER_TRACK_LIMIT}",
                 field_id,
             )
             outcomes, outcome_status = await _rows(
                 conn,
                 "SELECT outcome_id, decision_id, success, created_at FROM outcome_record "
-                f"WHERE field_id = $1 ORDER BY created_at DESC LIMIT {_PER_TRACK_LIMIT}",
+                f"WHERE field_id = $1 AND {ON_VISIBLE_OUTCOME} ORDER BY created_at DESC LIMIT {_PER_TRACK_LIMIT}",
                 field_id,
             )
             manual_irrigation, manual_irrigation_status = await _rows(

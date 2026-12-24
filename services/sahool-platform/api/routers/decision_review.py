@@ -18,6 +18,7 @@ from core.authorization import Permission
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from api import farm_scope
 from api.decision_service_client import list_review_queue as ds_list_review_queue
 from api.decision_service_client import require_authoritative_response, validate_review_queue
 from api.decision_service_client import review_decision as ds_review_decision
@@ -36,9 +37,12 @@ _ENGINE_DOWN_CODES = {502, 503, 504}
 _REVIEW_STATES = {"approve": "approved", "reject": "rejected"}
 
 
-def _reraise(exc: HTTPException, unavailable: str):
-    """decision-service down → 503 with ``unavailable``; its own refusals propagate verbatim."""
-    if exc.status_code in _ENGINE_DOWN_CODES:
+def _reraise(exc: HTTPException, unavailable: str, user=None, missing: str = ""):
+    """decision-service down → 503 with ``unavailable``; its own refusals propagate verbatim
+    (``missing``: except that another decision's row is not found, for a scoped ``user``)."""
+    if missing:
+        farm_scope.refuse_mismatch(user, exc, missing)
+    if exc.status_code in _ENGINE_DOWN_CODES and not exc.headers:  # headers: our own Retry-After
         raise HTTPException(status_code=503, detail=unavailable) from exc
     raise exc
 
@@ -69,7 +73,7 @@ async def get_decision_review_queue(
     if limit < 1 or limit > 200:
         raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
     try:
-        result = await ds_list_review_queue(
+        result = await farm_scope.visible_queue(user, ds_list_review_queue)(
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             limit=limit,
             **({"field_id": field_id, "season_id": season_id} if field_id and season_id else {}),
@@ -109,6 +113,7 @@ async def get_decision_agronomic_evidence_boundary(
     )
     if not proven:
         raise HTTPException(status_code=503, detail="non-authoritative evidence rejected")
+    await farm_scope.require_visible_decision(user, decision_id, result["decision"])
     return result
 
 
@@ -128,7 +133,7 @@ async def review_decision_candidate(
     approver, token = await signed_review_approver(request, user, decision_id, req.action)
     payload = req.model_dump()  # كلُّ حقول الطلب، ومنها بصمةُ النسخة المعروضة ومفتاحُ عدم التكرار
     try:
-        result = await ds_review_decision(
+        result = await farm_scope.granted(user, ds_review_decision, decision_id=decision_id)(
             decision_id,
             payload,
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
@@ -201,7 +206,7 @@ async def create_decision_execution_plan(
     from api.decision_service_client import create_execution_plan as ds_create_execution_plan
 
     try:
-        result = await ds_create_execution_plan(
+        result = await farm_scope.granted(user, ds_create_execution_plan, decision_id=decision_id)(
             decision_id,
             req.model_dump(),
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
@@ -256,38 +261,7 @@ async def create_decision_execution_plan(
         except ValueError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         async with tenant_connection(user) as conn:
-            inserted = await conn.execute(
-                """INSERT INTO irrigation_manual_execution_sources (
-                       tenant_id, execution_plan_id, decision_id, review_id, candidate_lineage_id,
-                       field_id, season_id, system_id, target_depth_mm, target_volume_m3,
-                       nominal_flow_m3_h, valid_from, valid_until, water_truth_digest,
-                       plan_digest, source_payload, created_by
-                   ) VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17)
-                   ON CONFLICT (tenant_id,execution_plan_id) DO NOTHING""",
-                *source_args,
-            )
-            # The source is append-only. A retry may find a row created by an older
-            # producer; never report success unless it still matches the owner plan.
-            if inserted != "INSERT 0 1":
-                matched = await conn.fetchval(
-                    """SELECT EXISTS (
-                        SELECT 1 FROM irrigation_manual_execution_sources
-                        WHERE tenant_id=$1::uuid AND execution_plan_id=$2::text
-                          AND (decision_id, review_id, candidate_lineage_id, field_id,
-                               season_id, system_id, target_depth_mm, target_volume_m3,
-                               nominal_flow_m3_h, valid_from, valid_until, water_truth_digest,
-                               plan_digest, source_payload, created_by)
-                              IS NOT DISTINCT FROM
-                              ($3::text,$4::text,$5::text,$6::text,$7::text,$8::text,
-                               $9::numeric,$10::numeric,$11::numeric,$12::timestamptz,
-                               $13::timestamptz,$14::char(64),$15::char(64),$16::jsonb,$17::text)
-                    )""",
-                    *source_args,
-                )
-                if matched is not True:
-                    raise HTTPException(
-                        status_code=409, detail="authoritative manual execution source conflict"
-                    )
+            await farm_scope.store_manual_source(conn, user, source_args)
 
     return {
         "correlation_id": result.get("correlation_id"),
@@ -324,14 +298,15 @@ async def authorize_execution_plan_dispatch(
     from api.decision_service_client import authorize_dispatch as ds_authorize_dispatch
 
     try:
-        result = await ds_authorize_dispatch(
+        result = await farm_scope.granted(user, ds_authorize_dispatch, decision_id=req.decision_id)(
             execution_plan_id,
             req.model_dump(),
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             authorized_by=user.user_id,
         )
     except HTTPException as exc:
-        _reraise(exc, "decision-service dispatch authorization unavailable")
+        unavailable = "decision-service dispatch authorization unavailable"
+        _reraise(exc, unavailable, user, "execution plan not found")
     require_authoritative_response(
         # A caller without a tenant has nothing a receipt can be bound to: fail closed.
         result if user.tenant_id else None,
@@ -369,16 +344,20 @@ async def create_authorized_execution_request(
     """WX-10.11a thin BFF; persists one queued task/equipment execution request."""
     from api.decision_service_client import create_execution_request as ds_create_execution_request
 
+    await farm_scope.require_visible_opening(user, req)
     await refuse_opening_on_blocked_water(req, user)
     try:
-        result = await ds_create_execution_request(
+        result = await farm_scope.granted(
+            user, ds_create_execution_request, decision_id=req.decision_id
+        )(
             dispatch_authorization_id,
             req.model_dump(),
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             requested_by=user.user_id,
         )
     except HTTPException as exc:
-        _reraise(exc, "decision-service execution unavailable")
+        unavailable = "decision-service execution unavailable"
+        _reraise(exc, unavailable, user, "dispatch authorization not found")
     require_authoritative_response(
         result,
         tenant_id=str(user.tenant_id),
@@ -430,14 +409,17 @@ async def verify_execution_outcome_boundary(
     from api.decision_service_client import verify_execution_outcome as ds_verify_execution_outcome
 
     try:
-        result = await ds_verify_execution_outcome(
+        result = await farm_scope.granted(
+            user, ds_verify_execution_outcome, decision_id=req.decision_id
+        )(
             execution_request_id,
             req.model_dump(),
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             verified_by=user.user_id,
         )
     except HTTPException as exc:
-        _reraise(exc, "decision-service outcome verification unavailable")
+        unavailable = "decision-service outcome verification unavailable"
+        _reraise(exc, unavailable, user, "terminal execution request not found")
     require_authoritative_response(
         result if user.tenant_id else None,
         tenant_id=str(user.tenant_id),
@@ -484,7 +466,7 @@ async def create_learning_attribution_boundary(
     from api.decision_service_client import create_learning_attribution as ds_create_attribution
 
     try:
-        result = await ds_create_attribution(
+        result = await farm_scope.granted(user, ds_create_attribution, outcome_id=outcome_id)(
             outcome_id,
             req.model_dump(),
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
@@ -531,7 +513,7 @@ async def read_calibration_dataset_boundary(
     from api.decision_service_client import get_calibration_dataset
 
     try:
-        result = await get_calibration_dataset(
+        result = await farm_scope.visible_dataset(user, get_calibration_dataset)(
             model_id=model_id,
             feature_set_id=feature_set_id,
             limit=limit,
