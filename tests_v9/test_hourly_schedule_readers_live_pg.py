@@ -502,3 +502,67 @@ async def test_an_older_row_still_reads_and_a_contradiction_is_hidden_and_logged
         assert len(logged) == (0 if seen else 3), logged
         assert all(out["schedule_digest"] in line and farm.tenant in line for line in logged)
         assert seen or "no stored schedule" in read.costed.text
+
+
+@pytest.mark.asyncio
+async def test_a_failed_log_lookup_never_fails_the_read(monkeypatch, caplog):
+    """The lookup only feeds the log: when it breaks, each reader answers as it did before."""
+    from api import persisted_canonical_repositories as repositories
+
+    async with _stored_run(monkeypatch, 80) as (farm, field, out):
+        # Three parameters, as the real query, and an error raised inside PostgreSQL.
+        monkeypatch.setattr(
+            repositories,
+            "_CONTRADICTING_SCHEDULES_SQL",
+            "SELECT 1 / 0 AS schedule_digest WHERE $1::text IS NOT NULL"
+            " AND ($2::text[] IS NULL OR true) AND ($3::text IS NULL OR true)",
+        )
+        digest = out["schedule_digest"]
+        read = await _read_back(farm, field, digest)
+        assert list(read.rows) == [digest]
+        assert len(read.proposals) == 1
+        assert read.costed.status_code == 200, read.costed.text
+
+        unknown = await _read_back(farm, field, "f" * 64)
+        assert unknown.rows == {}
+        assert unknown.costed.status_code == 422, unknown.costed.text
+        assert "no stored schedule" in unknown.costed.text
+        assert any(
+            "could not be looked up" in r.getMessage() for r in caplog.records if r.name == _LOG
+        )
+
+        # The caller's own transaction survives the failure.
+        async with farm.app_pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", farm.tenant)
+            await repositories.log_contradicting_schedules(
+                conn, tenant_id=farm.tenant, field_id=field
+            )
+            assert await conn.fetchval("SELECT 1") == 1
+
+
+@pytest.mark.asyncio
+async def test_the_log_names_only_the_schedules_asked_for(monkeypatch, caplog):
+    """Tenant, digest and field each narrow the lookup, even on a role that bypasses RLS."""
+    from api.persisted_canonical_repositories import log_contradicting_schedules
+
+    async with _stored_run(monkeypatch, 100) as (farm, field, out):
+        digest = out["schedule_digest"]
+        changed = await farm.admin.execute(
+            "UPDATE hourly_irrigation_mpc_schedules"
+            " SET payload = jsonb_set(payload, '{application,gross_irrigation_mm}', '9')"
+            " WHERE tenant_id = $1::uuid AND schedule_digest = $2",
+            farm.tenant,
+            digest,
+        )
+        assert changed == "UPDATE 1"
+
+        async def named(**scope) -> int:
+            caplog.clear()
+            await log_contradicting_schedules(farm.admin, **{"tenant_id": farm.tenant, **scope})
+            return len([r for r in caplog.records if r.name == _LOG])
+
+        assert await named(digests=[digest]) == 1
+        assert await named(field_id=field) == 1
+        assert await named(digests=["f" * 64]) == 0
+        assert await named(field_id="another-field") == 0
+        assert await named(digests=[digest], tenant_id=str(uuid.uuid4())) == 0

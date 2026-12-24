@@ -999,9 +999,20 @@ async def log_contradicting_schedules(
 ) -> None:
     """Name in the log each stored schedule a reader withholds because it contradicts itself.
 
-    The caller's answer does not change: to it the schedule stays unknown.
+    The caller's answer does not change: to it the schedule stays unknown. A lookup that fails
+    costs only the log line: the savepoint keeps the caller's transaction usable.
     """
-    for row in await conn.fetch(_CONTRADICTING_SCHEDULES_SQL, tenant_id, digests, field_id):
+    try:
+        async with conn.transaction():
+            rows = await conn.fetch(_CONTRADICTING_SCHEDULES_SQL, tenant_id, digests, field_id)
+    except Exception:  # noqa: BLE001 - a diagnostic must never fail the read it describes
+        logger.warning(
+            "withheld hourly schedules could not be looked up (tenant_id=%s)",
+            tenant_id,
+            exc_info=True,
+        )
+        return
+    for row in rows:
         logger.warning(
             "stored hourly schedule withheld: its application record contradicts its depth "
             "(schedule_digest=%s tenant_id=%s)",
