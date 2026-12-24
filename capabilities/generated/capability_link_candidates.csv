@@ -676,7 +676,7 @@ FM-003,api,GET /internal/field-tasks/scouting @ services/field-management-servic
 FM-003,api,GET /internal/field-tasks/tasks/{task_id}/cost-trace @ services/field-management-service/fm_task_costs.py:147,3,applied
 FM-003,api,GET /internal/fields @ services/field-management-service/main.py:358,5,applied
 FM-003,api,GET /internal/fields/{field_id} @ services/field-management-service/main.py:326,5,applied
-FM-003,api,GET /internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:75,4,applied
+FM-003,api,GET /internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:184,4,applied
 FM-003,api,GET /internal/scouting-media/admin/fields/{field_id}/grants @ services/scout-ingest-service/grants_admin_api.py:517,4,applied
 FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo @ services/scout-ingest-service/media_api.py:300,4,applied
 FM-003,api,GET /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/context @ services/scout-ingest-service/media_api.py:674,4,applied

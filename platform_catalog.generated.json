@@ -15647,7 +15647,8 @@
       },
       "consumes": {
         "services": [
-          "decision-service"
+          "decision-service",
+          "sahool-platform"
         ]
       },
       "deployment_units": [
@@ -18361,7 +18362,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "05776a974d0caf253114147e294e369756b903b9cf5b7cbf6c8f720abba55088",
+  "fingerprint": "5c709ba00308bb69aca7f744bf5d0cf1689dfa21f83914fec98b51eb55aaaf4d",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18415,14 +18416,14 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1404,
+      "edge_count": 1406,
       "failures": [],
       "passed": true,
       "relation_counts": {
-        "CALLS": 68,
+        "CALLS": 69,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 782,
+        "READS": 783,
         "ROUTES_TO": 87,
         "WRITES": 460
       }

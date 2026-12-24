@@ -32,7 +32,7 @@
       "raw": 3718
     },
     "test_dependency_files": 2369,
-    "test_dependency_edges": 7622,
+    "test_dependency_edges": 7625,
     "test_dependency_bounded_files": 1373,
     "test_dependency_unresolved_relations": 22
   },
@@ -14229,11 +14229,11 @@
           "score": 20
         },
         {
-          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:246",
+          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:372",
           "score": 20
         },
         {
-          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:74",
+          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:183",
           "score": 20
         }
       ],
@@ -14300,7 +14300,7 @@
           "score": 20
         },
         {
-          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:604",
+          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:730",
           "score": 20
         },
         {
@@ -88578,14 +88578,29 @@
           "line": 1219
         },
         {
+          "source": "services/sahool-platform/api/platform_runtime.py",
+          "kind": "import",
+          "line": 2461
+        },
+        {
           "source": "services/sahool-platform/api/routers/__init__.py",
           "kind": "import",
           "line": 1220
         },
         {
+          "source": "services/sahool-platform/api/routers/internal_service.py",
+          "kind": "import",
+          "line": 2462
+        },
+        {
           "source": "services/sahool-platform/api/routers/irrigation_mpc.py",
           "kind": "import",
           "line": 1220
+        },
+        {
+          "source": "shared/security/tenant_assertion_headers.py",
+          "kind": "import",
+          "line": 2465
         }
       ],
       "unresolved": []

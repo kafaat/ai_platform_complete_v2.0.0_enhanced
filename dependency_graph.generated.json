@@ -1,5 +1,5 @@
 {
-  "edge_count": 1404,
+  "edge_count": 1406,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -9,6 +9,16 @@
       "relation": "CALLS",
       "resource": "compose-env-url",
       "to": "decision-service",
+      "to_kind": "component"
+    },
+    {
+      "evidence": "docker-compose.v9.yml",
+      "from": "actuator-service",
+      "from_kind": "component",
+      "protocol": "http",
+      "relation": "CALLS",
+      "resource": "compose-env-url",
+      "to": "sahool-platform",
       "to_kind": "component"
     },
     {
@@ -682,7 +692,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:3323",
+      "evidence": "services/actuator-service/actuator_runtime.py:3431",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -5163,6 +5173,16 @@
     },
     {
       "evidence": "services/sahool-platform/api/routers/devices.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://iot_devices",
+      "to": "db://iot_devices",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/routers/internal_service.py",
       "from": "sahool-platform",
       "from_kind": "component",
       "protocol": "postgres",
@@ -14057,10 +14077,10 @@
     "DB ownership alone is not treated as a READS/WRITES access edge"
   ],
   "relation_counts": {
-    "CALLS": 68,
+    "CALLS": 69,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 782,
+    "READS": 783,
     "ROUTES_TO": 87,
     "WRITES": 460
   },
@@ -14077,8 +14097,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1244,
-      "resolved": 1242,
+      "observed": 1245,
+      "resolved": 1243,
       "unresolved_component_paths": 0
     }
   }
