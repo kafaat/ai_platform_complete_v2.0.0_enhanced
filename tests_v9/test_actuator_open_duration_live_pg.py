@@ -180,6 +180,30 @@ async def runtime(monkeypatch):
             sys.modules.pop(name, None)
 
 
+@pytest.fixture
+async def process(runtime, monkeypatch):
+    """``await process()``: another process of the service: its own memory and its own pool."""
+    pools = []
+
+    async def start():
+        spec = importlib.util.spec_from_file_location(
+            "actuator_runtime_replica", SERVICE / "actuator_runtime.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        pools.append(await asyncpg.create_pool(_APP_DSN, min_size=1, max_size=3))
+        monkeypatch.setattr(module, "_pool", pools[-1])
+        monkeypatch.setattr(module, "MQTTClient", _Broker)
+        monkeypatch.setattr(module, "ACTUATOR_MODE", "real")
+        monkeypatch.setattr(module, "FEATURE_AUTOMATION_RULES_ACTUATION", "true")
+        monkeypatch.setattr(module, "ACTUATOR_IDEMPOTENCY_MODE", "local")
+        return module
+
+    yield start
+    for pool in pools:
+        pool.terminate()
+
+
 async def _add_rule(tenant: str, field: str, device: str, command: str, payload: dict) -> str:
     admin = await asyncpg.connect(_ADMIN_DSN)
     try:
@@ -1083,6 +1107,147 @@ async def test_a_device_that_changed_tenant_brings_no_type_from_its_former_owner
     for owner in (new_owner, tenant):
         verdict = await runtime._validate_dispatch_device(owner, device, None, "close_valve")
         assert verdict[:2] == (False, "device_registry_error"), owner
+
+
+async def _named_by(runtime, manual, stranger: str, device: str, path: str) -> None:
+    """Another tenant names the device in a request of its own, on one of the paths that read it."""
+    if path == "manual":
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as refused:
+            await manual(stranger, device, "close_valve")
+        assert refused.value.status_code == 404
+    elif path == "telemetry":
+        topic, body = f"sahool/{stranger}/f1/telemetry/soil_moisture", {"device_id": device}
+        assert (
+            await runtime._handle_telemetry_message(topic, json.dumps({**body, "value": 1})) is None
+        )
+    elif path == "dispatch":
+        answer = await runtime._validate_dispatch_device(stranger, device, None, "close_valve")
+        assert answer[:2] == (False, "device_not_found")
+    else:
+        answer = await runtime._resolve_rule_valve(stranger, device, "f1", "close_valve")
+        assert answer == (None, "device_not_found")
+
+
+@pytest.mark.parametrize("protocol", ["v2", "v1"])
+@pytest.mark.parametrize("path", ["manual", "telemetry", "dispatch", "rules"])
+async def test_another_tenants_request_takes_nothing_from_the_owner_and_learns_nothing(
+    runtime, world, manual, silenced, monkeypatch, path, protocol
+):
+    """Row-level security shows the stranger no row. That says nothing about the owner: with the
+    database silent and a kill switch engaged, the owner's CLOSE still goes out."""
+    from fastapi import HTTPException
+
+    tenant, field, device = world
+    stranger = str(uuid.uuid4())
+    if protocol == "v1":
+        monkeypatch.setenv("ACTUATOR_LEGACY_V1_DEVICES", f"{tenant}:{device}")
+        monkeypatch.setenv("CMD_HMAC_SECRET", "s" * 32)
+    await _seen(tenant, device)
+    assert (await runtime._validate_dispatch_device(tenant, device, None, "close_valve"))[0]
+    known = dict(runtime._device_cache)
+    await _named_by(runtime, manual, stranger, device, path)
+    await _halt(tenant)
+    await silenced()
+    answers = []
+    for named in (device, "valve-that-never-was"):
+        with pytest.raises(HTTPException) as refused:
+            await manual(stranger, named, "close_valve")
+        answers.append((refused.value.status_code, refused.value.detail))
+    assert answers[0] == answers[1] and answers[0][0] == 503, "the two must not be told apart"
+    assert _Broker.published == []
+    assert (await manual(tenant, device, "close_valve"))["sent"] is True
+    [(_topic, raw)] = _Broker.published
+    assert json.loads(raw)["cmd"] == "CLOSE" and (json.loads(raw).get("v") == 2) is (
+        protocol == "v2"
+    )
+    assert (await runtime._validate_dispatch_device(tenant, device, field, "close_valve"))[:2] == (
+        CLOSE_OK
+    )
+    assert runtime._device_cache == known
+
+
+async def test_a_repeated_close_finds_its_field_after_another_tenants_request(
+    runtime, world, manual, unreachable, monkeypatch
+):
+    """The CLOSE after an overtaken OPEN or a kill switch, for a caller that knew no field."""
+    tenant, field, device = world
+    await runtime._registry_device(tenant, device)
+    await _named_by(runtime, manual, str(uuid.uuid4()), device, "manual")
+    monkeypatch.setattr(runtime, "_pool", unreachable)
+    await runtime._close_again(tenant, device, time.time_ns() // 1000)
+    assert [json.loads(raw)["field"] for _topic, raw in _Broker.published] == [field]
+
+
+@pytest.mark.parametrize("reader", ["new owner", "former owner"])
+async def test_a_former_owner_cannot_close_a_moved_device_once_it_was_read(
+    runtime, world, manual, unreachable, monkeypatch, reader
+):
+    from fastapi import HTTPException
+
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    await runtime._registry_device(tenant, device)
+    new_owner = str(uuid.uuid4())
+    await _seen(new_owner, device, tenant_id=uuid.UUID(new_owner), field_id=None)
+    who = new_owner if reader == "new owner" else tenant
+    assert bool(await runtime._registry_device(who, device)) is (reader == "new owner")
+    monkeypatch.setattr(runtime, "_pool", unreachable)
+    with pytest.raises(HTTPException) as refused:
+        await manual(tenant, device, "close_valve")
+    assert refused.value.status_code == 503 and _Broker.published == []
+
+
+async def test_an_owner_whose_device_was_removed_cannot_close_it_from_memory(
+    runtime, world, unreachable, monkeypatch
+):
+    tenant, _field, device = world
+    await runtime._registry_device(tenant, device)
+    await _admin("DELETE FROM iot_devices WHERE device_id = $1", device)
+    assert await runtime._registry_device(tenant, device) is None
+    assert device not in runtime._device_cache
+
+
+async def test_ids_nobody_registered_take_no_room_in_the_memory(runtime, world, monkeypatch):
+    tenant, _field, device = world
+    monkeypatch.setattr(runtime, "_DEVICE_CACHE_MAX", 2)
+    await runtime._registry_device(tenant, device)
+    for who in (str(uuid.uuid4()), tenant):
+        for _ in range(5):
+            assert await runtime._registry_device(who, "valve-" + uuid.uuid4().hex) is None
+    assert list(runtime._device_cache) == [device]
+
+
+async def test_a_tenant_with_many_devices_pushes_out_its_own(runtime, monkeypatch):
+    """Registered ones do take room. The tenant that holds the most makes it, oldest read first."""
+    monkeypatch.setattr(runtime, "_DEVICE_CACHE_MAX", 6)
+
+    def read(tenant: str, device: str) -> None:
+        runtime._remember_device(
+            tenant, device, {"tenant_id": tenant, "type": "actuator", "field_id": "f"}
+        )
+
+    for name in ("a1", "a2"):
+        read("a", name)
+    for number in range(20):
+        read("b", f"b{number}")
+        if number == 10:
+            read("b", "b7")  # read again: not the oldest any more
+    assert list(runtime._device_cache) == ["a1", "a2", "b16", "b17", "b18", "b19"]
+    read("c", "c1")
+    assert list(runtime._device_cache) == ["a1", "a2", "b17", "b18", "b19", "c1"]
+    read("b", "b17")
+    read("b", "b20")
+    assert list(runtime._device_cache) == ["a1", "a2", "b19", "c1", "b17", "b20"]
+    # Another tenant's row, which only a role that bypasses row-level security would show.
+    runtime._remember_device("c", "a1", {"tenant_id": "a", "type": "actuator", "field_id": "x"})
+    assert runtime._cached_close_target("a1", "a")["field_id"] == "f"
+    # Two that hold the same: the one that reads gives up its own.
+    runtime._device_cache.clear()
+    for name in ("a1", "a2", "a3", "b1", "b2", "b3", "b4"):
+        read(name[0], name)
+    assert list(runtime._device_cache) == ["a1", "a2", "a3", "b2", "b3", "b4"]
 
 
 async def test_a_manual_read_keeps_the_type_the_same_owner_was_read_with(
@@ -2070,6 +2235,241 @@ async def test_the_memory_of_closes_is_bounded_and_keeps_the_latest(runtime, mon
     assert _errors(caplog, "the CLOSE to b was not sent again") == 1, "the debt that is given up"
 
 
+async def test_a_tenant_with_many_closes_pushes_out_its_own(runtime, monkeypatch, caplog):
+    monkeypatch.setattr(runtime, "_CLOSES_MAX", 5)
+    for repeat in (False, True):
+        for tenant, device in [("A", "a1"), ("A", "a2"), *(("b", f"b{n}") for n in range(9))]:
+            runtime._note_close(tenant, device, 5, repeat=repeat)
+        runtime._note_close("c", "c1", 5, repeat=repeat)
+    for memory in (runtime._closes, runtime._closes_to_repeat):
+        assert [device for _tenant, device in memory] == ["a1", "a2", "b7", "b8", "c1"]
+    # Two that hold the same: the one that closes gives up its own.
+    runtime._note_close("a", "a3", 5)
+    assert [device for _tenant, device in runtime._closes] == ["a2", "b7", "b8", "c1", "a3"]
+
+
+async def test_a_dispatched_close_to_a_device_of_nobody_here_is_not_remembered(
+    runtime, world, dispatch, unreachable, monkeypatch
+):
+    """It is noted before the registry is asked, and forgotten when the registry says no. While
+    the registry gives no answer the CLOSE is still wanted, so it stays."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    stranger = str(uuid.uuid4())
+    named = [_item(device, "close_valve", {}), _item("valve-that-never-was", "close_valve", {})]
+    await dispatch(stranger, *named)
+    await dispatch(tenant, *named)
+    assert _wire() == ["CLOSE"] and list(runtime._closes) == [(tenant, device)]
+    monkeypatch.setattr(runtime, "_pool", unreachable)
+    await dispatch(stranger, *named)
+    assert len(runtime._closes) == 3
+
+
+def _protocol(monkeypatch, protocol: str, tenant: str, device: str) -> None:
+    if protocol == "v1":
+        monkeypatch.setenv("ACTUATOR_LEGACY_V1_DEVICES", f"{tenant}:{device}")
+        monkeypatch.setenv("CMD_HMAC_SECRET", "s" * 32)
+
+
+async def _flood(runtime, monkeypatch, dispatch) -> None:
+    """Another tenant's feed: twice as many made-up ids as the memory of closes holds."""
+    stranger = str(uuid.uuid4())
+    monkeypatch.setattr(runtime, "_CLOSES_MAX", 10)
+    for _ in range(2):
+        await dispatch(
+            stranger, *(_item(f"no-{uuid.uuid4()}", "close_valve", {}) for _ in "0" * 10)
+        )
+
+
+@pytest.mark.parametrize("protocol", ["v2", "v1"])
+@pytest.mark.parametrize("then", ["a stranger's flood", "a restart", "another replica"])
+async def test_a_close_that_was_not_repeated_refuses_the_older_open(
+    runtime, world, dispatch, process, monkeypatch, then, protocol
+):
+    """A CLOSE rule fires, an OPEN is asked for and held by the kill switch, the rule asks for its
+    CLOSE again. That one is the same CLOSE and is not sent, but it came after the OPEN: when the
+    switch is released the OPEN is refused, whoever remembers what."""
+    tenant, field, device = world
+    _protocol(monkeypatch, protocol, tenant, device)
+    await _seen(tenant, device)
+    await _add_rule(tenant, field, device, "close_valve", {})
+    await _admin("UPDATE automation_rules SET cooldown_sec = 0 WHERE tenant_id = $1::uuid", tenant)
+    await _halt(tenant)
+    closer = await process() if then == "another replica" else runtime
+
+    async def rain() -> bool:
+        [out] = await closer.evaluate_rules("soil_moisture", 42.0, tenant, field)
+        return out.get("deduped", False)
+
+    assert await rain() is False
+    await asyncio.sleep(0.02)
+    asked = datetime.now(UTC)
+    older = _item(device, "open_valve", {"duration_sec": 60}, requested_at=asked.isoformat())
+    await asyncio.sleep(0.02)
+    assert await rain() is True
+    assert (await dispatch(tenant, older)).claims == [], "held"
+    if then == "a restart":
+        runtime._closes.clear()
+    elif then == "a stranger's flood":
+        await _flood(runtime, monkeypatch, dispatch)
+    await _release(tenant)
+    assert (await dispatch(tenant, older)).reasons == ["superseded_by_close"]
+    assert _wire() == ["CLOSE"]
+    assert (json.loads(_Broker.published[0][1]).get("v") == 2) is (protocol == "v2")
+    now = datetime.now(UTC).isoformat()
+    newer = _item(device, "open_valve", {"duration_sec": 60}, requested_at=now)
+    assert (await dispatch(tenant, newer)).receipts[0]["receipt_status"] == "accepted"
+
+
+@pytest.mark.parametrize("protocol", ["v2", "v1"])
+@pytest.mark.parametrize("forgets", ["a stranger's flood", "the memory of all closes"])
+async def test_an_open_does_not_follow_a_close_that_waits_for_its_row(
+    runtime, world, dispatch, manual, unreachable, monkeypatch, forgets, protocol
+):
+    """Sent while the database was down, so no row says so yet. The database answers again and the
+    older OPEN has its turn before the CLOSE is repeated with a row."""
+    tenant, _field, device = world
+    _protocol(monkeypatch, protocol, tenant, device)
+    await _seen(tenant, device)
+    await runtime._validate_dispatch_device(tenant, device, None, "close_valve")
+    older = _item(
+        device, "open_valve", {"duration_sec": 60}, requested_at=datetime.now(UTC).isoformat()
+    )
+    good = runtime._pool
+    monkeypatch.setattr(runtime, "_pool", unreachable)
+    assert (await manual(tenant, device, "close_valve"))["queue_recorded"] is False
+    if forgets == "a stranger's flood":
+        await _flood(runtime, monkeypatch, dispatch)
+    else:
+        runtime._closes.clear()
+    monkeypatch.setattr(runtime, "_pool", good)
+    assert (await dispatch(tenant, older)).reasons == ["superseded_by_close"]
+    assert _wire() == ["CLOSE", "CLOSE"], "the one that was sent, and its repeat with a row"
+    runtime._closes.clear()
+    assert runtime._closes_to_repeat == {}
+    assert (await dispatch(tenant, older)).reasons == ["superseded_by_close"]
+
+
+@pytest.mark.parametrize("protocol", ["v2", "v1"])
+async def test_what_is_lost_when_the_process_ends_before_a_close_has_its_row(
+    runtime, world, dispatch, manual, unreachable, monkeypatch, protocol
+):
+    """The limit in ADR-0048 (point 31). Nothing is left that says so, and the OPEN is sent. A v2
+    device has seen the higher counter of the CLOSE and refuses it; a v1 message has no counter."""
+    tenant, _field, device = world
+    _protocol(monkeypatch, protocol, tenant, device)
+    await _seen(tenant, device)
+    await runtime._validate_dispatch_device(tenant, device, None, "close_valve")
+    older = _item(
+        device, "open_valve", {"duration_sec": 60}, requested_at=datetime.now(UTC).isoformat()
+    )
+    await asyncio.sleep(0.02)
+    good = runtime._pool
+    monkeypatch.setattr(runtime, "_pool", unreachable)
+    await manual(tenant, device, "close_valve")
+    runtime._closes.clear()
+    runtime._closes_to_repeat.clear()
+    monkeypatch.setattr(runtime, "_pool", good)
+    await dispatch(tenant, older)
+    assert _wire() == ["CLOSE", "OPEN"]
+    closed, opened = (json.loads(raw).get("ctr") for _topic, raw in _Broker.published)
+    assert closed > opened if protocol == "v2" else closed is None and opened is None
+
+
+async def test_the_record_of_a_repeated_close_is_one_row_that_moves(runtime, world):
+    tenant, field, device = world
+    await _add_rule(tenant, field, device, "close_valve", {})
+    await _admin("UPDATE automation_rules SET cooldown_sec = 0 WHERE tenant_id = $1::uuid", tenant)
+    at = []
+    for _ in range(4):
+        await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+        runtime._closes.clear()
+        async with runtime._pool.acquire() as conn, conn.transaction():
+            await runtime._set_tenant(conn, tenant)
+            at.append(await runtime._closed_since(conn, tenant, device, 0))
+    assert at == sorted(set(at)) and _wire() == ["CLOSE"]
+    rows = [(r["command"], r["status"], r["delivery_state"]) for r in await _rows(tenant)]
+    assert rows == [
+        ("close_valve", "sent", "published"),
+        ("close_valve", "close_asked_again", None),
+    ]
+
+
+async def test_a_close_that_cannot_be_recorded_as_repeated_is_sent(runtime, world):
+    """Its id is another command's: that row is left alone, and the CLOSE is not dropped."""
+    tenant, field, device = world
+    await _add_rule(tenant, field, device, "close_valve", {})
+    await _admin("UPDATE automation_rules SET cooldown_sec = 0 WHERE tenant_id = $1::uuid", tenant)
+    taken = await _try_open(runtime, tenant, "valve-other", cid=f"close_asked_again_{device}")
+    assert taken.recorded
+    before = (await _rows(tenant))[0]
+    for _ in range(2):
+        [out] = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+        assert out["sent"] is True
+    assert _wire() == ["CLOSE", "CLOSE"] and (await _rows(tenant))[0] == before
+
+
+async def test_a_repeated_close_nobody_can_judge_is_sent(runtime, world, unreachable, monkeypatch):
+    """The rules were read, then the database goes away: whether it was opened since is unknown."""
+    tenant, field, device = world
+    await _add_rule(tenant, field, device, "close_valve", {})
+    await _admin("UPDATE automation_rules SET cooldown_sec = 0 WHERE tenant_id = $1::uuid", tenant)
+    await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    ask = runtime._ask_again
+
+    async def asked(*args):
+        monkeypatch.setattr(runtime, "_pool", unreachable)
+        return await ask(*args)
+
+    monkeypatch.setattr(runtime, "_ask_again", asked)
+    [out] = await runtime.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert out["sent"] is True and _wire() == ["CLOSE", "CLOSE"]
+
+
+@pytest.mark.parametrize("moment", ["before the question", "after the question"])
+async def test_an_open_of_another_replica_and_a_repeated_close_cannot_miss_each_other(
+    runtime, world, manual, process, monkeypatch, moment
+):
+    """The OPEN was asked for before the CLOSE and gets its row, its publish and its check while the
+    CLOSE that is not repeated is being recorded: right before the service asks whether the valve
+    was opened, or right after. One of the two must see the other, so the record is committed by
+    then."""
+    tenant, field, device = world
+    await _seen(tenant, device)
+    await _add_rule(tenant, field, device, "close_valve", {})
+    await _admin("UPDATE automation_rules SET cooldown_sec = 0 WHERE tenant_id = $1::uuid", tenant)
+    closer = await process()
+    await closer.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    waits, go = asyncio.Event(), asyncio.Event()
+    prepare, fetchval = runtime._prepare_publication, asyncpg.Connection.fetchval
+
+    async def prepare_later(**kwargs):
+        if kwargs["command"] == "open_valve":
+            waits.set()
+            await go.wait()
+        return await prepare(**kwargs)
+
+    monkeypatch.setattr(runtime, "_prepare_publication", prepare_later)
+    opening = asyncio.create_task(manual(tenant, device, "open_valve", {"duration_sec": 60}))
+    await waits.wait()
+    await asyncio.sleep(0.02)
+
+    async def asked(conn, query, *args, **kwargs):
+        if query != closer._OPENED_SINCE_LAST_CLOSE_SQL or go.is_set():
+            return await fetchval(conn, query, *args, **kwargs)
+        if moment == "before the question":
+            go.set()
+            await opening
+        answer = await fetchval(conn, query, *args, **kwargs)
+        go.set()
+        await opening
+        return answer
+
+    monkeypatch.setattr(asyncpg.Connection, "fetchval", asked)
+    await closer.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert go.is_set() and _wire() == ["CLOSE", "OPEN", "CLOSE"]
+
+
 # ── the check after an OPEN's publish, when the database gives no answer ──
 @pytest.fixture
 def elsewhere(runtime, world, monkeypatch):
@@ -2175,6 +2575,51 @@ async def _repeating(runtime, monkeypatch, until, *, seconds: float = 10) -> Non
     for task in left:
         if "_Line." not in task.get_coro().__qualname__:
             task.cancel()
+
+
+class _ClockOff:
+    """The runtime's ``time`` module on a wall clock that is ``seconds`` off the database's."""
+
+    def __init__(self, seconds: float) -> None:
+        self._off = seconds
+
+    def __getattr__(self, name: str):
+        return getattr(time, name)
+
+    def time(self) -> float:
+        return time.time() + self._off
+
+    def time_ns(self) -> int:
+        return time.time_ns() + int(self._off * 1e9)
+
+
+@pytest.mark.parametrize("skew", [-2, 2])
+@pytest.mark.parametrize("when", ["before", "during"])
+async def test_a_close_of_another_replica_is_placed_without_a_common_clock(
+    runtime, world, manual, elsewhere, monkeypatch, skew, when
+):
+    """Its time is the database's, the OPEN's is this service's. Compared directly, a clock 2 s
+    ahead leaves the valve open after a CLOSE that came during the OPEN, and one 2 s behind closes
+    it for a CLOSE from before the OPEN."""
+    tenant, _field, device = world
+    await _seen(tenant, device)
+    monkeypatch.setattr(runtime, "time", _ClockOff(skew))
+    if when == "before":
+        await elsewhere()
+        await asyncio.sleep(0.5)
+
+    class Meanwhile(_Broker):
+        async def publish(self, topic, message, qos=0):
+            if when == "during" and json.loads(message)["cmd"] == "OPEN":
+                await elsewhere()
+            await super().publish(topic, message, qos)
+
+    monkeypatch.setattr(runtime, "MQTTClient", Meanwhile)
+    answer = await manual(tenant, device, "open_valve", {"duration_sec": 60})
+    assert answer["sent"] is True
+    closed_again = when == "during"
+    assert _wire() == (["CLOSE", "OPEN", "CLOSE"] if closed_again else ["CLOSE", "OPEN"])
+    assert answer.get("closed_again") == ("superseded_by_close" if closed_again else None)
 
 
 @pytest.mark.parametrize("dispatching", [True, False])
@@ -2286,9 +2731,11 @@ async def test_a_newer_opening_is_not_closed_for_the_older_one(
             cid = await _queue(runtime, tenant, device, "open_valve", {"duration_sec": 60})
             if newer == "publish_failed":
                 await _admin(
-                    "UPDATE device_commands_log SET delivery_state = $2 WHERE command_id = $1",
+                    "UPDATE device_commands_log SET delivery_state = $2, delivery_reason = $3 "
+                    "WHERE command_id = $1",
                     cid,
                     newer,
+                    runtime.cd.NOT_HANDED_TO_BROKER,
                 )
         elif newer == "blocked":
             await runtime.log_command(None, device, "open_valve", {}, "blocked", tenant)
@@ -2985,10 +3432,12 @@ async def test_two_openings_publish_once_whatever_the_servers_default_isolation(
     assert len([r for r in await _rows(tenant) if r["delivery_state"] == "queued"]) == 1
 
 
-async def test_the_queue_insert_is_durable_before_the_publish(runtime, world, monkeypatch):
+@pytest.mark.parametrize("row", ["an OPEN", "a CLOSE that is not repeated"])
+async def test_the_queue_insert_is_durable_before_the_publish(runtime, world, monkeypatch, row):
     """On a server that defaults to asynchronous commit, the row that holds the next OPEN is
-    still flushed before the caller may publish."""
-    tenant, _field, device = world
+    still flushed before the caller may publish; so is the row that refuses an older one."""
+    tenant, field, device = world
+    rule = await _add_rule(tenant, field, device, "close_valve", {})
     pool = await asyncpg.create_pool(
         _APP_DSN, min_size=1, max_size=1, server_settings={"synchronous_commit": "off"}
     )
@@ -3004,7 +3453,10 @@ async def test_the_queue_insert_is_durable_before_the_publish(runtime, world, mo
 
     monkeypatch.setattr(runtime, "_set_tenant", spy)
     try:
-        assert (await _try_open(runtime, tenant, device)).recorded
+        if row == "an OPEN":
+            assert (await _try_open(runtime, tenant, device)).recorded
+        else:
+            assert await runtime._ask_again(tenant, device, "close_valve", rule) is False
     finally:
         await pool.close()
     settings = [q for q in seen if "synchronous_commit" in q]

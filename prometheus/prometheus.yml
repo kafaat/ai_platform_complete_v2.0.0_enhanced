@@ -98,6 +98,12 @@ scrape_configs:
       - targets: ['sahool-knowledge-graph:8000']
     metrics_path: '/metrics'
 
+  # ADR-0048 addendum 4: valves whose end-of-opening CLOSE no device acknowledged.
+  - job_name: 'actuator-service'
+    static_configs:
+      - targets: ['sahool-actuator-service:8000']
+    metrics_path: '/metrics'
+
   # ── Infrastructure ────────────────────────────────────────────
   - job_name: 'postgres-exporter'
     static_configs:
