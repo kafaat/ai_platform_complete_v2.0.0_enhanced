@@ -22,6 +22,12 @@ import json
 import logging
 from datetime import date
 
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
 from api import field_aggregate as agg
 from api import idempotency, platform_runtime
 
@@ -153,11 +159,6 @@ from api.trueup import TrueUpInput, TrueUpStatus
 from api.walk_plan_pdf import walk_plan_to_pdf_bytes
 from api.yield_heuristics import detect_anomalies, estimate_yield
 from api.zones_kmeans import ZoneCell, delineate_zones
-from core.authorization import Permission
-from core.canonical_schemas import UserSchema
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from fastapi.responses import Response
-from pydantic import BaseModel, Field
 
 router = APIRouter()
 
@@ -2221,6 +2222,7 @@ async def update_season(
     يخصّ الحقل (404). انتقال planned→active وهناك نشط ⇒ 409. 503 عند تعذّر القاعدة.
     """
     import asyncpg as _asyncpg
+
     from api.season_lifecycle import SeasonTransitionError, validate_status_transition
 
     if req.irrigation_type is not None and req.irrigation_type not in _IRRIGATION_TYPES:
@@ -2413,13 +2415,14 @@ async def field_irrigation_advice(
     والمطر من weather-service (نفس مصدر /api/v1/weather). 404 إن غاب الحقل، 503 إن
     تعذّر الطقس (لا بيانات وهميّة).
     """
+    from core.season_phenology import resolve_crop_id, stage_kc
+
     from api.weather_advice import (
         complete_rain_total,
         irrigation_advice,
         precipitation_incomplete_detail,
     )
     from api.weather_service_client import current_reading, forecast_readings
-    from core.season_phenology import resolve_crop_id, stage_kc
 
     try:
         async with tenant_connection(user) as conn:
@@ -2576,8 +2579,9 @@ async def field_wind_prevailing(
     """
     from datetime import UTC, datetime, timedelta
 
-    from api.connectors import nasa_power
     from core.wind_geometry import wind_rose, windbreak_recommendation
+
+    from api.connectors import nasa_power
 
     try:
         async with tenant_connection(user) as conn:

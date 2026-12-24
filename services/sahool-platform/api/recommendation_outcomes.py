@@ -107,13 +107,15 @@ async def require_outcome_farm(conn, user, field_id):
     """Check current server grant even for cached commands, not the mobile farm hint."""
     from core.authorization import Permission
 
-    from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+    from api.farm_scope import allowed_on_stored_farm, require_server_farm_scope
 
     await require_server_farm_scope(conn, user)
-    farm = await conn.fetchval(
+    field = await conn.fetchrow(
         "SELECT farm_id FROM fields WHERE tenant_id=$1::uuid AND field_id=$2 FOR SHARE",
         str(user.tenant_id),
         field_id,
     )
-    if not farm or not allowed_on_server_farm(user, Permission.RECOMMENDATION_REQUEST, farm):
+    if field is None or not allowed_on_stored_farm(
+        user, Permission.RECOMMENDATION_REQUEST, field["farm_id"]
+    ):
         raise HTTPException(403, "recommendation_farm_unavailable")

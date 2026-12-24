@@ -1,4 +1,4 @@
--- v322. One reviewed harvest per season. A custody sale and a finance receipt line
+-- v331. One reviewed harvest per season. A custody sale and a finance receipt line
 -- identify at most one posting each. Existing rows remain unlinked, with no backfill.
 BEGIN;
 SET LOCAL lock_timeout = '15s';

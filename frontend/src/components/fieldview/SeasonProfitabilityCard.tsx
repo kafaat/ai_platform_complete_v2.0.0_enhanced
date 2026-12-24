@@ -115,12 +115,26 @@ export default function SeasonProfitabilityCard({ hasSeason, profitability, summ
             <Metric label="الإيراد" value={formatMoney(view.revenue, view.currency)} />
             <Metric label="التكلفة" value={formatMoney(view.totalCost ?? ledgerCost, view.currency)} />
             <Metric
-              label="صافي الهامش"
+              label={view.farmBook.length ? 'هامش سجلّ العمليّات' : 'صافي الهامش'}
               value={formatMoney(view.grossMargin, view.currency)}
-              tone={view.grossMargin == null ? undefined : view.grossMargin > 0 ? '#86efac' : view.grossMargin < 0 ? '#fca5a5' : undefined}
+              tone={view.grossMargin == null || view.farmBook.length ? undefined : view.grossMargin > 0 ? '#86efac' : view.grossMargin < 0 ? '#fca5a5' : undefined}
               sub={formatPercent(view.marginPercent)}
             />
           </div>
+
+          {view.farmBook.length > 0 && (
+            <div className="flex items-start gap-1.5 text-[11px] leading-5" style={{ color: T.muted }} data-testid="season-farm-book-excluded">
+              <AlertTriangle className="mt-0.5 w-3.5 h-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+              <span>
+                دفتر المزرعة فيه قيود لهذا الموسم لا تدخل في هذه الأرقام، فلا يُحكَم على الموسم بربح أو خسارة:{' '}
+                {view.farmBook.map((b) => (
+                  <span key={b.currency} className="font-bold" style={{ color: T.ink }}>
+                    دخل {formatMoney(Number(b.income), b.currency)}، مصروف {formatMoney(Number(b.expense), b.currency)}.{' '}
+                  </span>
+                ))}
+              </span>
+            </div>
+          )}
 
           {!view.available && (
             <div className="text-[11px]" style={{ color: T.muted }}>

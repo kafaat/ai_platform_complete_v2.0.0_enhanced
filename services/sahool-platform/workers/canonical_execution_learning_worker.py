@@ -483,7 +483,7 @@ def result_is_not_ready(envelope: dict[str, Any], result: Any) -> bool:
 
     Scoped to ``irrigation.execution.completed``: ``season.closed`` also reports
     ``blocked`` as a final verdict for this delivery. A later outcome can request
-    a fresh evaluation through the transactional v321 cursor.
+    a fresh evaluation through the transactional v330 cursor.
     """
     return (
         str(envelope.get("event_type") or "") == "irrigation.execution.completed"
@@ -599,6 +599,7 @@ def event_source_readiness() -> dict[str, Any]:
 async def preflight() -> dict[str, Any]:
     """Fail-closed connectivity/schema check and return auditable facts."""
     import asyncpg
+
     import nats
 
     event_source = event_source_readiness()
@@ -664,8 +665,8 @@ async def preflight() -> dict[str, Any]:
 
 async def run() -> None:
     import asyncpg
-    import nats
 
+    import nats
     from shared.startup_retry import retry_startup_connect
 
     database_url = os.environ["DATABASE_URL"]

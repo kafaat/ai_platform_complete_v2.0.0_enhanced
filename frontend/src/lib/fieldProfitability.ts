@@ -47,9 +47,19 @@ export interface ProfitabilitySummary {
   currency: string;
 }
 
+/** مجموعا دفتر المزرعة بعملة واحدة (نصوص عشريّة من الخادم). */
+export interface FarmBookTotal {
+  currency: string;
+  entries: number;
+  income: string;
+  expense: string;
+}
+
 export interface ProfitabilityResponse {
   season_id: string;
   profitability: ProfitabilitySummary | null;
+  /** قيود دفتر المزرعة لهذا الموسم: خارج أرقام الربحيّة، فلا حكم رابح/خاسر ما دامت موجودة. */
+  farm_book?: { included_in_profitability: false; totals: FarmBookTotal[] };
   note_ar?: string;
   disabled?: boolean;
   /** يُضاف من الخطّاف عند 409 mixed_currency: عملات الموسم، لا مجموع عبرها (business-2). */
@@ -102,6 +112,8 @@ export interface ProfitabilityView {
   currency: string;
   /** موجب = ربح · سالب = خسارة · null = غير معروف. */
   profitable: boolean | null;
+  /** قيود الدفتر غير المحسوبة في الأرقام أعلاه؛ فارغة حين لا قيود. */
+  farmBook: FarmBookTotal[];
 }
 
 /** يترجم استجابة الربحيّة إلى نموذج عرض صادق (لا يخترع صفراً مكان null). */
@@ -116,6 +128,7 @@ export function summarizeProfitability(resp: ProfitabilityResponse | null | unde
     costPerUnit: null,
     currency: 'YER',
     profitable: null,
+    farmBook: resp?.farm_book?.totals ?? [],
   };
   if (!resp) return empty;
   if (resp.disabled) return { ...empty, reason: 'سجلّ التكاليف غير مفعّل.' };
@@ -124,6 +137,7 @@ export function summarizeProfitability(resp: ProfitabilityResponse | null | unde
   }
   if (!resp.profitability) return { ...empty, reason: resp.note_ar ?? 'لا سجلّ تكاليف/إيرادات لهذا الموسم بعد.' };
   const p = resp.profitability;
+  const farmBook = empty.farmBook;
   return {
     available: true,
     reason: null,
@@ -133,7 +147,9 @@ export function summarizeProfitability(resp: ProfitabilityResponse | null | unde
     marginPercent: p.margin_percent,
     costPerUnit: p.cost_per_unit,
     currency: p.currency || 'YER',
-    profitable: p.gross_margin > 0 ? true : p.gross_margin < 0 ? false : null,
+    // الهامش ناقص ما دام للموسم مال في الدفتر لا يدخل فيه.
+    profitable: farmBook.length ? null : p.gross_margin > 0 ? true : p.gross_margin < 0 ? false : null,
+    farmBook,
   };
 }
 

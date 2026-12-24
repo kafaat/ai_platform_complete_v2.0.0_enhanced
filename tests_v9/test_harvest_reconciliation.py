@@ -229,17 +229,19 @@ async def test_only_complete_recorded_sales_and_costs_have_a_margin(monkeypatch,
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "book,operations,pending,reason,amount",
+    "book,operations,pending,spent,reason,amount",
     [
-        (1000, None, False, None, 1000),
-        (None, 900, False, None, 900),
-        (1000, 900, False, "revenue_overlap", None),
-        (None, 900, True, "unpriced_custody", None),
-        (None, None, False, "missing_revenue", None),
+        (1000, None, False, "0.00", None, 1000),
+        (None, 900, False, "0.00", None, 900),
+        (1000, 900, False, "0.00", "revenue_overlap", None),
+        (None, 900, True, "0.00", "unpriced_custody", None),
+        (None, None, False, "0.00", "missing_revenue", None),
+        (1000, None, False, "40.00", "book_expenses", None),
+        (None, 900, False, "40.00", "book_expenses", None),
     ],
 )
 async def test_reports_never_invent_zero_or_double_count_income(
-    book, operations, pending, reason, amount
+    book, operations, pending, spent, reason, amount
 ):
     from api.farm_ledger_amounts import report_income
 
@@ -250,10 +252,15 @@ async def test_reports_never_invent_zero_or_double_count_income(
     for source, value in [("farm_ledger_entries", book), ("farm_revenue_records", operations)]:
         if value is not None:
             rows.append(dict(source=source, currency="YER", amount=value, invalid=False))
-    conn.fetch.side_effect = [rows, [{"currency": "YER"}]]
+    outside = {"currency": "YER", "entries": 1, "income": "25.00", "expense": spent}
+    conn.fetch.side_effect = [rows, [{"currency": "YER"}], [outside]]
     user = UserSchema("u", TENANT, UserRole.OWNER, "owner")
     income = await report_income(conn, user, "s1")
     assert income.reason == reason and income.amount == amount
+    assert income.metadata["farm_book"]["totals"] == [outside]
+    # only a sale that is the margin's revenue is left out of what is outside it
+    counted = conn.fetch.await_args_list[2].args[3:]
+    assert counted == (("farm1", "f1") if book and not operations else (None, None))
     if reason:
         assert income.metadata["note_ar"]
 

@@ -5,6 +5,19 @@ from __future__ import annotations
 import json
 import logging
 
+from core.api_adapter import ApiRequest, handle_recommendation_request
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
+from core.outcome_reconciler import (
+    OutcomeLabelConflict,
+    authoritative_outcome_label_refusal,
+    recommendation_outcome_write_action,
+    reconcile_existing_outcome_identity,
+    verified_replay_labels,
+)
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
+
 from api.api_models import OutcomeRecordRequest, RecommendationRequest
 from api.command_store import CommandStore
 from api.connection_lease import TenantConnectionLease
@@ -42,18 +55,6 @@ from api.recommendations_hub import (
 from api.recommendations_hub import (
     record_canonical_context as _record_canonical_context,
 )
-from core.api_adapter import ApiRequest, handle_recommendation_request
-from core.authorization import Permission
-from core.canonical_schemas import UserSchema
-from core.outcome_reconciler import (
-    OutcomeLabelConflict,
-    authoritative_outcome_label_refusal,
-    recommendation_outcome_write_action,
-    reconcile_existing_outcome_identity,
-    verified_replay_labels,
-)
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse
 
 router = APIRouter()
 logger = logging.getLogger("sahool.recommendations")
@@ -183,7 +184,6 @@ async def _run_guarded_runtime_pipeline(user, req, api_req) -> JSONResponse | No
         return None
 
     from api.routers.internal_service import _compose_canonical
-
     from shared.ai.recommendation_runtime.recommendation_runtime_pipeline import (
         RecommendationRuntimePipeline,
     )

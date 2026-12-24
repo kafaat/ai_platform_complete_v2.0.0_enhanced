@@ -10,7 +10,7 @@ SET LOCAL lock_timeout = '15s';
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
-        RAISE EXCEPTION 'v321 requires all-tenant visibility to seed historical season heads';
+        RAISE EXCEPTION 'v330 requires all-tenant visibility to seed historical season heads';
     END IF;
 END $$;
 
@@ -136,7 +136,7 @@ CREATE TRIGGER recommendation_outcome_learning_refresh
     FOR EACH ROW EXECUTE FUNCTION queue_season_learning_refresh();
 
 -- Seed historical heads once. Recheck them once to recover a late result
--- recorded before this migration. Re-running v321 never requeues a clean cursor.
+-- recorded before this migration. Re-running v330 never requeues a clean cursor.
 INSERT INTO season_learning_refresh_requests
     (tenant_id, field_id, season_id, latest_learning_digest, request_id, queued_at)
 SELECT DISTINCT ON (tenant_id, field_id, season_id)

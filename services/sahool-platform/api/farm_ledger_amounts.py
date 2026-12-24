@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from math import isfinite
 from typing import Annotated, Literal
@@ -178,6 +178,35 @@ def _book_policy(tenant_id: str) -> tuple[_BookPolicy | None, str | None]:
     return policy, hashlib.sha256(scoped.encode()).hexdigest()
 
 
+async def season_book_totals(conn, tenant_id: str, season_id: str, counted_sales=None) -> list:
+    """The season's farm-book money that is in no margin, per currency.
+
+    ``counted_sales``: the farm and field whose harvest sales are already the margin's revenue.
+    An expense in the book may repeat a row of the operations ledger and nothing links the two, so
+    it is neither added nor left unsaid.
+    """
+    rows = await conn.fetch(
+        """SELECT e.currency, count(*)::int AS entries,
+                  coalesce(sum(e.amount) FILTER (WHERE e.entry_type='income'), 0.00) AS income,
+                  coalesce(sum(e.amount) FILTER (WHERE e.entry_type='expense'), 0.00) AS expense
+             FROM farm_ledger_entries e
+            WHERE e.tenant_id=$1::uuid AND e.season_id=$2 AND e.sync_status='synced'
+              AND e.entry_type IN ('income', 'expense') AND e.reverses_entry_id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM farm_ledger_entries r
+                              WHERE r.tenant_id=e.tenant_id AND r.reverses_entry_id=e.entry_id
+                                AND r.sync_status='synced')
+              AND (e.entry_type='income' AND e.category='harvest_sale'
+                   AND e.farm_id=$3 AND e.field_id=$4) IS NOT TRUE
+            GROUP BY e.currency ORDER BY e.currency""",
+        tenant_id,
+        season_id,
+        *(counted_sales or (None, None)),
+    )
+    return [
+        {**r, "income": str(r["income"]), "expense": str(r["expense"])} for r in map(dict, rows)
+    ]
+
+
 async def booked_expenses(conn, tenant_id: str, *, field_id: str, season_id: str) -> dict:
     # Each posted expense contributes exactly once in one statement snapshot.
     # No classification by substring, estimated price, amount or payment method.
@@ -263,6 +292,7 @@ _INCOME_NOTES = {
     "missing_revenue": "لا يوجد إيراد مسجّل لهذه العملة والموسم بعد.",
     "unpriced_custody": "توجد مبيعات حصاد بانتظار مطابقة سعر البيع مع الإيصال.",
     "revenue_overlap": "توجد مبيعات في دفتر المزرعة وسجلّ العمليات. يلزم التحقق من تطابقها قبل عرض الهامش.",
+    "book_expenses": "في دفتر المزرعة مصروفات لهذا الموسم لا تدخل في التكلفة. قد يتكرر بعضها في سجلّ العمليات، فلا يُعرض هامش قبل مراجعتها.",
     "unverified_income": "تحتاج مبيعات الموسم إلى مراجعة المصدر أو المزامنة قبل عرض الهامش.",
 }
 
@@ -273,11 +303,12 @@ class SeasonIncome:
     amount: float | None = None
     source: str | None = None
     reason: str | None = None
+    outside: list = field(default_factory=list)  # season_book_totals
 
     def with_costs(self, actuals, unpriced):
         if self.reason or (actuals and not any(unpriced)):
             return self
-        return SeasonIncome(self.currency, reason="incomplete_costs")
+        return replace(self, amount=None, source=None, reason="incomplete_costs")
 
     def profitability(self, season_id, actuals, yield_quantity=None, unit=None):
         from core.farm_costing import compute_profitability
@@ -295,9 +326,10 @@ class SeasonIncome:
 
     @property
     def metadata(self):
+        book = {"farm_book": {"included_in_profitability": False, "totals": self.outside}}
         if self.reason:
-            return {"reason": self.reason, "note_ar": _INCOME_NOTES[self.reason]}
-        return {"revenue_source": self.source}
+            return {"reason": self.reason, "note_ar": _INCOME_NOTES[self.reason], **book}
+        return {"revenue_source": self.source, **book}
 
 
 # The mobile book's "harvest_sale" is income on the sale date (cash or credit).
@@ -335,7 +367,7 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
     """One trusted seasonal revenue source. Missing or ambiguous evidence has no margin."""
     from core.authorization import Permission
 
-    from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+    from api.farm_scope import allowed_on_stored_farm, require_server_farm_scope
 
     tenant = str(user.tenant_id)
     await require_server_farm_scope(conn, user)
@@ -353,9 +385,7 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
     if not scope or (field_id is not None and field_id != scope["field_id"]):
         raise HTTPException(404, "season_not_found_for_tenant")
     farm = scope["farm_id"]
-    if (not farm and not user.farm_access_all) or not allowed_on_server_farm(
-        user, Permission.ANALYTICS_VIEW, farm
-    ):
+    if not allowed_on_stored_farm(user, Permission.ANALYTICS_VIEW, farm):
         raise HTTPException(403, "farm_access_denied")
     query = _OPERATIONAL_REVENUE
     if farm and scope["field_id"] and scope["has_book"]:
@@ -365,7 +395,7 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
     cur = ledger_core.resolve_report_currency(
         [r["currency"] for r in [*currencies, *rows]], requested
     )
-    # to_jsonb also covers rolling upgrades where v322 has not yet been applied.
+    # to_jsonb also covers rolling upgrades where v331 has not yet been applied.
     pending = await conn.fetchval(
         """SELECT EXISTS (
               SELECT 1 FROM harvest_lots l JOIN custody_chain_events e USING(tenant_id,harvest_lot_id)
@@ -378,14 +408,21 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
         season_id,
         scope["field_id"],
     )
-    if pending:
-        return SeasonIncome(cur, reason="unpriced_custody")
-    if len({r["source"] for r in rows}) > 1:
-        return SeasonIncome(cur, reason="revenue_overlap")
     selected = [r for r in rows if r["currency"] == cur]
-    if not selected:
-        return SeasonIncome(cur, reason="missing_revenue")
-    row = selected[0]
-    if row["invalid"] or not isfinite(row["amount"]):
-        return SeasonIncome(cur, reason="unverified_income")
-    return SeasonIncome(cur, amount=float(row["amount"]), source=row["source"])
+    income = SeasonIncome(cur)
+    if pending:
+        income = replace(income, reason="unpriced_custody")
+    elif len({r["source"] for r in rows}) > 1:
+        income = replace(income, reason="revenue_overlap")
+    elif not selected:
+        income = replace(income, reason="missing_revenue")
+    elif selected[0]["invalid"] or not isfinite(selected[0]["amount"]):
+        income = replace(income, reason="unverified_income")
+    else:
+        amount, source = float(selected[0]["amount"]), selected[0]["source"]
+        income = replace(income, amount=amount, source=source)
+    counted = (farm, scope["field_id"]) if income.source == "farm_ledger_entries" else None
+    outside = await season_book_totals(conn, tenant, season_id, counted)
+    if income.reason is None and any(float(t["expense"]) for t in outside):
+        income = replace(income, amount=None, source=None, reason="book_expenses")
+    return replace(income, outside=outside)

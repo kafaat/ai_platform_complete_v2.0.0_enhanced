@@ -13,6 +13,12 @@ import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from core.ai_policy_envelope import build_ai_policy_envelope, load_tenant_ai_policy_row
+from core.authorization import Permission
+from core.crop_intelligence.knowledge_layer import compose_advisor_crop_reference
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
 from api import field_context as context_reads
 from api import lab_store
 from api.field_context import _optional_outcomes, _source_provenance
@@ -26,11 +32,6 @@ from api.raster_service_client import (
 )
 from api.routers.field_workspace_weather import read_operation_windows
 from api.weather_service_client import summarize_weather_history
-from core.ai_policy_envelope import build_ai_policy_envelope, load_tenant_ai_policy_row
-from core.authorization import Permission
-from core.crop_intelligence.knowledge_layer import compose_advisor_crop_reference
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
 
 router = APIRouter(tags=["field-ai-context"])
 # Bound this optional forecast independently of the context pack’s historical weather read.

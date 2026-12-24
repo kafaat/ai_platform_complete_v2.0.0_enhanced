@@ -14,6 +14,24 @@ import uuid
 from datetime import UTC, date
 from typing import Annotated
 
+from core import farm_operations_ledger as ledger_core
+from core.authorization import Permission
+from core.canonical_schemas import UserSchema
+from core.erp_projection_contract import build_projection_envelope
+from core.farm_closed_loop import (
+    OperationEvent,
+    ResourceUse,
+    build_economic_state,
+    build_inventory_projection,
+    operation_event_to_ledger_payload,
+)
+from core.farm_costing import (
+    generate_cost_recommendations,
+    project_to_erp_lines,
+)
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, field_validator, model_validator
+
 from api import platform_runtime
 from api.api_models import (
     EnergyRecordIn,
@@ -47,23 +65,6 @@ from api.platform_runtime import (
 )
 from api.water_ledger_auto import AUTO_CREATED_BY
 from api.water_ledger_compute import project_farm_water_to_ledger
-from core import farm_operations_ledger as ledger_core
-from core.authorization import Permission
-from core.canonical_schemas import UserSchema
-from core.erp_projection_contract import build_projection_envelope
-from core.farm_closed_loop import (
-    OperationEvent,
-    ResourceUse,
-    build_economic_state,
-    build_inventory_projection,
-    operation_event_to_ledger_payload,
-)
-from core.farm_costing import (
-    generate_cost_recommendations,
-    project_to_erp_lines,
-)
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator, model_validator
 
 router = APIRouter()
 _FLAG = "FEATURE_FARM_OPERATIONS_LEDGER"
@@ -937,6 +938,7 @@ async def get_economic_state(
         **coverage,
         "economic_state": {
             **state.__dict__,
+            **({"profitability_status": None} if income.outside else {}),  # not the whole season
             "recommendations": [r.__dict__ for r in state.recommendations],
         },
     }
