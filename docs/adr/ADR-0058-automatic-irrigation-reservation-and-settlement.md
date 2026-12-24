@@ -255,7 +255,11 @@ actuator-service was down and restarted, ends nothing on record. The sweep then 
 one, and the field's next automatic opening is refused as `AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED`.
 Neither ends by waiting. A person who reads the meter and enters the field's depletion frees the
 field (§9); the planned volume stays held on the well until someone settles it, which no route does
-yet. After an outage of actuator-service longer than that, run the query above.
+yet. The 60 minutes count from the confirmed OPEN, not from the outage: after a 30-minute opening, an
+outage of just over 30 minutes is enough. So run the query above after any outage in which a CLOSE may
+have been confirmed more than 60 minutes after its OPEN, and do it once the plan's window has ended:
+without a recorded CLOSE the run counts as ended only then, so before that the query lists nothing
+and a depletion entry does not free the field.
 
 Age releases none of them. A person who has proof that the valve never opened may cancel one with
 `transition_irrigation_reservation` and a written reason; no route does it.
