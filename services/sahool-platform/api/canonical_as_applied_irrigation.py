@@ -45,7 +45,8 @@ APPLICATION_PROFILES = frozenset({PROFILE_SWEPT_CONTROLLER, PROFILE_FIXED_BLOCK_
 # is checked against, so 100 m3 metered vs 117.5 by flow is a 17.5 % conflict, not 14.9 %.
 METER_FLOW_CONFLICT_TOLERANCE = 0.15
 # A fixed-block run cannot have delivered more than the capability graph's maximum flow over its
-# confirmed open time. The margin covers the meter and the seconds an ack takes; same +/-15 %.
+# open time, counted from when the OPEN was sent: the device may have opened then and its ack come
+# later. The margin covers the meter; same +/-15 %.
 HARDWARE_FLOW_LIMIT_TOLERANCE = 0.15
 VOLUME_ABOVE_HARDWARE_LIMIT = "VOLUME_EXCEEDS_HARDWARE_FLOW_LIMIT"
 HARDWARE_LIMIT_NOT_ON_RECORD = "HARDWARE_FLOW_LIMIT_NOT_ON_RECORD"
@@ -708,6 +709,8 @@ def build_fixed_block_as_applied_truth(
     conflict_tolerance: float = METER_FLOW_CONFLICT_TOLERANCE,
     other_run_intervals: list[tuple[datetime, datetime]] = (),
     maximum_flow_lps: float | None = None,
+    open_sent_at: datetime | None = None,
+    flow_time_excluded: str | None = None,
     shared_meter_intervals: list[tuple[datetime, datetime]] = (),
     manual_intervals: list[tuple[datetime, datetime]] = (),
 ) -> CanonicalAsAppliedIrrigationTruth:
@@ -727,11 +730,15 @@ def build_fixed_block_as_applied_truth(
     applied, and hiding it would understate use. The irrigated area is the plan's block area
     (a valve wets a fixed block), stated as a limitation, so depth = volume / area.
 
+    ``flow_time_excluded`` names why flow x time may not measure this interval (``closing_command``);
+    the flow readings still count as proof that water ran.
+
     Held (named blocker, evidence kept, nothing booked):
 
     * more water than ``maximum_flow_lps`` (the capability graph the run was authorized with)
-      delivers in the open time. Without a limit on record that is a limitation, never a default;
-    * a meter that did not move while flow was measured: that is no proof of zero water;
+      delivers from ``open_sent_at`` (the ack may be late) to the confirmed close. Without a limit
+      on record that is a limitation, never a default;
+    * a meter that did not move although any flow reading in the interval is positive;
     * a meter that also measured another valve open at the same time (``shared_meter_intervals``);
     * a verified manual irrigation of the field at the same time (``manual_intervals``).
     """
@@ -804,6 +811,8 @@ def build_fixed_block_as_applied_truth(
             or sum(1 for t in times if t >= midpoint) < FLOW_MIN_SAMPLES_PER_HALF
         ):
             flow_reason = "FLOW_SAMPLES_INSUFFICIENT"
+    if flow_time_excluded is not None:
+        flow_reason = flow_time_excluded
     mean_flow = sum(flow_values) / len(flow_values) if flow_values else None
     derived_volume = (
         mean_flow * runtime_minutes * 0.06
@@ -838,8 +847,8 @@ def build_fixed_block_as_applied_truth(
                     "resolution": "meter_wins" if actual_volume > 0 else "held",
                 }
                 limitations.append(METER_FLOW_CONFLICT_METER_WINS)
-                if actual_volume <= 0:
-                    blockers.append(METER_ZERO_WHILE_FLOW_MEASURED)
+        if actual_volume <= 0 and any(value > 0 for value in flow_values):
+            blockers.append(METER_ZERO_WHILE_FLOW_MEASURED)
     elif derived_volume is not None:
         volume_quality = VOLUME_QUALITY_DERIVED
         actual_volume = derived_volume
@@ -853,7 +862,9 @@ def build_fixed_block_as_applied_truth(
         if maximum_flow_lps is None:
             limitations.append(HARDWARE_LIMIT_NOT_ON_RECORD)
         else:
-            deliverable = maximum_flow_lps * runtime_minutes * 0.06
+            opened = min(actual_start, _utc(open_sent_at or actual_start))
+            longest_minutes = (actual_end - opened).total_seconds() / 60.0
+            deliverable = maximum_flow_lps * longest_minutes * 0.06
             measurement["hardware_limit_m3"] = deliverable
             if actual_volume > deliverable * (1.0 + HARDWARE_FLOW_LIMIT_TOLERANCE):
                 blockers.append(VOLUME_ABOVE_HARDWARE_LIMIT)

@@ -1280,8 +1280,22 @@ async def manual_irrigation_overlaps(conn, field_id: str, truth: Any) -> bool:
     return bool(await conn.fetch(_MANUAL_INTERVALS_SQL, field_id, start, end))
 
 
+_RUN_OPEN_RECEIPT_SQL = """
+SELECT substr(receipt_id, length('cmd:') + 1) FROM as_applied_irrigation_receipts
+ WHERE run_id = $1::uuid AND state = ANY($2::text[]) AND receipt_id LIKE 'cmd:%'
+ ORDER BY observed_at, sequence_number LIMIT 1
+"""
+_COMMAND_SENT_SQL = (
+    "SELECT LEAST(queued_at, published_at, sent_at) FROM device_commands_log WHERE command_id = $1"
+)
+
+
 async def _run_circumstances(conn, *, run_id: str, plan) -> dict[str, Any]:
     """What else is on record about the time this valve was open: the builder's named holds."""
+    # Read from the run's own OPEN, so every reconcile of the run (not only the producer's) knows
+    # when the valve could first have opened and whether flow x time may measure it.
+    open_id = await conn.fetchval(_RUN_OPEN_RECEIPT_SQL, run_id, sorted(START_RECEIPT_STATES))
+    ending = await closing_command(conn, open_id) if open_id else {}
     maximum = await conn.fetchval(
         _MAXIMUM_FLOW_SQL, plan.field_id, plan.season_id, plan.irrigation_capability_digest
     )
@@ -1303,6 +1317,8 @@ async def _run_circumstances(conn, *, run_id: str, plan) -> dict[str, Any]:
     return {
         "other_run_intervals": await _other_run_intervals(conn, run_id),
         "maximum_flow_lps": None if maximum is None else float(maximum),
+        "open_sent_at": await conn.fetchval(_COMMAND_SENT_SQL, open_id) if open_id else None,
+        "flow_time_excluded": ending.get("flow_excluded"),
         "shared_meter_intervals": shared,
         "manual_intervals": [(m["started_at"], m["stopped_at"]) for m in manual],
     }
@@ -1563,7 +1579,6 @@ async def _record_meter_observations(
     start: datetime,
     end: datetime,
     actuator_device_id: str,
-    flow_usable: bool = True,
 ) -> dict[str, Any]:
     around = timedelta(minutes=METER_BRACKET_TOLERANCE_MINUTES)
     rows = await conn.fetch(
@@ -1583,7 +1598,7 @@ async def _record_meter_observations(
             refused.append(f"{row['device_id']}@{row['recorded_at'].isoformat()}:{normalised}")
             continue
         kind, value, unit = normalised
-        if kind == "flow" and not (flow_usable and start <= row["recorded_at"] <= end):
+        if kind == "flow" and not start <= row["recorded_at"] <= end:
             continue  # flow outside the confirmed interval says nothing about this run
         # The reading's identity is what the device said and when, not the row it landed in: a
         # reading posted twice is one reading. A different value at the same instant is kept as
@@ -1732,7 +1747,6 @@ async def record_automatic_irrigation_as_applied(
                 start=opened["at"],
                 end=closed["at"],
                 actuator_device_id=actuator_device_id,
-                flow_usable=flow_excluded is None,
             )
         )
         if flow_excluded:
@@ -1858,6 +1872,7 @@ WITH l AS (
       JOIN as_applied_irrigation_runs q ON q.tenant_id = p.tenant_id AND q.id = p.run_id
       JOIN device_commands_log x
         ON x.tenant_id = q.tenant_id AND x.device_id = q.actuator_device_id
+       AND x.payload ->> 'execution_plan_id' = q.execution_plan_id
      WHERE p.status = 'persisted' AND x.sent_at < $3::timestamptz - interval '1 day'
 )
 SELECT l.command_id, l.device_id, l.device_acked_at,

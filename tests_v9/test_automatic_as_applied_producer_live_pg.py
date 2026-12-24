@@ -768,21 +768,27 @@ async def _carried(live):
 
 
 async def test_L4_provisional_blocks_only_inside_its_window(monkeypatch):
+    """The window ends with a booking or a later ledger anchor, never with age."""
     async with Live(monkeypatch) as live:
         plan = await _provisional_run(live)
         assert await live.next_decision_status() == "volume_untracked"
-        # (c) past the window it is carried as an unmeasured estimate, not blocking.
+        # Age does not put its water into the balance: past the former 72 hours it still blocks.
+        await live.admin.execute(
+            "UPDATE water_ledger SET ledger_date = ledger_date - 30"
+            " WHERE field_id=$1 AND decision LIKE '%bootstrap%'",
+            live.field_id,
+        )
         await live.admin.execute(
             "UPDATE as_applied_irrigation_receipts SET observed_at = now() - make_interval("
             "hours => $2) WHERE run_id IN (SELECT id FROM as_applied_irrigation_runs"
             " WHERE execution_plan_id=$1)",
             plan.execution_plan_id,
-            live.wla.PROVISIONAL_RUN_BLOCKING_HOURS + 1,
+            73,
         )
-        assert await live.next_decision_status() == "recorded"
+        assert await live.next_decision_status() == "volume_untracked"
         assert (await _carried(live)) == {
-            "blocking": [],
-            "carried_unmeasured": [plan.execution_plan_id],
+            "blocking": [plan.execution_plan_id],
+            "carried_unmeasured": [],
         }
 
 

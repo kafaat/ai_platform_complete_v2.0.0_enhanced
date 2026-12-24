@@ -1129,6 +1129,7 @@ _UNCERTAIN = {
     "expired": ("expired", 5, None),
     "published": ("published", 5, None),
     "published_just_before": ("published", -1, None),
+    "published_near_the_end": ("published", 17, None),
 }
 
 
@@ -1253,6 +1254,109 @@ async def test_a_meter_stuck_at_zero_while_flow_runs_is_no_proven_zero(world):
     assert await world.next_decision_status() == "volume_untracked"
 
 
+@pytest.mark.parametrize("shape", ["three_samples", "close_after_the_timer", "no_flow_at_all"])
+async def test_a_stuck_meter_is_held_by_any_positive_flow_reading(world, shape):
+    """Flow x time is unavailable in the first two; the flow readings still prove water ran."""
+    late = shape == "close_after_the_timer"
+    opened = _ago(60)
+    open_req = await world.act("open", opened, duration=600 if late else 1800)
+    await world.act("close", opened + 20 * MIN)
+    for minute in range(21) if late else (3, 5, 12):
+        value = 0.0 if shape == "no_flow_at_all" else 30.0
+        await world.reading("water_flow_rate", value, "m3/h", opened + minute * MIN)
+    await world.metered(opened - 2 * MIN, opened + 22 * MIN, 0.0)
+    item = _one(await world.sweep(), open_req)
+    if shape == "no_flow_at_all":  # nothing contradicts the meter
+        assert [b["m3"] for b in await world.booked(open_req)] == [0.0], item
+        return
+    assert "METER_ZERO_WHILE_FLOW_MEASURED" in item["reasons"], item
+    assert ("CLOSE_AFTER_DEVICE_TIMER" in item["reasons"]) is late, item
+    assert await world.booked(open_req) == []
+    assert await world.next_decision_status() == "volume_untracked"
+
+
+async def test_flow_excluded_once_is_excluded_from_every_later_reconcile(world):
+    """The readings are stored now, so a reconcile outside the sweep must not multiply them."""
+    from api.platform_runtime import tenant_connection
+
+    opened = _ago(60)
+    open_req = await world.act("open", opened, duration=600)
+    await world.act("close", opened + 25 * MIN)
+    await _flow(world, opened, 25)
+    await world.sweep()
+    assert await world.rows("as_applied_irrigation_observations", open_req) == 26
+    run_id = await world.admin.fetchval(
+        "SELECT id::text FROM as_applied_irrigation_runs WHERE execution_plan_id = $1",
+        open_req["plan_id"],
+    )
+    async with tenant_connection(world._user()) as conn:
+        out = await world.rt.reconcile_irrigation_run_for_user(conn, run_id=run_id)
+    assert out["status"] == "blocked", out
+    assert await world.booked(open_req) == []
+
+
+@pytest.mark.parametrize(("m3", "held"), [(12.0, False), (14.5, True)])
+async def test_a_late_open_ack_does_not_hold_a_short_run_at_full_flow(world, m3, held):
+    """50 L/s for the 4 minutes since the OPEN was sent is 12 m3; its ack left 3 confirmed."""
+    await world.capability(50.0)
+    opened = _ago(60)
+    open_req, _ = await world.irrigate(opened, 3)
+    await world.admin.execute(
+        "UPDATE device_commands_log SET queued_at = $2, published_at = $2, sent_at = $2"
+        " WHERE command_id = $1",
+        open_req["command_id"],
+        opened - 1 * MIN,
+    )
+    await world.metered(opened - 2 * MIN, opened + 5 * MIN, m3)
+    item = _one(await world.sweep(), open_req)
+    assert ("VOLUME_EXCEEDS_HARDWARE_FLOW_LIMIT" in item["reasons"]) is held, item
+    assert [b["m3"] for b in await world.booked(open_req)] == ([] if held else [m3])
+
+
+@pytest.mark.parametrize("hours", [50, 80, 8 * 24])
+async def test_a_held_run_never_turns_into_recorded_water(world, hours):
+    """Its water is missing from every balance computed since, whatever its age."""
+    await world.admin.execute(  # the field's ledger began long before the run
+        "UPDATE water_ledger SET ledger_date = ledger_date - 30"
+        " WHERE field_id = $1 AND decision LIKE '%bootstrap%'",
+        world.field_id,
+    )
+    assert await world.next_decision_status() == "recorded"
+    await world.capability(50.0, created=_ago(30 * 24 * 60))
+    opened = _ago(hours * 60)
+    open_req, _ = await world.irrigate(opened)
+    await world.metered(opened - 2 * MIN, opened + 22 * MIN, 5000.0)
+    item = _one(await world.sweep(now=opened + 60 * MIN), open_req)
+    assert "VOLUME_EXCEEDS_HARDWARE_FLOW_LIMIT" in item["reasons"], item
+    assert await world.next_decision_status() == "volume_untracked"
+    await world.sweep()
+    assert await world.next_decision_status() == "volume_untracked"
+    # What ends it is a balance that no longer rests on the missing water.
+    await world.admin.execute(
+        "UPDATE water_ledger SET depletion_mm = 0 WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _today() - dt.timedelta(days=1),
+    )
+    assert await world.next_decision_status() == "recorded"
+
+
+async def test_old_unbooked_runs_of_one_valve_come_once_each(world):
+    await world.admin.execute(
+        "UPDATE fields SET irrigation_efficiency_pct = NULL WHERE field_id = $1", world.field_id
+    )
+    start = _ago(10 * 24 * 60)
+    runs = []
+    for n in range(4):
+        opened = start + n * 60 * MIN
+        runs.append((await world.irrigate(opened, 10))[0])
+        for minute, total in ((-2, 1000.0 + 50 * n), (12, 1050.0 + 50 * n)):
+            await world.reading("water_meter_total", total, "m3", opened + minute * MIN)
+    await world.sweep(now=start + 300 * MIN)
+    assert [len(await world.booked(r)) for r in runs] == [1] * 4
+    items = await world.sweep()
+    assert sorted(i["command_id"] for i in items) == sorted(r["command_id"] for r in runs)
+
+
 async def test_a_meter_that_disagrees_with_flow_is_booked_and_the_conflict_reported(world, caplog):
     opened = _ago(60)
     open_req, _ = await world.irrigate(opened)
@@ -1264,7 +1368,9 @@ async def test_a_meter_that_disagrees_with_flow_is_booked_and_the_conflict_repor
     assert any("METER_FLOW_TIME_CONFLICT_METER_WINS" in r.getMessage() for r in caplog.records)
 
 
-@pytest.mark.parametrize(("apart", "held"), [(5, True), (60, False)])
+# 21 minutes apart the valves are never open together, but the second run's first reading (at 19)
+# was taken while the first valve was still open.
+@pytest.mark.parametrize(("apart", "held"), [(5, True), (21, True), (60, False)])
 async def test_a_meter_moved_to_another_valve_does_not_book_the_shared_water_twice(
     world, apart, held
 ):
@@ -1272,9 +1378,9 @@ async def test_a_meter_moved_to_another_valve_does_not_book_the_shared_water_twi
     opened = _ago(150)
     first, _ = await world.irrigate(opened)
     second, _ = await world.irrigate(opened + apart * MIN, device=valve)
-    for minute, total in ((-2, 1000.0), (3, 1010.0), (22, 1040.0), (27, 1050.0), (58, 1050.0)):
-        await world.reading("water_meter_total", total, "m3", opened + minute * MIN)
-    await world.reading("water_meter_total", 1080.0, "m3", opened + 82 * MIN)
+    totals = {-2: 1000, 3: 1010, 19: 1035, 22: 1040, 27: 1050, 43: 1050, 58: 1050, 82: 1080}
+    for minute, total in totals.items():
+        await world.reading("water_meter_total", float(total), "m3", opened + minute * MIN)
     assert _one(await world.sweep(), first)["applied_volume_m3"] == 40.0
     await world.admin.execute(
         "UPDATE iot_devices SET metadata = jsonb_build_object('measures_actuator', $2::text)"
