@@ -2426,11 +2426,14 @@ async def test_a_repeated_close_nobody_can_judge_is_sent(runtime, world, unreach
     assert out["sent"] is True and _wire() == ["CLOSE", "CLOSE"]
 
 
+@pytest.mark.parametrize("moment", ["before the question", "after the question"])
 async def test_an_open_of_another_replica_and_a_repeated_close_cannot_miss_each_other(
-    runtime, world, manual, process, monkeypatch
+    runtime, world, manual, process, monkeypatch, moment
 ):
-    """The OPEN was asked for before the CLOSE and gets its row, its publish and its check exactly
-    between the two steps of the CLOSE that is not repeated: one of the two must see the other."""
+    """The OPEN was asked for before the CLOSE and gets its row, its publish and its check while the
+    CLOSE that is not repeated is being recorded: right before the service asks whether the valve
+    was opened, or right after. One of the two must see the other, so the record is committed by
+    then."""
     tenant, field, device = world
     await _seen(tenant, device)
     await _add_rule(tenant, field, device, "close_valve", {})
@@ -2438,11 +2441,7 @@ async def test_an_open_of_another_replica_and_a_repeated_close_cannot_miss_each_
     closer = await process()
     await closer.evaluate_rules("soil_moisture", 42.0, tenant, field)
     waits, go = asyncio.Event(), asyncio.Event()
-    prepare, ask, set_tenant = (
-        runtime._prepare_publication,
-        closer._ask_again,
-        closer._set_tenant,
-    )
+    prepare, fetchval = runtime._prepare_publication, asyncpg.Connection.fetchval
 
     async def prepare_later(**kwargs):
         if kwargs["command"] == "open_valve":
@@ -2454,25 +2453,21 @@ async def test_an_open_of_another_replica_and_a_repeated_close_cannot_miss_each_
     opening = asyncio.create_task(manual(tenant, device, "open_valve", {"duration_sec": 60}))
     await waits.wait()
     await asyncio.sleep(0.02)
-    steps = []
 
-    async def between(conn, tenant_id):
-        await set_tenant(conn, tenant_id)
-        steps.append(None)
-        if len(steps) == 2:
+    async def asked(conn, query, *args, **kwargs):
+        if query != closer._OPENED_SINCE_LAST_CLOSE_SQL or go.is_set():
+            return await fetchval(conn, query, *args, **kwargs)
+        if moment == "before the question":
             go.set()
             await opening
+        answer = await fetchval(conn, query, *args, **kwargs)
+        go.set()
+        await opening
+        return answer
 
-    async def asked(*args):
-        monkeypatch.setattr(closer, "_set_tenant", between)
-        try:
-            return await ask(*args)
-        finally:
-            monkeypatch.setattr(closer, "_set_tenant", set_tenant)
-
-    monkeypatch.setattr(closer, "_ask_again", asked)
+    monkeypatch.setattr(asyncpg.Connection, "fetchval", asked)
     await closer.evaluate_rules("soil_moisture", 42.0, tenant, field)
-    assert len(steps) == 2 and _wire() == ["CLOSE", "OPEN", "CLOSE"]
+    assert go.is_set() and _wire() == ["CLOSE", "OPEN", "CLOSE"]
 
 
 # ── the check after an OPEN's publish, when the database gives no answer ──

@@ -538,8 +538,8 @@ VERIFIED**: an acknowledgement says that the device ran the relay command, never
     `publish_outcome_unknown`, otherwise after the short wait for the publish to be recorded. The row
     passes through `published`; `published_at` is then the row's own `sent_at`, the earliest moment it
     can have gone out. A signed `rejected` still settles nothing.
-31. **What a CLOSE forbids does not depend on what another tenant sends, nor on this process's
-    memory.** Measured on `8e964c83`: 4,200 made-up ids in another tenant's dispatch feed (21 cycles of
+31. **What a recorded CLOSE forbids does not depend on what another tenant sends, nor on this process's
+    memory.** Only a CLOSE that has no row yet still depends on it (the table below). Measured on `8e964c83`: 4,200 made-up ids in another tenant's dispatch feed (21 cycles of
     200) pushed the owner's entry out of the memory of closes. A restart does the same. An OPEN held by the
     kill switch was then sent after a later CLOSE rule that had not been repeated (point 26: no row),
     with no CLOSE after it; and after a CLOSE that still waited for its row, until the repeat.
@@ -548,6 +548,8 @@ VERIFIED**: an acknowledgement says that the device ran the relay command, never
       `/v1/commands`. It is committed before the service asks whether the valve was opened meanwhile, so
       an OPEN of another replica sees the row, or the CLOSE sees the OPEN. If the row cannot be written,
       the CLOSE is sent. Both steps share one database step, so the bounds of point 12 are the same.
+    - *For readers of `device_commands_log`:* a `close_asked_again` row was never sent. A reader that
+      treats a status it does not know as a command must list this one as not sent.
     - *A CLOSE that waits for its row* refuses older openings from the list it waits in, too.
     - *The memory is shared fairly.* When it is full, the tenant with the most entries gives up its own
       oldest one. A dispatched CLOSE is still noted before the registry is asked, so that no OPEN slips
@@ -582,6 +584,11 @@ Limits of addendum 4:
   that the repeats of the CLOSE have used.
 - A CLOSE rule that does not fire (its own cooldown, daily limit or time window) is no CLOSE for points
   27 and 31.
+- A CLOSE rule that fires on every reading moves its row each time. Every dispatched OPEN requested
+  before the latest reading is refused, on every replica, for as long as the readings go on (measured:
+  20 of 20).
+- With a database that can be read but not written, the row of point 31 fails and every such reading
+  sends a CLOSE (measured).
 - With the database silent, a CLOSE sent without a row is known only to the process that sent it, until
   its repeat about 5 s after the database answers. Another replica can send an older OPEN in that time;
   the repeat then sends CLOSE again.
