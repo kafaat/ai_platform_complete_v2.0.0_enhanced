@@ -86,6 +86,10 @@ class _HarvestScreenState extends State<HarvestScreen> {
                   ),
                   Text('${r.lots.length} دفعة · ${r.total100 / 100} كغ'),
                   if (r.sealed) Text('الحصاد مثبت على ${r.area} هكتار'),
+                  if (r.unassigned.isNotEmpty)
+                    Text(
+                      'دفعات بلا موسم تحتاج إلى مراجعة قبل التثبيت · ${r.unassigned.join('، ')}',
+                    ),
                   if (!r.ledger)
                     const Text(
                       'دفتر العمليات معطّل. تُسجّل المبيعات بالوزن فقط.',
@@ -172,7 +176,7 @@ class _HarvestScreenState extends State<HarvestScreen> {
 
   Widget _receipt(HarvestReview r, HarvestRow e, _Action action) =>
       SecondaryButton(
-        label: action.label,
+        label: e['status'] == 'reversed' ? 'تصحيح الإيصال' : action.label,
         onPressed: () => _open(r, action, e),
       );
 }
@@ -229,6 +233,7 @@ class _EntryState extends State<_Entry> {
           harvestedArea: _get('area'),
           sale: widget.row,
           reference: _get('ref'),
+          manualRevenue: _get('manual'),
           price: _get('price'),
           currency: _get('currency'),
           reason: _get('reason'),
@@ -374,6 +379,8 @@ class _EntryState extends State<_Entry> {
                     Text('${l['harvest_lot_id']} · ${l['quantity_kg']} كغ'),
                 if (row != null) _field('ref', 'مرجع سطر الإيصال'),
                 if (a == _Action.post) ...[
+                  if (row?['status'] == 'unpriced')
+                    _field('manual', 'معرّف إيراد يدوي مطابق (اختياري)'),
                   _field('price', 'سعر الكيلوغرام', decimal: true),
                   _field('currency', 'رمز العملة'),
                 ],

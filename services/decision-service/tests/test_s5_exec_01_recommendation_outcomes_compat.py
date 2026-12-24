@@ -211,3 +211,52 @@ def test_harvest_duplicate_key_requires_the_same_hash(monkeypatch):
     assert result["outcome_id"] == 121 and result["replayed"]
     conn.fetch.assert_not_awaited()
     writer.emit_outbox_event.assert_not_awaited()
+
+
+def test_permanent_harvest_refusals_do_not_look_like_outages(monkeypatch):
+    import asyncio
+    import importlib.util
+    from unittest.mock import AsyncMock
+
+    import pytest
+    from fastapi import HTTPException
+
+    folder = ROOT / "services/decision-service"
+    monkeypatch.syspath_prepend(str(folder))
+    spec = importlib.util.spec_from_file_location("decision_receipt_endpoint", folder / "main.py")
+    endpoint = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(endpoint)
+    monkeypatch.setattr(endpoint, "sor_enabled", lambda: True)
+    for reason, status in (
+        ("existing_outcome_labels_unverified", 409),
+        ("existing_outcome_scope_mismatch", 409),
+        ("outcome_already_recorded", 409),
+        ("ambiguous_outcome", 409),
+        ("invalid_verified_harvest_receipt", 422),
+    ):
+        monkeypatch.setattr(
+            endpoint, "persist_recommendation_outcome", AsyncMock(side_effect=ValueError(reason))
+        )
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(endpoint.record_recommendation_outcome(_receipt(), "t"))
+        assert exc.value.status_code == status and exc.value.detail == reason
+    monkeypatch.setattr(
+        endpoint, "persist_recommendation_outcome", AsyncMock(side_effect=ValueError("unexpected"))
+    )
+    with pytest.raises(ValueError, match="unexpected"):
+        asyncio.run(endpoint.record_recommendation_outcome(_receipt(), "t"))
+
+
+def test_harvest_never_selects_one_of_two_completed_observations(monkeypatch):
+    import asyncio
+
+    import pytest
+
+    history = [
+        _observation(outcome_id=oid, actual_yield_t_ha=3.2, season_id=None) for oid in (11, 12)
+    ]
+    writer, conn = _decision_writer(monkeypatch, history=history)
+    with pytest.raises(ValueError, match="ambiguous_outcome"):
+        asyncio.run(writer.persist_recommendation_outcome(tenant_id="t", payload=_receipt()))
+    assert not any("UPDATE recommendation" in call.args[0] for call in conn.execute.await_args_list)
+    writer.emit_outbox_event.assert_not_awaited()

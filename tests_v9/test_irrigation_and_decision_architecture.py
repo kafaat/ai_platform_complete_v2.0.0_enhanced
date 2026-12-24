@@ -34,14 +34,15 @@ class Conn:
 
     async def fetchrow(self, sql, *args):
         self.calls.append(("fetchrow", sql, args))
+        if "FROM season_learning_refresh_requests" in sql:
+            assert "FOR UPDATE" in sql
+            return {"latest_learning_digest": None, "request_id": None}
         if "decision_learning_runs" in sql and self.replay:
             return {
                 "evaluation": {"status": "review_ready"},
                 "field_id": "fld-1",
                 "season_id": "ssn-1",
             }
-        if "season_learning_refresh_requests" in sql:
-            return {"latest_learning_digest": None, "request_id": None}
         return None
 
     async def fetch(self, sql, *args):
@@ -335,8 +336,13 @@ async def test_season_learning_locks_before_the_replay_check_and_orders_by_real_
     assert result["idempotent_replay"] is True
     sqls = [call[1] for call in replay.calls]
     lock_at = next(i for i, s in enumerate(sqls) if "pg_advisory_xact_lock" in s)
-    replay_check_at = next(i for i, s in enumerate(sqls) if "decision_learning_runs WHERE" in s)
-    assert lock_at < replay_check_at, "فحصُ الإعادة يسبق القفل — نافذةُ إصدارٍ مزدوج"
+    event_lock_at = next(
+        i
+        for i, (_, sql, args) in enumerate(replay.calls)
+        if "pg_advisory_xact_lock" in sql and args == ("season-learning:evt-lock",)
+    )
+    replay_check_at = next(i for i, s in enumerate(sqls) if "FROM decision_learning_runs" in s)
+    assert lock_at < event_lock_at < replay_check_at, "فحصُ الإعادة يسبق القفل — نافذةُ إصدارٍ مزدوج"
     assert not any("emit_event" in s for s in sqls)
 
     fresh = Conn(outcomes=[])
@@ -376,16 +382,14 @@ class _RawJsonbConn(Conn):
     """اتّصالُ asyncpg خام بلا codec: JSONB يصل **نصّاً** (كما في عامل التعلّم القانونيّ)."""
 
     async def fetchrow(self, sql, *args):
-        self.calls.append(("fetchrow", sql, args))
         if "decision_learning_runs" in sql:
+            self.calls.append(("fetchrow", sql, args))
             return {
                 "evaluation": '{"status": "review_ready", "outcome_count": 3}',
                 "field_id": "fld-1",
                 "season_id": "ssn-1",
             }
-        if "season_learning_refresh_requests" in sql:
-            return {"latest_learning_digest": None, "request_id": None}
-        return None
+        return await super().fetchrow(sql, *args)
 
 
 @pytest.mark.asyncio
@@ -420,8 +424,7 @@ class _DigestCollisionConn(Conn):
 @pytest.mark.asyncio
 async def test_second_close_of_the_same_season_is_a_replay_not_a_poison_message():
     """`ON CONFLICT (tenant_id,event_id)` وحده كان يترك UNIQUE(tenant_id,learning_digest)
-    يرفع على الإغلاق الثاني ⇒ NAK إلى الأبد. الهدف الآن هو البصمة نفسها ويُعاد كإعادة صامتة؛
-    وتكرار event_id يُحسَم قبل الإدراج، تحت قفله، بفحص الإعادة."""
+    يرفع على الإغلاق الثاني ⇒ NAK إلى الأبد. تُربط هويّة الإغلاق الثاني بالبصمة الأصليّة بلا حدث آخر."""
     mod = _load("services/sahool-platform/api/learning_feedback.py", "learning_feedback_digest")
     conn = _DigestCollisionConn(outcomes=[])
     result = await mod.process_season_closed_event(
@@ -435,10 +438,7 @@ async def test_second_close_of_the_same_season_is_a_replay_not_a_poison_message(
     assert result["replay_reason"] == "LEARNING_DIGEST_ALREADY_RECORDED"
     insert_sql = next(c[1] for c in conn.calls if "INSERT INTO decision_learning_runs" in c[1])
     conflict = insert_sql.split("ON CONFLICT", 1)[1].split("RETURNING", 1)[0]
-    assert conflict.split() == ["(tenant_id,learning_digest)", "DO", "NOTHING"]
-    seen = [c[1] for c in conn.calls]
-    lock = next(i for i, s in enumerate(seen) if "hashtext($1)" in s and "advisory" in s)
-    replay = next(i for i, s in enumerate(seen) if "WHERE event_id=$1" in s)
-    assert lock < replay < seen.index(insert_sql)
+    assert conflict.strip() == "(tenant_id,learning_digest) DO NOTHING"
+    assert any("INSERT INTO season_learning_event_aliases" in c[1] for c in conn.calls)
     assert not any("emit_event" in c[1] for c in conn.calls)
     assert not any("governed_model_promotion_candidates" in c[1] for c in conn.calls)

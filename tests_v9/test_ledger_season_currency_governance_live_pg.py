@@ -446,7 +446,7 @@ def test_a_margin_is_withheld_while_the_farm_book_holds_expenses_it_does_not_cou
         await live.book("income", 13, tenant=live.other_tenant, season=live.other_season)
         out = await router.get_season_profitability(live.season_id, user=user)
         assert out["profitability"]["gross_margin"] == 1300, out
-        assert out["farm_book"]["totals"] == [], out
+        assert out["farm_book"]["excluded"] == [], out
         state = await router.get_economic_state(live.season_id, user=user)
         assert state["economic_state"]["profitability_status"] == "profitable", state
 
@@ -454,8 +454,12 @@ def test_a_margin_is_withheld_while_the_farm_book_holds_expenses_it_does_not_cou
         await live.book("income", 50, category="subsidy")
         out = await router.get_season_profitability(live.season_id, user=user)
         assert out["profitability"]["gross_margin"] == 1300, out
-        aid = {"currency": "USD", "entries": 1, "income": "50.00", "expense": "0.00"}
-        assert out["farm_book"] == {"included_in_profitability": False, "totals": [aid]}, out
+
+        def stated(report):
+            rows = report["farm_book"]["excluded"]
+            return sorted((r["entry_type"], r["category"], r["amount"]) for r in rows)
+
+        assert stated(out) == [("income", "subsidy", "50.00")], out
         state = await router.get_economic_state(live.season_id, user=user)
         assert state["economic_state"]["profitability_status"] is None, state
 
@@ -463,8 +467,10 @@ def test_a_margin_is_withheld_while_the_farm_book_holds_expenses_it_does_not_cou
         out = await router.get_season_profitability(live.season_id, user=user)
         assert (out["profitability"], out["reason"]) == (None, "book_expenses"), out
         assert out["note_ar"], out
-        both = {"currency": "USD", "entries": 2, "income": "50.00", "expense": "1000.00"}
-        assert out["farm_book"]["totals"] == [both], out
+        assert [(kind, amount) for kind, _, amount in stated(out)] == [
+            ("expense", "1000.00"),
+            ("income", "50.00"),
+        ], out
         state = await router.get_economic_state(live.season_id, user=user)
         assert state["economic_state"]["gross_margin"] is None, state
         from api.harvest_models import report_income

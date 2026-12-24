@@ -61,16 +61,18 @@ describe('summarizeProfitability — honest states', () => {
         yield_quantity: null, unit: null, cost_per_unit: null, revenue_per_unit: null, currency: 'YER',
       },
       farm_book: {
-        included_in_profitability: false,
-        totals: [{ currency: 'YER', entries: 2, income: '90000.00', expense: '5000.00' }],
+        excluded: [{ currency: 'YER', entry_type: 'income', category: 'subsidy', amount: '90000.00' }],
       },
     };
     const v = summarizeProfitability(resp);
     expect(v.profitable).toBeNull();
-    expect(v.farmBook).toEqual(resp.farm_book?.totals);
+    expect(v.incomplete).toBe(true);
     expect(v.grossMargin).toBe(-60000); // the ledger's own figure, unchanged
-    const empty = { ...resp, farm_book: { included_in_profitability: false as const, totals: [] } };
-    expect(summarizeProfitability(empty).profitable).toBe(false);
+    // سداد دين لبيع محسوب ليس دخلاً جديداً.
+    const paid = [{ currency: 'YER', entry_type: 'payment', category: 'debt_payment', amount: '10.00' }];
+    for (const excluded of [[], paid]) {
+      expect(summarizeProfitability({ ...resp, farm_book: { excluded } }).profitable).toBe(false);
+    }
   });
 
   it('flags a loss-making season (negative margin)', () => {

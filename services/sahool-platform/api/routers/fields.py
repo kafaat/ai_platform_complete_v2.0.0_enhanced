@@ -2029,10 +2029,8 @@ async def create_season(
 
             async def _work():
                 await _assert_field_in_tenant(conn, field_id)
-                # ثابت v44: حقل واحد ⇒ موسم نشط واحد على الأكثر. بدل رفض الإنشاء (409)،
-                # نُغلق آليّاً أيّ موسم نشط سابق لهذا الحقل ثمّ نُدرج الجديد ضمن نفس
-                # المعاملة — فيكون «إنشاء موسم» انتقالاً نظيفاً للموسم النشط. الفهرس
-                # الفريد الجزئي (uq_seasons_one_active) هو الضمانة النهائيّة للثابت.
+                # v44 يضمن موسمًا نشطًا واحدًا. نغلق السابق ونُدرج الجديد في معاملة واحدة.
+                # يراعي تاريخ الإغلاق آخر دفعة حصاد.
                 async with conn.transaction():
                     # موسم مخطَّط (initial_status='planned') لا يُغلق النشط: $2 يقيّد الإغلاق.
                     from api.season_lifecycle import SUPERSEDE_ACTIVE_SEASON_SQL as _close
@@ -2177,6 +2175,8 @@ async def create_season(
             },
         ) from e
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق لا 500
+        if getattr(e, "sqlstate", None) == "55000" and "harvest_seal_immutable" in str(e):
+            raise HTTPException(409, "harvest_seal_immutable") from e
         raise _db_unavailable("حفظ الموسم", e) from e
     return result
 

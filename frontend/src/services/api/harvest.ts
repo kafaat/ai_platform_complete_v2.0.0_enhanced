@@ -1,3 +1,4 @@
+import type { IncomeDisclosure } from '../../lib/fieldProfitability';
 import { kongApi } from './client';
 
 export type Lot = {
@@ -27,6 +28,7 @@ export type HarvestReview = Scope & {
   season_end: string | null;
   area_ha: number | null;
   sealed: boolean;
+  unassigned_lot_ids?: string[];
   harvested_area_ha: number | null;
   ledger_enabled: boolean;
   lots: Lot[];
@@ -38,8 +40,8 @@ type Receipt = { custody_event_id: number; receipt_line: string };
 export type Reconciliation = {
   harvested_area_ha: string;
   lot_ids: string[];
-  sales?: (Receipt & { currency: string; unit_price: string })[];
-  reversals?: (Receipt & { reason: string })[];
+  sales?: (Receipt & { currency: string; unit_price: string; replaces_receipt_line?: string; manual_revenue_id?: string })[];
+  reversals?: (Receipt & { reason: string; posted_receipt_line: string })[];
 };
 
 export type HarvestReceipt = Scope & {
@@ -51,8 +53,8 @@ export type HarvestReceipt = Scope & {
   actual_yield_t_ha: number;
   quantity_kg: number;
   harvest_digest: string;
-  economics: { available: boolean; season_id?: string; currency?: string; gross_margin?: number | null };
-  outcomes?: { recorded: number; pending: number; missing_prediction: number };
+  economics: IncomeDisclosure & { available: boolean; season_id?: string; currency?: string; gross_margin?: number | null };
+  outcomes?: { conflict?: number; recorded: number; pending: number; missing_prediction: number };
 };
 
 const id = (v: string) => typeof v === 'string' && v.trim() && v !== '.' && v !== '..' && v.length <= 50;
@@ -80,6 +82,7 @@ export async function readHarvest(scope: Scope, expectedAuthScope: string, signa
     (s.season_end === null || (day(s.season_end) && s.sowing_date && s.season_end >= s.sowing_date)) &&
     (s.area_ha === null || positive(s.area_ha)) && typeof s.ledger_enabled === 'boolean' &&
     typeof s.sealed === 'boolean' && (s.sealed ? positive(s.harvested_area_ha) : s.harvested_area_ha === null) &&
+    (s.unassigned_lot_ids === undefined || (Array.isArray(s.unassigned_lot_ids) && s.unassigned_lot_ids.every(id))) &&
     Array.isArray(s.lots) && Array.isArray(s.sales) && s.lots.length <= 1000);
   const lotIds = new Set(s.lots.map(l => l.harvest_lot_id));
   assertMatch(lotIds.size === s.lots.length && s.lots.every(l => id(l.harvest_lot_id) &&

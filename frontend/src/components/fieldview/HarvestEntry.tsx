@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { LEDGER_QUERY_PREFIXES, useSeasons } from '../../hooks/useApi';
 import { useAuthStore } from '../../hooks/useAuth';
+import { incomeNotes } from '../../lib/fieldProfitability';
 import { getAuthScope } from '../../lib/authStorage';
 import { labels, prepare, readyToSeal, remainingKg, type Action, type Command } from '../../lib/harvestEntry';
 import {
@@ -81,7 +82,8 @@ function describe(r: HarvestReceipt) {
   const margin = e?.available && e.season_id === r.season_id && e.currency && Number.isFinite(e.gross_margin)
     ? `الهامش المسجّل حتى الآن ${e.gross_margin} ${e.currency}.` : 'الهامش غير متاح.';
   const changes = r.posted_sales.length ? 'تم تسجيل الإيراد.' : r.reversed_sales.length ? 'تم عكس الإيراد.' : '';
-  return `${r.replayed ? 'سبق تسجيل العملية.' : 'تم تثبيت الحصاد.'} ${changes} الغلّة ${r.actual_yield_t_ha} طن/هكتار. ${margin}`;
+  const conflicts = r.outcomes?.conflict ? ' تعذّرت مطابقة نتائج توصيات سابقة. راجعها منفصلة.' : '';
+  return `${r.replayed ? 'سبق تسجيل العملية.' : 'تم تثبيت الحصاد.'} ${changes} الغلّة ${r.actual_yield_t_ha} طن/هكتار. ${margin}${conflicts} ${incomeNotes(e).join(' ')}`.trim();
 }
 
 type Scope = Required<Props> & { seasonId: string; lock: (value: boolean) => void; reload: () => void };
@@ -203,13 +205,14 @@ function Workspace({ fieldId, seasonId, auth, lock, reload }: Scope) {
 function Inventory({ review: s, pick }: { review: HarvestReview; pick: (a: Action) => void }) {
   const ready = readyToSeal(s);
   function select(action: Action) {
-    return <button type="button" className={button} onClick={() => pick(action)}>{labels[action.kind]}</button>;
+    return <button type="button" className={button} onClick={() => pick(action)}>{action.kind === 'post' && action.sale.status === 'reversed' ? 'تصحيح الإيصال' : labels[action.kind]}</button>;
   }
   return <>
     <div className={row}>
       {!s.sealed && s.lots.length < 1000 && select({ kind: 'new' })}
       {!s.sealed && ready && select({ kind: 'seal' })}
     </div>
+    {!!s.unassigned_lot_ids?.length && <p role="status">دفعات بلا موسم تحتاج إلى مراجعة قبل التثبيت · {s.unassigned_lot_ids.join('، ')}</p>}
     {!s.ledger_enabled && <p>الدفتر المالي معطّل. تُسجّل المبيعات في سلسلة الحيازة فقط.</p>}
     <div className="max-h-80 space-y-2 overflow-y-auto">
       {s.lots.map(lot => {
@@ -255,6 +258,8 @@ function Inputs({ review: s, action: a }: Editing) {
         <input className={input} name="area" inputMode="decimal" /></label>}
       {'sale' in a && <label>مرجع سطر الإيصال الجديد<input className={input} name="ref" maxLength={128} /></label>}
       {a.kind === 'post' && <>
+        {a.sale.status === 'unpriced' && <label>معرّف إيراد يدوي مطابق (اختياري)
+          <input className={input} name="manual" maxLength={128} /></label>}
         <label>سعر الكيلوغرام<input className={input} name="price" inputMode="decimal" /></label>
         <label>رمز العملة<input className={input} name="currency" maxLength={3} placeholder="YER" /></label>
       </>}
@@ -277,7 +282,10 @@ function Summary({ review: s, action, command }: Editing & { command: Command })
         {s.lots.map(l => <li key={l.harvest_lot_id}><bdi>{l.harvest_lot_id}</bdi> · {l.harvest_date} · {l.quantity_kg} كغ</li>)}
       </ul>
       {'sale' in action && <p>بيع رقم {action.sale.custody_event_id} من <bdi>{action.sale.harvest_lot_id}</bdi> · {action.sale.quantity_kg} كغ</p>}
-      {command.body.sales?.map(i => <p key={i.receipt_line}>إيصال <bdi>{i.receipt_line}</bdi> · {i.unit_price} {i.currency} لكل كغ</p>)}
+      {command.body.sales?.map(i => <p key={i.receipt_line}>إيصال <bdi>{i.receipt_line}</bdi> · {i.unit_price} {i.currency} لكل كغ
+        {i.replaces_receipt_line && <> · تصحيح <bdi>{i.replaces_receipt_line}</bdi></>}
+        {i.manual_revenue_id && <> · ربط بالقيد اليدوي <bdi>{i.manual_revenue_id}</bdi> دون إضافة إيراد ثانٍ</>}
+      </p>)}
       {command.body.reversals?.map(i => <p key={i.receipt_line}>عكس بإيصال <bdi>{i.receipt_line}</bdi> · {i.reason}. العكس المالي لا يعيد الكمية إلى المخزون.</p>)}
     </>}
   </div>;

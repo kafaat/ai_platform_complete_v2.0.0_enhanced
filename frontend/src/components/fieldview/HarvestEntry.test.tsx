@@ -191,14 +191,14 @@ it('reverses an existing receipt with a new reference and a reason and keeps the
   await confirm();
   await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
   expect(post.mock.calls[0][1]).toEqual({ lot_ids: ['lot-A'], harvested_area_ha: '2',
-    reversals: [{ custody_event_id: 73, receipt_line: 'new', reason: 'رد المبلغ' }] });
+    reversals: [{ custody_event_id: 73, receipt_line: 'new', posted_receipt_line: 'old', reason: 'رد المبلغ' }] });
 });
 
 it('posts a reversed sale again under a new receipt', async () => {
   const { post } = setup({ sealed: true, harvested_area_ha: 2, sales: [{ ...sale, status: 'reversed', receipt_line: 'old' }] });
   post.mockResolvedValueOnce({ data: result });
   await click(openLabel);
-  await click('إضافة إيصال');
+  await click('تصحيح الإيصال');
   fill(/سعر/, '13');
   fill(/العملة/, 'yer');
   fill(/مرجع سطر الإيصال/, 'new');
@@ -206,7 +206,8 @@ it('posts a reversed sale again under a new receipt', async () => {
   await confirm();
   await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
   expect(post.mock.calls[0][1]).toEqual({ lot_ids: ['lot-A'], harvested_area_ha: '2',
-    sales: [{ custody_event_id: 73, receipt_line: 'new', currency: 'YER', unit_price: '13' }] });
+    sales: [{ custody_event_id: 73, receipt_line: 'new', currency: 'YER', unit_price: '13',
+      replaces_receipt_line: 'old' }] });
 });
 
 it.each([{ season_id: 'wrong' }, { crops: ['wheat', 'maize'] }, { field_id: 'wrong' },
@@ -330,4 +331,30 @@ it('rejects a receipt that claims to credit a different sale', async () => {
   await confirm();
   await screen.findByRole('alert');
   expect(screen.queryByText(/تم تسجيل الإيراد/)).toBeNull();
+});
+
+it('blocks sealing when the field has an unassigned candidate lot', async () => {
+  setup({ unassigned_lot_ids: ['hl-untagged'] });
+  await click(openLabel);
+  expect(await screen.findByText(/hl-untagged/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'تثبيت الحصاد' })).toBeNull();
+});
+
+it.each(['reversed','unpriced'])('binds %s corrections to one receipt or manual entry', async status => {
+  const reversed = status === 'reversed';
+  const { post } = setup({ sealed: true, harvested_area_ha: 2,
+    sales: [{ ...sale, status, receipt_line: reversed ? 'old' : null }] });
+  post.mockResolvedValueOnce({ data: { ...result, economics: { available: false,
+    excluded_currencies: ['USD'], farm_book: { excluded: [{ category: 'other', currency: 'YER', amount: '9000' }] } } } });
+  await click(openLabel);
+  await click(reversed ? 'تصحيح الإيصال' : 'إضافة إيصال');
+  if (!reversed) fill(/معرّف إيراد يدوي/, 'manual-a');
+  fill(/مرجع سطر الإيصال/, 'INV-42:1');
+  fill(/سعر الكيلوغرام/, '12');
+  fill(/رمز العملة/, 'yer');
+  await review();
+  await confirm();
+  expect(await screen.findByText(/9000 YER/)).toHaveTextContent('USD');
+  expect(post.mock.calls[0][1]).toMatchObject({ sales: [{ custody_event_id: 73, receipt_line: 'INV-42:1',
+    unit_price: '12', currency: 'YER', ...(reversed ? { replaces_receipt_line: 'old' } : { manual_revenue_id: 'manual-a' }) }] });
 });

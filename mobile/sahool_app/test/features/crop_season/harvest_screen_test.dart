@@ -278,6 +278,85 @@ void main() {
     expect(find.textContaining('الغلة المثبتة 2 طن'), findsOneWidget);
   });
 
+  for (final reversed in [true, false]) {
+    testWidgets(
+      'bind correction to reversed receipt or existing manual income $reversed',
+      (t) async {
+        t.view.physicalSize = const Size(720, 1650);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        final a = FakeAdapter(
+          (o) async => FakeReply(
+            200,
+            o.method == 'GET'
+                ? {
+                    ..._review,
+                    'sealed': true,
+                    'harvested_area_ha': 2,
+                    'sales': [
+                      if (reversed)
+                        {..._sale, 'status': 'reversed', 'receipt_line': 'old'}
+                      else
+                        _sale,
+                    ],
+                  }
+                : {
+                    ..._receipt,
+                    'economics': {
+                      'excluded_currencies': ['USD'],
+                      'farm_book': {
+                        'excluded': [
+                          {
+                            'amount': '9000',
+                            'currency': 'YER',
+                            'category': 'subsidy',
+                          },
+                        ],
+                      },
+                    },
+                  },
+          ),
+        );
+        await t.pumpWidget(host(HarvestScreen(api: api(a))));
+        await t.pumpAndSettle();
+        await tap(t, reversed ? 'تصحيح الإيصال' : 'إضافة إيصال');
+        if (!reversed) await fill(t, 'manual', 'manual-A');
+        await fill(t, 'price', '12');
+        await fill(t, 'currency', 'yer');
+        await fill(t, 'ref', 'r-6');
+        await tap(t, 'مراجعة العملية');
+        await tap(t, 'تأكيد التسجيل');
+        final data =
+            a.to(_path).singleWhere((q) => q.method == 'POST').data as Map;
+        expect(data['sales'], [
+          {
+            'custody_event_id': 73,
+            'receipt_line': 'r-6',
+            'unit_price': '12',
+            'currency': 'YER',
+            if (reversed)
+              'replaces_receipt_line': 'old'
+            else
+              'manual_revenue_id': 'manual-A',
+          },
+        ]);
+        expect(find.textContaining('دعم/منحة · 9000 YER'), findsOneWidget);
+        expect(find.textContaining('USD'), findsOneWidget);
+      },
+    );
+  }
+  test('unassigned lot blocks first seal', () async {
+    final a = FakeAdapter(
+      (o) async => FakeReply(200, {
+        ..._review,
+        'unassigned_lot_ids': ['orphan'],
+      }),
+    );
+    final r = await api(a).review();
+    expect(r.ready, isFalse);
+    expect(r.unassigned, ['orphan']);
+  });
+
   test('stale account response cannot start weighing', () async {
     final token = tokens();
     final a = FakeAdapter((o) async {
@@ -418,7 +497,12 @@ void main() {
         'lot_ids': ['hl_a'],
         'harvested_area_ha': '2',
         'reversals': [
-          {'custody_event_id': 73, 'receipt_line': 'B', 'reason': 'خطأ'},
+          {
+            'custody_event_id': 73,
+            'receipt_line': 'B',
+            'posted_receipt_line': 'A',
+            'reason': 'خطأ',
+          },
         ],
       });
       expect(r.remaining(r.lots.single), 3900);

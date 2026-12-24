@@ -18,7 +18,7 @@ async def test_weigh_sell_reconcile_and_reverse_over_http(monkeypatch):
     from api import harvest_models as hr
     from api.routers import harvest_traceability as router
     from core.canonical_schemas import UserRole, UserSchema
-    from fastapi import FastAPI
+    from fastapi import FastAPI, HTTPException
     from httpx import ASGITransport, AsyncClient
 
     monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "true")
@@ -55,12 +55,12 @@ async def test_weigh_sell_reconcile_and_reverse_over_http(monkeypatch):
         )
         await db.execute(
             """INSERT INTO seasons(season_id,field_id,tenant_id,crops,sowing_date,season_end,status)
-            VALUES($1,$2,$3::uuid,'["wheat"]',$4,$5,'closed')""",
+            VALUES($1,$2,$3::uuid,'["wheat"]',$4,$5,'active')""",
             season,
             field,
             tenant,
             day - timedelta(days=140),
-            day,
+            None,
         )
 
         @asynccontextmanager
@@ -119,11 +119,38 @@ async def test_weigh_sell_reconcile_and_reverse_over_http(monkeypatch):
                 custody, json={**weigh, "occurred_at": f"{day}T08:01:00Z"}
             )
             assert duplicate.status_code == 409
+            # A listing is a reservation, not authority to sell beyond its weight.
+            listing = await db.fetchval(
+                """INSERT INTO market_sales_listings
+                   (tenant_id, crop_type, quantity_kg, price_per_kg_usd, status, harvest_lot_id)
+                   VALUES ($1::uuid, 'wheat', 80, 1, 'active', $2) RETURNING listing_id""",
+                tenant,
+                lid,
+            )
+            oversized = dict(
+                event_type="sales",
+                quantity_kg=81,
+                occurred_at=f"{day}T09:00:00Z",
+                event_details={"listing_id": str(listing)},
+            )
+            refused = await client.post(custody, json=oversized)
+            assert (
+                refused.status_code == 409
+                and refused.json()["detail"] == "listing_sale_quantity_conflict"
+            )
+            assert not (await review())["sales"]
+            assert (
+                await db.fetchval(
+                    "SELECT quantity_kg FROM market_sales_listings WHERE listing_id=$1", listing
+                )
+                == 80
+            )
             sale = await twice(
                 custody, dict(event_type="sales", quantity_kg=100, occurred_at=f"{day}T10:00:00Z")
             )
             eid = sale["custody_event_id"]
             view = await review()
+            assert view["lots"][0]["status"] == "harvested"
             assert view["lots"][0]["weighed"] and view["lots"][0]["quantity_kg"] == 8400
             assert (
                 view["sales"][0]["status"] == "unpriced"
@@ -134,6 +161,22 @@ async def test_weigh_sell_reconcile_and_reverse_over_http(monkeypatch):
                 custody_event_id=eid, receipt_line="sale-1", unit_price="12", currency="YER"
             )
             confirm = {**seal, "sales": [entry]}
+            manager = UserSchema(str(uuid4()), tenant, UserRole.MANAGER, "manager")
+            manager.farm_scope_loaded = True
+            manager.farm_ids_access = ["different"]
+            with pytest.raises(HTTPException) as denial:
+                await hr.reconcile_harvest(
+                    db,
+                    user=manager,
+                    field_id=field,
+                    season_id=season,
+                    req=hr.HarvestReconciliationRequest(**confirm),
+                )
+            assert (
+                denial.value.status_code == 403
+                and denial.value.detail == "harvest_farm_not_authorized"
+            )
+            assert not (await review())["sealed"]
             response = await client.post(path, json=confirm)
             assert response.status_code == 200, response.text
             result = response.json()
@@ -147,6 +190,46 @@ async def test_weigh_sell_reconcile_and_reverse_over_http(monkeypatch):
                 )
                 == 1200
             )
+            from api.harvest_models import read_harvest_context
+            from api.season_lifecycle import SUPERSEDE_ACTIVE_SEASON_SQL
+
+            # A grant for another farm must never expose the sealed figures.
+            hidden, money = await read_harvest_context(db, manager, field, with_economics=True)
+            assert not hidden["available"] and not money["available"] and "sales" not in money
+            visible, own = await read_harvest_context(db, actor, field, with_economics=True)
+            assert visible["available"] and own.get("sales") == 1, own
+            # The three invariants must also hold when the application is bypassed.
+            for sql, target, reason in [
+                (
+                    "UPDATE seasons SET actual_yield_kg_ha=actual_yield_kg_ha+1 WHERE season_id=$1",
+                    season,
+                    "harvest_seal_immutable",
+                ),
+                (
+                    "UPDATE harvest_lots SET crop='barley' WHERE harvest_lot_id=$1",
+                    lid,
+                    "harvest_seal_immutable",
+                ),
+                (
+                    "UPDATE farm_revenue_records SET amount=999 WHERE season_id=$1",
+                    season,
+                    "harvest_revenue_immutable",
+                ),
+            ]:
+                with pytest.raises(asyncpg.PostgresError, match=reason) as guarded:
+                    async with db.transaction():
+                        await db.execute(sql, target)
+                assert guarded.value.sqlstate == "55000"
+            for offset in (-1, 0, 1, 6):
+                nested = db.transaction()
+                await nested.start()
+                try:
+                    closed = await db.fetchrow(
+                        SUPERSEDE_ACTIVE_SEASON_SQL, field, "active", day + timedelta(days=offset)
+                    )
+                    assert closed["season_end"] == day + timedelta(days=max(0, offset - 1))
+                finally:
+                    await nested.rollback()
             reversal = {
                 **seal,
                 "reversals": [

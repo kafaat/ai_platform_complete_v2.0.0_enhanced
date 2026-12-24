@@ -15,9 +15,12 @@ from __future__ import annotations
 
 from core.outcome_reconciler import (
     OutcomeLabelConflict,
+    check_season_crop,
     find_stored_value,
+    reconcile_existing_outcome_identity,
     reconcile_recommendation_outcome_labels,
     resolve_outcome_identity,
+    verified_replay_labels,
 )
 from fastapi import HTTPException
 
@@ -684,15 +687,15 @@ def evaluate_season_learning(
 REFRESH_EVENT_PREFIX = "season-refresh:"
 
 
-async def process_pending_season_refresh(conn, *, tenant_id: str) -> dict | None:
+async def process_pending_season_refresh(
+    conn, *, tenant_id: str, deferred_ids: set | None = None
+) -> dict | None:
     """Consume one durable revision in the caller's tenant transaction.
 
-    A row becomes runnable only after a persisted season close. Never synthesize
-    another season.closed notification or derive a threshold from the writer.
-    Any error, including a failed review outbox insert, rolls back the claim.
+    Direct callers get the original error. Scheduled batches defer failed IDs
+    until the next tick without losing the request or masking the failure.
     """
-    # Same lock order as queue_season_learning_refresh: pool, then cursor.
-    # A busy tenant is skipped this tick without losing the durable request.
+    # Same lock order as the outcome trigger. Skip busy tenants this tick.
     if not await conn.fetchval(
         "SELECT pg_try_advisory_xact_lock(hashtextextended('season-learning-pool:'||$1::uuid::text,0))",
         tenant_id,
@@ -702,31 +705,41 @@ async def process_pending_season_refresh(conn, *, tenant_id: str) -> dict | None
         """SELECT field_id, season_id, request_id, latest_learning_digest
            FROM season_learning_refresh_requests
            WHERE tenant_id=$1::uuid AND request_id IS NOT NULL
+             AND NOT (request_id=ANY($2::uuid[]))
            ORDER BY queued_at, request_id LIMIT 1 FOR UPDATE SKIP LOCKED""",
         tenant_id,
+        list(deferred_ids or ()),
     )
     if row is None:
         return None
-    return await process_season_closed_event(
-        conn,
-        tenant_id=tenant_id,
-        field_id=row["field_id"],
-        season_id=row["season_id"],
-        event_id=REFRESH_EVENT_PREFIX + str(row["request_id"]),
-        _refresh=True,
-    )
 
+    async def evaluate():
+        return await process_season_closed_event(
+            conn,
+            tenant_id=tenant_id,
+            field_id=row["field_id"],
+            season_id=row["season_id"],
+            event_id=REFRESH_EVENT_PREFIX + str(row["request_id"]),
+            _refresh=True,
+        )
 
-async def defer_season_refresh(conn, *, tenant_id: str) -> None:
-    """Send the tenant's oldest request, which has just failed, behind the ones waiting."""
-    await conn.execute(
-        """UPDATE season_learning_refresh_requests SET queued_at=clock_timestamp()
-            WHERE (tenant_id,field_id,season_id) = (
-              SELECT tenant_id,field_id,season_id FROM season_learning_refresh_requests
-               WHERE tenant_id=$1::uuid AND request_id IS NOT NULL
-               ORDER BY queued_at, request_id LIMIT 1 FOR UPDATE SKIP LOCKED)""",
-        tenant_id,
-    )
+    if deferred_ids is None:
+        return await evaluate()
+    try:
+        # The outer transaction holds the cursor and pool locks. Roll back
+        # only this attempt, including any candidate and outbox writes.
+        async with conn.transaction():
+            return await evaluate()
+    except Exception as exc:
+        await conn.execute(
+            """UPDATE season_learning_refresh_requests SET queued_at=clock_timestamp()
+               WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3 AND request_id=$4""",
+            tenant_id,
+            row["field_id"],
+            row["season_id"],
+            row["request_id"],
+        )
+        return {"status": "deferred", "request_id": row["request_id"], "error": type(exc).__name__}
 
 
 async def process_season_closed_event(
@@ -989,6 +1002,8 @@ async def existing_recommendation_outcome(conn, tenant_id: str, recommendation_i
     return await conn.fetchrow(
         "SELECT outcome_id, actual_yield_t_ha, field_id, farm_id, season_id, crop, "
         "predicted_yield_t_ha, matured_within_lag, accepted, "
+        "COUNT(*) OVER (PARTITION BY field_id, farm_id, season_id, crop, predicted_yield_t_ha, "
+        "actual_yield_t_ha, matured_within_lag, accepted) AS identical_count, "
         "COUNT(*) OVER() AS match_count FROM recommendation_outcomes "
         "WHERE tenant_id = $1::uuid AND recommendation_id = $2 "
         "ORDER BY outcome_id LIMIT 1",
@@ -998,10 +1013,7 @@ async def existing_recommendation_outcome(conn, tenant_id: str, recommendation_i
 
 
 async def lock_existing_outcome(conn, tenant: str, req: OutcomeRecordRequest):
-    """Lock the recommendation, and check the season its stored outcome names once more.
-
-    That season is not a claim of this caller, so it is left out of ``model_fields_set``.
-    """
+    """The stored season is a hint, not an explicit client claim."""
     existing = None
     if req.recommendation_id:
         await conn.execute(
@@ -1009,22 +1021,83 @@ async def lock_existing_outcome(conn, tenant: str, req: OutcomeRecordRequest):
             f"reco-outcome:{tenant}:{req.recommendation_id}",
         )
         existing = await existing_recommendation_outcome(conn, tenant, req.recommendation_id)
-        if existing and existing["season_id"] is not None and req.season_id is None:
-            sent = req.model_fields_set - {"season_id"}
-            values = {**dict(req), "season_id": existing["season_id"]}
-            req = OutcomeRecordRequest.model_construct(_fields_set=sent, **values)
+    return existing
 
-    return req, existing
+
+def _observation(farm, season=None):
+    """Keep feedback even when no training label can be established."""
+    return dict(
+        season_binding_source="observation_only",
+        farm_id=farm,
+        season_id=season,
+        predicted_yield_t_ha=None,
+        matured_within_lag=False,
+        prediction_source=None,
+        maturity_source="unverified",
+    )
+
+
+async def _unlinked_observation(conn, req):
+    # The web form also supports reporting a measured yield without a recommendation.
+    owner = await conn.fetchrow(
+        """SELECT f.farm_id,s.season_id,s.crops
+           FROM fields f LEFT JOIN seasons s ON s.tenant_id=f.tenant_id
+             AND s.field_id=f.field_id AND s.season_id=$2
+           WHERE f.field_id=$1
+             AND f.tenant_id=NULLIF(current_setting('app.current_tenant', TRUE), '')::uuid""",
+        req.field_id,
+        req.season_id,
+    )
+    if not owner or not owner["farm_id"] or req.farm_id not in (None, owner["farm_id"]):
+        raise OutcomeLabelConflict("farm_mismatch")
+    if req.season_id is not None:
+        if not req.season_id.strip() or owner["season_id"] != req.season_id:
+            raise OutcomeLabelConflict("season_not_in_field")
+        check_season_crop(owner["crops"], req.crop, allow_empty=True)
+    return _observation(owner["farm_id"], owner["season_id"])
+
+
+def check_prior_outcome(existing, req, labels, action, *, harvest):
+    """Do not move historical outcomes or complete one of several matching rows."""
+    try:
+        reconcile_existing_outcome_identity(
+            dict(existing),
+            labels,
+            field_id=req.field_id,
+            crop=req.crop,
+            read_only_replay=(
+                not harvest
+                and action == "replay"
+                and ("accepted" not in req.model_fields_set or req.accepted == existing["accepted"])
+            ),
+            # Only clear a bad inherited reference on completion, never relabel a
+            # completed observation or elevate it to a training sample.
+            clear_unverified_season=(
+                not harvest
+                and action == "complete"
+                and req.season_id is None
+                and labels.get("season_binding_source") == "observation_only"
+            ),
+        )
+        if action == "replay":
+            labels = verified_replay_labels(existing, labels, harvest=harvest)
+        return labels
+    except OutcomeLabelConflict as exc:
+        raise HTTPException(status_code=409, detail=exc.detail) from exc
 
 
 async def server_outcome_labels(
-    conn, req: OutcomeRecordRequest, *, measured_at: str | None = None
+    conn,
+    req: OutcomeRecordRequest,
+    *,
+    measured_at: str | None = None,
+    legacy_season: str | None = None,
 ) -> dict:
     """تسميتا التعلّم من التوصية المُخزَّنة (F4): التوقّع يُقرأ منها والنضج يُشتقّ من طوابعها."""
     stored = None
     if req.recommendation_id:
         # A rec_id is not unique (v77). Never resolve a collision by taking the newest row.
-        # Read only the season sealed by the producer or explicitly named by the caller.
+        # Consider only the producer seal, a caller reference or an inherited hint.
         stored = await conn.fetchrow(
             """
             WITH issued AS (
@@ -1054,19 +1127,56 @@ async def server_outcome_labels(
                 AND s.season_id=COALESCE(r.sealed_season, $2::text)
             """,
             req.recommendation_id,
-            req.season_id,
+            req.season_id if req.season_id is not None else legacy_season,
         )
     try:
-        if stored is not None:
+        if stored is None:
+            if measured_at is not None:
+                raise OutcomeLabelConflict("recommendation_unverified")
+            return await _unlinked_observation(conn, req)
+
+        if not stored["delivered"]:
+            raise OutcomeLabelConflict("recommendation_not_delivered")
+        row = dict(stored)
+        try:
             identity = resolve_outcome_identity(
-                dict(stored),
+                row,
                 field_id=req.field_id,
                 crop=req.crop,
-                season_id=req.season_id,
-                season_claimed="season_id" in req.model_fields_set,
+                farm_id=req.farm_id,
+                season_id=req.season_id if req.season_id is not None else legacy_season,
             )
+        except OutcomeLabelConflict as exc:
+            # Claims and verified harvest deliveries remain strict. A tap without
+            # a season must not be lost because its stored provenance is stale. The
+            # phone sends back the season and farm this record itself carries: that
+            # repeats our record, so it is not a claim.
+            if (
+                measured_at is not None
+                or req.season_id not in (None, row["sealed_season"])
+                or req.farm_id not in (None, row["owner_farm_id"], row["farm_id"])
+                or exc.code
+                not in {
+                    "season_mismatch",
+                    "season_not_in_field",
+                    "ambiguous_legacy_season",
+                    "season_issuance_unverified",
+                    "season_crops_invalid",
+                    "season_crop_mismatch",
+                    "farm_mismatch",
+                }
+            ):
+                raise
+            identity = _observation(row["owner_farm_id"])
+        # A delivered explanation may carry an informational baseline while the
+        # agronomic action is blocked. It can never count as accepted advice.
+        if req.accepted and find_stored_value(stored["recommendation"], "status") == "blocked":
+            raise OutcomeLabelConflict("blocked_recommendation_not_acceptable")
+        if row["farm_id"] and row["farm_id"] != row["owner_farm_id"]:
+            # Do not expose a prediction from the previous farm after a transfer.
+            return identity
         labels = reconcile_recommendation_outcome_labels(
-            stored=dict(stored) if stored is not None else None,
+            stored=row,
             client_predicted=req.predicted_yield_t_ha,
             client_matured=req.matured_within_lag,
             actual=req.actual_yield_t_ha,
@@ -1074,24 +1184,8 @@ async def server_outcome_labels(
             crop=req.crop,
             field_id=req.field_id,
         )
-        if stored is None:
-            # No stored recommendation (saving it is best effort) proves no season: the answer is
-            # kept without one, and says so. A caller's word never makes a learning season.
-            unbound = {
-                "farm_id": req.farm_id,
-                "season_id": None,
-                "season_binding_source": "unbound",
-            }
-            if req.season_id is not None:
-                unbound["season_binding_source"] = "unverified"
-                unbound["season_unverified_reason"] = "recommendation_not_stored"
-            return {**labels, **unbound}
-        if not stored["delivered"]:
-            raise OutcomeLabelConflict("recommendation_not_delivered")
-        # A delivered explanation may carry an informational baseline while the
-        # agronomic action is blocked. It can never count as accepted advice.
-        if req.accepted and find_stored_value(stored["recommendation"], "status") == "blocked":
-            raise OutcomeLabelConflict("blocked_recommendation_not_acceptable")
+        if identity["season_binding_source"] == "observation_only":
+            return identity
         forecast = find_stored_value(stored["recommendation"], "yield_forecast")
         if (
             measured_at is None

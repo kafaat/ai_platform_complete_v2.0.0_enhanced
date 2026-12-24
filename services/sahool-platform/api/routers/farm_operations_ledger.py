@@ -11,7 +11,7 @@ import hashlib
 import json
 import os
 import uuid
-from datetime import UTC, date
+from datetime import date
 from typing import Annotated
 
 from core import farm_operations_ledger as ledger_core
@@ -434,27 +434,32 @@ async def _write_harvest_receipt(conn, scope, user_id, action, sale, amount):
             field_id,
             season_id,
         )
+    args = action.posting_args(scope, user_id, sale, amount)
+    if action.manual_revenue_id:
+        # Attach evidence to the exact manual row. The DB checks original values too.
+        return await conn.fetchval(
+            """UPDATE farm_revenue_records r SET custody_event_id=$10, harvest_receipt_line=$11,
+                      harvest_linked_by=$9,field_id=$2,product_name=l.crop,quantity=$5,unit='kg',unit_price=$6
+               FROM harvest_lots l WHERE l.tenant_id=$1::uuid AND l.harvest_lot_id=$12
+                 AND l.field_id=$2 AND l.season_id=$3 AND r.tenant_id=$1::uuid AND r.season_id=$3
+                 AND r.revenue_id=$13 AND r.custody_event_id IS NULL
+                 AND (r.revenue_date=$4 OR r.revenue_date=harvest_local_sale_day($1,$2,$14))
+                 AND r.amount=$7 AND r.currency=$8 RETURNING r.revenue_id""",
+            *args,
+            action.manual_revenue_id,
+            sale["occurred_at"],
+        )
     return await conn.fetchval(
         """INSERT INTO farm_revenue_records
-              (revenue_id,tenant_id,field_id,season_id,revenue_date,product_name,
-               quantity,unit,unit_price,amount,currency,source,created_by,custody_event_id,harvest_receipt_line)
-           SELECT $1,$2::uuid,$3,$4,$5,l.crop,$6,'kg',$7,$8,$9,'harvest_custody',$10,$11,$12
-             FROM harvest_lots l WHERE l.tenant_id=$2::uuid AND l.harvest_lot_id=$13
-              AND l.field_id=$3 AND l.season_id=$4
+              (tenant_id,field_id,season_id,revenue_date,product_name,quantity,unit,unit_price,amount,
+               currency,source,created_by,custody_event_id,harvest_receipt_line,revenue_id,harvest_supersedes_line)
+           SELECT $1::uuid,$2,$3,$4,l.crop,$5,'kg',$6,$7,$8,'harvest_custody',$9,$10,$11,$13,$14
+             FROM harvest_lots l WHERE l.tenant_id=$1::uuid AND l.harvest_lot_id=$12
+              AND l.field_id=$2 AND l.season_id=$3
            ON CONFLICT DO NOTHING RETURNING revenue_id""",
-        f"rev_custody_{eid}_{uuid.uuid4().hex[:8]}",
-        tenant_id,
-        field_id,
-        season_id,
-        sale["occurred_at"].astimezone(UTC).date(),
-        float(sale["quantity_kg"]),
-        float(action.unit_price),
-        float(amount),
-        action.currency,
-        user_id,
-        eid,
-        action.receipt_line,
-        sale["harvest_lot_id"],
+        *args,
+        f"rev_custody_{eid}_{uuid.uuid4().hex}",
+        action.replaces_receipt_line,
     )
 
 
@@ -575,28 +580,15 @@ async def create_revenue_record(
             await conn.execute(
                 """INSERT INTO farm_revenue_records
                    (revenue_id, tenant_id, season_id, production_unit_id, field_id, revenue_date,
-                    product_name, quantity, unit, unit_price, amount, currency, source, notes, created_by, created_at)
-                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())""",
-                revenue_id,
-                str(user.tenant_id),
-                req.season_id,
-                req.production_unit_id,
-                req.field_id,
-                req.revenue_date,
-                req.product_name,
-                req.quantity,
-                req.unit,
-                req.unit_price,
-                req.amount,
-                req.currency,
-                req.source,
-                req.notes,
-                user.user_id,
+                    product_name, quantity, unit, unit_price, amount, currency, source, notes, created_by,
+                    harvest_receipt_line,distinct_from_receipt_line)
+                   VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)""",
+                *await req.insert_args(conn, user, revenue_id),
             )
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
-        if getattr(e, "sqlstate", None) == "55000":
+        if getattr(e, "sqlstate", None) in ("55000", "23505"):
             raise HTTPException(409, "possible_harvest_revenue_requires_review") from e
         raise _db_unavailable("حفظ إيراد الموسم", e) from e
     return {"revenue_id": revenue_id, "amount": req.amount, "message_ar": "حُفظ سجل الإيراد"}
@@ -656,8 +648,7 @@ async def get_season_profitability(
         async with tenant_connection(user) as conn:
             income = await report_income(conn, user, season_id, currency)
             cur = income.currency
-            _, actuals = await ledger_core.fetch_budget_and_actual(conn, tenant, season_id, cur)
-            unpriced = await ledger_core.fetch_unpriced_work(conn, tenant, season_id, cur)
+            _, actuals, unpriced = await income.costs(conn, tenant, season_id)
     except HTTPException:
         raise
     except ledger_core.MixedCurrencyError as e:
@@ -908,12 +899,9 @@ async def get_economic_state(
             income = await report_income(conn, user, season_id, currency)
             cur = income.currency
             summary = await ledger_core.fetch_ledger_summary_for_season(
-                conn, tenant, season_id, cur
+                conn, tenant, season_id, cur, as_of=income.as_of
             )
-            budgets, actuals = await ledger_core.fetch_budget_and_actual(
-                conn, tenant, season_id, cur
-            )
-            unpriced = await ledger_core.fetch_unpriced_work(conn, tenant, season_id, cur)
+            budgets, actuals, unpriced = await income.costs(conn, tenant, season_id)
     except HTTPException:
         raise
     except ledger_core.MixedCurrencyError as e:

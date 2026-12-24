@@ -1,17 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { FarmBookTotal, ProfitabilityResponse } from '../../lib/fieldProfitability';
+import type { ExcludedBookEntry, ProfitabilityResponse } from '../../lib/fieldProfitability';
 import SeasonProfitabilityCard from './SeasonProfitabilityCard';
 
-function show(totals: FarmBookTotal[], over: Partial<ProfitabilityResponse> = {}) {
+function show(excluded: ExcludedBookEntry[], over: Partial<ProfitabilityResponse> = {}) {
   const profitability: ProfitabilityResponse = {
     season_id: 's1',
     profitability: {
       season_id: 's1', revenue: 0, total_cost: 60000, gross_margin: -60000, margin_percent: null,
       yield_quantity: null, unit: null, cost_per_unit: null, revenue_per_unit: null, currency: 'YER',
     },
-    farm_book: { included_in_profitability: false, totals },
+    farm_book: { excluded },
     ...over,
   };
   return render(
@@ -26,25 +26,28 @@ describe('SeasonProfitabilityCard and the farm book', () => {
     show([]);
     expect(screen.getByText('خاسر')).toBeTruthy();
     expect(screen.getByText('صافي الهامش')).toBeTruthy();
-    expect(screen.queryByTestId('season-farm-book-excluded')).toBeNull();
+    expect(screen.queryByTestId('season-income-notes')).toBeNull();
   });
 
   it('shows the farm book amounts and gives no verdict while they are outside the margin', () => {
-    show([{ currency: 'YER', entries: 2, income: '90000.00', expense: '5000.00' }]);
+    show([
+      { currency: 'YER', entry_type: 'income', category: 'subsidy', amount: '90000.00' },
+      { currency: 'USD', entry_type: 'expense', category: 'fuel', amount: '5000.00' },
+    ]);
     expect(screen.queryByText('خاسر')).toBeNull();
     expect(screen.queryByText('رابح')).toBeNull();
-    const note = screen.getByTestId('season-farm-book-excluded').textContent ?? '';
-    expect(note).toMatch(/دخل .*90/);
-    expect(note).toMatch(/مصروف .*5/);
+    const note = screen.getByTestId('season-income-notes').textContent ?? '';
+    expect(note).toContain('دخل · دعم/منحة · 90000.00 YER');
+    expect(note).toContain('مصروف · وقود · 5000.00 USD');
     expect(screen.queryByText('صافي الهامش')).toBeNull();
   });
 
   it('says why there is no margin and still shows the amounts', () => {
-    show([{ currency: 'YER', entries: 1, income: '0.00', expense: '1000.00' }], {
+    show([{ currency: 'YER', entry_type: 'expense', category: 'labor', amount: '1000.00' }], {
       profitability: null,
       note_ar: 'سبب من الخادم',
     });
     expect(screen.getByText(/سبب من الخادم/)).toBeTruthy();
-    expect(screen.getByTestId('season-farm-book-excluded').textContent).toMatch(/مصروف .*1/);
+    expect(screen.getByTestId('season-income-notes').textContent).toContain('مصروف · عمالة · 1000.00 YER');
   });
 });

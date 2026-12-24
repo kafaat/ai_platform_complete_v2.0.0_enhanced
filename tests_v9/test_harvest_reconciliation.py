@@ -191,7 +191,7 @@ async def test_sales_replay_refunds_and_financial_conflicts(monkeypatch):
         "harvest_reversal_reason": "void",
     }
     assert await _book_sales(*args, refund) == ([], [])
-    with pytest.raises(HTTPException, match="sale_already_reversed"):
+    with pytest.raises(HTTPException, match="sale_posting_conflict"):
         await _book_sales(*args, sale)
     assert writer.await_count == 2
 
@@ -235,11 +235,11 @@ async def test_only_complete_recorded_sales_and_costs_have_a_margin(monkeypatch,
 @pytest.mark.parametrize(
     "book,operations,pending,spent,reason,amount",
     [
-        (1000, None, False, "0.00", None, 1000),
-        (None, 900, False, "0.00", None, 900),
-        (1000, 900, False, "0.00", "revenue_overlap", None),
-        (None, 900, True, "0.00", "unpriced_custody", None),
-        (None, None, False, "0.00", "missing_revenue", None),
+        (1000, None, False, "25.00", None, 1000),
+        (None, 900, False, "25.00", None, 900),
+        (1000, 900, False, "25.00", "revenue_overlap", None),
+        (None, 900, True, "25.00", "unpriced_custody", None),
+        (None, None, False, "25.00", "missing_revenue", None),
         (1000, None, False, "40.00", "book_expenses", None),
         (None, 900, False, "40.00", "book_expenses", None),
     ],
@@ -252,21 +252,22 @@ async def test_reports_never_invent_zero_or_double_count_income(
     conn = AsyncMock()
     conn.fetchrow.side_effect = [
         {"farm_id": "farm1", "field_id": "f1", "has_book": True},
-        dict(unpriced=int(pending), posted=1, sealed=True, typed=False),
     ]
+    conn.fetchval.return_value = pending
     rows = []
     for source, value in [("farm_ledger_entries", book), ("farm_revenue_records", operations)]:
         if value is not None:
             rows.append(dict(source=source, currency="YER", amount=value, invalid=False))
-    outside = {"currency": "YER", "entries": 1, "income": "25.00", "expense": spent}
-    conn.fetch.side_effect = [rows, [{"currency": "YER"}], [outside]]
+    outside = dict(source="book_excluded", currency="YER", amount=Decimal(spent), invalid=False)
+    outside |= dict(
+        entry_type="expense" if reason == "book_expenses" else "income", category="other"
+    )
+    conn.fetch.side_effect = [[*rows, outside], [{"currency": "YER"}]]
     user = UserSchema("u", TENANT, UserRole.OWNER, "owner")
     income = await report_income(conn, user, "s1")
     assert income.reason == reason and income.amount == amount
-    assert income.metadata["farm_book"]["totals"] == [outside]
-    # only a sale that is the margin's revenue is left out of what is outside it
-    counted = conn.fetch.await_args_list[2].args[3:]
-    assert counted == (("farm1", "f1", "YER") if book and not operations else (None, None, None))
+    (left_out,) = income.metadata["farm_book"]["excluded"]
+    assert (left_out["category"], left_out["amount"]) == ("other", spent)
     if reason:
         assert income.metadata["note_ar"]
 

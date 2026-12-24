@@ -4,10 +4,11 @@ import hashlib
 import json
 import os
 import uuid
-from dataclasses import dataclass, field, replace
-from datetime import date
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime
 from math import isfinite
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from core import farm_operations_ledger as ledger_core
 from fastapi import HTTPException
@@ -56,6 +57,12 @@ class BudgetLinesIn(BaseModel):
 
 class RevenueRecordIn(BaseModel):
     revenue_id: str | None = None
+    distinct_receipt_line: (
+        Annotated[str, Field(min_length=1, max_length=128, pattern=r"^\S+$")] | None
+    ) = None
+    distinct_from_receipt_line: (
+        Annotated[str, Field(min_length=1, max_length=128, pattern=r"^\S+$")] | None
+    ) = None
     season_id: str
     production_unit_id: str | None = None
     field_id: str | None = None
@@ -75,8 +82,52 @@ class RevenueRecordIn(BaseModel):
             self.revenue_id and self.revenue_id.strip().lower().startswith("rev_custody_")
         ):
             raise ValueError("reserved_harvest_revenue_source")
+        if (self.distinct_receipt_line is None) != (self.distinct_from_receipt_line is None):
+            raise ValueError("distinct_receipt_pair_required")
+        if self.distinct_receipt_line and (
+            not self.field_id or self.distinct_receipt_line == self.distinct_from_receipt_line
+        ):
+            raise ValueError("distinct_receipt_requires_field_and_new_reference")
         self.amount = checked_ledger_amount(self.amount, self.quantity, self.unit_price, "amount")
         return self
+
+    async def insert_args(self, conn, user, revenue_id):
+        """A second equal sum needs a separate receipt and access to the original farm."""
+        if self.distinct_receipt_line:
+            from core.authorization import Permission
+
+            from api.farm_scope import allowed_on_server_farm, require_server_farm_scope
+
+            await require_server_farm_scope(conn, user)
+            farm = await conn.fetchval(
+                """SELECT f.farm_id FROM seasons s JOIN fields f USING (tenant_id,field_id)
+                   WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.season_id=$3
+                     AND s.harvest_farm_id=f.farm_id FOR SHARE OF s,f""",
+                str(user.tenant_id),
+                self.field_id,
+                self.season_id,
+            )
+            if not farm or not allowed_on_server_farm(user, Permission.FINANCE_MANAGE, farm):
+                raise HTTPException(403, "farm_access_denied")
+        return (
+            revenue_id,
+            str(user.tenant_id),
+            self.season_id,
+            self.production_unit_id,
+            self.field_id,
+            self.revenue_date,
+            self.product_name,
+            self.quantity,
+            self.unit,
+            self.unit_price,
+            self.amount,
+            self.currency,
+            self.source,
+            self.notes,
+            user.user_id,
+            self.distinct_receipt_line,
+            self.distinct_from_receipt_line,
+        )
 
 
 def _validate_finance_request(value, handler):
@@ -178,36 +229,6 @@ def _book_policy(tenant_id: str) -> tuple[_BookPolicy | None, str | None]:
     return policy, hashlib.sha256(scoped.encode()).hexdigest()
 
 
-async def season_book_totals(conn, tenant_id: str, season_id: str, counted_sales=None) -> list:
-    """The season's farm-book money that is in no margin, per currency.
-
-    ``counted_sales``: the farm, field and currency whose harvest sales are already the margin's
-    revenue.
-    An expense in the book may repeat a row of the operations ledger and nothing links the two, so
-    it is neither added nor left unsaid.
-    """
-    rows = await conn.fetch(
-        """SELECT e.currency, count(*)::int AS entries,
-                  coalesce(sum(e.amount) FILTER (WHERE e.entry_type='income'), 0.00) AS income,
-                  coalesce(sum(e.amount) FILTER (WHERE e.entry_type='expense'), 0.00) AS expense
-             FROM farm_ledger_entries e
-            WHERE e.tenant_id=$1::uuid AND e.season_id=$2 AND e.sync_status='synced'
-              AND e.entry_type IN ('income', 'expense') AND e.reverses_entry_id IS NULL
-              AND NOT EXISTS (SELECT 1 FROM farm_ledger_entries r
-                              WHERE r.tenant_id=e.tenant_id AND r.reverses_entry_id=e.entry_id
-                                AND r.sync_status='synced')
-              AND (e.entry_type='income' AND e.category='harvest_sale'
-                   AND e.farm_id=$3 AND e.field_id=$4 AND e.currency=$5) IS NOT TRUE
-            GROUP BY e.currency ORDER BY e.currency""",
-        tenant_id,
-        season_id,
-        *(counted_sales or (None, None, None)),
-    )
-    return [
-        {**r, "income": str(r["income"]), "expense": str(r["expense"])} for r in map(dict, rows)
-    ]
-
-
 async def booked_expenses(conn, tenant_id: str, *, field_id: str, season_id: str) -> dict:
     # Each posted expense contributes exactly once in one statement snapshot.
     # No classification by substring, estimated price, amount or payment method.
@@ -298,19 +319,41 @@ _INCOME_NOTES = {
 }
 
 
+def _accounting_day(timezone):
+    # A farm's civil entries and its completed costs share a single cut-off.
+    # Older farms with no usable IANA zone retain their UTC reporting calendar.
+    try:
+        zone = ZoneInfo(timezone) if timezone else UTC
+    except (ValueError, ZoneInfoNotFoundError):
+        zone = UTC
+    return datetime.now(zone).date()
+
+
 @dataclass(frozen=True)
 class SeasonIncome:
     currency: str | None
     amount: float | None = None
     source: str | None = None
     reason: str | None = None
-    outside: list = field(default_factory=list)  # season_book_totals
-    unpriced_sales: int = 0
+    excluded_currencies: tuple[str, ...] = ()
+    excluded_entries: tuple[dict, ...] = ()
+    custody_review_pending: bool = False
+    reversed_custody: bool = False
+    as_of: date | None = None
+
+    async def costs(self, conn, tenant, season):
+        budget, actual = await ledger_core.fetch_budget_and_actual(
+            conn, tenant, season, self.currency, as_of=self.as_of
+        )
+        unpriced = await ledger_core.fetch_unpriced_work(
+            conn, tenant, season, self.currency, as_of=self.as_of
+        )
+        return budget, actual, unpriced
 
     def with_costs(self, actuals, unpriced):
         if self.reason or (actuals and not any(unpriced)):
             return self
-        return replace(self, amount=None, source=None, reason="incomplete_costs")
+        return replace(self, amount=None, reason="incomplete_costs")
 
     def profitability(self, season_id, actuals, yield_quantity=None, unit=None):
         from core.farm_costing import compute_profitability
@@ -328,45 +371,58 @@ class SeasonIncome:
 
     def verdict(self, state: dict) -> dict:
         """No profit or loss is stated while money of the season is outside the margin."""
-        return {**state, "profitability_status": None} if self.outside else state
+        outside = any(e["entry_type"] in ("income", "expense") for e in self.excluded_entries)
+        return {**state, "profitability_status": None} if outside else state
 
     @property
     def metadata(self):
-        book = {"farm_book": {"included_in_profitability": False, "totals": self.outside}}
-        if self.unpriced_sales:
-            book["unpriced_custody_sales"] = self.unpriced_sales
-        if self.reason:
-            return {"reason": self.reason, "note_ar": _INCOME_NOTES[self.reason], **book}
-        return {"revenue_source": self.source, **book}
+        status = (
+            {"reason": self.reason, "note_ar": _INCOME_NOTES[self.reason]}
+            if self.reason
+            else {"revenue_source": self.source}
+        )
+        return {
+            **status,
+            "farm_book": {"excluded": list(self.excluded_entries)},
+            "excluded_currencies": list(self.excluded_currencies),
+            "custody_review_pending": self.custody_review_pending,
+            "reversed_custody": self.reversed_custody,
+        }
 
 
 # The mobile book's "harvest_sale" is income on the sale date (cash or credit).
 # A collection of credit is a payment, never new income. Refunds are append-only.
 # There is no shared identity across the two ledgers. Never sum them or infer a match.
+# Every other entry of the season, whatever field it names, is stated beside the margin.
 _BOOK_SALES = """
-    SELECT 'farm_ledger_entries' AS source, e.currency, sum(e.amount) AS amount,
-           bool_or(e.sync_status <> 'synced' OR e.occurred_on > CURRENT_DATE
+    SELECT CASE WHEN e.entry_type='income' AND e.category='harvest_sale'
+                  AND e.direction='inflow' AND e.farm_id=$3 AND e.field_id=$4
+                 THEN 'farm_ledger_entries' ELSE 'book_excluded' END AS source,
+           e.currency, sum(e.amount) AS amount,sum(e.amount)::text AS amount_text,
+           e.entry_type,e.category,count(*) AS entries,
+           bool_or(e.sync_status <> 'synced' OR e.occurred_on > $5::date
                    OR nullif(btrim(e.created_by),'') IS NULL OR e.settles_entry_id IS NOT NULL
                    OR e.currency !~ '^[A-Z]{3}$' OR r.entry_id IS NOT NULL) AS invalid
       FROM farm_ledger_entries e
       LEFT JOIN farm_ledger_entries r ON r.tenant_id=e.tenant_id AND r.reverses_entry_id=e.entry_id
-     WHERE e.tenant_id=$1::uuid AND e.season_id=$2 AND e.farm_id=$3 AND e.field_id=$4
-       AND e.entry_type='income' AND e.category='harvest_sale' AND e.direction='inflow'
+     WHERE e.tenant_id=$1::uuid AND e.season_id=$2
        AND e.reverses_entry_id IS NULL
        AND NOT (r.entry_id IS NOT NULL AND r.sync_status='synced'
-            AND r.entry_type='income' AND r.amount=e.amount AND r.currency=e.currency
+            AND r.entry_type=e.entry_type AND r.amount=e.amount AND r.currency=e.currency
             AND r.season_id IS NOT DISTINCT FROM e.season_id
             AND r.farm_id IS NOT DISTINCT FROM e.farm_id AND r.field_id IS NOT DISTINCT FROM e.field_id
-            AND r.occurred_on BETWEEN e.occurred_on AND CURRENT_DATE)
-     GROUP BY e.currency
+            AND r.occurred_on BETWEEN e.occurred_on AND $5::date)
+     GROUP BY 1, e.currency, e.entry_type, e.category
 """
 _OPERATIONAL_REVENUE = """
     SELECT 'farm_revenue_records' AS source, upper(trim(currency)) AS currency,
-           sum(amount) AS amount,
-           bool_or(revenue_date > CURRENT_DATE OR amount < 0 OR upper(trim(currency)) !~ '^[A-Z]{3}$'
+           sum(amount) AS amount, NULL::text AS amount_text,NULL::text AS entry_type,NULL::text AS category,count(*) AS entries,
+           bool_or(revenue_date > CASE WHEN custody_event_id IS NULL THEN $5::date
+                                     ELSE greatest($5::date,(now() AT TIME ZONE 'UTC')::date) END OR amount < 0 OR upper(trim(currency)) !~ '^[A-Z]{3}$'
                    OR (field_id IS NOT NULL AND $4::text IS NOT NULL AND field_id <> $4)) AS invalid
       FROM farm_revenue_records
      WHERE tenant_id=$1::uuid AND season_id=$2 AND ($3::text IS NULL OR $3 <> '')
+       AND harvest_reversal_ref IS NULL
      GROUP BY upper(trim(currency))
 """
 
@@ -380,14 +436,25 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
     tenant = str(user.tenant_id)
     await require_server_farm_scope(conn, user)
     scope = await conn.fetchrow(
-        """SELECT f.farm_id,s.field_id,to_regclass('farm_ledger_entries') IS NOT NULL AS has_book
+        """WITH scope AS (
+           SELECT f.farm_id,s.field_id,to_regclass('farm_ledger_entries') IS NOT NULL AS has_book, s.harvest_digest IS NOT NULL AS sealed
              FROM seasons s JOIN fields f USING(tenant_id,field_id)
             WHERE s.tenant_id=$1::uuid AND s.season_id=$2
               AND (s.harvest_digest IS NULL OR s.harvest_farm_id=f.farm_id)
             UNION ALL
-           SELECT p.farm_id,NULL,false FROM farm_season_projects p
+           SELECT p.farm_id,NULL,to_regclass('farm_ledger_entries') IS NOT NULL,false
+             FROM farm_season_projects p
             WHERE p.tenant_id=$1::uuid AND p.season_id=$2
-              AND NOT EXISTS (SELECT 1 FROM seasons s WHERE s.tenant_id=p.tenant_id AND s.season_id=p.season_id)""",
+              AND NOT EXISTS (SELECT 1 FROM seasons s WHERE s.tenant_id=p.tenant_id AND s.season_id=p.season_id)
+           )
+           SELECT scope.*, to_regclass('farms') IS NOT NULL AS has_farms,
+                  EXISTS(SELECT 1 FROM farm_revenue_records r WHERE r.tenant_id=$1::uuid
+                      AND r.season_id=$2 AND r.harvest_reversal_ref IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM farm_revenue_records newer
+                         WHERE newer.tenant_id=r.tenant_id
+                           AND newer.harvest_supersedes_line=r.harvest_receipt_line)
+                  ) AS reversed_custody
+             FROM scope""",
         tenant,
         season_id,
     )
@@ -397,50 +464,81 @@ async def report_income(conn, user, season_id, requested=None, *, field_id=None)
     if not allowed_on_stored_farm(user, Permission.ANALYTICS_VIEW, farm):
         raise HTTPException(403, "farm_access_denied")
     query = _OPERATIONAL_REVENUE
-    if farm and scope["field_id"] and scope["has_book"]:
+    if scope["has_book"]:
         query += " UNION ALL " + _BOOK_SALES
-    rows = await conn.fetch(query, tenant, season_id, farm, scope["field_id"])
+    timezone = None
+    if farm and scope.get("has_farms"):
+        timezone = await conn.fetchval(
+            """SELECT to_jsonb(f)->>'timezone' FROM farms f
+                WHERE f.tenant_id=$1::uuid AND f.farm_id=$2""",
+            tenant,
+            farm,
+        )
+    as_of = _accounting_day(timezone)
+    all_rows = await conn.fetch(query, tenant, season_id, farm, scope["field_id"], as_of)
+    rows = [r for r in all_rows if r["source"] != "book_excluded"]
     currencies = await conn.fetch(ledger_core.SEASON_CURRENCIES_SQL, tenant, season_id)
-    cur = ledger_core.resolve_report_currency(
-        [r["currency"] for r in [*currencies, *rows]], requested
-    )
-    # A sealed season's sales are priced one by one, so one left without a receipt withholds the
-    # margin. Before the seal, or while the income is typed by hand, nobody posts receipts and the
-    # number of sales without one is only stated.
-    sales = await conn.fetchrow(
-        """SELECT count(*) FILTER (WHERE r.revenue_id IS NULL) AS unpriced,
-                  count(r.revenue_id) AS posted, bool_or(s.harvest_digest IS NOT NULL) AS sealed,
-                  EXISTS (SELECT 1 FROM farm_revenue_records m WHERE m.tenant_id=$1::uuid
-                             AND m.season_id=$2 AND m.custody_event_id IS NULL) AS typed
-             FROM harvest_lots l JOIN custody_chain_events e USING(tenant_id,harvest_lot_id)
-             JOIN seasons s USING(tenant_id,season_id,field_id)
-             LEFT JOIN LATERAL (SELECT p.revenue_id FROM farm_revenue_records p
-                WHERE p.tenant_id=l.tenant_id AND p.season_id=l.season_id AND p.field_id=l.field_id
-                  AND p.custody_event_id=e.custody_event_id LIMIT 1) r ON true
-            WHERE l.tenant_id=$1::uuid AND l.season_id=$2 AND l.field_id=$3
-              AND e.event_type='sales'""",
+    codes = {
+        c for row in [*currencies, *rows] if (c := ledger_core.normalize_currency(row["currency"]))
+    }
+    try:
+        cur = ledger_core.resolve_report_currency(codes, requested)
+    except ledger_core.MixedCurrencyError as exc:
+        exc.farm_book = {"excluded": list(_excluded_book(all_rows, None))}
+        raise
+    pending = await conn.fetchval(
+        """SELECT EXISTS (
+              SELECT 1 FROM harvest_lots l JOIN custody_chain_events e USING(tenant_id,harvest_lot_id)
+               WHERE l.tenant_id=$1::uuid AND l.season_id=$2 AND l.field_id=$3 AND e.event_type='sales'
+                 AND NOT EXISTS (SELECT 1 FROM farm_revenue_records r
+                   WHERE r.tenant_id=l.tenant_id AND r.season_id=l.season_id AND r.field_id=l.field_id
+                     AND to_jsonb(r)->>'custody_event_id'=e.custody_event_id::text)
+           )""",
         tenant,
         season_id,
         scope["field_id"],
     )
-    pending = sales["unpriced"] and sales["sealed"] and (sales["posted"] or not sales["typed"])
+    # Existing manual reports must keep their historical coverage while unsealed.
+    # A seal, however, commits the reviewer to resolving every custody sale.
+    result = SeasonIncome(
+        cur,
+        excluded_currencies=tuple(
+            sorted((codes | {r["currency"] for r in all_rows if r["currency"]}) - {cur})
+        ),
+        excluded_entries=_excluded_book(all_rows, cur),
+        custody_review_pending=bool(pending),
+        reversed_custody=bool(scope.get("reversed_custody")),
+        as_of=as_of,
+    )
+    if pending and scope.get("sealed", True):
+        return replace(result, reason="unpriced_custody")
     selected = [r for r in rows if r["currency"] == cur]
-    income = SeasonIncome(cur, unpriced_sales=sales["unpriced"])
-    if pending:
-        income = replace(income, reason="unpriced_custody")
-    elif len({r["source"] for r in rows}) > 1:
-        income = replace(income, reason="revenue_overlap")
-    elif not selected:
-        income = replace(income, reason="missing_revenue")
-    elif selected[0]["invalid"] or not isfinite(selected[0]["amount"]):
-        income = replace(income, reason="unverified_income")
-    else:
-        amount, source = float(selected[0]["amount"]), selected[0]["source"]
-        income = replace(income, amount=amount, source=source)
-    counted = None
-    if income.source == "farm_ledger_entries":
-        counted = (farm, scope["field_id"], cur)
-    outside = await season_book_totals(conn, tenant, season_id, counted)
-    if income.reason is None and any(float(t["expense"]) for t in outside):
-        income = replace(income, amount=None, source=None, reason="book_expenses")
-    return replace(income, outside=outside)
+    if len({r["source"] for r in selected}) > 1:
+        return replace(result, reason="revenue_overlap")
+    if not selected:
+        return replace(result, reason="missing_revenue")
+    row = selected[0]
+    if row["invalid"] or not isfinite(row["amount"]):
+        return replace(result, reason="unverified_income")
+    # An expense in the book may repeat a row of the operations ledger and nothing links the two,
+    # so it is neither added to the cost nor left out of a margin that looks complete.
+    if any(e["entry_type"] == "expense" for e in result.excluded_entries):
+        return replace(result, reason="book_expenses")
+    return replace(result, amount=float(row["amount"]), source=row["source"])
+
+
+def _excluded_book(rows, cur):
+    """Report side amounts without adding expenses, subsidies or credit payments to sale income."""
+    return tuple(
+        {
+            "currency": r["currency"],
+            "entry_type": r.get("entry_type"),
+            "category": r.get("category"),
+            "entries": r.get("entries"),
+            "amount": r.get("amount_text") or str(r["amount"]),
+            "reason": "other_currency" if r["currency"] != cur else "outside_harvest_sales",
+        }
+        for r in rows
+        if r["source"] == "book_excluded"
+        or (r["source"] == "farm_ledger_entries" and r["currency"] != cur)
+    )

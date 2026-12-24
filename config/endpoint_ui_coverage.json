@@ -1611,6 +1611,11 @@
       "evidence": "/api/v1/fields"
     },
     {
+      "endpoint": "/api/v1/fields/{field_id}/seasons/{season_id}/harvest-reconciliation",
+      "audience": "farmer",
+      "evidence": "/harvest-reconciliation"
+    },
+    {
       "endpoint": "/api/v1/fields/{field_id}/seasons/{season_id}/state",
       "audience": "farmer",
       "evidence": "/api/v1/fields"

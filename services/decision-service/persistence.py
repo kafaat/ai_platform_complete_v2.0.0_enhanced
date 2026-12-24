@@ -851,8 +851,11 @@ async def _reconcile_harvest_receipt(
                 or Decimal(str(row["predicted_yield_t_ha"])) != forecast
             ):
                 raise ValueError("existing_outcome_labels_unverified")
-            if completed is None:
-                completed = row
+            if completed is not None:
+                # A verified delivery cannot choose between earlier measurements
+                # or silently bind just the newest one to this harvest.
+                raise ValueError("ambiguous_outcome")
+            completed = row
     if completed is not None:
         if completed["season_id"] is None:
             await conn.execute(
@@ -886,10 +889,11 @@ async def persist_recommendation_outcome(*, tenant_id: str, payload: Any) -> dic
             metadata = dict(payload.metadata or {})
             idem = payload.idempotency_key or metadata.get("idempotency_key")
             request_hash = _recommendation_outcome_request_hash(payload)
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtext($1))",
-                f"reco-outcome:{tenant_id}:{payload.recommendation_id}",
-            )
+            if payload.recommendation_id is not None:
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext($1))",
+                    f"reco-outcome:{tenant_id}:{payload.recommendation_id}",
+                )
             if metadata.get("source") == "verified_harvest":
                 observed = await _reconcile_harvest_receipt(
                     conn, tenant_id, payload, metadata, idem, request_hash

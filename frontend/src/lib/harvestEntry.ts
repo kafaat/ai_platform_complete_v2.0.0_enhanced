@@ -22,12 +22,15 @@ export function remainingKg(s: HarvestReview, lot: Lot) {
   return (Math.round(lot.quantity_kg * 100) - sold) / 100;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
 const inSeason = (s: HarvestReview, date: string) => !!s.sowing_date && date >= s.sowing_date &&
   date <= today() && (!s.season_end || date <= s.season_end);
 
 export function readyToSeal(s: HarvestReview) {
-  return s.lots.length > 0 && s.lots.every(l => l.weighed && l.crop === s.crops[0] &&
+  return (s.sealed || !s.unassigned_lot_ids?.length) && s.lots.length > 0 && s.lots.every(l => l.weighed && l.crop === s.crops[0] &&
     inSeason(s, l.harvest_date) && remainingKg(s, l) >= 0);
 }
 
@@ -75,7 +78,7 @@ export function prepare(s: HarvestReview, action: Action, form: FormData): Comma
   if (action.kind === 'post' || action.kind === 'reverse') {
     const { sale } = action;
     const receipt_line = get('ref');
-    if (!s.ledger_enabled || (sale.status === 'posted') !== (action.kind === 'reverse') ||
+    if (!s.ledger_enabled || (action.kind === 'post' ? sale.status !== 'unpriced' && sale.status !== 'reversed' : sale.status !== 'posted') ||
         !/^\S{1,128}$/.test(receipt_line) || receipt_line === sale.receipt_line) {
       throw new Error('تحقق من حالة البيع وأدخل مرجع سطر جديداً بلا مسافات.');
     }
@@ -83,11 +86,17 @@ export function prepare(s: HarvestReview, action: Action, form: FormData): Comma
     if (action.kind === 'post') {
       const currency = get('currency').toUpperCase();
       if (!/^[A-Z]{3}$/.test(currency)) throw new Error('أدخل رمز العملة من ثلاثة أحرف إنجليزية.');
-      body.sales = [{ ...item, currency, unit_price: decimal(get('price')) }];
+      const manual = get('manual');
+      if (manual && (sale.status !== 'unpriced' || !/^\S{1,128}$/.test(manual))) {
+        throw new Error('تحقق من معرّف الإيراد اليدوي.');
+      }
+      body.sales = [{ ...item, currency, unit_price: decimal(get('price')),
+        ...(manual && { manual_revenue_id: manual }),
+        ...(sale.status === 'reversed' && { replaces_receipt_line: sale.receipt_line! }) }];
     } else {
       const reason = get('reason');
       if (!reason || reason.length > 500) throw new Error('أدخل سبب عكس الإيراد.');
-      body.reversals = [{ ...item, reason }];
+      body.reversals = [{ ...item, reason, posted_receipt_line: sale.receipt_line! }];
     }
   }
   return { kind: 'reconcile', body };

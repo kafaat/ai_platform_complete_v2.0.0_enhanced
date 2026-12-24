@@ -157,7 +157,7 @@ class World:
             uuid4().hex,
             self.tenant,
             self.season,
-            _day(2),
+            _day(3),
             amount,
             currency,
         )
@@ -284,34 +284,31 @@ async def _status(call):
 
 
 async def test_an_answer_is_kept_without_a_season_when_the_season_cannot_be_proved(world):
-    """A tap or a yield is never lost over a season nobody can prove. It teaches nothing."""
-    early = await world.advice(issued=160)
-    moved = await world.advice(farm="farm-before")
-    for rec, reason in ((early, "season_issuance_unverified"), (moved, "field_moved_farm")):
-        saved = await world.answer(rec, accepted=True, farm_id="an-old-phone")
-        assert saved["season_id"] is None and saved["season_unverified_reason"] == reason
-        (row,) = await world.stored(rec)
-        assert row["season_id"] is None
-    assert (await world.stored(moved))[0]["farm_id"] == "farm-before"
+    """A tap or a yield is never lost over a season nobody can prove. It teaches nothing.
 
-    unknown = f"rec_{uuid4().hex}"
-    assert (await world.answer(unknown, accepted=True))["season_id"] is None
-    assert len(await world.stored(unknown)) == 1
-    typed = await world.answer(None, actual_yield_t_ha=4.1, season_id=world.season)
-    assert typed["season_id"] is None and typed["season_binding_source"] == "unverified"
+    The phone sends back the season and farm it read from the recommendation: repeating our own
+    record is not a claim."""
 
-    for change, reason in (
-        ("sowing_date=NULL", "season_issuance_unverified"),
-        ("crops='[]'", "season_crops_missing"),
-        ("""crops='["barley"]'""", "season_crop_mismatch"),
-    ):
+    async def kept(rec, **values):
+        saved = await world.answer(rec, accepted=True, **values)
+        assert (saved["season_id"], saved["season_binding_source"]) == (None, "observation_only")
+        assert saved["predicted_yield_t_ha"] is None and not saved["matured_within_lag"]
+        assert [r["season_id"] for r in await world.stored(rec)] == [None]
+
+    echo = {"season_id": world.season, "farm_id": world.farm}
+    await kept(await world.advice(issued=160), **echo)
+    await kept(await world.advice(farm="farm-before"), farm_id="farm-before")
+    await kept(f"rec_{uuid4().hex}")
+    for change in ("sowing_date=NULL", "crops='[]'", """crops='["barley"]'"""):
         async with world.undone():
             await world.db.execute(f"UPDATE seasons SET {change} WHERE season_id=$1", world.season)
-            saved = await world.answer(await world.advice(), accepted=True)
-            assert saved["season_id"] is None and saved["season_unverified_reason"] == reason
+            await kept(await world.advice(), **echo)
 
-    proved = await world.answer(await world.advice(), accepted=True)
+    typed = await world.answer(None, actual_yield_t_ha=4.1, season_id=world.season)
+    assert typed["season_id"] == world.season and not typed["matured_within_lag"]
+    proved = await world.answer(await world.advice(), accepted=True, **echo)
     assert proved["season_id"] == world.season
+    assert proved["season_binding_source"] == "recommendation_provenance"
 
 
 async def test_a_season_named_against_the_records_is_refused(world):
@@ -319,26 +316,32 @@ async def test_a_season_named_against_the_records_is_refused(world):
     assert await _status(world.answer(await world.advice(), season_id="other")) == 422
     loose = await world.advice(season=None)
     assert await _status(world.answer(loose, season_id="nowhere")) == 422
+    assert await _status(world.answer(loose, farm_id="another-farm")) == 422
     assert await world.stored(loose) == []
 
 
 async def test_older_outcome_rows_replay_and_complete_without_being_moved(world):
     await world.add_season("other", 400, 300, "closed")
-    twice = await world.advice()
-    await world.old_outcome(twice)
-    await world.old_outcome(twice)
-    assert (await world.answer(twice, accepted=True))["season_repaired"]
+    once, twice = await world.advice(), await world.advice()
+    for rec in (once, twice, twice):
+        await world.old_outcome(rec)
+    assert (await world.answer(once, accepted=True))["season_repaired"]
+    assert [r["season_id"] for r in await world.stored(once)] == [world.season]
     assert (await world.answer(twice, accepted=True))["replayed"]
-    assert len(await world.stored(twice)) == 2
+    assert [r["season_id"] for r in await world.stored(twice)] == [None, None]
+    assert await _status(world.answer(twice, actual_yield_t_ha=4.2)) == 409
 
     for season in ("other", "موسم ٢٠٢٦"):
         rec = await world.advice(season=None)
-        await world.old_outcome(rec, season_id=season, farm_id="farm-before")
+        await world.old_outcome(rec, season_id=season)
         saved = await world.answer(rec, actual_yield_t_ha=4.2, accepted=True)
-        assert saved["completed_pending"] and saved["season_id"] == season
+        assert saved["completed_pending"] and saved["season_id"] is None
         (row,) = await world.stored(rec)
-        assert (row["season_id"], row["farm_id"], row["actual"]) == (season, "farm-before", 4.2)
-        assert row["matured_within_lag"] is False
+        assert (row["season_id"], row["actual"], row["matured_within_lag"]) == (None, 4.2, False)
+
+    old = await world.advice(season=None)
+    await world.old_outcome(old, farm_id="farm-before")
+    assert await _status(world.answer(old, actual_yield_t_ha=4.2)) == 409
 
 
 async def test_a_yield_reported_earlier_never_blocks_the_weighed_harvest(world):
@@ -406,19 +409,22 @@ async def test_a_reversed_sale_can_be_posted_again_and_counts_once(world):
     lot = await world.lot()
     event = await world.custody(lot, "sales", 100, 3)
     await world.cost(300)
-    wrong, right = _sale(event, "inv-1"), _sale(event, "inv-2", "13")
+    wrong = _sale(event, "inv-1")
+    right = {**_sale(event, "inv-2", "13"), "replaces_receipt_line": "inv-1"}
     await world.seal(lot, sales=[wrong])
     undo = {"custody_event_id": event, "receipt_line": "cr-1", "reason": "wrong price"}
     assert (await world.seal(lot, reversals=[undo]))["reversed_sales"] == [event]
     assert await _status(world.seal(lot, sales=[wrong])) == 409
+    unnamed = _sale(event, "inv-2", "13")
+    assert await _status(world.seal(lot, sales=[unnamed])) == 409
 
     result = await world.seal(lot, sales=[right])
     assert result["posted_sales"] == [event] and result["economics"]["gross_margin"] == 1000
     assert result["economics"]["sales"] == 1 and result["economics"]["reversed"] == 0
     assert (await world.seal(lot, sales=[right]))["replayed"]
-    assert (await world.seal(lot, reversals=[undo]))["replayed"]
+    assert await _status(world.seal(lot, reversals=[undo])) == 409, "an old draft"
     assert (await world.profit())["profitability"]["gross_margin"] == 1000
-    again = {**undo, "receipt_line": "cr-2"}
+    again = {**undo, "receipt_line": "cr-2", "posted_receipt_line": "inv-2"}
     assert (await world.seal(lot, reversals=[again]))["reversed_sales"] == [event]
 
 
@@ -429,9 +435,14 @@ async def test_income_typed_by_hand_is_not_lost_or_posted_twice(world):
     await world.income(1200)
     report = await world.profit()
     assert report["profitability"]["gross_margin"] == 900
-    assert report["unpriced_custody_sales"] == 1
+    assert report["custody_review_pending"]
     assert await _status(world.seal(lot, sales=[_sale(event, "inv-1")])) == 409
     await world.seal(lot)
+    assert (await world.profit())["reason"] == "unpriced_custody"
+    typed = await world.db.fetchval(
+        "SELECT revenue_id FROM farm_revenue_records WHERE season_id=$1", world.season
+    )
+    await world.seal(lot, sales=[{**_sale(event, "inv-1"), "manual_revenue_id": typed}])
     assert (await world.profit())["profitability"]["gross_margin"] == 900
 
 
@@ -451,8 +462,8 @@ async def test_book_sales_in_another_currency_are_stated(world):
     await world.book_sale(50, "USD")
     report = await world.profit("YER")
     assert report["profitability"]["gross_margin"] == 1300
-    (left_out,) = report["farm_book"]["totals"]
-    assert (left_out["currency"], float(left_out["income"])) == ("USD", 50)
+    (left_out,) = report["farm_book"]["excluded"]
+    assert (left_out["currency"], float(left_out["amount"])) == ("USD", 50)
 
 
 async def test_a_next_season_sown_before_the_last_lot_does_not_break_the_seal(world):
@@ -460,7 +471,7 @@ async def test_a_next_season_sown_before_the_last_lot_does_not_break_the_seal(wo
     from api.season_models import SeasonCreateRequest
 
     await world.seal(await world.lot())
-    for sown, ends in ((12, None), (9, _day(10))):
+    for sown, ends in ((12, _day(10)), (9, _day(10))):
         async with world.undone():
             request = SeasonCreateRequest(crops=["maize"], sowing_date=_day(sown).isoformat())
             await fields.create_season(world.field, request, None, user=world.owner)
@@ -471,7 +482,7 @@ async def test_a_next_season_sown_before_the_last_lot_does_not_break_the_seal(wo
 
 
 async def test_only_a_finished_result_sends_other_seasons_back_for_evaluation(world):
-    from api.learning_feedback import defer_season_refresh, process_season_closed_event
+    from api.learning_feedback import process_season_closed_event
 
     async def finished(season):
         await world.db.execute(
@@ -510,10 +521,7 @@ async def test_only_a_finished_result_sends_other_seasons_back_for_evaluation(wo
     await world.answer(await world.advice(), accepted=True)
     assert await queue() == []
     await finished("s3")
-    waiting = await queue()
-    assert sorted(waiting) == ["s1", "s2"]
-    await defer_season_refresh(world.db, tenant_id=world.tenant)
-    assert await queue() == waiting[::-1]
+    assert sorted(await queue()) == ["s1", "s2"]
 
 
 async def test_a_partial_sale_leaves_the_rest_of_the_lot_and_of_its_listing_for_sale(world):
@@ -642,26 +650,17 @@ async def test_one_failing_season_is_reported_and_does_not_hold_the_others(world
             age,
         )
 
-    async def process(conn, *, tenant_id):
-        season = await conn.fetchval(
-            """SELECT season_id FROM season_learning_refresh_requests
-                WHERE tenant_id=$1::uuid AND request_id IS NOT NULL ORDER BY queued_at LIMIT 1""",
-            tenant_id,
-        )
-        if season == "bad":
-            raise ValueError("SEASON_REFRESH_HEAD_MISSING")
-        if season:
-            await conn.execute(
-                """UPDATE season_learning_refresh_requests SET request_id=NULL, queued_at=NULL
-                    WHERE season_id=$1""",
-                season,
-            )
-        return season
+    project = learning_feedback.process_season_closed_event
 
-    monkeypatch.setattr(learning_feedback, "process_pending_season_refresh", process)
+    async def write(conn, **values):
+        if values["season_id"] == "bad":
+            raise ValueError("SEASON_REFRESH_HEAD_MISSING")
+        return await project(conn, **values)
+
+    monkeypatch.setattr(learning_feedback, "process_season_closed_event", write)
     pool = SimpleNamespace(acquire=connection)
     for _ in range(2):
-        with pytest.raises(RuntimeError, match="deferred for 1 tenant"):
+        with pytest.raises(RuntimeError, match="deferred for 1 attempt"):
             await scheduler.run_season_learning_refresh(pool)
     left = await world.db.fetch(
         "SELECT season_id FROM season_learning_refresh_requests WHERE request_id IS NOT NULL"

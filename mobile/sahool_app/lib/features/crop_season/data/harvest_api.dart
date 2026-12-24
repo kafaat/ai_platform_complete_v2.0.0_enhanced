@@ -2,6 +2,7 @@ import 'package:sahool_app/core/network/api_client.dart';
 import 'package:sahool_app/core/network/idempotency.dart';
 import 'package:sahool_app/core/network/response_shape.dart';
 import 'package:sahool_app/core/utils/formatters.dart';
+import 'package:sahool_app/features/farm_book/presentation/farm_book_text.dart';
 
 import 'season_models.dart';
 
@@ -123,6 +124,9 @@ class HarvestReview {
   HarvestReview._(this.api, HarvestRow s)
     : lots = asJsonList(s['lots']),
       sales = asJsonList(s['sales']),
+      unassigned = (s['unassigned_lot_ids'] as List? ?? const [])
+          .map(_id)
+          .toList(),
       start = _day(s['sowing_date']),
       end = s['season_end'] == null ? null : _day(s['season_end']),
       fieldArea = s['area_ha'] == null ? null : _positive(s['area_ha']),
@@ -165,6 +169,7 @@ class HarvestReview {
 
   final HarvestApi api;
   final List<HarvestRow> lots, sales;
+  final List<String> unassigned;
   final String start;
   final String? end;
   final num? fieldArea, area;
@@ -175,7 +180,7 @@ class HarvestReview {
   bool inSeason(String date) =>
       date.compareTo(start) >= 0 &&
       (end == null || date.compareTo(end!) <= 0) &&
-      date.compareTo(isoDay(DateTime.now().toUtc())) <= 0;
+      date.compareTo(isoDay(DateTime.now())) <= 0;
   Iterable<HarvestRow> salesFor(HarvestRow lot) =>
       sales.where((e) => e['harvest_lot_id'] == lot['harvest_lot_id']);
   // Financial reversals never return stock. Reservations are checked by the server.
@@ -194,6 +199,7 @@ class HarvestReview {
       remaining(lot) > 0;
   int get total100 => lots.fold<int>(0, (n, l) => n + _kg100(l['quantity_kg']));
   bool get ready =>
+      (sealed || unassigned.isEmpty) &&
       lots.isNotEmpty &&
       fieldArea != null &&
       lots.every((l) => l['weighed'] == true && remaining(l) >= 0);
@@ -271,6 +277,7 @@ class HarvestReview {
     required String harvestedArea,
     HarvestRow? sale,
     String reference = '',
+    String manualRevenue = '',
     String price = '',
     String currency = '',
     String reason = '',
@@ -304,6 +311,17 @@ class HarvestReview {
       summary +=
           '\n${sale['harvest_lot_id']} · بيع ${sale['custody_event_id']} · ${sale['quantity_kg']} كغ · $ref';
       if (sale['status'] != 'posted') {
+        final manual = manualRevenue.trim();
+        final replacing = sale['status'] == 'reversed';
+        _check(
+          manual.isEmpty ||
+              (!replacing && RegExp(r'^\S{1,128}$').hasMatch(manual)),
+          'تحقق من معرّف الإيراد اليدوي.',
+        );
+        if (replacing) summary += '\nتصحيح إيصال ${sale['receipt_line']}';
+        if (manual.isNotEmpty) {
+          summary += '\nربط بالقيد اليدوي $manual دون إضافة إيراد ثانٍ';
+        }
         final code = currency.trim().toUpperCase();
         final unit = _decimal(price);
         _check(
@@ -311,7 +329,13 @@ class HarvestReview {
           'أدخل رمز العملة من ثلاثة أحرف إنجليزية.',
         );
         body['sales'] = [
-          {...line, 'unit_price': unit, 'currency': code},
+          {
+            ...line,
+            'unit_price': unit,
+            'currency': code,
+            if (replacing) 'replaces_receipt_line': sale['receipt_line'],
+            if (manual.isNotEmpty) 'manual_revenue_id': manual,
+          },
         ];
         summary += '\n$unit $code لكل كغ';
       } else {
@@ -320,7 +344,11 @@ class HarvestReview {
           'أدخل سبب عكس الإيراد.',
         );
         body['reversals'] = [
-          {...line, 'reason': reason.trim()},
+          {
+            ...line,
+            'posted_receipt_line': sale['receipt_line'],
+            'reason': reason.trim(),
+          },
         ];
         summary += '\nعكس الإيراد دون إعادة الكمية للمخزون. ${reason.trim()}';
       }
@@ -409,6 +437,32 @@ class HarvestWrite {
         : reverse
         ? 'عُكس الإيراد. '
         : 'قُيّد الإيصال. ';
-    return '$detailالغلة المثبتة ${_positive(r['actual_yield_t_ha'])} طن/هكتار.';
+    final notes = <String>[
+      '$detailالغلة المثبتة ${_positive(r['actual_yield_t_ha'])} طن/هكتار.',
+    ];
+    final outcomes = r['outcomes'];
+    if (outcomes is Map &&
+        outcomes['conflict'] is num &&
+        outcomes['conflict'] > 0) {
+      notes.add('تعذّرت مطابقة نتائج توصيات سابقة. راجعها منفصلة.');
+    }
+    final economics = r['economics'];
+    if (economics is Map) {
+      final codes = economics['excluded_currencies'] ?? economics['currencies'];
+      if (codes is List && codes.isNotEmpty) {
+        notes.add('عملات خارج الحساب المعروض ${codes.join('، ')}');
+      }
+      final book = economics['farm_book'];
+      if (book is Map && book['excluded'] is List) {
+        for (final item in book['excluded'] as List) {
+          if (item is Map) {
+            notes.add(
+              'خارج هامش الحصاد · ${categoryLabel('${item['category']}')} · ${item['amount']} ${item['currency']}',
+            );
+          }
+        }
+      }
+    }
+    return notes.join('\n');
   }
 }

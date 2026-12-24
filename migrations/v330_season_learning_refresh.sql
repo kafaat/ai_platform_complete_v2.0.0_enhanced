@@ -1,7 +1,7 @@
 -- A durable, tenant-scoped cursor per field-season. A NULL head means no
 -- season.closed has ever been processed. No outcomes, reviews or approvals are
 -- rewritten. The canonical worker and the trigger lock the same cursor before
--- the worker reads evidence, including when both race to create the first row.
+-- the worker reads evidence. Only a season close can create the first cursor.
 -- A peer farm may contribute to a previous pool. Keep the resolved raw labels
 -- and all labels known at evaluation time on each cursor. This avoids copying
 -- crop alias rules into SQL; a previously unseen name may be an alias.
@@ -58,8 +58,8 @@ CREATE POLICY tenant_isolation ON season_learning_event_aliases
     USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
 
--- Trigger runs under the invoking writer. Role provisioning also grants the
--- normal table privileges when roles are created after the migration.
+-- Only the platform needs direct queue access. The decision writer may write
+-- outcomes under RLS without receiving privileges over pending reviews.
 DO $$
 DECLARE
     r text;
@@ -75,17 +75,18 @@ BEGIN
     END IF;
 END $$;
 
-CREATE OR REPLACE FUNCTION queue_season_learning_refresh()
-RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+-- Authority is confined to invalidating existing heads for the rows that
+-- actually passed outcome RLS. No dynamic SQL or caller-controlled schema.
+CREATE OR REPLACE FUNCTION public.queue_season_learning_refresh()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     scope record;
-    -- Only a finished result changes what another season's evaluation reads. An accept tap or an
-    -- unfinished row must not send every closed season of the crop back for evaluation.
-    teaches boolean := COALESCE(OLD.matured_within_lag AND OLD.predicted_yield_t_ha IS NOT NULL
-                                AND OLD.actual_yield_t_ha IS NOT NULL, false)
-                    OR COALESCE(NEW.matured_within_lag AND NEW.predicted_yield_t_ha IS NOT NULL
-                                AND NEW.actual_yield_t_ha IS NOT NULL, false);
+    old_paired boolean;
+    new_paired boolean;
 BEGIN
+    IF TG_RELID <> 'public.recommendation_outcomes'::regclass THEN
+        RAISE EXCEPTION 'outcome refresh trigger on an unexpected table';
+    END IF;
     IF TG_OP = 'UPDATE' AND
        ROW(OLD.tenant_id, OLD.field_id, OLD.season_id, OLD.farm_id, OLD.recommendation_id,
            OLD.crop, OLD.predicted_yield_t_ha, OLD.actual_yield_t_ha, OLD.matured_within_lag, OLD.accepted)
@@ -95,6 +96,16 @@ BEGIN
     THEN
         RETURN NULL;
     END IF;
+    -- Same paired-label gate as recommendation_outcome_eligibility(...,
+    -- require_acceptance=False). Both numeric(8,3) columns may contain NaN.
+    -- A tap without a yield cannot change peer evidence. Withdrawals and
+    -- moves must still retire the prior contribution, even after rejection.
+    old_paired := OLD.season_id IS NOT NULL AND OLD.matured_within_lag
+        AND OLD.predicted_yield_t_ha < 'Infinity'::numeric
+        AND OLD.actual_yield_t_ha < 'Infinity'::numeric;
+    new_paired := NEW.season_id IS NOT NULL AND NEW.matured_within_lag
+        AND NEW.predicted_yield_t_ha < 'Infinity'::numeric
+        AND NEW.actual_yield_t_ha < 'Infinity'::numeric;
     -- Serialize reads of the tenant crop pool with its writers before any
     -- cursor locks. The trigger runs after the outcome write, so an evaluation
     -- that saw the old row finishes first and its new cursor is invalidated.
@@ -106,13 +117,15 @@ BEGIN
         ORDER BY 1
     LOOP
         PERFORM pg_advisory_xact_lock(hashtextextended('season-learning-pool:' || scope.tenant_id::text, 0));
-        UPDATE public.season_learning_refresh_requests AS q
-           SET request_id = gen_random_uuid(), queued_at = clock_timestamp()
-         WHERE teaches AND q.tenant_id = scope.tenant_id AND q.latest_learning_digest IS NOT NULL
-           AND q.request_id IS NULL AND cardinality(q.pool_crops) > 0
-           AND ((OLD.tenant_id = q.tenant_id AND OLD.season_id IS NOT NULL AND OLD.crop = ANY(q.pool_crops))
-                OR (NEW.tenant_id = q.tenant_id AND NEW.season_id IS NOT NULL AND NEW.crop IS NOT NULL
-                    AND (NEW.crop = ANY(q.pool_crops) OR NEW.crop <> ALL(q.known_crops))));
+        IF old_paired OR new_paired THEN
+            UPDATE public.season_learning_refresh_requests AS q
+               SET request_id = gen_random_uuid(), queued_at = clock_timestamp()
+             WHERE q.tenant_id = scope.tenant_id AND q.latest_learning_digest IS NOT NULL
+               AND q.request_id IS NULL AND cardinality(q.pool_crops) > 0
+               AND ((old_paired AND OLD.tenant_id = q.tenant_id AND OLD.crop = ANY(q.pool_crops))
+                    OR (new_paired AND NEW.tenant_id = q.tenant_id AND NEW.crop IS NOT NULL
+                        AND (NEW.crop = ANY(q.pool_crops) OR NEW.crop <> ALL(q.known_crops))));
+        END IF;
     END LOOP;
     -- The prior scope also needs a fresh verdict when evidence is withdrawn
     -- or corrected. The order is fixed for two-scope moves.
@@ -125,21 +138,29 @@ BEGIN
         WHERE tenant_id IS NOT NULL AND field_id IS NOT NULL AND season_id IS NOT NULL
         ORDER BY 1, 2, 3
     LOOP
-        INSERT INTO public.season_learning_refresh_requests AS q (tenant_id, field_id, season_id)
-        VALUES (scope.tenant_id, scope.field_id, scope.season_id)
-        ON CONFLICT (tenant_id, field_id, season_id) DO UPDATE
-            SET request_id = COALESCE(q.request_id, gen_random_uuid()),
-                queued_at = COALESCE(q.queued_at, clock_timestamp())
-            WHERE q.latest_learning_digest IS NOT NULL;
+        -- The pool lock also covers the first close. No placeholder for an
+        -- open (or deleted) season is needed. A crop change can affect the
+        -- local scope's ambiguity even without a paired yield.
+        UPDATE public.season_learning_refresh_requests AS q
+           SET request_id = gen_random_uuid(), queued_at = clock_timestamp()
+         WHERE q.tenant_id = scope.tenant_id AND q.field_id = scope.field_id
+           AND q.season_id = scope.season_id AND q.latest_learning_digest IS NOT NULL
+           AND q.request_id IS NULL;
     END LOOP;
     RETURN NULL;
 END;
 $$;
 
-DROP TRIGGER IF EXISTS recommendation_outcome_learning_refresh ON recommendation_outcomes;
+REVOKE ALL ON FUNCTION public.queue_season_learning_refresh() FROM PUBLIC;
+DROP TRIGGER IF EXISTS recommendation_outcome_learning_refresh ON public.recommendation_outcomes;
 CREATE TRIGGER recommendation_outcome_learning_refresh
-    AFTER INSERT OR UPDATE OR DELETE ON recommendation_outcomes
-    FOR EACH ROW EXECUTE FUNCTION queue_season_learning_refresh();
+    AFTER INSERT OR UPDATE OR DELETE ON public.recommendation_outcomes
+    FOR EACH ROW EXECUTE FUNCTION public.queue_season_learning_refresh();
+
+-- Discard old, unbound placeholders only. A recorded close must survive
+-- withdrawal of the last outcome so stale reviews can be invalidated.
+DELETE FROM public.season_learning_refresh_requests
+WHERE latest_learning_digest IS NULL AND request_id IS NULL;
 
 -- Seed historical heads once. Recheck them once to recover a late result
 -- recorded before this migration. Re-running v330 never requeues a clean cursor.

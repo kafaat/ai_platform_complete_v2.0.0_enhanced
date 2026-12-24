@@ -1,0 +1,575 @@
+"""Finance corrections, mixed ledgers, seal integrity and withheld disclosures on PostgreSQL."""
+
+import os
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+import pytest_asyncio
+from api import harvest_models as harvest_outcomes
+from api import harvest_models as hr
+from api.harvest_models import CustodyEventCreateRequest
+from api.routers import farm_operations_ledger as ledger
+from api.routers import harvest_traceability as router
+from core.canonical_schemas import UserRole, UserSchema
+from fastapi import HTTPException
+
+pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+
+
+@pytest_asyncio.fixture
+async def farm(monkeypatch):
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("needs migrated disposable PostgreSQL")
+    asyncpg = pytest.importorskip("asyncpg")
+    monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "true")
+    db = await asyncpg.connect(os.environ["TEST_DATABASE_URL"], timeout=5)
+    tx = db.transaction()
+    await tx.start()
+    try:
+        if await db.fetchval(
+            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
+        ):
+            role = f"finance_{uuid4().hex}"
+            await db.execute(
+                f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS;'
+                f'GRANT USAGE ON SCHEMA public TO "{role}";'
+                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{role}";'
+                f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}";'
+                f'SET LOCAL ROLE "{role}"'
+            )
+        field, farm_id, season, lot = (uuid4().hex for _ in range(4))
+        tenant = str(uuid4())
+        actor = UserSchema(str(uuid4()), tenant, UserRole.OWNER, "owner")
+        day = datetime.now(UTC).date() - timedelta(days=5)
+        await db.fetchval("SELECT set_config('app.current_tenant',$1,true)", tenant)
+        await db.execute(
+            "INSERT INTO farms(farm_id,tenant_id,name) VALUES($1,$2::uuid,'farm')", farm_id, tenant
+        )
+        await db.execute(
+            "INSERT INTO fields(field_id,tenant_id,farm_id,area_ha,name) VALUES($1,$2::uuid,$3,2,'field')",
+            field,
+            tenant,
+            farm_id,
+        )
+        await db.execute(
+            """INSERT INTO seasons(season_id,field_id,tenant_id,crops,sowing_date,season_end,status)
+            VALUES($1,$2,$3::uuid,'["wheat"]',$4,$5,'closed')""",
+            season,
+            field,
+            tenant,
+            day - timedelta(days=140),
+            day,
+        )
+        await db.execute(
+            """INSERT INTO harvest_lots(harvest_lot_id,tenant_id,field_id,season_id,crop,harvest_date,quantity_kg)
+                           VALUES($1,$2::uuid,$3,$4,'wheat',$5,4000)""",
+            lot,
+            tenant,
+            field,
+            season,
+            day,
+        )
+        await db.execute(
+            """INSERT INTO farm_operation_ledger(operation_id,tenant_id,season_id,farm_id,field_id,operation_type,operation_date,cost_amount,currency)
+                            VALUES($1,$2::uuid,$3,$4,$5,'harvest',$6,300,'YER')""",
+            uuid4().hex,
+            tenant,
+            season,
+            farm_id,
+            field,
+            day,
+        )
+
+        @asynccontextmanager
+        async def connection(user):
+            async with db.transaction():
+                yield db
+
+        for module in (hr, router):
+            monkeypatch.setattr(module, "_emit_domain_event", AsyncMock())
+        for module in (ledger, router):
+            monkeypatch.setattr(module, "tenant_connection", connection)
+        monkeypatch.setattr(ledger.platform_runtime, "_DB_POOL", db)
+        monkeypatch.setattr(
+            harvest_outcomes, "reconcile_harvest_outcomes", AsyncMock(return_value={})
+        )
+
+        async def event(sale=True, hour="10"):
+            body = CustodyEventCreateRequest(
+                event_type="sales" if sale else "harvest",
+                quantity_kg=100 if sale else 4000,
+                occurred_at=f"{day}T{hour if sale else '08'}:00:00Z",
+            )
+            return (await router.add_custody_event(lot, body, idem=None, user=actor))[
+                "custody_event_id"
+            ]
+
+        async def reconcile(user=actor, **kwargs):
+            req = hr.HarvestReconciliationRequest(harvested_area_ha=2, lot_ids=[lot], **kwargs)
+            return await router.reconcile_field_harvest(field, season, req, user=user)
+
+        async def manual(revenue_date=day, **kwargs):
+            req = ledger.RevenueRecordIn(
+                season_id=season, field_id=field, revenue_date=revenue_date, amount=1200, **kwargs
+            )
+            return (await ledger.create_revenue_record(req, user=actor))["revenue_id"]
+
+        async def book(amount, category, currency="YER"):
+            await db.execute(
+                """INSERT INTO farm_ledger_entries
+                (entry_id,tenant_id,client_operation_id,request_digest,entry_type,direction,payment_method,category,
+                 amount,currency,occurred_on,farm_id,field_id,season_id,created_by)
+                VALUES($1,$2::uuid,$1,repeat('a',64),'income','inflow','cash',$3,$4,$5,$6,$7,$8,$9,'owner')""",
+                uuid4().hex,
+                tenant,
+                category,
+                amount,
+                currency,
+                day,
+                farm_id,
+                field,
+                season,
+            )
+
+        async def report(currency=None):
+            return await ledger.get_season_profitability(season, currency=currency, user=actor)
+
+        async def review():
+            return await hr.read_harvest_review(db, user=actor, field_id=field, season_id=season)
+
+        yield SimpleNamespace(
+            db=db,
+            actor=actor,
+            field=field,
+            season=season,
+            lot=lot,
+            day=day,
+            event=event,
+            reconcile=reconcile,
+            manual=manual,
+            report=report,
+            book=book,
+            review=review,
+        )
+    finally:
+        await tx.rollback()
+        await db.close()
+
+
+def receipt(eid, ref="invoice-A", **more):
+    return dict(custody_event_id=eid, receipt_line=ref, unit_price="12", currency="YER", **more)
+
+
+@pytest.mark.parametrize("weighed", [True, False])
+async def test_existing_unsealed_sale_preserves_ledger_margin(farm, weighed):
+    if weighed:
+        await farm.event(False)
+    await farm.event()
+    await farm.manual()
+    report = await farm.report()
+    assert report["profitability"]["gross_margin"] == 900
+    assert report["custody_review_pending"] is True
+
+
+async def test_reprice_only_after_reversal_no_replay_can_revert_replacement(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    first = receipt(eid)
+    assert (await farm.reconcile(sales=[first]))["economics"]["gross_margin"] == 900
+    reversal = dict(custody_event_id=eid, receipt_line="void-A", reason="wrong amount")
+    reverted = await farm.reconcile(reversals=[reversal])
+    assert reverted["economics"]["available"] is False
+    assert (await farm.report())["profitability"] is None
+    with pytest.raises(HTTPException, match="sale_posting_conflict"):
+        await farm.reconcile(sales=[first])
+    correction = {
+        **receipt(eid, "invoice-B", replaces_receipt_line="invoice-A"),
+        "unit_price": "13",
+    }
+    assert (await farm.reconcile(sales=[correction]))["economics"]["gross_margin"] == 1000
+    assert (await farm.reconcile(sales=[correction]))["replayed"]
+    with pytest.raises(HTTPException) as stale:
+        await farm.reconcile(reversals=[reversal])
+    assert stale.value.status_code == 409
+    assert (await farm.review())["sales"][0]["receipt_line"] == "invoice-B"
+    rows = await farm.db.fetch(
+        """SELECT harvest_receipt_line,amount,harvest_reversed_amount
+                    FROM farm_revenue_records WHERE custody_event_id=$1 ORDER BY 1""",
+        eid,
+    )
+    assert list(map(tuple, rows)) == [("invoice-A", 0, 1200), ("invoice-B", 1300, None)]
+
+
+async def test_manual_match_requires_an_explicit_link_and_never_credits_twice(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    rid = await farm.manual()
+    with pytest.raises(HTTPException, match="possible_manual_revenue_requires_review"):
+        await farm.reconcile(sales=[receipt(eid)])
+    link = receipt(eid, manual_revenue_id=rid)
+    result = await farm.reconcile(sales=[link])
+    assert result["economics"]["gross_margin"] == 900
+    assert (await farm.reconcile(sales=[link]))["replayed"]
+    assert (
+        await farm.db.fetchval(
+            "SELECT count(*) FROM farm_revenue_records WHERE season_id=$1", farm.season
+        )
+        == 1
+    )
+
+
+async def test_distinct_equal_amount_requires_different_evidence(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    await farm.reconcile(sales=[receipt(eid)])
+    with pytest.raises(HTTPException) as duplicate:
+        await farm.manual()
+    assert duplicate.value.status_code == 409
+    with pytest.raises(HTTPException) as stale:
+        await farm.manual(distinct_receipt_line="different", distinct_from_receipt_line="wrong")
+    assert stale.value.status_code == 409
+    await farm.manual(distinct_receipt_line="different", distinct_from_receipt_line="invoice-A")
+    assert (await farm.report())["profitability"]["gross_margin"] == 2100
+    with pytest.raises(HTTPException) as again:
+        await farm.manual(distinct_receipt_line="different", distinct_from_receipt_line="invoice-A")
+    assert again.value.status_code == 409
+
+
+async def test_currency_and_book_amounts_are_not_silently_excluded(farm):
+    await farm.book(1600, "harvest_sale")
+    await farm.book(50, "harvest_sale", "USD")
+    await farm.book(9000, "subsidy")
+    report = await farm.report("YER")
+    assert report["profitability"]["gross_margin"] == 1300
+    assert report["excluded_currencies"] == ["USD"]
+    assert {
+        (r["category"], r["currency"], float(r["amount"])) for r in report["farm_book"]["excluded"]
+    } == {("harvest_sale", "USD", 50), ("subsidy", "YER", 9000)}
+    await farm.event(False)
+    assert (await farm.reconcile())["economics"]["reason"] == "mixed_currency"
+
+
+async def test_disclose_unrecognized_income_on_reconcile_and_field_state(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    await farm.book(9000, "subsidy")
+    result = await farm.reconcile(sales=[receipt(eid)])
+    economics = result["economics"]
+    assert economics["gross_margin"] == 900
+    assert float(economics["farm_book"]["excluded"][0]["amount"]) == 9000
+    _, state = await harvest_outcomes.read_harvest_context(
+        farm.db, farm.actor, farm.field, with_economics=True
+    )
+    assert state["farm_book"] == economics["farm_book"]
+
+
+async def test_unassigned_lot_requires_review(farm):
+    await farm.event(False)
+    await farm.db.execute(
+        """INSERT INTO harvest_lots(harvest_lot_id,tenant_id,field_id,crop,harvest_date,quantity_kg)
+         VALUES('unknown',$1::uuid,$2,'wheat',$3,100)""",
+        str(farm.actor.tenant_id),
+        farm.field,
+        farm.day,
+    )
+    assert (await farm.review())["unassigned_lot_ids"] == ["unknown"]
+    with pytest.raises(HTTPException, match="unassigned_harvest_lots_require_review"):
+        await farm.reconcile()
+
+
+async def test_sql_seals_and_farm_grants_are_enforced(farm):
+    import asyncpg
+
+    await farm.event(False)
+    eid = await farm.event()
+    other = UserSchema("other", str(farm.actor.tenant_id), UserRole.MANAGER, "manager")
+    other.farm_scope_loaded = True
+    other.farm_ids_access = ["elsewhere"]
+    with pytest.raises(HTTPException) as exc:
+        await farm.reconcile(user=other, sales=[receipt(eid)])
+    assert exc.value.status_code == 403 and exc.value.detail == "harvest_farm_not_authorized"
+    await farm.reconcile(sales=[receipt(eid)])
+    _, refused = await harvest_outcomes.read_harvest_context(
+        farm.db, other, farm.field, with_economics=True
+    )
+    assert refused["available"] is False
+    for sql, arg in [
+        ("UPDATE seasons SET actual_yield_kg_ha=0 WHERE season_id=$1", farm.season),
+        ("UPDATE harvest_lots SET season_id=NULL WHERE harvest_lot_id=$1", farm.lot),
+        ("UPDATE farm_revenue_records SET amount=1 WHERE custody_event_id=$1", eid),
+        ("DELETE FROM farm_revenue_records WHERE custody_event_id=$1", eid),
+    ]:
+        with pytest.raises(asyncpg.PostgresError) as error:
+            async with farm.db.transaction():
+                await farm.db.execute(sql, arg)
+        assert error.value.sqlstate == "55000"
+
+
+async def test_corrected_currency_and_reversal_targets_are_stable(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    await farm.reconcile(sales=[receipt(eid)])
+    first = dict(
+        custody_event_id=eid,
+        receipt_line="void-A",
+        reason="wrong currency",
+        posted_receipt_line="invoice-A",
+    )
+    await farm.reconcile(reversals=[first])
+    await farm.db.execute(
+        "UPDATE farm_operation_ledger SET currency='USD' WHERE season_id=$1", farm.season
+    )
+    replacement = {
+        **receipt(eid, "invoice-B", replaces_receipt_line="invoice-A"),
+        "currency": "USD",
+    }
+    result = await farm.reconcile(sales=[replacement])
+    assert result["economics"]["currency"] == "USD" and result["economics"]["sales"] == 1
+    assert (await farm.report())["profitability"]["gross_margin"] == 900
+    for target in ["invoice-A", None]:
+        with pytest.raises(HTTPException, match="reversal_target_changed"):
+            await farm.reconcile(
+                reversals=[{**first, "receipt_line": "stale", "posted_receipt_line": target}]
+            )
+    second = {**first, "receipt_line": "void-B", "posted_receipt_line": "invoice-B"}
+    assert (await farm.reconcile(reversals=[second]))["reversed_sales"] == [eid]
+    assert (await farm.reconcile(reversals=[second]))["replayed"]
+    with pytest.raises(HTTPException, match="sale_posting_conflict"):
+        await farm.reconcile(sales=[replacement])
+
+
+async def test_missing_or_unmatched_manual_evidence_cannot_be_attached(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    rid = await farm.manual()
+    for bad in [
+        {"manual_revenue_id": "not-in-scope"},
+        {"manual_revenue_id": rid, "unit_price": "100"},
+    ]:
+        with pytest.raises(HTTPException) as exc:
+            await farm.reconcile(sales=[{**receipt(eid), **bad}])
+        assert exc.value.status_code == 409
+    assert (
+        await farm.db.fetchval(
+            "SELECT custody_event_id FROM farm_revenue_records WHERE revenue_id=$1", rid
+        )
+        is None
+    )
+    assert not (await farm.review())["sealed"]
+
+
+async def test_new_unassigned_lot_cannot_bypass_sealed_set(farm):
+    import asyncpg
+
+    await farm.event(False)
+    await farm.reconcile()
+    with pytest.raises(asyncpg.PostgresError) as error:
+        async with farm.db.transaction():
+            await farm.db.execute(
+                """INSERT INTO harvest_lots(harvest_lot_id,tenant_id,field_id,crop,harvest_date,quantity_kg)
+              VALUES($1,$2::uuid,$3,'wheat',$4,100)""",
+                uuid4().hex,
+                str(farm.actor.tenant_id),
+                farm.field,
+                farm.day,
+            )
+    assert error.value.sqlstate == "55000"
+
+
+async def test_field_worker_sees_harvest_not_farm_economics(farm, monkeypatch):
+    await farm.event(False)
+    await farm.reconcile()
+    worker = UserSchema("worker", str(farm.actor.tenant_id), UserRole.WORKER, "worker")
+    worker.farm_scope_loaded = True
+    worker.farm_ids_access = [
+        await farm.db.fetchval("SELECT farm_id FROM fields WHERE field_id=$1", farm.field)
+    ]
+    spy = AsyncMock(wraps=hr.read_harvest_economics)
+    monkeypatch.setattr(hr, "read_harvest_economics", spy)
+    harvest, money = await harvest_outcomes.read_harvest_context(
+        farm.db, worker, farm.field, with_economics=True
+    )
+    assert harvest["available"] and not money["available"]
+    spy.assert_not_awaited()
+
+
+async def test_listing_rejects_oversale_and_keeps_partial_balance(farm):
+    await farm.event(False)
+    listing = await farm.db.fetchval(
+        """INSERT INTO market_sales_listings(tenant_id,crop_type,quantity_kg,price_per_kg_usd,harvest_lot_id)
+                   VALUES($1::uuid,'wheat',600,50,$2) RETURNING listing_id""",
+        str(farm.actor.tenant_id),
+        farm.lot,
+    )
+
+    async def sell(kg):
+        request = CustodyEventCreateRequest(
+            event_type="sales",
+            quantity_kg=kg,
+            occurred_at=f"{farm.day}T12:00:00Z",
+            event_details={"listing_id": str(listing)},
+        )
+        return await router.add_custody_event(farm.lot, request, idem=None, user=farm.actor)
+
+    with pytest.raises(HTTPException) as denied:
+        await sell(601)
+    assert denied.value.status_code == 409
+    assert (await sell(100))["custody_event_id"] == (await sell(100))["custody_event_id"]
+    assert (
+        await farm.db.fetchval(
+            "SELECT quantity_kg FROM market_sales_listings WHERE listing_id=$1", listing
+        )
+        == 500
+    )
+    assert (
+        await farm.db.fetchval("SELECT status FROM harvest_lots WHERE harvest_lot_id=$1", farm.lot)
+        == "harvested"
+    )
+
+
+@pytest.mark.parametrize("source", ["manual", "book"])
+async def test_local_revenue_and_costs_use_one_farm_day(farm, source, monkeypatch):
+    from api import farm_ledger_amounts
+
+    await farm.db.execute(
+        """UPDATE farms SET timezone='Asia/Aden' WHERE farm_id=(
+             SELECT farm_id FROM fields WHERE field_id=$1)""",
+        farm.field,
+    )
+    if source == "manual":
+        await farm.manual()
+    else:
+        await farm.book(1200, "harvest_sale")
+    await farm.db.execute(
+        """INSERT INTO farm_operation_ledger(operation_id,tenant_id,season_id,farm_id,field_id,operation_type,operation_date,cost_amount,currency)
+        SELECT $1,tenant_id,season_id,farm_id,field_id,operation_type,operation_date+1,500,'YER'
+          FROM farm_operation_ledger WHERE season_id=$2""",
+        uuid4().hex,
+        farm.season,
+    )
+    instant = datetime.combine(farm.day, datetime.min.time(), UTC) - timedelta(hours=3, minutes=1)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr(farm_ledger_amounts, "datetime", Clock)
+    assert (await farm.report())["reason"] == "unverified_income"
+    instant += timedelta(minutes=2)
+    assert (await farm.report())["profitability"]["gross_margin"] == 900
+    instant += timedelta(days=1)
+    assert (await farm.report())["profitability"]["gross_margin"] == 400
+
+
+async def test_refund_is_visible_without_losing_other_active_income(farm):
+    await farm.event(False)
+    eid = await farm.event()
+    await farm.reconcile(sales=[receipt(eid)])
+    await farm.manual(distinct_receipt_line="independent", distinct_from_receipt_line="invoice-A")
+    refund = dict(custody_event_id=eid, receipt_line="refund-A", reason="seller refund")
+    result = await farm.reconcile(reversals=[refund])
+    assert result["economics"]["reversed"] == 1 and result["economics"]["gross_margin"] == 900
+    assert (await farm.report())["reversed_custody"] is True
+    await farm.reconcile(sales=[receipt(eid, "invoice-B", replaces_receipt_line="invoice-A")])
+    report = await farm.report()
+    assert report["reversed_custody"] is False
+    assert report["profitability"]["gross_margin"] == 2100
+
+
+@pytest.mark.parametrize("hour", ["20", "22"])
+async def test_manual_link_requires_exact_utc_or_farm_sale_date(farm, hour):
+    await farm.db.execute(
+        """UPDATE farms SET timezone='Asia/Aden' WHERE farm_id=(
+             SELECT farm_id FROM fields WHERE field_id=$1)""",
+        farm.field,
+    )
+    await farm.event(False)
+    eid = await farm.event(hour=hour)
+    rid = await farm.manual(revenue_date=farm.day + timedelta(days=1))
+    sale = receipt(eid, manual_revenue_id=rid)
+    if hour == "20":
+        with pytest.raises(HTTPException) as exc:
+            await farm.reconcile(sales=[sale])
+        assert exc.value.status_code == 409
+    else:
+        result = await farm.reconcile(sales=[sale])
+        assert result["economics"]["gross_margin"] == 900
+        assert (await farm.reconcile(sales=[sale]))["replayed"]
+
+
+@pytest.mark.parametrize("explicit_end", [True, False])
+async def test_open_end_yields_to_next_same_crop_sowing_only(farm, explicit_end):
+    import asyncpg
+
+    new_day = farm.day + timedelta(days=2)
+    await farm.db.execute(
+        "UPDATE seasons SET season_end=$2 WHERE season_id=$1",
+        farm.season,
+        new_day if explicit_end else None,
+    )
+    await farm.event(False)
+    await farm.reconcile()
+    tenant = str(farm.actor.tenant_id)
+    for crop, day in [("barley", farm.day + timedelta(days=1)), ("wheat", new_day)]:
+        await farm.db.execute(
+            """INSERT INTO seasons(season_id,field_id,tenant_id,crops,sowing_date,status)
+            VALUES($1,$2,$3::uuid,jsonb_build_array($4::text),$5,'closed')""",
+            crop,
+            farm.field,
+            tenant,
+            crop,
+            day,
+        )
+
+    async def insert(day):
+        await farm.db.execute(
+            """INSERT INTO harvest_lots(harvest_lot_id,tenant_id,field_id,crop,harvest_date,quantity_kg)
+            VALUES($1,$2::uuid,$3,'wheat',$4,100)""",
+            uuid4().hex,
+            tenant,
+            farm.field,
+            day,
+        )
+
+    with pytest.raises(asyncpg.PostgresError, match="harvest_season_unavailable_or_sealed"):
+        async with farm.db.transaction():
+            await insert(new_day - timedelta(days=1))
+    if explicit_end:
+        with pytest.raises(asyncpg.PostgresError, match="harvest_season_unavailable_or_sealed"):
+            async with farm.db.transaction():
+                await insert(new_day)
+    else:
+        await insert(new_day)
+        assert not (await farm.review())["unassigned_lot_ids"]
+        newest = await hr.read_harvest_review(
+            farm.db, user=farm.actor, field_id=farm.field, season_id="wheat"
+        )
+        assert len(newest["unassigned_lot_ids"]) == 1
+
+
+async def test_planned_sowing_cannot_hide_existing_unassigned_mass(farm):
+    await farm.db.execute("UPDATE seasons SET season_end=NULL WHERE season_id=$1", farm.season)
+    await farm.event(False)
+    await farm.db.execute(
+        """INSERT INTO seasons(season_id,field_id,tenant_id,crops,sowing_date,status)
+        VALUES($1,$2,$3::uuid,'["wheat"]',$4,'planned')""",
+        uuid4().hex,
+        farm.field,
+        str(farm.actor.tenant_id),
+        farm.day - timedelta(days=1),
+    )
+    await farm.db.execute(
+        """INSERT INTO harvest_lots(harvest_lot_id,tenant_id,field_id,crop,harvest_date,quantity_kg)
+        VALUES('extra',$1::uuid,$2,'wheat',$3,250)""",
+        str(farm.actor.tenant_id),
+        farm.field,
+        farm.day,
+    )
+    assert (await farm.review())["unassigned_lot_ids"] == ["extra"]
+    with pytest.raises(HTTPException, match="unassigned_harvest_lots_require_review"):
+        await farm.reconcile()

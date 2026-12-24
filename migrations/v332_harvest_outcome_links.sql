@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS harvest_outcome_links (
     UNIQUE (tenant_id,recommendation_id),
     CHECK ((delivered_at IS NULL) = (outcome_id IS NULL))
 );
+-- Keep terminal refusals distinguishable from retryable transport failures.
+ALTER TABLE harvest_outcome_links ADD COLUMN IF NOT EXISTS refused_status smallint
+    CHECK (refused_status IN (409, 422) AND outcome_id IS NULL OR refused_status IS NULL);
 CREATE INDEX IF NOT EXISTS ix_harvest_outcome_dispatch
     ON harvest_outcome_links (next_attempt_at,tenant_id,delivery_key)
     WHERE owner='decision-service' AND outcome_id IS NULL;
@@ -36,7 +39,7 @@ BEGIN
         END IF;
     END LOOP;
     IF to_regrole('sahool_jobs') IS NOT NULL THEN
-        GRANT SELECT (tenant_id,owner,outcome_id,next_attempt_at) ON harvest_outcome_links TO sahool_jobs;
+        GRANT SELECT (tenant_id,owner,outcome_id,next_attempt_at,refused_status) ON harvest_outcome_links TO sahool_jobs;
     END IF;
 END $$;
 COMMIT;

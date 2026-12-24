@@ -27,7 +27,9 @@ from core import farm_operations_ledger as ledger
 from core.authorization import Permission, has_permission
 from core.engines.harvest_traceability import (
     HASH_VERIFIED,
+    _earliest_after_harvest,
     custody_event_refusal,
+    parse_occurred_at,
     verify_event_hash,
 )
 from core.outcome_reconciler import find_stored_value, reconcile_recommendation_outcome_labels
@@ -220,6 +222,33 @@ class Receipt(BaseModel):
     receipt_line: _REF
     unit_price: Decimal = Field(gt=0, max_digits=14, decimal_places=6, allow_inf_nan=False)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
+    replaces_receipt_line: _REF | None = None
+    manual_revenue_id: _REF | None = None
+
+    @model_validator(mode="after")
+    def distinct_evidence(self):
+        if self.replaces_receipt_line and (
+            self.replaces_receipt_line == self.receipt_line or self.manual_revenue_id
+        ):
+            raise ValueError("replacement_requires_distinct_receipt")
+        return self
+
+    def posting_args(self, scope, user_id, sale, amount):
+        tenant_id, field_id, season_id = scope
+        return (
+            tenant_id,
+            field_id,
+            season_id,
+            sale["occurred_at"].astimezone(UTC).date(),
+            float(sale["quantity_kg"]),
+            float(self.unit_price),
+            float(amount),
+            self.currency,
+            user_id,
+            self.custody_event_id,
+            self.receipt_line,
+            sale["harvest_lot_id"],
+        )
 
 
 class Reversal(BaseModel):
@@ -227,6 +256,7 @@ class Reversal(BaseModel):
     custody_event_id: int = Field(strict=True, gt=0, le=2**63 - 1)
     receipt_line: _REF
     reason: str = Field(min_length=1, max_length=500)
+    posted_receipt_line: _REF | None = None
 
 
 class HarvestReconciliationRequest(BaseModel):
@@ -275,6 +305,10 @@ def _validate_chain(lot, chain):
         chain and chain[0]["event_type"] == "harvest" and chain[0]["quantity_kg"] == kg,
         "matching_weighed_harvest_required",
     )
+    # A local calendar day may already have started east of UTC. The scale reading
+    # itself is still an instant and cannot come from the future.
+    now = datetime.now(UTC)
+    _check(parse_occurred_at(chain[0]["occurred_at"]) <= now, "future_weighing")
     sold = Decimal(0)
     last = None
     for i, event in enumerate(chain):
@@ -286,6 +320,7 @@ def _validate_chain(lot, chain):
             harvest_date=lot["harvest_date"],
             last_occurred_at=last,
             outgoing_kg_so_far=sold,
+            now=now,
         )
         _check(
             not invalid and event["quantity_kg"] is not None and event["quantity_kg"] > 0,
@@ -330,7 +365,8 @@ def measure_harvest(season, lots, events, req):
         kg = lot["quantity_kg"]
         _check(lot["crop"] == crop and kg.is_finite() and kg > 0, "lot_crop_or_mass_mismatch")
         _check(
-            season["sowing_date"] <= lot["harvest_date"] <= datetime.now(UTC).date()
+            season["sowing_date"] <= lot["harvest_date"]
+            and _earliest_after_harvest(lot["harvest_date"]) <= datetime.now(UTC)
             and (not season.get("season_end") or lot["harvest_date"] <= season["season_end"]),
             "lot_date_outside_harvest_window",
         )
@@ -373,6 +409,13 @@ def measure_harvest(season, lots, events, req):
     )
 
 
+# One leaf per sale. Reversed rows remain auditable after a replacement.
+_CURRENT_RECEIPT = """NOT EXISTS (
+    SELECT 1 FROM farm_revenue_records newer WHERE newer.tenant_id=r.tenant_id
+       AND newer.harvest_supersedes_line=r.harvest_receipt_line
+)"""
+
+
 async def _book_sales(conn, scope, user_id, sales, req):
     from api.routers.farm_operations_ledger import _write_harvest_receipt
 
@@ -382,15 +425,13 @@ async def _book_sales(conn, scope, user_id, sales, req):
     for action in sorted([*req.sales, *req.reversals], key=lambda x: x.receipt_line):
         eid = action.custody_event_id
         existing = await conn.fetchrow(
-            """SELECT revenue_id, field_id, season_id, quantity, unit_price, currency,
-                      harvest_receipt_line, harvest_reversal_ref, harvest_reversal_reason
-                 FROM farm_revenue_records WHERE tenant_id=$1::uuid AND custody_event_id=$2
-                ORDER BY (harvest_reversal_ref IS NOT DISTINCT FROM $3) DESC,
-                         (harvest_reversal_ref IS NULL) DESC, harvest_reversed_at DESC
-                LIMIT 1 FOR UPDATE""",
+            f"""SELECT revenue_id, field_id, season_id, quantity, unit_price, currency,
+                      harvest_receipt_line, harvest_reversal_ref, harvest_reversal_reason,
+                      harvest_supersedes_line,harvest_linked_by
+                 FROM farm_revenue_records r WHERE tenant_id=$1::uuid AND custody_event_id=$2
+                   AND {_CURRENT_RECEIPT} FOR UPDATE""",
             tenant_id,
             eid,
-            action.receipt_line,
         )
         if existing:
             _check(
@@ -399,6 +440,13 @@ async def _book_sales(conn, scope, user_id, sales, req):
             )
         if isinstance(action, Reversal):
             _check(existing, "unknown_sale_posting")
+            # An old draft must never reverse the replacement. Older clients
+            # without a target reference can reverse only an original posting.
+            if existing.get("harvest_supersedes_line") or action.posted_receipt_line:
+                _check(
+                    action.posted_receipt_line == existing["harvest_receipt_line"],
+                    "reversal_target_changed",
+                )
             if existing["harvest_reversal_ref"]:
                 _check(
                     (existing["harvest_reversal_ref"], existing["harvest_reversal_reason"])
@@ -416,30 +464,42 @@ async def _book_sales(conn, scope, user_id, sales, req):
             continue
         row = sales[eid]
         qty = row["quantity_kg"]
-        # A reversed posting is history. The sale may be posted again, under a new receipt.
-        if existing and existing["harvest_reversal_ref"]:
-            _check(existing["harvest_receipt_line"] != action.receipt_line, "sale_already_reversed")
-            existing = None
-        if existing:
+        if existing and not existing["harvest_reversal_ref"]:
             _check(
                 existing["harvest_receipt_line"] == action.receipt_line
+                and existing.get("harvest_supersedes_line") == action.replaces_receipt_line
+                and (existing["revenue_id"] if existing.get("harvest_linked_by") else None)
+                == action.manual_revenue_id
                 and existing["currency"] == action.currency
                 and existing["quantity"] == float(qty)
                 and existing["unit_price"] == float(action.unit_price),
                 "sale_posting_conflict",
             )
             continue
+        _check(
+            action.replaces_receipt_line
+            == (existing["harvest_receipt_line"] if existing else None),
+            "sale_posting_conflict",
+        )
         amount = qty * action.unit_price
         # The existing ledger is float8. Never round a non-representable receipt silently.
         _check(Decimal(str(float(amount))) == amount, "sale_amount_precision_loss")
         duplicate = await conn.fetchval(
-            """SELECT 1 FROM farm_revenue_records
-                 WHERE tenant_id=$1::uuid AND season_id=$2 AND custody_event_id IS NULL
-                   AND upper(trim(currency))=$3 AND amount::numeric=$4::float8::numeric LIMIT 1""",
+            """SELECT 1 FROM farm_revenue_records manual
+                 WHERE manual.tenant_id=$1::uuid AND manual.season_id=$2 AND manual.custody_event_id IS NULL
+                   AND upper(trim(manual.currency))=$3 AND manual.amount::numeric=$4::float8::numeric
+                   AND manual.revenue_id IS DISTINCT FROM $5::text
+                   AND NOT EXISTS (
+                     SELECT 1 FROM farm_revenue_records prior
+                     WHERE prior.tenant_id=manual.tenant_id AND prior.custody_event_id=$6
+                       AND prior.harvest_receipt_line=manual.distinct_from_receipt_line
+                   ) LIMIT 1""",
             tenant_id,
             season_id,
             action.currency,
             float(amount),
+            action.manual_revenue_id,
+            eid,
         )
         _check(not duplicate, "possible_manual_revenue_requires_review")
         inserted = await _write_harvest_receipt(conn, scope, user_id, action, row, amount)
@@ -455,18 +515,16 @@ async def read_harvest_economics(conn, *, tenant_id, field_id, season_id, user=N
     if user is None or str(user.tenant_id) != str(tenant_id):
         return {"available": False, "reason": "harvest_farm_not_authorized"}
     counts = await conn.fetchrow(
-        """SELECT count(e.custody_event_id) AS sales,
+        f"""SELECT count(e.custody_event_id) AS sales,
                   count(e.custody_event_id) FILTER (WHERE r.revenue_id IS NULL) AS pending,
                   count(r.harvest_reversal_ref) AS reversed
              FROM seasons s JOIN fields f USING(tenant_id,field_id) LEFT JOIN harvest_lots l
                ON l.tenant_id=s.tenant_id AND l.season_id=s.season_id AND l.field_id=s.field_id
              LEFT JOIN custody_chain_events e
                ON e.tenant_id=l.tenant_id AND e.harvest_lot_id=l.harvest_lot_id AND e.event_type='sales'
-             LEFT JOIN LATERAL (SELECT p.revenue_id, p.harvest_reversal_ref
-                 FROM farm_revenue_records p
-                WHERE p.tenant_id=e.tenant_id AND p.custody_event_id=e.custody_event_id
-                  AND p.season_id=s.season_id AND p.field_id=s.field_id
-                ORDER BY (p.harvest_reversal_ref IS NULL) DESC LIMIT 1) r ON true
+             LEFT JOIN farm_revenue_records r
+               ON r.tenant_id=e.tenant_id AND r.custody_event_id=e.custody_event_id
+              AND r.season_id=s.season_id AND r.field_id=s.field_id AND {_CURRENT_RECEIPT}
             WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.season_id=$3
               AND s.harvest_digest IS NOT NULL AND s.harvest_farm_id=f.farm_id GROUP BY s.season_id""",
         tenant_id,
@@ -485,17 +543,17 @@ async def read_harvest_economics(conn, *, tenant_id, field_id, season_id, user=N
             "available": False,
             "reason": "mixed_currency",
             "currencies": exc.currencies,
+            "farm_book": getattr(exc, "farm_book", {"excluded": []}),
         }
-    result = {
-        **status,
-        "currency": currency,
-        "source": income.source,
-        "farm_book": income.metadata["farm_book"],
-    }
-    if income.reason:
-        return {**result, "available": False, "reason": income.reason, "gross_margin": None}
-    _, actuals = await ledger.fetch_budget_and_actual(conn, tenant_id, season_id, currency)
-    unpriced = await ledger.fetch_unpriced_work(conn, tenant_id, season_id, currency)
+    result = {**status, **income.metadata, "currency": currency, "source": income.source}
+    if income.reason or counts["pending"]:
+        return {
+            **result,
+            "available": False,
+            "reason": income.reason or "unpriced_custody",
+            "gross_margin": None,
+        }
+    _, actuals, unpriced = await income.costs(conn, tenant_id, season_id)
     profit = income.with_costs(actuals, unpriced).profitability(season_id, actuals)
     result["revenue"] = income.amount
     if not profit:
@@ -582,13 +640,24 @@ async def _harvest_records(conn, user, scope, *, lock):
     ):
         raise HTTPException(403, "harvest_farm_not_authorized")
     lots = await conn.fetch(
-        """SELECT harvest_lot_id,crop,harvest_date,quantity_kg,status FROM harvest_lots
-           WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3
-           ORDER BY harvest_lot_id LIMIT 1001"""
+        """SELECT l.harvest_lot_id,l.crop,l.harvest_date,l.quantity_kg,l.status,
+                  l.season_id IS NULL AS unassigned
+           FROM harvest_lots l
+           WHERE l.tenant_id=$1::uuid AND l.field_id=$2 AND (
+               l.season_id=$3 OR (l.season_id IS NULL AND EXISTS (
+                 SELECT 1 FROM seasons s WHERE s.tenant_id=l.tenant_id AND s.field_id=l.field_id
+                   AND s.season_id=$3 AND harvest_in_season_window(s, l.harvest_date, l.crop)
+               ))
+           ) ORDER BY l.harvest_lot_id LIMIT 1001"""
         + (" FOR UPDATE" if lock else ""),
         *scope,
     )
     _check(len(lots) <= 1000, "harvest_lot_limit_exceeded")
+    season = dict(season)
+    season["unassigned_lot_ids"] = [row["harvest_lot_id"] for row in lots if row.get("unassigned")]
+    lots = [dict(row) for row in lots if not row.get("unassigned")]
+    for lot in lots:
+        lot.pop("unassigned", None)
     events = await conn.fetch(
         """SELECT * FROM custody_chain_events WHERE tenant_id=$1::uuid
              AND harvest_lot_id=ANY($2::text[]) AND event_type IN ('harvest','sales')
@@ -610,10 +679,9 @@ async def read_harvest_review(conn, *, user, field_id, season_id):
     receipts = {}
     if enabled:
         rows = await conn.fetch(
-            """SELECT custody_event_id,harvest_receipt_line,harvest_reversal_ref
-           FROM farm_revenue_records WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3
-           AND custody_event_id IS NOT NULL
-           ORDER BY (harvest_reversal_ref IS NULL), harvest_reversed_at""",
+            f"""SELECT custody_event_id,harvest_receipt_line,harvest_reversal_ref
+           FROM farm_revenue_records r WHERE tenant_id=$1::uuid AND field_id=$2 AND season_id=$3
+           AND custody_event_id IS NOT NULL AND {_CURRENT_RECEIPT}""",
             *scope,
         )
         receipts = {r["custody_event_id"]: r for r in rows}
@@ -668,6 +736,7 @@ async def read_harvest_review(conn, *, user, field_id, season_id):
         sealed=season["harvest_digest"] is not None,
         ledger_enabled=enabled,
         lots=view,
+        unassigned_lot_ids=season["unassigned_lot_ids"],
         sales=sales,
     )
 
@@ -682,6 +751,10 @@ async def reconcile_harvest(conn, *, user, field_id, season_id, req):
     scope = (tenant_id, field_id, season_id)
     async with conn.transaction():
         season, lots, events = await _harvest_records(conn, user, scope, lock=True)
+        _check(
+            not season["unassigned_lot_ids"] or season["harvest_digest"],
+            "unassigned_harvest_lots_require_review",
+        )
         result = measure_harvest(season, lots, events, req)
         digest = result["harvest_digest"]
         if not season["harvest_digest"]:
@@ -788,8 +861,6 @@ async def reconcile_harvest_outcomes(
     conn, *, user, field_id, season_id, crop, actual_yield_t_ha, harvest_digest
 ):
     """Caller owns the season lock and transaction including lot and financial evidence."""
-    from api.routers.recommendations import _record_platform_outcome
-
     tenant = str(user.tenant_id)
     remote = get_platform_decision_sor_mode().strict_decision_service_required
     owner = "decision-service" if remote else "sahool-platform"
@@ -813,43 +884,86 @@ async def reconcile_harvest_outcomes(
         crop,
         harvest_digest,
     )
-    counts = dict(recorded=0, pending=0, replayed=0, ineligible=0, missing_prediction=0, conflict=0)
-    # Every recommendation first, in one order: the outcome writer takes its own before the
-    # tenant's learning pool, which the first write below also takes.
+    counts = dict(recorded=0, pending=0, replayed=0, conflict=0, ineligible=0, missing_prediction=0)
+    eligible = []
     for row in rows:
-        await conn.execute(
-            "SELECT pg_advisory_xact_lock(hashtext($1))", f"reco-outcome:{tenant}:{row['rec_id']}"
-        )
-
-    async def link(row, payload):
-        key = payload["idempotency_key"]
-        # The unique key remains in force across writer cutovers.
-        created = await conn.fetchval(
-            """INSERT INTO harvest_outcome_links
-                    (tenant_id,field_id,season_id,recommendation_id,harvest_digest,owner,delivery_key,payload)
-                   VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8::jsonb)
-                   ON CONFLICT (tenant_id,recommendation_id) DO NOTHING RETURNING TRUE""",
-            tenant,
-            field_id,
-            season_id,
-            row["rec_id"],
-            harvest_digest,
-            owner,
-            key,
-            json.dumps(payload, allow_nan=False),
-        )
-        if not created:
-            old = await conn.fetchrow(
-                """SELECT delivery_key,outcome_id FROM harvest_outcome_links
-                       WHERE tenant_id=$1::uuid AND recommendation_id=$2""",
-                tenant,
-                row["rec_id"],
+        payload = harvest_payload(row, actual_yield_t_ha, harvest_digest)
+        if payload is None:
+            counts["ineligible"] += 1
+            if find_stored_value(row["recommendation"], "predicted_yield_t_ha") is None:
+                counts["missing_prediction"] += 1
+            continue
+        # The outcome trigger acquires the tenant's learning pool lock. Acquire
+        # every recommendation lock in rec_id order before the first write, so
+        # a concurrent tap holding the next recommendation never waits on us.
+        if not remote:
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext($1))",
+                f"reco-outcome:{tenant}:{row['rec_id']}",
             )
-            if not old or old["delivery_key"] != key:
-                raise HTTPException(409, "harvest_outcome_link_conflict")
-            return "replayed" if old["outcome_id"] else "pending"
-        if remote:
-            return "pending"
+        eligible.append((row, payload))
+    for row, payload in eligible:
+        try:
+            async with conn.transaction():
+                state = await _record_link(conn, user, row, payload, owner)
+        except HTTPException as exc:
+            code = exc.detail.get("code") if isinstance(exc.detail, dict) else exc.detail
+            if exc.status_code != 409 or code not in {
+                "outcome_already_recorded",
+                "existing_outcome_labels_unverified",
+                "existing_outcome_prediction_mismatch",
+                "existing_outcome_scope_mismatch",
+                "ambiguous_outcome",
+                "harvest_outcome_link_conflict",
+            }:
+                raise
+            # Roll back only this recommendation and its provisional link.
+            state = "conflict"
+        counts[state] += 1
+    return counts
+
+
+async def _record_link(conn, user, row, payload, owner):
+    from api.routers.recommendations import _record_platform_outcome
+
+    tenant = str(user.tenant_id)
+    field_id, season_id, crop = row["field_id"], row["season_id"], row["crop"]
+    harvest_digest = payload["metadata"]["harvest_digest"]
+    actual_yield_t_ha = payload["metadata"]["actual_yield_t_ha"]
+    remote = owner == "decision-service"
+    key = payload["idempotency_key"]
+    # The unique key remains in force across writer cutovers.
+    created = await conn.fetchval(
+        """INSERT INTO harvest_outcome_links
+            (tenant_id,field_id,season_id,recommendation_id,harvest_digest,owner,delivery_key,payload)
+           VALUES ($1::uuid,$2,$3,$4,$5,$6,$7,$8::jsonb)
+           ON CONFLICT (tenant_id,recommendation_id) DO NOTHING RETURNING TRUE""",
+        tenant,
+        field_id,
+        season_id,
+        row["rec_id"],
+        harvest_digest,
+        owner,
+        key,
+        json.dumps(payload, allow_nan=False),
+    )
+    if not created:
+        old = await conn.fetchrow(
+            """SELECT delivery_key,outcome_id,refused_status FROM harvest_outcome_links
+               WHERE tenant_id=$1::uuid AND recommendation_id=$2""",
+            tenant,
+            row["rec_id"],
+        )
+        if not old or old["delivery_key"] != key:
+            raise HTTPException(409, "harvest_outcome_link_conflict")
+        return (
+            "conflict"
+            if old["refused_status"]
+            else ("replayed" if old["outcome_id"] else "pending")
+        )
+    elif remote:
+        return "pending"
+    else:
         req = OutcomeRecordRequest(
             field_id=field_id,
             season_id=season_id,
@@ -866,31 +980,12 @@ async def reconcile_harvest_outcomes(
             raise HTTPException(409, "harvest_outcome_unverified")
         await conn.execute(
             """UPDATE harvest_outcome_links SET outcome_id=$3, delivered_at=now()
-                   WHERE tenant_id=$1::uuid AND delivery_key=$2""",
+               WHERE tenant_id=$1::uuid AND delivery_key=$2""",
             tenant,
             key,
             result["outcome_id"],
         )
         return "replayed" if result.get("replayed") else "recorded"
-
-    for row in rows:
-        payload = harvest_payload(row, actual_yield_t_ha, harvest_digest)
-        if payload is None:
-            counts["ineligible"] += 1
-            if find_stored_value(row["recommendation"], "predicted_yield_t_ha") is None:
-                counts["missing_prediction"] += 1
-            continue
-        # A yield somebody already reported, or a row that cannot carry the measure, keeps its own
-        # record. It never undoes the weighed harvest and its sales.
-        try:
-            async with conn.transaction():
-                counts[await link(row, payload)] += 1
-        except HTTPException as exc:
-            if exc.status_code not in (409, 422):
-                raise
-            logger.warning("harvest outcome not linked: %s", exc.detail)
-            counts["conflict"] += 1
-    return counts
 
 
 async def send_verified(job, send):
@@ -921,7 +1016,7 @@ async def dispatch_harvest(pool, send):
         jobs = await conn.fetch(
             """WITH claim AS (
                  SELECT tenant_id,delivery_key FROM harvest_outcome_links
-                 WHERE owner='decision-service' AND outcome_id IS NULL AND next_attempt_at<=now()
+                 WHERE owner='decision-service' AND outcome_id IS NULL AND refused_status IS NULL AND next_attempt_at<=now()
                  ORDER BY next_attempt_at,tenant_id,delivery_key LIMIT 8 FOR UPDATE SKIP LOCKED)
                UPDATE harvest_outcome_links l SET attempts=attempts+1,
                  next_attempt_at=now()+make_interval(secs=>LEAST(3600,120*power(2,LEAST(attempts,5)))::int)
@@ -933,7 +1028,22 @@ async def dispatch_harvest(pool, send):
         try:
             oid = await send_verified(job, send)
         except Exception as exc:
-            logger.warning("harvest delivery deferred: %s", type(exc).__name__)
+            if isinstance(exc, HTTPException) and exc.status_code in (409, 422):
+                # The same immutable payload cannot resolve a definitive refusal.
+                # Preserve the job for review; a stale attempt cannot overwrite an acknowledgement.
+                async with pool.acquire() as conn:
+                    await conn.execute(
+                        """UPDATE harvest_outcome_links SET refused_status=$4
+                           WHERE tenant_id=$1 AND delivery_key=$2 AND attempts=$3
+                             AND outcome_id IS NULL AND refused_status IS NULL""",
+                        job["tenant_id"],
+                        job["delivery_key"],
+                        job["attempts"],
+                        exc.status_code,
+                    )
+                logger.warning("harvest delivery needs review: HTTP %s", exc.status_code)
+            else:
+                logger.warning("harvest delivery deferred: %s", type(exc).__name__)
             continue
         if not oid:
             logger.warning("harvest receipt unconfirmed")
@@ -941,7 +1051,7 @@ async def dispatch_harvest(pool, send):
         async with pool.acquire() as conn:
             ack = await conn.fetchval(
                 """UPDATE harvest_outcome_links SET outcome_id=$4,delivered_at=now()
-                   WHERE tenant_id=$1 AND delivery_key=$2 AND attempts=$3 AND outcome_id IS NULL
+                   WHERE tenant_id=$1 AND delivery_key=$2 AND attempts=$3 AND outcome_id IS NULL AND refused_status IS NULL
                    RETURNING TRUE""",
                 job["tenant_id"],
                 job["delivery_key"],
@@ -962,7 +1072,7 @@ async def dispatch_pending_tenants(pool, send):
         return 0
     async with pool.acquire() as discovery:
         tenants = await discovery.fetch("""SELECT tenant_id FROM harvest_outcome_links
-            WHERE owner='decision-service' AND outcome_id IS NULL AND next_attempt_at<=now()
+            WHERE owner='decision-service' AND outcome_id IS NULL AND refused_status IS NULL AND next_attempt_at<=now()
             GROUP BY tenant_id ORDER BY min(next_attempt_at),tenant_id LIMIT 8""")
 
     class ScopedPool:

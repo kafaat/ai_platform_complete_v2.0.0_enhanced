@@ -107,7 +107,7 @@ from persistence import (
     verify_execution_outcome,
     worker_tenant_authorized,
 )
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from shared.ai.advice_audit_receipt import KeepsUndeclaredKeys
 from shared.contracts.soil import validate_soil_use
@@ -422,7 +422,7 @@ class OutcomeRecordIn(BaseModel):
 
 
 class RecommendationOutcomeIn(BaseModel):
-    recommendation_id: str
+    recommendation_id: str | None
     decision_id: str | None = None
     field_id: str | None = None
     season_id: str | None = None
@@ -430,6 +430,35 @@ class RecommendationOutcomeIn(BaseModel):
     confidence: float | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
     idempotency_key: str | None = None
+
+    @model_validator(mode="after")
+    def validate_unlinked_observation(self):
+        if self.recommendation_id is not None:
+            if not self.recommendation_id.strip():
+                raise ValueError("empty_recommendation_id")
+            return self
+        # The platform verifies the field and optional season before forwarding.
+        # An observation carries neither a prediction nor any claim of maturity.
+        meta = self.metadata
+        actual = meta.get("actual_yield_t_ha")
+        if (
+            not self.field_id
+            or not meta.get("farm_id")
+            or not meta.get("crop")
+            or self.decision_id is not None
+            or meta.get("source") is not None
+            or meta.get("season_binding_source") != "observation_only"
+            or meta.get("predicted_yield_t_ha") is not None
+            or meta.get("prediction_source") is not None
+            or meta.get("matured_within_lag") is not False
+            or self.outcome != ("actual_recorded" if actual is not None else "pending")
+            or (
+                actual is not None
+                and (type(actual) not in (int, float) or not 0 <= actual <= 99999.999)
+            )
+        ):
+            raise ValueError("invalid_unlinked_observation")
+        return self
 
 
 class LearningUpdateIn(BaseModel):
@@ -1282,7 +1311,25 @@ async def record_recommendation_outcome(
 ) -> dict[str, Any]:
     tenant = _tenant(x_tenant_id)
     if sor_enabled():
-        persisted = await persist_recommendation_outcome(tenant_id=tenant, payload=payload)
+        try:
+            persisted = await persist_recommendation_outcome(tenant_id=tenant, payload=payload)
+        except ValueError as exc:
+            # A contradictory receipt is permanent. Do not retry it as an outage.
+            code = str(exc)
+            if code == "idempotency_key reused with different recommendation-outcome payload":
+                raise HTTPException(409, code) from None
+            if payload.metadata.get("source") != "verified_harvest":
+                raise
+            if code == "invalid_verified_harvest_receipt":
+                raise HTTPException(422, code) from None
+            if code in {
+                "outcome_already_recorded",
+                "ambiguous_outcome",
+                "existing_outcome_scope_mismatch",
+                "existing_outcome_labels_unverified",
+            }:
+                raise HTTPException(409, code) from None
+            raise
         return {
             "accepted": True,
             "authoritative": True,

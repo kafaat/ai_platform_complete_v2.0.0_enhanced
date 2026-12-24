@@ -9,11 +9,8 @@ from core.api_adapter import ApiRequest, handle_recommendation_request
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
 from core.outcome_reconciler import (
-    OutcomeLabelConflict,
     authoritative_outcome_label_refusal,
     recommendation_outcome_write_action,
-    reconcile_existing_outcome_identity,
-    verified_replay_labels,
 )
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
@@ -33,7 +30,11 @@ from api.field_context import _resolve_recommendation_policy
 from api.field_models import FieldRecommendationRequest
 from api.harvest_models import attach_yield_forecast
 from api.idempotency import _idem_key, _idempotent, model_digest
-from api.learning_feedback import lock_existing_outcome, require_outcome_farm
+from api.learning_feedback import (
+    check_prior_outcome,
+    lock_existing_outcome,
+    require_outcome_farm,
+)
 from api.learning_feedback import server_outcome_labels as _server_outcome_labels
 from api.platform_runtime import (
     _db_unavailable,
@@ -639,7 +640,7 @@ async def record_recommendation_outcome(
     # A cached command skipped the verified write. Never mirror the raw request on replay.
     result["authoritative_store"] = "sahool-platform"
     result.setdefault("replayed", False)
-    if "prediction_source" not in service_payload["metadata"]:
+    if req.recommendation_id is None or "prediction_source" not in service_payload["metadata"]:
         return result
     try:
         await _mirror_recommendation_outcome_to_service(
@@ -658,22 +659,17 @@ async def _record_platform_outcome(
     """Write under the caller's tenant transaction, including measured-harvest reconciliation."""
     assert_platform_may_write_decision_sor("recommendation_outcomes")
     tenant = str(user.tenant_id)
-    req, existing = await lock_existing_outcome(conn, tenant, req)
+    existing = await lock_existing_outcome(conn, tenant, req)
+    prior = existing["season_id"] if existing and req.season_id is None else None
     labels = (
         await _server_outcome_labels(conn, req)
-        if measured_at is None
-        else await _server_outcome_labels(conn, req, measured_at=measured_at)
+        if measured_at is None and prior is None
+        else await _server_outcome_labels(conn, req, measured_at=measured_at, legacy_season=prior)
     )
     action = recommendation_outcome_write_action(existing, actual_yield_t_ha=req.actual_yield_t_ha)
     if existing:
-        try:
-            harvest = measured_at is not None
-            labels = reconcile_existing_outcome_identity(existing, labels, req, harvest=harvest)
-            if action == "replay":
-                labels = verified_replay_labels(existing, labels, harvest=harvest)
-        except OutcomeLabelConflict as exc:
-            raise HTTPException(status_code=409, detail=exc.detail) from exc
-    if service_payload is not None:
+        labels = check_prior_outcome(existing, req, labels, action, harvest=measured_at is not None)
+    if service_payload is not None and (not existing or existing["match_count"] == 1):
         service_payload["metadata"].update(labels)
         service_payload["season_id"] = labels["season_id"]
         if existing and "accepted" not in req.model_fields_set:
@@ -689,6 +685,7 @@ async def _record_platform_outcome(
         # replay may enrich a pending row, never a completed one without its actual.
         if (
             existing["season_id"] is None
+            and existing["match_count"] == 1
             and season is not None
             and (existing["actual_yield_t_ha"] is None or req.actual_yield_t_ha is not None)
         ):
@@ -713,7 +710,7 @@ async def _record_platform_outcome(
             """UPDATE recommendation_outcomes
                SET actual_yield_t_ha=$2, predicted_yield_t_ha=$3,
                    accepted=COALESCE($4::boolean, accepted), matured_within_lag=$5,
-                   outcome_recorded_at=now(), season_id=COALESCE(season_id,$6),
+                   outcome_recorded_at=now(), season_id=$6,
                    farm_id=COALESCE(farm_id,$7)
                WHERE outcome_id=$1 AND tenant_id=$8::uuid""",
             existing["outcome_id"],
