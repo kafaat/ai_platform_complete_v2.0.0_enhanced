@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, status
 
+from api.farm_scope import enforcement_requested, on_visible_field, refuse_ungranted_field
 from api.platform_runtime import get_current_user
 
 router = APIRouter()
@@ -149,16 +150,17 @@ _EDGE_INSERT_SQL = (
     "VALUES ($1::uuid, $2, $3, $4, $5, $6, $7) "
     "ON CONFLICT (snapshot_id, edge_id) DO NOTHING"
 )
+_ON_VISIBLE_SNAPSHOT = on_visible_field("field_evidence_snapshots.field_id")
 _SNAPSHOT_LATEST_SQL = (
     "SELECT generated_at, recommendation_hash, confidence_score, evidence_graph, "
     "evidence_sources, knowledge_gaps FROM field_evidence_snapshots "
-    "WHERE field_id = $1 ORDER BY generated_at DESC LIMIT 1"
+    f"WHERE field_id = $1 AND {_ON_VISIBLE_SNAPSHOT} ORDER BY generated_at DESC LIMIT 1"
 )
 _SNAPSHOT_TIMELINE_SQL = (
     "SELECT generated_at, recommendation_hash, confidence_score, "
     "(evidence_graph->'summary'->>'evidence_count')::int AS evidence_count, "
     "(evidence_graph->'summary'->>'gap_count')::int AS gap_count "
-    "FROM field_evidence_snapshots WHERE field_id = $1 "
+    f"FROM field_evidence_snapshots WHERE field_id = $1 AND {_ON_VISIBLE_SNAPSHOT} "
     "ORDER BY generated_at DESC LIMIT $2"
 )
 # تحليلات عبر الحقول (v149): عُقَد آخر لقطة لكلّ حقل (DISTINCT ON) — التجميع في نواة صرف.
@@ -166,14 +168,16 @@ _SNAPSHOT_TIMELINE_SQL = (
 _GAP_ANALYTICS_SQL = (
     "WITH latest AS ("
     "  SELECT DISTINCT ON (field_id) id AS snapshot_id "
-    "  FROM field_evidence_snapshots ORDER BY field_id, generated_at DESC"
+    f"  FROM field_evidence_snapshots WHERE {_ON_VISIBLE_SNAPSHOT}"
+    "  ORDER BY field_id, generated_at DESC"
     ") "
     "SELECT n.field_id, n.node_type, n.status "
     "FROM evidence_graph_nodes n JOIN latest l ON n.snapshot_id = l.snapshot_id"
 )
 # آخر لقطة مُطبَّعة لحقل واحد (v149): عُقَد ثمّ حوافّ عبر معرّف اللقطة نفسه.
 _FIELD_LATEST_SNAPSHOT_ID_SQL = (
-    "SELECT id FROM field_evidence_snapshots WHERE field_id = $1 ORDER BY generated_at DESC LIMIT 1"
+    f"SELECT id FROM field_evidence_snapshots WHERE field_id = $1 AND {_ON_VISIBLE_SNAPSHOT} "
+    "ORDER BY generated_at DESC LIMIT 1"
 )
 _FIELD_NODES_SQL = (
     "SELECT node_id, node_type, source, status, reason FROM evidence_graph_nodes "
@@ -542,6 +546,11 @@ async def field_intelligence_analyze(
     غالباً يعني أن العميل أغلق الاتصال قبل انتهاء التحليل. العقد الجديد:
     POST ⇒ queued job خلال <1s، ثم GET /jobs/{job_id} أو WebSocket/polling للنتيجة.
     """
+    from api.platform_runtime import _DB_POOL, tenant_connection
+
+    if enforcement_requested() and _DB_POOL is not None:
+        async with tenant_connection(user) as conn:
+            await refuse_ungranted_field(conn, user, field_id)
     _prune_jobs(reserve=1)
     if len(_FIELD_INTELLIGENCE_JOBS) >= _JOB_MAX_ENTRIES:
         # Everything left is still running: refuse rather than evict a live job.

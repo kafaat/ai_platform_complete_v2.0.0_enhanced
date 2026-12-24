@@ -17,9 +17,18 @@ from core.canonical_schemas import UserSchema
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
+from api.farm_scope import on_visible_field
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter(tags=["drawing-features"])
+
+# Farm scope (ADR-0053): a drawing changes with its field's farm. One that names no field yet is the
+# owner's and that of whoever drew it.
+_ON_VISIBLE_ZONE = on_visible_field("df.field_id")  # without a field the overlap is the tenant's
+_ON_WRITABLE_FEATURE = (
+    f"({on_visible_field('drawing_features.field_id', ' AND seen.farm_id IS NOT NULL')} "
+    "OR (field_id IS NULL AND saved_by = current_setting('app.current_user_id', true)))"
+)
 
 DrawKind = Literal[
     "field",
@@ -248,7 +257,7 @@ async def _validate_topology_postgis(
         )
 
     row = await conn.fetchrow(
-        """
+        f"""
         WITH input AS (
           SELECT ST_SetSRID(ST_GeomFromGeoJSON($1::text), 4326) AS geom
         ), parent_field AS (
@@ -274,6 +283,7 @@ async def _validate_topology_postgis(
           FROM drawing_features df
           WHERE df.tenant_id = $3::uuid
             AND ($2::text IS NULL OR df.field_id = $2)
+            AND {_ON_VISIBLE_ZONE}
             AND df.deleted_at IS NULL
             AND df.kind IN ('management-zone', 'prescription-zone', 'exclusion-zone')
             AND ($4::text IS NULL OR df.feature_id <> $4)
@@ -547,7 +557,8 @@ async def update_drawing_feature(
     try:
         async with tenant_connection(user) as conn:
             existing = await conn.fetchrow(
-                "SELECT * FROM drawing_features WHERE feature_id = $1 AND tenant_id = $2::uuid AND deleted_at IS NULL",
+                "SELECT * FROM drawing_features WHERE feature_id = $1 AND tenant_id = $2::uuid "
+                f"AND deleted_at IS NULL AND {_ON_WRITABLE_FEATURE}",
                 feature_id,
                 str(user.tenant_id),
             )
@@ -645,10 +656,11 @@ async def delete_drawing_feature(
     try:
         async with tenant_connection(user) as conn:
             row = await conn.fetchrow(
-                """
+                f"""
                 UPDATE drawing_features
                 SET deleted_at = now(), updated_at = now(), version = version + 1
                 WHERE feature_id = $1 AND tenant_id = $2::uuid AND deleted_at IS NULL
+                  AND {_ON_WRITABLE_FEATURE}
                 RETURNING feature_id
                 """,
                 feature_id,

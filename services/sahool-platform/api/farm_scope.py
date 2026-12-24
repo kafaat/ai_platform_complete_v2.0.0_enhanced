@@ -293,6 +293,21 @@ def on_visible_field(row_field: str, more: str = "") -> str:
     )
 
 
+def on_visible_operation(row: str) -> str:
+    """:func:`on_visible_field` for a farm ledger operation: one that names no field may name its
+    farm. One that names neither (a production unit alone) is the owner's."""
+    return (
+        f"({on_visible_field(f'{row}.field_id')} OR ({row}.field_id IS NULL AND EXISTS "
+        f"(SELECT 1 FROM farms g WHERE g.farm_id = {row}.farm_id)))"
+    )
+
+
+# A row that names no field (an alert, a device) is the owner's: showing it, or counting it, to a
+# manager would tell him of a row whose farm nobody can say.
+ON_VISIBLE_ALERT = on_visible_field("alerts.field_id")
+ON_VISIBLE_DEVICE = on_visible_field("iot_devices.field_id")
+ON_VISIBLE_RASTER = on_visible_field("raster_registry.field_id")
+ON_VISIBLE_ROTATION = on_visible_field("crop_rotations.field_id")
 ON_VISIBLE_LEDGER = on_visible_field("execution_ledger.field_id")
 ON_VISIBLE_MANUAL = on_visible_field("irrigation_manual_executions.field_id")
 ON_VISIBLE_RECOMMENDATION = on_visible_field("recommendations.field_id")
@@ -317,6 +332,15 @@ async def refuse_ungranted_field(conn, user, field_id: str | None, missing=None)
     ):
         raise HTTPException(404, missing or "field_not_found")
     await refuse_unwritable_field(conn, user, field_id)
+
+
+async def refuse_ungranted_row(conn, user, field_sql: str, row_id: str, missing) -> None:
+    """:func:`refuse_ungranted_field` for a stored row: ``field_sql`` reads its field by its id
+    (``$1``), and ``missing`` is the route's own 404. Asked before anything is replayed, compared or
+    written. Nothing is asked with the switch off."""
+    if enforcement_requested() and user.farm_scope_loaded:
+        field_id = await conn.fetchval(field_sql, row_id)
+        await refuse_ungranted_field(conn, user, field_id, missing)
 
 
 async def decision_of_outcome(conn, user, decision_id: str | None, field_id: str | None):

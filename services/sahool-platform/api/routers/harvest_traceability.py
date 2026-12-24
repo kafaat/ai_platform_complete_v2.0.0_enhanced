@@ -23,6 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from api.command_store import CommandStore
+from api.farm_scope import on_visible_field, refuse_ungranted_row
 from api.harvest_models import (
     _CUSTODY_EVENT_SELECT,
     _HARVEST_LOT_SELECT,
@@ -47,6 +48,10 @@ from api.platform_runtime import (
 from api.service_token_auth import _require_service_token, verify_platform_internal_tenant
 
 router = APIRouter()
+
+_LOT_FIELD = "SELECT field_id FROM harvest_lots WHERE harvest_lot_id = $1"
+_ON_VISIBLE_LOT = on_visible_field("harvest_lots.field_id")
+_NO_LOT = "دفعة الحصاد غير موجودة ضمن هذا المستأجِر"
 
 
 def _parse_dt(value: str, field: str) -> datetime:
@@ -342,7 +347,7 @@ async def list_harvest_lots(
     """دفعات حصاد المستأجِر (الأحدث أولاً) — عزل بـRLS + ترشيح حقل/موسم/حالة اختياريّ +
     ترقيم (limit/offset، افتراضيّ أحدث 100). 503 عند تعذّر القاعدة."""
     lim, off = _clamp_list_window(limit, offset)
-    conds: list[str] = []
+    conds = [_ON_VISIBLE_LOT]
     args: list = []
     if field_id is not None:
         args.append(field_id)
@@ -353,7 +358,7 @@ async def list_harvest_lots(
     if status is not None:
         args.append(status)
         conds.append(f"status = ${len(args)}")
-    where = (" WHERE " + " AND ".join(conds)) if conds else ""
+    where = " AND ".join(conds)
     args.append(lim)
     lim_ph = f"${len(args)}"
     args.append(off)
@@ -361,7 +366,7 @@ async def list_harvest_lots(
     try:
         async with tenant_connection(user) as conn:
             rows = await conn.fetch(
-                f"SELECT {_HARVEST_LOT_SELECT} FROM harvest_lots{where} "
+                f"SELECT {_HARVEST_LOT_SELECT} FROM harvest_lots WHERE {where} "
                 f"ORDER BY harvest_date DESC, harvest_lot_id DESC LIMIT {lim_ph} OFFSET {off_ph}",
                 *args,
             )
@@ -379,7 +384,8 @@ async def get_harvest_lot(
     try:
         async with tenant_connection(user) as conn:
             row = await conn.fetchrow(
-                f"SELECT {_HARVEST_LOT_SELECT} FROM harvest_lots WHERE harvest_lot_id = $1",
+                f"SELECT {_HARVEST_LOT_SELECT} FROM harvest_lots "
+                f"WHERE harvest_lot_id = $1 AND {_ON_VISIBLE_LOT}",
                 harvest_lot_id,
             )
     except Exception as e:  # noqa: BLE001
@@ -438,6 +444,7 @@ async def add_custody_event(
     )
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_row(conn, user, _LOT_FIELD, harvest_lot_id, _NO_LOT)
 
             async def _work():
                 lot = await conn.fetchrow(
@@ -570,7 +577,8 @@ async def get_traceability(
     try:
         async with tenant_connection(user) as conn:
             lot_row = await conn.fetchrow(
-                f"SELECT {_HARVEST_LOT_SELECT} FROM harvest_lots WHERE harvest_lot_id = $1",
+                f"SELECT {_HARVEST_LOT_SELECT} FROM harvest_lots "
+                f"WHERE harvest_lot_id = $1 AND {_ON_VISIBLE_LOT}",
                 harvest_lot_id,
             )
             if lot_row is None:

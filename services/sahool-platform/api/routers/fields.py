@@ -50,6 +50,7 @@ from api.api_models import (
     ZoningRequest,
 )
 from api.command_store import CommandStore
+from api.farm_scope import ON_VISIBLE_ROTATION
 from api.field_context import (
     _field_season_context,
     _field_weather_context,
@@ -3189,8 +3190,7 @@ async def add_crop_rotation(
     planted = _parse_date(req.planted_at, "planted_at")
     harvested = _parse_date(req.harvested_at, "harvested_at")
     async with tenant_connection(user) as conn:
-        exists = await conn.fetchval("SELECT 1 FROM fields WHERE field_id = $1", field_id)
-        if not exists:
+        if not await conn.fetchval("SELECT 1 FROM fields WHERE field_id = $1", field_id):
             raise HTTPException(status_code=404, detail="الحقل غير موجود")
         await conn.execute(
             """INSERT INTO crop_rotations
@@ -3227,7 +3227,7 @@ async def list_crop_rotations(
     async with tenant_connection(user) as conn:
         rows = await conn.fetch(
             "SELECT rotation_id, crop, season_label, sequence_order, planted_at, harvested_at, notes "
-            "FROM crop_rotations WHERE field_id = $1 "
+            f"FROM crop_rotations WHERE field_id = $1 AND {ON_VISIBLE_ROTATION} "
             "ORDER BY sequence_order NULLS LAST, planted_at",
             field_id,
         )

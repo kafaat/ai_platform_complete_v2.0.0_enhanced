@@ -25,6 +25,7 @@ from api.api_models import ImageryFieldRegister
 # المفردتان السنغلتون (weather_automation/imagery_automation) تُستورَدان مباشرةً من
 # وحدتيهما — وهو نفس الكائن المُخزَّن في ذاكرة الوحدات (لا نسخة جديدة)، مطابقاً
 # تماماً لما كان في main. النماذج/التبعيات المُعرَّفة في main تبقى وتُستورَد من api.main.
+from api.farm_scope import on_visible_field
 from api.imagery_automation import imagery_automation
 from api.platform_runtime import (
     _db_unavailable,
@@ -235,7 +236,8 @@ async def imagery_register_field_endpoint(
             if bbox != req.bbox:
                 raise HTTPException(status_code=409, detail="Tracking bounds conflict")
             total_tracked = await conn.fetchval(
-                "SELECT COUNT(*) FROM imagery_automation_fields WHERE tenant_id = $1::uuid",
+                "SELECT COUNT(*) FROM imagery_automation_fields WHERE tenant_id = $1::uuid "
+                f"AND {on_visible_field('imagery_automation_fields.field_id')}",
                 tenant_id,
             )
     except HTTPException:

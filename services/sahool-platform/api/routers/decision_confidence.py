@@ -28,8 +28,13 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.decision_confidence import fuse_decision_confidence
 from api.evidence_map import EVALUATED_OUTCOME_PREDICATE, EVIDENCE_VERIFIED_MIN_SAMPLES
-from api.farm_scope import on_visible_field
-from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
+from api.farm_scope import enforcement_requested, on_visible_field
+from api.platform_runtime import (
+    _assert_field_in_tenant,
+    _db_unavailable,
+    require_permission,
+    tenant_connection,
+)
 from api.raster_service_client import latest_index_points
 from api.sensor_confidence import shape_device_twin
 
@@ -100,6 +105,9 @@ async def decision_confidence_endpoint(
     now = datetime.now(UTC)
     try:
         async with tenant_connection(user) as conn:
+            # Farm scope (ADR-0053): raster-service, asked below, checks the tenant only.
+            if enforcement_requested():
+                await _assert_field_in_tenant(conn, field_id)
             # حسّاس: أجهزة الحقل ⇒ ثقة الأسطول.
             try:
                 drows = await conn.fetch(
@@ -116,6 +124,8 @@ async def decision_confidence_endpoint(
             outcomes = await _scalar(
                 conn, "outcome_record", field_id, predicate=EVALUATED_OUTCOME_PREDICATE
             )
+    except HTTPException:
+        raise
     except Exception as e:  # noqa: BLE001 — تعذّر فتح اتّصال المستأجِر ⇒ 503 موثَّق
         raise _db_unavailable("ثقة القرار", e) from e
 

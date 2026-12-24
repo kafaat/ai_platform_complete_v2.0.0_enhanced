@@ -36,6 +36,7 @@ from tests_v9.test_farm_scope_decisions_live_pg import (  # noqa: F401
     NO_FARM,
     World,
     _code,
+    _platform,
     _run,
     decision_service,
     decisions,
@@ -644,6 +645,44 @@ def test_the_operations_summary_counts_the_valves_and_schedules_that_are_seen(mo
     _run(monkeypatch, "on", case)
 
 
+@FLAGS
+def test_what_a_moved_valve_left_on_the_other_farm_is_not_named(monkeypatch, flag):
+    """A valve that came from farm B left its schedule there, and one of farm A's schedules names a
+    valve that has gone to B. The times still clash, so the 409 stays; the ids are not told."""
+
+    async def case(w):
+        valves, schedules = await _watered(w)
+        await w.admin.execute(
+            "UPDATE irrigation_valves SET field_id = $2 WHERE valve_id = $1",
+            valves["b"],
+            w.field["a"],
+        )
+        await w.admin.execute(
+            "UPDATE irrigation_valves SET field_id = $2 WHERE valve_id = $1",
+            valves["a"],
+            w.field["b"],
+        )
+        body = {"name": "n", "start_time": "05:10", "duration_min": 5, "valve_id": valves["b"]}
+        for who, named in (("owner", True), ("a", not flag)):
+            clash = await w.ask(who, "POST", SCHEDULES, body)
+            assert clash.status_code == 409, clash.text
+            assert "يتعارض جدول الريّ" in clash.json()["detail"]
+            assert (schedules["b"] in clash.text) is named, who
+            for query in ({}, {"field_id": w.field["a"]}):
+                listed = await w.ok(who, "GET", SCHEDULES, **query)
+                (own,) = [row for row in listed if row["schedule_id"] == schedules["a"]]
+                assert own["valve_id"] == (valves["a"] if named else None), (who, query)
+        # On a valve of the same farm the other schedule is named, as before.
+        await w.admin.execute(
+            "UPDATE irrigation_schedules SET field_id = $2 WHERE schedule_id = $1",
+            schedules["b"],
+            w.field["a"],
+        )
+        assert schedules["b"] in (await w.ask("a", "POST", SCHEDULES, body)).text
+
+    _run(monkeypatch, flag, case)
+
+
 def test_with_the_flag_off_valves_and_schedules_are_the_tenants(monkeypatch):
     async def case(w):
         valves, schedules = await _watered(w)
@@ -828,6 +867,17 @@ def test_commissioning_records_are_written_on_a_granted_farm_only(monkeypatch):
     _run(monkeypatch, "on", case)
 
 
+async def _until_it_waits(w: World, sent: asyncio.Task) -> None:
+    """Until the request waits for the transaction that is open on ``w.admin``."""
+    async with asyncio.timeout(10):
+        while not await w.admin.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity a"
+            " WHERE pg_backend_pid() = ANY (pg_blocking_pids(a.pid)))"
+        ):
+            assert not sent.done(), sent.result().text
+            await asyncio.sleep(0.01)
+
+
 def test_a_flow_test_is_recorded_while_its_field_is_being_deleted(monkeypatch):
     """Deleting a field takes the field's row, then the valve's (its foreign key clears it). A flow
     test that took the valve first and then asked for the field waited for the deletion, which
@@ -844,13 +894,7 @@ def test_a_flow_test_is_recorded_while_its_field_is_being_deleted(monkeypatch):
                     "SELECT 1 FROM fields WHERE field_id = $1 FOR UPDATE", w.field["a"]
                 )
                 sent = asyncio.create_task(c.send("a", "valve_flow_test", **c.flow("a")))
-                async with asyncio.timeout(10):  # until the recorder waits for this transaction
-                    while not await w.admin.fetchval(
-                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity a"
-                        " WHERE pg_backend_pid() = ANY (pg_blocking_pids(a.pid)))"
-                    ):
-                        assert not sent.done(), sent.result().text
-                        await asyncio.sleep(0.01)
+                await _until_it_waits(w, sent)
                 await delete_field_row(w.admin, w.field["a"], "حذف الحقل")
             answer = await sent
             assert answer.status_code == 404, (answer.status_code, answer.text[:200])
@@ -890,6 +934,50 @@ def test_a_repeated_commissioning_request_is_asked_about_its_farm_again(monkeypa
             assert await c.stored() == before
 
     _run(monkeypatch, "on", case)
+
+
+def test_a_flow_test_is_refused_when_its_valve_moves_to_the_other_farm_meanwhile(monkeypatch):
+    """The farm is asked before the valve's row is locked, and again of the row that was locked."""
+
+    async def case(w):
+        async with Commissioning(w) as c:
+            before = await c.stored()
+            async with w.admin.transaction():
+                await w.admin.execute(
+                    "UPDATE irrigation_valves SET field_id = $2 WHERE valve_id = $1",
+                    c.valve["a"],
+                    w.field["b"],
+                )
+                sent = asyncio.create_task(c.send("a", "valve_flow_test", **c.flow("a")))
+                await _until_it_waits(w, sent)
+            # Not "the valve was changed": that would tell where it is not.
+            assert _said(await sent) == NO_SUCH_FIELD
+            assert await c.stored() == before
+
+    _run(monkeypatch, "on", case)
+
+
+@FLAGS
+def test_a_record_of_a_field_that_is_gone_takes_no_decision(monkeypatch, flag):
+    """Nobody is asked about its farm here: the switch is off, or it is the owner."""
+
+    async def case(w):
+        async with Commissioning(w) as c:
+            soak = await c.ok("owner2", "field_soak", **c.soak("a"))
+            await w.admin.execute(
+                "DELETE FROM irrigation_schedules WHERE field_id = $1", w.field["a"]
+            )
+            await w.admin.execute("DELETE FROM fields WHERE field_id = $1", w.field["a"])
+            before = await c.stored()
+            for who in ("owner2", "a"):
+                told = await c.send(
+                    who, "withdrawal", record_id=soak["record_id"], reason="the field is gone now"
+                )
+                expected = NO_RECORD if flag and who == "a" else NO_SUCH_FIELD
+                assert _said(told) == expected, (who, told.text[:200])
+            assert await c.stored() == before
+
+    _run(monkeypatch, flag, case)
 
 
 @FLAGS
@@ -986,8 +1074,9 @@ def test_a_systems_certificate_follows_its_fields_farm(monkeypatch, flag):
     async def case(w):
         async with Commissioning(w) as c:
 
-            async def issue(who, key, system, version):
+            async def issue(who, key, system, version, outcome="pass"):
                 body = _certificate(w, w.field.get(key, f"gone-{w.tag}"), system, version)
+                body["tests"][0]["outcome"] = outcome
                 return await w.ask(who, "POST", f"{ENGINEERING}/certificates", body)
 
             async def current(who, system):
@@ -1041,5 +1130,529 @@ def test_a_systems_certificate_follows_its_fields_farm(monkeypatch, flag):
             assert (await current("a", "sys-b")).status_code == 200
             assert (await issue("owner", "b", "sys-b", 3)).status_code == 200
             assert _said(await current("a", "sys-b")) == none
+            # A newer one that failed on farm B does not retire the pass on farm A, and is not
+            # shown; the pass does not take its place, for the manager as for the owner.
+            assert (await issue("owner", "a", "sys-moved", 1)).status_code == 200
+            assert (await current("a", "sys-moved")).status_code == 200
+            assert (await issue("owner", "b", "sys-moved", 2, "fail")).status_code == 200
+            for who in ("a", "owner"):
+                assert _said(await current(who, "sys-moved")) == none, who
 
     _run(monkeypatch, flag, case)
+
+
+# ── the records a field carries: alerts, devices, documents, harvest, boundaries, drawings ─────
+SQUARE = (
+    '{"type": "Polygon", "coordinates": '
+    "[[[44.0, 15.0], [44.01, 15.0], [44.01, 15.01], [44.0, 15.01], [44.0, 15.0]]]}"
+)
+GIS = "/api/v1/gis/cloud-native"
+SEEN = {"owner": {"a", "b", "none", "nowhere"}, "a": {"a", "none"}, "nobody": {"none"}}
+
+
+async def _put(w: World, table: str, **row) -> None:
+    """One row of the tenant; a ``dict`` is written as JSON, ``geom`` as a geometry."""
+    names = ["tenant_id", *row]
+    casts = {"tenant_id": "$1::uuid", "geom": "ST_SetSRID(ST_GeomFromGeoJSON({}), 4326)"}
+    places = [casts.get(name, "{}").format(f"${n}") for n, name in enumerate(names, 1)]
+    values = [json.dumps(v) if isinstance(v, dict) else v for v in row.values()]
+    await w.admin.execute(
+        f"INSERT INTO {table} ({', '.join(names)}) VALUES ({', '.join(places)})", w.tenant, *values
+    )
+
+
+async def _recorded(w: World) -> dict[str, dict[str, str]]:
+    """One of each record on every field and, where the table allows it, one that names no field.
+    The ids say which: ``{"alert": {"a": "al-a-…"}}``."""
+    from datetime import UTC, date, datetime, timedelta
+
+    ids: dict[str, dict[str, str]] = {}
+    today, now = date.today(), datetime.now(UTC)
+    raster_ids = {key: str(uuid.uuid4()) for key in SEEN["owner"]}
+    # The newest alert is on farm B: the last activity must not tell of it.
+    at = {"a": 3, "none": 4, "b": 1, "nowhere": 2}
+    for key in ("a", "b", "none", "nowhere"):
+        on = {"field_id": w.field.get(key)}
+
+        def name(kind, key=key):
+            return ids.setdefault(kind, {}).setdefault(key, f"{kind}-{key}-{w.tag}")
+
+        await _put(
+            w,
+            "alerts",
+            alert_id=name("alert"),
+            alert_type="other",
+            severity="warning",
+            created_at=now - timedelta(hours=at[key]),
+            **on,
+        )
+        await _put(w, "iot_devices", device_id=name("dev"), name="d", type="soil_moisture", **on)
+        await _put(w, "device_telemetry", device_id=name("dev"), sensor_type=name("read"), value=21)
+        await _put(w, "documents", doc_id=name("doc"), category="other", title="t", **on)
+        await _put(
+            w,
+            "raster_registry",
+            id=raster_ids[key],
+            scene_id=name("scene"),
+            product_date=today,
+            index_type="ndvi",
+            cog_url=f"s3://x/{name('scene')}.tif",
+            **on,
+        )
+        await _put(
+            w,
+            "drawing_features",
+            feature_id=name("draw"),
+            kind="management-zone",
+            geometry=json.loads(SQUARE),
+            saved_by=w.sub["owner"],
+            **on,
+        )
+        await _put(w, "onboarding_responses", farmer_id=name("farmer"), answers={}, **on)
+        await _put(
+            w,
+            "farm_operation_ledger",
+            operation_id=name("op"),
+            operation_type="irrigation",
+            operation_date=today,
+            cost_amount=10.0,
+            **on,
+        )
+        if key == "nowhere":
+            continue
+        await _put(
+            w,
+            "harvest_lots",
+            harvest_lot_id=name("lot"),
+            harvest_date=today,
+            quantity_kg=100,
+            **on,
+        )
+        await _put(w, "crop_rotations", rotation_id=name("rot"), crop="wheat", **on)
+        await _put(w, "crop_kc_timeseries", crop_id=name("kc"), season_id="s1", kc_mid=1.1, **on)
+        await _put(w, "activities", activity_id=name("act"), activity_type="scouting", **on)
+        await _put(w, "field_boundaries", field_name=name("edge"), geom=SQUARE, **on)
+        for other in {"a", "b", "none"} - {key}:
+            await _put(w, "field_boundary_graph", neighbor_field_id=w.field[other], **on)
+        snapshot = await w.admin.fetchval(
+            "INSERT INTO field_evidence_snapshots (tenant_id, field_id, recommendation_hash,"
+            " evidence_graph) VALUES ($1::uuid, $2, $3, '{\"nodes\": []}') RETURNING id",
+            w.tenant,
+            w.field[key],
+            name("snap"),
+        )
+        await _put(
+            w,
+            "evidence_graph_nodes",
+            snapshot_id=snapshot,
+            node_id=name("node"),
+            node_type="ndvi",
+            status="missing",
+            **on,
+        )
+        await _put(
+            w,
+            "imagery_automation_fields",
+            bbox_west=44.0,
+            bbox_south=15.0,
+            bbox_east=44.01,
+            bbox_north=15.01,
+            **on,
+        )
+    ids["raster"] = raster_ids
+    return ids
+
+
+FEATURES = (
+    "FEATURE_OPERATIONS_WALL",
+    "FEATURE_DEVICE_TWIN",
+    "FEATURE_FARM_OPERATIONS_LEDGER",
+    "FEATURE_DECISION_CONFIDENCE",
+    "FEATURE_REPLAY_MAP",
+)
+
+
+def _records_run(monkeypatch, flag, case):
+    async def with_records(w):
+        for feature in FEATURES:
+            w.mp.setenv(feature, "1")
+        await case(w, await _recorded(w))
+
+    _run(monkeypatch, flag, with_records)
+
+
+def _of(ids: dict[str, str], text: str) -> set[str]:
+    return {key for key, one in ids.items() if one in text}
+
+
+@FLAGS
+@pytest.mark.parametrize(
+    "path, kind",
+    [
+        ("/api/v1/alerts", "alert"),
+        ("/api/v1/indicators/dashboard", "alert"),
+        ("/api/v1/devices", "dev"),
+        ("/api/v1/devices/fleet-health", "dev"),
+        ("/api/v1/devices/twin", "dev"),
+        ("/api/v1/documents", "doc"),
+        ("/api/v1/harvest-lots", "lot"),
+        ("/api/v1/farm-ledger/operations", "op"),
+        (f"{GIS}/stac/search", "scene"),
+        (f"{GIS}/mosaicjson", "scene"),
+        (f"{GIS}/scene-ranking", "scene"),
+    ],
+)
+def test_a_list_of_records_leaves_out_the_other_farm(monkeypatch, path, kind, flag):
+    async def case(w, ids):
+        for who, seen in SEEN.items():
+            answer = await w.ask(who, "GET", path)
+            assert answer.status_code == 200, (who, answer.text[:300])
+            every = set(ids[kind])
+            assert _of(ids[kind], answer.text) == (seen & every if flag else every), who
+
+    _records_run(monkeypatch, flag, case)
+
+
+@FLAGS
+def test_one_record_is_read_on_a_granted_farm_only(monkeypatch, flag):
+    async def case(w, ids):
+        nothing = {
+            "/api/v1/documents/{doc}": (404, "المستند غير موجود"),
+            "/api/v1/harvest-lots/{lot}": (404, "دفعة الحصاد غير موجودة ضمن هذا المستأجِر"),
+            "/api/v1/harvest-lots/{lot}/traceability": (
+                404,
+                "دفعة الحصاد غير موجودة ضمن هذا المستأجِر",
+            ),
+            GIS + "/rasters/{raster}/tilejson.json": (404, "Raster not found"),
+            GIS + "/rasters/{raster}/tiles/1/1/1.png": (404, "Raster not found"),
+        }
+        for path, missing in nothing.items():
+            kind = path.split("{")[1].split("}")[0]
+            for key, one in ids[kind].items():
+                for who, seen in SEEN.items():
+                    answer = await w.ask(who, "GET", path.format(**{kind: one}))
+                    if key in seen or not flag:
+                        assert answer.status_code != 404, (path, who, key)
+                    else:
+                        assert _code(answer) == missing, (path, who, key)
+        # These say "nothing" with 200, as for a field or a device that does not exist.
+        for path, kind in (
+            ("/api/v1/devices/{dev}/telemetry", "read"),
+            ("/api/v1/agro/kc-timeseries/{field}", "kc"),
+            ("/api/v1/fields/{field}/rotations", "rot"),
+            ("/api/v1/fields/{field}/evidence-graph/latest", "snap"),
+            ("/api/v1/fields/{field}/evidence-graph/timeline", "snap"),
+            ("/api/v1/fields/{field}/evidence-graph/nodes", "node"),
+        ):
+            for key, one in ids[kind].items():
+                at = path.format(dev=ids["dev"][key], field=w.field.get(key))
+                for who, seen in SEEN.items():
+                    text = (await w.ask(who, "GET", at)).text
+                    assert (one in text) is (key in seen or not flag), (path, who, key)
+
+    _records_run(monkeypatch, flag, case)
+
+
+@FLAGS
+def test_a_fields_neighbour_on_another_farm_is_not_named(monkeypatch, flag):
+    async def case(w, ids):
+        for who, seen in SEEN.items():
+            for key, field in w.field.items():
+                shown = await w.ok(who, "GET", f"/api/v1/fields/{field}/boundary-graph")
+                told = {n["neighbor_field_id"] for n in shown["neighbors"]}
+                there = {k for k in w.field if k != key}
+                if flag:
+                    there = there & seen if key in seen else set()
+                assert told == {w.field[k] for k in there}, (who, key)
+
+    _records_run(monkeypatch, flag, case)
+
+
+@FLAGS
+def test_the_counts_are_of_the_records_that_are_seen(monkeypatch, flag):
+    """A record that names no field is counted for the owner alone: a number that no list explains
+    would tell a manager of a row whose farm nobody can say."""
+
+    async def case(w, ids):
+        every = SEEN["owner"]
+        for who, seen in SEEN.items():
+            seen = seen if flag else every
+            on_field = len(seen - {"nowhere"})
+            wall = await w.ok(who, "GET", "/api/v1/operations/summary")
+            assert wall["totals"]["active_alerts"] == wall["totals"]["iot_devices"] == len(seen)
+            assert wall["alerts"]["by_severity"]["warning"] == len(seen), who
+            newest = next(k for k in ("b", "nowhere", "a", "none") if k in seen)
+            at = await w.admin.fetchval(
+                "SELECT created_at FROM alerts WHERE alert_id = $1", ids["alert"][newest]
+            )
+            assert wall["last_activity_at"] == at.isoformat(), who
+            farm = await w.ok(who, "GET", "/api/v1/reports/farm-summary")
+            assert farm["open_alerts_count"] == len(seen), who
+            assert farm["activities_by_status"] == ({"planned": on_field} if on_field else {})
+            learned = await w.ok(who, "GET", "/api/v1/policy-learning/threshold-suggestions")
+            assert learned["outcomes_considered"] == len(seen)
+            graph = await w.ok(who, "GET", "/api/v1/evidence-graph/analytics")
+            assert graph["fields_analyzed"] == on_field
+            told = await w.ok(who, "GET", "/api/v1/onboarding/responses")
+            assert len(told["responses"]) == len(seen)
+            for key, field in w.field.items():
+                told = await w.ok(who, "GET", "/api/v1/onboarding/responses", field_id=field)
+                assert len(told["responses"]) == (key in seen), (who, key)
+                compared = await w.ask(
+                    who,
+                    "GET",
+                    f"/api/v1/agro/kc-timeseries/{field}/compare",
+                    crop_id=ids["kc"][key],
+                    current_season="s1",
+                    previous_season="s1",
+                )
+                assert compared.status_code == (200 if key in seen else 404), (who, key)
+            spent = await w.ok(who, "GET", "/api/v1/farm-ledger/summary")
+            told = spent["summary"]
+            assert (told["operation_count"], told["total_cost"]) == (len(seen), 10.0 * len(seen))
+
+        # The write is another role's, which this one may not take; field a is tracked already.
+        from api.routers import automation
+
+        async def tracked_already(conn, **named):
+            assert (named["field_id"], named["tenant_id"]) == (w.field["a"], w.tenant)
+
+        w.mp.setattr(automation.imagery_automation, "register_on_connection", tracked_already)
+        body = {"field_id": w.field["a"], "bbox": [44.0, 15.0, 44.01, 15.01]}
+        tracked = await w.ok("a", "POST", "/api/v1/automation/imagery/register-field", body)
+        assert tracked["total_tracked"] == (2 if flag else 3)
+
+    _records_run(monkeypatch, flag, case)
+
+
+RECORD_TABLES = (
+    "alerts",
+    "iot_devices",
+    "device_telemetry",
+    "documents",
+    "harvest_lots",
+    "custody_chain_events",
+    "crop_kc_timeseries",
+    "field_boundaries",
+    "drawing_features",
+    "onboarding_responses",
+    "geometry_locks",
+    "geometry_editing_sessions",
+    "events",
+)
+
+
+async def _records(w: World) -> dict:
+    return {
+        table: await w.admin.fetchval(
+            f"SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) FROM {table} t"
+            " WHERE tenant_id::text = $1",
+            w.tenant,
+        )
+        for table in RECORD_TABLES
+    }
+
+
+def _record_writes(w: World, ids, key: str) -> list[tuple]:
+    """``(method, path, body, the answer for a row that does not exist)`` on one field's records."""
+    from datetime import UTC, datetime
+
+    lot = (404, "دفعة الحصاد غير موجودة ضمن هذا المستأجِر")
+    edge = (404, "لا حدّ لهذا الحقل ضمن هذا المستأجِر")
+    draw = (404, "drawing_feature_not_found")
+    now = datetime.now(UTC).isoformat()
+    out = [
+        (
+            "PATCH",
+            f"/api/v1/alerts/{ids['alert'][key]}/acknowledge",
+            None,
+            (404, "التنبيه غير موجود ضمن هذا المستأجِر"),
+        ),
+        (
+            "POST",
+            f"/api/v1/devices/{ids['dev'][key]}/telemetry",
+            {"sensor_type": "other", "value": 1},
+            (404, "الجهاز غير مسجّل"),
+        ),
+        ("PATCH", f"/api/v1/drawing-features/{ids['draw'][key]}", {"draft": False}, draw),
+        ("DELETE", f"/api/v1/drawing-features/{ids['draw'][key]}", None, draw),
+    ]
+    if key == "nowhere":
+        return out
+    at = f"/api/v1/fields/{w.field[key]}/boundary"
+    return out + [
+        (
+            "POST",
+            f"/api/v1/harvest-lots/{ids['lot'][key]}/custody-events",
+            {"event_type": "storage", "occurred_at": now},
+            lot,
+        ),
+        ("PATCH", f"{at}/review", {"review_status": "approved"}, edge),
+        ("POST", f"{at}/score", {}, edge),
+        ("POST", f"{at}/clean", {}, edge),
+    ]
+
+
+@pytest.mark.parametrize("key", ["b", "none", "nowhere"])
+def test_a_record_is_changed_on_a_granted_farm_only(monkeypatch, key):
+    async def case(w, ids):
+        before = await _records(w)
+        for who in ("a", "nobody"):
+            for method, path, body, missing in _record_writes(w, ids, key):
+                # A field with no farm is seen by all and written by the owner. A drawing on it
+                # answers as one that is not there, which is what its route says.
+                told = NO_FARM if key == "none" and "drawing" not in path else missing
+                assert _code(await w.ask(who, method, path, body)) == told, (who, path)
+        assert await _records(w) == before
+        for method, path, body, _missing in _record_writes(w, ids, key):
+            answer = await w.ask("owner", method, path, body)
+            assert answer.status_code in (200, 201), (path, answer.text[:300])
+
+    _records_run(monkeypatch, "on", case)
+
+
+@pytest.mark.parametrize("flag, key", [("on", "a"), (None, "b"), (None, "nowhere")])
+def test_a_record_is_changed_by_who_may_change_it(monkeypatch, flag, key):
+    async def case(w, ids):
+        for method, path, body, _missing in _record_writes(w, ids, key):
+            answer = await w.ask("a", method, path, body)
+            assert answer.status_code in (200, 201), (path, answer.text[:300])
+
+    _records_run(monkeypatch, flag, case)
+
+
+async def _visitor(w: World) -> str:
+    """A manager of farm A whose id is a uuid, as the auth service gives them."""
+    from core.canonical_schemas import UserRole, UserSchema
+
+    w.sub["guest"] = str(uuid.uuid4())
+    user = UserSchema(
+        user_id=w.sub["guest"], tenant_id=w.tenant, role=UserRole.MANAGER, name_ar="م"
+    )
+    w.headers["guest"] = {"Authorization": f"Bearer {_platform().create_token(user)}"}
+    await w.grant("guest", "a")
+    return "guest"
+
+
+@FLAGS
+def test_a_new_record_is_placed_on_a_granted_farm_only(monkeypatch, flag):
+    async def case(w, ids):
+        from api.routers import weather
+
+        async def nothing(*args, **kwargs):
+            return {}
+
+        async def sample(*args, **kwargs):
+            return {}, "fresh", 0, None
+
+        w.mp.setattr(weather, "weather_operation_plan", nothing)
+        w.mp.setattr(weather, "_get_weather_sample_cached", sample)
+        w.mp.setattr(weather, "derive_weather_alerts", lambda *a: {})
+        w.mp.setattr(
+            weather,
+            "weather_alert_rows_to_persist",
+            lambda *a: [
+                {
+                    "alert_type": "frost_risk",
+                    "severity": "warning",
+                    "title_ar": "ص",
+                    "message_ar": "",
+                }
+            ],
+        )
+        who = await _visitor(w)
+        kc = {"crop_id": "wheat", "season_id": "s2", "kc_mid": 1.0}
+        new = [
+            ("/api/v1/alerts", {"alert_type": "other", "severity": "info"}, NO_SUCH_FIELD, True),
+            ("/api/v1/devices", {"name": "n", "type": "other"}, NO_FIELD, True),
+            ("/api/v1/documents", {"category": "other", "title": "n"}, NO_FIELD, True),
+            ("/api/v1/onboarding/responses", {"answers": {}}, NO_FIELD, False),
+            ("/api/v1/agro/kc-timeseries", kc, NO_FIELD, False),
+            ("/api/v1/weather/alerts/notify", {"lat": 15.0, "lon": 44.0}, NO_FIELD, False),
+            (f"{GIS}/locks", {}, NO_FIELD, False),
+            (f"{GIS}/editing-sessions", {}, NO_FIELD, False),
+            (f"{GIS}/editing-sessions/undo-redo", {"action": "undo"}, NO_FIELD, False),
+        ]
+        before = await _records(w)
+        for path, body, missing, may_name_none in new if flag else ():
+            for field, told in ((w.field["b"], missing), (w.field["none"], NO_FARM)):
+                answer = await w.ask(who, "POST", path, {**body, "field_id": field})
+                assert _code(answer) == told, (path, answer.text[:300])
+            if may_name_none:
+                assert _code(await w.ask(who, "POST", path, body)) == NO_FARM, path
+        analyze = "/api/v1/field-intelligence/analyze"
+        if flag:
+            answer = await w.ask(who, "POST", analyze, field_id=w.field["b"])
+            assert _code(answer) == NO_FIELD
+        assert await _records(w) == before
+        for path, body, _missing, may_name_none in new:
+            fields = [w.field["a" if flag else "b"]]
+            # Anyone may answer the first questionnaire, before there is a field.
+            if "onboarding" in path or (may_name_none and not flag):
+                fields.append(None)
+            for field in fields:
+                answer = await w.ask(who, "POST", path, {**body, "field_id": field})
+                assert answer.status_code in (200, 201), (path, field, answer.text[:300])
+        mine = (await w.ok(who, "GET", "/api/v1/onboarding/responses"))["responses"]
+        assert None in [one["field_id"] for one in mine]
+
+    _records_run(monkeypatch, flag, case)
+
+
+@FLAGS
+def test_a_drawing_that_names_no_field_yet_is_its_authors(monkeypatch, flag):
+    async def case(w, ids):
+        shape = {"kind": "management-zone", "geometry": json.loads(SQUARE)}
+        path = "/api/v1/drawing-features"
+        looked = await w.ok("a", "POST", f"{path}/validate", {"feature": shape})
+        # Four zones lie there; without a field the check looks at those the caller may see.
+        overlaps = [i for i in looked["issues"] if "overlap" in i["code"]]
+        assert (looked["overlapCount"], bool(overlaps)) == ((2 if flag else 4), True), looked
+        await w.admin.execute("DELETE FROM drawing_features WHERE tenant_id = $1::uuid", w.tenant)
+        mine = await w.ask("a", "POST", path, shape)
+        assert mine.status_code == 201, mine.text[:300]
+        at = f"{path}/{mine.json()['id']}"
+        theirs = await w.ask("a2", "PATCH", at, {"draft": False})
+        assert theirs.status_code == (404 if flag else 200)
+        taken = {"properties": {"fieldId": w.field["a"]}}
+        assert (await w.ok("a", "PATCH", at, taken))["properties"]["fieldId"] == w.field["a"]
+        await w.ok("a2", "DELETE", at)
+
+    _records_run(monkeypatch, flag, case)
+
+
+@FLAGS
+def test_a_ledger_operation_on_a_farm_alone_follows_that_farm(monkeypatch, flag):
+    async def case(w, ids):
+        from datetime import date
+
+        for key in ("a", "b"):
+            await _put(
+                w,
+                "farm_operation_ledger",
+                operation_id=f"farm-{key}-{w.tag}",
+                operation_type="other",
+                operation_date=date.today(),
+                farm_id=w.farm[key],
+            )
+        for who, seen in (("owner", {"a", "b"}), ("a", {"a"}), ("nobody", set())):
+            shown = await w.ok(who, "GET", "/api/v1/farm-ledger/operations")
+            told = {e["operation_id"] for e in shown["entries"] if e["farm_id"]}
+            seen = seen if flag else {"a", "b"}
+            assert told == {f"farm-{key}-{w.tag}" for key in seen}, who
+
+    _records_run(monkeypatch, flag, case)
+
+
+@FLAGS
+def test_the_devices_and_the_replay_of_another_field_are_not_told(monkeypatch, flag):
+    async def case(w, ids):
+        for who in ("owner", "a", "nobody"):
+            for key in ("a", "b"):
+                at = f"/api/v1/fields/{w.field[key]}"
+                hidden = flag and key not in SEEN[who]
+                for path in ("decision-confidence", "agronomic-replay"):
+                    answer = await w.ask(who, "GET", f"{at}/{path}")
+                    assert answer.status_code == (404 if hidden else 200), (who, key, path)
+
+    _records_run(monkeypatch, flag, case)

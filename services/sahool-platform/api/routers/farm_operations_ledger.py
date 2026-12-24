@@ -52,6 +52,7 @@ from api.farm_ledger_amounts import (
     checked_ledger_amount,
     finance_request_errors,
 )
+from api.farm_scope import on_visible_operation
 from api.feature_registry import is_enabled
 from api.idempotency import _idem_key, _idempotent
 from api.platform_runtime import (
@@ -278,7 +279,7 @@ async def list_operation_ledger_records(
     _require_enabled()
     if platform_runtime._DB_POOL is None:
         return {"entries": [], "total": 0, "note_ar": "القاعدة غير مفعلة"}
-    clauses = ["tenant_id = $1::uuid"]
+    clauses = ["tenant_id = $1::uuid", on_visible_operation("farm_operation_ledger")]
     args: list = [str(user.tenant_id)]
     if field_id:
         args.append(field_id)
@@ -333,7 +334,7 @@ async def farm_ledger_summary(
     _require_enabled()
     if platform_runtime._DB_POOL is None:
         return {"summary": None, "note_ar": "القاعدة غير مفعلة"}
-    clauses = ["o.tenant_id = $1::uuid"]
+    clauses = ["o.tenant_id = $1::uuid", on_visible_operation("o")]
     args: list = [str(user.tenant_id)]
     if field_id:
         args.append(field_id)
@@ -515,9 +516,7 @@ async def upsert_season_budget_lines(
                         user.user_id,
                     )
                     if row is None:
-                        raise HTTPException(
-                            status_code=403, detail="budget_line_not_owned_by_tenant"
-                        )
+                        raise HTTPException(403, "budget_line_not_owned_by_tenant")
                     saved.append({"budget_line_id": line_id, "planned_cost": item.planned_cost})
     except HTTPException:  # 404 season / 403 ownership are answers, not an outage
         raise

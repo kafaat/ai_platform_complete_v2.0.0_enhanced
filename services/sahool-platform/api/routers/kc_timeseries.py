@@ -22,6 +22,7 @@ from core.kc_persistence import build_kc_record, compare_kc_rows
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
+from api.farm_scope import on_visible_field, refuse_ungranted_field
 from api.platform_runtime import _db_unavailable, require_permission, tenant_connection
 
 router = APIRouter()
@@ -54,10 +55,12 @@ _UPSERT = (
     "RETURNING kc_id, season_id, scenario_type"
 )
 
+_ON_VISIBLE_KC = on_visible_field("crop_kc_timeseries.field_id")
+
 _SELECT = (
     "SELECT field_id, crop_id, season_id, scenario_type, kc_ini, kc_mid, kc_end, "
     "kcb_ini, kcb_mid, kcb_end, cfet, source, created_at, updated_at "
-    "FROM crop_kc_timeseries WHERE field_id = $1 "
+    f"FROM crop_kc_timeseries WHERE field_id = $1 AND {_ON_VISIBLE_KC} "
     "AND ($2::text IS NULL OR crop_id = $2) "
     "AND ($3::text IS NULL OR scenario_type = $3) "
     "ORDER BY season_id"
@@ -66,7 +69,8 @@ _SELECT = (
 _SELECT_ONE = (
     "SELECT crop_id, season_id, kc_ini, kc_mid, kc_end "
     "FROM crop_kc_timeseries "
-    "WHERE field_id = $1 AND crop_id = $2 AND season_id = $3 AND scenario_type = $4"
+    "WHERE field_id = $1 AND crop_id = $2 AND season_id = $3 AND scenario_type = $4 "
+    f"AND {_ON_VISIBLE_KC}"
 )
 
 
@@ -106,6 +110,7 @@ async def persist_kc(
         raise HTTPException(status_code=422, detail=str(e)) from e
     try:
         async with tenant_connection(user) as conn:
+            await refuse_ungranted_field(conn, user, rec["field_id"])
             row = await conn.fetchrow(
                 _UPSERT,
                 rec["tenant_id"],
@@ -128,6 +133,8 @@ async def persist_kc(
             "scenario_type": row["scenario_type"],
             "stored": True,
         }
+    except HTTPException:
+        raise
     except Exception as e:  # noqa: BLE001 — يُترجَم إلى 503 موحّد
         raise _db_unavailable("حفظ Kc", e) from e
 

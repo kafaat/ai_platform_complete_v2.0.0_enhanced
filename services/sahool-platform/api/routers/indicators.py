@@ -27,6 +27,7 @@ from api.analytics_shapers import (
     _shape_indicators_dashboard,
     _shape_map_layers,
 )
+from api.farm_scope import ON_VISIBLE_ALERT
 from api.platform_runtime import (
     _assert_field_in_tenant,
     _db_unavailable,
@@ -88,7 +89,7 @@ async def indicators_dashboard(
             alert_rows = await conn.fetch(
                 "SELECT alert_id, field_id, alert_type, severity, title_ar, "
                 "message_ar, status, created_at FROM alerts "
-                "WHERE tenant_id = $1::uuid AND status = 'active' "
+                f"WHERE tenant_id = $1::uuid AND status = 'active' AND {ON_VISIBLE_ALERT} "
                 "ORDER BY created_at DESC LIMIT 50",
                 tid,
             )
