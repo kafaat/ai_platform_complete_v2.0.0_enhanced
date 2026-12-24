@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 2325,
+      "line": 3376,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -3414,7 +3414,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "3c688964b7d65d053ab79ef330ed1f3616559f09934e608cebda1ccbc8c39e5e",
+  "inventory_sha256": "859617179124e9c2303e9082f22e5e98e91e5059e8641313a73f94c627c4693a",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
