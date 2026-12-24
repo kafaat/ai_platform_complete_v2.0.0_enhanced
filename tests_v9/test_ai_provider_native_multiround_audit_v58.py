@@ -186,17 +186,29 @@ async def test_two_successful_provider_calls_cannot_each_use_the_full_budget(mon
     monkeypatch.setenv("AI_GENERATION_ENABLED", "true")
     monkeypatch.setenv("AI_PROVIDER", "local")
 
+    loop = asyncio.get_running_loop()
+    now = loop.time()
+    monkeypatch.setattr(loop, "time", lambda: now)
+
     class SlowSuccess(_MultiRoundClient):
         calls = []
 
         async def post(self, endpoint, headers=None, json=None):
+            nonlocal now
             response = await super().post(endpoint, headers=headers, json=json)
-            await asyncio.sleep(0.2)
-            return (
-                response
-                if len(self.calls) == 1
-                else _Resp({"choices": [{"message": {"content": "جواب بعد قراءة الحقل."}}]})
-            )
+            if len(self.calls) == 2:
+                response = _Resp({"choices": [{"message": {"content": "جواب بعد قراءة الحقل."}}]})
+
+            ready = loop.create_future()
+
+            def deliver():
+                if not ready.cancelled():
+                    ready.set_result(response)
+
+            # Put the response and the real asyncio deadline on the same clock.
+            now += 20
+            loop.call_at(now, deliver)
+            return await ready
 
     monkeypatch.setattr(G.httpx, "AsyncClient", SlowSuccess)
     gen = await G.generate(
@@ -205,7 +217,7 @@ async def test_two_successful_provider_calls_cannot_each_use_the_full_budget(mon
         allowed_capabilities=["can_read_field_data"],
         tool_fetcher=lambda _name, _params: {"ok": True},
         tenant_id="tenant-1",
-        timeout=0.35,
+        timeout=35,
     )
     assert len(SlowSuccess.calls) == 2
     assert gen is not None and gen.stop_reason == "deadline_exceeded"
