@@ -274,6 +274,18 @@ def test_flag_on_turns_the_work_order_into_one_linked_field_task(monkeypatch):
             "work_order_id": body["work_order_id"],
             "task_id": task_id,
         }
+        # The work order's own event carries the first link of that chain.
+        created = await w.owner.fetchval(
+            "SELECT payload::text FROM events WHERE entity_type = 'work_order' AND entity_id = $1",
+            body["work_order_id"],
+        )
+        created = json.loads(created)
+        assert {k: created.get(k) for k in ("field_id", "wo_type", "status")} == {
+            "field_id": w.fields["a"],
+            "wo_type": "irrigation",
+            "status": "planned",
+        }
+        assert created["recommendation_id"] == rec["recommendation_id"]
         # DATA-01 B1: the owner's TASK_CREATED reached events through the platform's own write,
         # with no relay called by the test, and nothing is left pending in the owner's outbox.
         assert await w.task_events(task_id) == (["task.created"], 0)

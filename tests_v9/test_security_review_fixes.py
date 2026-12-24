@@ -38,7 +38,8 @@ def test_actuator_command_authorizes_device_control():
     # مُعالِج /command نُقل إلى routers/ بالتفكيك المحفوظ-السلوك — امسح main.py + routers/.
     src = actuator_combined_source(ROOT)
     body = _func_body(src, "send_command")
-    assert "_authorize_device_control(claims, req.device_id)" in body, (
+    # The command is passed too (F2: a CLOSE may be authorized from the last registry read).
+    assert re.search(r"_authorize_device_control\(\s*claims,\s*req\.device_id\b", body), (
         "/command لا يستدعي حارس التحكّم بالأجهزة"
     )
 

@@ -744,7 +744,7 @@
     "candidates": [
       {
         "capability_id": "FM-002",
-        "score": 18,
+        "score": 19,
         "signals": [
           "path:farm",
           "content:farm",
@@ -3438,19 +3438,19 @@
     "kind": "other",
     "candidates": [
       {
+        "capability_id": "INT-002",
+        "score": 10,
+        "signals": [
+          "content:jetstream",
+          "content:nats"
+        ]
+      },
+      {
         "capability_id": "SEC-001",
         "score": 9,
         "signals": [
           "content:rls",
           "content:tenant isolation"
-        ]
-      },
-      {
-        "capability_id": "INT-002",
-        "score": 9,
-        "signals": [
-          "content:jetstream",
-          "content:nats"
         ]
       }
     ]
@@ -7079,6 +7079,37 @@
         "signals": [
           "content:NDVI",
           "dedup:NDVI=ndvi"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_irrigation_measured_evidence_journey_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "WX-002",
+        "score": 9,
+        "signals": [
+          "content:forecast",
+          "content:Weather forecast",
+          "dedup:Weather forecast=weather forecast"
+        ]
+      },
+      {
+        "capability_id": "IRR-005",
+        "score": 8,
+        "signals": [
+          "content:Irrigation recommendation",
+          "dedup:Irrigation recommendation=irrigation recommendation"
+        ]
+      },
+      {
+        "capability_id": "IRR-002",
+        "score": 8,
+        "signals": [
+          "content:water quality",
+          "content:Water quality samples"
         ]
       }
     ]

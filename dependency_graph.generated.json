@@ -1,5 +1,5 @@
 {
-  "edge_count": 1402,
+  "edge_count": 1406,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -682,7 +682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:2275",
+      "evidence": "services/actuator-service/actuator_runtime.py:3323",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -1419,6 +1419,16 @@
       "relation": "READS",
       "resource": "db://field_tasks",
       "to": "db://field_tasks",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_gateway.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
       "to_kind": "resource"
     },
     {
@@ -2309,6 +2319,16 @@
       "relation": "READS",
       "resource": "db://stac_item_registry",
       "to": "db://stac_item_registry",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/field_aggregate.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://activities",
+      "to": "db://activities",
       "to_kind": "resource"
     },
     {
@@ -4939,6 +4959,16 @@
       "relation": "READS",
       "resource": "db://historical_weather_daily",
       "to": "db://historical_weather_daily",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://hourly_irrigation_mpc_schedules",
+      "to": "db://hourly_irrigation_mpc_schedules",
       "to_kind": "resource"
     },
     {
@@ -10702,6 +10732,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/field_aggregate.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://activities",
+      "to": "db://activities",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/fields.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -14040,9 +14080,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 781,
+    "READS": 784,
     "ROUTES_TO": 87,
-    "WRITES": 459
+    "WRITES": 460
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -14057,8 +14097,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1242,
-      "resolved": 1240,
+      "observed": 1246,
+      "resolved": 1244,
       "unresolved_component_paths": 0
     }
   }

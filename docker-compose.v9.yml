@@ -938,6 +938,9 @@ services:
       # One proxy appends (sahool-nginx; this port is not published), so read exactly one hop.
       PLATFORM_TRUSTED_PROXY_CIDRS: ${PLATFORM_TRUSTED_PROXY_CIDRS:-default}
       PLATFORM_TRUSTED_PROXY_HOPS: ${PLATFORM_TRUSTED_PROXY_HOPS:-1}
+      # Service Center SC-1 (ADR-0053): farm scope, one switch for this service and for
+      # sahool-field-management, which writes the tasks; off by default (owner decision).
+      SAHOOL_FARM_SCOPE_ENFORCE: ${SAHOOL_FARM_SCOPE_ENFORCE:-0}
       # F180-N04 (ADR-0052): one switch for this service, which checks the specialty, and for
       # decision-service, which checks the separation of duties; off by default.
       SAHOOL_SPECIALTY_ENFORCE: ${SAHOOL_SPECIALTY_ENFORCE:-0}
@@ -1485,6 +1488,8 @@ services:
       # Gateway-only task/inspection routes (fm_gateway.py): nginx injects this token as
       # X-Field-Tasks-Token after auth_request. Empty ⇒ those routes answer 503.
       FIELD_TASKS_SERVICE_TOKEN: ${FIELD_TASKS_SERVICE_TOKEN:-}
+      # Farm scope of those routes: the same switch as sahool-platform (ADR-0053); off by default.
+      SAHOOL_FARM_SCOPE_ENFORCE: ${SAHOOL_FARM_SCOPE_ENFORCE:-0}
       # The advisor handoff is confined to this opt-in draft contract.
       SCOUTING_DRAFTS_ENABLED: ${SCOUTING_DRAFTS_ENABLED:-0}
       SCOUTING_DRAFT_SIGNING_KEY: ${SCOUTING_DRAFT_SIGNING_KEY:-}

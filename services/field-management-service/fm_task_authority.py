@@ -120,8 +120,22 @@ async def _outbox(conn, tenant: str, row: Any, event_type: str, payload: dict, a
     )
 
 
+async def _made_from(conn, task_id) -> dict[str, str]:
+    """The decision the task was created from, as its request named it (its TASK_CREATED row)."""
+    decision = await conn.fetchval(
+        "SELECT payload->>'decision_id' FROM field_task_event_outbox"
+        " WHERE task_id = $1::uuid AND event_type = 'TASK_CREATED'",
+        task_id,
+    )
+    return {"decision_id": decision} if decision else {}
+
+
 async def store_create(conn, tenant, req: TaskCreateRequest, key, digest, actor):
-    """Insert the task and its TASK_CREATED outbox row, or return an exact replay's task."""
+    """Insert the task and its TASK_CREATED outbox row, or return an exact replay's task.
+
+    The stored task's ``decision_id``, when its request named one, is part of a replay and of the
+    refusal of another request under the same key: the caller learns which decision it stands on.
+    """
     await conn.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"field-task:{tenant}:{key}"
     )
@@ -134,8 +148,11 @@ async def store_create(conn, tenant, req: TaskCreateRequest, key, digest, actor)
     if row is not None:
         stored = dict(row)
         if str(stored.pop("scouting_request_digest") or "") != digest:
-            raise TaskConflict("idempotency_key_reused_with_different_request")
-        return view(stored), True
+            raise TaskConflict(
+                "idempotency_key_reused_with_different_request",
+                await _made_from(conn, stored["task_id"]),
+            )
+        return view(stored) | await _made_from(conn, stored["task_id"]), True
     place = await conn.fetchrow(
         "SELECT geom IS NOT NULL AS has_geometry,"
         " CASE WHEN $3::float8 IS NULL THEN NULL"

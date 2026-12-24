@@ -10,7 +10,9 @@ migrated Postgres through a NOBYPASSRLS role:
     nothing is stored;
   - a field of another tenant answers 404 field_not_found;
   - a field with no stored geometry is refused (422 field_geometry_missing);
-  - a point inside the field is saved (the positive control).
+  - a point inside the field is saved (the positive control);
+  - a retry, a replay or six requests at once are one task, one event and one decision record,
+    also when decision-service owns the record; another Idempotency-Key is another request.
 
 Only the weather plan is fixed (a recommended, safe spraying window); the database is real.
 """
@@ -56,6 +58,16 @@ DSN = os.getenv("TEST_DATABASE_ADMIN_URL") or os.getenv(
 RING = [[44.200, 15.300], [44.204, 15.300], [44.204, 15.304], [44.200, 15.304], [44.200, 15.300]]
 INSIDE = {"lat": 15.302, "lon": 44.202}
 OUTSIDE = {"lat": 15.402, "lon": 44.302}
+# Every gate api.decision_sor_mode needs before decision-service owns the decision record.
+STRICT_GATES = (
+    "DECISION_SERVICE_SOR_ENABLED",
+    "DECISION_SERVICE_MIGRATIONS_VERIFIED",
+    "DECISION_SERVICE_BACKFILL_VERIFIED",
+    "DECISION_SERVICE_TENANT_ISOLATION_VERIFIED",
+    "DECISION_SERVICE_OUTBOX_VERIFIED",
+    "DECISION_SERVICE_STAGING_CUTOVER_APPROVED",
+    "DECISION_SERVICE_PRODUCTION_CUTOVER_APPROVED",
+)
 
 
 async def _probe() -> str:
@@ -242,7 +254,194 @@ async def _journey(monkeypatch) -> dict:
             "ids": [r.json().get("task", {}).get("task_id") for r in (retry, again, other)],
             "replayed": [r.json().get("replayed") for r in (retry, again, other)],
             "stored": (sorted(ids), events),
+            "decisions": after - decisions,
+            "decision_ids": [r.json().get("weather_decision_id") for r in (retry, again, other)],
+            "why": [r.json().get("weather_decision_why_ar") for r in (retry, again)],
         }
+
+    async def _decision_events(ids):
+        """The payloads of the DECISION_RECORDED events of ``ids``."""
+        rows = await owner.fetch(
+            "SELECT payload::text AS payload FROM events WHERE entity_type = 'decision_record'"
+            " AND entity_id = ANY($1)",
+            ids,
+        )
+        return [json.loads(r["payload"]) for r in rows]
+
+    def _decision_service(patch, *, owns_the_record: bool):
+        """decision-service stood in for at the platform's client, by its own contract.
+
+        One row per decision_id and 409 ``decision_id_payload_mismatch`` for another version of it
+        (services/decision-service/persistence.py ``persist_decision_record``). Returns its rows
+        and the ids it was called with.
+        """
+        from api import decision_service_client
+        from fastapi import HTTPException
+
+        rows: dict[str, dict] = {}
+        sent: list[str] = []
+
+        async def record_decision(payload, *, tenant_id=None):
+            sent.append(payload["decision_id"])
+            value = json.loads(json.dumps(payload["decision_value"]))
+            if rows.setdefault(payload["decision_id"], value) != value:
+                raise HTTPException(409, {"detail": "decision_id_payload_mismatch"})
+            return {"authoritative": True, "persisted": True, "decision_id": sent[-1]}
+
+        patch.setattr(decision_service_client, "record_decision", record_decision)
+        if owns_the_record:
+            patch.setenv("SAHOOL_DECISION_WRITE_MODE", "decision_service_sor")
+            for gate in STRICT_GATES:
+                patch.setenv(gate, "true")
+        return rows, sent
+
+    async def _at_once_and_by_key(field_id):
+        """Six equal requests at once, each on a forecast of its own; then the same body under two
+        client keys, one sent twice."""
+        hours = iter(range(3, 9))
+
+        async def moving_plan(**_kwargs):
+            top = {**window, "best": {**window["best"], "time": f"+{next(hours)}h"}}
+            return {"operations": [top], "recommended_now": [top], "top_recommendation": top}
+
+        path, notes = "/api/v1/weather/tasks/from-operation-plan", f"many-{uuid.uuid4().hex[:8]}"
+        body = {"field_id": field_id, **INSIDE, "operation": "spraying", "notes": notes}
+        before = (await stored(notes))[2]
+        with monkeypatch.context() as patch:
+            _rows, mirrored = _decision_service(patch, owns_the_record=False)
+            patch.setattr(weather_router, "weather_operation_plan", moving_plan)
+            six = await asyncio.gather(*(client.post(path, json=body) for _ in range(6)))
+        ids, events, after = await stored(notes)
+        decisions = {r.json().get("weather_decision_id") for r in six}
+        at_once = (
+            [r.status_code for r in six],
+            len(ids),
+            events,
+            after - before,
+            len(decisions),
+            [
+                (e.get("source"), e.get("confidence"), e.get("field_id") == field_id)
+                for e in await _decision_events(list(decisions))
+            ],
+            len(mirrored),
+        )
+        keyed = [
+            (await client.post(path, json=body, headers={"Idempotency-Key": key})).json()
+            for key in ("wx-key-1", "wx-key-2", "wx-key-1")
+        ]
+        named = [(r["task"]["task_id"], r["weather_decision_id"]) for r in keyed]
+        return at_once, named, len((await stored(notes))[0])
+
+    async def _decision_service_owns_the_record(field_id):
+        """Strict mode: a task, its replay, and its replay on a newer forecast."""
+        path, notes = "/api/v1/weather/tasks/from-operation-plan", f"strict-{uuid.uuid4().hex[:8]}"
+        body = {"field_id": field_id, **INSIDE, "operation": "spraying", "notes": notes}
+        platform_rows = (await stored(notes))[2]
+        with monkeypatch.context() as patch:
+            rows, sent = _decision_service(patch, owns_the_record=True)
+            answers = [await client.post(path, json=body), await client.post(path, json=body)]
+            patch.setitem(window["best"]["operation"], "limiting_factors", ["wind"])
+            answers.append(await client.post(path, json=body))
+        ids, events, after = await stored(notes)
+        return {
+            "statuses": [r.status_code for r in answers],
+            "replayed": [r.json().get("replayed") for r in answers],
+            "one_decision": {r.json().get("weather_decision_id") for r in answers} == set(rows),
+            "service_rows": len(rows),
+            "tasks": (len(ids), events),
+            "platform_rows": after - platform_rows,
+            "why": [r.json().get("weather_decision_why_ar") for r in answers],
+        }
+
+    async def _forecast_moves_before_the_task(field_id, *, strict: bool, key: str | None):
+        """The owner is down, the forecast moves (with a client key: to another day), a retry
+        creates the task, and the same request comes once more."""
+        from api.routers import tasks as task_client
+
+        async def down(*_args, **_kwargs):
+            raise task_client.TaskOwnerUnavailable("field_task_owner_unreachable")
+
+        path, notes = "/api/v1/weather/tasks/from-operation-plan", f"moved-{uuid.uuid4().hex[:8]}"
+        body = {"field_id": field_id, **INSIDE, "operation": "spraying", "notes": notes}
+        headers = {"Idempotency-Key": key} if key else {}
+        with monkeypatch.context() as patch:
+            rows, sent = _decision_service(patch, owns_the_record=strict)
+            with monkeypatch.context() as owner_down:
+                owner_down.setattr(task_client, "_owner_call", down)
+                lost = await client.post(path, json=body, headers=headers)
+            later = {"time": "+28h", "hour_offset": 28} if key else {"time": "+4h"}
+            for name, value in later.items():
+                patch.setitem(window["best"], name, value)
+            retry = await client.post(path, json=body, headers=headers)
+            calls = len(sent)
+            again = await client.post(path, json=body, headers=headers)
+        answer = retry.json()
+        decision_id = answer.get("weather_decision_id")
+        platform = {
+            r["decision_id"]: json.loads(r["value"])
+            for r in await owner.fetch(
+                "SELECT decision_id, decision_value::text AS value FROM decision_record"
+                " WHERE decision_id = ANY($1)",
+                list({decision_id, *rows}),
+            )
+        }
+        task = await owner.fetchrow(
+            "SELECT t.notes, o.payload->>'decision_id' AS made_from FROM field_tasks t"
+            " JOIN field_task_event_outbox o ON o.task_id = t.task_id"
+            " WHERE t.tenant_id = $1::uuid AND t.notes LIKE '%' || $2 || '%'",
+            tenant,
+            notes,
+        )
+        return {
+            "statuses": [r.status_code for r in (lost, retry, again)],
+            "why": answer.get("weather_decision_why_ar"),
+            "same_task_and_decision": (
+                again.json().get("replayed"),
+                again.json()["task"]["task_id"] == answer["task"]["task_id"],
+                again.json()["weather_decision_id"] == decision_id,
+                again.json()["weather_decision_why_ar"],
+            ),
+            "made_from": task["made_from"] == decision_id,
+            "notes": task["notes"],
+            "decision": (rows if strict else platform).get(decision_id),
+            "mirrored": rows.get(decision_id),
+            "platform_ids": set(platform) == (set() if strict else {decision_id}),
+            "calls_of_the_replay": len(sent) - calls,
+        }
+
+    async def _the_id_is_taken(field_id):
+        """The record's id already names another row: another field, type or value, or a tenant."""
+        path, notes = "/api/v1/weather/tasks/from-operation-plan", f"taken-{uuid.uuid4().hex[:8]}"
+        body = {"field_id": field_id, **INSIDE, "operation": "spraying", "notes": notes}
+        first = (await client.post(path, json={**body, "notes": "taken"})).json()
+        value = await owner.fetchval(
+            "SELECT decision_value::text FROM decision_record WHERE decision_id = $1",
+            first["weather_decision_id"],
+        )
+        plan = "weather_operation_plan"
+        # Each row differs from the request's own record in one thing; the last one is that record.
+        kinds = {
+            "field": (tenant, bare_field, plan, value),
+            "type": (tenant, field_id, "irrigation", value),
+            "value": (tenant, field_id, plan, '{"other": true}'),
+            "tenant": (other_tenant, field_id, plan, value),
+            "same": (tenant, field_id, plan, value),
+        }
+        got = {}
+        for kind, row in kinds.items():
+            taken = f"weather-taken-{uuid.uuid4().hex[:12]}"
+            await owner.execute(
+                "INSERT INTO decision_record (decision_id, tenant_id, field_id, decision_type,"
+                " stage, decision_value) VALUES ($1, $2::uuid, $3, $4, 'decision', $5::jsonb)",
+                taken,
+                *row,
+            )
+            with monkeypatch.context() as patch:
+                patch.setattr(weather_router, "weather_task_decision_id", lambda *_a, t=taken: t)
+                res = await client.post(path, json=body)
+            tasks = len((await stored(notes))[0])
+            got[kind] = (res.status_code, res.json().get("detail"), tasks)
+        return got
 
     async def _decision_store_down(field_id):
         """The platform's own write fails: the owner must not have been asked for a task."""
@@ -322,6 +521,15 @@ async def _journey(monkeypatch) -> dict:
                 for header in (None, "wx-task:مفتاح:1")
             }
             out["decision_down"] = await _decision_store_down(field_id)
+            out["at_once"], out["keyed"], out["keyed_tasks"] = await _at_once_and_by_key(field_id)
+            out["strict"] = await _decision_service_owns_the_record(field_id)
+            out["moved"] = {
+                (strict, key): await _forecast_moves_before_the_task(
+                    field_id, strict=strict, key=key
+                )
+                for strict, key in ((s, k) for s in (False, True) for k in (None, f"day-{s}"))
+            }
+            out["taken"] = await _the_id_is_taken(field_id)
     finally:
         main.app.dependency_overrides.pop(main.get_current_user, None)
         await pool.close()
@@ -374,4 +582,55 @@ def test_weather_saves_check_the_point_against_the_field_geometry(monkeypatch):
         assert retry == again != other, (header, got)
         assert got["replayed"] == [True, True, False]
         assert got["stored"] == (sorted([retry, other]), 2), (header, got)
+        # The task was made from the lost request's decision, whose row went with the 503. A retry
+        # on a newer forecast does not record its own in that place: no decision is named. The
+        # same forecast again is that decision, recorded then. One record per task.
+        assert got["decisions"] == 2, (header, got)
+        newer, same, another = got["decision_ids"]
+        assert newer is None and got["why"][0] is None, (header, got)
+        assert same and another and same != another and got["why"][1], (header, got)
     assert out["decision_down"] == (503, []), "a failed request left a task behind"
+
+    # Six equal requests at once, on six forecasts, are one task, one task event, one decision, its
+    # one event (with where it came from and how sure it is) and one call to the mirror.
+    event = ("weather_operation_plan", 0.9, True)
+    assert out["at_once"] == ([200] * 6, 1, 1, 1, 1, [event], 1), out["at_once"]
+    # The client's Idempotency-Key tells two equal bodies apart, and only its repeat is a replay.
+    one, two, again = out["keyed"]
+    assert one == again and one[0] != two[0] and one[1] != two[1], out["keyed"]
+    assert out["keyed_tasks"] == 3, "the unkeyed request and the two keys"
+
+    # decision-service as the record's owner: one record for the task and its replays. The platform
+    # does not hold its reason, so a replay on a newer forecast gives none rather than its own.
+    strict = out["strict"]
+    assert strict["statuses"] == [200, 200, 200], strict
+    assert strict["replayed"] == [False, True, True], strict
+    assert strict["one_decision"] and strict["service_rows"] == 1, strict
+    assert strict["tasks"] == (1, 1) and strict["platform_rows"] == 0, strict
+    first, replay, newer = strict["why"]
+    assert first and first == replay and newer is None, strict
+
+    # The task's owner was down and the forecast moved before a task existed: the task that is then
+    # created has its own decision, in both modes, also under one client key on a later day.
+    for (is_strict, key), got in out["moved"].items():
+        case, when = (is_strict, key, got), "+28h" if key else "+4h"
+        assert got["statuses"] == [503, 200, 200], case
+        assert when in got["notes"] and "+3h" not in got["notes"], case
+        assert got["made_from"], case
+        assert got["decision"]["why_ar"] == got["why"] and when in got["why"], case
+        assert got["mirrored"] == got["decision"] and got["platform_ids"], case
+        assert got["same_task_and_decision"] == (True, True, True, got["why"]), case
+        # Asking the record's owner again for the same record is its own replay; the mirror is not
+        # asked again.
+        assert got["calls_of_the_replay"] == (1 if is_strict else 0), case
+
+    # An id that names another row is not this request's replay: refused, and no task.
+    assert out["taken"].pop("same") == (200, None, 1)
+    for kind, got in out["taken"].items():
+        assert got == (409, {"reason_code": "decision_id_conflict"}, 0), (kind, got)
+
+
+def test_the_strict_stand_in_answers_what_decision_service_answers():
+    """The stand-in refuses another version of a record with the owner's own literal."""
+    source = (ROOT / "services/decision-service/persistence.py").read_text(encoding="utf-8")
+    assert source.count('return "decision_id_payload_mismatch"') == 2

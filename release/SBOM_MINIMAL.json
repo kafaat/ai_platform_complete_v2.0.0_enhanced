@@ -135,7 +135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4fa33344d8c4d5b0eb5c7c642180ac1e00a9a032a404e25327eec63b3d50cce8"
+          "content": "e78da54deb708227c64fedca07fbcce3abbab90365840acd6d2bf584e7b5f957"
         }
       ],
       "name": "docker-compose.v9.yml",
@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6ac97bcc2efe26fdb5693bb344543e8725e78f559bae76b4ac59c7b0e420a4fd"
+          "content": "1dbdef288ebf2f60b968ab6613606fba1e29fd6a5dad62885f77d39708b7f906"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
@@ -9155,7 +9155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "50e44c40b781dfa39bc76ec5e11518e6092a6b67d1be75e68023dd70b2a0e4ef"
+          "content": "b5fd7a2a3eeb8dd1f310a63e53a4c3d27e219c9193aece00d592ecdd2bcd9428"
         }
       ],
       "name": "migrations/MANIFEST.txt",
@@ -9255,7 +9255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f60dfaf01120a3a11d012185d3d2193f8a2e8163480eff598b7988e921cafe54"
+          "content": "72212f7ad2effb01fab37c1bb19577b81ddc4f9da1af5873431fcba7b56513d1"
         }
       ],
       "name": "migrations/schema_probe_contract.env",
@@ -11865,6 +11865,26 @@
       "hashes": [
         {
           "alg": "SHA-256",
+          "content": "44e88408993c5f05b6c0b69c66f27a078000f76597b7190c0b2f8ecb517349cb"
+        }
+      ],
+      "name": "migrations/v318_event_identity_and_trace_threads.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "52d40e592dbc9d616bdbe86f647b0b1f61d2eab938cbeafd50e8156db1b25efb"
+        }
+      ],
+      "name": "migrations/v319_activity_lifecycle.sql",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
           "content": "25259d1e54769cfc0105ed6a853dac6e6729f1880a2f858b7fdcdd128bd82aaf"
         }
       ],
@@ -13945,7 +13965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1ff709a123c7f62f9516e6193298d9135494a595dc5f7fbaea4546b8ea8be699"
+          "content": "af58528dbacc2fa69a3e72ef6ffd0c8fee5b48876c96bc8f5b4802e7bf8840e9"
         }
       ],
       "name": "mobile/sahool_app/lib/features/activities/data/activities_api.dart",
@@ -13955,7 +13975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bac6a708593d25c0a46a5f4d483d67329eb7728b9a0ab864d8b57937715e0de3"
+          "content": "7289aed60369b8f5b2f02ce4e24a30c3a85cc464d48d4dc721c75870f5b4ffa0"
         }
       ],
       "name": "mobile/sahool_app/lib/features/activities/data/activity_writer.dart",
@@ -13965,7 +13985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fd77510804851a66ebb2f296744e39a9ff0eafb3b67b1a6e10b1fcb577108ca2"
+          "content": "1cc07116a15ca259ddccf86e6f58591d95520172c481b5beacf4274d571bbbb4"
         }
       ],
       "name": "mobile/sahool_app/lib/features/activities/data/field_activity.dart",
@@ -13975,7 +13995,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7629d48fb891e20528e38806297eb89dc2cb543c09d9999972fe28eb99fa3919"
+          "content": "7e4bf73e18e76f2af20356b521822147b916c0778912868d6bc12744e5293894"
         }
       ],
       "name": "mobile/sahool_app/lib/features/activities/presentation/activity_labels.dart",
@@ -14035,7 +14055,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6827a87e7363536bf941e037523972cac8473609cdf8ac8f28e0764ce8464709"
+          "content": "33f5bc5616abcb427e15e21891a038e043a52ad09a0e293b1745f8759f679dfe"
         }
       ],
       "name": "mobile/sahool_app/lib/features/activities/presentation/field_activities_screen.dart",
@@ -17935,7 +17955,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6a70e27f1d73a5781106a2701f3cf00593fd2956dca74d310adb8992858df683"
+          "content": "cd5cfbf4f38b9d2b1ae155c789ef23a465de97d39b0321ff32e9d609ded613d5"
         }
       ],
       "name": "mobile/sahool_app/test/features/activities/activities_fakes.dart",
@@ -17955,7 +17975,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6076a71db44261c5c9cdc01089e9f69749a48a9d2c70e505ecc92cecbd2019c9"
+          "content": "a767531c147179d96d9024563f639d47265ea3240bd816ea39597884a4dacfdb"
         }
       ],
       "name": "mobile/sahool_app/test/features/activities/activity_form_test.dart",
@@ -19455,7 +19475,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0673caaaabda813b697911070241b8aa6e80d95c5dffc5ce453f8c1931910448"
+          "content": "11f3a7db9e166e8efdc0641bd5978f15b83c41acc88014ed1b853dae4ede9288"
         }
       ],
       "name": "services/actuator-service/actuator_runtime.py",
@@ -19475,7 +19495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d033d82a353a1cdba19987e2ef7d0ea4503103e68dfe5b6382418fa2558b7b07"
+          "content": "9dbd12ab4a8e97a0aed3be8c59576e4e17255bc69111512febbc15748299b832"
         }
       ],
       "name": "services/actuator-service/command_delivery.py",
@@ -19555,7 +19575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "163ef33ee8d4a518d010a27d248996079028c13d957df167058c3dc80b37fe0a"
+          "content": "2f419cde58500c68dc9626430250719ecef1c537789b1e925e05b7f00ba7296b"
         }
       ],
       "name": "services/actuator-service/routers/commands.py",
@@ -19565,7 +19585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "eef393f227cd922389558344d34a748615ef584fe294718e417af86920e5154e"
+          "content": "c97675e56955050f3896694acd37bd6fb629143e3126ff3e6f7a4b160364fddc"
         }
       ],
       "name": "services/actuator-service/routers/health.py",
@@ -19585,7 +19605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d420b10e5e0f27b3c289ecef27549505c19542c8c243f6862ccfc4ca5f6839bc"
+          "content": "1cafcd65fc630262c764670d5bc1373054965e14f4551a6b0b10e4cacedf6000"
         }
       ],
       "name": "services/actuator-service/test_actuator_delivery_state_20261103.py",
@@ -19615,7 +19635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5ca6920ead93bed0cd738fd57531ed848bebd4da97df5795c957570a8f226334"
+          "content": "c763b52ffc3e37354115fd5c0b7e4446b6a97ff95e32470673c818ecb661bdf1"
         }
       ],
       "name": "services/actuator-service/test_actuator_safety_audit_20261101.py",
@@ -19645,7 +19665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9cde7bca66c10d72b1ab03190ea7876df264784a0952063a35261167c0f94ece"
+          "content": "bda812557e70238fe7000eac3163db214613e69d9743767a1d9983a111374657"
         }
       ],
       "name": "services/actuator-service/test_dispatch_bridge.py",
@@ -19655,7 +19675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6e60952bf1d5ce1b70d8ada2b6969983588f5207d4fe614f376993cccd473780"
+          "content": "09f94d68e1032c89f169dd2c9b9082cf52707c8ac96057cf945c6523a48d7c49"
         }
       ],
       "name": "services/actuator-service/test_killswitch_close_exemption.py",
@@ -21275,7 +21295,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "04d1eeec7b236f383c70a342c1200d1cae722179d841a65669ba16f42b77112b"
+          "content": "6fa7c29cecc43501eff9a3542594b46730c5820984238ba07806dd9cfa240012"
         }
       ],
       "name": "services/decision-service/persistence.py",
@@ -21645,7 +21665,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5ff79f89eb947de5e09f8562f52a1c5891a12c55ec2a058aa84d6bcaf3bd7797"
+          "content": "92e0f54b8243406bd2101f83f10c5c3d9f78ab8f63143efbdd4cf2dab21d4c11"
         }
       ],
       "name": "services/decision-service/tests/test_execution_request_feed.py",
@@ -21655,7 +21675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4b671e6c4ca4657a16e9bd338735470295582e8e689815ce9168ed2d7bb8adf9"
+          "content": "cdb6d74d52be5cbc8158df760f881f242ded275bdf6d005d7f0c25cc76d39993"
         }
       ],
       "name": "services/decision-service/tests/test_execution_request_plan_binding.py",
@@ -21725,7 +21745,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "57b95a9ea4566cf0667f098e84ac02ae6af7d6bc4d2702c75d451e0f001ea174"
+          "content": "68f7766a3d35d6244f2b57a77b91a8740b34a1d53ce461edec63b879b0f93422"
         }
       ],
       "name": "services/decision-service/tests/test_manual_irrigation_source_binding.py",
@@ -22505,7 +22525,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e2a026858353337fea23ff0ce98ad0f1596d1fe25a63a0f8ab7308a4647836a8"
+          "content": "e1662e6b6a5f5f7a739305a6388fe1675e2598ea40328c4f8943d5cdc9fbf2ce"
         }
       ],
       "name": "services/field-management-service/fm_gateway.py",
@@ -22535,7 +22555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "aecf1e3de5292cb6e560f1b2ef8f9ba6cfa2e2ff0d412a52518728c4daf40e42"
+          "content": "ad269ffe4c3b203f92caf07532f48b6f704514c4db2fb096472e62fa71161678"
         }
       ],
       "name": "services/field-management-service/fm_task_authority.py",
@@ -22555,7 +22575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1e3c041c7aa70dfd2e957ffe067f8ccb005f7f794c556e2b717e9c65490837ef"
+          "content": "aa982ece314aebac5b3d57db641ae66f75ad1df7a669b3e506453f1870d0bd3d"
         }
       ],
       "name": "services/field-management-service/fm_task_inspection.py",
@@ -22625,7 +22645,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05eb1493bcc263fbd25949fbf49b93d124b7c1deeaa44e32fb496d421c4af41f"
+          "content": "11cf605b99f8e3e4818436bdd97633c8edf44abd3d6fd91b0c482dcc609369ef"
         }
       ],
       "name": "services/field-management-service/test_fm_task_authority_live_pg.py",
@@ -22655,7 +22675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d959c814e8c15fbdec2696c290ef543d69c4f6cc2c61db436551da8866fa0fcd"
+          "content": "36bc335f42619f50619fc34f621bfe2ecd08aff76b061498e0bc168d981b6e9d"
         }
       ],
       "name": "services/field-management-service/tests/test_field_task_routes_unit.py",
@@ -27805,7 +27825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "68cd48d94f2d7fb51f6bcf597728ff03af66c352f59afcc269e630da4f8ff61f"
+          "content": "21ef2bdc83132f848a7641e1d0e2d48fb1ca9b6a6f354167facacfc95c9a246f"
         }
       ],
       "name": "services/sahool-platform/api/canonical_root_zone_profile.py",
@@ -27855,7 +27875,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "144ec068dc46a0fbfefc44055787fdbc932b35e8e2ebbd29f108ec95613de5e8"
+          "content": "9a9e76885e423a792aa871a5b476f91c5a309969b0aecde50b959eafc0c22498"
         }
       ],
       "name": "services/sahool-platform/api/canonical_vri_prescription.py",
@@ -27875,7 +27895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a589a704f9160c83f2992192d5be01793402103d4378f370131d33040cd3fd20"
+          "content": "29f585f24aec6982651a911de9481036ab84dac8d19ea6ffe3b0b87892c37e8b"
         }
       ],
       "name": "services/sahool-platform/api/canonical_water_state.py",
@@ -28355,7 +28375,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "212fbbe4abb8969ed7779b50cb454d60ae0b650df7500f5edf485fa799c326e9"
+          "content": "539ccbb31d4706df8e5ff62937a295ff4cceb2ab44ebbd6fd61c092571a40dd3"
         }
       ],
       "name": "services/sahool-platform/api/event_bus.py",
@@ -28375,7 +28395,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "18bb72f9ec43a9b37400ba9f73359c598183e17c28e50fdc1812bae748f32f72"
+          "content": "d4d1af9e692959f92e56a401ac21ca18d9a69e97ce19cadd96feca0d4ec6bc58"
         }
       ],
       "name": "services/sahool-platform/api/event_replay.py",
@@ -28485,7 +28505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "eff6d0e029e54e2fd9a0988a983477efa3d126a7dacaf627bbae6aafc061edc2"
+          "content": "e8d84d17081af4519f613d5d8bfe8232909a4ffd3293f6e5de25a66a8a64ab11"
         }
       ],
       "name": "services/sahool-platform/api/farm_scope.py",
@@ -28495,7 +28515,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "95b3a3a1a377ef73197ee0f56ee185bb32686f15baa5738f2784363c68788be2"
+          "content": "6e218a6fa44344b3f4478602c14dea3a4df17006e97b5e8dfa7fde8b62186ef5"
         }
       ],
       "name": "services/sahool-platform/api/feasibility_models.py",
@@ -28515,7 +28535,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "50a00f31231b5717baad7fd660da7a80998fd458615f357488ea82b229df6d91"
+          "content": "15e658b5575c7184943b719152f1e3ddf065bad3d00803aecfd208788c7d4853"
         }
       ],
       "name": "services/sahool-platform/api/field_aggregate.py",
@@ -28575,7 +28595,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a716955aea75946d518643842130fc2277bddcd195f02afacd49445dc532ddc2"
+          "content": "5606f145f0cd90b5beb1c95e3be28ffa3087711507b86e177827eb028fe82d5a"
         }
       ],
       "name": "services/sahool-platform/api/field_context.py",
@@ -28605,7 +28625,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3e65f0eb62a9700054efbfd246a2f268df8505ca0e3d38e83ad2cc2dc3e0e635"
+          "content": "27044dfc54406ec79dc64d6d7f411bca98b5aa21bd16ea424ac9df8313dc9533"
         }
       ],
       "name": "services/sahool-platform/api/field_models.py",
@@ -28895,7 +28915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "52c015ea6bd8b7357cbe278537c3052abdbc252ce228e1ac3403f3fed0834d16"
+          "content": "09ffda15a4954997644ba82423b84755a5fa8cfc6da7fe5559e91caae46f5b84"
         }
       ],
       "name": "services/sahool-platform/api/hourly_energy_aware_irrigation_mpc.py",
@@ -28905,7 +28925,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "940bbd6359a406817da57a317db02803e8bd702fdad766b7ea8d0cc7ec8c48e3"
+          "content": "05f120140284c8f79ec3894539f3df1f276b3df9aa76a4373bf00104b89f4506"
         }
       ],
       "name": "services/sahool-platform/api/idempotency.py",
@@ -29095,7 +29115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "94e457acd6914aecdc76512b818b4fca8e78d274dab293b5f1bb471a416e47a4"
+          "content": "8b6d47aa458bb86f2dd32192dd01d4a1c88a426dc664d18fedac2503758fe73a"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_execution_request_port.py",
@@ -29245,7 +29265,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "379ad9e48b391287910ccbbd2226de5eec321815f4f27013144dd4cac12e1de2"
+          "content": "44a235367e89ae6fe0337c9424766d9d604aa40de80c0b8f1101452e22fa7f69"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
@@ -29265,7 +29285,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2e29262520b8eba0f6e19a60be1bb7a784449e40f9c3cf7ced8df4afd914359d"
+          "content": "dcc27e8de4e61ad84e5a3ee06eb3b789f9c4bbe13824f3b99233ddac16cffb03"
         }
       ],
       "name": "services/sahool-platform/api/irrigation_state_guard.py",
@@ -29465,7 +29485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2a608a7eca67f7171d800d42384f9f94d8d38b4e5214856625a9a620074d2099"
+          "content": "98c6a1638c340471460ac9563482eb2b23823c9c012c5dbec11680b9e84f00f3"
         }
       ],
       "name": "services/sahool-platform/api/outcome_measurement.py",
@@ -29475,7 +29495,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e9301ad5fcf689620a690f3643b6c45307813595c2b1c6639a90e1dc3ae7861d"
+          "content": "a7e55c3902c11c09fb59f906cc4a6397ed4bdb65ac5065fec93c6eac190c4384"
         }
       ],
       "name": "services/sahool-platform/api/persisted_canonical_repositories.py",
@@ -29745,7 +29765,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "047832c01ddc8fa4824d3aaca08e78f7a8797238601dd17cc1ecbffca9384f33"
+          "content": "7be0d4eb6dbc63ee0d1ef2d2d1a67ca9179542fbaf7aa9821c6dba4389b47261"
         }
       ],
       "name": "services/sahool-platform/api/routers/agro_intelligence.py",
@@ -29785,7 +29805,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "632cd43a2c1f514a54818b1badf28cff0a6359725cb0a3954f64b28a3f4a0df3"
+          "content": "55a7bbfbd3e4c6500bc7b6b14a244db5b18a0e0c678de05c7d2cb14c2cddb36c"
         }
       ],
       "name": "services/sahool-platform/api/routers/alerts.py",
@@ -29875,7 +29895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f22c2a43a6b0f708738ae5ebb64b3e8b9008106ade261ea0be1492500b38a68c"
+          "content": "e51031e8c8b13ae5b3dc72a74657d2e83008b23b1653c414e8797449e89c92dc"
         }
       ],
       "name": "services/sahool-platform/api/routers/calibration.py",
@@ -30115,7 +30135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f413671d28c04e09d4bd726fee7188efa91726a512b6597ae781dfcee7b2d7aa"
+          "content": "0d0fe60fc1cd0c2ac047e9491d290fdd49ef8ee7b6a3082ba7d6d4d6e8bc3903"
         }
       ],
       "name": "services/sahool-platform/api/routers/decision_record.py",
@@ -30195,7 +30215,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "05475a7693c2afed242df11e100adb68d16db926340a5c6d07d702035eea5c2d"
+          "content": "50cfeb9f8fde191bb9f4b673bd1d52c79489fa8616854c2f3a6155dd68e775a3"
         }
       ],
       "name": "services/sahool-platform/api/routers/economics.py",
@@ -30285,7 +30305,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "173c6ddd52e5f56a6baf35b5af0f53a9f394a27a0c767c71ca157b908cfdf39b"
+          "content": "87adcc4c4ecfe834a46262bf723bf5f3c7645cfaba4b1fa3990e4c71c81352aa"
         }
       ],
       "name": "services/sahool-platform/api/routers/execution_lineage.py",
@@ -30445,7 +30465,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a92fd2b4cfc867cdcb692ac08701098ff432f01fd33c435b3ee09671203b52a9"
+          "content": "9ae3235dbb97cb8137347857f8b183b2b8a1475adbd1e5f3d4da6102d466149b"
         }
       ],
       "name": "services/sahool-platform/api/routers/fields.py",
@@ -30555,7 +30575,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1f605310c4833eaee420c1577b6b5275b8838364ffb88ca47a723b7d43c96550"
+          "content": "d1bd30f925df022c749c07ea4b3cdeca695e6226759b74f0a112fe9603d596a2"
         }
       ],
       "name": "services/sahool-platform/api/routers/internal_service.py",
@@ -30655,7 +30675,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "acf908b93a8f2177f08d42c9bce22feb53c8e7ec39de5cf1578a768c4415cba9"
+          "content": "bcced746dc66c4f7ff15e18da104c69f7942e1bd4e9682aa48ea6d68380e8c42"
         }
       ],
       "name": "services/sahool-platform/api/routers/irrigation_recommendation.py",
@@ -30895,7 +30915,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "864e3dfc2776bf2e14fdaff54d813b9ea056417c19e766e38c2194b284d957a4"
+          "content": "c79b3df1750765b71ae8955ec8309a0091c713fdf9c5d06528cfdc7eaa7586ea"
         }
       ],
       "name": "services/sahool-platform/api/routers/platform_health.py",
@@ -31235,7 +31255,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "70888466d6f3a663d8a8a1601ce08e1dacb862f6ee59d20a7e287fadd017d357"
+          "content": "60af372f5b1d1868aa664d94709b2892591fac9bac39b8833a3043175166fc13"
         }
       ],
       "name": "services/sahool-platform/api/routers/tasks.py",
@@ -31335,7 +31355,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ad5b6c9c7e5cfece3a4bd1f6e272b068e907d3918fc82a52d93c31b4dfa44686"
+          "content": "f31f61996eb7d69d490c79f9ccfb683d918d6a6fa885b1f56c5ab651dcd135d5"
         }
       ],
       "name": "services/sahool-platform/api/routers/weather.py",
@@ -31705,7 +31725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "698639686edc0d22ce8489e88135694ba8507fc2fa77e2c8e12616dce205dd0e"
+          "content": "66e285b86dd0fdba5943e6ac91e2f63ed7fe44bfafbe0293124b30d5a39b8a2d"
         }
       ],
       "name": "services/sahool-platform/api/trueup.py",
@@ -31845,7 +31865,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "62c80207a53fdc347a245ee04a4d5af64a071a2e88e67b1ebb1274a1350d00ee"
+          "content": "6da13ae429d50b432bb07d3c41cf9bb06538f94c503bb84d87ce8ae724e186e7"
         }
       ],
       "name": "services/sahool-platform/api/weather_advice.py",
@@ -33965,7 +33985,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2ec4ec4d80691857d0b2202e04d97ce32bb8b66d583da468a659647811cc77fd"
+          "content": "83cc845567611b8dfdde3141ca7a33e548b112ba24647bbfeb04eaeeec18c5fe"
         }
       ],
       "name": "services/sahool-platform/core/farm_operations_ledger.py",
@@ -35825,7 +35845,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1e150272be13855bbb1bbb9871dfef216c2245dc77a7be6720f330c3a2946512"
+          "content": "5983e5072940ec3e3f9b0110b8e14c7641108a2d3a576465b723e24d2f968710"
         }
       ],
       "name": "services/sahool-platform/tests/test_activity_lifecycle.py",
@@ -37395,7 +37415,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5c463bc8f635a5d0c173d312d233eff1b9246239bfd3f10ba23e0dfeb1b38976"
+          "content": "445d36231007120bf5aaadef22585a3c78cf8e5a77bcc6dbcf05c32c8f1abc25"
         }
       ],
       "name": "services/sahool-platform/tests/test_event_catalog_completeness.py",
@@ -37945,7 +37965,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e8b01e36ff727539dfb807b46c4cb7e7e6d462d706c5b4243f69104a758a433d"
+          "content": "099d93e6d07923970042cc81b8f3f044936f1293555409623f30443452e68e6e"
         }
       ],
       "name": "services/sahool-platform/tests/test_field_irrigation_recommendation_endpoint.py",
@@ -38315,7 +38335,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7177deed48e5b3fd08ea89563e931c9aecc4711371f11e2de9b02cf89a1e6b8c"
+          "content": "d2e36e127ec2415e0ad0f73a80a0d58811115024da4df6dab62debd4af9f6b4b"
         }
       ],
       "name": "services/sahool-platform/tests/test_harvest_phi_gate.py",
@@ -38705,7 +38725,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6a72065767f8f46ad5eb9edfc7550354341a48e11eb0be98404ded714051042d"
+          "content": "d5054b55fa80b60e322f3f07e6c506996223bf4b9d85d7b5a6b670874dd10aec"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_runtime_orchestrator.py",
@@ -38735,7 +38755,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b51ee48dea432f0559ec346cd86ff36e2533ce2cf52cf235a4736ab19eef196a"
+          "content": "bde31cf763fd347674e764922977160a95e522b614658dccf7be0f71a898a1ab"
         }
       ],
       "name": "services/sahool-platform/tests/test_irrigation_state_guard.py",
@@ -39125,7 +39145,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "46f50e51ddd70806706acfcca4a9e35012364873b5f8b65d6070f1709e218fbc"
+          "content": "12ea4f40b000d105b4d88b00d54519fe12a71f8d39cdcbbd5ec8987ec870d297"
         }
       ],
       "name": "services/sahool-platform/tests/test_nats_staging_enablement.py",
@@ -40675,7 +40695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "56f5918a5925a52f220ab841a624d562b96143f5ab3a0ba2a061dd73254e0bf6"
+          "content": "0235c8f7b0dbc11d77375839752d868edf46130da840dfd29b2e4f2fad057787"
         }
       ],
       "name": "services/sahool-platform/tests/test_specialty_authority.py",
@@ -41595,7 +41615,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9d2d69ed99913abf55eea5e30d079c7b6acf555cb3debb385c158ad5ea1a65c2"
+          "content": "121180c838583474aed65777d8d51c1ce80600124cbfb7fe238db7ca1d53c3d2"
         }
       ],
       "name": "services/sahool-platform/tests/test_weather_save_requires_recommended_window.py",
@@ -45045,7 +45065,17 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "01bcdef7a39b247c935772b984423e8735575b0f6a6438f191c8595bceffd5f0"
+          "content": "56d7b37e64e72f02b65528daac98eb4e9bff1254a8245b4f965a1845a43e38e8"
+        }
+      ],
+      "name": "shared/actuation_duration.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2e88e107d60cfa4e480a0339f614c88ec04aab1b15290317b8d857d6fb30d588"
         }
       ],
       "name": "shared/actuation_killswitch.py",
@@ -45095,7 +45125,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5bb24502a47b1b5511f283b9787f520087883c9962466458ee0eaecd264b81ed"
+          "content": "6daab96c85d80673f7b45ec31ad3a7acf146ad327df5537cf04f0ee4645894b0"
         }
       ],
       "name": "shared/agronomy/numeric_validation.py",
@@ -45109,6 +45139,16 @@
         }
       ],
       "name": "shared/agronomy/pest_taxonomy.py",
+      "type": "file"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "09f7885b6b22319204c86e6ca074fa12ca701b724ad9b7bc97076d95ad39ce87"
+        }
+      ],
+      "name": "shared/agronomy/scheduled_depth.py",
       "type": "file"
     },
     {
@@ -45155,7 +45195,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f7cd4582f314744cb3c874b3534f6902aaf50db39bca5cda1f29f33385d11e72"
+          "content": "8d6a74eaf4e60156b2a4aa27229392582170134c3bab3c84af312179f9a055ff"
         }
       ],
       "name": "shared/ai/engine_proposal_review.py",
@@ -45365,7 +45405,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2e3a50bc421c751eaa6303105831929bdf30ba7385558ce14e00505cc045b002"
+          "content": "173a5d7164628866acd77d8e01a878a90566df26dc01f742277d82944b297234"
         }
       ],
       "name": "shared/broker_url.py",

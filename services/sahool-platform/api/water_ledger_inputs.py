@@ -41,6 +41,7 @@ from api.water_ledger_auto import (
     CALIBRATED_NOT_CHECKED_NOTE,
     DIRECTION_UNKNOWN_NOTE,
     ledger_notes_from_decision,
+    run_closed_sql,
     start_not_checked,
 )
 
@@ -560,6 +561,84 @@ def rebuild_ledger_row(
         "decision": "auto:" + (";".join(notes) if notes else "daily_balance"),
         "applied_water_status": applied_water_status(notes),
     }
+
+
+def _rebuilt_on(row, day_before, auto_created_by: str) -> dict | None:
+    """The worker's ``row`` computed again on the row before it, or ``None`` when it cannot be."""
+    if not _row_rebuildable(row, auto_created_by) or float(row["rain_mm"]) < 0:
+        return None
+    if day_before is None or (row["ledger_date"] - day_before["ledger_date"]).days != 1:
+        day_before = None  # a skipped day: the row started from an estimate
+    return rebuild_ledger_row(
+        row,
+        start_depletion_mm=None if day_before is None else _finite(day_before["depletion_mm"]),
+        rain_mm=float(row["rain_mm"]),
+        rain_source=row["rain_source"],
+        taw_mm=float(row["taw_mm"]),
+        raw_mm=float(row["raw_mm"]),
+        day_before=day_before,
+    )
+
+
+def rests_on(row, day_before, auto_created_by: str = AUTO_CREATED_BY) -> bool | None:
+    """Is the stored balance of ``row`` the one ``day_before`` gives? ``None``: cannot be told.
+
+    Asked of the figures, not of ``updated_at``: any write to a row moves that (a report of
+    irrigation, say) while its balance still stands on what it was computed from.
+    """
+    again = _rebuilt_on(row, day_before, auto_created_by)
+    stored = _finite(row["depletion_mm"])
+    if again is None or stored is None:
+        return None
+    return abs(again["depletion_mm"] - stored) <= 0.011
+
+
+#: What ended the carry of a person's balance: a day with a start of its own.
+CARRY_ENDED_BY_PERSON = "person_entry"
+CARRY_ENDED_BY_MEASUREMENT = "calibrated_measurement"
+CARRY_ENDED_BY_BOOTSTRAP = "bootstrap_after_skipped_days"
+
+
+def plan_correction_recompute(rows, auto_created_by: str = AUTO_CREATED_BY):
+    """Carry a person's balance through the worker's days after it — pure.
+
+    ``rows`` ascending, the person's own first. Returns ``(updates, stale_from, ended)``: the
+    rebuilt rows, the first computed day that cannot be rebuilt (``None``: all were), and the day
+    with a start of its own that ended the walk, with what it is: another person's, a calibrated
+    measurement, or a bootstrap that does not follow a stated day (``None``: it reached the last).
+    """
+    from api.water_ledger_auto import _BOOTSTRAP_NOTE
+
+    updates: list[dict] = []
+    previous = rows[0]
+    for row in rows[1:]:
+        day = row["ledger_date"]
+        uncomputed = row["created_by"] == auto_created_by and row["decision"] is None
+        if uncomputed or row["depletion_mm"] is None:
+            continue  # it holds water and no balance, whoever wrote it
+        if row["created_by"] != auto_created_by:
+            return updates, None, (day, CARRY_ENDED_BY_PERSON)
+        notes = ledger_notes_from_decision(row["decision"]) or []
+        if measured_start(row) is not None:
+            return updates, None, (day, CARRY_ENDED_BY_MEASUREMENT)
+        if _BOOTSTRAP_NOTE in notes and (day - previous["ledger_date"]).days != 1:
+            return updates, None, (day, CARRY_ENDED_BY_BOOTSTRAP)
+        # What the old start lacked is not inherited from the new one, and a day that assumed
+        # field capacity for want of a balance before it has one now.
+        gone = (_STALE_CHAIN_NOTE, _BOOTSTRAP_NOTE)
+        kept = ";".join(n for n in notes if n not in gone) or "daily_balance"
+        fixed = _rebuilt_on({**dict(row), "decision": "auto:" + kept}, previous, auto_created_by)
+        if fixed is None:
+            return updates, day, None
+        updates.append(
+            {
+                **fixed,
+                "ledger_date": row["ledger_date"],
+                "expected_depletion_mm": row["depletion_mm"],
+            }
+        )
+        previous = {**dict(row), **fixed}
+    return updates, None, None
 
 
 def reconcile_forecast_rain(
@@ -1166,7 +1245,8 @@ SENSOR_READING_SQL = (
 #: run that started yesterday, or that was still running into it, counts. A run with no stop time
 #: that started before the end of yesterday counts however long ago it started: its water may
 #: still have been going in when the probe read, so its end is unknown (an orphan run that was
-#: never closed blocks the anchor until it is closed; it is named, not guessed).
+#: never closed blocks the anchor until its valve is known to have closed; it is named, not
+#: guessed: ``run_closed_sql``).
 YESTERDAY_IRRIGATION_SQL = (
     "SELECT COUNT(*) FILTER (WHERE stopped_at IS NULL) AS open_runs,"
     " MAX(stopped_at) AS last_stop,"
@@ -1193,9 +1273,10 @@ YESTERDAY_IRRIGATION_SQL = (
     " WHERE x.tenant_id = r.tenant_id AND x.field_id = r.field_id"
     " AND (x.started_at AT TIME ZONE $4)::date = w.ledger_date)))"
     " AS unbooked_earlier_runs"
-    " FROM irrigation_runs r"
-    " WHERE tenant_id = $1::uuid AND field_id = $2"
-    " AND started_at < ($3::date::timestamp AT TIME ZONE $4)"
+    " FROM (SELECT i.id, i.tenant_id, i.field_id, i.started_at, i.volume_mm,"
+    f" COALESCE(i.stopped_at, {run_closed_sql('i')}) AS stopped_at FROM irrigation_runs i"
+    " WHERE i.tenant_id = $1::uuid AND i.field_id = $2) r"
+    " WHERE started_at < ($3::date::timestamp AT TIME ZONE $4)"
     " AND (stopped_at IS NULL OR stopped_at >= (($3::date - 1)::timestamp AT TIME ZONE $4))"
 )
 

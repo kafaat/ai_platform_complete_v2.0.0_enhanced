@@ -7,7 +7,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 2164,
+      "line": 3212,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -19,7 +19,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "consumer",
-      "line": 2273,
+      "line": 3321,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -43,7 +43,7 @@
       "dynamic_expr": "topic",
       "file": "services/actuator-service/actuator_runtime.py",
       "kind": "producer",
-      "line": 1067,
+      "line": 1487,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -67,7 +67,19 @@
       "dynamic_expr": "row['nats_subject']",
       "file": "services/sahool-platform/api/event_bus.py",
       "kind": "producer",
-      "line": 983,
+      "line": 1603,
+      "queue": null,
+      "resolution": "dynamic",
+      "subject": null
+    },
+    {
+      "client_expr": "self",
+      "component": "sahool-platform",
+      "durable": null,
+      "dynamic_expr": "row['nats_subject']",
+      "file": "services/sahool-platform/api/event_bus.py",
+      "kind": "producer",
+      "line": 1607,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -169,13 +181,13 @@
       "subject": null
     },
     {
-      "client_expr": "jetstream",
+      "client_expr": "self._context",
       "component": "shared",
       "durable": null,
       "dynamic_expr": "subject",
       "file": "shared/broker_url.py",
       "kind": "producer",
-      "line": 92,
+      "line": 184,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -187,7 +199,19 @@
       "dynamic_expr": "subject",
       "file": "shared/broker_url.py",
       "kind": "producer",
-      "line": 94,
+      "line": 315,
+      "queue": null,
+      "resolution": "dynamic",
+      "subject": null
+    },
+    {
+      "client_expr": "jetstream",
+      "component": "shared",
+      "durable": null,
+      "dynamic_expr": "subject",
+      "file": "shared/broker_url.py",
+      "kind": "producer",
+      "line": 317,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -351,7 +375,7 @@
           "dynamic_expr": null,
           "file": "services/actuator-service/actuator_runtime.py",
           "kind": "consumer",
-          "line": 2275,
+          "line": 3323,
           "queue": null,
           "resolution": "literal",
           "subject": "sahool/+/+/telemetry/+/mesh"
@@ -365,8 +389,8 @@
   "summary": {
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
-    "dynamic_contracts": 17,
-    "files_scanned": 1394,
+    "dynamic_contracts": 19,
+    "files_scanned": 1396,
     "matched_subjects": 0,
     "producer_only_subjects": 3,
     "production_certified": false,

@@ -115,6 +115,16 @@ class _Conn:
     async def execute(self, *_a, **_k):
         return "OK"
 
+    def transaction(self):
+        class _Tx:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_exc):
+                return False
+
+        return _Tx()
+
 
 class _Pool:
     """حوضٌ بأدنى عقد — الاتّصال المُسلَّم لا يُستعمل: `is_actuation_halted` مُرقَّعة."""
@@ -306,16 +316,6 @@ class _RulesConn(_Conn):
     async def fetchval(self, *_a, **_k):
         return None
 
-    def transaction(self):
-        class _Tx:
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_exc):
-                return False
-
-        return _Tx()
-
 
 #: صفّ السجلّ السلطويّ للصمّام: مُشغِّلٌ للمستأجِر في حقل المستشعر (A2 يشترطه).
 _VALVE_ROW = {
@@ -354,7 +354,9 @@ def _always_firing_rule() -> dict:
         "trigger_duration_sec": 0,
         "action_device": "valve-a",
         "action_command": "open",
-        "action_payload": {},
+        # ADR-0048: a legitimate opening rule carries a bounded duration; without one it is
+        # refused before the switch is consulted (tests_v9/test_actuator_open_requires_duration.py).
+        "action_payload": {"duration_sec": 600},
         "max_daily_runs": None,
         "cooldown_sec": 0,
         "last_triggered": None,

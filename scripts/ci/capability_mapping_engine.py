@@ -2154,20 +2154,47 @@ EVIDENCE_DIMENSIONS = (
 )
 
 
+EVIDENCE_CAP = 100
+
+
+def _evidence_source(item: dict) -> str:
+    """The file an evidence item names: its ``path``, or ``<what> @ <path>:<line>``."""
+    _, at, where = str(item.get("value") or "").rpartition(" @ ")
+    return item.get("path") or (where.rsplit(":", 1)[0] if at else where)
+
+
+def _cap_keeping_sources(full: list) -> list:
+    """At most ``EVIDENCE_CAP`` items, in rank order: the best of every source file first.
+
+    A plain cut let the repeats of a few files push a whole file out. The impact gate then no
+    longer tied a change of ``event_publish_contracts.yaml`` to INT-002. Every file a plain cut
+    keeps is kept here too.
+    """
+    if len(full) <= EVIDENCE_CAP:
+        return full
+    seen: set[str] = set()
+    best, repeats = [], []
+    for index, item in enumerate(full):
+        source = _evidence_source(item)
+        (repeats if source in seen else best).append(index)
+        seen.add(source)
+    return [full[i] for i in sorted((best + repeats)[:EVIDENCE_CAP])]
+
+
 def cap_evidence_dimensions(rec: dict, dedup) -> None:
     """سقف كلّ بُعدٍ مئة، والقصّ **مُعلَنٌ لا صامت**.
 
     قِيس (CAPABILITY-EVIDENCE-LISTS-TRUNCATE-SILENTLY-01): إضافة ملفَّي اختبار
     أخرجت شاهدَ اختبارٍ قائماً من مصفوفة SAT-003 بلا أثر — وبعد الإعلان ظهر أنّ
     SEC-001.database كان يُسقط 743 شاهداً صامتاً. الترتيب حتميّ (score ثم المسار،
-    من dedup) فالباقي مستقرّ، وevidence_truncated يسمّي عدد المحذوف لكلّ بُعدٍ
+    من dedup)، وأفضلُ شاهدٍ من كلّ ملفٍّ يُحفظ قبل المكرَّر منه، وevidence_truncated يسمّي عدد المحذوف لكلّ بُعدٍ
     قُصّ. السقف نفسه لا يُرفَع هنا (قرار baseline مستقلّ)."""
     truncated: dict[str, int] = {}
     for k in EVIDENCE_DIMENSIONS:
         full = dedup(rec[k], "value")
-        rec[k] = full[:100]
-        if len(full) > 100:
-            truncated[k] = len(full) - 100
+        rec[k] = _cap_keeping_sources(full)
+        if len(full) > EVIDENCE_CAP:
+            truncated[k] = len(full) - EVIDENCE_CAP
     if truncated:
         rec["evidence_truncated"] = truncated
 

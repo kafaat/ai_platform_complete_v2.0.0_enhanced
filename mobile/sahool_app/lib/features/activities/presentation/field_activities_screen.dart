@@ -75,6 +75,32 @@ class _FieldActivitiesView extends StatelessWidget {
     if (r.isSaved) await cubit.load();
   }
 
+  /// يُكمل النشاط المفتوح على صفّه (الخادم يحدّث الصفّ نفسه؛ لا صفّ ثانٍ).
+  Future<void> _complete(BuildContext context, FieldActivity a) async {
+    final cubit = context.read<FieldActivitiesCubit>();
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showConfirmDialog(
+      context,
+      title: 'إكمال النشاط',
+      message: 'تسجيل «${activityTypeAr(a.type)}» مُنفَّذاً اليوم؟',
+      confirmLabel: 'إكمال',
+    );
+    if (!ok) return;
+    final r = await (writer ?? ActivityWriter()).complete(a);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          r.isSaved
+              ? 'اكتمل النشاط.'
+              : r.isQueued
+              ? 'لا اتّصال — حُفظ الإكمال وسيُرسَل تلقائيّاً عند عودة الشبكة.'
+              : r.messageAr,
+        ),
+      ),
+    );
+    if (r.isSaved) await cubit.load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<FieldActivitiesCubit>();
@@ -106,7 +132,12 @@ class _FieldActivitiesView extends StatelessWidget {
         body: BlocBuilder<FieldActivitiesCubit, FieldActivitiesState>(
           builder: (context, s) => TabBarView(
             children: [
-              _ActivitiesTab(state: s, pending: pending, fieldId: fieldId),
+              _ActivitiesTab(
+                state: s,
+                pending: pending,
+                fieldId: fieldId,
+                onComplete: canEdit ? (a) => _complete(context, a) : null,
+              ),
               _TimelineTab(state: s),
             ],
           ),
@@ -121,10 +152,14 @@ class _ActivitiesTab extends StatelessWidget {
     required this.state,
     required this.pending,
     required this.fieldId,
+    this.onComplete,
   });
   final FieldActivitiesState state;
   final PendingActivities pending;
   final String fieldId;
+
+  /// للمحرّرين: لمس نشاطٍ مفتوح يُكمله على صفّه.
+  final ValueChanged<FieldActivity>? onComplete;
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +183,13 @@ class _ActivitiesTab extends StatelessWidget {
               ),
             ),
           for (final a in local) ActivityTile(activity: a),
-          for (final a in server) ActivityTile(activity: a),
+          for (final a in server)
+            ActivityTile(
+              activity: a,
+              onTap: onComplete != null && a.canComplete
+                  ? () => onComplete!(a)
+                  : null,
+            ),
         ];
         if (slice.error == null && local.isEmpty && server.isEmpty) {
           items.add(

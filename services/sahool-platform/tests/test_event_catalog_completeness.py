@@ -237,13 +237,12 @@ def test_the_platform_relays_what_the_task_owner_records():
         )
 
     relayed = awaited("tasks.py", "relay_after_owner_write")
-    assert len(relayed) == 3 and "create_weather_task" in relayed, relayed
-    # The weather plan writes its task through that one function, so its event is relayed too.
-    assert awaited("weather.py", "create_weather_task") == [
-        "weather_create_task_from_operation_plan"
-    ]
-    for owner_write in ("owner_create_task", "relay_after_owner_write"):
-        assert awaited("weather.py", owner_write) == []
+    assert len(relayed) == 2 and "create_weather_task" not in relayed, relayed
+    # The weather plan writes its task through that one function and relays its event itself, after
+    # its transaction: the lock equal requests wait for is not held during the relay.
+    for callee in ("create_weather_task", "relay_after_owner_write"):
+        assert awaited("weather.py", callee) == ["weather_create_task_from_operation_plan"]
+    assert awaited("weather.py", "owner_create_task") == []
 
 
 def test_scanner_sees_known_emitters_of_every_shape():

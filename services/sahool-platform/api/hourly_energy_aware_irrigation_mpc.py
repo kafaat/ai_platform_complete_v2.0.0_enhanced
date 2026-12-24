@@ -254,6 +254,7 @@ def solve_hourly_energy_aware_mpc(
     water_allocation: dict[str, Any] | None = None,
     hourly_weather_product_digest: str | None = None,
     water_salinity_digest: str | None = None,
+    application_efficiency: float | None = None,
 ) -> HourlyEnergyAwareMPCSchedule:
     """Build a governed hourly schedule using strict lexicographic priorities.
 
@@ -266,6 +267,10 @@ def solve_hourly_energy_aware_mpc(
     hard volume ceiling — the schedule's volume never exceeds the smaller of the two — and
     its digest enters ``source_digests``. Zero remaining blocks, as an exhausted seasonal
     balance does. This is a read: nothing is reserved or consumed here.
+
+    Every depth here refills the root zone (net). ``application_efficiency`` (a fraction) makes the
+    volumes, runtimes and energy those of the pump (net / efficiency); without it they are net and
+    the caller names that.
     """
     reasons: list[str] = []
     limitations: list[str] = []
@@ -380,6 +385,12 @@ def solve_hourly_energy_aware_mpc(
     assert off_hours is not None
     assert max_flow_lps is not None and max_daily_depth is not None
     assert max_event_depth is not None and specific_energy is not None
+    if application_efficiency is not None:
+        # One net millimetre costs 1/efficiency at the pump, so each hectare counts as that many
+        # wherever depth meets volume or flow. The machine's daily depth is a pumped depth, stated
+        # here net; the safe event depth is a root-zone refill cap, already net.
+        area /= application_efficiency
+        max_daily_depth *= application_efficiency
 
     hours: list[dict[str, Any]] = []
     previous_time: datetime | None = None

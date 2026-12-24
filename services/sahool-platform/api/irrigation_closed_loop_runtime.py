@@ -42,7 +42,8 @@ from api.canonical_as_applied_irrigation import (
 from api.event_bus import EventSource
 from api.persisted_canonical_repositories import decode_jsonb
 from api.water_ledger_auto import AUTO_CREATED_BY
-from api.water_ledger_compute import ledger_timezone
+from api.water_ledger_compute import hold_until_next_pass, ledger_timezone
+from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
 
 _logger = logging.getLogger(__name__)
 
@@ -445,10 +446,21 @@ _VERIFIED_REPORT_UPSERT_SQL = (
     " RETURNING 1"
 )
 
+#: A person's own balance for the day, and when they stated it (LEDGER_UPSERT_SQL).
+_PERSONS_BALANCE_DAY_SQL = (
+    "SELECT created_at FROM water_ledger WHERE field_id = $1 AND ledger_date = $2"
+    " AND created_by IS DISTINCT FROM $3 AND depletion_mm IS NOT NULL"
+)
+
 APPLICATION_EFFICIENCY_UNKNOWN = (
     "application_efficiency_unknown — the verified gross depth is recorded, but no persisted "
     "application efficiency converts it to infiltrated depth, so it does not enter the root-zone "
     "balance (booking gross would overstate refill)."
+)
+APPLICATION_EFFICIENCY_IMPLAUSIBLE = (
+    "application_efficiency_implausible — the efficiency on the field's record is below "
+    f"{MIN_APPLICATION_EFFICIENCY:.0%}, likelier a typing error than a real field: the verified "
+    "gross depth is recorded and does not enter the root-zone balance until the record is corrected."
 )
 
 
@@ -493,22 +505,44 @@ async def book_verified_irrigation(
     if efficiency is None:
         out["ledger_limitations"] = [APPLICATION_EFFICIENCY_UNKNOWN]
         return out
+    if efficiency < MIN_APPLICATION_EFFICIENCY:
+        out["ledger_limitations"] = [APPLICATION_EFFICIENCY_IMPLAUSIBLE]
+        return out
     infiltrated = float(gross_depth_mm) * efficiency
     out["infiltrated_depth_mm"] = infiltrated
     stored = await conn.fetchval(
         _VERIFIED_REPORT_UPSERT_SQL, field_id, ledger_date, infiltrated, AUTO_CREATED_BY, reporter
     )
     if stored is None:
-        out["ledger_limitations"] = [
-            "ledger_day_owned_by_another_writer — a person's entry or report already holds "
-            "this day's applied water; the verified depth is recorded here only."
-        ]
+        day = await conn.fetchrow(_PERSONS_BALANCE_DAY_SQL, field_id, ledger_date, AUTO_CREATED_BY)
+        if day is None:
+            why = (
+                "ledger_day_owned_by_another_writer — a person's entry or report already holds "
+                "this day's applied water; the verified depth is recorded here only."
+            )
+        elif day["created_at"] >= (
+            observed_at if observed_at.tzinfo else observed_at.replace(tzinfo=UTC)
+        ):
+            why = (
+                "water_already_in_persons_balance — it ended before a person entered this day's "
+                "depletion, which holds it; it is not subtracted again."
+            )
+        else:
+            why = (
+                "water_after_persons_balance — it ended after a person entered this day's "
+                "depletion, which does not hold it and is not overwritten: the field's applied "
+                "water stays volume_untracked until a person enters today's depletion, or, "
+                "for water of today, another figure for today or tomorrow's depletion (the "
+                "same figure sent again for the same day does not show that it follows the water)."
+            )
+        out["ledger_limitations"] = [why]
         return out
     out["ledger_booked"] = True
     out["depletion_after_mm"] = None if before is None else max(0.0, before - infiltrated)
     today = ledger_date_for(datetime.now(UTC))
     if ledger_date >= today:
         # Today (or later): the daily worker recomputes the day around the reported water.
+        await hold_until_next_pass(conn, field_id=field_id, day=ledger_date)
         out.update(
             balance_recomputed_by_worker=True,
             ledger_recomputed_dates=[],
@@ -608,6 +642,7 @@ def plan_verified_chain_recompute(
     it and the walk ends there, or it did not, and the anchor is withdrawn with its reason.
     ``water_at`` None is water of unknown time: nothing shows the reading followed it.
     """
+    from api.water_ledger_auto import _BOOTSTRAP_NOTE, ledger_notes_from_decision
     from api.water_ledger_inputs import (
         _finite,
         _row_rebuildable,
@@ -620,13 +655,17 @@ def plan_verified_chain_recompute(
     previous = None
     carry: float | None = None
     booked_uncomputed = False
+    unstated = False  # a person's row without a depletion: the worker's next day starts anew
     for row in rows:
         day = row["ledger_date"]
         if day < booked_date:
             previous = row
             continue
         if row["created_by"] != auto_created_by:
-            return updates, None, False  # a person's entry anchors what follows
+            if row["depletion_mm"] is not None:
+                return updates, None, False  # a person's entry anchors what follows
+            carry, previous, unstated = None, row, True
+            continue
         if row["decision"] is None:  # a day the worker never computed: it holds water only
             booked_uncomputed = booked_uncomputed or day == booked_date
             carry, previous = None, row
@@ -642,6 +681,8 @@ def plan_verified_chain_recompute(
             start = None  # its own measured start
         elif carry is not None and contiguous:
             start = carry
+        elif unstated and _BOOTSTRAP_NOTE in (ledger_notes_from_decision(row["decision"]) or []):
+            return updates, None, False
         else:
             return updates, day, False  # its start predates the booked water
         fixed = None
@@ -662,7 +703,7 @@ def plan_verified_chain_recompute(
         if anchored and withdrawn is None:
             return updates, None, False  # nothing after it rests on the booked water
         carry, previous = fixed["depletion_mm"], {**row, **fixed}
-    return updates, None, booked_uncomputed
+    return updates, None, booked_uncomputed and not unstated
 
 
 async def _recompute_past_chain(
@@ -674,13 +715,36 @@ async def _recompute_past_chain(
     water_at: datetime | None = None,
     water_ref: str | None = None,
 ) -> dict[str, Any]:
-    from datetime import timedelta
-
-    rows = await conn.fetch(_PAST_CHAIN_SQL, field_id, booked_date - timedelta(days=1), today)
+    one = timedelta(days=1)
+    rows = [
+        dict(r) for r in await conn.fetch(_PAST_CHAIN_SQL, field_id, booked_date - one, today + one)
+    ]
+    past = [r for r in rows if r["ledger_date"] < today]
     updates, stale_from, worker_carries = plan_verified_chain_recompute(
-        [dict(r) for r in rows], booked_date, water_at=water_at, water_ref=water_ref
+        past, booked_date, water_at=water_at, water_ref=water_ref
     )
-    recomputed = []
+    recomputed, stale_from = await store_rebuilt_chain(conn, field_id, updates, stale_from)
+    if stale_from is None and len(past) < len(rows):
+        # Today is the worker's to compute again, and until its next pass the applied-water status
+        # sees that its figure is older. A balance that followed a skipped day does not show it, so
+        # it is marked.
+        _plan, reached, _carries = plan_verified_chain_recompute(
+            rows, booked_date, water_at=water_at, water_ref=water_ref
+        )
+        if reached == today:
+            await store_rebuilt_chain(conn, field_id, [], today)
+    return {
+        "balance_recomputed_by_worker": worker_carries and stale_from is None,
+        "ledger_recomputed_dates": recomputed,
+        "ledger_chain_stale_from": None if stale_from is None else stale_from.isoformat(),
+    }
+
+
+async def store_rebuilt_chain(
+    conn, field_id: str, updates, stale_from, note: str = STALE_CHAIN_NOTE
+) -> tuple[list[str], Any]:
+    """Write a rebuild plan and mark with ``note`` the first day that it could not reach."""
+    recomputed: list[str] = []
     for upd in updates:
         status = await conn.execute(
             _REBUILT_ROW_SQL,
@@ -705,26 +769,23 @@ async def _recompute_past_chain(
             field_id,
             stale_from,
             AUTO_CREATED_BY,
-            STALE_CHAIN_NOTE,
+            note,
             CONFIDENCE_BOOTSTRAP,
         )
-    return {
-        "balance_recomputed_by_worker": worker_carries and stale_from is None,
-        "ledger_recomputed_dates": recomputed,
-        "ledger_chain_stale_from": None if stale_from is None else stale_from.isoformat(),
-    }
+    return recomputed, stale_from
 
 
 def unbooked_manual_refusal(booking: dict[str, Any], *, gross_depth_mm: float) -> dict[str, Any]:
     """The 409 detail when a verified MANUAL execution's water did not enter the ledger.
 
     The manual reconciliation table is append-only and allows only 'reconciled', so an unbooked
-    attempt writes nothing there: the execution stays 'verified' (no completion event) and the
-    same request books the water once the cause is fixed (e.g. the field's efficiency is set).
+    attempt writes nothing there: the execution stays 'verified' (no completion event). The same
+    request books the water once the field's efficiency is set or corrected. It never books it on a day that a
+    person's own entry holds, so that refusal is not retryable; the limitation says what to do.
     """
     return {
         "code": VERIFIED_WATER_NOT_BOOKED,
-        "retryable": True,
+        "retryable": booking["infiltrated_depth_mm"] is None,
         "ledger_date": booking["ledger_date"].isoformat(),
         "applied_depth_mm": float(gross_depth_mm),
         "application_efficiency": booking["application_efficiency"],
@@ -1341,9 +1402,9 @@ SELECT substr(receipt_id, length('cmd:') + 1) FROM as_applied_irrigation_receipt
  WHERE run_id = $1::uuid AND state = ANY($2::text[]) AND receipt_id LIKE 'cmd:%'
  ORDER BY observed_at, sequence_number LIMIT 1
 """
-_COMMAND_SENT_SQL = (
-    "SELECT LEAST(queued_at, published_at, sent_at) FROM device_commands_log WHERE command_id = $1"
-)
+# When it went on the wire (an acked command always has it). Not queued_at or sent_at, which is the
+# row's own insertion: a command waiting in a queue moves no water while it waits.
+_COMMAND_SENT_SQL = "SELECT published_at FROM device_commands_log WHERE command_id = $1"
 
 
 async def _run_circumstances(conn, *, run_id: str, plan) -> dict[str, Any]:
@@ -1477,7 +1538,7 @@ SELECT c.close_id, c.closed_at, c.device_acked_at AS opened_at, c.payload AS ope
 """
 # Statuses of a command that was never sent (delivery_state NULL: written before v238 or outside
 # the tracked path). Any other untracked command may have reached the device.
-_NEVER_SENT_STATUSES = ["failed", "rejected", "blocked"]
+_NEVER_SENT_STATUSES = ["failed", "rejected", "blocked", "close_asked_again"]
 CLOSE_SEARCH_MARGIN_MINUTES = 30
 # The device closes itself when the OPEN's duration elapses. Past it by more than this share, the
 # acked interval is longer than the water ran: a meter still measures it, mean flow x time does not.

@@ -44,6 +44,8 @@ from api.water_ledger_auto import AUTO_CREATED_BY
 from api.water_ledger_compute import (
     LEDGER_SELECT_COLS,
     LEDGER_UPSERT_SQL,
+    carry_entry,
+    day_before_entry,
     is_irrigation_report,
     ledger_write_columns,
     normalize_ledger_input,
@@ -92,7 +94,8 @@ async def upsert_water_ledger(
     DO UPDATE`` (إعادة الإرسال تُحدِّث لا تُكرّر). **جزئيّ (W0-13):** عند التعارض لا
     يُكتَب إلّا ما أرسله المستدعي؛ العمود الغائب يبقى كما هو. وبلاغ ريٍّ وحده
     (``{ledger_date, irrigation_mm}``) على يومٍ يحسبه العامل يُغيِّر الماء المضاف فقط،
-    ويعيد العامل حساب الميزان حوله. صدق: القاعدة غير مفعّلة (``DATABASE_URL``) ⇒ 503
+    ويعيد العامل حساب الميزان حوله. واستنزافٌ يكتبه إنسانٌ يُحمَل في المعاملة نفسها إلى أيّام
+    العامل بعده (``ledger_recomputed_dates``)، أو يُسمّى أوّلُ يومٍ لم يبلغه. صدق: القاعدة غير مفعّلة (``DATABASE_URL``) ⇒ 503
     موثَّق (لا ادّعاء حفظ)؛ مدخل غير صالح أو بلا عمود واحد ⇒ 422؛ لا اختراع أرقام —
     الناقص في قيدٍ جديد يُحفَظ NULL.
     """
@@ -115,6 +118,7 @@ async def upsert_water_ledger(
     try:
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, field_id)
+            before = await day_before_entry(conn, field_id=field_id, entry=norm, columns=columns)
             await conn.execute(
                 LEDGER_UPSERT_SQL,
                 str(user.tenant_id),
@@ -138,6 +142,9 @@ async def upsert_water_ledger(
                 AUTO_CREATED_BY,
                 user.user_id,
             )
+            chain = await carry_entry(
+                conn, field_id=field_id, entry=norm, columns=columns, before=before
+            )
     except HTTPException:
         raise  # 404 (حقل خارج المستأجِر) يصعد كما هو
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق (لا ادّعاء حفظ)
@@ -146,6 +153,7 @@ async def upsert_water_ledger(
         "field_id": field_id,
         "ledger_date": norm["ledger_date"].isoformat(),
         "persisted": True,
+        **chain,
     }
 
 

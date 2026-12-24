@@ -204,7 +204,7 @@ class _RecordingJetStream:
         from types import SimpleNamespace
 
         self.calls.append((args, kwargs))
-        return SimpleNamespace(seq=len(self.calls), duplicate=len(self.calls) > 1)
+        return SimpleNamespace(stream="sahool", seq=len(self.calls), duplicate=len(self.calls) > 1)
 
 
 class _NatsConn:
@@ -237,9 +237,10 @@ async def test_a_redelivered_outbox_row_carries_the_same_jetstream_msg_id(monkey
     await worker._send_one(_Conn(), dict(row, outbox_id=2))
 
     assert len(js.calls) == 3
-    headers = [kwargs.get("headers") for _args, kwargs in js.calls]
-    expected = {"Nats-Msg-Id": str(row["event_id"])}
-    assert headers == [expected] * 3, (
+    headers = [kwargs.get("headers") or {} for _args, kwargs in js.calls]
+    # OUTBOX-EVENT-INTEGRITY-01: the relay now also sends its trace headers; the identity
+    # header is the one this test is about, and it must be the event id on every attempt.
+    assert [h.get("Nats-Msg-Id") for h in headers] == [str(row["event_id"])] * 3, (
         "المُرحِّل ينشر بلا معرّفٍ ثابت — إعادةُ التسليم تُخزَّن مرّتين في JetStream"
     )
 
@@ -265,5 +266,5 @@ def _row() -> dict:
         "payload": {"value": 1},
         "occurred_at": datetime.now(UTC),
         "retry_count": 0,
-        "nats_subject": "sahool.soil.observation.recorded",
+        "nats_subject": "sahool.events.soil.observation.recorded",
     }

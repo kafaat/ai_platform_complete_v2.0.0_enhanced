@@ -268,6 +268,48 @@ def test_projection_withholds_records_that_are_not_reviewable(review_mod):
         assert proposal is None and reason == expected, (expected, reason)
 
 
+_PUMPED = {
+    "application_efficiency": 0.8,
+    "depth_basis": "net",
+    "volume_basis": "pumped",
+    "gross_irrigation_mm": 5.0,
+}
+
+
+@pytest.mark.parametrize(
+    ("application", "reason"),
+    [
+        (_PUMPED, None),
+        ({**_PUMPED, "gross_irrigation_mm": 9.0}, "integrity_mismatch"),
+        ({**_PUMPED, "application_efficiency": None}, "integrity_mismatch"),
+        ({**_PUMPED, "volume_basis": "net"}, "integrity_mismatch"),
+        ({**_PUMPED, "gross_irrigation_mm": None}, "integrity_mismatch"),
+        ("net", "integrity_mismatch"),
+    ],
+    ids=[
+        "agrees",
+        "another-depth",
+        "no-efficiency",
+        "net-with-gross",
+        "pumped-without-gross",
+        "not-an-object",
+    ],
+)
+def test_projection_withholds_a_schedule_that_contradicts_its_own_depth(
+    review_mod, application, reason
+):
+    """The projection checks this itself: the loader's SQL skips the depth of a hold."""
+    now = datetime.now(UTC)
+    row = stored_row(
+        now=now, payload_over={"scheduled_irrigation_mm": 4.0, "application": application}
+    )
+    proposal, code = review_mod.project_irrigation_schedule(
+        row, tenant_id=TENANT, field_id=FIELD, now=now
+    )
+    assert code == (reason and f"owner_record_{reason}")
+    assert (proposal is None) is (reason is not None)
+
+
 async def test_platform_branch_with_flag_off_returns_before_any_database(
     monkeypatch, internal_service
 ):

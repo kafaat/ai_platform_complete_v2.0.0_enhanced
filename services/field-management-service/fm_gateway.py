@@ -15,7 +15,10 @@ apps, so they use the gateway pattern scout-ingest's photo routes already use
   ``services/sahool-platform/core/authorization.py`` by a unit test so the two cannot drift);
 * every query runs in one transaction with ``app.current_tenant``, ``app.current_user_id`` and
   ``app.current_role`` set transaction-local (the platform's ``tenant_connection``), so FORCE RLS
-  applies and the hand-off INSERT policies can bind ``actor`` to the caller.
+  applies and the hand-off INSERT policies can bind ``actor`` to the caller;
+* with ``SAHOOL_FARM_SCOPE_ENFORCE`` on and v287 applied, the same transaction enforces the
+  caller's farm scope, exactly as the platform does (api/farm_scope.py). The switch must have one
+  value in both services: here it is the only thing that limits these routes to granted farms.
 
 No JWT is decoded here; no platform fallback exists. Token unset ⇒ 503; mismatch ⇒ 401.
 """
@@ -23,12 +26,15 @@ No JWT is decoded here; no platform fallback exists. Token unset ⇒ 503; mismat
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import Header, HTTPException
+
+logger = logging.getLogger(__name__)
 
 # The platform's role aliases (api/main.py:_ROLE_ALIASES): the auth service issues
 # admin/expert/farmer, the platform's five-role model names owner/agronomist/worker.
@@ -159,6 +165,48 @@ async def caller_connection(caller: Caller):
                 caller.user_id,
                 caller.role,
             )
+            if await _farm_scope_applies(conn):
+                await conn.execute("SELECT set_config('app.enforce_farm_scope', 'on', true)")
             yield conn
     finally:
         await conn.close()
+
+
+# ── farm scope (v287): the platform's switch and probe, pinned to api/farm_scope.py by a test ──
+
+FARM_SCOPE_FLAG = "SAHOOL_FARM_SCOPE_ENFORCE"
+_FARM_SCOPE_ON = frozenset({"1", "true", "on", "yes"})
+_FARM_SCOPE_PROBE = (
+    "SELECT to_regclass('public.farm_access_grants') IS NOT NULL "
+    "AND to_regprocedure('public.sc_farm_visible(text)') IS NOT NULL"
+)
+
+
+def farm_scope_requested() -> bool:
+    return os.getenv(FARM_SCOPE_FLAG, "").strip().lower() in _FARM_SCOPE_ON
+
+
+async def _farm_scope_applies(conn) -> bool:
+    """Whether v287's farm policies are to be on. Off by default; nothing is asked then."""
+    if not farm_scope_requested():
+        return False
+    if await conn.fetchval(_FARM_SCOPE_PROBE) is True:
+        return True
+    logger.warning("%s is on but v287 is not applied: farm scope stays off", FARM_SCOPE_FLAG)
+    return False
+
+
+async def refuse_unwritable_field(conn, field_id: str) -> None:
+    """403 when the caller's farm scope does not let it write a row of ``field_id``.
+
+    The platform's check of the same name, on the same database rule (``sc_field_writable``):
+    call it before the first write. Without enforcement nothing is refused. The row lock keeps
+    the field on its farm until the write commits.
+    """
+    if not farm_scope_requested():
+        return
+    if await conn.fetchval("SELECT current_setting('app.enforce_farm_scope', true)") != "on":
+        return
+    await conn.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR SHARE", field_id)
+    if not await conn.fetchval("SELECT public.sc_field_writable($1)", field_id):
+        raise HTTPException(403, "farm_access_denied")

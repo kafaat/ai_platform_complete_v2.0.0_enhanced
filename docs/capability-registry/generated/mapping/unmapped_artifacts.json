@@ -3172,6 +3172,10 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v319_activity_lifecycle.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },
@@ -5568,10 +5572,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/field-management-service/fm_gateway.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/field-management-service/fm_task_costs.py",
     "kind": "backend"
   },
@@ -7713,10 +7713,6 @@
   },
   {
     "path": "services/sahool-platform/api/water_twin_seed.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/weather_advice.py",
     "kind": "backend"
   },
   {
@@ -11832,6 +11828,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_activity_lifecycle_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_activity_type_drift.py",
     "kind": "tests"
   },
@@ -11861,6 +11861,10 @@
   },
   {
     "path": "tests_v9/test_actuator_mode.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_actuator_open_requires_duration.py",
     "kind": "tests"
   },
   {
@@ -13464,6 +13468,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_hourly_schedule_readers_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_imagery_automation_item_id_and_bands_20261015.py",
     "kind": "tests"
   },
@@ -14105,6 +14113,10 @@
   },
   {
     "path": "tests_v9/test_otp.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_outbox_integrity_shards.py",
     "kind": "tests"
   },
   {

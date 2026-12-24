@@ -724,6 +724,55 @@ def test_the_ledger_chain_status_walks_back_to_an_anchor(rows, expected):
     assert ledger_chain_applied_water_status(rows) == expected
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("start", ["none", "person", "bootstrap", "reading"])
+def test_a_zero_over_an_unknown_direction_is_exact_only_above_a_start_of_its_own(start):
+    from datetime import UTC, datetime
+
+    from api.water_ledger_auto import ledger_chain_applied_water_status
+    from api.water_ledger_inputs import MeasuredStart
+
+    note = MeasuredStart(4.0, 2.0, datetime(2026, 12, 1, tzinfo=UTC), "probe-1").note()
+    between = {
+        "none": "auto:daily_balance",
+        "person": "manual: probe",
+        "bootstrap": "auto:bootstrap_assumed_field_capacity",
+        "reading": f"auto:prior_depletion_from_calibrated_sensor;{note}",
+    }[start]
+    rows = [
+        _row(0.0, "auto:daily_balance"),
+        _row(10.0, between),
+        _row(30.0, "auto:depletion_direction_unknown"),
+    ]
+    expected = "inherited_unknown" if start == "none" else "recorded"
+    assert ledger_chain_applied_water_status(rows) == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("before", "entry", "drier"),
+    [
+        (None, {"irrigation_mm": 2.0}, False),
+        ({"irrigation_mm": 12.0}, {"irrigation_mm": 2.0}, True),
+        ({"irrigation_mm": 12.0}, {"irrigation_mm": 12.0}, False),
+        ({}, {"irrigation_mm": 2.0}, False),
+        ({"rain_mm": 12.0}, {"rain_mm": None}, True),
+        ({"rain_mm": 12.0}, {"irrigation_mm": 2.0}, False),  # the rain was not sent
+        ({"etc_mm": 5.0}, {"etc_mm": 6.0}, True),
+        ({"etc_mm": 5.0}, {"etc_mm": None}, True),
+        ({"etc_mm": 5.0}, {"etc_mm": 4.0}, False),
+        ({"etc_mm": 5.0}, {"irrigation_mm": 2.0}, False),
+        ({}, {"etc_mm": 5.0}, False),
+    ],
+)
+def test_what_makes_a_day_drier(before, entry, drier):
+    from api.water_ledger_compute import is_drier
+
+    none = dict.fromkeys(("irrigation_mm", "rain_mm", "etc_mm"))
+    stored = None if before is None else {**none, **before}
+    assert is_drier(stored, {**none, **entry}, set(entry)) is drier
+
+
 def test_water_ledger_network_calls_run_outside_any_transaction():
     """Review of the GUC fix: one transaction per field held the ledger row lock across HTTP.
 
