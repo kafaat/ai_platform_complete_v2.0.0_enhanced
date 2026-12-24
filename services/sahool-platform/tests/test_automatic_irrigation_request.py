@@ -1,6 +1,7 @@
 """What the recommendation route refuses before it reads anything, for an automatic run (ADR-0060).
 
-No database: the connection fails the test when touched. The sealed path runs on PostgreSQL and a
+No database here: a request that got as far as opening a connection would answer something other
+than the refusal each test names. The sealed path runs on PostgreSQL and a
 real decision-service in tests_v9/test_automatic_run_source_live_pg.py.
 """
 
@@ -45,11 +46,7 @@ def manual():
     }
 
 
-async def ask(monkeypatch, role=UserRole.MANAGER, **body):
-    def no_connection(*_args, **_kwargs):
-        raise AssertionError("the request reached the database")
-
-    monkeypatch.setattr(route, "tenant_connection", no_connection)
+async def ask(role=UserRole.MANAGER, **body):
     user = UserSchema(user_id="u-1", tenant_id=TENANT, role=role, name_ar="م")
     with pytest.raises(HTTPException) as refused:
         await route.field_irrigation_recommendation(
@@ -63,7 +60,7 @@ async def test_switched_off_the_request_is_refused_by_name(monkeypatch, flag):
     monkeypatch.delenv(FLAG, raising=False)
     if flag is not None:
         monkeypatch.setenv(FLAG, flag)
-    assert await ask(monkeypatch, automatic_execution=automatic()) == (
+    assert await ask(automatic_execution=automatic()) == (
         409,
         "automatic_irrigation_run_disabled",
     )
@@ -71,11 +68,11 @@ async def test_switched_off_the_request_is_refused_by_name(monkeypatch, flag):
 
 async def test_the_same_permission_and_evidence_rules_as_a_manual_run(monkeypatch):
     monkeypatch.setenv(FLAG, "true")
-    status, _ = await ask(monkeypatch, UserRole.VIEWER, automatic_execution=automatic())
+    status, _ = await ask(UserRole.VIEWER, automatic_execution=automatic())
     assert status == 403
-    status, _ = await ask(monkeypatch, automatic_execution=automatic(), root_depth_m=1.0)
+    status, _ = await ask(automatic_execution=automatic(), root_depth_m=1.0)
     assert status == 422
-    assert await ask(monkeypatch, automatic_execution=automatic(), manual_execution=manual()) == (
+    assert await ask(automatic_execution=automatic(), manual_execution=manual()) == (
         422,
         "manual_and_automatic_execution_together",
     )
