@@ -37,6 +37,7 @@ import os
 import sys
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -766,7 +767,7 @@ def test_agriai_requires_current_grant_and_exact_owner_field_binding(monkeypatch
                 user, key_name, farm_id, status, *, caller="supervisor-agent", bearer=True
             ):
                 field_id = f"n06-{key_name}-0-{live.tag}"
-                path = f"/internal/fields/{field_id}/state"
+                path = quote(f"/internal/fields/{field_id}/state")
                 headers = tenant_assertion_headers(
                     key=key,
                     key_id="current",
@@ -802,6 +803,14 @@ def test_agriai_requires_current_grant_and_exact_owner_field_binding(monkeypatch
             await check(foreign_owner, "a", live.farm_a, 404)
             await check(owner, "a", live.farm_a, 401, bearer=False)
             await check(owner, "a", live.farm_a, 403, caller="ai_agronomist")
+
+            # A database error in the middle of the check is no answer, so never a yes. The error
+            # is PostgreSQL's own: it takes no zero byte in a text, and the ID is checked nowhere
+            # before the farm is looked up.
+            await check(owner, "a\0", live.farm_a, 503)
+            await check(agronomist, "a\0", live.farm_a, 503)
+            await check(owner, "a", live.farm_a, 200)
+
             await live.admin.execute(
                 "UPDATE farm_access_grants SET is_active = false"
                 " WHERE tenant_id = $1::uuid AND user_id = $2 AND farm_id = $3",
