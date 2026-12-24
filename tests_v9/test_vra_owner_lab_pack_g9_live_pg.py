@@ -4,7 +4,7 @@
 ``evidence_context["approved_soil_lab"]`` block (W0-12). The advisor feeds the engine the
 platform's AI context pack, so the pack has to carry that block, read from the lab owner
 (sahool-platform, ``soil_lab_results``) through the same read the field 4R plan uses
-(``lab_store.latest_soil_4r_rows``). Over a migrated Postgres, through a NOBYPASSRLS role:
+(``lab_store._advisor_soil_rows``). Over a migrated Postgres, through a NOBYPASSRLS role:
 
 - an approved sample reaches the prescription with each result's method, unit, sampling
   date, depth and approval reference, and the zones are lab supported by its
@@ -393,3 +393,50 @@ def test_reopened_sample_keeps_approved_owner_evidence(monkeypatch):
     assert soil["phosphorus_mg_kg"] == 8.0
     assert soil["ph"] == 7.9
     assert scenario["bare_context_soil"] is None
+
+
+def test_a_newer_field_composite_does_not_hide_a_zone_result(monkeypatch):
+    """Before the fix the pack carried one sample, so the newest composite hid the zone's."""
+    original = _seed_sample
+
+    async def both_scopes(admin, **kw):
+        if kw["status"] != "approved" or len(kw["results"]) != 2:
+            return await original(admin, **kw)
+        olsen, ph = ("mg/kg", "olsen", "approved"), ("1", "water_1_2_5", "approved")
+        # (days before the composite, or None for undated; result). None of the later rows
+        # measures the same thing at a known date, so none may replace the first two.
+        for age, result in [
+            (3, ("ph", 8.5, *ph)),
+            (3, ("phosphorus_mg_kg", 18, *olsen)),
+            (1, ("phosphorus_mg_kg", 800, "mg/kg", "total_p_digest", "approved")),
+            (None, ("ph", 5.2, *ph)),
+            (9, ("ph", 5.1, *ph)),  # older than the pH 8.5: replaced by it
+        ]:
+            day = None if age is None else kw["sampled_on"] - timedelta(days=age)
+            sample_id, _ = await original(admin, **{**kw, "sampled_on": day, "results": [result]})
+            await admin.execute(
+                "UPDATE lab_samples SET sampling_origin=$1::jsonb WHERE sample_id=$2",
+                json.dumps({"zone_id": " pz-3 "}),
+                sample_id,
+            )
+        kw["results"] = [("ph", 5.5, *ph), ("phosphorus_mg_kg", 5, *olsen)]
+        return await original(admin, **kw)
+
+    monkeypatch.setitem(globals(), "_seed_sample", both_scopes)
+    out = asyncio.run(_scenario(monkeypatch))
+    pack = out["lab_pack"]
+    got = {(r.get("zone_id"), r["value"]) for r in pack["approved_soil_lab"]["results"]}
+    zone = {("pz-3", 8.5), ("pz-3", 18), ("pz-3", 800), ("pz-3", 5.2)}
+    assert got == zone | {(None, 5.5), (None, 5)}
+
+    from services.ai_agronomist import ai_evidence_runtime as runtime
+
+    fetch = runtime._build_agent_tool_fetcher(
+        field_state={"field_id": pack["field_id"]}, ai_pack=pack, annotations={}
+    )
+    lime = fetch(
+        "generate_vra_prescription",
+        {"zones": _ZONES, "product_type": "lime", "base_rate": 1, "allow_estimated": True},
+    )
+    assert lime["readiness_gate"]["reason"] == "soil_ph_not_acid"
+    assert out["lab_estimated"]["prescription_zones"][2]["rate"] == 120

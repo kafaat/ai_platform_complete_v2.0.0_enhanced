@@ -125,7 +125,7 @@ def test_vra_prescription_proposes_zone_rates_with_estimation_warning():
     rates = [z["rate"] for z in out["prescription_zones"]]
     assert rates[0] == 100
     assert rates[1] < rates[0]
-    assert rates[2] > rates[0]
+    assert rates[2] == rates[0]  # low yield alone does not show that more nitrogen is needed
     assert out["warnings"]
 
 
@@ -134,7 +134,7 @@ def test_vra_prescription_lab_supported_has_higher_confidence():
         {**_FERT_BASIS, "zones": _zones(), "allow_estimated": True}
     )
     lab = generate_vra_prescription(
-        {**_FERT_BASIS, "zones": _zones()},
+        {**_FERT_BASIS, "zones": _zones(), "allow_estimated": True},
         evidence_context=_owner_lab(_olsen_p(result_id="r-1", zone_id="pz-1")),
     )
     assert lab["vra_prescription"]["confidence"] > estimated["vra_prescription"]["confidence"]

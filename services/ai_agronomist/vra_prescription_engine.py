@@ -9,6 +9,7 @@ high-risk approval action through ``create_prescription_map``.
 from __future__ import annotations
 
 import math
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -93,18 +94,20 @@ _PRODUCT_LAB_EVIDENCE: dict[str, dict[str, tuple[str, frozenset[str] | None]]] =
     "seed": {},
 }
 # A result can also be evidence *against* the dose, so the value itself is read, not only its
-# presence. Values outside the physical range are never evidence. An Olsen-P at or above the
-# platform's deficiency threshold does not support a phosphorus dose, and a soil whose pH is
-# not acid (>= 7, by definition) is never limed.
-_PHYSICAL_RANGE = {"phosphorus_mg_kg": (0.0, math.inf), "ph": (0.0, 14.0)}
+# presence. Values outside the physical range are never evidence (a pH of 0 is a missing
+# value). An Olsen-P at or above the platform's deficiency threshold does not support a
+# phosphorus dose, and a soil whose pH is not acid (>= 7, by definition) is never limed.
 _PERCENT_RANGE = (0.0, 100.0)
 _NEUTRAL_PH = 7.0
+_IMPOSSIBLE = "impossible_value"
+_NOT_RELEVANT = "analyte_not_relevant_to_product"
+_OTHER_ANALYTES_LISTED = 10  # what one sample can add beside the analyte the dose needs
 _P_NOT_DEFICIENT = "phosphorus_not_deficient"
 _PH_NOT_ACID = "ph_not_acid"
-_AGAINST_DOSE = {_P_NOT_DEFICIENT, _PH_NOT_ACID}
-# Products whose eligible result shows a need (P deficiency, acid soil). Only a shown need
-# lifts the low-zone cap: a texture result says nothing about how much more water to give.
-_LAB_SHOWS_NEED = {"fertilizer", "lime"}
+# A zone with one of these gets no lab support. An impossible value counts: 75 for a pH is
+# more likely a mistyped 7.5 than no measurement.
+_AGAINST_DOSE = {_IMPOSSIBLE, _P_NOT_DEFICIENT, _PH_NOT_ACID}
+_MAX_ZONES = 12
 # W0-12 — the only source of lab support: an evidence-context block built by the server
 # from the lab owner's approved results. ``soil_lab_results`` is written by
 # sahool-platform only (docs/architecture/db_ownership.yml).
@@ -112,23 +115,28 @@ _OWNER_LAB_BLOCK = "approved_soil_lab"
 _LAB_RESULT_OWNER = "sahool-platform"
 # Tool parameters the model may send that used to grant lab support; now ignored.
 _MODEL_LAB_PARAMS = ("lab_results", "soil_lab_results")
-_NO_LIME_AR = {
-    "no_lime_ph_not_acid": "لا يُضاف الجير هنا: تحليل الحموضة المعتمد يبيّن أن التربة غير حامضية (pH ≥ 7).",
-    "no_lime_without_ph_result": "لا يُضاف الجير هنا: لا نتيجة pH معتمدة ومؤهّلة لهذه المنطقة.",
+_LIME_RATIONALE_AR = "تحليل الحموضة يثبت أن التربة حامضية فقط؛ المعدل كما ورد في الطلب بلا تعديل."
+_LOW_ZONE_RATIONALE_AR = {
+    True: "تحليل أولسن يبيّن نقص الفوسفور في هذه المنطقة؛ الزيادة المقترحة تحتاج مراجعة مهندس زراعي.",
+    False: "لم يثبت نقص العنصر في هذه المنطقة؛ لا زيادة لمجرد انخفاض الإنتاجية.",
 }
 _BLOCK_MESSAGE_AR = {
     "phosphorus_analysis_shows_no_deficiency": (
-        "نتيجة تحليل الفوسفور المعتمدة تبيّن أن الفوسفور غير ناقص، فهي لا تدعم هذه الجرعة. "
+        "تحليل الفوسفور المعتمد يبيّن أن الفوسفور غير ناقص، فلا يدعم هذه الجرعة. "
         "لا تُعرض جرعة إلا تقديرية بموافقة صريحة وبمراجعة مهندس زراعي."
     ),
     "soil_ph_not_acid": (
-        "تحليل الحموضة المعتمد يبيّن أن التربة غير حامضية (pH ≥ 7)؛ لا تُقترح إضافة الجير، "
-        "ولا تغيّر الموافقة على التقدير ذلك."
+        "تحليل الحموضة المعتمد يبيّن أن التربة غير حامضية (pH ≥ 7) في منطقة أو أكثر؛ لا يُقترح "
+        "الجير لها، ولا تغيّر الموافقة على التقدير ذلك. اطلب الوصفة للمناطق الحامضية وحدها."
     ),
     "missing_acid_soil_ph_result": (
-        "لا تُقترح إضافة الجير دون نتيجة pH معتمدة ومؤهّلة تثبت أن التربة حامضية؛ "
-        "الموافقة على التقدير لا تكفي."
+        "لا يُقترح الجير دون نتيجة pH معتمدة ومؤهّلة تثبت أن التربة حامضية في كل منطقة من "
+        "الوصفة؛ الموافقة على التقدير لا تكفي."
     ),
+    "ambiguous_zone_identity": (
+        "معرّفات المناطق ناقصة أو مكررة، فلا يمكن ربط نتائج المختبر بمناطقها."
+    ),
+    "more_zones_than_supported": "عدد المناطق أكبر مما تغطيه الوصفة الواحدة؛ قسّمها.",
     "base_rate_required": (
         "المعدل الأساسي غير محدد. لا يفترض النظام معدلاً من عنده؛ يحدده مهندس زراعي."
     ),
@@ -151,6 +159,8 @@ def _available_export_formats() -> list[str]:
 
 
 def _as_float(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
     try:
         out = float(value)
     except (TypeError, ValueError):
@@ -183,7 +193,33 @@ def _zone_class(zone: dict[str, Any]) -> str | None:
 
 
 def _zone_id(zone: dict[str, Any], idx: int) -> str:
-    return str(zone.get("zone_id") or f"zone-{idx + 1}")
+    return str(zone.get("zone_id") or "").strip() or f"zone-{idx + 1}"
+
+
+def _zone_identity_problem(
+    zones: list[dict[str, Any]], records: list[dict[str, Any]], product_type: str
+) -> str | None:
+    """Why lab results cannot be matched to these zones, or ``None``.
+
+    A blank or repeated id, or an unnamed zone beside a result that names one, could attach
+    a result to the wrong soil or hide one that forbids the dose.
+    """
+    if len(zones) > _MAX_ZONES:
+        return "more_zones_than_supported"
+    stated = [zone["zone_id"] for zone in zones if "zone_id" in zone]
+    ids = [_zone_id(zone, idx) for idx, zone in enumerate(zones)]
+    names_zones = any(
+        str(record.get("zone_id") or "").strip()
+        and str(record.get("analyte") or "").strip().lower() in _PRODUCT_LAB_EVIDENCE[product_type]
+        for record in records
+    )
+    if (
+        any(not isinstance(zid, str) or not zid.strip() for zid in stated)
+        or len(set(ids)) != len(ids)
+        or (names_zones and len(stated) != len(zones))
+    ):
+        return "ambiguous_zone_identity"
+    return None
 
 
 def _zone_area(zone: dict[str, Any]) -> float:
@@ -261,8 +297,24 @@ def _base_rate_basis(
     }
 
 
-def _declared_nutrient(params: dict[str, Any]) -> str | None:
-    return _FERTILIZER_NUTRIENTS.get(str(params.get("nutrient") or "").strip().lower())
+def _phosphorus_dose_problem(params: dict[str, Any]) -> str | None:
+    """Why an Olsen-P result cannot support this fertilizer, or ``None``.
+
+    The declared nutrient must be P2O5. A named product must also state a phosphorus-only
+    grade (``0-46-0``) equal to the declared one: a deficit of phosphorus does not support
+    more nitrogen, and the name alone never identifies the nutrient.
+    """
+    if _FERTILIZER_NUTRIENTS.get(str(params.get("nutrient") or "").strip().lower()) != "P2O5":
+        return "declared_nutrient_is_not_p2o5"
+    name = str(params.get("product_ref") or params.get("product_name") or "").strip()
+    if not name:
+        return None
+    # Every run of digits joined by dashes; a blend that names a second grade is not P-only.
+    grades = re.findall(r"\d[\d.]*(?:-\d[\d.]*)+", name, re.ASCII)
+    grade = re.fullmatch(r"0-(\d+(?:\.\d+)?)-0", grades[0]) if len(grades) == 1 else None
+    if grade is None or float(grade[1]) != _as_float(params.get("product_grade_pct")):
+        return "product_is_not_phosphorus_only"
+    return None
 
 
 def _fertilizer_basis(params: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
@@ -410,14 +462,19 @@ def _depth_declared(record: dict[str, Any]) -> bool:
 
 def _lab_value(record: dict[str, Any], analyte: str) -> float | None:
     """The measured value, or ``None`` when no such measurement is physically possible."""
-    raw = record.get("value")
-    value = None if isinstance(raw, bool) else _as_float(raw)
-    low, high = _PHYSICAL_RANGE.get(analyte, _PERCENT_RANGE)
-    return value if value is not None and low <= value <= high else None
+    value = _as_float(record.get("value"))
+    if value is None:
+        return None
+    if analyte == "phosphorus_mg_kg":
+        return value if value >= 0 else None
+    if analyte == "ph":
+        return value if 0 < value <= 14 else None
+    low, high = _PERCENT_RANGE
+    return value if low <= value <= high else None
 
 
 def _lab_ineligibility(
-    record: dict[str, Any], product_type: str, nutrient: str | None, as_of
+    record: dict[str, Any], product_type: str, phosphorus_problem: str | None, as_of
 ) -> str | None:
     """``None`` when ``record`` is lab evidence for ``product_type``; else why it is not.
 
@@ -426,21 +483,23 @@ def _lab_ineligibility(
     that is current under the shared policy (``shared.soil_sampling_guidance``).
 
     The value must also be possible and must point towards the dose. Phosphorus supports
-    only a declared P2O5 dose, and only below the platform's Olsen-P threshold. A pH of 7 or
+    only a phosphorus dose (``phosphorus_problem`` says why this one is not), and only below
+    the platform's Olsen-P threshold. A zone id that is present but blank does not make a
+    result field-wide. A pH of 7 or
     more is reported as such whatever its age, unit or depth, because it forbids lime. Below
     7 this engine sets no threshold: at which acid pH to lime is an agronomist's decision.
     """
     analyte = str(record.get("analyte") or "").strip().lower()
     policy = _PRODUCT_LAB_EVIDENCE.get(product_type, {}).get(analyte)
     if policy is None:
-        return "analyte_not_relevant_to_product"
+        return _NOT_RELEVANT
     value = _lab_value(record, analyte)
     if value is None:
-        return "impossible_value"
+        return _IMPOSSIBLE
     if analyte == "ph" and value >= _NEUTRAL_PH:
         return _PH_NOT_ACID
-    if analyte == "phosphorus_mg_kg" and nutrient != "P2O5":
-        return "declared_nutrient_is_not_p2o5"
+    if analyte == "phosphorus_mg_kg" and phosphorus_problem is not None:
+        return phosphorus_problem
     unit, methods = policy
     if str(record.get("unit") or "").strip() != unit:
         return "unit_not_comparable"
@@ -449,9 +508,14 @@ def _lab_ineligibility(
     if not _depth_declared(record):
         return "sample_depth_unknown"
     limitation = sample_currency_limitation(record.get("sampled_on"), as_of)
-    if limitation is None and analyte == "phosphorus_mg_kg":
-        return _P_NOT_DEFICIENT if value >= OLSEN_P_DEFICIENT_BELOW_MG_KG else None
-    return limitation
+    if limitation is not None:
+        return limitation
+    if analyte == "phosphorus_mg_kg" and value >= OLSEN_P_DEFICIENT_BELOW_MG_KG:
+        return _P_NOT_DEFICIENT
+    zone_id = record.get("zone_id", "field")
+    if not isinstance(zone_id, str) or not zone_id.strip():
+        return "invalid_lab_zone"
+    return None
 
 
 def _lab_zone_ids(
@@ -478,28 +542,35 @@ def _zone_lab_evidence(
     records: list[dict[str, Any]],
     zone_ids: list[str],
     product_type: str,
-    nutrient: str | None,
-) -> tuple[list[list[str]], list[bool], list[tuple[dict[str, Any], str]]]:
-    """Per zone: the supporting result ids and whether a result speaks against the dose.
+    phosphorus_problem: str | None,
+    incomplete: bool,
+) -> tuple[list[list[str]], list[set[str]], list[tuple[dict[str, Any], str]]]:
+    """Per zone: the supporting result ids and the reasons a result speaks against the dose.
 
     Conflicting results in one zone (a composite and a zone sample, or two depths): the one
     against the dose wins and the zone has no lab support. The overruled result is listed
-    as not eligible with that reason. The third value lists every result not used and why.
+    as not eligible with that reason. ``incomplete`` means the context budget dropped some
+    results: one of them could forbid the dose, so none of the rest supports it. The third
+    value lists every result not used and why.
     """
     as_of = datetime.now(UTC).date()
     eligible: list[dict[str, Any]] = []
     ineligible: list[tuple[dict[str, Any], str]] = []
+    field_against: set[str] = set()
+    against_by_zone: dict[str, set[str]] = {}
     for record in records:
-        reason = _lab_ineligibility(record, product_type, nutrient, as_of)
+        reason = _lab_ineligibility(record, product_type, phosphorus_problem, as_of)
+        if reason is None and incomplete:
+            reason = "lab_results_incomplete"
         if reason is None:
             eligible.append(record)
-        else:
-            ineligible.append((record, reason))
+            continue
+        ineligible.append((record, reason))
+        if reason in _AGAINST_DOSE:
+            zid = str(record.get("zone_id") or "").strip()
+            (against_by_zone.setdefault(zid, set()) if zid else field_against).add(reason)
     by_zone, field_level = _lab_zone_ids(eligible)
-    against_by_zone, against_field = _lab_zone_ids(
-        [record for record, reason in ineligible if reason in _AGAINST_DOSE]
-    )
-    against = [bool(against_field or against_by_zone.get(zid)) for zid in zone_ids]
+    against = [field_against | against_by_zone.get(zid, set()) for zid in zone_ids]
     support = [
         [] if vetoed else field_level + by_zone.get(zid, [])
         for zid, vetoed in zip(zone_ids, against, strict=True)
@@ -532,7 +603,7 @@ def _basis_record(record: dict[str, Any], reason: str | None = None) -> dict[str
     """The record as reported. One about another analyte is shortened: a full lab panel of
     those would push the whole result over the tool-result budget and hide the card."""
     fields = _LAB_BASIS_FIELDS
-    if reason == "analyte_not_relevant_to_product":
+    if reason == _NOT_RELEVANT:
         fields = ("result_id", "analyte", "value", "unit", "method_code", "zone_id")
     out = {key: record.get(key) for key in fields if record.get(key) is not None}
     if reason is not None:
@@ -553,18 +624,28 @@ def _laboratory_basis(
     Each used record keeps its method, unit, sampling date, depth and approval reference.
     No used record ⇒ the prescription says it was computed without laboratory data.
     Approved results that were not evidence for this product are listed in
-    ``not_eligible`` with their reason (F-SN-01), never silently dropped.
+    ``not_eligible`` with their reason (F-SN-01), never silently dropped. Results about other
+    analytes are only counted when there are more than one sample holds: a panel per zone
+    would hide the card.
     """
     used = [
         _basis_record(record) for record in records if str(record["result_id"]).strip() in used_ids
     ]
-    not_eligible = [_basis_record(record, reason) for record, reason in (ineligible or [])]
+    other = sum(reason == _NOT_RELEVANT for _, reason in ineligible or [])
+    list_other = other <= _OTHER_ANALYTES_LISTED
+    not_eligible = [
+        _basis_record(record, reason)
+        for record, reason in ineligible or []
+        if list_other or reason != _NOT_RELEVANT
+    ]
+    unlisted = {} if list_other else {"other_analytes_not_listed": other}
     if used:
         return {
             "status": "approved_laboratory_results",
             "owner": _LAB_RESULT_OWNER,
             "results": used,
             "not_eligible": not_eligible,
+            **unlisted,
         }
     statement = "حُسبت هذه الوصفة دون بيانات مختبر تربة معتمدة لهذا الحقل."
     if any(record["reason"] == _P_NOT_DEFICIENT for record in not_eligible):
@@ -581,6 +662,7 @@ def _laboratory_basis(
         "statement_ar": statement,
         "results": [],
         "not_eligible": not_eligible,
+        **unlisted,
     }
 
 
@@ -653,23 +735,29 @@ def generate_vra_prescription(
     - zones are required;
     - lab data is preferred;
     - estimated prescriptions require ``allow_estimated=true`` and are clearly marked;
-    - an analysis showing that phosphorus is not deficient needs the same consent;
+    - that consent is needed as soon as one zone has no supporting result, including when
+      its analysis shows that phosphorus is not deficient;
     - every product needs an explicit base rate; the engine has no default;
-    - lime goes only to zones with an eligible acid pH result, whatever the consent; the
-      other zones get rate 0, so an exported map says "none" there instead of nothing.
+    - lime needs an eligible acid pH result for every zone, whatever the consent.
+
+    A fertilizer rate is raised above the base rate only in a low zone whose phosphorus is
+    shown deficient. The lime rate is never adjusted: a productivity class says nothing
+    about the lime a soil needs.
     """
     params = params if isinstance(params, dict) else {}
     zones = _zones_from_params(params)
     product_type = _normalize_product_type(params.get("product_type"))
-    allow_estimated = bool(params.get("allow_estimated"))
-    used_zones = zones[:12]
+    allow_estimated = params.get("allow_estimated") is True
+    used_zones = zones[:_MAX_ZONES]
     ctx = evidence_context if isinstance(evidence_context, dict) else {}
     owner_lab = _owner_lab_records(ctx, field_id)
+    zone_ids = [_zone_id(zone, idx) for idx, zone in enumerate(used_zones)]
     zone_lab_ids, zone_against, ineligible_lab = _zone_lab_evidence(
         owner_lab,
-        [_zone_id(zone, idx) for idx, zone in enumerate(used_zones)],
+        zone_ids,
         product_type,
-        _declared_nutrient(params),
+        _phosphorus_dose_problem(params),
+        incomplete=bool(owner_lab and ctx[_OWNER_LAB_BLOCK].get("results_omitted_by_budget")),
     )
     not_eligible_reasons = {str(record["result_id"]): reason for record, reason in ineligible_lab}
     zone_has_lab = [bool(ids) for ids in zone_lab_ids]
@@ -681,6 +769,13 @@ def generate_vra_prescription(
         return _blocked(
             field_id, completeness, "missing_productivity_zones", ["approved_productivity_zones"]
         )
+
+    if product_type in {"fertilizer", "lime"}:
+        problem = _zone_identity_problem(zones, owner_lab, product_type)
+        if problem is not None:
+            return _blocked(
+                field_id, completeness, problem, [f"distinct_zone_ids (at most {_MAX_ZONES})"]
+            )
 
     unit = _DEFAULT_UNITS[product_type]
     requested_unit = _normalize_unit(params.get("unit"))
@@ -707,28 +802,31 @@ def generate_vra_prescription(
             unclassified_zone_ids=unclassified,
         )
 
-    if product_type == "lime" and not has_lab:
+    unsupported = [zid for zid, lab in zip(zone_ids, zone_has_lab, strict=True) if not lab]
+    not_deficient = [
+        zid
+        for zid, reasons in zip(zone_ids, zone_against, strict=True)
+        if _P_NOT_DEFICIENT in reasons
+    ]
+    if product_type == "lime" and unsupported:
+        not_acid = any(_PH_NOT_ACID in reasons for reasons in zone_against)
         return _blocked(
             field_id,
             completeness,
-            "soil_ph_not_acid" if any(zone_against) else "missing_acid_soil_ph_result",
-            ["approved_soil_ph_result_below_7"],
+            "soil_ph_not_acid" if not_acid else "missing_acid_soil_ph_result",
+            ["approved_soil_ph_result_below_7_per_zone"],
+            zones_without_acid_ph=unsupported,
             lab_results_not_eligible=not_eligible_reasons,
         )
-    if product_type == "fertilizer" and any(zone_against) and not allow_estimated:
+    if unsupported and not allow_estimated:
         return _blocked(
             field_id,
             completeness,
-            "phosphorus_analysis_shows_no_deficiency",
-            ["agronomist_review_of_phosphorus_analysis", "or_explicit_allow_estimated"],
-            lab_results_not_eligible=not_eligible_reasons,
-        )
-    if not has_lab and not allow_estimated:
-        return _blocked(
-            field_id,
-            completeness,
-            "missing_lab_results_or_estimation_consent",
+            "phosphorus_analysis_shows_no_deficiency"
+            if not_deficient
+            else "missing_lab_results_or_estimation_consent",
             ["soil_lab_results", "or_explicit_allow_estimated"],
+            zones_without_lab_support=unsupported,
             model_lab_results_ignored=model_lab_ignored,
             lab_results_not_eligible=not_eligible_reasons,
         )
@@ -767,18 +865,16 @@ def generate_vra_prescription(
         zone_confidence = lab_confidence if zone_lab else estimated_confidence
         area = round(_zone_area(zone), 3)
         factor = _CLASS_RATE_FACTOR[zclass]
-        # Low zones are capped to avoid unsafe over-application without lab proof of need.
-        if zclass == "low" and not (zone_lab and product_type in _LAB_SHOWS_NEED):
+        rationale = _CLASS_RATIONALE_AR[zclass]
+        if product_type == "lime":
+            factor, rationale = 1.0, _LIME_RATIONALE_AR
+        elif product_type == "fertilizer" and zclass == "low":
+            factor = factor if zone_lab else 1.0
+            rationale = _LOW_ZONE_RATIONALE_AR[zone_lab]
+        elif zclass == "low":
+            # A texture result supports the plan but says nothing about giving more.
             factor = min(factor, 1.08)
         rate = round(base_rate * factor, 2)
-        evidence_level = "lab_supported" if zone_lab else "estimated_requires_agronomist_review"
-        rationale = _CLASS_RATIONALE_AR[zclass]
-        if product_type == "lime" and not zone_lab:
-            rate = 0.0
-            evidence_level = (
-                "no_lime_ph_not_acid" if zone_against[idx] else "no_lime_without_ph_result"
-            )
-            rationale = _NO_LIME_AR[evidence_level]
         total_area += max(area, 0.0)
         weighted_total += max(area, 0.0) * rate
         weighted_confidence += max(area, 0.0) * zone_confidence
@@ -793,7 +889,9 @@ def generate_vra_prescription(
                 "geometry": zone.get("geometry"),
                 "confidence": zone_confidence,
                 "rationale_ar": rationale,
-                "evidence_level": evidence_level,
+                "evidence_level": "lab_supported"
+                if zone_lab
+                else "estimated_requires_agronomist_review",
                 "source_lineage": _zone_source_lineage(zone, ctx),
             }
         )
@@ -805,10 +903,7 @@ def generate_vra_prescription(
             )
 
     all_lab = all(zone_has_lab)
-    if total_area > 0:
-        avg_rate = round(weighted_total / total_area, 2)
-    else:  # unknown areas: no average when some zones get no lime
-        avg_rate = base_rate if product_type != "lime" or all_lab else None
+    avg_rate = round(weighted_total / total_area, 2) if total_area > 0 else base_rate
     # Prescription confidence is the area-weighted mean of the zone confidences, so a
     # lab record for one zone does not lift the whole map to lab-supported confidence.
     if total_area > 0:
@@ -828,10 +923,7 @@ def generate_vra_prescription(
     )
     readiness_status = "proposal_only" if not has_lab else "review_required_before_export"
     warnings: list[str] = []
-    against_zones = ", ".join(
-        z["zone_id"] for z, vetoed in zip(prescription_zones, zone_against, strict=True) if vetoed
-    )
-    if product_type == "fertilizer" and against_zones:
+    if not_deficient:
         readings = ", ".join(
             f"{_as_float(record['value']):.10g}"
             for record, why in ineligible_lab
@@ -839,18 +931,11 @@ def generate_vra_prescription(
         )
         warnings.append(
             f"التحليل المعتمد يبيّن أن الفوسفور غير ناقص (Olsen-P = {readings} mg/kg، وحدّ النقص في "
-            f"المنصة أقل من {OLSEN_P_DEFICIENT_BELOW_MG_KG:g}) في المناطق ({against_zones})؛ لا يدعم "
+            f"المنصة أقل من {OLSEN_P_DEFICIENT_BELOW_MG_KG:g}) في المناطق ({', '.join(not_deficient)})؛ لا يدعم "
             "التحليل هذه الجرعة. المعروض تقدير بموافقتك، ولا يُعتمد ولا يُصدّر للآلة إلا إن أقرّه "
             "مهندس زراعي جرعة صيانة."
         )
     if product_type == "lime":
-        skipped = ", ".join(
-            z["zone_id"] for z in prescription_zones if z["evidence_level"] in _NO_LIME_AR
-        )
-        if skipped:
-            warnings.append(
-                f"لا يُضاف الجير في المناطق ({skipped}): التربة غير حامضية فيها أو لا نتيجة pH مؤهّلة لها."
-            )
         warnings.append(
             "نتيجة pH دون 7 تعني تربة حامضية فقط؛ الحاجة إلى الجير وحدّها وكميتها قرار مهندس زراعي."
         )
@@ -859,24 +944,20 @@ def generate_vra_prescription(
             "المناطق مشتقّة من الهندسة فقط (بلا NDVI/مؤشّرات)؛ الوصفة ضعيفة زراعياً — "
             "زوّد شبكة NDVI أو مناطق مؤكّدة قبل أي اعتماد أو تصدير."
         )
-    missing = ", ".join(
-        z["zone_id"]
-        for z, lab, vetoed in zip(prescription_zones, zone_has_lab, zone_against, strict=True)
-        if not lab and not vetoed
-    )
-    if not has_lab and not against_zones:
+    missing = ", ".join(zid for zid in unsupported if zid not in not_deficient)
+    if not has_lab and not not_deficient:
         warnings.append(
             "الوصفة تقديرية لأن نتائج المختبر غير مرفقة؛ لا تُصدّر للآلة قبل مراجعة مهندس زراعي أو نتائج تربة."
         )
-    elif missing and product_type != "lime":
+    elif missing:
         warnings.append(
             f"بعض المناطق بلا نتائج مختبر مطابقة ({missing})؛ معدّلاتها تقديرية وتحتاج مراجعة مهندس زراعي."
         )
-    if set(not_eligible_reasons.values()) - _AGAINST_DOSE:
+    if set(not_eligible_reasons.values()) - {_P_NOT_DEFICIENT}:
         warnings.append(
             "نتائج مختبر معتمدة لم تُعدّ دليلاً لهذا المنتج (تحليل غير ذي صلة أو قيمة مستحيلة أو "
-            "نتيجة تعارضها أخرى أو سماد لم يُعلَن أنه فوسفوري أو وحدة أو طريقة غير مطابقة أو عمق "
-            "غير مُعلن أو عينة قديمة)؛ راجع laboratory_basis.not_eligible."
+            "نتيجة تعارضها أخرى أو سماد لم يثبت أنه فوسفوري فقط أو وحدة أو طريقة غير مطابقة أو "
+            "عمق غير مُعلن أو عينة قديمة أو نتائج ناقصة)؛ راجع laboratory_basis.not_eligible."
         )
     if model_lab_ignored:
         warnings.append(

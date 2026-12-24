@@ -328,7 +328,7 @@ def _iso(value) -> str | None:
 def approved_soil_lab_block(field_id: str, tenant_id: str, rows) -> dict[str, Any]:
     """The owner's approved soil lab result as the advisor's ``approved_soil_lab`` block.
 
-    ``rows`` come from ``latest_soil_4r_rows`` (the read the field 4R plan uses). Values are
+    ``rows`` come from ``_advisor_soil_rows`` (every zone, not one sample). Values are
     passed through as stored, each with its method, unit, sampling date and approval
     reference (and the sample's depth interval when the read carries it); a row without a
     ``result_id``, not approved, or without a usable value is left out. No approved row ⇒ ``status="unavailable"`` with no results.
@@ -354,7 +354,8 @@ def approved_soil_lab_block(field_id: str, tenant_id: str, rows) -> dict[str, An
             "approved_at": _iso(row.get("approved_at")),
             "approval_ref": f"{SOIL_LAB_CANONICAL_SOURCE}:{result_id}",
         }
-        if row.get("zone_id"):
+        # A blank zone id travels as it is: dropped, it would read as a field-wide sample.
+        if row.get("zone_id") is not None:
             record["zone_id"] = row["zone_id"]
         # F-SN-01: the sample's depth interval travels with each result, so a consumer can
         # require a declared depth instead of assuming one (NUMERIC arrives as Decimal).
@@ -1199,6 +1200,44 @@ async def legacy_soil_lab_test_rows(conn, *, field_id: str, limit: int | None = 
     )
 
 
+_ADVISOR_SOIL_ROWS_MAX = 256
+
+
+async def _advisor_soil_rows(conn, *, tenant_id: str, field_id: str) -> list:
+    """The latest approved result per zone and comparable measurement, for the advisor.
+
+    ``latest_soil_4r_rows`` reads one sample, so a newer whole-field sample hid the result of
+    a zone. Here a result is replaced only by a newer one that measures the same thing: same
+    zone, analyte, method, unit and depth interval. An undated sample never replaces a dated
+    one. Reads one row more than the limit so the caller can tell that some are missing.
+    """
+    return await conn.fetch(
+        """SELECT DISTINCT ON (btrim(s.sampling_origin->>'zone_id'), r.analyte,
+                               lower(btrim(r.method_code)), btrim(r.unit),
+                               s.depth_cm_from, s.depth_cm_to, (s.sampled_on IS NULL))
+                  s.sample_id, s.sampled_on, btrim(s.sampling_origin->>'zone_id') AS zone_id,
+                  s.depth_cm_from, s.depth_cm_to,
+                  r.analyte, r.result_id, r.unit, r.value_json, r.method_code,
+                  r.quality_status, r.approved_at
+           FROM lab_samples s
+           JOIN fields f ON f.field_id=s.field_id AND f.tenant_id=s.tenant_id
+           JOIN soil_lab_results r ON r.tenant_id=s.tenant_id AND r.sample_id=s.sample_id
+           WHERE s.tenant_id=$1::uuid AND s.field_id=$2 AND s.kind='soil'
+             AND s.status NOT IN ('rejected','cancelled')
+             AND COALESCE(s.sampled_on, s.created_at::date) <= CURRENT_DATE
+             AND r.quality_status='approved' AND r.observed_at<=now()
+           ORDER BY btrim(s.sampling_origin->>'zone_id'), r.analyte,
+                    lower(btrim(r.method_code)), btrim(r.unit),
+                    s.depth_cm_from, s.depth_cm_to, (s.sampled_on IS NULL),
+                    COALESCE(s.sampled_on, s.created_at::date) DESC, s.created_at DESC,
+                    r.observed_at DESC, r.received_at DESC, r.result_id DESC
+           LIMIT $3""",
+        tenant_id,
+        field_id,
+        _ADVISOR_SOIL_ROWS_MAX + 1,
+    )
+
+
 async def read_approved_soil_lab(conn, user, field_id: str, warnings: list) -> dict:
     """G9: the approved soil-lab block of ``user``'s tenant for the advisor's field context pack.
 
@@ -1210,7 +1249,13 @@ async def read_approved_soil_lab(conn, user, field_id: str, warnings: list) -> d
     failed = False
     try:
         async with conn.transaction():
-            rows = await latest_soil_4r_rows(conn, tenant_id=tenant_id, field_id=field_id)
+            rows = await _advisor_soil_rows(conn, tenant_id=tenant_id, field_id=field_id)
+        if len(rows) > _ADVISOR_SOIL_ROWS_MAX:
+            # A missing result could be the one that forbids a dose: none is better than some.
+            return {
+                **approved_soil_lab_block(field_id, tenant_id, []),
+                "reason": "too_many_soil_lab_results",
+            }
     except Exception as exc:  # noqa: BLE001
         rows, failed = [], True
         warnings.append(f"تعذّر جلب تحليل التربة المعتمد: {exc}")

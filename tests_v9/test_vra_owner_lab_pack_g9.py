@@ -1,7 +1,7 @@
 """G9 (F-E10) — the VRA prescription is fed the lab owner's approved result, or says it had none.
 
 The platform builds the advisor's ``approved_soil_lab`` block from the lab owner's read
-(``lab_store.latest_soil_4r_rows``, the field 4R plan's read) with
+(``lab_store._advisor_soil_rows``, the field 4R plan's read) with
 ``lab_store.approved_soil_lab_block``; the VRA engine uses only approved records of that
 block for the same field and tenant, and reports what it used (method, unit, sampling
 date, approval reference) or that it computed without laboratory data. Pure functions;
