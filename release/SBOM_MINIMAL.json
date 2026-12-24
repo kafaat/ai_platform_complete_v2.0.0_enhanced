@@ -28505,7 +28505,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "642e1d5883f48949b68c57d34e15c0525bbafb638abce66aea6db19cc4432e05"
+          "content": "495d9e52a4c8930a80256634ea643772c0d719c43e45f9b6ca216b0bc20b3a86"
         }
       ],
       "name": "services/sahool-platform/api/farm_scope.py",
@@ -45135,7 +45135,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "176b70d294abce36bcb69fec7daae2bb49455ff6535f6950a36742fbd3450254"
+          "content": "09f7885b6b22319204c86e6ca074fa12ca701b724ad9b7bc97076d95ad39ce87"
         }
       ],
       "name": "shared/agronomy/scheduled_depth.py",

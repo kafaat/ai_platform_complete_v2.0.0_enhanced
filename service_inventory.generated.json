@@ -351,7 +351,7 @@
     "architecture_domain": "platform-core",
     "component_kind": "service",
     "python_files": 1292,
-    "python_loc": 235615,
+    "python_loc": 235620,
     "tests": 603,
     "routes": 631,
     "main": "services/sahool-platform/api/main.py",

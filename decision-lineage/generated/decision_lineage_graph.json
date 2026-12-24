@@ -1741,7 +1741,7 @@
       "kind": "lineage_stage",
       "stage": "decision",
       "order": 3,
-      "evidence_count": 246,
+      "evidence_count": 247,
       "owners": [
         "database",
         "decision-service",
@@ -1867,6 +1867,7 @@
         "services/sahool-platform/api/evidence_map.py",
         "services/sahool-platform/api/execution_feedback.py",
         "services/sahool-platform/api/execution_lineage.py",
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_decision_evidence_chain.py",
@@ -2008,7 +2009,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 514,
+      "evidence_count": 515,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2243,6 +2244,7 @@
         "services/sahool-platform/api/equipment_models.py",
         "services/sahool-platform/api/evidence_registry.py",
         "services/sahool-platform/api/farm_economics.py",
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/field_boundary_pipeline.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/field_operational_state.py",
@@ -3984,6 +3986,7 @@
         "services/sahool-platform/api/decision_sor_mode.py",
         "services/sahool-platform/api/event_bus.py",
         "services/sahool-platform/api/event_catalog.py",
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_decision_evidence_chain.py",
         "services/sahool-platform/api/irrigation_engineering_workspace.py",
@@ -4015,11 +4018,10 @@
         "services/sahool-platform/api/routers/sync.py",
         "services/sahool-platform/api/routers/tasks.py",
         "services/sahool-platform/api/routers/weather.py",
-        "services/sahool-platform/api/water_decision_bridge.py",
-        "services/sahool-platform/api/weather_advice.py"
+        "services/sahool-platform/api/water_decision_bridge.py"
       ],
       "source_evidence_count": 654,
-      "target_evidence_count": 246,
+      "target_evidence_count": 247,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4081,6 +4083,7 @@
         "services/sahool-platform/api/crop_decision_bridge.py",
         "services/sahool-platform/api/decision_service_client.py",
         "services/sahool-platform/api/decision_sor_mode.py",
+        "services/sahool-platform/api/farm_scope.py",
         "services/sahool-platform/api/irrigation_closed_loop_learning.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_engineering_workspace.py",
@@ -4127,11 +4130,10 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "services/scout-ingest-service/media_api.py",
         "services/soil-service/execution_authority.py",
-        "services/soil-service/p4_store.py",
-        "services/soil-service/routers/p4_workflow.py"
+        "services/soil-service/p4_store.py"
       ],
-      "source_evidence_count": 246,
-      "target_evidence_count": 514,
+      "source_evidence_count": 247,
+      "target_evidence_count": 515,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4182,7 +4184,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 514,
+      "source_evidence_count": 515,
       "target_evidence_count": 58,
       "static_supported": true,
       "runtime_verified": false
@@ -4410,5 +4412,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "260fd1c30602d5fb8155bf0217055d64cf4c0b3373b42805ec75e4dc61c40e3f"
+  "content_sha256": "b780b6a445fe1ef9147cbcb400c59e271e7b6087e62a79d09204404b5b560113"
 }
