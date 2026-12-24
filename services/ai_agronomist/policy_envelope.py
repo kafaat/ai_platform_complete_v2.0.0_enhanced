@@ -159,10 +159,11 @@ def gate_generation(
     assert envelope is not None  # validated above
     if "ai_generation_allowed" in envelope and envelope["ai_generation_allowed"] is not True:
         return refusal(REASON_AI_GENERATION_NOT_ALLOWED, envelope, requires_redaction=False)
-    providers = envelope.get("allowed_providers", [])
-    if providers and (
-        provider is None
-        or provider not in {PROVIDER_ALIASES.get(name.strip().lower()) for name in providers}
+    # The stored list carries separate speech grants in the tts: namespace.
+    names = (name.strip().lower() for name in envelope.get("allowed_providers", []))
+    text_providers = {name for name in names if not name.startswith("tts:")}
+    if text_providers and (
+        provider is None or provider not in {PROVIDER_ALIASES.get(name) for name in text_providers}
     ):
         return refusal(REASON_PROVIDER_NOT_ALLOWED, envelope, requires_redaction=False)
     models = envelope.get("allowed_models", [])

@@ -80,6 +80,7 @@ async def test_chat_reports_why_no_generated_answer_was_published(
     ("restrictions", "expected", "attempts"),
     [
         ({"allowed_providers": ["vllm"]}, "provider_not_in_tenant_allowlist", 0),
+        ({"allowed_providers": [" TTS:EDGE_TTS "]}, None, 1),
         ({"allowed_models": ["different"]}, "model_not_in_tenant_allowlist", 0),
         ({"allowed_providers": ["ollama"], "allowed_models": ["fixture"]}, None, 1),
     ],
