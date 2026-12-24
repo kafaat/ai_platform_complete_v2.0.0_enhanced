@@ -33,10 +33,10 @@ Before ``SAHOOL_FARM_SCOPE_ENFORCE`` is ever switched on (owner decisions, not c
   tenant-wide on purpose, as ``run_settlement_sweep`` is (``api/irrigation_closed_loop_runtime.py``):
   it does go through ``tenant_connection``, as ``system-scheduler`` with the owner's role;
 * going through ``tenant_connection`` is not enough where the table has no farm policy, and does
-  nothing where decision-service answers. With the flag on, a manager granted farm A alone could
-  still act on farm B (measured 2026-12-24) through all manual irrigation routes, and record,
-  review and approve decisions and see their review queue. The follow-up that puts these under
-  the scope holds the full list; the flag stays off until it is deployed;
+  nothing where decision-service answers: those routes ask with the helpers below. What still does
+  not ask is listed by name in ADR-0053, "Not covered, open before the switch goes on";
+* a row that names no field (an alert, a device, a document) is the owner's: neither shown nor
+  counted for anyone else;
 * under enforcement a non-owner cannot write a ``farm_ledger_entries`` row with ``farm_id`` NULL
   (the restrictive write policies require a writable farm);
 * field-management-service writes the tasks and reads the same switch for its public routes
