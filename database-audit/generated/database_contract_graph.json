@@ -17839,7 +17839,9 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_manual_execution.py",
+        "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/routers/irrigation_engineering.py",
         "services/sahool-platform/api/task_irrigation_observations.py",
         "services/sahool-platform/tests/test_task_irrigation_observations.py"
@@ -18681,6 +18683,7 @@
     },
     {
       "code_readers": [
+        "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
       "code_writers": [],

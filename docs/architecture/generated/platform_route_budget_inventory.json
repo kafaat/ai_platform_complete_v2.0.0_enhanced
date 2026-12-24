@@ -6,7 +6,7 @@
     "infrastructure_routes": 4,
     "raw_routes": 627
   },
-  "inventory_sha256": "035d55822f0808d9a89b9ab998096ee35fce6105a1e033698f4d4e808004546e",
+  "inventory_sha256": "2e00765cfac2bc43967ca851e12aa4a608653778e5fae7d0419cd8d20b006ef3",
   "policy": {
     "canonical_infrastructure_allowlist": [
       {
@@ -28,7 +28,7 @@
     ],
     "domain_route_budget": 623,
     "policy_file": "docs/architecture/platform_extraction_map.json",
-    "policy_sha256": "172651600a71c93cf602f03a6c4e6e7f3ca1e6d044714bbc55257d78f9c31197"
+    "policy_sha256": "7704347430e01ddfc1fd7e432fd9e1732420cd48d0746965e1b357776803acde"
   },
   "routes": [
     {
@@ -4714,7 +4714,7 @@
     {
       "classification": "domain",
       "function": "reconcile_manual_execution_to_water_ledger",
-      "line": 649,
+      "line": 651,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/reconcile",
       "source": "api/routers/irrigation_engineering.py"
@@ -4730,7 +4730,7 @@
     {
       "classification": "domain",
       "function": "verify_manual_execution",
-      "line": 540,
+      "line": 542,
       "method": "POST",
       "path": "/manual-executions/{execution_id}/verify",
       "source": "api/routers/irrigation_engineering.py"

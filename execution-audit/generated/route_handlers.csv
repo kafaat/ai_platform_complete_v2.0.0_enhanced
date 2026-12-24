@@ -726,8 +726,8 @@ sahool-platform,GET,/manual-executions,list_manual_executions,services/sahool-pl
 sahool-platform,POST,/manual-executions,create_manual_execution,services/sahool-platform/api/routers/irrigation_engineering.py,247
 sahool-platform,POST,/manual-executions/{execution_id}/transition,transition_manual_execution_endpoint,services/sahool-platform/api/routers/irrigation_engineering.py,368
 sahool-platform,POST,/manual-executions/{execution_id}/confirm,confirm_manual_execution,services/sahool-platform/api/routers/irrigation_engineering.py,452
-sahool-platform,POST,/manual-executions/{execution_id}/verify,verify_manual_execution,services/sahool-platform/api/routers/irrigation_engineering.py,544
-sahool-platform,POST,/manual-executions/{execution_id}/reconcile,reconcile_manual_execution_to_water_ledger,services/sahool-platform/api/routers/irrigation_engineering.py,650
+sahool-platform,POST,/manual-executions/{execution_id}/verify,verify_manual_execution,services/sahool-platform/api/routers/irrigation_engineering.py,546
+sahool-platform,POST,/manual-executions/{execution_id}/reconcile,reconcile_manual_execution_to_water_ledger,services/sahool-platform/api/routers/irrigation_engineering.py,652
 sahool-platform,GET,/api/v1/irrigation-method,list_methods,services/sahool-platform/api/routers/irrigation_method.py,26
 sahool-platform,GET,/api/v1/irrigation-method/{method},get_method,services/sahool-platform/api/routers/irrigation_method.py,32
 sahool-platform,POST,/api/v1/irrigation-method/gross,compute_gross,services/sahool-platform/api/routers/irrigation_method.py,44

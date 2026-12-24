@@ -11,7 +11,7 @@
 - Capabilities: **81**
 - Mapped: **81**
 - Unmapped: **0**
-- Multi-dimensional mappings: **48**
+- Multi-dimensional mappings: **49**
 - Files scanned: **8307**
 - Ambiguous artifacts queued: **303**
 - Unmapped artifacts queued: **3944**
@@ -53,7 +53,7 @@
 | IRR-005 | irrigation | 2 | 2 | 0 | 12 | 0 | 0 | 7 | 4 |
 | IRR-006 | irrigation | 0 | 0 | 0 | 4 | 0 | 0 | 5 | 2 |
 | IRR-007 | irrigation | 0 | 0 | 1 | 0 | 0 | 0 | 1 | 2 |
-| IRR-008 | irrigation | 3 | 0 | 0 | 3 | 0 | 0 | 4 | 3 |
+| IRR-008 | irrigation | 3 | 0 | 1 | 3 | 0 | 0 | 4 | 4 |
 | IRR-009 | irrigation | 10 | 1 | 7 | 4 | 2 | 0 | 14 | 6 |
 | IRR-010 | irrigation | 3 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | OPS-001 | operations | 0 | 0 | 24 | 11 | 0 | 1 | 5 | 4 |
@@ -67,7 +67,7 @@
 | PA-001 | precision | 9 | 34 | 8 | 4 | 2 | 0 | 12 | 6 |
 | PA-002 | precision | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
-| PA-004 | precision | 1 | 0 | 31 | 1 | 0 | 0 | 3 | 4 |
+| PA-004 | precision | 1 | 0 | 32 | 1 | 0 | 0 | 3 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | SAT-001 | satellite | 50 | 100 | 20 | 30 | 6 | 0 | 70 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
