@@ -19,6 +19,7 @@ import asyncio
 import datetime as dt
 import json
 import pathlib
+import re
 import uuid
 
 import pytest
@@ -34,6 +35,7 @@ from tests_v9.test_automatic_run_source_live_pg import (
     flag,  # noqa: F401  (a fixture)
     switched_on,  # noqa: F401  (a fixture)
 )
+from tests_v9.test_irrigation_measured_evidence_journey_live_pg import APP_DSN
 
 pytestmark = [
     pytest.mark.integration,
@@ -651,6 +653,100 @@ async def test_the_database_itself_refuses_a_test_begun_before_the_row_or_the_re
                 continue
             with pytest.raises(asyncpg.CheckViolationError, match="present actuator"):
                 await insert()
+
+
+async def test_a_session_cannot_put_its_own_tables_before_the_guard(monkeypatch):
+    """A temporary table is found before the real one unless ``pg_temp`` is named last. Each case is
+    a new session of the application's role that first makes the table it wants the guard to read:
+    what is refused without that table is refused with it."""
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        valve, device = await farm.valve(field)
+        technician = farm.people["technician"].user_id
+        own = (await farm.flow_test(valve, approve=False))["record_id"]
+        ended = dt.datetime.now(UTC) - dt.timedelta(minutes=1)
+        await farm.stands_since(valve, ended)  # after the test below began
+
+        async def insert(shadow, **changes):
+            row = {
+                "test_id": uuid.uuid4().hex,
+                "tenant_id": uuid.UUID(farm.tenant),
+                "field_id": field,
+                "system_id": f"valve:{valve}",
+                "test_type": "valve_flow",
+                "outcome": "not_graded",
+                "tested_at": ended,
+                "snapshot": "{}",
+                "content_digest": uuid.uuid4().hex * 2,
+                "recorded_by": technician,
+                **changes,
+            }
+            marks = ", ".join(f"${n}" for n in range(1, len(row) + 1))
+            conn = await asyncpg.connect(APP_DSN)
+            try:
+                await conn.execute(
+                    "SELECT set_config('app.current_tenant', $1, false),"
+                    " set_config('app.current_user_id', $2, false)",
+                    farm.tenant,
+                    technician,
+                )
+                if shadow:
+                    assert await conn.execute(f"CREATE TEMP TABLE {shadow}") == "SELECT 1"
+                await conn.execute(
+                    f"INSERT INTO public.{TABLE} ({', '.join(row)}) VALUES ({marks})",  # noqa: S608
+                    *row.values(),
+                )
+            finally:
+                await conn.close()
+
+        measured = {
+            "valve_id": valve,
+            "actuator_device_id": device,
+            "measured_volume_m3": 60,
+            "measured_duration_sec": 900,
+            "instrument": "meter",
+        }
+        approval = {"record_event": "approved", "refers_to_test_id": own}
+        soak = {"test_type": "field_soak", "field_id": "nowhere", "soak_sec": 300, "reason": WHY}
+        old_valve = (
+            "irrigation_valves AS SELECT valve_id, tenant_id, field_id, device_id,"
+            " timestamptz '2000-01-01' AS created_at, binding_changed_at"
+            f" FROM public.irrigation_valves WHERE valve_id = '{valve}'"  # noqa: S608
+        )
+        by_another = (
+            f"{TABLE} AS SELECT test_id, tenant_id, field_id, system_id, test_type, record_event,"  # noqa: S608
+            " refers_to_test_id, 'somebody else' AS recorded_by"
+            f" FROM public.{TABLE} WHERE test_id = '{own}'"
+        )
+        a_field = (
+            "fields AS SELECT 'nowhere' AS field_id, tenant_id"
+            f" FROM public.fields WHERE field_id = '{field}'"  # noqa: S608
+        )
+        accepted = []
+        for shadow, changes, refusal in (
+            (old_valve, measured, "not this valve with its present actuator"),
+            (by_another, approval, "the recorder cannot approve it"),
+            (a_field, soak, "field not found"),
+        ):
+            for made in (None, shadow):
+                try:
+                    await insert(made, **changes)
+                    accepted.append((refusal, "with the table" if made else "without it"))
+                except asyncpg.PostgresError as exc:
+                    assert refusal in str(exc)
+        assert accepted == []
+
+
+async def test_every_function_v321_makes_looks_in_pg_temp_last(monkeypatch):
+    sql = (ROOT / "migrations/v321_valve_flow_and_field_soak_records.sql").read_text("utf-8")
+    made = re.findall(r"^CREATE (?:OR REPLACE )?FUNCTION (\w+)", sql, re.M)
+    assert len(made) == 2
+    async with _AutoFarm(monkeypatch) as farm:
+        rows = await farm.admin.fetch(
+            "SELECT proname, proconfig FROM pg_proc WHERE proname = ANY($1::text[])", made
+        )
+    last = ["search_path=pg_catalog, public, pg_temp"]
+    assert {row["proname"]: row["proconfig"] for row in rows} == dict.fromkeys(made, last)
 
 
 async def test_no_writer_chooses_since_when_a_valve_stands(monkeypatch):

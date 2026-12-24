@@ -95,7 +95,7 @@ COMMENT ON COLUMN irrigation_valves.binding_changed_at IS
     'Set by trigger when device_id, field_id or valve_id changes (v321); NULL = not changed since.';
 
 CREATE OR REPLACE FUNCTION irrigation_valve_binding_clock_v321() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF TG_OP = 'INSERT' THEN
         NEW.created_at := clock_timestamp();
@@ -117,8 +117,10 @@ CREATE TRIGGER irrigation_valves_binding_clock_v321 BEFORE INSERT OR UPDATE ON i
     FOR EACH ROW EXECUTE FUNCTION irrigation_valve_binding_clock_v321();
 
 -- Runs with the writer's own rights: another tenant's valve or record is not found under RLS.
+-- pg_temp is named last: left out, it is searched FIRST, and a session's own temporary table would
+-- answer in place of the valve, the record or the field.
 CREATE OR REPLACE FUNCTION irrigation_commissioning_record_guard_v321() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     valve record;
     origin record;

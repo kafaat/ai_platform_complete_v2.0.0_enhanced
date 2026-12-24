@@ -103,8 +103,10 @@ append-only events of one record: `recorded`, `approved`, `withdrawn`.
    `irrigation_valves.binding_changed_at` when the actuator, the field or the valve's name changes,
    and dates `created_at` itself: a writer's own date is replaced when a row is inserted and ignored
    when it is updated, so a row that is deleted and put back starts without proof. Only whoever may
-   switch triggers off, a superuser or the table's owner, can choose these times; the application's
-   role cannot. A test counts only if it BEGAN after the later of the two, and so does a metered run;
+   switch triggers off, a superuser or the table's owner, can choose these times. The application's
+   role cannot, and it cannot change a flow test or a soak once recorded. That covers the valve's
+   times and these two records only, not a metered run (see the limits below). A test counts only if
+   it BEGAN after the later of the two times, and so does a metered run;
    fitting the first actuator again, or moving the valve back, does not revive them. The route refuses
    such a test by name (`valve_registered_after_test`, `valve_changed_since_test`), the trigger refuses
    the row, and the reader does not count one that got in another way.
@@ -115,7 +117,8 @@ append-only events of one record: `recorded`, `approved`, `withdrawn`.
    without a person.
 5. **The database holds the rules on its own**: author is the session's user, second person, present
    actuator, dates, limits, one approval and one withdrawal per record, no UPDATE, DELETE or
-   TRUNCATE. The specialty is checked by the route only. The database's clock decides what is in the
+   TRUNCATE. A session's own temporary tables do not stand in for the real ones (`pg_temp` is searched
+   last). The specialty is checked by the route only. The database's clock decides what is in the
    future, and the measured volume is kept to its last digit.
 6. **Written through an existing route**, `POST /api/v1/irrigation/engineering/commissioning/certificates`,
    whose body may now name a `record`: `valve_flow_test`, `valve_flow_approval`, `field_soak` or
@@ -203,11 +206,18 @@ therefore the first proof a valve can get.
   water; the runner must close it (below).
 - A specialty that is revoked later does not void what its holder recorded; a withdrawal does.
 - A metered run from before the valve was registered here proves nothing.
+- **A metered run can still be moved by SQL.** The application's role can change `actual_start_at` in
+  `canonical_as_applied_irrigation_truths`, and `actuator_device_id` and `field_id` in
+  `as_applied_irrigation_runs`. Neither table is append-only, and the reader does not recompute the
+  digest, so a run made to look later, or another valve's, would count as proof. This is older than
+  this decision, and nothing in production records such runs per valve yet.
 - There is no screen for recording, approving or withdrawing yet.
 - The reservation reads `max_irrigation_mm`. This source has `target_depth_mm` (gross) and
   `target_volume_m3` instead, and refuses that key in a plan: S4 and S5 must read the signed volume.
 - **For S4 and S5.** Two sealed runs for the same field and the same deficit can both be approved and
   planned; the reservation must stop the second dose.
+- **What must be closed before a runner opens a valve (S5):** metered runs append-only, or their
+  digest recomputed by the reader.
 - **What must be read again before EVERY opening, not once per run (S5).** The run stops, with a name,
   when one of these is not what was signed or cannot be read:
   1. the flow proof: the same test or metered run is still the newest one, it is not withdrawn, and it
