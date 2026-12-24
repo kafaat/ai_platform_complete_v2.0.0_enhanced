@@ -928,6 +928,8 @@ async def _dispatch_items(
                     else plan[0]
                 ),
             }
+        if receipt_status == "failed" and cd.proves_nothing_sent(receipt_payload):
+            receipt_payload["nothing_sent"] = True
         receipt = await _post(
             f"/v1/execution-requests/{req_id}/receipt",
             {

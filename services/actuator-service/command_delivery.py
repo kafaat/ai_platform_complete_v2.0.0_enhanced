@@ -100,6 +100,48 @@ OUTCOME_UNKNOWN = "publish_outcome_unknown"
 NOT_HANDED_TO_BROKER = "not_handed_to_broker"
 UNRESOLVED_ACK_REASON = "device_refusal_does_not_settle_outcome"
 
+#: Why a dispatched command was refused before the broker could be given it: the first part (up to
+#: a ``:``) of the reason in its ``failed`` receipt. The platform returns the water held for an OPEN
+#: refused for one of these (ADR-0058 §10), so a reason belongs here only if it proves that this
+#: attempt handed nothing over. Every other reason, ``OUTCOME_UNKNOWN`` first, keeps the water held.
+NOTHING_SENT_REASONS = frozenset(
+    {
+        # the command itself (_plan_dispatch_execution), or a held one dropped from a full queue
+        "invalid_command",
+        "command_field_mismatch",
+        "target_mismatch",
+        "refused_risk",
+        "unsupported_command",
+        "killswitch_held_and_queue_full",
+        "killswitch_unreadable_and_queue_full",
+        # its device and the scoped kill switch (_validate_dispatch_device, _dispatch_items)
+        "device_registry_unavailable",
+        "device_registry_error",
+        "device_not_found",
+        "device_tenant_mismatch",
+        "device_not_actuator",
+        "device_field_mismatch",
+        "device_not_online",
+        "device_last_seen_missing",
+        "device_telemetry_stale",
+        "dispatch_field_unbound",
+        "killswitch",
+        # its turn in the queue: a command without a committed row of its own is never published
+        # (_prepare_publication, record_command_queued)
+        "invalid_command_id",
+        "command_queue_unavailable",
+        "duration_exceeds_plan_window",
+        "superseded_by_close",
+        "device_already_open",
+    }
+)
+
+
+def proves_nothing_sent(receipt_payload: dict) -> bool:
+    """Pure: does this ``failed`` receipt's reason prove that this attempt sent nothing?"""
+    reason = receipt_payload.get("reason") or receipt_payload.get("device_validation")
+    return isinstance(reason, str) and reason.partition(":")[0] in NOTHING_SENT_REASONS
+
 
 class IllegalDeliveryTransition(ValueError):
     """A transition that is not an edge of the delivery state machine."""

@@ -10,6 +10,7 @@ import ast
 import asyncio
 import itertools
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -191,3 +192,196 @@ def test_the_flag_is_declared_off_wherever_the_platform_is_deployed():
     assert f"\n{flag}=false\n" in (ROOT / ".env.example").read_text(encoding="utf-8")
     helm = yaml.safe_load((ROOT / "helm/sahool/values.yaml").read_text(encoding="utf-8"))
     assert helm["workloads"]["sahool-platform"]["env"][flag] == "false"
+
+
+# ── ADR-0058 §10: the actuator's closed list of refusals that sent nothing ──────────────────
+ACTUATOR = ROOT / "services" / "actuator-service"
+#: Refusals a person has looked at and decided that they do not prove it: the water stays held.
+#: ``existing_``: the command has a row of its own already, and that row says what became of it.
+NOT_A_PROOF = {"publish_outcome_unknown", "command_id_conflict", "existing_"}
+#: Values passed on from another place that is read here itself.
+PASSED_ON = {"str(existing)", "queue.reason", "plan[0]", "refusal", "reason", "None"}
+
+
+def _command_delivery():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("cd_reasons", ACTUATOR / "command_delivery.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # its dataclasses look their module up
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        del sys.modules[spec.name]
+    return module
+
+
+def _reason_heads(node) -> set[str]:
+    if isinstance(node, ast.IfExp):
+        return _reason_heads(node.body) | _reason_heads(node.orelse)
+    if isinstance(node, ast.JoinedStr):
+        node = node.values[0]
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return {node.value.partition(":")[0]}
+    text = ast.unparse(node)
+    if text == "cd.OUTCOME_UNKNOWN":
+        return {"publish_outcome_unknown"}
+    assert text in PASSED_ON, f"a refusal reason this test cannot read: {text}"
+    return set()
+
+
+def _refusal_reasons(source: str) -> set[str]:
+    """Every reason actuator-service can put in the ``failed`` receipt of a claimed command."""
+    functions = {
+        node.name: node
+        for node in ast.parse(source).body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    }
+    found: set[str] = set()
+    for returned in ast.walk(functions["_plan_dispatch_execution"]):
+        if isinstance(returned, ast.Return):
+            found |= _reason_heads(returned.value.elts[0]) - {"send"}
+    for name in ("_device_dispatch_gate", "_validate_dispatch_device"):
+        for node in ast.walk(functions[name]):
+            if isinstance(node, ast.Tuple) and ast.unparse(node.elts[0]) == "False":
+                found |= _reason_heads(node.elts[1])
+    for name in ("_prepare_publication", "record_command_queued"):
+        for node in ast.walk(functions[name]):
+            called = isinstance(node, ast.Call) and ast.unparse(node.func)
+            if called == "_ExistingCommand":
+                found |= _reason_heads(node.args[0])
+            elif called == "_Publication" and ast.unparse(node.args[1]) == "False":
+                found |= _reason_heads(node.args[3])
+            elif isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "refusal":
+                found |= _reason_heads(node.value)
+    for node in ast.walk(functions["_dispatch_items"]):
+        if isinstance(node, ast.Assign):
+            target = ast.unparse(node.targets[0])
+            if target == "device_reason":
+                found |= _reason_heads(node.value)
+            elif target == "(device_ok, device_reason)":
+                found |= _reason_heads(node.value.elts[1])
+            elif target == "plan":
+                held = node.value.body  # (reason,) if halted else _plan_dispatch_execution(...)
+                assert ast.unparse(node.value.orelse).startswith("_plan_dispatch_execution(")
+                found |= _reason_heads(held.elts[0])
+        elif isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values, strict=True):
+                if key is not None and ast.unparse(key) == "'reason'":
+                    found |= _reason_heads(value)
+        elif isinstance(node, ast.keyword) and node.arg == "reason":
+            found |= _reason_heads(node.value)
+    return found
+
+
+def test_every_refusal_reason_of_the_actuator_is_classified():
+    """A new reason must be looked at before it can return water, or be named as no proof."""
+    source = (ACTUATOR / "actuator_runtime.py").read_text(encoding="utf-8")
+    proofs = _command_delivery().NOTHING_SENT_REASONS
+    assert not proofs & NOT_A_PROOF and not [r for r in proofs if r.startswith("existing_")]
+    assert _refusal_reasons(source) == proofs | NOT_A_PROOF
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "seen"),
+    [
+        ('return False, "device_not_online"', 'return False, "battery_low"', "battery_low"),
+        ('refusal = "superseded_by_close"', 'refusal = "held_for_wind"', "held_for_wind"),
+        ('return ("invalid_command",)', 'return ("too_large",)', "too_large"),
+        ('_ExistingCommand("device_already_open")', '_ExistingCommand("pump_off")', "pump_off"),
+        ('False, "dispatch_field_unbound"', 'False, "no_crop"', "no_crop"),
+        ('False, "command_queue_unavailable")', 'False, "disk_full")', "disk_full"),
+        ('f"killswitch:{scoped_reason}"', 'f"frost:{scoped_reason}"', "frost"),
+        ('f"refused_risk:{plan[1]}"', 'f"night:{plan[1]}"', "night"),
+    ],
+)
+def test_the_classification_notices_a_new_reason(old, new, seen):
+    source = (ACTUATOR / "actuator_runtime.py").read_text(encoding="utf-8")
+    assert old in source
+    assert seen in _refusal_reasons(source.replace(old, new))
+
+
+def test_only_a_listed_reason_proves_that_nothing_was_sent():
+    proves = _command_delivery().proves_nothing_sent
+    assert proves({"device_validation": "device_not_online"})
+    assert proves({"device_validation": "killswitch:pipe burst"})
+    assert proves({"reason": "target_mismatch:a:b"})
+    assert proves({"device_validation": "ok", "reason": "superseded_by_close"})
+    for payload in (
+        {},
+        {"device_validation": "ok"},
+        {"device_validation": "device_not_online", "reason": "publish_outcome_unknown"},
+        {"reason": "existing_published"},
+        {"reason": "command_id_conflict"},
+        {"reason": "device_not_online_any_more"},
+        {"reason": "something_new"},
+        {"reason": 7},
+    ):
+        assert not proves(payload), payload
+
+
+NOW = datetime(2026, 12, 24, 12, tzinfo=UTC)
+
+
+def _owner_state(state="failed", ends=None, authorization="auth-1", **receipt):
+    said = {"status": "failed", "nothing_sent": True, "reason": "device_not_online", "age_s": 61.0}
+    return {
+        "dispatch_authorization_id": authorization,
+        "planned_end": (ends or NOW + timedelta(hours=1)).isoformat(),
+        "execution_request": {"state": state, "receipt": said | receipt} if state else None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("state", "proof"),
+    [
+        (_owner_state(), "command_refused_unsent:device_not_online"),
+        (_owner_state(authorization="auth-2"), None),
+        (_owner_state(age_s=59.0), None),
+        (_owner_state(age_s=None), None),
+        (_owner_state(nothing_sent=False), None),
+        (_owner_state(nothing_sent="true"), None),
+        (_owner_state(status="accepted"), None),
+        (_owner_state("accepted"), None),
+        (_owner_state("delivering", NOW - timedelta(hours=1)), None),
+        (_owner_state("queued"), None),
+        (_owner_state("queued", NOW - timedelta(seconds=59)), None),
+        (_owner_state("queued", NOW - timedelta(seconds=61)), "window_closed_before_dispatch"),
+        (_owner_state(None), None),
+        (
+            _owner_state(None, NOW - timedelta(seconds=61)),
+            "window_closed_without_execution_request",
+        ),
+        ({"dispatch_authorization_id": "auth-1", "planned_end": "2026-01-01T00:00:00Z"}, None),
+        (_owner_state("queued") | {"planned_end": None}, None),
+    ],
+)
+def test_what_the_owner_must_say_before_unsent_water_returns(state, proof):
+    assert mod.proof_nothing_was_sent(state, authorization_id="auth-1", now=NOW) == proof
+
+
+@pytest.mark.parametrize(
+    ("row", "state", "over", "reason"),
+    [
+        ({"delivery_state": "published"}, None, False, None),
+        ({"delivery_state": "published"}, None, True, "OPENING_NOT_ANSWERED:published"),
+        ({"delivery_state": "expired"}, None, False, "OPENING_NOT_ANSWERED:expired"),
+        ({"delivery_state": "device_acked"}, None, False, None),
+        ({"delivery_state": "device_acked"}, None, True, "RUN_NOT_SETTLED"),
+        ({}, _owner_state("delivering"), False, None),
+        ({}, _owner_state("delivering"), True, "REQUEST_DELIVERING"),
+        ({}, _owner_state(age_s=3.0), False, None),
+        ({}, _owner_state(nothing_sent=False, reason="x"), False, "REFUSED_WITHOUT_PROOF:x"),
+        ({}, {"execution_request": {"execution_request_id": "e"}}, True, "REQUEST_STATE_UNKNOWN"),
+        ({}, "PLAN_STATE_UNAVAILABLE:503", False, None),
+        ({}, "PLAN_STATE_UNAVAILABLE:503", True, "PLAN_STATE_UNAVAILABLE:503"),
+    ],
+)
+def test_held_water_is_named_once_something_is_wrong(row, state, over, reason):
+    held = {
+        "delivery_state": None,
+        "delivery_reason": None,
+        "ack_deadline": NOW + timedelta(minutes=2),
+        "ends_at": NOW + (timedelta(hours=-1) if over else timedelta(hours=1)),
+    } | row
+    assert mod.held_reason(held, state, now=NOW) == reason

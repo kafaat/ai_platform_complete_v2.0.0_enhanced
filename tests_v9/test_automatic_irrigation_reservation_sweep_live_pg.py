@@ -276,6 +276,9 @@ async def test_a_first_measurement_after_a_provisional_pass_settles_it(well):
     assert first["outcome"] == "unsettled"
     assert first["water_reservation"]["status"] == "provisional_unconfirmed"
     assert await well.states(run) == ["active", "active"]
+    # Its window over, it is still one entry: a run accounted for is not listed as an opening too.
+    late = await well.sweep(now=_ago(-24 * 60))
+    assert _one(late, run)["outcome"] == "unsettled"
     await well.metered(_ago(62), _ago(38), 77.0)
     assert _one(await well.sweep(), run)["water_reservation"]["status"] == "settled"
     assert (await _balance(well.ctx))[:2] == (77, 0)
@@ -572,3 +575,360 @@ async def test_an_old_booked_run_that_still_holds_water_is_settled_once(well):
     )
     assert _one(await well.sweep(now=later), run)["water_reservation"]["status"] == "settled"
     assert await well.sweep(now=later) == []
+
+
+# ── an OPEN the actuator refused before sending it (the receipt is its only trace) ──────────
+ALREADY_HELD = (409, "AQUIFER_FIELD_WATER_ALREADY_HELD")
+
+
+async def _planted_in_decision(well, sql, *args):
+    """A change of the owner's rows that only time or another actor would make."""
+    conn = await asyncpg.connect(well.decision_dsn)
+    try:
+        async with conn.transaction():
+            await conn.execute("SET LOCAL session_replication_role = replica")
+            return await conn.execute(sql, *args)
+    finally:
+        await conn.close()
+
+
+async def _receipt_settled(well, run, minutes=2):
+    """Time passes: the receipt is no longer so new that another actuator may still be sending."""
+    moved = await _planted_in_decision(
+        well,
+        "UPDATE decision_execution_requests SET received_at = received_at"
+        " - make_interval(mins => $2) WHERE execution_request_id = $1 AND received_at IS NOT NULL",
+        run["command_id"],
+        minutes,
+    )
+    assert moved == "UPDATE 1"
+
+
+async def _refused_request(well) -> tuple[int, str]:
+    with pytest.raises(HTTPException) as err:
+        await well.request("open")
+    return err.value.status_code, err.value.detail
+
+
+async def _device(well, sets):
+    await well.admin.execute(f"UPDATE iot_devices SET {sets} WHERE device_id = $1", well.actuator)
+
+
+async def _refuse(well, run, why):
+    """Put the world in the state in which the actuator refuses the queued OPEN ``run``."""
+    if why == "device_not_online":
+        await _device(well, "status = 'offline'")
+    elif why == "device_telemetry_stale":
+        await _device(well, "last_seen_at = now() - interval '2 hours'")
+    elif why == "killswitch":
+        await well.admin.execute(
+            "INSERT INTO actuation_killswitch (tenant_id, scope, field_id, active, reason)"
+            " VALUES ($1::uuid, 'field', $2, true, 'stop')",
+            well.tenant,
+            well.field_id,
+        )
+    elif why == "device_already_open":
+        await well.raw_command("open", _ago(1), "published", triggered_by="rule")
+    elif why == "superseded_by_close":
+        await well.raw_command("close", _ago(-1), "published", triggered_by="rule")
+    elif why == "duration_exceeds_plan_window":
+        await _planted_in_decision(
+            well,
+            "UPDATE decision_execution_plans SET planned_end = now() + interval '5 minutes'"
+            " WHERE execution_plan_id = $1",
+            run["plan_id"],
+        )
+    elif why == "refused_risk":
+        await _planted_in_decision(
+            well,
+            "UPDATE decision_execution_requests SET command_payload = command_payload"
+            ' || \'{"risk_level": "CRITICAL"}\' WHERE execution_request_id = $1',
+            run["command_id"],
+        )
+    else:
+        assert why == "target_mismatch"
+        await _planted_in_decision(
+            well,
+            "UPDATE decision_execution_requests SET target_id = 'another-valve'"
+            " WHERE execution_request_id = $1",
+            run["command_id"],
+        )
+
+
+async def _undo(well):
+    await _device(well, "status = 'online', last_seen_at = now()")
+    await well.admin.execute(
+        "DELETE FROM actuation_killswitch WHERE tenant_id = $1::uuid", well.tenant
+    )
+    await well.admin.execute(
+        "DELETE FROM device_commands_log WHERE tenant_id = $1::uuid AND triggered_by = 'rule'",
+        well.tenant,
+    )
+    well.actuator_mod._closes.clear()
+
+
+@pytest.mark.parametrize(
+    "why",
+    [
+        "device_not_online",
+        "device_telemetry_stale",
+        "killswitch",
+        "device_already_open",
+        "superseded_by_close",
+        "duration_exceeds_plan_window",
+        "refused_risk",
+        "target_mismatch",
+    ],
+)
+async def test_an_open_refused_before_it_was_sent_returns_its_water(well, why):
+    await _budget(well.ctx, "1000")
+    run = await well.request("open")
+    await _refuse(well, run, why)
+    try:
+        assert await well.dispatch() == 1
+        opens = (
+            "SELECT count(*) FROM device_commands_log WHERE payload ->> 'execution_plan_id' = $1"
+        )
+        assert await well.admin.fetchval(opens, run["plan_id"]) == 0
+        # Another actuator that took the same request a moment ago may still be sending it.
+        assert await _refused_request(well) == ALREADY_HELD
+        assert await well.sweep() == [] and await well.states(run) == ["reserved", "reserved"]
+        await _receipt_settled(well, run)
+        assert await well.sweep() == []
+        assert await well.states(run) == ["cancelled", "cancelled"]
+        assert await _balance(well.ctx) == (0, 0, 1000)
+    finally:
+        await _undo(well)
+    second = await well.request("open")
+    assert await well.states(second) == ["reserved", "reserved"]
+
+
+async def test_the_next_request_for_the_field_does_not_wait_for_the_sweep(well):
+    await _budget(well.ctx, "1000")
+    run = await well.request("open")
+    await _refuse(well, run, "device_not_online")
+    assert await well.dispatch() == 1
+    await _undo(well)
+    await _receipt_settled(well, run)
+    second = await well.request("open")
+    assert await well.states(run) == ["cancelled", "cancelled"]
+    assert await well.states(second) == ["reserved", "reserved"]
+    assert (await _balance(well.ctx))[1] < Decimal("100.1")
+
+
+def _held_item(items, run):
+    (item,) = items
+    assert item["outcome"] == "held" and item["execution_plan_id"] == run["plan_id"]
+    assert item["field_id"] and item["held_since"] and item["water_reservation"]["reservation_held"]
+    assert item["dispatch_authorization_id"] == run["authorization_id"]
+    return item["reasons"]
+
+
+async def test_a_publish_without_an_answer_keeps_its_water_and_is_listed(well, monkeypatch, caplog):
+    await _budget(well.ctx, "1000")
+    run = await well.request("open")
+
+    async def no_answer(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(well.actuator_mod, "send_mqtt_command", no_answer)
+    assert await well.dispatch() == 1
+    await _receipt_settled(well, run)
+    assert await well.sweep() == [], "its acknowledgement may still come"
+    await well.admin.execute(
+        "UPDATE device_commands_log SET ack_deadline = now() - interval '1 minute'"
+        " WHERE command_id = $1",
+        run["command_id"],
+    )
+    for _ in range(2):
+        assert _held_item(await well.sweep(), run) == [
+            "OPENING_NOT_ANSWERED:queued:publish_outcome_unknown"
+        ]
+    assert await _refused_request(well) == ALREADY_HELD
+    assert await well.states(run) == ["reserved", "reserved"]
+    with caplog.at_level("WARNING"):
+        await well.tick()
+        await well.tick()
+    said = [r for r in caplog.records if "OPENING_NOT_ANSWERED" in r.getMessage()]
+    assert len(said) == 1 and well.field_id in said[0].getMessage()  # once, until it changes
+
+
+async def test_an_expired_open_is_listed_with_its_field(well):
+    await _budget(well.ctx, "1000")
+    run = await well.request("open")
+    assert await well.dispatch() == 1
+    await well.admin.execute(
+        "UPDATE device_commands_log SET delivery_state = 'expired', expired_at = now(),"
+        " delivery_reason = 'publication_unconfirmed' WHERE command_id = $1",
+        run["command_id"],
+    )
+    assert _held_item(await well.sweep(), run) == [
+        "OPENING_NOT_ANSWERED:expired:publication_unconfirmed"
+    ]
+
+
+@pytest.mark.parametrize("reason", ["a_reason_nobody_classified", "command_id_conflict", None])
+async def test_a_refusal_that_proves_nothing_keeps_its_water_and_is_listed(
+    well, monkeypatch, reason
+):
+    await _budget(well.ctx, "1000")
+    run = await well.request("open")
+    mod = well.actuator_mod
+
+    async def refuses(**kw):
+        return mod._Publication(kw["command_id"], False, False, reason)
+
+    monkeypatch.setattr(mod, "_prepare_publication", refuses)
+    assert await well.dispatch() == 1
+    await _receipt_settled(well, run)
+    assert _held_item(await well.sweep(), run) == [f"REFUSED_WITHOUT_PROOF:{reason or 'ok'}"]
+    assert await _refused_request(well) == ALREADY_HELD
+    assert await well.states(run) == ["reserved", "reserved"]
+
+
+async def test_a_refusal_after_the_open_was_already_sent_proves_nothing(well):
+    """Sent, then the actuator died before its receipt; on the retry the device is offline."""
+    await _budget(well.ctx, "1000")
+    run = await well.request("open")
+    await _refuse(well, run, "device_not_online")
+    assert await well.dispatch() == 1
+    await well.admin.execute(
+        "INSERT INTO device_commands_log (tenant_id, device_id, command, payload, status,"
+        " triggered_by, command_id, delivery_state, queued_at, published_at, ack_deadline)"
+        " VALUES ($1::uuid, $2, 'open', jsonb_build_object('execution_plan_id', $3::text), 'sent',"
+        " 'decision_dispatch', $4, 'published', now(), now(), now() - interval '1 minute')",
+        well.tenant,
+        well.actuator,
+        run["plan_id"],
+        run["command_id"],
+    )
+    await _receipt_settled(well, run)
+    assert _held_item(await well.sweep(), run) == ["OPENING_NOT_ANSWERED:published"]
+    assert await _refused_request(well) == ALREADY_HELD
+    assert await well.states(run) == ["reserved", "reserved"]
+
+
+async def test_a_request_never_taken_before_its_window_closed_returns_its_water(well):
+    """The tenant kill switch leaves it queued; decision-service gives it to nobody afterwards."""
+    await _budget(well.ctx, "1000")
+    run = await well.request("open", start=_ago(60))
+    await well.admin.execute(
+        "INSERT INTO actuation_killswitch (tenant_id, scope, active, reason)"
+        " VALUES ($1::uuid, 'tenant', true, 'stop')",
+        well.tenant,
+    )
+    try:
+        assert await well.dispatch() == 0
+        assert await well.sweep() == [] and await well.states(run) == ["reserved", "reserved"]
+        await _planted_in_decision(
+            well,
+            "UPDATE decision_execution_plans SET planned_end = now() - interval '2 minutes'"
+            " WHERE execution_plan_id = $1",
+            run["plan_id"],
+        )
+        assert await well.sweep() == [] and await well.states(run) == ["cancelled", "cancelled"]
+    finally:
+        await _undo(well)
+    assert await well.dispatch() == 0  # and the owner's refusal to hand it over is what proves it
+
+
+async def test_an_owner_without_the_receipt_or_without_an_answer_keeps_the_water(well, monkeypatch):
+    from api import decision_service_client as client
+
+    await _budget(well.ctx, "1000")
+    run = await well.request("open")
+    await _refuse(well, run, "device_not_online")
+    assert await well.dispatch() == 1
+    await _undo(well)
+    await _receipt_settled(well, run)
+    real = client.get_execution_plan_state
+
+    async def older(plan_id, **kw):
+        state = await real(plan_id, **kw)
+        request = state["execution_request"]
+        if request and plan_id == run["plan_id"]:
+            request.pop("state"), request.pop("receipt")
+        return state
+
+    monkeypatch.setattr(client, "get_execution_plan_state", older)
+    assert await well.sweep() == [] and await well.states(run) == ["reserved", "reserved"]
+    assert await _refused_request(well) == ALREADY_HELD
+
+    async def down(plan_id, **kw):
+        if plan_id == run["plan_id"]:
+            raise HTTPException(503, detail="decision-service unavailable")
+        return await real(plan_id, **kw)
+
+    monkeypatch.setattr(client, "get_execution_plan_state", down)
+    assert await well.sweep() == [] and await _refused_request(well) == ALREADY_HELD
+    monkeypatch.setattr(client, "get_execution_plan_state", real)
+    assert await well.sweep() == [] and await well.states(run) == ["cancelled", "cancelled"]
+
+
+async def test_a_receipt_that_arrives_while_the_same_request_is_retried(well, monkeypatch):
+    """The first answer was lost. While the caller asks again the actuator refuses the OPEN and
+    the sweep returns the water: at the end nothing is held and there is one command."""
+    from api import decision_service_client as client
+
+    await _budget(well.ctx, "1000")
+    run = await well.request("open")
+    await _refuse(well, run, "device_not_online")
+    real_state, real_ask = client.get_execution_plan_state, client.create_execution_request
+    seen = []
+
+    async def before_the_request(plan_id, **kw):  # the retry read the plan before the first ask
+        state = await real_state(plan_id, **kw)
+        if not seen:
+            seen.append("read")
+            state["execution_request"] = None
+        return state
+
+    async def meanwhile(*args, **kw):
+        assert await well.dispatch() == 1
+        await _receipt_settled(well, run)
+        assert await well.sweep() == [] and await well.states(run) == ["cancelled", "cancelled"]
+        return await real_ask(*args, **kw)
+
+    monkeypatch.setattr(client, "get_execution_plan_state", before_the_request)
+    monkeypatch.setattr(client, "create_execution_request", meanwhile)
+    answer = await _again(well, run)
+    assert (answer["state"], answer["replay"]) == ("failed", True)
+    monkeypatch.setattr(client, "create_execution_request", real_ask)
+    # The other order: the water is already back when the retry reserves it again.
+    seen.clear()
+    assert (await _again(well, run))["state"] == "failed"
+    assert await well.states(run) == ["cancelled", "cancelled", "reserved", "reserved"]
+    assert await well.sweep() == []
+    assert await well.states(run) == ["cancelled"] * 4
+    assert await _balance(well.ctx) == (0, 0, 1000)
+    await _undo(well)
+    assert await well.dispatch() == 0
+
+
+async def test_a_release_waits_for_the_opening_being_recorded(well):
+    """The proof is read under the authorization's lock, after whoever holds it has finished."""
+    from api.irrigation_automatic_reservation import _lock_authorization
+
+    await _budget(well.ctx, "1000")
+    run = await well.request("open")
+    await _refuse(well, run, "device_not_online")
+    assert await well.dispatch() == 1
+    await _undo(well)
+    await _receipt_settled(well, run)
+    async with well.admin.transaction():
+        await _lock_authorization(well.admin, well.tenant, run["authorization_id"])
+        sweep = asyncio.create_task(well.sweep())
+        await asyncio.sleep(0.7)
+        assert not sweep.done()
+        await well.admin.execute(
+            "INSERT INTO device_commands_log (tenant_id, device_id, command, payload, status,"
+            " triggered_by, command_id, delivery_state, queued_at, published_at, ack_deadline)"
+            " VALUES ($1::uuid, $2, 'open', jsonb_build_object('execution_plan_id', $3::text),"
+            " 'sent', 'decision_dispatch', $4, 'published', now(), now(), now() + interval '1 min')",
+            well.tenant,
+            well.actuator,
+            run["plan_id"],
+            run["command_id"],
+        )
+    await asyncio.wait_for(sweep, 20)
+    assert await well.states(run) == ["reserved", "reserved"]

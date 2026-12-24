@@ -2336,6 +2336,7 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
     from api.irrigation_automatic_reservation import (
         sweep_held_water,
         water_held_by_unrecorded_run,
+        water_still_held,
     )
     from api.platform_runtime import tenant_connection
 
@@ -2343,6 +2344,7 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
     current = _PASS.get() or _Pass()
     async with tenant_connection(user) as conn:
         still_held = await sweep_held_water(conn, tenant_id=str(user.tenant_id))
+        openings = await water_still_held(conn, tenant_id=str(user.tenant_id))
         rows = await conn.fetch(
             _UNSETTLED_DISPATCHES_SQL,
             _DISPATCH_TRIGGERED_BY,
@@ -2356,11 +2358,15 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
         )
     found = {row["command_id"] for row in rows}
     rows = [*rows, *(row for row in still_held if row["command_id"] not in found)]
+    asked = {row["execution_plan_id"] for row in rows}  # accounted for as runs, below
+    openings = [row for row in openings if row["execution_plan_id"] not in asked]
     tenant_id = str(user.tenant_id)
-    current.unsettled[tenant_id] = {row["command_id"] for row in rows}
+    current.unsettled[tenant_id] = {row["command_id"] for row in rows} | {
+        row["authorization_id"] for row in openings
+    }
     before = _TRIED.pop(tenant_id, {})
     tried = {key: at for key, at in before.items() if key in current.unsettled[tenant_id]}
-    if rows:
+    if rows or openings:
         _TRIED[tenant_id] = tried
     queue = sorted(
         rows, key=lambda r: (tried.get(r["command_id"], 0), -r["device_acked_at"].timestamp())
@@ -2402,6 +2408,69 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
                 )
                 if water:
                     item["water_reservation"] = water
+    out += await _account_for_held_water(user, openings, current=current, tried=tried, now=now)
+    return out
+
+
+async def _account_for_held_water(
+    user, openings: list[Any], *, current: _Pass, tried: dict[str, int], now: datetime
+) -> list[dict[str, Any]]:
+    """Return the water of commands that were never sent, and name every other one still held.
+
+    decision-service is asked only about openings actuator-service has no record of, the longest
+    untried first, as long as the pass lasts and it answers.
+    """
+    from api.irrigation_automatic_reservation import held_reason, return_unsent_water
+
+    tenant_id = str(user.tenant_id)
+    out: list[dict[str, Any]] = []
+    for row in sorted(openings, key=lambda r: tried.get(r["authorization_id"], 0)):
+        state: dict[str, Any] | str | None = None
+        if row["delivery_state"] is None:
+            if current.over():
+                current.deferred += 1
+                continue
+            try:
+                if current.owner_down:
+                    raise _Unsettleable(current.owner_down)
+                tried[row["authorization_id"]] = next(_TRY_NUMBER)
+                state = await _plan_state_in_pass(
+                    current, row["execution_plan_id"], tenant_id=tenant_id
+                )
+                if await return_unsent_water(
+                    user,
+                    authorization_id=row["authorization_id"],
+                    plan_id=row["execution_plan_id"],
+                    state=state,
+                    now=now,
+                ):
+                    continue
+            except _Unsettleable as exc:
+                state = str(exc)
+            except Exception as exc:  # noqa: BLE001 — it stays held; the rest go on
+                _logger.exception("held water of %s could not be decided", row["authorization_id"])
+                state = f"SETTLEMENT_ERROR:{type(exc).__name__}"
+        reason = held_reason(row, state, now=now)
+        if reason is None:
+            continue
+        out.append(
+            {
+                "execution_plan_id": row["execution_plan_id"],
+                "command_id": row["command_id"],
+                "dispatch_authorization_id": row["authorization_id"],
+                "field_id": row["field_id"],
+                "held_since": row["held_since"].isoformat(),
+                "outcome": "held",
+                "reasons": [reason],
+                "water_reservation": {
+                    "status": "held_opening_not_settled",
+                    "aquifer_reservation_id": str(row["reservation_id"]),
+                    "state": row["state"],
+                    "reservation_held": True,
+                    "flags": ["AQUIFER_SETTLEMENT_REQUIRED"],
+                },
+            }
+        )
     return out
 
 
@@ -2456,6 +2525,7 @@ async def run_settlement_sweep(jobs_pool, *, now: datetime | None = None) -> dic
         "settled": 0,
         "waiting": 0,
         "unsettled": 0,
+        "held": 0,
         "deferred": 0,
         "tenants_failed": 0,
         "tenants_deferred": 0,
@@ -2496,17 +2566,18 @@ async def run_settlement_sweep(jobs_pool, *, now: datetime | None = None) -> dic
         for item in outcomes:
             outcome = item["outcome"]
             counts[outcome] += 1
-            if outcome == "unsettled":
+            if outcome in ("unsettled", "held"):
                 rec.mark_errored(item["execution_plan_id"], "; ".join(item["reasons"]))
             elif outcome == "waiting":
                 rec.mark_skipped()
             else:
                 rec.mark_evaluated()
-            if _changed(f"{tenant_id}:{item['command_id']}", item, seen):
+            key = item.get("dispatch_authorization_id") or item["command_id"]
+            if _changed(f"{tenant_id}:{key}", item, seen):
                 news = True
                 water = item.get("water_reservation") or {}
                 loud = (
-                    outcome == "unsettled"
+                    outcome in ("unsettled", "held")
                     or item.get("overrun_m3")
                     or item.get("late_evidence")
                     or (outcome == "settled" and item["reasons"])

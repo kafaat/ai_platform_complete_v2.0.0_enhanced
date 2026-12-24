@@ -50,6 +50,7 @@ pytestmark = pytest.mark.integration
 OTHER_AQUIFER = "cert-fixture:aquifer-automatic-other"
 FLAG = "AUTOMATIC_IRRIGATION_RESERVATION_ENABLED"
 MINUTE = timedelta(minutes=1)
+SECOND = timedelta(seconds=1)
 AREA_HA = 2.0  # 30 mm over 2 ha is 600 m3
 D = "e" * 64
 
@@ -1428,7 +1429,28 @@ async def test_a_well_known_only_from_the_seasons_graph_counts_too(auto, monkeyp
     )
     assert (await _balance(ctx))[2] == 200
     await _well_graph(ctx, days_ago=0, source="other_source")
+    assert (await _balance(ctx))[2] == 200, "a graph made after the run moved its water away"
+    status, _ = await _refused(ctx, ctx["owner"].authorize(ctx["f2"], mm=45))  # 900 m3
+    assert status == 409
+
+
+async def test_of_the_graphs_made_before_a_run_ended_the_newest_speaks(auto, monkeypatch):
+    ctx = auto
+    await _budget(ctx, "1000")
+    await ctx["admin"].execute(
+        "DELETE FROM field_irrigation_source_assignments WHERE tenant_id = $1 AND field_id = $2",
+        ctx["tenant"],
+        ctx["f1"],
+    )
+    await _well_graph(ctx, days_ago=0)  # made after the run: until there is another, it speaks
+    run = await _unreserved(ctx, monkeypatch, 800)
+    await run.record()
+    assert (await _balance(ctx))[2] == 200
+    await _well_graph(ctx, days_ago=5)
+    await _well_graph(ctx, days_ago=2, source="other_source")
     assert (await _balance(ctx))[2] == 1000
+    await _well_graph(ctx, days_ago=1)
+    assert (await _balance(ctx))[2] == 200
 
 
 async def test_an_assignment_renewed_during_the_run_counts_it_once(auto, monkeypatch):
@@ -1479,11 +1501,44 @@ async def test_an_unreserved_run_does_not_count_in_a_period_it_did_not_open_in(a
 # ── one dose per field and deficit (ADR-0060 can seal two runs for it) ───────────────────────
 HELD = (409, "AQUIFER_FIELD_WATER_ALREADY_HELD")
 STALE = (409, "AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED")
+UNBOOKED = (409, "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED")
 
 
-def _later() -> str:
-    """A decision made after what is on record now (and past the clocks' tolerance)."""
-    return (datetime.now(UTC) + 2 * MINUTE).isoformat()
+async def _later(ctx) -> str:
+    """A decision made well after what is on record now: the record is five minutes old by then."""
+    async with ctx["admin"].transaction():
+        await ctx["admin"].execute("SET LOCAL session_replication_role = replica")
+        for table, column in (
+            ("as_applied_irrigation_runs", "created_at"),
+            ("irrigation_water_ledger_reconciliations", "created_at"),
+            ("irrigation_water_ledger_reconciliations", "reconciled_at"),
+        ):
+            await ctx["admin"].execute(
+                f"UPDATE {table} SET {column} = {column} - interval '5 minutes'"
+                f" WHERE tenant_id = $1",
+                ctx["tenant"],
+            )
+    return datetime.now(UTC).isoformat()
+
+
+async def _state_balance(ctx, field, *, day=0, minutes_ago=2.0, mm=12.0):
+    """A person enters the field's depletion for a day."""
+    await ctx["admin"].execute(
+        "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, decision,"
+        " created_by, created_at) VALUES ($1, $2, $3, $4, 'irrigate', 'person',"
+        " now() - make_interval(secs => $5))",
+        ctx["tenant"],
+        ctx[field],
+        _ledger_day(day),
+        mm,
+        minutes_ago * 60,
+    )
+
+
+def _ledger_day(back=0):
+    from api.water_ledger_compute import ledger_today
+
+    return ledger_today() - timedelta(days=back)
 
 
 async def test_two_runs_for_one_deficit_give_one_dose(auto):
@@ -1492,7 +1547,9 @@ async def test_two_runs_for_one_deficit_give_one_dose(auto):
     first, second = (ctx["owner"].authorize(ctx["f1"]) for _ in range(2))
     await _execute(ctx, first)
     assert await _refused(ctx, second) == HELD
-    assert await _refused(ctx, ctx["owner"].authorize(ctx["f1"], decided_at=_later())) == HELD
+    assert (
+        await _refused(ctx, ctx["owner"].authorize(ctx["f1"], decided_at=await _later(ctx))) == HELD
+    )
     run = await Run(ctx, first).start()
     await run.metered(550)
     assert (await run.record())["water_reservation"]["status"] == "settled"
@@ -1501,7 +1558,7 @@ async def test_two_runs_for_one_deficit_give_one_dose(auto):
     assert (await _balance(ctx))[:2] == (550, 0)
     # Another field, and a decision that could read this run, are not held back.
     assert (await _execute(ctx, ctx["owner"].authorize(ctx["f2"])))["state"] == "queued"
-    fresh = ctx["owner"].authorize(ctx["f1"], decided_at=_later())
+    fresh = ctx["owner"].authorize(ctx["f1"], decided_at=await _later(ctx))
     assert (await _execute(ctx, fresh))["state"] == "queued"
 
 
@@ -1510,7 +1567,7 @@ async def test_two_runs_for_one_deficit_at_once_give_one_dose(auto):
     await _budget(ctx, "2500")
     ctx["owner"].one_at_a_time = False
     for _ in range(3):
-        pair = [ctx["owner"].authorize(ctx["f1"], decided_at=_later()) for _ in range(2)]
+        pair = [ctx["owner"].authorize(ctx["f1"], decided_at=await _later(ctx)) for _ in range(2)]
         results = await asyncio.gather(*(_execute(ctx, a) for a in pair), return_exceptions=True)
         refused = [r for r in results if isinstance(r, HTTPException)]
         assert [(r.status_code, r.detail) for r in refused] == [HELD], results
@@ -1533,21 +1590,95 @@ async def test_a_run_proven_not_to_have_watered_is_no_dose(auto):
     assert (await _execute(ctx, third))["state"] == "queued"  # a totalizer proved zero
 
 
-async def test_a_run_nobody_measured_stops_only_what_was_decided_before_it(auto):
-    """Its water stays held against the share; the field is not blocked for good."""
+async def test_a_run_nobody_measured_stops_every_later_dose_until_a_person_states_the_balance(
+    auto,
+):
+    """Nothing in a decision says that it saw the unmeasured run, so its date proves nothing."""
     ctx = auto
     await _budget(ctx, "2500")
     first, second = (ctx["owner"].authorize(ctx["f1"]) for _ in range(2))
     await _execute(ctx, first)
     run = await Run(ctx, first).start()
     assert (await run.record())["water_reservation"]["status"] == "provisional_unconfirmed"
-    assert await _refused(ctx, second) == STALE
     window = {
         "planned_start": (datetime.now(UTC) + 6 * HOUR).isoformat(),  # the first one's is taken
         "planned_end": (datetime.now(UTC) + 9 * HOUR).isoformat(),
     }
-    await _execute(ctx, ctx["owner"].authorize(ctx["f1"], decided_at=_later(), **window))
-    assert await _states(ctx, first) == ["active", "active"]
+
+    def later(at):
+        return ctx["owner"].authorize(ctx["f1"], decided_at=at, **window)
+
+    assert await _refused(ctx, second) == UNBOOKED
+    assert await _refused(ctx, later(await _later(ctx))) == UNBOOKED
+    await _state_balance(ctx, "f1", day=1)  # the balance of a day before the run holds none of it
+    assert await _refused(ctx, later(await _later(ctx))) == UNBOOKED
+    await _state_balance(ctx, "f1")  # closed 5 minutes ago, stated 2 minutes ago
+    before_it = (datetime.now(UTC) - 4 * MINUTE).isoformat()
+    assert await _refused(ctx, later(before_it)) == STALE
+    assert (await _execute(ctx, later(await _later(ctx))))["state"] == "queued"
+    assert await _states(ctx, first) == ["active", "active"]  # its water is still held
+
+
+async def test_a_balance_stated_before_the_run_ended_does_not_know_it(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    first = ctx["owner"].authorize(ctx["f1"])
+    await _execute(ctx, first)
+    await (await Run(ctx, first).start()).record()
+    await _state_balance(ctx, "f1", minutes_ago=6)  # it closed 5 minutes ago
+    fresh = ctx["owner"].authorize(ctx["f1"], decided_at=await _later(ctx))
+    assert await _refused(ctx, fresh) == UNBOOKED
+
+
+async def test_the_workers_own_balance_is_nobodys_statement(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    first = ctx["owner"].authorize(ctx["f1"])
+    await _execute(ctx, first)
+    await (await Run(ctx, first).start()).record()
+    await _state_balance(ctx, "f1")
+    await ctx["admin"].execute(
+        "UPDATE water_ledger SET created_by = 'water-balance-auto', decision = 'auto:daily_balance'"
+        " WHERE field_id = $1",
+        ctx["f1"],
+    )
+    fresh = ctx["owner"].authorize(ctx["f1"], decided_at=await _later(ctx))
+    assert await _refused(ctx, fresh) == UNBOOKED
+
+
+async def test_a_balance_the_worker_rests_on_itself_books_no_unmeasured_run(auto):
+    """Heavy rain brings the worker's balance to zero, which rests on no earlier day: still nobody
+    booked a volume, and what a person said before the run ended does not know it."""
+    ctx = auto
+    await _budget(ctx, "2500")
+    first = ctx["owner"].authorize(ctx["f1"])
+    await _execute(ctx, first)
+    await (await Run(ctx, first).start()).record()
+    await _state_balance(ctx, "f1", minutes_ago=6)  # it closed 5 minutes ago
+    await _state_balance(ctx, "f1", day=-1, mm=0.0)
+    await ctx["admin"].execute(
+        "UPDATE water_ledger SET created_by = 'water-balance-auto',"
+        " decision = 'auto:daily_balance' WHERE field_id = $1 AND ledger_date = $2",
+        ctx["f1"],
+        _ledger_day(-1),
+    )
+    from api.water_ledger_auto import provisional_automatic_runs
+
+    said = await provisional_automatic_runs(ctx["admin"], ctx["f1"])
+    assert said["blocking"] == []  # the ledger's own rule would let the next dose through
+    fresh = ctx["owner"].authorize(ctx["f1"], decided_at=await _later(ctx))
+    assert await _refused(ctx, fresh) == UNBOOKED
+
+
+async def test_a_decision_dated_in_the_future_is_refused(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    now = datetime.now(UTC)
+    ahead = ctx["owner"].authorize(ctx["f1"], decided_at=(now + 90 * SECOND).isoformat())
+    assert await _refused(ctx, ahead) == (409, "AQUIFER_DECISION_DATED_IN_THE_FUTURE")
+    assert await _rows(ctx, ahead) == [] and ctx["owner"].requests == {}
+    close = ctx["owner"].authorize(ctx["f1"], decided_at=(now + 30 * SECOND).isoformat())
+    assert (await _execute(ctx, close))["state"] == "queued"  # two clocks
 
 
 async def test_a_run_made_without_a_reservation_is_a_dose_too(auto, monkeypatch):
@@ -1556,7 +1687,9 @@ async def test_a_run_made_without_a_reservation_is_a_dose_too(auto, monkeypatch)
     second = ctx["owner"].authorize(ctx["f1"])
     await (await _unreserved(ctx, monkeypatch, 500)).record()
     assert await _refused(ctx, second) == STALE
-    assert (await _execute(ctx, ctx["owner"].authorize(ctx["f1"], decided_at=_later())))["state"]
+    assert (await _execute(ctx, ctx["owner"].authorize(ctx["f1"], decided_at=await _later(ctx))))[
+        "state"
+    ]
 
 
 async def test_a_plan_that_does_not_say_when_it_was_decided_is_refused(auto):

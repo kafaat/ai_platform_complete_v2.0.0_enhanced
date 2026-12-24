@@ -7,7 +7,9 @@
   `api/irrigation_authoritative_reservation.py` (the steps the manual path already did around the
   authority, now shared). One call each from the execute route in `api/routers/decision_review.py`,
   from `record_automatic_irrigation_as_applied` and from the Phase 9 dispatch route; two from
-  ADR-0049's sweep. No new route, table, column or migration.
+  ADR-0049's sweep. actuator-service marks a refusal that sent nothing in its receipt, and
+  decision-service returns that receipt with the plan state (§10). No new route, table, column or
+  migration.
 - **Gap:** `IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01`.
 
 ## Context
@@ -59,7 +61,8 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    | a better reading after the settlement | refused as `AQUIFER_SETTLEMENT_WRITTEN_ONCE`; the later volume and the difference are recorded and flagged. A reading ADR-0049 refuses is named (`later_refused`) and counted nowhere |
    | no record could be made (for example, no season on the decision) | held, and named in the sweep's account |
    | `simulated`, `device_rejected`, or `publish_failed` with the reason `not_handed_to_broker`, and no other OPEN of the plan | released |
-   | `publish_failed` without that reason, `expired`, an unknown outcome, no record | held: none of these proves the valve stayed closed |
+   | refused by actuator-service before it sent anything, or never handed to it before the window closed | released (§10) |
+   | `publish_failed` without that reason, `expired`, an unknown outcome, any other missing record | held, and listed by the sweep (§11): none of these proves the valve stayed closed |
 
    ADR-0049's sweep drives all of this. It also returns to a booked run whose reservation is still
    held, however old, so a fault, or use above a share that is raised later, settles on a later
@@ -86,7 +89,10 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    needs no copy either: while the flag is on, the same function reads its as-applied record and
    subtracts the measured volume, or the planned one until it is measured, once per run and aquifer,
    in the period it opened in. When no assignment ties the field to a well, the well its season's
-   capability graph names is used, as the gate that calls it a well field does. Its account says `AQUIFER_USE_WITHOUT_LIVE_RESERVATION` and names the
+   capability graph names is used, as the gate that calls it a well field does. That is the newest
+   graph made before the run ended: a graph made later says nothing about where the water came from.
+   If every graph was made later, the first of them is used rather than counting the water nowhere.
+   Its account says `AQUIFER_USE_WITHOUT_LIVE_RESERVATION` and names the
    aquifers it counted on. Such a run is never booked to the budget row.
 8. **One proof for a later gate.** `automatic_reservation_blocker` answers, read only, whether this
    authorization's water is held right now for this field, device and whole duration, or names why
@@ -99,14 +105,54 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    | The field's other automatic irrigation | Refusal |
    |---|---|
    | holds water for an opening nobody has recorded, or cannot say whether it opened | `AQUIFER_FIELD_WATER_ALREADY_HELD` |
-   | was recorded, booked or still open after this decision was made | `AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED` |
+   | opened, and its volume is booked in no balance; and no person has stated the field's balance since it ended | `AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED` |
+   | was recorded or booked, or that balance was stated, after this decision was made | `AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED` |
 
    A command proven never to have run, and a run whose totalizer proved zero, are no dose. The
-   second refusal ends with a new decision, which can read the last run; the first ends when that
-   opening is recorded or its reservation is cancelled. When the decision was made is the owner's
-   `decided_at` (`decision_record.created_at`), returned with the plan state. A decision within 60
-   seconds of the record counts as made before it. Nothing recognises "the same deficit" as such:
-   a second plan of ONE decision is refused after its first run too.
+   first refusal ends when that opening is recorded or its reservation is cancelled. The second ends
+   when the volume is booked, or when a person enters the field's depletion for that day or a later
+   one after the run ended. The rule is the one every irrigation advice reads
+   (`provisional_automatic_runs`), and the worker's own balance does not count. The third ends with a
+   new decision.
+
+   The second refusal does not ask when the decision was made, because its date says nothing here.
+   A decision, its approval, its plan and its authorization all pass without anything naming water
+   nobody measured: the recommendation route and the water bridge report `applied_water_status`,
+   but the plan of an equipment command is not refused for it. So a decision made after such a run
+   could still order the full deficit a second time.
+
+   When the decision was made is the owner's `decided_at` (`decision_record.created_at`), returned
+   with the plan state. **It is the time the row was inserted, not the time its data were read.** A
+   recommendation computed before a run was booked and submitted after it carries the later time, and
+   nothing here can tell. A decision within 60 seconds of the record counts as made before it, which
+   covers two clocks and a short gap between reading and submitting, and no more. A decision dated
+   more than 60 seconds ahead of the platform is refused as `AQUIFER_DECISION_DATED_IN_THE_FUTURE`:
+   every comparison would take it for one that knows what is recorded later. Nothing recognises "the
+   same deficit" as such: a second plan of ONE decision is refused after its first run too.
+10. **A command refused before it was sent returns its water.** actuator-service can refuse a request
+    it has claimed (device offline, stale telemetry, a kill switch, a valve already open, a CLOSE
+    asked for later, too little of the window left, a risk or target it may not serve). No row of
+    `device_commands_log` then exists; the `failed` receipt in decision-service is the only trace.
+    The water returns when all of these hold:
+    - the receipt says `nothing_sent`. actuator-service writes that only for a reason in its closed
+      list `NOTHING_SENT_REASONS`, beside the code that refuses. `publish_outcome_unknown`,
+      `command_id_conflict`, every `existing_*` and every reason not in the list keep the water held.
+      A test reads the reasons out of the actuator's source and fails when one is not classified;
+    - the actuator has no record of an OPEN of this plan. It commits that record before the broker is
+      given the command, so a refusal on a retry never hides an OPEN sent by the first attempt;
+    - the receipt is 60 seconds old, on decision-service's clock. A second actuator that claimed the
+      same request may still be sending it, and it takes less than that.
+
+    The same is done for a request nobody claimed, and for one that was never created, once the
+    plan's window has closed: decision-service then creates none and hands none over. The proof is
+    read again under the authorization's lock. The sweep does this, and so does the next execute for
+    the same field, which therefore does not wait for the sweep.
+11. **What stays held is said.** The sweep's account lists every opening whose water is still held and
+    for which something is wrong: its field, authorization and plan, since when, and why
+    (`OPENING_NOT_ANSWERED:<state>`, `REFUSED_WITHOUT_PROOF:<reason>`, `REQUEST_<state>`,
+    `RUN_NOT_SETTLED`). It is a warning in the log and an entry in the automation ledger, once until
+    it changes, and the count `held` of the pass. An opening still inside its window whose answer may
+    yet come is not listed. This needs `AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED`, like the sweep.
 
 ## Before enabling
 
@@ -163,8 +209,8 @@ Run both as a role that sees every tenant, and settle what they list first.
    so ask for a new approved budget version that is lower by the metered volume. Rows leave by themselves after seven days;
    that ends the listing, not the question.
 
-After enabling, water still held past its window, which also keeps its field from a new automatic
-run (§9):
+After enabling, the sweep names the water still held (§11). The same from the database, for water
+held past its window, which also keeps its field from a new automatic run (§9):
 
 ```sql
 SELECT r.tenant_id, r.reservation_id, r.execution_ref_id AS dispatch_authorization_id, r.state,
@@ -211,9 +257,10 @@ The other preconditions are in `.env.example`.
 
 ## Consequences and what remains
 
-- **Order of rollout.** This depends on the wiring change of ADR-0049, in which decision-service
-  returns the full plan state. Without it every open on a well field answers
-  `AQUIFER_PLAN_STATE_INCOMPLETE`.
+- **Order of rollout.** decision-service first: without its full plan state (ADR-0049's wiring
+  change) every open on a well field answers `AQUIFER_PLAN_STATE_INCOMPLETE`. Then actuator-service
+  and the platform, in either order: until the actuator marks its refusals, or the owner returns
+  them, a refused command keeps its water held (§10), which is safe and visible.
 - **With the flag off** nothing is reserved. Settlement of runs goes on, and reservations made
   earlier are still settled and released; where none exists or the table cannot be read, the sweep
   skips that part.
@@ -224,11 +271,15 @@ The other preconditions are in `.env.example`.
   the as-applied producer attributes water by it. PR #2017 makes actuator-service record it.
 - **One lost acknowledgement stops the field's automatic irrigation** on a well until a person
   settles it (§9, first row). That is the safe default while no route reconciles held water; the
-  owner may prefer another rule.
+  owner may prefer another rule. The smallest existing route for it would be `POST
+  /api/v1/execution-requests/{id}/verify-outcome`: proposed to the owner, not built.
+- **One unmeasured run stops it too** (§9, second row), until its volume is booked or a person
+  enters the field's depletion. A field without a meter or flow sensor therefore needs a person
+  after every automatic run.
 - **What §9 does not see.** Fields that draw on no well take no reservation, so nothing here stops
   their second dose. Neither does it look at manual runs, at a command sent while the flag was off
   and not recorded yet (query 2), or whether the daily ledger row the decision read already held
-  the last run. The runner of ADR-0060 must check these for itself.
+  the last run. A decision submitted late on old data passes (§9, `decided_at`). The runner of ADR-0060 must check these for itself.
 - **ADR-0060's sealed run cannot reserve yet.** Its plan has `target_volume_m3` and no
   `max_irrigation_mm`, so a well field answers `AQUIFER_PLANNED_VOLUME_UNPROVEN`. The slice that
   connects them must read the signed volume.
@@ -242,7 +293,7 @@ The other preconditions are in `.env.example`.
 - **One new platform module, by an exception the owner has NOT approved.**
   `platform_shrink_ratchet.json` lists it until 2027-02-28, and says so. It writes the platform's own
   reservation tables inside its transaction. Two ways around it were looked at. Removing an unused
-  module does not help: the ratchet forbids compensation. Pasting these 1,500 lines into
+  module does not help: the ratchet forbids compensation. Pasting these 1,800 lines into
   `irrigation_authoritative_reservation.py` would satisfy the check, but the platform would grow by
   the same logic with nothing left to show it; it stays open to the owner as a choice.
 - **Outside this gate.** actuator-service's own `POST /v1/command` and automation rules publish
