@@ -299,3 +299,20 @@ and the generated gateway inventories.
 - **Not done:** WOFOST calibration (AGR-06, SIM-GOLDEN-01). It is scientific work that needs local
   field and harvest data, and these changes do not touch it. Every PCSE output stays
   `pcse_wofost_uncalibrated`.
+
+## Field-scoped gateway contract
+
+The v9 gateway forwards AgriAI scenario requests to the supervisor. For
+`POST /api/agriai/simulate` and `POST /api/agriai/plan`, send one `field_id` and one
+`farm_id` as query parameters, a user access token, and a bounded JSON scenario. The supervisor
+has the Platform verify the delegated user and resolve the stored farm that owns the field.
+The user needs field-view and recommendation-request permission, plus the active grant on that
+farm. The tenant owner keeps tenant-wide farm access. This check also applies while the global
+farm-scope rollout flag is off. A non-owner without verifiable farm grants cannot run a scenario.
+
+The response contains the authorized `scope`, `basis: "caller_scenario"`,
+`actionable: false`, and the engine's `result`, including its original output hash. The input
+allowlist permits scenario parameters for each operation. Owner context and evidence fields are
+kept on trusted internal paths. The engine's recommendation and stateless hash verification
+routes remain internal. The v9 liveness alias remains private and carries no service token.
+The legacy unified gateway does not expose AgriAI.

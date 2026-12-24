@@ -23,6 +23,7 @@ _IMPORTING: set[str] = set()  # router modules a registration is importing right
 REQUIRED_ROUTER_MODULES: frozenset[str] = frozenset(
     {
         "agent",
+        "agriai",
         "health",
     }
 )
