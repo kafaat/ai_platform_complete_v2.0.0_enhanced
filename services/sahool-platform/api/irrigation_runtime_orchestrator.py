@@ -44,6 +44,7 @@ from api.persisted_canonical_repositories import decode_jsonb, revalidate_persis
 from api.platform_runtime import UserSchema, tenant_connection
 from api.weather_service_client import get_hourly_etc_product
 from shared.actuation_killswitch import is_safe_direction
+from shared.agronomy.scheduled_depth import application_block
 from shared.knowledge.context_resolver import ContextResolver
 from shared.knowledge.irrigation_context import IRRIGATION_RECOMMENDATION_CONTEXT
 from shared.knowledge.providers import irrigation_capability_provider
@@ -884,7 +885,9 @@ async def orchestrate_irrigation_recommendation(
         hourly_weather_product_digest=hourly_product["content_digest"],
         water_salinity_digest=salinity_digest,
     ).to_dict()
-    schedule["application"] = {"application_efficiency": efficiency, "depth_basis": "net"}
+    schedule["application"] = application_block(
+        schedule["scheduled_irrigation_mm"], efficiency, volumes_are_net=bool(net_only)
+    )
     if net_only:
         schedule["limitations"] = [*schedule["limitations"], *net_only]
         schedule["status"] = "degraded" if schedule["status"] == "verified" else schedule["status"]

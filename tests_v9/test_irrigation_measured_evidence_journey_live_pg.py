@@ -538,6 +538,8 @@ async def test_a_declared_system_turns_the_net_refill_into_the_gross_volume(
         # 51.2 mm net: 85.33 mm pumped and 68.27 mm booked, or 34.13 mm booked.
         (0.6, 80, "manual_efficiency_differs_from_field_record", "80.00%"),
         (0.9, 60, "manual_efficiency_differs_from_field_record", "60.00%"),
+        # One hundredth of a point: the record would have kept it.
+        (0.7999, 80, "manual_efficiency_differs_from_field_record", "79.99%"),
         # "0.8" typed as a percentage.
         (0.8, 0.8, "manual_efficiency_differs_from_field_record", "0.80%"),
         (0.8, None, "manual_field_efficiency_missing", "could not be booked"),

@@ -110,3 +110,20 @@ def test_forecast_rain_is_named_and_the_verdict_is_judged_on_the_policy_trigger(
     assert withhold_unproven_not_due(due, _RAIN) is False
     assert withhold_unproven_not_due(defer, None) is False
     assert withhold_unproven_not_due(hold, _RAIN) is False  # a forecast hold is its own verdict
+
+
+def test_the_lowest_plausible_efficiency_is_itself_accepted():
+    """20 % on record is a poor field, not a typing error; 19.99 % is refused by name."""
+    from decimal import Decimal
+
+    from api.irrigation_closed_loop_runtime import application_efficiency_fraction
+    from api.irrigation_state_guard import efficiency_problem, state_depth_to_pump
+
+    lowest = application_efficiency_fraction(Decimal("20.00"))
+    below = application_efficiency_fraction(Decimal("19.99"))
+    assert efficiency_problem(lowest) is None
+    assert efficiency_problem(below) == "application_efficiency_implausible"
+    for efficiency, gross in ((lowest, 50.0), (below, None)):
+        rec = {"should_irrigate": True, "target_refill_mm": 10.0}
+        state_depth_to_pump(rec, {"application_efficiency": efficiency, "source_blocker": None})
+        assert rec["application"]["gross_refill_mm"] == gross

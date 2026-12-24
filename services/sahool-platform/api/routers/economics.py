@@ -37,6 +37,7 @@ from api.farm_economics import (
 from api.feasibility_models import FeasibilityRequest, canonical_digest
 from api.persisted_canonical_repositories import booked_expenses, stored_nutrient_seasons
 from api.platform_runtime import get_current_user
+from shared.agronomy.scheduled_depth import DEPTH_BEHIND_VOLUME_SQL
 
 
 class _EconomicsValidationRoute(APIRoute):
@@ -93,9 +94,12 @@ _VISIBLE_MPC_SCHEDULES_SQL = (
        CROSS JOIN LATERAL (
            SELECT s.scheduled_irrigation_mm > 0 AND s.scheduled_volume_m3 > 0
                   AND f.area_ha > 0
-                  -- Each hourly action rounds depth and volume to six places.
+                  -- Each hourly action rounds depth and volume to six places. The volume is
+                  -- pumped water: it fills the gross depth.
                   AND abs(s.scheduled_volume_m3::numeric
-                        - s.scheduled_irrigation_mm::numeric * 10 * f.area_ha)
+                        - """
+    + DEPTH_BEHIND_VOLUME_SQL
+    + """ * 10 * f.area_ha)
                       <= (s.horizon_hours + 1) * 0.0000005 * (1 + 10 * f.area_ha)
                   AS area_matches
        ) current_field

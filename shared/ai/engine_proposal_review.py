@@ -30,6 +30,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+from shared.agronomy.scheduled_depth import depth_behind_volume
 from shared.ai.recommendation_runtime.flags import flag
 
 SCHEMA = "sahool.engine_proposal_review.v1"
@@ -162,6 +163,10 @@ def project_irrigation_schedule(
     if now >= valid_until:
         return None, "owner_record_expired"
     amounts = {key: _finite(row[key]) for key in _AMOUNT_UNITS}
+    try:
+        gross = depth_behind_volume(payload)
+    except ValueError:
+        return None, "owner_record_integrity_mismatch"
     snapshot = {key: _finite(payload.get(key)) for key in _SNAPSHOT_UNITS}
     if any(value is None for value in (*amounts.values(), *snapshot.values())):
         return None, "owner_record_amounts_incomplete"
@@ -174,6 +179,14 @@ def project_irrigation_schedule(
         if not isinstance(copied["hour"], str) or None in copied.values():
             return None, "owner_record_amounts_incomplete"
         actions.append(copied)
+    units = {**_AMOUNT_UNITS, **{f"actions[].{k}": u for k, u in _ACTION_UNITS.items()}}
+    application = payload.get("application")
+    if isinstance(application, dict) and application.get("gross_irrigation_mm") is not None:
+        # Depths are net and volumes pumped: the reviewer sees the depth and the efficiency
+        # that join them.
+        amounts["gross_irrigation_mm"] = gross
+        units["gross_irrigation_mm"] = "mm"
+        snapshot["application_efficiency"] = float(application["application_efficiency"])
     return {
         "proposal_id": f"{_IRRIGATION_SOURCE}:{row['schedule_id']}",
         "proposal_kind": "irrigation",
@@ -202,7 +215,7 @@ def project_irrigation_schedule(
         "owner_decision": payload.get("decision"),
         "amounts": amounts,
         "actions": actions,
-        "units": {**_AMOUNT_UNITS, **{f"actions[].{k}": u for k, u in _ACTION_UNITS.items()}},
+        "units": units,
         "input_snapshot": {
             "season_id": row["season_id"],
             **snapshot,
