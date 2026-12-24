@@ -158,9 +158,17 @@ def test_every_column_is_written_on_conflict_only_when_sent(wl_mod):
             f" AND {irrigation_unknown} THEN NULL "
         ),
     }
+    # An empty note for a figure that stays does not erase the note the figure came with.
+    kept = {
+        "decision": "WHEN (NOT water_ledger.created_by = $18"
+        " AND water_ledger.depletion_mm IS NOT NULL AND EXCLUDED.decision IS NULL"
+        " AND NOT ('depletion_mm' = ANY($17::text[])"
+        " AND EXCLUDED.depletion_mm IS DISTINCT FROM water_ledger.depletion_mm))"
+        " THEN water_ledger.decision "
+    }
     for col in LEDGER_WRITABLE_COLUMNS:
         guarded = (
-            f"{col} = CASE WHEN '{col}' = ANY($17::text[]) THEN EXCLUDED.{col} "
+            f"{col} = CASE {kept.get(col, '')}WHEN '{col}' = ANY($17::text[]) THEN EXCLUDED.{col} "
             f"{dropped.get(col, '')}ELSE water_ledger.{col} END"
         )
         assert guarded in sql, f"{col} is written on conflict even when the caller omitted it"

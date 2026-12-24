@@ -1654,13 +1654,12 @@ async def test_a_balance_stated_before_the_run_ended_does_not_know_it(auto):
     assert said["ledger_date"] == _ledger_day()
 
 
-async def _enter(ctx, field, mm, *, day=0, **note):
+async def _enter(ctx, field, mm, *, day=0, only=None, **note):
     """The one route through which a person states a depletion."""
     from api.routers import water_ledger as route
 
-    entry = route.WaterLedgerUpsertRequest(
-        ledger_date=_ledger_day(day).isoformat(), depletion_mm=mm, **note
-    )
+    body = {"depletion_mm": mm, **note} if only is None else dict.fromkeys(only)
+    entry = route.WaterLedgerUpsertRequest(ledger_date=_ledger_day(day).isoformat(), **body)
     answer = await route.upsert_water_ledger(entry, field_id=ctx[field], user=_user(ctx))
     assert answer["persisted"] is True
 
@@ -1674,15 +1673,18 @@ async def test_the_same_figure_entered_again_is_refused_by_name_and_the_named_ex
     await _budget(ctx, "2500")
     first = ctx["owner"].authorize(ctx["f1"])
     await _execute(ctx, first)
-    await _enter(ctx, "f1", 0.0, decision="morning round")
+    note, cleared = {"decision": "morning round"}, {"decision": None}
+    await _enter(ctx, "f1", 0.0, **note)
+    await _enter(ctx, "f1", 0.0, **cleared)  # must not make the first entry look new later
     await ctx["admin"].execute(
         "UPDATE water_ledger SET created_at = now() - interval '6 minutes' WHERE field_id = $1",
         ctx["f1"],
     )
     await (await Run(ctx, first).start()).record()  # closed 5 minutes ago
-    note = {"decision": "morning round"}
-    for again in (note, {}, note, {"decision": None}, {"decision": " "}):
+    for again in (note, {}, note, cleared, note, {"decision": " "}, note):
         await _enter(ctx, "f1", 0.0, **again)  # nobody said anything new
+    await _enter(ctx, "f1", None, only=("decision",))  # nor does an entry without the figure
+    await _enter(ctx, "f1", 0.0, **note)
     window = {
         "planned_start": (datetime.now(UTC) + 6 * HOUR).isoformat(),
         "planned_end": (datetime.now(UTC) + 9 * HOUR).isoformat(),
@@ -1710,6 +1712,36 @@ async def test_the_same_figure_entered_again_is_refused_by_name_and_the_named_ex
         await _enter(ctx, "f1", 0.1)
         await _enter(ctx, "f1", 0.0)
     assert (await _execute(ctx, await fresh()))["state"] == "queued"
+
+
+async def test_a_note_goes_with_the_figure_it_was_written_for(auto):
+    ctx = auto
+
+    async def stored():
+        return await ctx["admin"].fetchrow(
+            "SELECT depletion_mm, decision FROM water_ledger WHERE field_id = $1", ctx["f1"]
+        )
+
+    await _enter(ctx, "f1", 20.0, decision="A")
+    await _enter(ctx, "f1", 20.0, decision=None)
+    assert tuple(await stored()) == (20.0, "A")
+    await _enter(ctx, "f1", 20.0, decision="B")
+    assert tuple(await stored()) == (20.0, "B")
+    await _enter(ctx, "f1", 21.0, decision=None)
+    assert tuple(await stored()) == (21.0, None)
+    await _enter(ctx, "f1", 21.0, decision="C")
+    await _enter(ctx, "f1", None, decision=None)  # the balance itself is withdrawn
+    assert tuple(await stored()) == (None, None)
+    await _enter(ctx, "f1", None, decision="D")
+    await _enter(ctx, "f1", None, decision=None)  # no figure that a replay could renew
+    assert tuple(await stored()) == (None, None)
+    await ctx["admin"].execute(  # a worker's day: its flags are not a person's note
+        "UPDATE water_ledger SET depletion_mm = 20, decision = 'auto:daily_balance',"
+        " created_by = 'water-balance-auto' WHERE field_id = $1",
+        ctx["f1"],
+    )
+    await _enter(ctx, "f1", 20.0, decision=None)
+    assert tuple(await stored()) == (20.0, None)
 
 
 async def test_a_run_whose_valve_never_confirmed_its_close_says_so(auto):

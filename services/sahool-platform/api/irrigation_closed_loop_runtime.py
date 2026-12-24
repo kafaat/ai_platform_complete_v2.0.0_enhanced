@@ -532,8 +532,9 @@ async def book_verified_irrigation(
                 "water_after_persons_balance — it ended after a person entered this day's "
                 "depletion, which does not hold it and is not overwritten: the field's applied "
                 "water stays volume_untracked until a person enters today's depletion, or, "
-                "for water of today, another figure for today or tomorrow's depletion (the "
-                "same figure sent again for the same day does not show that it follows the water)."
+                "for water of today, another figure for today, the same figure with a new note in "
+                "`decision` that says when it was checked, or tomorrow's depletion (the same entry "
+                "sent again for the same day does not show that it follows the water)."
             )
         out["ledger_limitations"] = [why]
         return out

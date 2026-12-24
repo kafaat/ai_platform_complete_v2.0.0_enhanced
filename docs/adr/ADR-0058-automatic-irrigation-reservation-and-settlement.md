@@ -124,9 +124,10 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    a person who repeats it. The route still answers `persisted: true`. The refusal names what does
    free the field: the same figure with a note in `decision` that differs from the stored one
    (`_NEW_BALANCE`), or the next day's depletion. An entry sent again repeats its note, so it still
-   says nothing new. The note must be one never sent before, so it should hold the time of the check:
-   an older entry that an outbox sends late, after another one replaced it, is taken for a new one, as
-   an older figure already was. An explicit time of the statement, stored as `created_at` and never
+   says nothing new. An empty note does not erase the stored one while the figure stays, or the first
+   entry sent again would look new; a note goes when its figure does. The note must be one never sent
+   before, so it should hold the time of the check: an older entry that an outbox sends late, after
+   another figure or another note replaced it, is taken for a new one. An explicit time of the statement, stored as `created_at` and never
    moved back, would close that too; it needs a request field, a parameter of the ledger's write and
    a client that sends it, and is left for when a screen for the depletion exists.
 
