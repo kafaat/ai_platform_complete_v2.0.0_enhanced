@@ -204,6 +204,16 @@ The first version could book the wrong water, and the same water twice, as measu
       needs. With a balance entered for today, 1,161 are free at once. The other 239 have water that
       had not ended yet (an open valve, a manual irrigation, a dispatched opening), or a balance
       already entered for a later day; none is held after both are settled.
+    - **The same with skipped days raised.** Those 1,500 histories did not show the skipped-day faults:
+      such a day beside a correction by the older code was rare in them. The random histories now
+      have a kind with 40 % of the days without weather, more corrections of earlier days, rain that
+      the archive changes and little water that would hold the field by itself. Upgraded on the lab's
+      harness from `main` ec5f41a5, 100 seeds (1001-1100) show 5 wrong figures on this branch before the
+      rule and 27 on `main` 847586e4 (14 more ended in an error of the harness's own model there). With
+      it 1,500 seeds (the same three ranges), with and without the new balance: 0 wrong. 1,014 of them
+      are held by a name at the switch, 426 by a day not recomputed, and half of those held are free
+      after 15 to 28 hours. These runs leave out what follows a figure that the older worker had written over
+      (98 such figures), the limit below.
     - **Who knows which entries are older:** `water_report_times_since` in `settings` (scope
       `irrigation`), stored with the first entry a person makes through this code. Scope: the tenant.
       Entries are the only thing it dates, so one moment is right for all the tenant's fields, and
