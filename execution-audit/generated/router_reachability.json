@@ -37,7 +37,7 @@
   "definitions": [
     {
       "kind": "app",
-      "line": 4356,
+      "line": 4782,
       "module": "services.actuator-service.actuator_runtime",
       "node_id": "services.actuator-service.actuator_runtime:app",
       "route_count": 0,
@@ -55,7 +55,7 @@
     },
     {
       "kind": "router",
-      "line": 16,
+      "line": 15,
       "module": "services.actuator-service.routers.health",
       "node_id": "services.actuator-service.routers.health:router",
       "route_count": 3,
@@ -1396,7 +1396,7 @@
     },
     {
       "kind": "router",
-      "line": 28,
+      "line": 32,
       "module": "services.sahool-platform.api.routers.internal_service",
       "node_id": "services.sahool-platform.api.routers.internal_service:router",
       "route_count": 2,
@@ -3468,7 +3468,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "35d3c3eb9bda7c43983b77c241a9db8ac8575b025980e4b4b9c1dd459a28c6a5",
+  "inventory_sha256": "73f7641c8b3cc573051815e0131742ea4ef58e800d4e75db442e4a5ad51449f2",
   "orphan_candidate_count": 240,
   "orphan_candidates": [
     {
@@ -3484,7 +3484,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 16,
+      "line": 15,
       "module": "services.actuator-service.routers.health",
       "node_id": "services.actuator-service.routers.health:router",
       "route_count": 3,
@@ -4694,7 +4694,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 28,
+      "line": 32,
       "module": "services.sahool-platform.api.routers.internal_service",
       "node_id": "services.sahool-platform.api.routers.internal_service:router",
       "route_count": 2,

@@ -48,6 +48,7 @@ from shared.actuator_idempotency import (
 )
 from shared.actuator_mode import resolve_actuator_mode
 from shared.security.access_tokens import decode_access_token
+from shared.security.gateway_deps import MIN_ASSERTION_KEY_LENGTH
 from shared.security.service_tenant_assertion import create_tenant_assertion
 from shared.security.token_revocation import (
     RevocationUnavailable,
@@ -145,6 +146,11 @@ _DISPATCH_TRUTHY = {"1", "true", "yes", "on"}
 def _dispatch_consumer_enabled(env_value: str | None) -> bool:
     """دالّة نقيّة: علم جسر القرار (dispatch)، default-OFF fail-closed."""
     return (env_value or "").strip().lower() in _DISPATCH_TRUTHY
+
+
+def _water_assertion_key() -> str | None:
+    key = os.getenv("ACTUATOR_WATER_ASSERTION_KEY", "")
+    return key if len(key) >= MIN_ASSERTION_KEY_LENGTH and key.strip() else None
 
 
 def _automation_actuation_enabled(env_value: str | None) -> bool:
@@ -577,6 +583,18 @@ async def _decision_request(client, method: str, path: str, tenant_id: str, json
     return resp
 
 
+_WATER_UNAVAILABLE = "water_preopen_unavailable"
+_WATER_OWNER_TIMEOUT_SEC = 2.0
+_WATER_REFUSAL_REASONS = (
+    "automatic_well_reservation_required",
+    "water_source_binding_unresolved",
+    "water_source_assignment_changes_in_horizon",
+    "water_salinity_gate_blocked",
+    "water_quality_evidence_required",
+    "water_quality_sample_required",
+)
+
+
 async def _water_preopen_blocker(
     client: httpx.AsyncClient,
     *,
@@ -585,23 +603,24 @@ async def _water_preopen_blocker(
     device_id: str,
     duration_ms: int,
     execution_request_id: str,
+    dispatch_authorization_id: str | None = None,
 ) -> str | None:
     """Fail closed unless the platform decision matches this exact opening."""
-    key = os.getenv("ACTUATOR_WATER_ASSERTION_KEY", "")
+    key = _water_assertion_key()
     key_id = os.getenv("ACTUATOR_WATER_ASSERTION_KEY_ID", "current")
     base = os.getenv("ACTUATOR_WATER_PLATFORM_URL", "http://sahool-platform:8000").rstrip("/")
-    if not key or not base or not field_id or not device_id or duration_ms <= 0:
-        return "water_preopen_unavailable"
+    if key is None or not base or not field_id or not device_id or duration_ms <= 0:
+        return _WATER_UNAVAILABLE
     field = quote(field_id, safe="")
-    query = urlencode(
-        {
-            "tenant_id": tenant_id,
-            "water_preopen": "1",
-            "device_id": device_id,
-            "duration_ms": duration_ms,
-            "execution_request_id": execution_request_id,
-        }
-    )
+    binding = {
+        "tenant_id": tenant_id,
+        "device_id": device_id,
+        "duration_ms": duration_ms,
+        "execution_request_id": execution_request_id,
+    }
+    if dispatch_authorization_id is not None:
+        binding["dispatch_authorization_id"] = dispatch_authorization_id
+    query = urlencode({"water_preopen": "1", **binding})
     path = f"/internal/fields/{field}/state?{query}"
     request_id = str(uuid4())
     try:
@@ -614,7 +633,7 @@ async def _water_preopen_blocker(
             path=path,
             request_id=request_id,
         )
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(_WATER_OWNER_TIMEOUT_SEC):
             response = await client.get(
                 f"{base}{path}",
                 headers={
@@ -625,34 +644,27 @@ async def _water_preopen_blocker(
                 follow_redirects=False,
             )
             if response.status_code != 200:
-                return "water_preopen_unavailable"
+                return _WATER_UNAVAILABLE
             verdict = response.json()
     except (httpx.HTTPError, TimeoutError, ValueError):
-        return "water_preopen_unavailable"
-    if not isinstance(verdict, dict) or (
-        verdict.get("tenant_id"),
-        verdict.get("field_id"),
-        verdict.get("device_id"),
-        verdict.get("duration_ms"),
-        verdict.get("execution_request_id"),
-    ) != (tenant_id, field_id, device_id, duration_ms, execution_request_id):
-        return "water_preopen_unavailable"
+        return _WATER_UNAVAILABLE
+    if (
+        not isinstance(verdict, dict)
+        or verdict.get("field_id") != field_id
+        or type(verdict.get("duration_ms")) is not int
+        or verdict.get("dispatch_authorization_id") != dispatch_authorization_id
+        or any(verdict.get(name) != expected for name, expected in binding.items())
+    ):
+        return _WATER_UNAVAILABLE
     if verdict.get("allowed") is True and verdict.get("reason") is None:
         return None
     reason = verdict.get("reason")
-    if verdict.get("allowed") is False and reason in (
-        "automatic_well_reservation_required",
-        "water_source_binding_unresolved",
-        "water_source_assignment_changes_in_horizon",
-        "water_salinity_gate_blocked",
-        "water_quality_evidence_required",
-    ):
+    if verdict.get("allowed") is False and reason in _WATER_REFUSAL_REASONS:
         return reason
-    return "water_preopen_unavailable"
+    return _WATER_UNAVAILABLE
 
 
-async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[str]) -> int:
-    """دورة استهلاك واحدة لمستأجر واحد: feed ⇒ (kill-switch) ⇒ claim ⇒ MQTT ⇒ receipt."""
+async def _dispatch_feeds(client, tenant_id: str) -> tuple[list[dict], dict] | None:
     recovery = await _decision_request(
         client,
         "GET",
@@ -661,7 +673,7 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
     )
     if recovery.status_code != 200:
         logger.debug(f"dispatch recovery {tenant_id}: HTTP {recovery.status_code} — skip cycle")
-        return 0
+        return None
     feed = await _decision_request(
         client,
         "GET",
@@ -671,18 +683,51 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
     if feed.status_code != 200:
         # mirror/SoR-off ⇒ 503 صادق من الخدمة — لا عمل يُستهلك، ولا يُخترع.
         logger.debug(f"dispatch feed {tenant_id}: HTTP {feed.status_code} — skip cycle")
-        return 0
-    recovery_items = (recovery.json() or {}).get("items") or []
-    queued = feed.json() or {}
-    queued_items = queued.get("items") or []
-    # Recover receipts first; an existing queue row never authorizes a second opening.
-    items = recovery_items + queued_items
-    closes = [item for item in items if _is_dispatch_close(item)]
-    others = [item for item in items if not _is_dispatch_close(item)]
-    # Before anything is awaited: from here on no OPEN requested earlier is sent by this process.
-    for item in closes:
+        return None
+    return (recovery.json() or {}).get("items") or [], feed.json() or {}
+
+
+async def _dispatch_closes(
+    client, tenant_id: str, items: list[dict], *, allowlist: set[str]
+) -> int:
+    # A transition from queued to recovery while reading the two feeds can repeat an id.
+    items = list(
+        {
+            item["execution_request_id"]: item for item in items if item.get("execution_request_id")
+        }.values()
+    )
+    # Note all stops before any network call, then send them independently.
+    for item in items:
         device = _parse_dispatch_command(item["command_payload"])[0]
         _note_close(tenant_id, device, _requested_us(item))
+    slots = asyncio.Semaphore(_DISPATCH_REQUEST_CONCURRENCY)
+    results = await asyncio.gather(
+        *(
+            _dispatch_items(client, tenant_id, [item], allowlist=allowlist, slots=slots)
+            for item in items
+        ),
+        return_exceptions=True,
+    )
+    processed = 0
+    for outcome in results:
+        if isinstance(outcome, BaseException):
+            logger.error(f"dispatch consumer ({tenant_id}): {outcome!r}")
+        else:
+            processed += outcome[0]
+    return processed
+
+
+async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[str]) -> int:
+    """دورة استهلاك واحدة لمستأجر واحد: feed ⇒ (kill-switch) ⇒ claim ⇒ MQTT ⇒ receipt."""
+    feeds = await _dispatch_feeds(client, tenant_id)
+    if feeds is None:
+        return 0
+    recovery, queued = feeds
+    queued_items = queued.get("items") or []
+    # Recover receipts first; an existing queue row never authorizes a second opening.
+    items = recovery + queued_items
+    closes = [item for item in items if _is_dispatch_close(item)]
+    others = [item for item in items if not _is_dispatch_close(item)]
     drop_held = False
     if len(queued_items) >= _DISPATCH_FEED_LIMIT and not queued.get("closes_first"):
         # A decision-service that does not put CLOSE commands first, and a full page: a CLOSE may
@@ -695,31 +740,38 @@ async def run_dispatch_consumer_once(client, tenant_id: str, *, allowlist: set[s
                 "are refused so that a CLOSE behind them can be seen",
                 tenant_id,
             )
-    slots = asyncio.Semaphore(_DISPATCH_REQUEST_CONCURRENCY)
-    # A CLOSE waits for no OPEN and for no other CLOSE's database steps. An OPEN requested before
-    # a CLOSE to the same device is refused, not sent after it (``_closed_since``): the CLOSE does
-    # not wait its turn, and the valve must still end up closed.
-    first = await asyncio.gather(
-        *(
-            _dispatch_items(client, tenant_id, [item], allowlist=allowlist, slots=slots)
-            for item in closes
-        ),
-        return_exceptions=True,
-    )
-    processed = 0
-    for outcome in first:
-        if isinstance(outcome, BaseException):
-            logger.error(f"dispatch consumer ({tenant_id}): {outcome!r}")
-        else:
-            processed += outcome
-    return processed + await _dispatch_items(
+    seen_closes = {item.get("execution_request_id") for item in closes}
+
+    async def poll_new_closes() -> int:
+        # Only the feed re-read is bounded. An already claimed stop retains its ordinary delivery path.
+        try:
+            async with asyncio.timeout(_WATER_OWNER_TIMEOUT_SEC):
+                fresh = await _dispatch_feeds(client, tenant_id)
+        except (httpx.HTTPError, TimeoutError, ValueError) as exc:
+            logger.warning("CLOSE feed recheck unavailable for %s: %r", tenant_id, exc)
+            return 0
+        if fresh is None:
+            return 0
+        inflight, waiting = fresh
+        new_closes = [
+            item
+            for item in inflight + (waiting.get("items") or [])
+            if _is_dispatch_close(item) and item.get("execution_request_id") not in seen_closes
+        ]
+        seen_closes.update(item.get("execution_request_id") for item in new_closes)
+        return await _dispatch_closes(client, tenant_id, new_closes, allowlist=allowlist)
+
+    processed = await _dispatch_closes(client, tenant_id, closes, allowlist=allowlist)
+    count, paused_for_water = await _dispatch_items(
         client,
         tenant_id,
         others,
         allowlist=allowlist,
         until=asyncio.get_running_loop().time() + _DISPATCH_OPENS_BUDGET_SEC,
         drop_held={item.get("execution_request_id") for item in queued_items} if drop_held else (),
+        poll_closes=poll_new_closes if ACTUATOR_MODE == "real" else None,
     )
+    return processed + count + (await poll_new_closes() if paused_for_water else 0)
 
 
 #: One page of the decision feed (its maximum).
@@ -729,6 +781,11 @@ _DISPATCH_FEED_LIMIT = 100
 _DISPATCH_REQUEST_CONCURRENCY = 10
 #: No further OPEN is started in a cycle after this long: the next cycle looks for a CLOSE first.
 _DISPATCH_OPENS_BUDGET_SEC = 10.0
+#: While a batch is opening valves, discover new stops between sends after spending this long.
+#: Several quick OPENs share the same feed read. An outage triggers an immediate read instead.
+_DISPATCH_CLOSE_RECHECK_SEC = 0.5
+#: A broker-side claim replay must leave the opening pending if Decision is unavailable.
+_DISPATCH_CLAIM_RECHECK_SEC = 2.0
 
 
 def _is_dispatch_close(item: dict) -> bool:
@@ -795,7 +852,8 @@ async def _dispatch_items(
     slots: asyncio.Semaphore | None = None,
     until: float | None = None,
     drop_held: Collection[str] = (),
-) -> int:
+    poll_closes: Callable[[], Awaitable[int]] | None = None,
+) -> tuple[int, bool]:
     """Handle ``items`` one by one: (kill-switch) ⇒ claim ⇒ MQTT ⇒ receipt.
 
     ``slots`` limits the claims and receipts sent at the same time by concurrent calls.
@@ -803,7 +861,8 @@ async def _dispatch_items(
     instead of leaving queued, when the kill switch holds them.
 
     A CLOSE that could not be sent gets no receipt: a receipt is final, and without one the
-    request stays on the recovery feed and is tried again in the next cycle.
+    request stays on the recovery feed and is tried again in the next cycle. The second returned
+    value asks the caller to recheck the CLOSE feed after an OPEN paused for unavailable evidence.
     """
     processed = 0
     slots = slots or asyncio.Semaphore(1)
@@ -812,7 +871,12 @@ async def _dispatch_items(
         async with slots:
             return await _decision_request(client, "POST", path, tenant_id, json_body=body)
 
+    clock = asyncio.get_running_loop().time
+    last_close_poll = clock()
     for item in items:
+        if poll_closes is not None and clock() - last_close_poll >= _DISPATCH_CLOSE_RECHECK_SEC:
+            processed += await poll_closes()
+            last_close_poll = clock()
         if until is not None and asyncio.get_running_loop().time() >= until:
             break
         req_id = item.get("execution_request_id")
@@ -824,7 +888,7 @@ async def _dispatch_items(
             logger.warning(
                 "dispatch consumer: DATABASE_URL غائب — kill-switch غير قابل للفحص ⇒ لا مطالبة"
             )
-            return processed
+            return processed, False
         # ACTUATOR-KILLSWITCH-BLOCKS-CLOSE-01: CLOSE/OFF is the safe direction and is never held
         # by the kill-switch (nor by its fail-closed answer). Other requests stay queued; the
         # loop continues so a CLOSE queued behind an OPEN is not starved by the halt.
@@ -843,9 +907,9 @@ async def _dispatch_items(
             logger.error(
                 "dispatch consumer: no ACTUATOR_DELIVERY_TOKEN_KEY/DECISION_SERVICE_TOKEN — fail closed"
             )
-            return processed
-        asked_at = asyncio.get_running_loop().time()
-        claim = await _post(
+            return processed, False
+        claim_request = partial(
+            _post,
             f"/v1/execution-requests/{req_id}/claim",
             {
                 "adapter_id": _DISPATCH_ADAPTER_ID,
@@ -853,11 +917,16 @@ async def _dispatch_items(
                 "delivery_token": delivery_token,
             },
         )
+        asked_at = clock()
+        claim = await claim_request()
         if claim.status_code != 200:
             continue  # سبقنا adapter آخر (409) أو اختفى الطلب (404) — الادّعاء الذرّيّ حكم.
         window_end = None
+        claimed = {}
         if pre and not is_safe_direction(pre[1]):
             claimed = claim.json() or {}
+            if not isinstance(claimed, dict):
+                return processed, True
             # What was left of the plan's window when decision-service answered, on its own clock.
             # Counted from before the question, so it never ends later here than it does there.
             window_left = claimed.get("plan_window_remaining_s")
@@ -883,6 +952,7 @@ async def _dispatch_items(
             unsent_close = False
             queue = closed_again = None
             previously_published = False
+            nothing_sent = False
             field_id = str(payload.get("field_id") or "").strip() or None
             device_ok, device_reason, device_field = await _validate_dispatch_device(
                 tenant_id, device_id, field_id, cmd
@@ -918,7 +988,8 @@ async def _dispatch_items(
                         recorded_payload[_CLOSE_TIME_FIELD] = requested_us or None
                     elif requested_us and _end_close_enabled(FEATURE_ACTUATOR_END_CLOSE):
                         recorded_payload[_OPEN_TIME_FIELD] = requested_us
-                    queue = await _prepare_publication(
+                    prepare = partial(
+                        _prepare_publication,
                         tenant_id=tenant_id,
                         device_id=device_id,
                         command=cmd,
@@ -928,56 +999,95 @@ async def _dispatch_items(
                         requested_us=requested_us,
                         window_end=window_end,
                     )
-                    if queue.reason == "existing_queued":
-                        # Another publisher may still be completing this claim. Leave the
-                        # decision receipt pending until there is an outcome or expiry.
-                        continue
-                    previously_published = queue.reason in (
-                        "existing_published",
-                        "existing_device_acked",
-                    )
-                    sent = previously_published or (
-                        ACTUATOR_MODE == "simulation" and queue.reason == "existing_simulated"
-                    )
-                    if queue.may_publish:
-                        publish_checks = {}
-                        water_blocker = None
-                        if ACTUATOR_MODE == "real" and not closing:
-
-                            async def check_water(
-                                field=bound_field,
-                                device=device_id,
-                                execution=req_id,
-                                duration_ms=_wire_duration_ms(payload),
-                            ) -> bool:
-                                nonlocal water_blocker
-                                water_blocker = await _water_preopen_blocker(
-                                    client,
-                                    tenant_id=tenant_id,
-                                    field_id=field,
-                                    device_id=device,
-                                    duration_ms=duration_ms,
-                                    execution_request_id=execution,
-                                )
-                                return water_blocker is None
-
-                            publish_checks["before_publish"] = check_water
-                        sent = await send_mqtt_command(
-                            device_id,
-                            cmd,
-                            payload,
-                            command_id=queue.command_id,
-                            issued_at=issued_at,
+                    governed_open = ACTUATOR_MODE == "real" and not closing
+                    if governed_open:
+                        # The feed and claim are owner responses about the same immutable request.
+                        # A name in the command payload never supplies this binding.
+                        feed_authorization = item.get("dispatch_authorization_id")
+                        authorization = claimed.get("dispatch_authorization_id", feed_authorization)
+                        if (
+                            feed_authorization is not None and authorization != feed_authorization
+                        ) or (
+                            authorization is not None
+                            and (
+                                not isinstance(authorization, str)
+                                or not 1 <= len(authorization.strip()) <= 128
+                            )
+                        ):
+                            return processed, True
+                        water_check = partial(
+                            _water_preopen_blocker,
+                            client,
                             tenant_id=tenant_id,
                             field_id=bound_field,
-                            publish_by=queue.publish_by,
-                            **publish_checks,
+                            device_id=device_id,
+                            duration_ms=_wire_duration_ms(payload),
+                            execution_request_id=req_id,
+                            **(
+                                {"dispatch_authorization_id": authorization}
+                                if authorization
+                                else {}
+                            ),
                         )
-                        if water_blocker is not None:
-                            device_reason = water_blocker
+                        queue, sent, refusal = await _dispatch_governed_open(
+                            tenant_id=tenant_id,
+                            device_id=device_id,
+                            field_id=bound_field,
+                            command=cmd,
+                            payload=payload,
+                            command_id=command_id,
+                            issued_at=issued_at,
+                            requested_us=requested_us,
+                            window_end=window_end,
+                            prepare=prepare,
+                            water_check=water_check,
+                            claim_recheck=partial(
+                                _recheck_dispatch_claim,
+                                claim_request,
+                                tenant_id,
+                                device_id,
+                                req_id,
+                                authorization,
+                                requested_us,
+                            ),
+                        )
+                        if refusal == _WATER_UNAVAILABLE:
+                            return processed, True
+                        if refusal is not None:
+                            device_reason = refusal
+                            nothing_sent = (
+                                refusal in _WATER_REFUSAL_REASONS
+                                and queue is not None
+                                and queue.may_publish
+                            )
+                    else:
+                        queue = await prepare()
+                        sent = False
+                    if queue is not None and not queue.may_publish:
+                        if queue.reason == "existing_queued":
+                            # Leave a request pending for its publisher's outcome or expiry.
+                            continue
+                        previously_published = queue.reason in (
+                            "existing_published",
+                            "existing_device_acked",
+                        )
+                        sent = previously_published or (
+                            ACTUATOR_MODE == "simulation" and queue.reason == "existing_simulated"
+                        )
+                    elif queue is not None:
+                        if not governed_open:
+                            sent = await send_mqtt_command(
+                                device_id,
+                                cmd,
+                                payload,
+                                command_id=queue.command_id,
+                                issued_at=issued_at,
+                                tenant_id=tenant_id,
+                                field_id=bound_field,
+                                publish_by=queue.publish_by,
+                            )
                         unsent_close = closing and not sent and ACTUATOR_MODE != "disabled"
-                        # The row of a CLOSE that was not sent stays queued: the next cycle
-                        # sends it again under the same id.
+                        # The row of a CLOSE that was not sent stays queued for its next cycle.
                         if queue.recorded and not unsent_close:
                             await log_command(
                                 rule_id=None,
@@ -1020,6 +1130,8 @@ async def _dispatch_items(
                 "published": previously_published or (bool(sent) and ACTUATOR_MODE == "real"),
                 "note": "published != physically executed — outcome verification is a separate step",
             }
+            if nothing_sent:
+                receipt_payload["nothing_sent"] = True
             if queue is not None and queue.reason:
                 receipt_payload.update(reason=queue.reason, command_id=queue.command_id)
             elif queue is not None and sent is None:
@@ -1052,12 +1164,169 @@ async def _dispatch_items(
         )
         if receipt.status_code == 200:
             processed += 1
+            if (
+                poll_closes is not None
+                and plan[0] == "send"
+                and device_reason == "superseded_by_close"
+            ):
+                processed += await poll_closes()
+                last_close_poll = clock()
         else:
             logger.error(
                 f"dispatch consumer: receipt HTTP {receipt.status_code} للطلب {req_id} — "
                 "المطالبة مسجّلة والإيصال سيعاد في دورة لاحقة عبر نفس الـtoken لو أُعيد"
             )
-    return processed
+    if poll_closes is not None and clock() - last_close_poll >= _DISPATCH_CLOSE_RECHECK_SEC:
+        processed += await poll_closes()
+    return processed, False
+
+
+async def _recheck_dispatch_claim(
+    claim: Callable[[], Awaitable[httpx.Response]],
+    tenant_id: str,
+    device_id: str,
+    request_id: str,
+    authorization: str | None,
+    requested_us: int,
+) -> tuple[str | None, float | None]:
+    """Replay this claim to discover an authoritative CLOSE before it reaches the actuator feed."""
+    asked_at = asyncio.get_running_loop().time()
+    try:
+        async with asyncio.timeout(_DISPATCH_CLAIM_RECHECK_SEC):
+            response = await claim()
+            if response.status_code != 200:
+                return _WATER_UNAVAILABLE, None
+            current = response.json()
+    except (httpx.HTTPError, TimeoutError, ValueError):
+        return _WATER_UNAVAILABLE, None
+    if (
+        not isinstance(current, dict)
+        or current.get("accepted") is not True
+        or current.get("authoritative") is not True
+        or current.get("persisted") is not True
+        or current.get("execution_request_id") != request_id
+        or current.get("dispatch_authorization_id", authorization) != authorization
+        or "later_close_requested_at" not in current
+        or "plan_window_remaining_s" not in current
+    ):
+        return _WATER_UNAVAILABLE, None
+    later_close = current["later_close_requested_at"]
+    if later_close is not None:
+        if not isinstance(later_close, str):
+            return _WATER_UNAVAILABLE, None
+        moment = _requested_at({"requested_at": later_close})
+        if moment is None:
+            return _WATER_UNAVAILABLE, None
+        closed_us = (moment - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
+        if closed_us >= requested_us:
+            _note_close(tenant_id, device_id, closed_us)
+            return "superseded_by_close", None
+    remaining = current["plan_window_remaining_s"]
+    if remaining is None:
+        return None, None
+    if type(remaining) not in (int, float) or not abs(remaining) <= timedelta.max.total_seconds():
+        return _WATER_UNAVAILABLE, None
+    return None, asked_at + remaining
+
+
+async def _dispatch_governed_open(
+    *,
+    tenant_id: str,
+    device_id: str,
+    field_id: str,
+    command: str,
+    payload: dict,
+    command_id: str,
+    issued_at: str | None,
+    requested_us: int,
+    window_end: float | None,
+    prepare: Callable[..., Awaitable[_Publication | None]],
+    water_check: Callable[[], Awaitable[str | None]],
+    claim_recheck: Callable[[], Awaitable[tuple[str | None, float | None]]],
+) -> tuple[_Publication | None, bool | None, str | None]:
+    """Publish a new governed OPEN only after two verdicts and its durable queue row."""
+    try:
+        queue = await prepare(existing_only=True)
+    except ConnectionError as exc:
+        logger.warning("Existing dispatch evidence unavailable for %s: %r", command_id, exc)
+        return None, False, _WATER_UNAVAILABLE
+    if queue is not None:
+        # Reconstruct a previous outcome even when the owner cannot be reached.
+        return queue, False, None
+    blocker = await water_check()
+    if blocker == _WATER_UNAVAILABLE:
+        return None, False, blocker
+    if blocker is not None:
+        # Reserve a terminal refusal too, so another replica cannot publish the same request
+        # between proving a non-send and writing its receipt.
+        return await prepare(), False, blocker
+
+    clock = asyncio.get_running_loop().time
+    duration = _wire_duration_ms(payload) / 1000
+
+    async def at_broker() -> bool:
+        nonlocal queue, blocker
+        # If the broker's deadline interrupts the verdict, this is still a retryable pause.
+        blocker = _WATER_UNAVAILABLE
+        blocker = await water_check()
+        if blocker is not None:
+            return False
+        blocker = _WATER_UNAVAILABLE
+        blocker, refreshed_end = await claim_recheck()
+        if blocker is not None:
+            return False
+        if refreshed_end is not None and clock() >= refreshed_end - duration:
+            blocker = "duration_exceeds_plan_window"
+            return False
+        # Reserve only now: neither water nor Decision reads can strand a committed queue row.
+        queue = await prepare()
+        if queue is None or not queue.may_publish:
+            return False
+        try:
+            if await _overtaking_close(tenant_id, device_id, queue) is not None:
+                blocker = "superseded_by_close"
+                return False
+            halted, reason = await _consult_killswitch(
+                tenant_id, field_id, device_id, command=command
+            )
+        except Exception as exc:
+            logger.warning("Final dispatch checks unavailable for %s: %r", command_id, exc)
+            blocker = "prepublication_safety_unavailable"
+            return False
+        if halted:
+            blocker = f"killswitch:{reason}"
+            return False
+        # A local CLOSE may have arrived while the switch was read.
+        if await _closed_since(None, tenant_id, device_id, requested_us) is not None:
+            blocker = "superseded_by_close"
+            return False
+        if refreshed_end is not None and clock() >= refreshed_end - duration:
+            blocker = "duration_exceeds_plan_window"
+            return False
+        if queue.publish_by is not None and clock() >= queue.publish_by:
+            blocker = "publish_window_elapsed"
+            return False
+        return True
+
+    deadline = clock() + OPEN_PUBLISH_WINDOW_SEC
+    if window_end is not None:
+        deadline = min(deadline, window_end - duration)
+    sent = await send_mqtt_command(
+        device_id,
+        command,
+        payload,
+        command_id=command_id,
+        issued_at=issued_at,
+        tenant_id=tenant_id,
+        field_id=field_id,
+        publish_by=deadline,
+        before_publish=at_broker,
+    )
+    if queue is None and blocker != _WATER_UNAVAILABLE and sent is False:
+        # Keep the durable audit for a confirmed non-send, whether the transport failed before the
+        # callback or the owner gave a final refusal at the broker.
+        queue = await prepare()
+    return queue, sent, blocker
 
 
 async def dispatch_consumer_loop() -> None:
@@ -3746,7 +4015,8 @@ async def _prepare_publication(
     requested_us: int | None = None,
     asked_us: int | None = None,
     window_end: float | None = None,
-) -> _Publication:
+    existing_only: bool = False,
+) -> _Publication | None:
     """Record a command as queued and say whether it may be published.
 
     ``window_end`` (event-loop clock): the end of the approved plan's window. An OPEN whose duration
@@ -3765,6 +4035,26 @@ async def _prepare_publication(
     # command. Reserve the separate emergency correlation namespace for stops.
     if not command_id or command_id != command_id.strip() or command_id.startswith("safestop_v1_"):
         return _Publication(command_id, False, False, "invalid_command_id")
+    if existing_only:
+        # Never reserve an opening on this read. Without a trusted record we must
+        # still pass the ordinary insert-and-hold gate before anything reaches MQTT.
+        try:
+            async with _db() as conn, conn.transaction():
+                await _set_tenant(conn, tenant_id)
+                normalized, _ = _json_fields(payload)
+                reason = await _existing_command_reason(
+                    conn,
+                    tenant_id,
+                    command_id,
+                    device_id,
+                    _canonical_command(command),
+                    normalized,
+                    rule_id,
+                    triggered_by,
+                )
+        except Exception as exc:
+            raise ConnectionError("existing dispatch evidence unavailable") from exc
+        return _Publication(command_id, False, False, reason) if reason else None
     has_row = False
     # Taken before the row exists, so the row's own `sent_at` is never earlier than this.
     publish_by = asyncio.get_running_loop().time() + OPEN_PUBLISH_WINDOW_SEC
@@ -3838,6 +4128,43 @@ async def _prepare_publication(
         command_id,
     )
     return _Publication(command_id, False, False, "command_queue_unavailable")
+
+
+async def _existing_command_reason(
+    conn,
+    tenant_id: str,
+    command_id: str,
+    device_id: str,
+    command: str,
+    payload: dict,
+    rule_id: str | None,
+    triggered_by: str,
+) -> str | None:
+    """Compare durable identity before reusing a row as delivery evidence."""
+    row = await conn.fetchrow(
+        f"""SELECT delivery_state, ack_deadline,
+             (device_id = $3
+              AND payload - {_OWN_FIELDS} = $5::jsonb - {_OWN_FIELDS}
+              AND {_sql_canonical_command("command")} = $4
+              AND rule_id IS NOT DISTINCT FROM $6::uuid
+              AND triggered_by IS NOT DISTINCT FROM $7::text
+              AND mqtt_topic = $8) AS matches
+        FROM device_commands_log
+       WHERE tenant_id = $1::uuid AND command_id = $2""",
+        tenant_id,
+        command_id,
+        device_id,
+        command,
+        json.dumps(payload),
+        rule_id,
+        triggered_by,
+        f"sahool/actuator/{device_id}/command",
+    )
+    if row is None:
+        return None
+    if not row["matches"]:
+        return "command_id_conflict"
+    return f"existing_{cd.effective_state(dict(row), datetime.now(UTC))}"
 
 
 async def record_command_queued(
@@ -3928,30 +4255,17 @@ async def record_command_queued(
                 if inserted == "INSERT 0 0":
                     # A second statement sees the winner of a concurrent unique-index
                     # conflict under READ COMMITTED. Compare JSONB structurally in SQL.
-                    row = await conn.fetchrow(
-                        f"""SELECT delivery_state, ack_deadline,
-                                  (device_id = $3
-                                   AND payload - {_OWN_FIELDS} = $5::jsonb - {_OWN_FIELDS}
-                                   AND {_sql_canonical_command("command")} = $4
-                                   AND rule_id IS NOT DISTINCT FROM $6::uuid
-                                   AND triggered_by IS NOT DISTINCT FROM $7::text
-                                   AND mqtt_topic = $8) AS matches
-                             FROM device_commands_log
-                            WHERE tenant_id = $1::uuid AND command_id = $2""",
+                    reason = await _existing_command_reason(
+                        conn,
                         tenant_id,
                         command_id,
                         device_id,
                         command,
-                        json.dumps(payload),
+                        payload,
                         rule_id,
                         triggered_by,
-                        f"sahool/actuator/{device_id}/command",
                     )
-                    if row is None or not row["matches"]:
-                        raise _ExistingCommand("command_id_conflict")
-                    raise _ExistingCommand(
-                        f"existing_{cd.effective_state(dict(row), datetime.now(UTC))}"
-                    )
+                    raise _ExistingCommand(reason or "command_id_conflict")
                 if inserted != "INSERT 0 1":
                     return False
         return True
@@ -4447,6 +4761,10 @@ async def lifespan(app: FastAPI):
     app.state.ack_task = asyncio.create_task(mqtt_ack_listener())
     # جسر القرار: حلقة استهلاك طلبات التنفيذ المحكومة (default-OFF fail-closed).
     if _dispatch_consumer_enabled(FEATURE_DISPATCH_ACTUATOR):
+        if ACTUATOR_MODE == "real" and _water_assertion_key() is None:
+            logger.error(
+                "ACTUATOR_WATER_ASSERTION_KEY is missing or too short: governed OPEN waits for the water owner"
+            )
         app.state.dispatch_task = asyncio.create_task(dispatch_consumer_loop())
     # Any path that can open a valve can leave a check or a CLOSE to repeat, not only dispatch.
     if _any_command_path_enabled():

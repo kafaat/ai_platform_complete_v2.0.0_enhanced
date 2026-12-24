@@ -3,8 +3,8 @@ actuator-service,services/actuator-service/routers/commands.py,50,POST,/v1/comma
 actuator-service,services/actuator-service/routers/commands.py,172,GET,/v1/commands,list_commands
 actuator-service,services/actuator-service/routers/commands.py,198,GET,/v1/commands/{command_id},get_command
 actuator-service,services/actuator-service/routers/commands.py,223,GET,/v1/openings/unconfirmed-closes,list_unconfirmed_closes
-actuator-service,services/actuator-service/routers/health.py,21,GET,/healthz,health
-actuator-service,services/actuator-service/routers/health.py,21,GET,/health,health
+actuator-service,services/actuator-service/routers/health.py,20,GET,/healthz,health
+actuator-service,services/actuator-service/routers/health.py,20,GET,/health,health
 actuator-service,services/actuator-service/routers/health.py,33,GET,/readyz,readyz
 actuator-service,services/actuator-service/routers/metrics.py,19,GET,/v1/idempotency/metrics,idempotency_metrics
 actuator-service,services/actuator-service/routers/metrics.py,35,GET,/metrics,prometheus_metrics
@@ -755,7 +755,7 @@ sahool-platform,services/sahool-platform/api/routers/indicators.py,66,GET,/api/v
 sahool-platform,services/sahool-platform/api/routers/indicators.py,171,GET,/api/v1/fields/{field_id}/indicator-observations/{view},field_indicator_observations
 sahool-platform,services/sahool-platform/api/routers/indices.py,24,GET,/api/v1/indices/coverage-report,indices_coverage_report
 sahool-platform,services/sahool-platform/api/routers/internal_service.py,98,GET,/internal/fields/{field_id}/state,internal_field_state
-sahool-platform,services/sahool-platform/api/routers/internal_service.py,301,POST,/internal/events/ai-advice,internal_ai_advice_event
+sahool-platform,services/sahool-platform/api/routers/internal_service.py,303,POST,/internal/events/ai-advice,internal_ai_advice_event
 sahool-platform,services/sahool-platform/api/routers/introduction.py,27,GET,/api/v1/introduction/candidates,introduction_candidates_endpoint
 sahool-platform,services/sahool-platform/api/routers/introduction.py,33,GET,/api/v1/introduction/card,introduction_card_endpoint
 sahool-platform,services/sahool-platform/api/routers/introduction.py,39,POST,/api/v1/introduction/field-fit,introduction_field_fit_endpoint

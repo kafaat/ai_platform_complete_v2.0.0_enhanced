@@ -4021,6 +4021,7 @@ async def claim_execution_request(
             # fit any more; seconds left, not a time, so that its clock does not matter.
             planned_end = _as_utc(plan["planned_end"])
             at_dispatch = {
+                "dispatch_authorization_id": request["dispatch_authorization_id"],
                 "later_close_requested_at": await _later_close_requested_at(conn, request),
                 "plan_window_remaining_s": (planned_end - now).total_seconds()
                 if planned_end

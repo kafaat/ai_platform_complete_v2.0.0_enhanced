@@ -339,6 +339,7 @@ class _ClaimConn:
     def __init__(self, *, requested_at, planned_end, plan_exists=True, planned_start=None):
         self.request = {
             "execution_request_id": "exec_1",
+            "dispatch_authorization_id": "auth_1",
             "execution_plan_id": "plan_1",
             "status": "queued",
             "target_type": "equipment",
@@ -400,6 +401,7 @@ def test_fresh_request_on_a_live_plan_is_claimed(monkeypatch):
     conn = _ClaimConn(requested_at=NOW - timedelta(minutes=1), planned_end=NOW + timedelta(hours=1))
     result = _claim(monkeypatch, conn)
     assert result["status"] == "ok" and conn.claimed and conn.updated
+    assert result["dispatch_authorization_id"] == "auth_1"
 
 
 def test_request_older_than_the_max_age_is_not_claimed(monkeypatch):

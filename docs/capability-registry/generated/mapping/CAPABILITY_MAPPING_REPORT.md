@@ -11,9 +11,9 @@
 - Capabilities: **81**
 - Mapped: **81**
 - Unmapped: **0**
-- Multi-dimensional mappings: **50**
+- Multi-dimensional mappings: **51**
 - Files scanned: **8352**
-- Ambiguous artifacts queued: **308**
+- Ambiguous artifacts queued: **309**
 - Unmapped artifacts queued: **3962**
 
 ## Capability coverage
@@ -24,7 +24,7 @@
 | DEC-002 | decision | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | DEC-003 | decision | 4 | 13 | 0 | 0 | 0 | 0 | 3 | 3 |
 | DEC-004 | decision | 6 | 6 | 16 | 5 | 0 | 0 | 11 | 5 |
-| DEC-005 | decision | 0 | 0 | 10 | 1 | 0 | 0 | 3 | 3 |
+| DEC-005 | decision | 1 | 0 | 10 | 1 | 0 | 0 | 3 | 4 |
 | DEC-006 | decision | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | DEC-007 | decision | 4 | 8 | 4 | 5 | 1 | 0 | 5 | 6 |
 | DEC-008 | decision | 0 | 1 | 2 | 1 | 0 | 0 | 1 | 4 |
@@ -47,7 +47,7 @@
 | INT-003 | irrigation | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-004 | precision | 5 | 9 | 8 | 12 | 0 | 0 | 3 | 5 |
 | IRR-001 | irrigation | 0 | 0 | 14 | 0 | 0 | 0 | 1 | 2 |
-| IRR-002 | irrigation | 3 | 16 | 14 | 4 | 0 | 0 | 6 | 5 |
+| IRR-002 | irrigation | 3 | 16 | 14 | 6 | 0 | 0 | 7 | 5 |
 | IRR-003 | irrigation | 1 | 0 | 4 | 2 | 0 | 0 | 4 | 4 |
 | IRR-004 | irrigation | 3 | 1 | 0 | 0 | 0 | 0 | 2 | 3 |
 | IRR-005 | irrigation | 2 | 2 | 0 | 12 | 0 | 0 | 8 | 4 |

@@ -2,7 +2,6 @@
 ======================================================================
 شريحة من تفكيك ``actuator_runtime.py`` إلى وحدات ``APIRouter`` (سلوك محفوظ).
 
-نُقلت المُعالِجات حرفيّاً مع تغيير ``@app`` إلى ``@router``؛ المسارات/المخرجات مطابقة.
 ``health`` تخدم ``/healthz`` و``/health`` معاً (مُزخرِفان كما في الأصل). الرموز المشتركة
 تبقى في ``main`` وتُشار إليها عبر ``main.X``.
 """
@@ -26,6 +25,7 @@ async def health():
         "service": "actuator",
         "mqtt_configured": bool(main.MQTT_BROKER_URL),
         "mode": main.ACTUATOR_MODE,
+        "water_preopen_key_configured": main._water_assertion_key() is not None,
     }
 
 

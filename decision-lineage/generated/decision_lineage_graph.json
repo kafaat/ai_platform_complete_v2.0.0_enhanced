@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 1013,
+      "evidence_count": 1014,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -126,6 +126,7 @@
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
+        "services/actuator-service/actuator_runtime.py",
         "services/actuator-service/command_delivery.py",
         "services/actuator-service/test_actuator_delivery_state_20261103.py",
         "services/agriai-engine/agronomic_context.py",
@@ -2670,7 +2671,7 @@
       "kind": "lineage_stage",
       "stage": "authorization",
       "order": 6,
-      "evidence_count": 335,
+      "evidence_count": 337,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2710,6 +2711,7 @@
         "migrations/v268_scout_photo_human_review.sql",
         "migrations/v295_inspection_maintenance_reference.sql",
         "services/actuator-service/actuator_runtime.py",
+        "services/actuator-service/test_actuator_delivery_state_20261103.py",
         "services/ai_agronomist/ai_evidence_runtime.py",
         "services/ai_agronomist/ai_generation.py",
         "services/ai_agronomist/approval.py",
@@ -2939,6 +2941,7 @@
         "services/sahool-platform/api/routers/yield_analysis.py",
         "services/sahool-platform/api/routers/yield_interval.py",
         "services/sahool-platform/api/routers/yield_map_ingestion.py",
+        "services/sahool-platform/api/service_token_auth.py",
         "services/sahool-platform/api/sharing.py",
         "services/sahool-platform/api/soil_hydraulic_client.py",
         "services/sahool-platform/api/task_irrigation_observations.py",
@@ -3043,7 +3046,7 @@
       "kind": "lineage_stage",
       "stage": "request",
       "order": 7,
-      "evidence_count": 55,
+      "evidence_count": 58,
       "owners": [
         "actuator-service",
         "database",
@@ -3101,8 +3104,11 @@
         "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
         "services/sahool-platform/api/irrigation_execution_request_port.py",
         "services/sahool-platform/api/irrigation_reservation_adapter.py",
+        "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py",
         "services/sahool-platform/api/routers/decision_review.py",
+        "services/sahool-platform/api/routers/internal_service.py",
+        "services/sahool-platform/api/service_token_auth.py",
         "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
         "services/sahool-platform/tests/test_registry_bff_response_binding.py",
         "services/sahool-platform/tests/test_water_decision_bridge.py",
@@ -3951,7 +3957,7 @@
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/field_models.py"
       ],
-      "source_evidence_count": 1013,
+      "source_evidence_count": 1014,
       "target_evidence_count": 657,
       "static_supported": true,
       "runtime_verified": false
@@ -4284,7 +4290,7 @@
         "shared/iot_execution_runtime.py"
       ],
       "source_evidence_count": 61,
-      "target_evidence_count": 335,
+      "target_evidence_count": 337,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4295,6 +4301,7 @@
       "relation": "request_from_authorization",
       "repository_evidence": [
         "services/actuator-service/actuator_runtime.py",
+        "services/actuator-service/test_actuator_delivery_state_20261103.py",
         "services/decision-service/main.py",
         "services/decision-service/migrations/005_execution_request.sql",
         "services/decision-service/migrations/007_execution_outcome_verification.sql",
@@ -4319,7 +4326,10 @@
         "services/raster-service/routers/follow_up.py",
         "services/sahool-platform/api/decision_service_client.py",
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
+        "services/sahool-platform/api/irrigation_runtime_orchestrator.py",
         "services/sahool-platform/api/routers/decision_review.py",
+        "services/sahool-platform/api/routers/internal_service.py",
+        "services/sahool-platform/api/service_token_auth.py",
         "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
         "services/sahool-platform/tests/test_registry_bff_response_binding.py",
         "services/sahool-platform/tests/test_water_decision_bridge.py",
@@ -4327,8 +4337,8 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 335,
-      "target_evidence_count": 55,
+      "source_evidence_count": 337,
+      "target_evidence_count": 58,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4363,12 +4373,13 @@
         "services/sahool-platform/api/irrigation_closed_loop_runtime.py",
         "services/sahool-platform/api/irrigation_dispatch_relay_worker.py",
         "services/sahool-platform/api/routers/decision_review.py",
+        "services/sahool-platform/api/routers/internal_service.py",
         "services/sahool-platform/tests/test_decision_correlation_http_projection.py",
         "services/sahool-platform/tests/test_registry_bff_response_binding.py",
         "services/vegetation-analysis-service/post_execution_bridge.py",
         "services/vegetation-analysis-service/routers/outcomes.py"
       ],
-      "source_evidence_count": 55,
+      "source_evidence_count": 58,
       "target_evidence_count": 65,
       "static_supported": true,
       "runtime_verified": false
@@ -4465,5 +4476,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "1718b9764f1ce254f26f9f9fe736a750ffcb0674d15e7509fc75389f21c0594a"
+  "content_sha256": "8ea2cdb4a141e77ce357c3dfcd24c35b563d5d4a549ea97f2b04b85dbcbcc1b3"
 }

@@ -675,6 +675,8 @@ async def test_every_path_drops_an_open_past_its_publish_window(
 
     async def stalled(**kw):
         queue = await real(**kw)
+        if queue is None:  # Existing-only lookup found no queue row.
+            return None
         return queue._replace(publish_by=queue.publish_by - runtime.OPEN_PUBLISH_WINDOW_SEC - 1)
 
     monkeypatch.setattr(runtime, "_prepare_publication", stalled)
@@ -1347,6 +1349,17 @@ async def test_the_publisher_takes_a_close_field_from_the_last_read_only(
     assert opened is False and len(_Broker.published) == 1, "an OPEN took its field from the cache"
 
 
+def _decision_claim(path: str) -> dict:
+    return {
+        "accepted": True,
+        "authoritative": True,
+        "persisted": True,
+        "execution_request_id": path.split("/")[-2],
+        "plan_window_remaining_s": None,
+        "later_close_requested_at": None,
+    }
+
+
 # ── the decision dispatch consumer on the real registry, switch and queue ──
 @pytest.fixture
 def dispatch(runtime, monkeypatch):
@@ -1365,7 +1378,7 @@ def dispatch(runtime, monkeypatch):
                 answer = {"items": list(recovery if "/recovery" in path else items)}
             elif path.endswith("/claim"):
                 seen.claims.append(path)
-                answer = claim or {}
+                answer = {**_decision_claim(path), **(claim or {})}
             elif path.endswith("/receipt"):
                 seen.receipts.append(json_body)
                 seen.reasons.append(json_body["receipt_payload"].get("reason"))
@@ -1998,6 +2011,8 @@ async def test_an_open_beyond_the_page_is_not_sent_after_the_close_that_followed
     async def decision(_client, method, path, _tenant, json_body=None):
         if method == "GET":
             answer = {"items": [] if "/recovery" in path else queue[:10], "closes_first": True}
+        elif path.endswith("/claim"):
+            answer = _decision_claim(path)
         else:
             answer = {}
             if path.endswith("/receipt"):
@@ -2634,7 +2649,8 @@ async def overtaken(runtime, world, line, manual, elsewhere, monkeypatch):
 
             async def decision(_client, method, path, _tenant, json_body=None):
                 items = [item] if method == "GET" and "/recovery" not in path else []
-                return SimpleNamespace(status_code=200, json=lambda: {"items": items})
+                answer = _decision_claim(path) if path.endswith("/claim") else {"items": items}
+                return SimpleNamespace(status_code=200, json=lambda: answer)
 
             monkeypatch.setattr(runtime, "_decision_request", decision)
             await runtime.run_dispatch_consumer_once(None, tenant, allowlist={"low"})

@@ -3606,6 +3606,14 @@
         ]
       },
       {
+        "capability_id": "DEC-005",
+        "score": 8,
+        "signals": [
+          "content:Dispatch authorization",
+          "dedup:Dispatch authorization=dispatch authorization"
+        ]
+      },
+      {
         "capability_id": "DEC-004",
         "score": 8,
         "signals": [
@@ -6669,6 +6677,28 @@
         "signals": [
           "content:Execution request",
           "dedup:Execution request=execution request"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_aquifer_budget_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "IRR-002",
+        "score": 11,
+        "signals": [
+          "content:water quality",
+          "content:Water quality samples"
+        ]
+      },
+      {
+        "capability_id": "PA-001",
+        "score": 9,
+        "signals": [
+          "content:management zone",
+          "content:Management zones"
         ]
       }
     ]

@@ -1,10 +1,10 @@
 {
   "$comment": "أساسٌ مُعلَن لـGUC-SCOPE-GUARD-SEES-ONE-FILE-01 — `set_config(..., true)` خارج معاملة يضيع قبل الاستعلام التالي. **يتقلّص ولا ينمو**: موضع جديد يُحجَب، وموضع مُصلَح يُحذَف من هنا. **`measured_on` إسنادٌ لا سلطةُ طزاجة** — السلطةُ `measurement_basis_digest` (نسخةُ العقد · بصمةُ المدخلات الأصيلة · بصمةُ دلالة المولّد) مع إعادة الاشتقاق، شرطين اقترانيّين. وأسماء الـGUC مجرودة بلا توحيد ميكانيكيّ — التوحيد يكسر سياسات RLS التي تقرأ الاسم الآخر، فهو قرار بشريّ بمقارنة كلّ اسم بجداوله.",
-  "measured_on": "39c44a02dc79b98cba70ae2051926ffdbfcd1837",
+  "measured_on": "bfa787d62a458888462641c35b1bf3e10f760c5a",
   "measurement_contract_version": 2,
-  "measurement_input_digest": "0f7e2e5a7a4ee219fa02b47b81ec66e1da26e548f1c1b35be88338a407abf4a1",
+  "measurement_input_digest": "1d4bfe06be1ed6839c8bff4444b0c012f45ea9425fd6b12246542d9f46185be3",
   "measurement_algorithm_digest": "d1d1e2eb315cbeb9d22db8cdfa43a674d10816300592312aa2333e02abcc1aba",
-  "measurement_basis_digest": "31e659b21766e6ce31d4a64d392822b14045e9323c4182806a0a30140ed17f09",
+  "measurement_basis_digest": "c9ac94420f30afdfc9aba05b0c4ec82b1ec12442885a8519f194fb8a08646fe7",
   "measurement_inputs": [
     {
       "path": "agents/base_agent.py",
@@ -64,7 +64,7 @@
     },
     {
       "path": "services/actuator-service/actuator_runtime.py",
-      "sha256": "6f1a3ca361dc77a019fe2e38c8253a81bc6d55fb1b33c5cbce5e30e60260fe36"
+      "sha256": "b18fccf7453136c17266162760d38d4dfed902da85e34f4c075af28fd58d4088"
     },
     {
       "path": "services/auth/main.py",
@@ -76,7 +76,7 @@
     },
     {
       "path": "services/decision-service/persistence.py",
-      "sha256": "43326d7cf0bbb005410434c06ad8e2fed75eddcf2325b5dacf7d7fbdc7bc544f"
+      "sha256": "24b1284a69024ebc9049887075143b9065dec4f940a2740d4e1eaecec36f1ada"
     },
     {
       "path": "services/field-management-service/fm_gateway.py",
@@ -196,7 +196,7 @@
     },
     {
       "path": "services/sahool-platform/api/platform_runtime.py",
-      "sha256": "3f3d6344cacd4d1b6005b100e9d0826a621be8ece9cc7a5c6263003abbc1f240"
+      "sha256": "1b0db34243cad14ec1666cf2462989438331e317cf4ed4353cf11a85a8a31005"
     },
     {
       "path": "services/sahool-platform/api/routers/break_glass.py",
@@ -297,7 +297,7 @@
   ],
   "baseline": "GUC-SCOPE-GUARD-SEES-ONE-FILE-01",
   "offenders": [
-    "services/actuator-service/actuator_runtime.py:2531",
+    "services/actuator-service/actuator_runtime.py:2908",
     "services/auth/main.py:993",
     "services/raster-service/cache_invalidation_worker.py:126",
     "services/sahool-platform/api/phase_runtime_store.py:100",

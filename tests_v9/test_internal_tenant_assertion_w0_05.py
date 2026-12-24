@@ -151,6 +151,20 @@ def test_water_preopen_rejects_invalid_scope_before_checking_the_assertion(
     assert response.json()["detail"] == detail
 
 
+def test_unsigned_water_preopen_with_valid_parameters_is_401(client, monkeypatch):
+    from secrets import token_urlsafe
+
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", token_urlsafe(32))
+    target = (
+        f"{STATE_PATH}?tenant_id={TENANT_A}&water_preopen=1"
+        "&device_id=valve-1&duration_ms=60000&dispatch_authorization_id=dispatch-test"
+    )
+
+    response = client.get(target, headers={"X-Agent-Token": TOKEN})
+
+    assert response.status_code == 401, response.text
+
+
 def test_signed_water_preopen_requires_a_device_binding(client, monkeypatch):
     from secrets import token_urlsafe
 

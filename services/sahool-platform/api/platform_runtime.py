@@ -169,7 +169,7 @@ def get_pool():
 
 
 @asynccontextmanager
-async def tenant_connection(user):
+async def tenant_connection(user, *, read_only: bool = False):
     """يفتح اتّصالاً ضمن معاملة ويضبط سياق المستأجر لتفعيل RLS فعليّاً.
 
     إصلاح ثغرة عزل المستأجرين: سياسات RLS تعتمد على
@@ -182,7 +182,8 @@ async def tenant_connection(user):
     """
     pool = get_pool()
     async with pool.acquire() as conn:
-        async with conn.transaction():
+        options = {"isolation": "read_committed", "readonly": True} if read_only else {}
+        async with conn.transaction(**options):
             # SET LOCAL — يدوم ضمن المعاملة فقط (آمن مع connection pooling)
             await conn.execute(
                 "SELECT set_config('app.current_tenant', $1, true), "
@@ -194,22 +195,6 @@ async def tenant_connection(user):
             )
             if await load_farm_scope(conn, user):  # SAHOOL_FARM_SCOPE_ENFORCE + v287 applied
                 await conn.execute("SELECT set_config('app.enforce_farm_scope', 'on', true)")
-            yield conn
-
-
-@asynccontextmanager
-async def tenant_read_snapshot(actor):
-    """Pin a read-only, tenant-scoped owner snapshot for a service decision."""
-    async with get_pool().acquire() as conn:
-        async with conn.transaction(isolation="repeatable_read", readonly=True):
-            await conn.execute(
-                "SELECT set_config('app.current_tenant', $1, true), "
-                "       set_config('app.current_user_id', $2, true), "
-                "       set_config('app.current_role', $3, true)",
-                str(actor.tenant_id),
-                str(actor.user_id),
-                actor.role.value,
-            )
             yield conn
 
 

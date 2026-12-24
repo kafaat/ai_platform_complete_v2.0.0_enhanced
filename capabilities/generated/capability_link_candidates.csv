@@ -1807,8 +1807,8 @@ IRR-006,test,tests_v9/test_hourly_mpc_schedule_writer_live_pg.py,3,applied
 IRR-006,test,tests_v9/test_hourly_schedule_readers_live_pg.py,3,applied
 IRR-006,test,tests_v9/test_irrigation_schedule_conflict_v29_5_op.py,7,applied
 IRR-007,api,GET /api/v1/commands/{command_id} @ services/sahool-platform/api/routers/commands.py:27,3,applied
-IRR-007,api,GET /health @ services/actuator-service/routers/health.py:21,3,applied
-IRR-007,api,GET /healthz @ services/actuator-service/routers/health.py:21,3,applied
+IRR-007,api,GET /health @ services/actuator-service/routers/health.py:20,3,applied
+IRR-007,api,GET /healthz @ services/actuator-service/routers/health.py:20,3,applied
 IRR-007,api,GET /metrics @ services/actuator-service/routers/metrics.py:35,3,applied
 IRR-007,api,GET /readyz @ services/actuator-service/routers/health.py:33,3,applied
 IRR-007,api,GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:273,2,applied

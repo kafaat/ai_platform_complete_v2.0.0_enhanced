@@ -563,6 +563,8 @@ class _Conn:
             return None
         if "close_requested_us" in sql:  # the latest CLOSE on record: proved on PostgreSQL
             return None
+        if len(args) == 2 and "SELECT EXISTS" in sql:
+            return self.t.find(*args) is not None
         tenant, device, opens, closes, command_id = args
         now = datetime.now(UTC)
         for o in self.t.visible(tenant):
@@ -842,20 +844,52 @@ def test_a_v1_ack_moves_a_command_only_for_an_allowlisted_device(wired, monkeypa
 _DISPATCH_IDEMPOTENCY_KEY = "exec-req-1:idem"
 
 
-def _run_dispatch(act, monkeypatch, *, command="open_valve", water_preopen=None):
-    """One consumer cycle over one queued decision request; returns (receipts, wire ids)."""
-    item = {
-        "execution_request_id": "exec-req-1",
-        "target_id": "valve-a",
+def _dispatch_item(command="open_valve", *, request_id="exec-req-1", device="valve-a"):
+    return {
+        "execution_request_id": request_id,
+        "target_id": device,
         "requested_at": "2026-11-16T08:00:00+00:00",
         "command_payload": {
             "field_id": "field-9",
-            "device_id": "valve-a",
+            "device_id": device,
             "command": command,
-            "idempotency_key": _DISPATCH_IDEMPOTENCY_KEY,
+            "idempotency_key": f"{request_id}:idem",
             "payload": {"duration_sec": 60},
         },
     }
+
+
+def _claim_snapshot(request_id="exec-req-1", **overrides):
+    return {
+        "accepted": True,
+        "authoritative": True,
+        "persisted": True,
+        "execution_request_id": request_id,
+        "later_close_requested_at": None,
+        "plan_window_remaining_s": None,
+        **overrides,
+    }
+
+
+def _run_dispatch(
+    act,
+    monkeypatch,
+    *,
+    command="open_valve",
+    water_preopen=None,
+    item=None,
+    extra_items=(),
+    late_closes=(),
+    expected=1,
+    claim_body=None,
+    claim_outcomes=(),
+    claims=None,
+    recovery=False,
+):
+    """One consumer cycle over a queued or recovered decision request."""
+    item = item or _dispatch_item(command)
+    feed_reads = 0
+    claim_replies = iter(claim_outcomes)
     receipts: list[dict] = []
 
     class _Resp:
@@ -867,11 +901,24 @@ def _run_dispatch(act, monkeypatch, *, command="open_valve", water_preopen=None)
             return self._body
 
     async def decision(_client, method, path, _tenant, json_body=None):
+        nonlocal feed_reads
         if method == "GET":
-            return _Resp(200, {"items": [] if "recovery" in path else [item]})
+            if "recovery" in path:
+                return _Resp(200, {"items": [item] if recovery else []})
+            feed_reads += 1
+            items = [item, *extra_items] if not recovery else list(extra_items)
+            if feed_reads > 1:
+                items.extend(late_closes)
+            return _Resp(200, {"items": items})
         if path.endswith("/receipt"):
             receipts.append(json_body)
-        return _Resp(200)
+            return _Resp(200)
+        if claims is not None:
+            claims.append((path, json_body))
+        result = next(claim_replies, None)
+        if result is not None:
+            return _Resp(*result)
+        return _Resp(200, _claim_snapshot(path.split("/")[-2], **(claim_body or {})))
 
     async def device_ok(_tenant, _device, field_id, _command=None):
         return True, "ok", field_id
@@ -888,7 +935,7 @@ def _run_dispatch(act, monkeypatch, *, command="open_valve", water_preopen=None)
     monkeypatch.setattr(act, "is_actuation_halted", clear)
     monkeypatch.setattr(act, "ACTUATOR_DELIVERY_TOKEN_KEY", "unit-test-delivery-key")
     processed = asyncio.run(act.run_dispatch_consumer_once(None, TENANT, allowlist={"low"}))
-    assert processed == 1, f"the queued request was not processed: {receipts}"
+    assert processed == expected, f"unexpected decision receipts: {receipts}"
     return receipts, [wire["id"] for _topic, wire in _FakeMQTT.published]
 
 
@@ -1003,6 +1050,28 @@ def test_a_failed_dispatch_publish_is_recorded_publish_failed(wired, monkeypatch
             {"allowed": True, "reason": None, "duration_ms": 120_000},
             "water_preopen_unavailable",
         ),
+        (
+            200,
+            {"allowed": True, "reason": None, "tenant_id": "tenant-other"},
+            "water_preopen_unavailable",
+        ),
+        (200, {"allowed": True, "reason": None, "device_id": "other"}, "water_preopen_unavailable"),
+        (
+            200,
+            {"allowed": True, "reason": None, "execution_request_id": "other"},
+            "water_preopen_unavailable",
+        ),
+        (
+            200,
+            {"allowed": True, "reason": None, "duration_ms": 60000.0},
+            "water_preopen_unavailable",
+        ),
+        (
+            200,
+            {"allowed": True, "reason": None, "dispatch_authorization_id": "other"},
+            "water_preopen_unavailable",
+        ),
+        (503, {"allowed": True, "reason": None}, "water_preopen_unavailable"),
         (200, {"allowed": False, "reason": "owner_unknown"}, "water_preopen_unavailable"),
         (200, {"allowed": 1, "reason": None}, "water_preopen_unavailable"),
         (200, [], "water_preopen_unavailable"),
@@ -1015,6 +1084,12 @@ def test_a_failed_dispatch_publish_is_recorded_publish_failed(wired, monkeypatch
         "owner-refusal",
         "wrong-field",
         "wrong-duration",
+        "wrong-tenant",
+        "wrong-device",
+        "wrong-request",
+        "float-duration",
+        "wrong-authorization",
+        "error-status-with-allow-body",
         "unknown-reason",
         "nonboolean-allow",
         "nonobject",
@@ -1039,6 +1114,7 @@ async def test_water_preopen_accepts_only_a_matching_owner_verdict(
         "device_id": "valve-a",
         "duration_ms": 60_000,
         "execution_request_id": "exec-req-1",
+        "dispatch_authorization_id": "owner-authorized",
     }
     requests = []
 
@@ -1052,6 +1128,7 @@ async def test_water_preopen_accepts_only_a_matching_owner_verdict(
             "device_id": "valve-a",
             "duration_ms": "60000",
             "execution_request_id": "exec-req-1",
+            "dispatch_authorization_id": "owner-authorized",
         }
         assert request.method == "GET"
         assert request.headers["X-Service-Name"] == "actuator-service"
@@ -1079,9 +1156,15 @@ async def test_water_preopen_accepts_only_a_matching_owner_verdict(
     assert len(requests) == 1
 
 
+@pytest.mark.parametrize("configured_key", [None, "short"])
 @pytest.mark.asyncio
-async def test_water_preopen_without_the_scoped_key_does_not_contact_platform(act, monkeypatch):
-    monkeypatch.delenv("ACTUATOR_WATER_ASSERTION_KEY", raising=False)
+async def test_water_preopen_without_a_valid_key_does_not_contact_platform(
+    act, monkeypatch, configured_key
+):
+    if configured_key is None:
+        monkeypatch.delenv("ACTUATOR_WATER_ASSERTION_KEY", raising=False)
+    else:
+        monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", configured_key)
 
     def unexpected_request(_request):
         pytest.fail("a request without a scoped key reached the water owner")
@@ -1096,6 +1179,20 @@ async def test_water_preopen_without_the_scoped_key_does_not_contact_platform(ac
             execution_request_id="exec-req-1",
         )
     assert reason == "water_preopen_unavailable"
+
+
+def test_health_reports_usable_water_key_configuration(act, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    client = TestClient(act.app)
+    for key, configured in (("", False), ("short", False), (secrets.token_urlsafe(32), True)):
+        monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", key)
+        response = client.get("/healthz")
+        assert response.status_code == 200
+        assert response.json()["status"] == "alive"
+        assert response.json()["water_preopen_key_configured"] is configured
+        if key and configured:
+            assert key not in response.text
 
 
 def test_fresh_water_refusal_holds_open_after_mqtt_connect(wired, monkeypatch):
@@ -1119,16 +1216,321 @@ def test_fresh_water_refusal_holds_open_after_mqtt_connect(wired, monkeypatch):
             "duration_ms": 60_000,
             "execution_request_id": "exec-req-1",
         }
-        return "water_salinity_gate_blocked"
+        return "water_salinity_gate_blocked" if "connected" in sequence else None
 
     monkeypatch.setattr(act, "MQTTClient", Broker)
     receipts, wire_ids = _run_dispatch(act, monkeypatch, water_preopen=refuse_water)
-    assert sequence == ["connected", "water_check"]
+    assert sequence == ["water_check", "connected", "water_check"]
     assert wire_ids == []
     assert receipts[0]["receipt_status"] == "failed"
     payload = receipts[0]["receipt_payload"]
     assert payload["device_validation"] == "water_salinity_gate_blocked"
     assert payload["published"] is False
+    assert payload["nothing_sent"] is True
+
+
+@pytest.mark.parametrize("at_broker", [False, True])
+def test_temporary_water_outage_prioritizes_late_close_and_retries_same_open(
+    wired, monkeypatch, at_broker
+):
+    act, _, pool = wired
+    watched = []
+    item = _dispatch_item()
+    second = _dispatch_item(request_id="another-open", device="valve-b")
+    late = _dispatch_item("close", request_id="late-close", device="valve-c")
+
+    async def water(_client, **binding):
+        watched.append(binding["execution_request_id"])
+        if at_broker and len(watched) == 1:
+            return None
+        return "water_preopen_unavailable"
+
+    receipts, wire_ids = _run_dispatch(
+        act,
+        monkeypatch,
+        item=item,
+        extra_items=(second,),
+        late_closes=(late,),
+        water_preopen=water,
+    )
+    assert watched == [item["execution_request_id"]] * (2 if at_broker else 1)
+    assert wire_ids == ["late-close"]
+    assert [r["receipt_payload"]["command"] for r in receipts] == ["close"]
+    assert pool.table.find(TENANT, _DISPATCH_IDEMPOTENCY_KEY) is None
+
+    receipts, wire_ids = _run_dispatch(act, monkeypatch, item=item, recovery=True)
+    assert wire_ids == ["late-close", _DISPATCH_IDEMPOTENCY_KEY]
+    assert [r["receipt_status"] for r in receipts] == ["accepted"]
+    assert pool.table.find(TENANT, _DISPATCH_IDEMPOTENCY_KEY)["delivery_state"] == "published"
+
+
+def test_slow_successful_water_check_does_not_batch_late_close_behind_other_opens(
+    wired, monkeypatch
+):
+    act, _, _ = wired
+    noted = []
+    monkeypatch.setattr(act, "_DISPATCH_CLOSE_RECHECK_SEC", 0.02)
+
+    async def water(_client, **binding):
+        noted.append(binding["execution_request_id"])
+        if len(noted) == 1:
+            await asyncio.sleep(0.04)
+        return None
+
+    second = _dispatch_item(request_id="another-open", device="valve-b")
+    late = _dispatch_item("close", request_id="late-close", device="valve-c")
+    receipts, wire_ids = _run_dispatch(
+        act,
+        monkeypatch,
+        extra_items=(second,),
+        late_closes=(late,),
+        water_preopen=water,
+        expected=3,
+    )
+    assert wire_ids == [_DISPATCH_IDEMPOTENCY_KEY, "late-close", "another-open:idem"]
+    assert [r["receipt_payload"]["command"] for r in receipts] == [
+        "open_valve",
+        "close",
+        "open_valve",
+    ]
+
+
+def test_mqtt_deadline_during_final_water_check_keeps_request_recoverable(wired, monkeypatch):
+    act, _, pool = wired
+    monkeypatch.setattr(act, "OPEN_PUBLISH_WINDOW_SEC", 0.03)
+    calls = 0
+    final_cancelled = False
+
+    async def water(_client, **_binding):
+        nonlocal calls, final_cancelled
+        calls += 1
+        if calls == 1:
+            return None
+        try:
+            await asyncio.Event().wait()
+        finally:
+            final_cancelled = True
+
+    assert _run_dispatch(act, monkeypatch, water_preopen=water, expected=0) == ([], [])
+    assert calls == 2 and final_cancelled
+    assert pool.table.find(TENANT, _DISPATCH_IDEMPOTENCY_KEY) is None
+
+
+def test_unreadable_existing_dispatch_evidence_does_not_burn_claim(wired, monkeypatch):
+    act, _, pool = wired
+    original = act._existing_command_reason
+
+    async def offline(*_args, **_kwargs):
+        raise TimeoutError("commands table temporarily unavailable")
+
+    async def unexpected_water(*_args, **_kwargs):
+        pytest.fail("a request with unreadable delivery evidence started a water check")
+
+    monkeypatch.setattr(act, "_existing_command_reason", offline)
+    assert _run_dispatch(act, monkeypatch, water_preopen=unexpected_water, expected=0) == ([], [])
+    assert pool.table.find(TENANT, _DISPATCH_IDEMPOTENCY_KEY) is None
+
+    monkeypatch.setattr(act, "_existing_command_reason", original)
+    receipts, wire_ids = _run_dispatch(act, monkeypatch, recovery=True)
+    assert wire_ids == [_DISPATCH_IDEMPOTENCY_KEY]
+    assert receipts[0]["receipt_status"] == "accepted"
+
+
+def test_broker_replays_the_claim_to_prioritize_a_same_device_close_known_only_to_decision(
+    wired, monkeypatch
+):
+    act, _, pool = wired
+    claims = []
+    checked = []
+    late = _dispatch_item("close", request_id="late-close")
+    late["requested_at"] = "2026-11-16T08:00:01+00:00"
+
+    async def water(_client, **_binding):
+        checked.append(True)
+        assert await act._closed_since(None, TENANT, "valve-a", 0) is None
+        assert pool.table.rows == []
+        return None
+
+    receipts, wire_ids = _run_dispatch(
+        act,
+        monkeypatch,
+        water_preopen=water,
+        claims=claims,
+        late_closes=(late,),
+        expected=2,
+        claim_outcomes=(
+            (200, _claim_snapshot()),
+            (200, _claim_snapshot(later_close_requested_at=late["requested_at"])),
+        ),
+    )
+    assert checked == [True, True]
+    assert wire_ids == ["late-close"]
+    assert claims[0] == claims[1]
+    assert [r["receipt_status"] for r in receipts] == ["failed", "accepted"]
+    assert receipts[0]["receipt_payload"]["reason"] == "superseded_by_close"
+    assert pool.table.find(TENANT, _DISPATCH_IDEMPOTENCY_KEY) is None
+
+
+def test_failed_broker_claim_recheck_preserves_the_original_request_for_recovery(
+    wired, monkeypatch
+):
+    act, _, pool = wired
+    assert _run_dispatch(
+        act,
+        monkeypatch,
+        expected=0,
+        claim_outcomes=((200, _claim_snapshot()), (503, {})),
+    ) == ([], [])
+    assert pool.table.find(TENANT, _DISPATCH_IDEMPOTENCY_KEY) is None
+    receipts, wire_ids = _run_dispatch(act, monkeypatch, recovery=True)
+    assert wire_ids == [_DISPATCH_IDEMPOTENCY_KEY]
+    assert receipts[0]["receipt_status"] == "accepted"
+
+
+def test_broker_claim_recheck_withholds_open_when_its_plan_window_has_shortened(wired, monkeypatch):
+    act, _, _ = wired
+    receipts, wire_ids = _run_dispatch(
+        act,
+        monkeypatch,
+        claim_outcomes=(
+            (200, _claim_snapshot(plan_window_remaining_s=120)),
+            (200, _claim_snapshot(plan_window_remaining_s=59)),
+        ),
+    )
+    assert wire_ids == []
+    assert receipts[0]["receipt_status"] == "failed"
+    assert receipts[0]["receipt_payload"]["device_validation"] == "duration_exceeds_plan_window"
+
+
+@pytest.mark.parametrize(
+    "second_claim", [{}, _claim_snapshot(persisted=False), _claim_snapshot("different")]
+)
+def test_malformed_successful_claim_replay_does_not_authorize_open(
+    wired, monkeypatch, second_claim
+):
+    act, _, pool = wired
+    receipts, ids = _run_dispatch(
+        act,
+        monkeypatch,
+        expected=0,
+        claim_outcomes=((200, _claim_snapshot()), (200, second_claim)),
+    )
+    assert (receipts, ids) == ([], [])
+    assert pool.table.find(TENANT, _DISPATCH_IDEMPOTENCY_KEY) is None
+
+
+@pytest.mark.parametrize("during", ["close", "kill-switch"])
+def test_open_rechecks_latest_close_and_kill_switch_after_the_water_verdict(
+    wired, monkeypatch, during
+):
+    act, _, _ = wired
+    calls = 0
+
+    async def water(_client, **binding):
+        nonlocal calls
+        calls += 1
+        if calls < 2:
+            return None
+        if during == "close":
+            act._note_close(TENANT, binding["device_id"], None)
+        else:
+
+            async def halted(*_args, **_kwargs):
+                return True, "held-at-broker"
+
+            monkeypatch.setattr(act, "is_actuation_halted", halted)
+        return None
+
+    receipts, wire_ids = _run_dispatch(act, monkeypatch, water_preopen=water)
+    assert calls == 2
+    assert wire_ids == []
+    assert receipts[0]["receipt_status"] == "failed"
+    payload = receipts[0]["receipt_payload"]
+    if during == "close":
+        assert payload["reason"] == "superseded_by_close"
+    else:
+        assert payload["device_validation"] == "killswitch:held-at-broker"
+
+
+@pytest.mark.parametrize("claimed", [None, "decision-auth", "inconsistent"])
+def test_dispatch_water_binding_comes_from_decision_never_command_payload(
+    wired, monkeypatch, claimed
+):
+    act, _, _ = wired
+    item = _dispatch_item()
+    item["dispatch_authorization_id"] = "decision-auth"
+    item["command_payload"]["payload"]["dispatch_authorization_id"] = "untrusted"
+    authorizations = []
+
+    async def water(_client, **binding):
+        authorizations.append(binding.get("dispatch_authorization_id"))
+        return None
+
+    _run_dispatch(
+        act,
+        monkeypatch,
+        item=item,
+        water_preopen=water,
+        claim_body={"dispatch_authorization_id": claimed} if claimed is not None else {},
+        expected=int(claimed != "inconsistent"),
+    )
+    assert authorizations == ([] if claimed == "inconsistent" else ["decision-auth"] * 2)
+
+
+@pytest.mark.asyncio
+async def test_water_owner_deadline_bounds_the_get_without_network(act, monkeypatch):
+    assert act._WATER_OWNER_TIMEOUT_SEC == 2.0
+    monkeypatch.setattr(act, "_WATER_OWNER_TIMEOUT_SEC", 0.02)
+    monkeypatch.setenv("ACTUATOR_WATER_ASSERTION_KEY", secrets.token_urlsafe(32))
+    cancelled = asyncio.Event()
+
+    async def stalled(_request):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(stalled)) as client:
+        verdict = await asyncio.wait_for(
+            act._water_preopen_blocker(
+                client,
+                tenant_id=TENANT,
+                field_id="field-9",
+                device_id="valve-a",
+                duration_ms=60_000,
+                execution_request_id="request",
+            ),
+            timeout=0.5,
+        )
+    assert cancelled.is_set()
+    assert verdict == "water_preopen_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_mqtt_does_not_hand_over_open_after_callback_passes_its_deadline(wired):
+    from time import sleep
+
+    act, _, _ = wired
+    reached_gate = False
+
+    async def before_publish():
+        nonlocal reached_gate
+        reached_gate = True
+        # No await here lets the test exercise the explicit check after the callback.
+        sleep(0.11)
+        return True
+
+    sent = await act.send_mqtt_command(
+        "valve-a",
+        "open_valve",
+        {"duration_sec": 60},
+        tenant_id=TENANT,
+        field_id="field-9",
+        publish_by=asyncio.get_running_loop().time() + 0.1,
+        before_publish=before_publish,
+    )
+    assert reached_gate and sent is False
+    assert _FakeMQTT.published == []
 
 
 def test_governed_close_does_not_consult_water_gate(wired, monkeypatch):
@@ -1151,7 +1553,12 @@ def test_recovery_of_acked_dispatch_reuses_evidence_without_publishing(wired, mo
     ack = json.dumps(_ack_v2(command_id=_DISPATCH_IDEMPOTENCY_KEY)).encode()
     assert asyncio.run(act.handle_device_ack(_ack_topic(), ack)).accepted, "first ack refused"
 
-    receipts, wire_ids = _run_dispatch(act, monkeypatch)
+    async def unexpected_water(*_args, **_kwargs):
+        pytest.fail("reusing a verified prior outcome does not start a new water check")
+
+    receipts, wire_ids = _run_dispatch(
+        act, monkeypatch, water_preopen=unexpected_water, recovery=True
+    )
     assert wire_ids == [_DISPATCH_IDEMPOTENCY_KEY]
     assert receipts[0]["receipt_payload"]["reason"] == "existing_device_acked"
 

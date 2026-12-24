@@ -131,7 +131,14 @@ def verify_actuator_water_preopen(request: Request, tenant_id: str) -> None:
     except ValueError as exc:
         raise HTTPException(422, "invalid_water_preopen_tenant") from exc
     keys = [name for name, _ in request.query_params.multi_items()]
-    allowed = {"tenant_id", "water_preopen", "device_id", "duration_ms", "execution_request_id"}
+    allowed = {
+        "tenant_id",
+        "water_preopen",
+        "device_id",
+        "duration_ms",
+        "execution_request_id",
+        "dispatch_authorization_id",
+    }
     if len(keys) != len(set(keys)) or not set(keys) <= allowed:
         raise HTTPException(422, "invalid_water_preopen_parameters")
     # The internal action is selected by query. Bind exact device, window and request to it.

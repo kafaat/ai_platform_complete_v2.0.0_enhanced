@@ -1234,6 +1234,14 @@ async def test_a_switch_engaged_during_the_broker_connect_closes_the_valve_at_on
         ),
     )
     await open_by(origin, 600)
+    if origin == "dispatch":
+        assert valve.commands() == []
+        [row] = await _log(tenant)
+        assert (row["delivery_state"], row["delivery_reason"]) == (
+            "publish_failed",
+            "not_handed_to_broker",
+        )
+        return
     await _until(lambda: _acked(tenant, "close"))
     assert valve.commands(valve.cs.ACCEPT) == ["OPEN", "CLOSE"]
 

@@ -301,8 +301,10 @@ def test_recovery_rechecks_age_and_plan_before_republish(expire, monkeypatch):
         adapter_kind="equipment",
         delivery_token=uuid4().hex,
     )
-    assert not _run(claim_execution_request(**auth))["replay"]
-    assert _run(claim_execution_request(**auth))["replay"]
+    first_claim = _run(claim_execution_request(**auth))
+    replay = _run(claim_execution_request(**auth))
+    assert not first_claim["replay"] and replay["replay"]
+    assert first_claim["dispatch_authorization_id"] == replay["dispatch_authorization_id"] == aid
 
     if expire == "request":
         monkeypatch.setenv("DECISION_EXECUTION_REQUEST_MAX_AGE_S", "0.000001")
