@@ -760,9 +760,11 @@ async def _settle(
     if not await conn.fetchval(_SCHEMA_READY_SQL):
         return None
     applied = reconciliation.get("applied_volume_m3")
-    measured = quality in LEDGER_ELIGIBLE_VOLUME_QUALITIES and applied is not None
-    volume = Decimal(str(applied)) if measured else None
     truth = reconciliation.get("truth") or {}
+    # "blocked": the as-applied record refuses the figure (ADR-0049's named holds), whatever it is.
+    refused = reconciliation.get("status") == "blocked"
+    measured = quality in LEDGER_ELIGIBLE_VOLUME_QUALITIES
+    volume = Decimal(str(applied)) if measured and not refused and applied is not None else None
     ran = (_instant(truth.get("actual_start_at")), _instant(truth.get("actual_end_at")))
     correlation = _authorization_correlation(tenant_id, dispatch_authorization_id)
     await _lock_authorization(conn, tenant_id, dispatch_authorization_id)
@@ -852,6 +854,15 @@ async def _settle(
                 conn, tenant_id, charged, correlation, outcome, volume, aquifer=aquifer, at=at
             )
         return outcome
+    if volume is None and measured and truth.get("actual_volume_m3") is not None:
+        return {
+            **base,
+            "status": "held_measurement_refused",
+            "refused_m3": str(truth["actual_volume_m3"]),
+            "refused_reasons": truth.get("blocking_reasons") or [reconciliation.get("reason")],
+            "reservation_held": True,
+            "flags": ["AQUIFER_MEASUREMENT_REFUSED", "AQUIFER_SETTLEMENT_REQUIRED"],
+        }
     if volume is None:
         return {
             **base,
@@ -860,10 +871,9 @@ async def _settle(
             "reservation_held": True,
             "flags": [],
         }
-    conflict = (truth.get("measurement") or {}).get("conflict")
-    if volume == 0 and (quality != "measured_meter" or conflict):
-        # The valve opened. Only an uncontradicted totalizer proves that nothing flowed; flow
-        # samples of zero may be the gaps, and a still meter beside a measured flow is stuck.
+    if volume == 0 and quality != "measured_meter":
+        # The valve opened. Only a totalizer proves that nothing flowed; flow samples of zero may
+        # be the gaps. (A still meter beside a measured flow is refused before it gets here.)
         return {
             **base,
             "status": "zero_use_not_proven",
@@ -998,8 +1008,10 @@ async def _refuse_correction(
     if later == settled:
         return outcome
     flags = [*outcome.get("flags", []), "AQUIFER_SETTLEMENT_CORRECTION_REFUSED"]
+    refused = late.get("later_refused") or []
     if (
-        later > Decimal(outcome["reserved_m3"])
+        not refused
+        and later > Decimal(outcome["reserved_m3"])
         and "AUTOMATIC_USE_EXCEEDED_RESERVATION" not in flags
     ):
         flags.append("AUTOMATIC_USE_EXCEEDED_RESERVATION")
@@ -1013,6 +1025,7 @@ async def _refuse_correction(
             "later_m3": str(later),
             "later_quality": late.get("later_quality"),
             "difference_m3": str(later - settled),
+            "later_refused": refused,
         },
     }
     tenant_id, authorization = str(plan.tenant_id), str(plan.authorization_id)
@@ -1024,9 +1037,10 @@ async def _refuse_correction(
         _authorization_correlation(tenant_id, authorization),
         outcome,
         later,
-        # A meter above the settled figure is real use; a weaker later estimate is not counted.
+        # A meter above the settled figure is real use; a weaker later estimate, or a reading the
+        # as-applied record itself refuses, is not counted.
         aquifer=charged["shared_resource_id"]
-        if late.get("later_quality") == "measured_meter"
+        if late.get("later_quality") == "measured_meter" and not refused
         else None,
         at=charged["starts_at"],
         status="correction_refused",

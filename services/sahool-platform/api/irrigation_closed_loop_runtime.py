@@ -1872,6 +1872,7 @@ async def _record_late_evidence(
         "booked_quality": booked.get("volume_quality"),
         "later_volume_m3": later.actual_volume_m3,
         "later_quality": later.volume_quality,
+        "later_refused": list(later.blocking_reasons),
         "difference_m3": (
             None
             if later.actual_volume_m3 is None or booked_m3 is None

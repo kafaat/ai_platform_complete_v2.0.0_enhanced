@@ -1107,8 +1107,20 @@ async def _flow(run, *samples: tuple[int, float]):
         )
 
 
-@pytest.mark.parametrize("evidence", ["flow_gaps_read_zero", "a_still_meter_beside_a_flow"])
-async def test_an_opened_valve_is_not_proven_dry_by_gaps_or_a_still_meter(auto, evidence):
+@pytest.mark.parametrize(
+    ("evidence", "status", "flag"),
+    [
+        ("flow_gaps_read_zero", "zero_use_not_proven", "AQUIFER_ZERO_USE_NOT_PROVEN"),
+        (
+            "a_still_meter_beside_a_flow",
+            "held_measurement_refused",
+            "AQUIFER_MEASUREMENT_REFUSED",
+        ),
+    ],
+)
+async def test_an_opened_valve_is_not_proven_dry_by_gaps_or_a_still_meter(
+    auto, evidence, status, flag
+):
     ctx = auto
     await _budget(ctx, "1000")
     authorization = await _dispatched(ctx)
@@ -1121,9 +1133,9 @@ async def test_an_opened_valve_is_not_proven_dry_by_gaps_or_a_still_meter(auto, 
     for _ in range(2):
         out = await run.record()
         water = out["water_reservation"]
-        assert out["reconciliation"]["applied_volume_m3"] == 0, out["volume_quality"]
-        assert water["status"] == "zero_use_not_proven" and water["reservation_held"] is True
-        assert "AQUIFER_ZERO_USE_NOT_PROVEN" in water["flags"]
+        assert out["reconciliation"]["truth"]["actual_volume_m3"] == 0, out["volume_quality"]
+        assert water["status"] == status and water["reservation_held"] is True
+        assert flag in water["flags"]
     assert await _states(ctx, authorization) == ["active", "active"]
     assert (await _balance(ctx))[1] >= 600
 

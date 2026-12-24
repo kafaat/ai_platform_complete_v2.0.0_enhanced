@@ -53,15 +53,17 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    | measured above what the share can take | held, flagged `AQUIFER_SHARE_EXCEEDED`, volume recorded |
    | the field no longer drew on the reserved well during the run | held, `AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION`; nothing booked to the reserved aquifer, and the use counts against the other one, as planned until it is measured |
    | ended after the window, or the owner no longer stands by the plan | settled as usual, flagged `AQUIFER_USE_OUTSIDE_RESERVED_WINDOW` or `AQUIFER_USE_APPROVAL_NOT_STANDING` |
-   | zero, from flow samples or from a still meter beside a measured flow | held, `AQUIFER_ZERO_USE_NOT_PROVEN`; only an uncontradicted totalizer proves zero |
+   | zero, from flow samples | held, `AQUIFER_ZERO_USE_NOT_PROVEN`; only a totalizer proves zero |
+   | a figure ADR-0049 refuses: above the hardware limit, a still meter beside a measured flow, a meter shared with another open valve, a manual irrigation at the same time | held as `held_measurement_refused` with the refused figure and its reasons, `AQUIFER_MEASUREMENT_REFUSED`; the reserved volume keeps counting |
    | provisional | held and visible; nothing booked |
-   | a better reading after the settlement | refused as `AQUIFER_SETTLEMENT_WRITTEN_ONCE`; the later volume and the difference are recorded and flagged |
+   | a better reading after the settlement | refused as `AQUIFER_SETTLEMENT_WRITTEN_ONCE`; the later volume and the difference are recorded and flagged. A reading ADR-0049 refuses is named (`later_refused`) and counted nowhere |
    | no record could be made (for example, no season on the decision) | held, and named in the sweep's account |
    | `simulated` or `device_rejected`, and no other OPEN of the plan | released |
    | `publish_failed`, `expired`, no record | held: none of these proves the valve stayed closed |
 
    ADR-0049's sweep drives all of this. It also returns to a booked run whose reservation is still
-   held, so a fault, or use above a share that is raised later, settles on a later pass. A fault
+   held, however old, so a fault, or use above a share that is raised later, settles on a later
+   pass. A fault
    while settling keeps the as-applied evidence and leaves the water held.
    Reservations already made are settled whatever the flag says later.
 5. **Fail closed for OPEN only.** On a well field a missing budget, binding, field area, bounded
@@ -112,6 +114,8 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
 - **Water stays held on doubt.** A crashed execute nobody repeats, `publish_failed`, `expired`, provisional and above-share
   runs, and runs whose field changed wells, keep the share reduced until reconciled. No reconciliation route is added here (ADR-0046 leaves the same
   open).
+- **A held run is retried for seven days.** After that the sweep asks again only about booked or
+  verified water; a run with no accepted measurement keeps its reservation and waits for a person.
 - **Two new platform modules.** `platform_shrink_ratchet.json` lists each as a dated identity
   exception: they write the platform's own reservation tables inside its transaction.
 - **Outside this gate.** actuator-service's own `POST /v1/command` and automation rules publish

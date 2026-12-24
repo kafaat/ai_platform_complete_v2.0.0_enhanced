@@ -258,3 +258,120 @@ async def test_the_real_owner_refuses_and_the_water_returns(well):
         well.ctx["tenant"],
     )
     assert [row["state"] for row in rows] == ["cancelled", "cancelled"]
+
+
+# ── evidence the sweep refuses (ADR-0049): the water stays held, named and counted ──────────
+async def _held(well, run, reason, m3):
+    """The run books nothing, keeps its reservation, and says which measurement was refused."""
+    water = _one(await well.sweep(), run)["water_reservation"]
+    assert water["status"] == "held_measurement_refused", water
+    assert water["reservation_held"] is True and reason in water["refused_reasons"]
+    assert water["refused_m3"] == m3
+    assert water["flags"] == ["AQUIFER_MEASUREMENT_REFUSED", "AQUIFER_SETTLEMENT_REQUIRED"]
+    assert await well.states(run) == ["active", "active"]
+    used, reserved, _ = await _balance(well.ctx)
+    assert used == 0 and reserved >= 100
+    return water
+
+
+async def test_an_impossible_volume_keeps_the_reservation(well, caplog):
+    await _budget(well.ctx, "1000")
+    await well.capability(50.0)
+    run, _ = await well.irrigate(_ago(60))
+    await well.metered(_ago(62), _ago(38), 5000.0)
+    await _held(well, run, "VOLUME_EXCEEDS_HARDWARE_FLOW_LIMIT", "5000.0")
+    with caplog.at_level("WARNING"):
+        await well.tick()
+    assert any("held_measurement_refused" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_stuck_meter_is_never_zero_use(well):
+    await _budget(well.ctx, "1000")
+    opened = _ago(60)
+    run, _ = await well.irrigate(opened)
+    await well.flow(opened)
+    await well.metered(opened - 2 * MIN, opened + 22 * MIN, 0.0)
+    await _held(well, run, "METER_ZERO_WHILE_FLOW_MEASURED", "0.0")
+
+
+async def test_a_shared_meter_keeps_the_reservation(well):
+    await _budget(well.ctx, "1000")
+    valve, twin = await well.second_valve(), f"{well.meter}-b"
+    await well.add_device(twin, "water_meter", well.tenant, well.field_id, valve)
+    opened = _ago(60)
+    run, _ = await well.irrigate(opened)
+    await well.raw_command(
+        "open", opened, "device_acked", opened, device=valve, triggered_by="rule"
+    )
+    await well.raw_command(
+        "close", opened + 20 * MIN, "device_acked", opened + 20 * MIN, device=valve
+    )
+    for minute, total in ((-2, 1000.0), (22, 1090.0)):
+        for device in (well.meter, twin):
+            await well.reading("water_meter_total", total, "m3", opened + minute * MIN, device)
+    await _held(well, run, "METER_SHARED_WITH_OVERLAPPING_VALVE", "90.0")
+
+
+async def test_a_manual_irrigation_of_the_same_time_keeps_the_reservation(well):
+    await _budget(well.ctx, "1000")
+    opened = _ago(60)
+    await well.manual(opened, opened + 20 * MIN, "verified")
+    run, _ = await well.irrigate(opened)
+    await well.metered(opened - 2 * MIN, opened + 22 * MIN, 90.0)
+    await _held(well, run, "MANUAL_IRRIGATION_VERIFIED_FOR_SAME_WINDOW", "90.0")
+
+
+async def test_a_manual_irrigation_holds_a_run_that_only_waited_for_the_share(well):
+    """Verified but unbooked water (no efficiency) and a full share: then a person books it too."""
+    await _budget(well.ctx, "110")
+    await well.admin.execute(
+        "UPDATE fields SET irrigation_efficiency_pct = NULL WHERE field_id = $1", well.field_id
+    )
+    opened = _ago(60)
+    run, _ = await well.irrigate(opened)
+    await well.metered(opened - 2 * MIN, opened + 22 * MIN, 130.0)
+    water = _one(await well.sweep(), run)["water_reservation"]
+    assert water["status"] == "pending_share_exceeded"
+    await well.manual(opened, opened + 20 * MIN, "reconciled")
+    await well.admin.execute(
+        "UPDATE irrigation_water_allocations SET daily_allocation_m3 = 500, budget_version = 'v2'"
+        " WHERE tenant_id = $1",
+        well.ctx["tenant"],
+    )
+    await _held(well, run, "MANUAL_IRRIGATION_VERIFIED_FOR_SAME_WINDOW", "130.0")
+
+
+async def test_a_refused_reading_after_settlement_is_named_and_not_counted(well):
+    await _budget(well.ctx, "1000")
+    await well.capability(50.0)
+    opened = _ago(60)
+    run, _ = await well.irrigate(opened)
+    await well.flow(opened)
+    first = _one(await well.sweep(), run)["water_reservation"]
+    left = (await _balance(well.ctx))[2]
+    await well.metered(opened - 2 * MIN, opened + 22 * MIN, 5000.0)
+    late = _one(await well.sweep(), run)["water_reservation"]
+    assert late["proven_m3"] == first["proven_m3"]
+    assert late["correction"]["later_refused"] == ["VOLUME_EXCEEDS_HARDWARE_FLOW_LIMIT"]
+    assert "AUTOMATIC_USE_EXCEEDED_RESERVATION" not in late["flags"]
+    assert (await _balance(well.ctx))[2] == left, "an impossible volume was charged to the well"
+
+
+async def test_an_old_booked_run_that_still_holds_water_is_settled_once(well):
+    """No age limit: the share is raised ten days after a run used more than it."""
+    await _budget(well.ctx, "110")
+    run, _ = await well.irrigate(_ago(60))
+    await well.metered(_ago(62), _ago(38), 130.0)
+    await well.sweep()
+    assert [b["status"] for b in await well.booked(run)] == ["reconciled"]
+    later = _ago(-10 * 24 * 60)
+    items = await well.sweep(now=later)
+    assert [i["command_id"] for i in items] == [run["command_id"]], items
+    assert items[0]["water_reservation"]["status"] == "pending_share_exceeded"
+    await well.admin.execute(
+        "UPDATE irrigation_water_allocations SET daily_allocation_m3 = 200, budget_version = 'v2'"
+        " WHERE tenant_id = $1",
+        well.ctx["tenant"],
+    )
+    assert _one(await well.sweep(now=later), run)["water_reservation"]["status"] == "settled"
+    assert await well.sweep(now=later) == []
