@@ -320,6 +320,70 @@ def test_plan_state_reports_the_bound_version_for_the_live_recheck():
     assert other == {"status": "not_found"}  # tenant-scoped, no oracle
 
 
+def test_plan_state_says_what_was_approved_and_what_was_dispatched():
+    """The settlement of a dispatched run (ADR-0049) has no other source for these."""
+    from persistence import (
+        authorize_dispatch,
+        create_execution_request,
+        get_execution_plan_state,
+    )
+
+    did, rid, lin = _run(_seed())
+    plan_id = _run(_create(did, rid, lin))["execution_plan_id"]
+    state = _run(get_execution_plan_state(tenant_id=TENANT, execution_plan_id=plan_id))
+    assert state["target_zone_ids"] == ["z1"]
+    assert state["required_resources"] == [{"type": "water"}]
+    assert state["constraints"] == {"max_mm": 20}
+    assert "field_id" in state and "season_id" in state
+    assert state["dispatch_authorization_id"] is None and state["authorized_at"] is None
+    assert state["execution_request"] is None
+
+    evidence = {"policy_version": "p1", "weather_snapshot_id": "w1", "resource_snapshot_id": "r1"}
+    authorization = _run(
+        authorize_dispatch(
+            tenant_id=TENANT,
+            execution_plan_id=plan_id,
+            decision_id=did,
+            review_id=rid,
+            candidate_lineage_id=lin,
+            idempotency_key="auth-" + uuid4().hex,
+            authorized_by="authorizer",
+            payload=SimpleNamespace(
+                expected_plan_state="planned", authorization_reason=None, **evidence
+            ),
+        )
+    )
+    assert authorization["status"] == "ok", authorization
+    authorization_id = authorization["dispatch_authorization_id"]
+    command = {"device_id": "valve-1", "command": "open", "zone_id": "z1", "field_id": "z1"}
+    request = _run(
+        create_execution_request(
+            tenant_id=TENANT,
+            dispatch_authorization_id=authorization_id,
+            requested_by="requester",
+            payload=SimpleNamespace(
+                dispatch_authorization_id=authorization_id,
+                execution_plan_id=plan_id,
+                decision_id=did,
+                target_type="equipment",
+                target_id="valve-1",
+                operation_type="irrigation",
+                command_payload=command,
+                idempotency_key="exec-" + uuid4().hex,
+            ),
+        )
+    )
+    assert request["status"] == "ok", request
+    state = _run(get_execution_plan_state(tenant_id=TENANT, execution_plan_id=plan_id))
+    assert state["dispatch_authorization_id"] == authorization_id and state["authorized_at"]
+    assert state["execution_request"] == {
+        "execution_request_id": request["execution_request_id"],
+        "target_type": "equipment",
+        "target_id": "valve-1",
+        "command_payload": command,
+    }
+
+
 def test_a_legacy_approval_without_a_bound_version_cannot_be_planned():
     did, rid, lin = _run(_seed(approved_digest=None))
     res = _run(_create(did, rid, lin))
