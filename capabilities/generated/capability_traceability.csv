@@ -10,7 +10,7 @@ DEC-008,Learning attribution,decision,decision-service,1,4,1,0,1,1,83,ui
 DEC-009,Model calibration,decision,decision-service,1,23,20,1,0,9,83,mobile
 DEC-010,Model lifecycle and activation,decision,decision-service,1,11,10,0,0,7,67,"ui,mobile"
 FM-001,Tenant and organization management,farm_management,auth+field-management-service,2,36,25,1,9,8,100,
-FM-002,Farm registry,farm_management,field-management-service,1,37,25,0,20,5,83,ui
+FM-002,Farm registry,farm_management,field-management-service,1,40,25,0,20,5,83,ui
 FM-003,Field registry and boundaries,farm_management,field-management-service,1,40,25,7,20,5,100,
 FM-004,Season lifecycle,farm_management,field-management-service,1,28,25,2,14,5,100,
 FM-005,Crop and cultivar catalog,farm_management,UNASSIGNED,0,25,25,0,11,8,50,"service,ui,owner"
@@ -35,7 +35,7 @@ IRR-007,Pump and valve control,irrigation,actuator-service+sahool-platform,2,23,
 IRR-008,Execution verification,irrigation,decision-service+sahool-platform,2,0,0,0,0,0,33,"api,test,ui,mobile"
 IRR-009,Water suitability multi-hazard,irrigation,sahool-platform,1,7,14,0,0,11,67,"ui,mobile"
 IRR-010,Leaching and drainage safety,irrigation,sahool-platform,1,2,5,1,0,1,83,mobile
-OPS-001,Task management,operations,sahool-platform,1,26,21,0,17,7,83,ui
+OPS-001,Task management,operations,sahool-platform,1,35,21,0,17,7,83,ui
 OPS-002,Work orders,operations,sahool-platform,1,1,8,0,0,3,67,"ui,mobile"
 OPS-003,Scouting,operations,field-management-service,1,40,25,0,16,10,83,ui
 OPS-004,Field forms,operations,field-management-service,1,8,25,2,15,5,100,

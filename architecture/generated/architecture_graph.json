@@ -17,7 +17,7 @@
         "services/agriai-engine"
       ],
       "kind": "service",
-      "incoming": 1,
+      "incoming": 2,
       "outgoing": 1,
       "orphan": false
     },
@@ -261,7 +261,7 @@
         "services/sahool-platform"
       ],
       "kind": "service",
-      "incoming": 10,
+      "incoming": 11,
       "outgoing": 30,
       "orphan": false
     },
@@ -924,7 +924,7 @@
       ],
       "kind": "service",
       "incoming": 0,
-      "outgoing": 6,
+      "outgoing": 8,
       "orphan": false
     },
     {
@@ -2141,6 +2141,12 @@
       "source": "supervisor-agent",
       "target": "agriai-engine",
       "kind": "code-reference",
+      "evidence": "services/supervisor-agent/routers/agriai.py"
+    },
+    {
+      "source": "supervisor-agent",
+      "target": "agriai-engine",
+      "kind": "code-reference",
       "evidence": "services/supervisor-agent/skills/crop_model_skill.py"
     },
     {
@@ -2154,6 +2160,12 @@
       "target": "platform",
       "kind": "code-reference",
       "evidence": "services/supervisor-agent/main.py"
+    },
+    {
+      "source": "supervisor-agent",
+      "target": "platform",
+      "kind": "code-reference",
+      "evidence": "services/supervisor-agent/routers/agriai.py"
     },
     {
       "source": "supervisor-agent",
@@ -2249,12 +2261,12 @@
   "cycles": [],
   "summary": {
     "nodes": 114,
-    "edges": 211,
+    "edges": 213,
     "orphans": 8,
     "cycles": 0,
-    "code_edges": 59,
+    "code_edges": 61,
     "contract_edges": 12,
     "compose_edges": 140
   },
-  "content_sha256": "6129d62d3fd66bba3d0e7d790ab87c8e65faf64d52201d7634a7dcca97cdf1a2"
+  "content_sha256": "dd1f1e5bd2fb72552418a60b49b9c59e667b4df550e6c758ea8fc13a6bf27120"
 }

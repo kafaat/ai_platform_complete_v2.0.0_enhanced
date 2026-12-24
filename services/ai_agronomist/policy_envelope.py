@@ -23,12 +23,14 @@ Fail-closed contract:
   • Tool execution must additionally pass the envelope's ``allowed_tools`` allow-list —
     this *composes* with (does not replace) capability/risk/approval governance.
 
-Pure stdlib; unit-testable with plain dicts (no DB, no providers, no network).
+Unit-testable with plain dicts (no DB, no providers, no network).
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+from shared.ai.provider_contract import PROVIDER_ALIASES
 
 ENVELOPE_KEY = "ai_policy_envelope"
 ENVELOPE_VERSION = "v52"
@@ -55,6 +57,9 @@ REASON_REDACTED_REQUIRES_REDACTION = "redacted_external_requires_redaction"
 REASON_FULL_EXTERNAL_ALLOWED = "full_external_allowed"
 REASON_TOOL_NOT_ALLOWED = "tool_not_in_allowed_tools"
 REASON_AI_GENERATION_NOT_ALLOWED = "ai_generation_not_allowed"
+REASON_PROVIDER_NOT_ALLOWED = "provider_not_in_tenant_allowlist"
+REASON_MODEL_NOT_ALLOWED = "model_not_in_tenant_allowlist"
+REASON_REDACTION_UNSUPPORTED = "redaction_profile_unsupported"
 
 _REQUIRED_KEYS = ("policy_mode", "allowed_tools", "external_llm_allowed", "version")
 
@@ -86,6 +91,12 @@ def validate_envelope(envelope: Any) -> tuple[bool, str | None]:
         return False, REASON_ENVELOPE_MALFORMED
     if not isinstance(envelope.get("allowed_tools"), list):
         return False, REASON_ENVELOPE_MALFORMED
+    for key in ("allowed_providers", "allowed_models"):
+        values = envelope.get(key, [])
+        if not isinstance(values, list) or any(
+            not isinstance(item, str) or not item.strip() for item in values
+        ):
+            return False, REASON_ENVELOPE_MALFORMED
     if not str(envelope.get("version") or "").strip():
         return False, REASON_ENVELOPE_MALFORMED
     return True, None
@@ -124,7 +135,13 @@ def enforce_request(pack: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | 
     return envelope, None
 
 
-def gate_generation(envelope: dict[str, Any] | None, *, external: bool) -> dict[str, Any]:
+def gate_generation(
+    envelope: dict[str, Any] | None,
+    *,
+    external: bool,
+    provider: str | None = None,
+    model: str | None = None,
+) -> dict[str, Any]:
     """Decide whether a generation call may proceed and how.
 
     ``external`` is True when the resolved provider ships context outside the tenant
@@ -142,6 +159,15 @@ def gate_generation(envelope: dict[str, Any] | None, *, external: bool) -> dict[
     assert envelope is not None  # validated above
     if "ai_generation_allowed" in envelope and envelope["ai_generation_allowed"] is not True:
         return refusal(REASON_AI_GENERATION_NOT_ALLOWED, envelope, requires_redaction=False)
+    providers = envelope.get("allowed_providers", [])
+    if providers and (
+        provider is None
+        or provider not in {PROVIDER_ALIASES.get(name.strip().lower()) for name in providers}
+    ):
+        return refusal(REASON_PROVIDER_NOT_ALLOWED, envelope, requires_redaction=False)
+    models = envelope.get("allowed_models", [])
+    if models and model not in {name.strip() for name in models}:
+        return refusal(REASON_MODEL_NOT_ALLOWED, envelope, requires_redaction=False)
     if not external:
         return _decision(
             DECISION_ALLOWED, REASON_LOCAL_PROVIDER, envelope, requires_redaction=False
@@ -152,6 +178,8 @@ def gate_generation(envelope: dict[str, Any] | None, *, external: bool) -> dict[
     if not envelope.get("external_llm_allowed"):
         return refusal(REASON_EXTERNAL_LLM_NOT_ALLOWED, envelope, requires_redaction=False)
     if mode == POLICY_MODE_REDACTED_EXTERNAL:
+        if envelope.get("redaction_profile", "default") != "default":
+            return refusal(REASON_REDACTION_UNSUPPORTED, envelope, requires_redaction=False)
         return _decision(
             DECISION_ALLOWED, REASON_REDACTED_REQUIRES_REDACTION, envelope, requires_redaction=True
         )

@@ -235,6 +235,12 @@ WHERE to_regclass('public.scouting_task_drafts') IS NOT NULL
 SELECT format('REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.scouting_draft_replay_receipts FROM %I', :'app_role')
 WHERE to_regclass('public.scouting_draft_replay_receipts') IS NOT NULL
 \gexec
+-- v320 (ADR-0057): corrective findings, assets and as-built records are appended under RLS, never changed.
+SELECT format('REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.%I FROM %I', t.tbl, :'app_role')
+FROM (VALUES ('corrective_findings'), ('corrective_finding_events'), ('farm_assets'),
+             ('farm_asset_revisions'), ('asset_as_built_versions')) AS t(tbl)
+WHERE to_regclass('public.' || t.tbl) IS NOT NULL
+\gexec
 -- v307: the R27 owner-write, lock and lease routines run only for their dedicated caller roles.
 -- Must follow the broad GRANT above, which would otherwise hand all 51 to this role.
 SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM %I', p.oid::regprocedure, :'app_role')
