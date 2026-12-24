@@ -13,11 +13,9 @@ from typing import Annotated
 from pydantic import BaseModel, BeforeValidator, FiniteFloat, ValidationError, model_validator
 
 # The lowest application efficiency (stored/pumped, a fraction) taken as a record of a real field.
-# FAO Irrigation Water Management Training Manual 4 (Brouwer et al., 1989, Annex I) calls 20-30 %
-# poor even for a whole scheme, canal losses included, and gives 60 % for surface irrigation on the
-# field; the lowest method profile here is 55 % (flood, services/sahool-platform/api/
-# irrigation_method.py). Below 20 % the likelier reading is a typing error: "0.8" entered as a
-# percentage would pump 125 times the refill.
+# A judgement, not a published limit: it is far below the lowest method profile here, 55 % for flood
+# (services/sahool-platform/api/irrigation_method.py), so a poor field still passes. Below it the
+# likelier reading is a typing error: "0.8" entered as a percentage would pump 125 times the refill.
 MIN_APPLICATION_EFFICIENCY = 0.20
 
 
