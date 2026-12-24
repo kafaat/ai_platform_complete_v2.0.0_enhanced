@@ -49,7 +49,7 @@ def test_audit_store_keeps_only_the_last_n_records(which):
     recent = st.recent(100)
     assert [r["seq"] for r in recent] == [7, 8, 9, 10, 11]
     if which == 1:
-        assert len(st._c.lists["sahool:agent:audit"]) == 5
+        assert len(st._c.lists[S.audit_key(None)]) == 5
 
 
 @pytest.mark.parametrize("which", [0, 1])
@@ -78,9 +78,9 @@ def test_small_results_are_kept_verbatim():
 
 def test_default_cap_and_env_override(monkeypatch):
     monkeypatch.delenv("SAHOOL_AGENT_AUDIT_MAX_RECORDS", raising=False)
-    assert S.InMemoryAuditStore()._max == 10_000
+    assert S.InMemoryAuditStore()._max == 1_000
     monkeypatch.setenv("SAHOOL_AGENT_AUDIT_MAX_RECORDS", "250")
     assert S.InMemoryAuditStore()._max == 250
     for bad in ("0", "-3", "nope"):
         monkeypatch.setenv("SAHOOL_AGENT_AUDIT_MAX_RECORDS", bad)
-        assert S.InMemoryAuditStore()._max == 10_000
+        assert S.InMemoryAuditStore()._max == 1_000

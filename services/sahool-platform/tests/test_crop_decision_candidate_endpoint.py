@@ -127,6 +127,63 @@ async def test_compose_response_contract_has_no_gdd_product_key(monkeypatch):
     assert "gdd_product" not in body
 
 
+# ── ADR-0055: a submitted candidate keeps the citation of its request, or is refused ──
+_RECEIPT = "6f1f8f0e-5d0a-4c55-9d55-0000000a0055"
+
+
+@pytest.mark.asyncio
+async def test_a_submitted_candidate_carries_the_verified_receipt_it_cites(monkeypatch):
+    import api.routers.internal_service as internal
+    from fastapi import HTTPException
+
+    from shared.ai.advice_audit_receipt import AdviceReceiptRefused
+
+    monkeypatch.setenv("CROP_TWIN_DIRECT_DECISION_ENABLED", "1")
+    _patch_gdd(monkeypatch)
+    recorded, looked_up = [], []
+
+    async def fake_record(payload, tenant_id=None):
+        recorded.append(payload["decision_value"])
+        return {
+            "authoritative": True,
+            "persisted": True,
+            "decision_id": "dec_endpoint",
+            "stage": payload["stage"],
+        }
+
+    async def resolve(**scope):
+        looked_up.append(scope)
+        if scope["receipt_id"] != _RECEIPT:
+            raise AdviceReceiptRefused("ADVICE_AUDIT_RECEIPT_UNVERIFIED", "receipt_not_persisted")
+        return {"event_id": _RECEIPT}
+
+    monkeypatch.setattr(bridge, "record_decision", fake_record)
+    monkeypatch.setattr(internal, "resolve_advice_receipt", resolve)
+
+    async def submit(**over):
+        body = {**_req().model_dump(), "submit": True, **over}
+        req = CropDecisionCandidateRequest.model_validate(body)
+        return await crop_decision_candidate_endpoint(req=req, user=_USER)
+
+    for refused in (
+        {"advice_receipt_id": _RECEIPT.replace("6f", "7f")},
+        {"stage": "ai_advice:rec-1"},
+        {"created_by": "ai_agronomist"},
+    ):
+        with pytest.raises(HTTPException) as failure:
+            await submit(**refused)
+        assert failure.value.status_code == 422 and recorded == []
+        assert failure.value.detail["code"].startswith("ADVICE_AUDIT_RECEIPT_")
+
+    looked_up.clear()
+    assert (await submit(advice_receipt_id=_RECEIPT))["submitted"] is True
+    assert looked_up[0]["field_id"] == "f-1"
+    assert recorded[0]["advice_receipt_id"] == _RECEIPT
+    assert recorded[0]["advice_audit_receipt"] == {"event_id": _RECEIPT}
+    await submit()
+    assert "advice_receipt_id" not in recorded[1]
+
+
 # ── endpoint: preview vs submit ───────────────────────────────────────────────
 @pytest.mark.asyncio
 async def test_preview_writes_nothing(monkeypatch):

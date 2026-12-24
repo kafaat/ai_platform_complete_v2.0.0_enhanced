@@ -121,6 +121,7 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 58. Aquifer budget allocation (restricted role)
 59. Recommendation policy read rolls back to a savepoint (restricted role)
 60. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+61. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path
@@ -149,5 +150,10 @@ digest, otherwise the step fails (and step 46 fails rather than skips).
 
 ## What it does not cover
 
+- The real-Redis cases of `tests_v9/test_agent_audit_tenant_partition_evd03.py` start their own
+  `redis-server`. CI certifies them in the **Unit Tests** job, which installs the pinned binary and
+  sets `AGENT_AUDIT_REDIS_CERTIFICATION_REQUIRED=1`; it is not one of the steps above. Here they
+  run when the host has `redis-server` (on `PATH` or in `REDIS_SERVER_BIN`) and skip otherwise;
+  set the same switch to make a missing binary fail.
 - Load, timing or production behaviour: one small machine, DEV evidence,
   independence none.

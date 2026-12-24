@@ -523,7 +523,9 @@ async def test_model_prose_cannot_be_published_merely_because_rag_found_text(
     )
     assert result["mode"] == "evidence_only"
     assert result["tool_calls"] == generation.tool_calls
-    assert result["pending_approvals"] == generation.pending_approvals
+    # ADR-0055: an approval needs a persisted advice receipt; this event returned none.
+    assert result["pending_approvals"] == []
+    assert result["approvals_withheld"]["reason"] == "advice_receipt_not_persisted"
     if has_reference:
         assert result["guardrail_result"]["status"] == "blocked"
         assert result["guardrail_result"]["decision_validation"] == "not_executed"

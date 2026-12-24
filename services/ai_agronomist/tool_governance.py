@@ -90,6 +90,73 @@ _ZONE_GEOMETRY_LISTS = {
 }
 
 
+# SAFE-01 — a call whose arguments are not one JSON object is refused, never run with ``{}``.
+TOOL_ARGUMENTS_MALFORMED = "tool_arguments_malformed"
+# Set by the provider-native extractor when the provider's arguments could not be read.
+ARGUMENTS_MALFORMED_MARKER = "arguments_malformed"
+# A call from an answer the provider did not finish is refused whatever its arguments look like:
+# a cut-off ``{}`` or ``{"zone_count": 4}`` parses, and is still not what the model meant to send.
+TOOL_RESPONSE_INCOMPLETE = "tool_call_response_incomplete"
+RESPONSE_INCOMPLETE_MARKER = "response_incomplete"
+# No tool takes values nested deeper than a GeoJSON MultiPolygon in a list of zones. Far deeper
+# ones exhaust the recursion of the code that hashes, redacts and audits them.
+MAX_ARGUMENT_DEPTH = 32
+
+
+def _nested_too_deeply(value: Any) -> bool:
+    level = [value]
+    for _ in range(MAX_ARGUMENT_DEPTH):
+        level = [
+            child
+            for item in level
+            if isinstance(item, (dict, list))
+            for child in (item.values() if isinstance(item, dict) else item)
+            if isinstance(child, (dict, list))
+        ]
+        if not level:
+            return False
+    return True
+
+
+def _not_json_values(params: Any) -> bool:
+    """A number that is not finite. JSON has none: the approver would be shown ``null`` for it."""
+    try:
+        json.dumps(params, allow_nan=False, default=str)
+    except (TypeError, ValueError):
+        return True
+    return False
+
+
+def accepts_no_arguments(tool_name: str) -> bool:
+    """The tool is known and requires no parameter, so a call without arguments is complete."""
+    return _REQUIRED_BY_TOOL.get(tool_name) == []
+
+
+def malformed_arguments_reason(call: dict[str, Any]) -> str | None:
+    """Why a call is refused before its arguments are validated, or ``None``.
+
+    ``tool_call_response_incomplete``: the provider's answer was not complete.
+    ``tool_arguments_malformed``: the arguments are not a JSON object, are nested too deeply, or
+    hold ``NaN`` or an infinity (``1e999`` parses to one).
+
+    Two sources: the provider-native extractor marks a call whose arguments failed to parse or
+    parsed to a non-object (array, string, number), or are missing where the tool requires some
+    or the answer was cut off; and an explicit call whose
+    ``params`` key is present but is not an object (``null`` included). Only an absent ``params``
+    key means "no arguments". Both are checked before ``validate_tool_args`` so a tool with no
+    required parameters cannot run on a substituted ``{}``.
+    """
+    if call.get(RESPONSE_INCOMPLETE_MARKER):
+        return TOOL_RESPONSE_INCOMPLETE
+    if call.get(ARGUMENTS_MALFORMED_MARKER):
+        return TOOL_ARGUMENTS_MALFORMED
+    if "params" in call and not isinstance(call.get("params"), dict):
+        return TOOL_ARGUMENTS_MALFORMED
+    if _nested_too_deeply(call.get("params")) or _not_json_values(call.get("params")):
+        return TOOL_ARGUMENTS_MALFORMED
+    return None
+
+
 def validate_tool_args(tool_name: str, params: Any) -> tuple[bool, str | None]:
     """(ok, reason). Malformed/missing-required/bad-enum ⇒ (False, reason)."""
     if not isinstance(params, dict):

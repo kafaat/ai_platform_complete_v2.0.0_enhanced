@@ -5024,6 +5024,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/ai_agronomist/approval_receipts.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/ai_agronomist/circuit_breakers.py",
     "kind": "backend"
   },
@@ -5337,6 +5341,10 @@
   },
   {
     "path": "services/decision-service/tests/test_activation_gate_core_hardening.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/decision-service/tests/test_advice_receipt_gate.py",
     "kind": "tests"
   },
   {
@@ -12744,6 +12752,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_decision_advice_receipt_gate.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_decision_confidence_shape.py",
     "kind": "tests"
   },
@@ -15229,6 +15241,10 @@
   },
   {
     "path": "tests_v9/test_tls_policy.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_tool_arguments_malformed_safe01.py",
     "kind": "tests"
   },
   {

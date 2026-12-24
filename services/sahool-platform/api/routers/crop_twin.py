@@ -29,10 +29,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
+from api.api_models import KeepsUndeclaredKeys
 from api.crop_decision_bridge import submit_crop_decision_candidate
 from api.crop_twin import TwinDay, crop_twin_state
 from api.data_quality import assess_data_quality
 from api.decision_lineage import ensure_decision_id, lineage_stage
+from api.decision_service_client import cited_advice
 from api.decision_sor_mode import crop_twin_direct_decision_enabled
 from api.irrigation_method import gross_irrigation_mm, method_profile
 from api.irrigation_mpc import ForecastDay, plan_irrigation
@@ -294,7 +296,7 @@ async def compose_crop_twin(
     }
 
 
-class CropDecisionCandidateRequest(CropTwinComposeRequest):
+class CropDecisionCandidateRequest(CropTwinComposeRequest, KeepsUndeclaredKeys):
     """WX-10.6 — طلب مرشّح قرار = طلب التركيب + راية الإرسال.
 
     ``submit=False`` (افتراضيّ) ⇒ preview فقط لا كتابة. ``submit=True`` ⇒ إنشاء مرشّح
@@ -335,6 +337,10 @@ async def crop_decision_candidate_endpoint(
                 "decision center. Preview (submit=false) only."
             ),
         )
+    # ADR-0055: a submitted candidate that cites advice carries its verified receipt, or is refused.
+    advice = None
+    if req.submit:
+        advice = await cited_advice({}, user=user, field_id=req.field_id, beside=req.beside())
     st = await _compose_state(req, tenant_id=str(user.tenant_id) if user.tenant_id else None)
     twin = st["twin"]
     crop_intelligence = twin.get("crop_intelligence")
@@ -356,6 +362,7 @@ async def crop_decision_candidate_endpoint(
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             submit=req.submit,
             created_by=user.user_id,
+            advice=advice,
             # W2-02: crop identity for the AC-1 lineage (cultivar from the season's owner).
             crop=req.crop,
             cultivar_id=await _season_cultivar(user, req.season_id) if req.submit else None,

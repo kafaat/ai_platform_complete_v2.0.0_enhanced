@@ -47,6 +47,7 @@ class _MultiRoundClient:
                 {
                     "choices": [
                         {
+                            "finish_reason": "tool_calls",
                             "message": {
                                 "content": None,
                                 "tool_calls": [
@@ -59,7 +60,7 @@ class _MultiRoundClient:
                                         },
                                     }
                                 ],
-                            }
+                            },
                         }
                     ]
                 }
@@ -70,6 +71,7 @@ class _MultiRoundClient:
                 {
                     "choices": [
                         {
+                            "finish_reason": "tool_calls",
                             "message": {
                                 "content": None,
                                 "tool_calls": [
@@ -82,7 +84,7 @@ class _MultiRoundClient:
                                         },
                                     }
                                 ],
-                            }
+                            },
                         }
                     ]
                 }

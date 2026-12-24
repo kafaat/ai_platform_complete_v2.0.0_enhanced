@@ -29,6 +29,7 @@ from .ai_evidence_runtime import (
     authorize_advisor_replay,
     validate_advisor_request_scope,
 )
+from .approval import STATUS_PENDING
 from .tool_loop import APPROVAL_WRITE_UNCONFIRMED
 
 # Read all occurrences so duplicate headers cannot select an ambiguous key.
@@ -176,6 +177,29 @@ class _ReservationGate:
         )
 
 
+class AdvisorApprovalRequiresIdempotencyKey(Exception):
+    """A pending approval enters a governed workflow, so its request must be replay-safe."""
+
+
+class _UnkeyedGate:
+    """ADR-0055: an unkeyed request reads the owner projection and writes only audit records.
+
+    Passing a gate makes the runtime ask the owner for the read-only projection, as it does for
+    keyed requests, so no field-state row is written on the advisor's behalf. Tool audit records
+    and the advice event (deduplicated by the owner) pass; a pending approval, the one owner
+    record that enters a governed approval workflow, is refused: the tool loop reports it as not
+    persisted, and the caller can repeat the request with an Idempotency-Key.
+    """
+
+    def __call__(self) -> None:
+        return None
+
+    def save(self, saver: Callable[[dict[str, Any]], None], record: dict[str, Any]) -> None:
+        if record.get("status") == STATUS_PENDING and "tool_call_id" in record:
+            raise AdvisorApprovalRequiresIdempotencyKey("advisor_approval_requires_idempotency_key")
+        saver(record)
+
+
 async def run_advisor_request(
     req: AdvisorQuery,
     *,
@@ -189,7 +213,7 @@ async def run_advisor_request(
     run_advisor: Callable[[OwnerWriteGate | None], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
     if replay_keys is None:
-        return await run_advisor(None)
+        return await run_advisor(_UnkeyedGate())
 
     tenant_id = validate_advisor_request_scope(req, x_tenant_id, x_agent_token)
     user_id = require_authenticated_user(gateway_user_id)

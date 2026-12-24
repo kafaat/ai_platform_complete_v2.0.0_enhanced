@@ -33,6 +33,7 @@ import yaml
 from services.ai_agronomist import agent_stores as S
 from services.ai_agronomist import approval as AP
 from services.ai_agronomist import tool_loop as TL
+from tests_v9.advisor_receipt_support import owner_verifies, with_receipt
 from tests_v9.redis_txn_double import RedisTxnDouble
 
 pytestmark = pytest.mark.unit
@@ -335,6 +336,7 @@ def api(monkeypatch):
     monkeypatch.setenv("SAHOOL_AGENT_TOKEN", "test-agent-token-atomic")
     monkeypatch.setattr(M, "_APPROVAL_STORE", S.InMemoryApprovalStore())
     monkeypatch.setattr(M, "_AUDIT_STORE", S.InMemoryAuditStore())
+    owner_verifies(monkeypatch)
     return M, TestClient(M.app, raise_server_exceptions=False)
 
 
@@ -347,7 +349,7 @@ def test_api_round_trip_from_tool_loop_to_resume_uses_the_server_id(api):
         tenant_id="tenant-A",
         actor="ai_agronomist",
         timestamp=_TS,
-        approval_saver=M._save_pending_approval,
+        approval_saver=lambda req: M._save_pending_approval(with_receipt(req)),
     )
     rec = out["pending_approvals"][0]
     listed = client.get("/v1/approvals/pending", headers=_AUTH).json()["pending"]
@@ -367,7 +369,7 @@ def test_api_round_trip_from_tool_loop_to_resume_uses_the_server_id(api):
 
 def test_api_lost_race_is_409_and_writes_no_success_audit(api):
     M, client = api
-    rec = _pending()
+    rec = with_receipt(_pending())
     M._APPROVAL_STORE.create(rec)
     real_transition = M._APPROVAL_STORE.transition
 
@@ -383,13 +385,13 @@ def test_api_lost_race_is_409_and_writes_no_success_audit(api):
     assert resp.status_code == 409
     assert resp.json()["detail"] == "approval_state_changed"
     assert M._APPROVAL_STORE.get(rec["id"])["status"] == AP.STATUS_DENIED
-    assert M._AUDIT_STORE.recent(10) == []
+    assert M._AUDIT_STORE.recent(10, tenant_id="tenant-A") == []
 
 
 @pytest.mark.parametrize("path", ["/v1/approvals/approve", "/v1/approvals/deny"])
 def test_api_store_failure_is_503_before_any_success_audit(api, path):
     M, client = api
-    rec = _pending()
+    rec = with_receipt(_pending())
     M._APPROVAL_STORE.create(rec)
 
     def broken(*_a, **_k):
@@ -399,7 +401,7 @@ def test_api_store_failure_is_503_before_any_success_audit(api, path):
     resp = client.post(path, json={"approval": {"id": rec["id"]}}, headers=_AUTH)
     assert resp.status_code == 503
     assert resp.json()["detail"] == "approval_store_unavailable"
-    assert M._AUDIT_STORE.recent(10) == []
+    assert M._AUDIT_STORE.recent(10, tenant_id="tenant-A") == []
 
 
 # ── compose: the ACL grants exactly what agent_stores.py calls ───────────────
@@ -413,6 +415,7 @@ _METHOD_COMMANDS = {
     "smembers": {"smembers"},
     "rpush": {"rpush"},
     "ltrim": {"ltrim"},
+    "expire": {"expire"},
     "lrange": {"lrange"},
     "watch": {"watch"},
     "unwatch": {"unwatch"},
@@ -471,6 +474,12 @@ def _commands_called_by_agent_stores() -> set[str]:
     return used
 
 
+def _granted(rules: list[str]) -> set[str]:
+    """Commands granted by the root rules or by a selector such as ``(+expire ~prefix:*)``."""
+    tokens = [token for rule in rules for token in rule.strip("()").split()]
+    return {token[1:] for token in tokens if token.startswith("+")}
+
+
 def _agent_acl_rules() -> list[str]:
     """The ``sahool-ai-agronomist`` ACL rules, on whichever Redis server defines the user."""
     for server in ("sahool-redis-state", "sahool-redis"):
@@ -497,7 +506,7 @@ def _compose_user_rules(server: str, user: str) -> list[str] | None:
 def test_every_redis_command_agent_stores_calls_is_granted_to_the_compose_user():
     used = _commands_called_by_agent_stores()
     assert {"ltrim", "watch", "multi", "exec", "set", "get"} <= used, used
-    granted = {r[1:] for r in _agent_acl_rules() if r.startswith("+")}
+    granted = _granted(_agent_acl_rules())
     assert used - granted == set(), f"called but not granted (NOPERM in compose): {used - granted}"
     assert granted - used == set(), f"granted but never called: {granted - used}"
     assert not {"eval", "evalsha"} & granted
@@ -510,10 +519,10 @@ def test_commands_seen_by_the_double_are_granted_too():
         audit.append({"seq": i})
     assert [r["seq"] for r in audit.recent(5)] == [1, 2]
     rules = _agent_acl_rules()
-    granted = {r[1:] for r in rules if r.startswith("+")}
+    granted = _granted(rules)
     assert set(server.commands) - granted == set(), set(server.commands) - granted
     store = S.RedisApprovalStore(server)
-    rec = _pending()
+    rec = with_receipt(_pending())
     store.create(rec)
     store.list_pending()
     store.transition(rec["id"], "tenant-B", AP.STATUS_PENDING, rec)  # refused: UNWATCH path

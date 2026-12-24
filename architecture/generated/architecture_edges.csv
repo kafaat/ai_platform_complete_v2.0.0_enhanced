@@ -4,6 +4,7 @@ agriai-engine,soil-service,shared-contract,services/agriai-engine/agronomic_cont
 ai-agronomist,knowledge-graph,code-reference,services/ai_agronomist/ai_evidence_runtime.py
 ai-agronomist,knowledge-graph,code-reference,services/ai_agronomist/main.py
 ai-agronomist,platform,code-reference,services/ai_agronomist/ai_evidence_runtime.py
+ai-agronomist,platform,code-reference,services/ai_agronomist/approval_receipts.py
 decision-service,soil-service,shared-contract,services/decision-service/agronomic_context/point_in_time.py
 decision-service,soil-service,shared-contract,services/decision-service/main.py
 decision-service,soil-service,shared-contract,services/decision-service/persistence.py

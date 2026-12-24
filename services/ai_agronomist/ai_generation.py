@@ -32,9 +32,9 @@ import httpx
 from shared.ai import tool_schema as agent_tool_schema
 
 try:  # package import in service runtime / pytest normal path
-    from . import tool_loop
+    from . import tool_governance, tool_loop
 except ImportError:  # direct spec import used by legacy unit guards
-    from services.ai_agronomist import tool_loop  # type: ignore
+    from services.ai_agronomist import tool_governance, tool_loop  # type: ignore
 
 logger = logging.getLogger("ai_agronomist.generation")
 
@@ -928,9 +928,77 @@ def _build_native_tool_result_payload(
     return payload
 
 
+def _not_json(constant: str) -> None:
+    raise ValueError(f"{constant} is not JSON")
+
+
+def _object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("a key is given twice")
+    return value
+
+
+def _parse_provider_arguments(
+    arguments: Any, *, tool: str, complete: bool
+) -> dict[str, Any] | None:
+    """The provider's tool arguments as one JSON object, or ``None`` when they are not one.
+
+    Invalid JSON, an array, a string or a number is ``None``: the call is then refused by the
+    governed loop (SAFE-01), never run on a substituted ``{}``. So is text with ``NaN`` or
+    ``Infinity`` (not JSON, although Python's parser takes them), with a key given twice (Python
+    would keep the last one), or nested so deeply that the parser gives up (``RecursionError``).
+    No arguments at all (absent, ``null`` or blank) is ``{}`` only when ``tool`` requires none and
+    the provider's answer is ``complete``; a cut-off answer may have lost them.
+    """
+    if isinstance(arguments, str) and arguments.strip():
+        try:
+            arguments = json.loads(
+                arguments,
+                parse_constant=_not_json,
+                object_pairs_hook=_object_without_duplicates,
+            )
+        except (ValueError, RecursionError):
+            return None
+    elif isinstance(arguments, str):
+        arguments = None
+    if arguments is None and complete and tool_governance.accepts_no_arguments(tool):
+        return {}
+    return arguments if isinstance(arguments, dict) else None
+
+
+def _provider_call(
+    call_id: Any, name: str, params: dict[str, Any] | None, *, complete: bool
+) -> dict[str, Any]:
+    call: dict[str, Any] = {"id": call_id, "tool": name, "params": params or {}}
+    if params is None:
+        call[tool_governance.ARGUMENTS_MALFORMED_MARKER] = True
+    if not complete:
+        call[tool_governance.RESPONSE_INCOMPLETE_MARKER] = True
+    return call
+
+
+# The finish reasons with which each wire format ends an answer that may carry tool calls. Every
+# other one (a cut-off, a filter, an unknown word, null, none at all) leaves the calls unproven.
+_COMPLETE_FINISH_REASONS = frozenset({"tool_calls", "stop"})  # openai_chat
+_COMPLETE_STOP_REASONS = frozenset({"tool_use", "end_turn"})  # messages
+
+
+def _answer_is_complete(cfg: GenConfig, data: dict[str, Any]) -> bool:
+    if cfg.wire_format != "openai_chat":
+        reason, known = data.get("stop_reason"), _COMPLETE_STOP_REASONS
+    else:
+        try:
+            reason, known = data["choices"][0].get("finish_reason"), _COMPLETE_FINISH_REASONS
+        except (AttributeError, IndexError, KeyError, TypeError):
+            return False
+    return isinstance(reason, str) and reason.strip().lower() in known
+
+
 def _extract_provider_tool_calls(cfg: GenConfig, data: dict[str, Any]) -> list[dict[str, Any]]:
     """Parse provider-native tool calls into SAHOOL's internal {tool, params, id} shape."""
     calls: list[dict[str, Any]] = []
+    complete = _answer_is_complete(cfg, data)
     try:
         if cfg.wire_format == "openai_chat":
             raw_calls = data["choices"][0].get("message", {}).get("tool_calls") or []
@@ -939,32 +1007,22 @@ def _extract_provider_tool_calls(cfg: GenConfig, data: dict[str, Any]) -> list[d
                 name = str(fn.get("name") or "")
                 if not name:
                     continue
-                args = fn.get("arguments") or {}
-                if isinstance(args, str):
-                    try:
-                        args = json.loads(args or "{}")
-                    except Exception:
-                        args = {}
-                calls.append(
-                    {
-                        "id": raw.get("id"),
-                        "tool": name,
-                        "params": args if isinstance(args, dict) else {},
-                    }
+                params = _parse_provider_arguments(
+                    fn.get("arguments"), tool=name, complete=complete
                 )
+                calls.append(_provider_call(raw.get("id"), name, params, complete=complete))
             return calls
         for block in data.get("content") or []:
             if isinstance(block, dict) and block.get("type") == "tool_use":
-                calls.append(
-                    {
-                        "id": block.get("id"),
-                        "tool": str(block.get("name") or ""),
-                        "params": block.get("input")
-                        if isinstance(block.get("input"), dict)
-                        else {},
-                    }
-                )
-    except Exception:
+                name = str(block.get("name") or "")
+                value = block.get("input")
+                if isinstance(value, str) and value.strip():
+                    params = None  # this format sends an object, never JSON text
+                else:
+                    params = _parse_provider_arguments(value, tool=name, complete=complete)
+                calls.append(_provider_call(block.get("id"), name, params, complete=complete))
+    except Exception as exc:  # noqa: BLE001 — an unreadable list of calls runs none of them
+        logger.warning("tool calls of %s were unreadable: %s", cfg.provider, type(exc).__name__)
         return []
     return [c for c in calls if c.get("tool")]
 
@@ -1177,6 +1235,16 @@ async def generate(
         stop_reason = "deadline_exceeded"
     except Exception as e:  # noqa: BLE001 — أيّ فشل ⇒ سقوط آمن إلى الأدلّة
         logger.warning("تعذّر التوليد عبر %s: %s", cfg.provider, type(e).__name__)
+        if isinstance(e, RecursionError) and tools and tenant_id:
+            # The answer is nested deeper than the parser goes: a call in it has no readable name.
+            tool_loop.audit_unreadable_answer(
+                audit_saver,
+                tenant_id=tenant_id,
+                actor=actor,
+                timestamp=timestamp or "provider-native",
+                provider=cfg.provider,
+                model=cfg.model,
+            )
         text = ""
         stop_reason = "provider_error"
     if not text and not tool_results and not pending_approvals:

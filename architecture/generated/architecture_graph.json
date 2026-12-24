@@ -28,7 +28,7 @@
       ],
       "kind": "service",
       "incoming": 1,
-      "outgoing": 3,
+      "outgoing": 4,
       "orphan": false
     },
     {
@@ -261,7 +261,7 @@
         "services/sahool-platform"
       ],
       "kind": "service",
-      "incoming": 9,
+      "incoming": 10,
       "outgoing": 30,
       "orphan": false
     },
@@ -1008,6 +1008,12 @@
       "target": "platform",
       "kind": "code-reference",
       "evidence": "services/ai_agronomist/ai_evidence_runtime.py"
+    },
+    {
+      "source": "ai-agronomist",
+      "target": "platform",
+      "kind": "code-reference",
+      "evidence": "services/ai_agronomist/approval_receipts.py"
     },
     {
       "source": "decision-service",
@@ -2243,12 +2249,12 @@
   "cycles": [],
   "summary": {
     "nodes": 114,
-    "edges": 210,
+    "edges": 211,
     "orphans": 8,
     "cycles": 0,
-    "code_edges": 58,
+    "code_edges": 59,
     "contract_edges": 12,
     "compose_edges": 140
   },
-  "content_sha256": "e9753fc68b7ab58eda602aa3ea80560d0fe54f50d25a7006e9fc88ad19722a82"
+  "content_sha256": "6129d62d3fd66bba3d0e7d790ab87c8e65faf64d52201d7634a7dcca97cdf1a2"
 }

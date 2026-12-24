@@ -354,17 +354,35 @@ async def test_owner_rejects_cross_tenant_field_before_validation_or_event(monke
     emit.assert_not_awaited()
 
 
+class _ReceiptConn:
+    """Answers the ADR-0055 receipt lookup: nothing before the emit, the event after it."""
+
+    def __init__(self, emitted):
+        self.emitted = emitted
+
+    async def execute(self, *_args):
+        return None
+
+    async def fetchrow(self, *_args):
+        if not self.emitted.await_count:
+            return None
+        return {
+            "event_id": "00000000-0000-0000-0000-0000000000e1",
+            "advisory_validation": self.emitted.call_args.args[-1]["advisory_validation"],
+        }
+
+
 async def test_owner_records_only_validated_receipt_not_raw_model_prose(monkeypatch):
     module = owner(monkeypatch)
+    emit = AsyncMock(return_value=True)
 
     @asynccontextmanager
     async def connection(_):
-        yield object()
+        yield _ReceiptConn(emit)
 
     monkeypatch.setattr(module.platform_runtime, "tenant_connection", connection)
     monkeypatch.setattr(module.platform_runtime, "_assert_field_in_tenant", AsyncMock())
     monkeypatch.setattr(module, "_compose_canonical", AsyncMock(return_value=state()))
-    emit = AsyncMock(return_value=True)
     monkeypatch.setattr(module.platform_runtime, "_emit_domain_event", emit)
     text = json.dumps(document(state()))
     ids = [f"kg:{i}" for i in range(20)] + [
@@ -378,6 +396,7 @@ async def test_owner_records_only_validated_receipt_not_raw_model_prose(monkeypa
         req, request=Request({"type": "http", "method": "POST", "headers": []})
     )
     assert result["persisted"] is True
+    assert result["receipt_id"] == "00000000-0000-0000-0000-0000000000e1"
     assert result["advisory_validation"]["status"] == "verified"
     payload = emit.call_args.args[-1]
     assert payload["evidence_ids"] == ids
