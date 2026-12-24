@@ -1005,6 +1005,26 @@
       "tracking": "CALIBRATION-REVIEW-AND-FIELD-RAW-ACTIVATION-HAVE-NO-UI-01",
       "expiry": "2027-01-31",
       "temporary": true
+    },
+    {
+      "endpoint": "/api/v1/irrigation/water-sources/{source_id}/quality-samples",
+      "methods": [
+        "post@services/sahool-platform/api/routers/irrigation.py"
+      ],
+      "reason": "WAT-11 (2026-12-23): the authorized writer of observed irrigation water quality (EC, pH, SAR, chloride, boron, Na/Ca/Mg) for a canonical water source. The server path is new in this change; no screen records a laboratory result yet. Declared UI debt rather than claimed coverage; the binding reader and salinity gate consume what it writes.",
+      "audience": "agronomist",
+      "reason_category": "backlog-ui",
+      "priority": "medium",
+      "ui_effort": "panel",
+      "ui_surface_hint": "host:frontend/src/sections (water source detail)",
+      "criticality": "informational",
+      "importance": 40,
+      "importance_tier": "P2-متوسّط",
+      "intended_consumer": "human",
+      "owner": "sahool-platform",
+      "tracking": "WAT-11-WATER-QUALITY-ENTRY-UI",
+      "expiry": "2027-03-31",
+      "temporary": true
     }
   ]
 }

@@ -31,8 +31,8 @@
     "package": "pyjwt",
     "version_count": 2,
     "versions": "2.15.0, 2.15.1",
-    "services": "2.15.0=>ai_agronomist,auth,decision-service,knowledge-graph,local-ai-rag,odoo-bridge,rag-retrieval,raster-service,sahool-platform,tts-service,video-processor; 2.15.1=>realtime-agent,realtime-session",
-    "files": "services/ai_agronomist/requirements.txt:14; services/auth/requirements.txt:7; services/decision-service/requirements.txt:18; services/knowledge-graph/requirements.txt:5; services/local-ai-rag/requirements.txt:16; services/odoo-bridge/requirements.txt:7; services/rag-retrieval/requirements.txt:4; services/raster-service/requirements.txt:9; services/realtime-agent/requirements.txt:6; services/realtime-session/requirements.txt:6; services/sahool-platform/api/requirements.txt:9; services/tts-service/requirements.txt:6; services/video-processor/requirements.txt:10"
+    "services": "2.15.0=>ai_agronomist,auth,decision-service,knowledge-graph,local-ai-rag,odoo-bridge,rag-retrieval,raster-service,sahool-platform,soil-service,tts-service,video-processor; 2.15.1=>realtime-agent,realtime-session",
+    "files": "services/ai_agronomist/requirements.txt:14; services/auth/requirements.txt:7; services/decision-service/requirements.txt:18; services/knowledge-graph/requirements.txt:5; services/local-ai-rag/requirements.txt:16; services/odoo-bridge/requirements.txt:7; services/rag-retrieval/requirements.txt:4; services/raster-service/requirements.txt:9; services/realtime-agent/requirements.txt:6; services/realtime-session/requirements.txt:6; services/sahool-platform/api/requirements.txt:9; services/soil-service/requirements.txt:8; services/tts-service/requirements.txt:6; services/video-processor/requirements.txt:10"
   },
   {
     "package": "pyyaml",

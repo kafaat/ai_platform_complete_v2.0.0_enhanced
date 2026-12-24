@@ -12,14 +12,90 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 SCHEMA_VERSION = "canonical_as_applied_irrigation.v1"
 PRODUCT_VERSION = "as-applied-irrigation/1.1.0"
 REQUIRED_OBSERVATION_TYPES = {"flow", "pressure", "runtime", "position"}
+# A cumulative water-meter totalizer reading (m3). Not required by the swept-controller
+# profile; it is what makes a fixed-block (valve) run's volume a measurement (v316).
+METER_OBSERVATION_TYPE = "meter_volume"
+ALLOWED_OBSERVATION_TYPES = REQUIRED_OBSERVATION_TYPES | {METER_OBSERVATION_TYPE}
 TERMINAL_RECEIPT_STATES = {"completed", "stopped", "failed", "cancelled"}
+START_RECEIPT_STATES = {"accepted", "running"}
+
+# ── Applied-volume quality (APPLIED-IRRIGATION-NEVER-MEASURED-01, ADR-0049) ──
+# The same vocabulary the manual confirm uses (#2004: measured_meter is a meter reading), with
+# the owner's three levels for the automatic path. Only the first two may enter the ledger or a
+# settlement; an estimate is never labelled, booked or settled as measured.
+VOLUME_QUALITY_MEASURED = "measured_meter"  # meter totalizer delta across the confirmed interval
+VOLUME_QUALITY_DERIVED = "derived_flow_time"  # measured flow x device-confirmed open interval
+VOLUME_QUALITY_PROVISIONAL = "estimated_provisional"  # planned/unconfirmed: never booked
+LEDGER_ELIGIBLE_VOLUME_QUALITIES = frozenset({VOLUME_QUALITY_MEASURED, VOLUME_QUALITY_DERIVED})
+
+PROFILE_SWEPT_CONTROLLER = "swept_controller"
+PROFILE_FIXED_BLOCK_VALVE = "fixed_block_valve"
+APPLICATION_PROFILES = frozenset({PROFILE_SWEPT_CONTROLLER, PROFILE_FIXED_BLOCK_VALVE})
+
+# Meter vs flow x time beyond this relative gap is a conflict: the meter wins and the conflict is
+# named, never averaged. Same +/-15 % as the manual deviation and the controller variance gates.
+# The base is the METER (|meter - flow x time| / meter): the meter is the measurement the other
+# is checked against, so 100 m3 metered vs 117.5 by flow is a 17.5 % conflict, not 14.9 %.
+METER_FLOW_CONFLICT_TOLERANCE = 0.15
+# A bracketing meter reading must lie this close to the confirmed open (before it) and close
+# (after it). Hours-away readings bracket other water (an earlier or later run, a leak).
+METER_BRACKET_TOLERANCE_MINUTES = 10
+# flow x time needs at least this many samples in EACH half of the confirmed interval (the
+# midpoint belongs to the second half): one sample, or samples bunched in one part of the run,
+# extrapolated across it is not a measurement.
+FLOW_MIN_SAMPLES_PER_HALF = 2
+
+# Explicit unit tables. A bare "gal" is refused: US and imperial gallons differ by 20 %.
+_VOLUME_UNIT_TO_M3 = {
+    "m3": 1.0,
+    "m^3": 1.0,
+    "l": 0.001,
+    "litre": 0.001,
+    "liter": 0.001,
+    "gal_us": 0.003785411784,
+    "gal_imp": 0.00454609,
+}
+_FLOW_UNIT_TO_LPS = {
+    "lps": 1.0,
+    "l/s": 1.0,
+    "m3/h": 1000.0 / 3600.0,
+    "m3_h": 1000.0 / 3600.0,
+    "gpm_us": 3.785411784 / 60.0,
+    "gpm_imp": 4.54609 / 60.0,
+}
+_AMBIGUOUS_UNITS = {"gal", "gallon", "gallons", "gpm"}
+
+
+def _unit_factor(unit: Any, table: dict[str, float], kind: str) -> float:
+    key = str(unit or "").strip().lower()
+    if key in _AMBIGUOUS_UNITS:
+        raise ValueError(f"{kind}_UNIT_AMBIGUOUS:{key}")
+    if key not in table:
+        raise ValueError(f"{kind}_UNIT_UNKNOWN:{key or '-'}")
+    return table[key]
+
+
+def meter_volume_to_m3(value: Any, unit: Any) -> float:
+    """A totalizer reading in m3; an unknown or ambiguous unit is refused, never guessed."""
+    number = _finite(value)
+    if number is None or number < 0:
+        raise ValueError("METER_VOLUME_VALUE_INVALID")
+    return number * _unit_factor(unit, _VOLUME_UNIT_TO_M3, "METER_VOLUME")
+
+
+def flow_rate_to_lps(value: Any, unit: Any) -> float:
+    """A flow rate in L/s; an unknown or ambiguous unit is refused, never guessed."""
+    number = _finite(value)
+    if number is None or number < 0:
+        raise ValueError("FLOW_RATE_VALUE_INVALID")
+    return number * _unit_factor(unit, _FLOW_UNIT_TO_LPS, "FLOW_RATE")
 
 
 def _digest(payload: Any) -> str:
@@ -65,6 +141,9 @@ class AuthorizedIrrigationPlan:
     commissioning_certification_digest: str
     decision_content_digest: str
     plan_digest: str
+    # How the run's as-applied truth is built (v316). The swept-controller default keeps every
+    # M2.11 plan digest unchanged; another profile is digest-bound.
+    application_profile: str = PROFILE_SWEPT_CONTROLLER
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -146,6 +225,13 @@ class CanonicalAsAppliedIrrigationTruth:
     blocking_reasons: list[str]
     limitations: list[str]
     as_applied_digest: str
+    # How the applied volume is known (VOLUME_QUALITY_*). Digest-bound; persisted in the truth
+    # snapshot, so consumers can tell a measurement from a derivation and an estimate.
+    volume_quality: str = VOLUME_QUALITY_PROVISIONAL
+    # Only for a provisional truth: the planned volume the run is assumed to have applied until a
+    # measurement arrives. Never booked, never settled; actual_volume_m3 stays None.
+    provisional_volume_m3: float | None = None
+    measurement: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -169,6 +255,7 @@ def build_authorized_irrigation_plan(
     irrigation_capability_digest: str,
     commissioning_certification_digest: str,
     decision_content_digest: str,
+    application_profile: str = PROFILE_SWEPT_CONTROLLER,
 ) -> AuthorizedIrrigationPlan:
     start, end = _utc(planned_start_at), _utc(planned_end_at)
     if end <= start:
@@ -201,7 +288,16 @@ def build_authorized_irrigation_plan(
         "commissioning_certification_digest": commissioning_certification_digest,
         "decision_content_digest": decision_content_digest,
     }
-    return AuthorizedIrrigationPlan(**payload, plan_digest=_digest(payload))
+    if application_profile not in APPLICATION_PROFILES:
+        raise ValueError("APPLICATION_PROFILE_INVALID")
+    digested = (
+        payload
+        if application_profile == PROFILE_SWEPT_CONTROLLER
+        else {**payload, "application_profile": application_profile}
+    )
+    return AuthorizedIrrigationPlan(
+        **payload, plan_digest=_digest(digested), application_profile=application_profile
+    )
 
 
 def build_execution_receipt(
@@ -255,7 +351,7 @@ def build_as_applied_observation(
     source_message_id: str,
     payload_digest: str,
 ) -> AsAppliedObservation:
-    if observation_type not in REQUIRED_OBSERVATION_TYPES:
+    if observation_type not in ALLOWED_OBSERVATION_TYPES:
         raise ValueError("UNSUPPORTED_AS_APPLIED_OBSERVATION_TYPE")
     number = _finite(value)
     if number is None or number < 0:
@@ -264,7 +360,13 @@ def build_as_applied_observation(
         raise ValueError("INVALID_AS_APPLIED_OBSERVATION_IDENTITY")
     if len(payload_digest) != 64:
         raise ValueError("OBSERVATION_PAYLOAD_DIGEST_REQUIRED")
-    expected_units = {"flow": "lps", "pressure": "bar", "runtime": "minutes", "position": "percent"}
+    expected_units = {
+        "flow": "lps",
+        "pressure": "bar",
+        "runtime": "minutes",
+        "position": "percent",
+        METER_OBSERVATION_TYPE: "m3",
+    }
     if unit != expected_units[observation_type]:
         raise ValueError("AS_APPLIED_OBSERVATION_UNIT_MISMATCH")
     if observation_type == "position" and number > 100:
@@ -339,7 +441,7 @@ def build_canonical_as_applied_irrigation_truth(
     if final_receipt and final_receipt.state != "completed":
         blockers.append(f"EXECUTION_{final_receipt.state.upper()}")
 
-    by_type: dict[str, list[AsAppliedObservation]] = {k: [] for k in REQUIRED_OBSERVATION_TYPES}
+    by_type: dict[str, list[AsAppliedObservation]] = {k: [] for k in ALLOWED_OBSERVATION_TYPES}
     for item in valid_observations:
         by_type[item.observation_type].append(item)
     for kind in sorted(REQUIRED_OBSERVATION_TYPES):
@@ -419,6 +521,9 @@ def build_canonical_as_applied_irrigation_truth(
         blockers.append("AS_APPLIED_DEPTH_OR_VOLUME_UNDETERMINED")
     blockers = sorted(set(blockers))
     verified = not blockers
+    volume_quality = (
+        VOLUME_QUALITY_DERIVED if actual_volume is not None else VOLUME_QUALITY_PROVISIONAL
+    )
     source_lineage = {
         "plan_digest": plan.plan_digest,
         "decision_content_digest": plan.decision_content_digest,
@@ -456,6 +561,7 @@ def build_canonical_as_applied_irrigation_truth(
         "source_observation_digests": sorted(o.observation_digest for o in valid_observations),
         "source_lineage": source_lineage,
         "blocking_reasons": blockers,
+        "volume_quality": volume_quality,
     }
     return CanonicalAsAppliedIrrigationTruth(
         schema_version=SCHEMA_VERSION,
@@ -493,6 +599,319 @@ def build_canonical_as_applied_irrigation_truth(
         blocking_reasons=blockers,
         limitations=limitations,
         as_applied_digest=_digest(payload),
+        volume_quality=volume_quality,
+        provisional_volume_m3=None if actual_volume is not None else plan.planned_volume_m3,
+    )
+
+
+def observation_series(observation: AsAppliedObservation) -> str:
+    """The device a reading came from (``plan|device|sensor|instant|value`` source ids)."""
+    parts = str(observation.source_message_id).split("|")
+    return parts[1] if len(parts) >= 3 and parts[1] else UNIDENTIFIED_SERIES
+
+
+#: A reading whose source device cannot be read from its identity: it may be any meter, so it is
+#: never part of a measured series.
+UNIDENTIFIED_SERIES = ""
+
+
+def meter_interval_volume(
+    readings: list[tuple[str, datetime, float]],
+    start: datetime,
+    end: datetime,
+    *,
+    other_intervals: list[tuple[datetime, datetime]] = (),
+    bracket_tolerance_minutes: float = METER_BRACKET_TOLERANCE_MINUTES,
+) -> dict[str, Any]:
+    """Meter consumption over ``[start, end]`` from cumulative totalizer readings (m3) — pure.
+
+    ``readings`` are ``(series, at, m3)``; one series is one meter. More than one series is
+    ambiguous (unreliable): two meters are never merged into one series nor added together.
+    The start reading is the latest within ``bracket_tolerance_minutes`` before ``start``, the
+    end reading the earliest within it after ``end``. The bracket must not overlap another run
+    of the same actuator (``other_intervals``): such a delta holds that run's water too, so it
+    would be booked twice. A reading lower than the one before it is a reset/rollover: the
+    interval is unreliable with the reason, never a negative consumption. Two different values at
+    one instant inside the bracket are a conflict and make it unreliable too.
+    """
+    from datetime import timedelta
+
+    out: dict[str, Any] = {
+        "volume_m3": None,
+        "reliable": False,
+        "reasons": [],
+        "resets": [],
+        "start_reading": None,
+        "end_reading": None,
+    }
+    series = sorted({key for key, _at, _v in readings})
+    if UNIDENTIFIED_SERIES in series:
+        out["reasons"].append("METER_SERIES_UNIDENTIFIED")
+        return out
+    if len(series) > 1:
+        out["reasons"].append("METER_SERIES_AMBIGUOUS")
+        out["series"] = series
+        return out
+    by_time: dict[datetime, set[float]] = {}
+    for _key, at, value in readings:
+        by_time.setdefault(at, set()).add(float(value))
+    conflicting = sorted(at for at, values in by_time.items() if len(values) > 1)
+    ordered = sorted((at, next(iter(v))) for at, v in by_time.items() if len(v) == 1)
+    tolerance = timedelta(minutes=bracket_tolerance_minutes)
+    before = [r for r in ordered if start - tolerance <= r[0] <= start]
+    after = [r for r in ordered if end <= r[0] <= end + tolerance]
+    if not before:
+        out["reasons"].append("METER_START_READING_REQUIRED")
+    if not after:
+        out["reasons"].append("METER_END_READING_REQUIRED")
+    if not before or not after:
+        return out
+    first, last = before[-1], after[0]
+    out["start_reading"] = {"at": first[0].isoformat(), "m3": first[1]}
+    out["end_reading"] = {"at": last[0].isoformat(), "m3": last[1]}
+    if any(o_start < last[0] and o_end > first[0] for o_start, o_end in other_intervals):
+        out["reasons"].append("METER_BRACKET_SPANS_ANOTHER_RUN")
+    inside = [at.isoformat() for at in conflicting if first[0] <= at <= last[0]]
+    if inside:
+        out["reasons"].append("METER_READINGS_CONFLICT_SAME_INSTANT")
+        out["conflicting_instants"] = inside
+    window = [r for r in ordered if first[0] <= r[0] <= last[0]]
+    total = 0.0
+    for (_t0, v0), (t1, v1) in zip(window, window[1:], strict=False):
+        if v1 < v0:
+            out["resets"].append({"at": t1.isoformat(), "from_m3": v0, "to_m3": v1})
+        else:
+            total += v1 - v0
+    if out["resets"]:
+        out["reasons"].append("METER_RESET_IN_INTERVAL")
+    if not out["reasons"]:
+        out["volume_m3"] = total
+        out["reliable"] = True
+    return out
+
+
+def build_fixed_block_as_applied_truth(
+    *,
+    plan: AuthorizedIrrigationPlan,
+    receipts: list[IrrigationExecutionReceipt],
+    observations: list[AsAppliedObservation],
+    now: str | datetime,
+    conflict_tolerance: float = METER_FLOW_CONFLICT_TOLERANCE,
+    other_run_intervals: list[tuple[datetime, datetime]] = (),
+) -> CanonicalAsAppliedIrrigationTruth:
+    """As-applied truth of an automatic fixed-block (valve) run — pure.
+
+    The open interval is bounded by DEVICE-CONFIRMED receipts (a signed device ack of the OPEN
+    and of the CLOSE); a planned duration or a local auto-close nobody reported does not bound
+    it. Quality, strongest first:
+
+    * ``measured_meter`` — the meter totalizer delta across the confirmed interval;
+    * ``derived_flow_time`` — mean measured flow inside the interval x its confirmed length;
+    * ``estimated_provisional`` — anything less: ``actual_volume_m3`` stays None, the planned
+      volume is carried as ``provisional_volume_m3`` and the truth is never ledger-eligible.
+
+    Meter and flow x time disagreeing beyond ``conflict_tolerance`` keeps the meter and names
+    the conflict. An overrun above the plan is recorded and surfaced, not blocked: the water was
+    applied, and hiding it would understate use. The irrigated area is the plan's block area
+    (a valve wets a fixed block), stated as a limitation, so depth = volume / area.
+    """
+    current = _utc(now)
+    blockers: list[str] = []
+    limitations: list[str] = ["AREA_IS_PLANNED_BLOCK_AREA"]
+
+    def identity_matches(item: Any) -> bool:
+        return all(
+            getattr(item, k) == getattr(plan, k)
+            for k in ("tenant_id", "field_id", "machine_id", "controller_id", "execution_plan_id")
+        )
+
+    valid_receipts = [r for r in receipts if identity_matches(r)]
+    if len(valid_receipts) != len(receipts):
+        blockers.append("EXECUTION_RECEIPT_IDENTITY_MISMATCH")
+    valid_observations = [o for o in observations if identity_matches(o)]
+    if len(valid_observations) != len(observations):
+        blockers.append("AS_APPLIED_OBSERVATION_IDENTITY_MISMATCH")
+    for item in [*valid_receipts, *valid_observations]:
+        if _utc(item.observed_at) > current:
+            blockers.append("AS_APPLIED_EVIDENCE_IN_FUTURE")
+
+    starts = [_utc(r.observed_at) for r in valid_receipts if r.state in START_RECEIPT_STATES]
+    terminal = [r for r in valid_receipts if r.state in TERMINAL_RECEIPT_STATES]
+    actual_start = min(starts) if starts else None
+    final_receipt = max(terminal, key=lambda r: _utc(r.observed_at)) if terminal else None
+    actual_end = _utc(final_receipt.observed_at) if final_receipt else None
+    if actual_start is None:
+        blockers.append("OPEN_NOT_DEVICE_CONFIRMED")
+    if final_receipt is None:
+        # The firmware's local auto-close is broadcast on the mesh only, so a run that ended on
+        # its timer has no confirmed end: its interval (and any volume over it) is unknown.
+        blockers.append("CLOSE_NOT_DEVICE_CONFIRMED")
+    elif final_receipt.state != "completed":
+        blockers.append(f"EXECUTION_{final_receipt.state.upper()}")
+    interval_ok = actual_start is not None and actual_end is not None
+    if interval_ok and actual_end <= actual_start:
+        blockers.append("EXECUTION_RECEIPT_WINDOW_INVALID")
+        interval_ok = False
+    runtime_minutes = (actual_end - actual_start).total_seconds() / 60.0 if interval_ok else None
+
+    meter = {"reliable": False, "reasons": ["METER_NOT_EVALUATED"], "volume_m3": None}
+    flow_values: list[float] = []
+    if interval_ok:
+        meter = meter_interval_volume(
+            [
+                (observation_series(o), _utc(o.observed_at), o.value)
+                for o in valid_observations
+                if o.observation_type == METER_OBSERVATION_TYPE
+            ],
+            actual_start,
+            actual_end,
+            other_intervals=[(_utc(a), _utc(b)) for a, b in other_run_intervals],
+        )
+        flows = [
+            o
+            for o in valid_observations
+            if o.observation_type == "flow" and actual_start <= _utc(o.observed_at) <= actual_end
+        ]
+        flow_values = [o.value for o in flows]
+    flow_reason = None
+    if flow_values:
+        times = [_utc(o.observed_at) for o in flows]
+        midpoint = actual_start + (actual_end - actual_start) / 2
+        if len({observation_series(o) for o in flows}) > 1:
+            flow_reason = "FLOW_SERIES_AMBIGUOUS"
+        elif (
+            sum(1 for t in times if t < midpoint) < FLOW_MIN_SAMPLES_PER_HALF
+            or sum(1 for t in times if t >= midpoint) < FLOW_MIN_SAMPLES_PER_HALF
+        ):
+            flow_reason = "FLOW_SAMPLES_INSUFFICIENT"
+    mean_flow = sum(flow_values) / len(flow_values) if flow_values else None
+    derived_volume = (
+        mean_flow * runtime_minutes * 0.06
+        if mean_flow is not None and runtime_minutes is not None and flow_reason is None
+        else None
+    )
+    measurement: dict[str, Any] = {
+        "meter": meter,
+        "flow_samples_in_interval": len(flow_values),
+        "derived_volume_m3": derived_volume,
+        "flow_reason": flow_reason,
+        "conflict": None,
+    }
+    if flow_reason is not None:
+        limitations.append(flow_reason)
+    if meter.get("reliable"):
+        volume_quality = VOLUME_QUALITY_MEASURED
+        actual_volume = float(meter["volume_m3"])
+        if derived_volume is not None:
+            gap = abs(actual_volume - derived_volume)
+            # A zero meter against measured flow is a conflict of unbounded size (None, not inf:
+            # the truth is stored as JSON).
+            relative = gap / actual_volume if actual_volume > 0 else None
+            if (relative is None and gap > 0) or (
+                relative is not None and relative > conflict_tolerance
+            ):
+                measurement["conflict"] = {
+                    "kind": "METER_FLOW_TIME_CONFLICT",
+                    "meter_m3": actual_volume,
+                    "flow_time_m3": derived_volume,
+                    "relative_gap_to_meter": relative,
+                    "resolution": "meter_wins",
+                }
+                limitations.append("METER_FLOW_TIME_CONFLICT_METER_WINS")
+    elif derived_volume is not None:
+        volume_quality = VOLUME_QUALITY_DERIVED
+        actual_volume = derived_volume
+        limitations.extend(r for r in meter.get("reasons", []) if r != "METER_NOT_EVALUATED")
+    else:
+        volume_quality = VOLUME_QUALITY_PROVISIONAL
+        actual_volume = None
+        blockers.append("AS_APPLIED_VOLUME_NOT_MEASURED")
+        limitations.extend(r for r in meter.get("reasons", []) if r != "METER_NOT_EVALUATED")
+
+    actual_area = plan.planned_area_ha
+    actual_depth = actual_volume / (actual_area * 10.0) if actual_volume is not None else None
+    volume_variance = actual_volume - plan.planned_volume_m3 if actual_volume is not None else None
+    volume_variance_pct = (
+        100.0 * volume_variance / plan.planned_volume_m3 if volume_variance is not None else None
+    )
+    depth_variance = actual_depth - plan.planned_depth_mm if actual_depth is not None else None
+    depth_variance_pct = (
+        100.0 * depth_variance / plan.planned_depth_mm if depth_variance is not None else None
+    )
+    completion_ratio = actual_volume / plan.planned_volume_m3 if actual_volume is not None else None
+    if volume_variance is not None and volume_variance > 0:
+        measurement["overrun_m3"] = volume_variance
+        limitations.append("OVERRUN_ABOVE_PLAN")
+    blockers = sorted(set(blockers))
+    limitations = sorted(set(limitations))
+    verified = not blockers and volume_quality in LEDGER_ELIGIBLE_VOLUME_QUALITIES
+    provisional_volume = None if actual_volume is not None else plan.planned_volume_m3
+    source_lineage = {
+        "plan_digest": plan.plan_digest,
+        "decision_content_digest": plan.decision_content_digest,
+        "irrigation_capability_digest": plan.irrigation_capability_digest,
+        "commissioning_certification_digest": plan.commissioning_certification_digest,
+        "authorization_id": plan.authorization_id,
+        "application_profile": PROFILE_FIXED_BLOCK_VALVE,
+    }
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "application_profile": PROFILE_FIXED_BLOCK_VALVE,
+        "tenant_id": plan.tenant_id,
+        "execution_plan_id": plan.execution_plan_id,
+        "actual_start_at": actual_start.isoformat() if actual_start else None,
+        "actual_end_at": actual_end.isoformat() if actual_end else None,
+        "actual_runtime_minutes": runtime_minutes,
+        "actual_volume_m3": actual_volume,
+        "actual_depth_mm": actual_depth,
+        "volume_quality": volume_quality,
+        "provisional_volume_m3": provisional_volume,
+        "measurement": measurement,
+        "source_receipt_digests": sorted(r.receipt_digest for r in valid_receipts),
+        "source_observation_digests": sorted(o.observation_digest for o in valid_observations),
+        "source_lineage": source_lineage,
+        "blocking_reasons": blockers,
+        "limitations": limitations,
+    }
+    return CanonicalAsAppliedIrrigationTruth(
+        schema_version=SCHEMA_VERSION,
+        product_version=PRODUCT_VERSION,
+        tenant_id=plan.tenant_id,
+        field_id=plan.field_id,
+        season_id=plan.season_id,
+        machine_id=plan.machine_id,
+        controller_id=plan.controller_id,
+        decision_id=plan.decision_id,
+        authorization_id=plan.authorization_id,
+        execution_plan_id=plan.execution_plan_id,
+        status="verified" if verified else "blocked",
+        verification_status="verified" if verified else "unverified",
+        actual_start_at=payload["actual_start_at"],
+        actual_end_at=payload["actual_end_at"],
+        actual_runtime_minutes=runtime_minutes,
+        actual_volume_m3=actual_volume,
+        actual_depth_mm=actual_depth,
+        actual_area_ha=actual_area,
+        mean_flow_lps=mean_flow,
+        mean_pressure_bar=None,
+        position_coverage_percent=None,
+        planned_volume_m3=plan.planned_volume_m3,
+        planned_depth_mm=plan.planned_depth_mm,
+        volume_variance_m3=volume_variance,
+        volume_variance_percent=volume_variance_pct,
+        depth_variance_mm=depth_variance,
+        depth_variance_percent=depth_variance_pct,
+        completion_ratio=completion_ratio,
+        water_ledger_eligible=verified,
+        source_receipt_digests=payload["source_receipt_digests"],
+        source_observation_digests=payload["source_observation_digests"],
+        source_lineage=source_lineage,
+        blocking_reasons=blockers,
+        limitations=limitations,
+        as_applied_digest=_digest(payload),
+        volume_quality=volume_quality,
+        provisional_volume_m3=provisional_volume,
+        measurement=measurement,
     )
 
 
@@ -502,6 +921,9 @@ def as_applied_truth_to_water_ledger_event(
     """Return a non-persisting ledger event only for verified measured water."""
     if truth.status != "verified" or not truth.water_ledger_eligible:
         return {"status": "blocked", "blocking_reasons": truth.blocking_reasons}
+    if truth.volume_quality not in LEDGER_ELIGIBLE_VOLUME_QUALITIES:
+        # An estimate never enters the water ledger, whatever its status says.
+        return {"status": "blocked", "blocking_reasons": ["AS_APPLIED_VOLUME_NOT_MEASURED"]}
     if _finite(truth.actual_volume_m3) is None or _finite(truth.actual_depth_mm) is None:
         # Defence in depth for the reconciler, which records the depth in the
         # water ledger: a missing measurement must never be booked as 0 mm.
@@ -521,6 +943,7 @@ def as_applied_truth_to_water_ledger_event(
         "applied_depth_mm": truth.actual_depth_mm,
         "observed_at": truth.actual_end_at,
         "as_applied_digest": truth.as_applied_digest,
+        "volume_quality": truth.volume_quality,
         "source": "measured_as_applied_truth",
     }
     payload["ledger_event_digest"] = _digest(payload)

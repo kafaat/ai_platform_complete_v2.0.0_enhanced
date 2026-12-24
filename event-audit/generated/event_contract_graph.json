@@ -67,19 +67,7 @@
       "dynamic_expr": "row['nats_subject']",
       "file": "services/sahool-platform/api/event_bus.py",
       "kind": "producer",
-      "line": 1603,
-      "queue": null,
-      "resolution": "dynamic",
-      "subject": null
-    },
-    {
-      "client_expr": "self",
-      "component": "sahool-platform",
-      "durable": null,
-      "dynamic_expr": "row['nats_subject']",
-      "file": "services/sahool-platform/api/event_bus.py",
-      "kind": "producer",
-      "line": 1607,
+      "line": 983,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -91,7 +79,7 @@
       "dynamic_expr": "subject",
       "file": "services/sahool-platform/api/phase_runtime_workers.py",
       "kind": "producer",
-      "line": 194,
+      "line": 195,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -181,13 +169,13 @@
       "subject": null
     },
     {
-      "client_expr": "self._context",
+      "client_expr": "jetstream",
       "component": "shared",
       "durable": null,
       "dynamic_expr": "subject",
       "file": "shared/broker_url.py",
       "kind": "producer",
-      "line": 184,
+      "line": 92,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -199,19 +187,7 @@
       "dynamic_expr": "subject",
       "file": "shared/broker_url.py",
       "kind": "producer",
-      "line": 315,
-      "queue": null,
-      "resolution": "dynamic",
-      "subject": null
-    },
-    {
-      "client_expr": "jetstream",
-      "component": "shared",
-      "durable": null,
-      "dynamic_expr": "subject",
-      "file": "shared/broker_url.py",
-      "kind": "producer",
-      "line": 317,
+      "line": 94,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -389,8 +365,8 @@
   "summary": {
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
-    "dynamic_contracts": 19,
-    "files_scanned": 1393,
+    "dynamic_contracts": 17,
+    "files_scanned": 1394,
     "matched_subjects": 0,
     "producer_only_subjects": 3,
     "production_certified": false,

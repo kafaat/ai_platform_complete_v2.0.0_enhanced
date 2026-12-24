@@ -967,6 +967,10 @@ v319_activity_lifecycle.sql
 #   reveals another tenant's cell (lab receipt 1875-v2). Drops the per-cell PK and the cache FK;
 #   no row rewritten, v73 RLS unchanged and FORCE'd. Catalog-checked, re-run safe. Before v240.
 v309_weather_registration_per_tenant.sql
+# v316: automatic as-applied producer (ADR-0049): valve-run profile + actuator device on
+#   as_applied_irrigation_runs, and the meter_volume observation type. Additive; no new table or
+#   writer; RLS unchanged. Before v240.
+v316_automatic_as_applied_producer.sql
 # v240: مرورٌ واحد == مروران. كائناتٌ يُنشئها v9_foundation/v9_new_tables/v57 مشروطةً بجداول
 #   تُنشأ لاحقاً فلا تظهر إلّا في المرور الثاني (55 سطر pg_dump مقيسة على قاعدة فارغة).
 #   يُنشئها هنا بالتعريف والشرط نفسيهما؛ no-op على قاعدةٍ أُعيد عليها البيان. قبل v206 مباشرةً.

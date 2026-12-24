@@ -572,6 +572,42 @@ def test_route_recommendation_reports_blend_water_quality(monkeypatch):
 
 
 @_requires_fastapi
+@pytest.mark.parametrize("role", ["agronomist", "viewer"])
+def test_route_names_recorders_under_review_to_specialists_outside_the_decision(monkeypatch, role):
+    """ADR-0045 item 20: a clear source with a recorder under review. The decision, which may be
+    stored, carries the count; the ids go beside it, only to a caller who may approve samples."""
+    import json
+    from types import SimpleNamespace
+
+    import api.routers.irrigation_mpc as route
+    from core.canonical_schemas import UserRole
+
+    async def _owned(t, f):
+        return True
+
+    async def _bound(t, f):
+        first, second = _blend_bindings(limit_ec_ds_m=3.5)
+        return [{**first, "stop_review_recorders": ["recorder-7"]}, second]
+
+    async def _canonical(u, f, h):
+        return _canonical_state(horizon_days=h)
+
+    monkeypatch.setattr(route, "_field_belongs_to_tenant", _owned)
+    monkeypatch.setattr(route, "_active_field_source_bindings", _bound)
+    monkeypatch.setattr(route, "_source_canonical_water", _canonical)
+
+    user = SimpleNamespace(tenant_id="tenant-42", role=UserRole(role), is_active=True)
+    req = route.RecommendationRequest(horizon_days=7)
+    out = asyncio.run(route.irrigation_mpc_recommendation("fld_a", req, user=user))
+    assert out["mode"] == "operational"
+    verdicts = out["facts_provenance"]["water_salinity"]["source_verdicts"]
+    assert [v["stop_review_count"] for v in verdicts] == [1, 0]
+    named = out.pop("stop_review_recorders", None)
+    assert named == ({"well-a": ["recorder-7"]} if role == "agronomist" else None)
+    assert "recorder-7" not in json.dumps(out, default=str)
+
+
+@_requires_fastapi
 def test_route_blend_quality_does_not_relax_the_worst_source_gate(monkeypatch):
     """A blend EC (2.0) under the limit (2.5) must not un-block a source (3.0) that exceeds it."""
     import api.routers.irrigation_mpc as route

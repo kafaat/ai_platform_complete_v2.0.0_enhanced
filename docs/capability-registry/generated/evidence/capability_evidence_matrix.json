@@ -5616,10 +5616,11 @@
       ]
     },
     {
-      "assessed_maturity": 2,
+      "assessed_maturity": 3,
       "assessment_reasons": [
         "repository_implementation_present",
         "exposed_surface_and_test_evidence",
+        "api_unit_and_integration_evidence",
         "runtime_not_verified_caps_maturity_at_3",
         "production_not_certified_caps_maturity_below_5"
       ],
@@ -5651,7 +5652,7 @@
         "database": true,
         "documentation": true,
         "events": true,
-        "integration_tests": false,
+        "integration_tests": true,
         "mobile": false,
         "production": false,
         "runtime": false,
@@ -5686,7 +5687,7 @@
           "type": "events"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "integration_tests"
         },
@@ -5721,17 +5722,19 @@
           "type": "web"
         }
       ],
-      "evidence_score": 6,
+      "evidence_score": 7,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
         "production_certified": "false_as_required",
         "runtime_verified": "consistent_with_authority"
       },
-      "integration_test_paths": [],
+      "integration_test_paths": [
+        "tests_v9/test_water_quality_writer_live_pg.py"
+      ],
       "learning_linked": false,
-      "maturity_alignment": "declared_above_evidence",
-      "maturity_delta": -1,
+      "maturity_alignment": "aligned",
+      "maturity_delta": 0,
       "production_certified": false,
       "promotion_preconditions_satisfied": false,
       "runtime_verified": false,
@@ -5750,13 +5753,24 @@
           "evidence_type": "unit",
           "path": "services/sahool-platform/tests/test_irrigation_water_numeric_safety.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_water_quality_samples.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_water_quality_writer_live_pg.py",
+          "signal": "pytest.mark.integration"
         }
       ],
       "title": "Water quality samples",
       "unit_test_paths": [
         "services/sahool-platform/tests/test_irrigation_blend_water_quality.py",
         "services/sahool-platform/tests/test_irrigation_water_contract_overflow.py",
-        "services/sahool-platform/tests/test_irrigation_water_numeric_safety.py"
+        "services/sahool-platform/tests/test_irrigation_water_numeric_safety.py",
+        "services/sahool-platform/tests/test_water_quality_samples.py"
       ]
     },
     {
@@ -6531,10 +6545,10 @@
       "evidence": {
         "api": false,
         "backend": true,
-        "database": false,
+        "database": true,
         "documentation": true,
         "events": true,
-        "integration_tests": false,
+        "integration_tests": true,
         "mobile": false,
         "production": false,
         "runtime": false,
@@ -6554,7 +6568,7 @@
           "type": "backend"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "database"
         },
@@ -6569,7 +6583,7 @@
           "type": "events"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "integration_tests"
         },
@@ -6604,14 +6618,17 @@
           "type": "web"
         }
       ],
-      "evidence_score": 4,
+      "evidence_score": 6,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
         "production_certified": "false_as_required",
         "runtime_verified": "consistent_with_authority"
       },
-      "integration_test_paths": [],
+      "integration_test_paths": [
+        "tests_v9/test_automatic_as_applied_producer_live_pg.py",
+        "tests_v9/test_soil_moisture_calibration_live_pg.py"
+      ],
       "learning_linked": false,
       "maturity_alignment": "declared_above_evidence",
       "maturity_delta": -2,
@@ -6625,9 +6642,19 @@
           "signal": "filename:test_"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_automatic_as_applied_producer_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_canonical_as_applied_irrigation.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_soil_moisture_calibration_live_pg.py",
+          "signal": "pytest.mark.integration"
         }
       ],
       "title": "Execution verification",
@@ -9016,7 +9043,7 @@
         "database": true,
         "documentation": true,
         "events": true,
-        "integration_tests": false,
+        "integration_tests": true,
         "mobile": false,
         "production": false,
         "runtime": false,
@@ -9051,7 +9078,7 @@
           "type": "events"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "integration_tests"
         },
@@ -9086,14 +9113,16 @@
           "type": "web"
         }
       ],
-      "evidence_score": 5,
+      "evidence_score": 6,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
         "production_certified": "false_as_required",
         "runtime_verified": "consistent_with_authority"
       },
-      "integration_test_paths": [],
+      "integration_test_paths": [
+        "tests_v9/test_automatic_as_applied_producer_live_pg.py"
+      ],
       "learning_linked": false,
       "maturity_alignment": "declared_above_evidence",
       "maturity_delta": -1,
@@ -9103,12 +9132,23 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_automatic_as_applied_measurement.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_automatic_as_applied_producer_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_canonical_as_applied_irrigation.py",
           "signal": "pytest.mark.unit"
         }
       ],
       "title": "As-applied data",
       "unit_test_paths": [
+        "tests_v9/test_automatic_as_applied_measurement.py",
         "tests_v9/test_canonical_as_applied_irrigation.py"
       ]
     },
@@ -14380,7 +14420,7 @@
         "production": false,
         "runtime": false,
         "runtime_instrumentation": false,
-        "unit_tests": false,
+        "unit_tests": true,
         "web": false
       },
       "evidence_records": [
@@ -14435,7 +14475,7 @@
           "type": "runtime_instrumentation"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "unit_tests"
         },
@@ -14445,7 +14485,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 4,
+      "evidence_score": 5,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
@@ -14464,6 +14504,16 @@
       "runtime_verified": false,
       "test_evidence_attribution": [
         {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_soil_moisture_calibration.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
+          "path": "services/sahool-platform/tests/test_water_ledger_inputs.py",
+          "signal": "filename:test_"
+        },
+        {
           "evidence_type": "integration",
           "path": "tests_v9/test_soil_hydraulic_projection_live_pg.py",
           "signal": "pytest.mark.integration"
@@ -14475,7 +14525,10 @@
         }
       ],
       "title": "Soil water properties",
-      "unit_test_paths": []
+      "unit_test_paths": [
+        "services/sahool-platform/tests/test_soil_moisture_calibration.py",
+        "services/sahool-platform/tests/test_water_ledger_inputs.py"
+      ]
     },
     {
       "assessed_maturity": 2,
@@ -14725,6 +14778,7 @@
       },
       "integration_test_paths": [
         "tests_v9/test_mcp_servers.py",
+        "tests_v9/test_water_ledger_calibrated_sensor_live_pg.py",
         "tests_v9/test_water_ledger_partial_write_live_pg.py"
       ],
       "learning_linked": false,
@@ -14828,6 +14882,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_v13_refinements.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_water_ledger_calibrated_sensor_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
@@ -16102,10 +16161,10 @@
   "source_mapping": "docs/capability-registry/generated/mapping/capability_mapping.json",
   "source_registry": "docs/capability-registry/generated/capability_registry.json",
   "summary": {
-    "aligned": 40,
-    "average_assessed_maturity": 2.21,
+    "aligned": 41,
+    "average_assessed_maturity": 2.22,
     "capability_count": 81,
-    "declared_above_evidence": 33,
+    "declared_above_evidence": 32,
     "evidence_above_declared": 8,
     "production_certified": 0,
     "promotion_preconditions_satisfied": 0,

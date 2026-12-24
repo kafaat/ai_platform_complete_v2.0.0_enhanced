@@ -918,20 +918,19 @@
         ]
       },
       {
-        "capability_id": "IRR-002",
-        "score": 11,
-        "signals": [
-          "content:water quality",
-          "content:Water quality samples",
-          "content:water sample"
-        ]
-      },
-      {
         "capability_id": "FM-003",
         "score": 11,
         "signals": [
           "content:field boundary",
           "content:field geometry"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 11,
+        "signals": [
+          "content:farm",
+          "content:farms"
         ]
       }
     ]
@@ -4748,6 +4747,28 @@
     ]
   },
   {
+    "path": "services/sahool-platform/api/canonical_well_capability.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "IRR-002",
+        "score": 12,
+        "signals": [
+          "content:water quality",
+          "content:Water quality samples"
+        ]
+      },
+      {
+        "capability_id": "IRR-009",
+        "score": 9,
+        "signals": [
+          "content:salinity",
+          "content:sodium adsorption ratio"
+        ]
+      }
+    ]
+  },
+  {
     "path": "services/sahool-platform/api/data_readiness.py",
     "kind": "backend",
     "candidates": [
@@ -5350,6 +5371,28 @@
         "signals": [
           "content:cultivar",
           "content:variety"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "services/sahool-platform/api/water_ledger_inputs.py",
+    "kind": "backend",
+    "candidates": [
+      {
+        "capability_id": "SOIL-005",
+        "score": 12,
+        "signals": [
+          "content:field capacity",
+          "content:wilting point"
+        ]
+      },
+      {
+        "capability_id": "IRR-008",
+        "score": 10,
+        "signals": [
+          "content:as applied irrigation",
+          "content:irrigation receipt"
         ]
       }
     ]
@@ -6551,6 +6594,28 @@
         "signals": [
           "content:field boundary",
           "content:field workspace"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_automatic_as_applied_producer_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "PA-004",
+        "score": 14,
+        "signals": [
+          "path:as applied",
+          "content:as applied"
+        ]
+      },
+      {
+        "capability_id": "IRR-008",
+        "score": 12,
+        "signals": [
+          "content:as applied irrigation",
+          "content:irrigation receipt"
         ]
       }
     ]

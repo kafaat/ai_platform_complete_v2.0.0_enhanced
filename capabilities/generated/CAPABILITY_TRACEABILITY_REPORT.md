@@ -6,7 +6,7 @@ Generated from the field-authority-resolved capability view. Canonical definitio
 
 - Capabilities: **81**
 - Service linked: **73**
-- API linked: **63**
+- API linked: **64**
 - Test linked: **72**
 - UI linked: **18**
 - Mobile linked: **23**
@@ -27,7 +27,6 @@ Generated from the field-authority-resolved capability view. Canonical definitio
 | FM-005 | Crop and cultivar catalog | 50 | service,ui,owner |
 | FM-006 | Farm economics | 50 | service,mobile,owner |
 | INT-002 | Event bus integration | 50 | api,ui,mobile |
-| IRR-001 | Water source registry | 50 | api,ui,mobile |
 | IRR-003 | Field water-source binding | 50 | api,ui,mobile |
 | OPS-005 | Offline mobile | 50 | service,ui,owner |
 | OPS-008 | Workforce and worker identity | 50 | api,ui,mobile |
@@ -37,6 +36,7 @@ Generated from the field-authority-resolved capability view. Canonical definitio
 | SEC-003 | Worker identity binding | 50 | api,ui,mobile |
 | SEC-006 | Service token guard | 50 | api,ui,mobile |
 | SEC-007 | Decision SoR DB ownership | 50 | api,ui,mobile |
+| SEC-008 | Secrets and production fail-closed | 50 | api,ui,mobile |
 
 ## Interpretation
 
