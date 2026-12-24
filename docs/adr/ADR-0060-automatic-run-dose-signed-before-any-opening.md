@@ -225,7 +225,7 @@ therefore the first proof a valve can get.
   carried at sealing. It takes no lock, so the runner needs one shared with the withdrawal, or must
   accept that an opening already sent runs to its own end.
 - **Rolling v321 back is refused** while a flow test or soak exists, or once any valve has changed its
-  actuator or field: that time is kept nowhere else, and after a later re-apply an old proof would
+  actuator, field or name: that time is kept nowhere else, and after a later re-apply an old proof would
   count again. The older code runs with v321 in place, so roll back the code and leave the schema.
 - **Restoring a backup:** a full restore keeps a valve's times. A data-only restore of
   `irrigation_valves` (what `restore_postgres.sh --table` does) dates every valve anew, so no older

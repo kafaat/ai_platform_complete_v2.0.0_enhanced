@@ -1230,7 +1230,7 @@ async def test_a_database_without_v321_reads_nothing_and_says_so(monkeypatch):
             async with farm.admin.transaction():
                 await _forget_records(farm)
                 await farm.admin.execute(rebound, valve)
-                with pytest.raises(asyncpg.RaiseError, match="change of actuator or field"):
+                with pytest.raises(asyncpg.RaiseError, match="change of actuator, field or name"):
                     async with farm.admin.transaction():
                         await farm.admin.execute(body)
                 raise Undo
