@@ -1,5 +1,5 @@
 {
-  "edge_count": 1366,
+  "edge_count": 1368,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -2309,6 +2309,16 @@
       "relation": "READS",
       "resource": "db://stac_item_registry",
       "to": "db://stac_item_registry",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/field_aggregate.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://activities",
+      "to": "db://activities",
       "to_kind": "resource"
     },
     {
@@ -10382,6 +10392,16 @@
       "to_kind": "resource"
     },
     {
+      "evidence": "services/sahool-platform/api/field_aggregate.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "WRITES",
+      "resource": "db://activities",
+      "to": "db://activities",
+      "to_kind": "resource"
+    },
+    {
       "evidence": "services/sahool-platform/api/routers/fields.py",
       "from": "sahool-platform",
       "from_kind": "component",
@@ -13680,9 +13700,9 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 749,
+    "READS": 750,
     "ROUTES_TO": 87,
-    "WRITES": 455
+    "WRITES": 456
   },
   "schema": "sahool.dependency_graph.v2",
   "source_resolution": {
@@ -13697,8 +13717,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1206,
-      "resolved": 1204,
+      "observed": 1208,
+      "resolved": 1206,
       "unresolved_component_paths": 0
     }
   }

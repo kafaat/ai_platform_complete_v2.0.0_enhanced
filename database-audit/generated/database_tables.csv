@@ -1,5 +1,5 @@
 table,created_in,manifest_position,has_tenant_id_at_creation,has_tenant_id,rls_enabled,rls_forced,has_tenant_id_at_initial_create,tenant_id_add_declarations,surviving_policy_count,policy_count,policy_declaration_count,write_policy_with_check,tenant_rls_gap,code_reader_count,code_writer_count
-activities,v35_activities.sql,39,True,True,False,False,True,,0,0,0,False,True,5,2
+activities,v35_activities.sql,39,True,True,False,False,True,,0,0,0,False,True,6,3
 actuation_killswitch,v133_actuation_killswitch.sql,139,True,True,True,True,True,,1,1,1,True,False,1,0
 actuator_command_dedup,v81_actuator_command_dedup.sql,86,True,True,True,True,True,,1,1,1,True,False,1,1
 actuator_command_outbox,v118_phase9_autonomous_farm_os.sql,124,True,True,True,True,True,,1,1,1,False,False,0,1

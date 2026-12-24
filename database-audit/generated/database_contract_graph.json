@@ -303,6 +303,8 @@
       "v314_auth_audit_log.sql",
       "v315_field_task_event_outbox.sql",
       "v317_user_specialty_grants.sql",
+      "v318_event_identity_and_trace_threads.sql",
+      "v319_activity_lifecycle.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
@@ -9509,6 +9511,8 @@
       "v311_imagery_tracking_snapshot.sql",
       "v314_auth_audit_log.sql",
       "v317_user_specialty_grants.sql",
+      "v318_event_identity_and_trace_threads.sql",
+      "v319_activity_lifecycle.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
@@ -9874,6 +9878,8 @@
       "v314_auth_audit_log.sql",
       "v315_field_task_event_outbox.sql",
       "v317_user_specialty_grants.sql",
+      "v318_event_identity_and_trace_threads.sql",
+      "v319_activity_lifecycle.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql"
@@ -10006,6 +10012,7 @@
       "v310_staging_ownership_sync.sql",
       "v311_imagery_tracking_snapshot.sql",
       "v317_user_specialty_grants.sql",
+      "v318_event_identity_and_trace_threads.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
@@ -10032,7 +10039,7 @@
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 304,
+    "manifest_entries": 306,
     "manifest_missing_count": 0,
     "policies": 254,
     "policy_declarations": 254,
@@ -10040,7 +10047,7 @@
     "rls_enabled": 240,
     "rls_forced": 223,
     "runtime_verified": false,
-    "sql_files": 345,
+    "sql_files": 347,
     "surviving_policies": 247,
     "tables": 372,
     "tenant_column_unknown": 0,
@@ -12276,6 +12283,7 @@
   "tables": [
     {
       "code_readers": [
+        "services/sahool-platform/api/field_aggregate.py",
         "services/sahool-platform/api/field_context.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/api/routers/reports.py",
@@ -12283,6 +12291,7 @@
         "services/sahool-platform/tests/test_planned_vs_executed_lifecycle.py"
       ],
       "code_writers": [
+        "services/sahool-platform/api/field_aggregate.py",
         "services/sahool-platform/api/routers/fields.py",
         "services/sahool-platform/tests/test_harvest_phi_gate.py"
       ],

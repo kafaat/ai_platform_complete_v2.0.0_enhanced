@@ -3172,6 +3172,10 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v319_activity_lifecycle.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v31_fields_manager.sql",
     "kind": "database"
   },
@@ -11837,6 +11841,10 @@
   },
   {
     "path": "tests_v9/test_activity_execution_truth.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_activity_lifecycle_live_pg.py",
     "kind": "tests"
   },
   {
