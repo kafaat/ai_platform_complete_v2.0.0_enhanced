@@ -116,7 +116,9 @@ class _AutoFarm(_Farm):
         )
         return valve, device
 
-    async def metered_run(self, field, device, *, days_ago=RUN_DAYS_AGO, m3=120.0, meter=True):
+    async def metered_run(
+        self, field, device, *, days_ago=RUN_DAYS_AGO, m3=120.0, meter=True, flow=None
+    ):
         """30 confirmed minutes of that valve, recorded by the real as-applied producer."""
         live = Live(self.mp)
         live.aa, live.rt, _runtime, _ledger = _platform()
@@ -133,6 +135,10 @@ class _AutoFarm(_Farm):
             two = dt.timedelta(minutes=2)
             await live.reading("water_meter_total", 1000.0, "m3", start - two)
             await live.reading("water_meter_total", 1000.0 + m3, "m3", end + two)
+        if flow is not None:  # a flow sensor, not a meter: the volume is derived from time
+            for minute in (5, 10, 20, 25):
+                at = start + dt.timedelta(minutes=minute)
+                await live.reading("water_flow_rate", flow, "m3/h", at)
         out = await live.produce(plan, opened, closed)
         # The chain was anchored after that run: its water is known, not inherited as unknown.
         await self.admin.execute(
@@ -372,9 +378,21 @@ async def test_each_missing_record_is_a_named_refusal(
         assert await farm.refused(field) == "automatic_valve_not_single"
         await farm.admin.execute("DELETE FROM irrigation_valves WHERE valve_id=$1", f"{valve}-c")
         assert submitted == []
+        # Newer runs that prove nothing about this valve do not hide the one that does.
+        neighbour = f"{device}-n"
+        await farm.admin.execute(
+            "INSERT INTO iot_devices (device_id, tenant_id, name, type, field_id)"
+            " VALUES ($1, $2::uuid, $1, 'actuator', $3)",
+            neighbour,
+            farm.tenant,
+            field,
+        )
+        await farm.metered_run(field, neighbour, days_ago=4, m3=60.0)
+        derived = await farm.metered_run(field, device, days_ago=3, meter=False, flow=90.0)
+        assert derived["volume_quality"] == "derived_flow_time"
         # With every record back the same request is sealed: each refusal above was its own.
         await farm.advice(field, submit_to_decision=True, automatic_execution=farm.window(field))
-        assert [SOURCE in p["decision_value"] for p in submitted] == [True]
+        assert [p["decision_value"][SOURCE]["proven_flow_m3_h"] for p in submitted] == [240.0]
         monkeypatch.setenv(FLAG, "0")
         assert await farm.refused(field) == "automatic_irrigation_run_disabled"
         assert len(submitted) == 1

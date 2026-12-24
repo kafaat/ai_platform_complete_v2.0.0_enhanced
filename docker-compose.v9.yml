@@ -944,6 +944,8 @@ services:
       # F180-N04 (ADR-0052): one switch for this service, which checks the specialty, and for
       # decision-service, which checks the separation of duties; off by default.
       SAHOOL_SPECIALTY_ENFORCE: ${SAHOOL_SPECIALTY_ENFORCE:-0}
+      # ADR-0060: one switch for the platform and decision-service; off by default.
+      AUTOMATIC_IRRIGATION_RUN_ENABLED: ${AUTOMATIC_IRRIGATION_RUN_ENABLED:-0}
       # Only a request carrying nginx's edge token may name the client; other callers on
       # sahool-internal are keyed on their own connection address.
       PLATFORM_EDGE_TOKEN: ${PLATFORM_EDGE_TOKEN:?PLATFORM_EDGE_TOKEN required — 32+ chars of A-Z a-z 0-9 _ -, shared by nginx and sahool-platform only}
@@ -2150,6 +2152,8 @@ services:
       SAHOOL_ALLOW_HS256_IN_PROD: ${SAHOOL_ALLOW_HS256_IN_PROD:-false}
       # F180-N04 (ADR-0052): one switch for the platform and this service; off by default.
       SAHOOL_SPECIALTY_ENFORCE: ${SAHOOL_SPECIALTY_ENFORCE:-0}
+      # ADR-0060: one switch for the platform and decision-service; off by default.
+      AUTOMATIC_IRRIGATION_RUN_ENABLED: ${AUTOMATIC_IRRIGATION_RUN_ENABLED:-0}
       DECISION_REQUIRE_AUTH_TOKEN: ${DECISION_REQUIRE_AUTH_TOKEN:-false}
       DECISION_STRICT_WORKER_TENANTS: ${DECISION_STRICT_WORKER_TENANTS:-false}
       # W4-05 (owner decision): the WX-12 model-lifecycle loop stays off until its four backends
