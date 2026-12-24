@@ -120,7 +120,7 @@ _PARAM_DESCRIPTIONS: dict[str, str] = {
     "crop": "Crop name for agronomic rate interpretation.",
     "target_yield": "Optional target yield used to contextualize rates.",
     "product_type": "Prescription product type: fertilizer, lime, seed, or irrigation. Any liming material (agricultural lime, CaCO3, dolomite, quicklime) is lime, never fertilizer.",
-    "base_rate": "Base rate stated by the agronomist or user, before zone adjustments. No product has a default rate: seed (seeds_m2), irrigation (mm) and lime (t_ha) are blocked without it. Never invent one; ask for it. The laboratory value does not calculate it. For fertilizer it is a product rate (kg product/ha) and needs rate_basis='product' and product_ref.",
+    "base_rate": "Base rate stated by the agronomist or user, before zone adjustments. No product has a default rate: seed (seeds per m2, not per hectare), irrigation (mm) and lime (t_ha) are blocked without it. Never invent one; ask for it. The laboratory value does not calculate it. For fertilizer it is a product rate (kg product/ha) and needs rate_basis='product' and product_ref.",
     "rate_basis": "Fertilizer only: 'nutrient' (give nutrient, nutrient_rate and product_grade_pct) or 'product' (give base_rate and product_ref). Without a basis a fertilizer prescription is blocked.",
     "nutrient": "Fertilizer nutrient basis on the oxide convention: N, P2O5 or K2O. An approved Olsen-P result supports only a dose declared as P2O5, only when it shows deficiency, and only if a named product states a matching 0-x-0 grade: ask for the product name with its grade.",
     "nutrient_rate": "Fertilizer nutrient rate in kg of the named nutrient per ha (before zone adjustment).",

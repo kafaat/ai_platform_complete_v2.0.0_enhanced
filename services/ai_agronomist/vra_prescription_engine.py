@@ -53,7 +53,7 @@ _UNIT_AR = {"kg_ha": "كغ/هكتار", "t_ha": "طن/هكتار", "seeds_m2": "
 _MAX_BASE_RATE_INPUT = {
     "fertilizer": 100_000.0,
     "lime": 100.0,
-    "seed": 1_000_000.0,
+    "seed": 10_000.0,  # per m2: above the densest fine-seeded crops, below any rate per hectare
     "irrigation": 1_000.0,
 }
 _CLASS_RATE_FACTOR = {"high": 1.0, "medium": 0.82, "low": 1.16}
@@ -175,6 +175,22 @@ _BLOCK_MESSAGE_AR = {
         "ومعدله ونسبته في المنتج.",
     ),
     "unit_mismatch_for_product": "وحدة المعدل لا تطابق المنتج.",
+    "missing_productivity_zones": (
+        "لا توجد مناطق إنتاجية للحقل في الطلب. أنشئ مناطق الإنتاجية واعتمدها أولاً."
+    ),
+    "unclassified_productivity_zones": (
+        "منطقة أو أكثر بلا فئة إنتاجية. حدد لكل منطقة فئتها: مرتفعة أو متوسطة أو منخفضة."
+    ),
+    "invalid_product_grade_pct": (
+        "نسبة العنصر في السماد غير صحيحة؛ يجب أن تكون أكبر من 0 ولا تتجاوز 100٪."
+    ),
+    "conflicting_rate_basis": (
+        "ذُكر للسماد معدلان: معدل المنتج ومعدل العنصر. اذكر واحداً منهما فقط."
+    ),
+    "unsupported_nutrient_basis": "العنصر المعلن غير مدعوم. المدعوم: N أو P2O5 أو K2O.",
+    "unsupported_rate_basis": (
+        "أساس معدل السماد غير مفهوم. حدد هل المعدل للمنتج نفسه أم للعنصر الغذائي."
+    ),
     "base_rate_required": (
         "المعدل الأساسي غير محدد. لا يفترض النظام معدلاً من عنده؛ يحدده مهندس زراعي."
     ),
@@ -248,32 +264,79 @@ def _plain_text(value: Any) -> str:
 # Words that make a name a liming material. Gypsum (calcium sulfate) is not one.
 _LIMING_NAME = re.compile(
     r"""\b(?:ag|agri|quick|hydro)?lime(?:stone)?(?![^\W\d])|\bliming\b|\bdolom|\bcalcite\b|\bcalcitic\b
-    |\bca\ ?co\ ?3\b|\bca\ ?\(\ ?oh\ ?\)\ ?2|\bca\ ?oh\ ?2\b
+    |\bca\ ?co\ ?3\b|\bca\ ?mg\ ?\(?\ ?co\ ?3|\bca\ ?\(\ ?oh\ ?\)\ ?2|\bca\ ?oh\ ?2\b
     |\bcalcium\ (?:magnesium\ )?(?:carbonate|oxide|hydroxide)\b|\bchalk\b|\bmarl\b
     |\b(?:و|ب|ف|ك)?(?:ال|لل|ل)?(?:جير|كلس)(?:ا|ي|يه)?(?![^\W\d])|دولو?م(?:اي|ي|ا)ت|\b(?:ال)?نوره\b
-    |(?:كربونات|اكسيد|هيدروكسيد)\ (?:ال)?كالسيوم""",
+    |\b(?:ال|لل)?لايم(?:\ ?ستون)?\b
+    |(?:كا?ربونات|او?كسيد|ها?يدروكسيد)\ (?:ال)?كالسيوم
+    |كالسيوم\ (?:ال)?(?:كا?ربونات|او?كسيد|ها?يدروكسيد)""",
     re.VERBOSE,
 )
-# Phrases where such a word names the soil, the crop or another product.
+# Phrases where such a word names the soil, the crop, a disorder or another product. "Lime
+# soil" stays when another noun follows it: "lime soil conditioner" is a liming material.
 _NOT_LIMING_PHRASE = re.compile(
-    r"""\b(?:calcium|limestone|lime)[ -]ammonium[ -]nitrate\b|\blime[ -]sul(?:ph|f)ur\b
-    |\bnitro[ -]?chalk\b|\blime[ -]?free\b|\b(?:free\ of|without|no)\ lime\b
-    |\blime\ (?:soils?|trees?|orchards?|crops?|fruits?)\b
+    r"""\blime\ sul(?:ph|f)ur\b|\b(?:sul(?:ph|f)|phosph)ates?\ of\ lime\b|\bnitro\ ?chalk\b
+    |\blime\ ?free\b|\b(?:free\ of|without|no)\ lime\b
+    |\blime\ induced\b|\blime\ chlorosis\b|\blime\ green\b|\blimestone\ soils?\b
+    |\b(?:for|on|in|to)\ lime(?:stone)?\ (?:soils?|crops?)\b
+    |\blime\ (?:soils|crops|trees?|orchards?|fruits?|seedlings?|rootstocks?|seeds?)\b
+    |\b(?:key|persian|tahiti|citrus)\ lime\b
     |\b(?:خال(?:ي|يه)?\ من|بدون|بلا)\ (?:ال)?(?:جير|كلس)\b
     |\b(?:لل|ال|ل)?(?:تربه|ترب|اراضي|ارض)\ (?:ال)?(?:جيريه|كلسيه)\b
-    |نترات\ (?:ال)?امونيوم\ (?:ال)?(?:جيريه|كلسيه)""",
+    |\b(?:ال|لل|ل)?(?:اصفرار|شحوب|كلوروز)\ (?:ال)?(?:جيري|كلسي)\b
+    |(?:كبريتات|فوسفات|معالجه|مذيب|ازاله|ضد)\ (?:ال)?(?:جير|كلس)\b
+    |\b(?:ال|لل|ل)?(?:اشجار|شجر|شتلات|بذور|ليمون|ثمار)\ (?:ال)?لايم\b""",
     re.VERBOSE,
 )
+# Fertilizers whose trade names say lime: nitrate of lime is calcium nitrate, limestone
+# ammonium nitrate is CAN, lime nitrogen is calcium cyanamide.
+_LIME_NAMED_FERTILIZER = re.compile(
+    r"nitrate|ني?ترات|saltpet|\blime nitrogen\b|cyanamid|سيا?نا?ميد|superphosph|سوبر ?فو?سف"
+)
+_NITRATE_FREE = re.compile(
+    r"\bnitrates? free\b|\b(?:free of|without|no) nitrates?\b"
+    r"|\b(?:خال(?:ي|يه)? من|بدون|بلا) (?:ال)?ني?ترات\b"
+)
+_BATCH_NUMBER = re.compile(r"(?:\b(?:batch|lot)\b|دفعه|تشغيله)[^\d|]*\d[\d/.:-]*")
 _OTHER_FERTILIZER_NAME = re.compile(
     r"nitrate|phosph|sul(?:ph|f)|gypsum|potas|urea|\b(?:npk|tsp|ssp|dap|map)\b|\d-\d"
     r"|نترات|فوسف|كبريت|جبس|بوتاس|يوريا"
 )
 
 
+def _product_grades(name: str) -> set[str]:
+    """The distinct N-P-K style grades in a ``_plain_text`` name, e.g. ``{"0-46-0"}``.
+
+    Dates, batch numbers and granule sizes are not grades.
+    """
+    name = _BATCH_NUMBER.sub(" ", name)
+    name = re.sub(r"(\d) - (\d+(?:\.\d+)?) - (?=\d)", r"\1-\2-", name)
+    return {
+        found[0].replace(":", "-")
+        for found in re.finditer(r"\d[\d.]*(?:[-:]\d[\d.]*)+", name)
+        if not re.match(r"\s*(?:mm|مم|ملم)\b", name[found.end() :])
+        and all((_as_float(part) or 0) <= 100 for part in re.split("[-:]", found[0]))
+    }
+
+
+def _has_npk_grade(name: str) -> bool:
+    """True when the name states an N-P-K grade with some nutrient; no lime carries one."""
+    for grade in _product_grades(name):
+        parts = grade.split("-")
+        npk = [_as_float(part) or 0 for part in parts[:3]]
+        # "03-11-24" is a date: a grade has no zero before a digit.
+        dated = any(re.match(r"0[1-9]", part) for part in parts)
+        if len(parts) >= 3 and 0 < sum(npk) <= 100 and not dated:
+            return True
+    return False
+
+
 def _names_liming_material(*names: Any) -> bool:
     """True when a name says the product is lime, whatever product type was declared."""
     text = " | ".join(_plain_text(name) for name in names if name)
     text = re.sub(r"(?<=[^\W\d])-(?=[^\W\d])", " ", text.replace("_", " "))
+    if _LIME_NAMED_FERTILIZER.search(_NITRATE_FREE.sub(" ", text)) or _has_npk_grade(text):
+        return False
     text = _NOT_LIMING_PHRASE.sub(" ", text)
     # Fertilizer labels also state calcium as CaO, so CaO alone counts only without another
     # fertilizer's name.
@@ -446,18 +509,17 @@ def _base_rate_basis(
 
 # Names of fertilizers that carry phosphorus, and names that show another nutrient.
 _PHOSPHORUS_NAME = re.compile(
-    r"phosph|\bp2o5\b|\b(?:tsp|ssp|dap|map|npk|mkp)\b|فوسف|فسف|\b(?:داب|ماب)\b|سوبر"
+    r"phosph(?!ogyps)|\bp2o5\b|\b(?:tsp|ssp|dap|map|npk|mkp)\b|\b(?:triple|single) super\b"
+    r"|فو?سف(?!و?جبس)|\b(?:داب|ماب)\b|\b(?:تربل|تريبل) سوبر\b|\bسوبر (?:ثلاثي|احادي|تربل|تريبل)\b"
+)
+_PHOSPHORUS_FREE = re.compile(
+    r"\bphosph\w+[ -]free\b|\b(?:free of|without|no) phosph\w+"
+    r"|\b(?:خال(?:ي|يه)? من|بدون|بلا) (?:ال)?فو?سف\w*"
 )
 _OTHER_NUTRIENT_NAME = re.compile(
     r"\b(?:dap|map|mkp|urea|potash)\b|ammonium|nitrate|potassium"
     r"|\b(?:داب|ماب)\b|يوريا|امونيوم|نترات|بوتاس"
 )
-
-
-def _product_grades(name: str) -> set[str]:
-    """The distinct N-P-K style grades in a ``_plain_text`` name, e.g. ``{"0-46-0"}``."""
-    name = re.sub(r"(\d) - (\d+(?:\.\d+)?) - (?=\d)", r"\1-\2-", name)
-    return {found.replace(":", "-") for found in re.findall(r"\d[\d.]*(?:[-:]\d[\d.]*)+", name)}
 
 
 def _phosphorus_dose(params: dict[str, Any]) -> tuple[bool, str | None, str]:
@@ -474,7 +536,9 @@ def _phosphorus_dose(params: dict[str, Any]) -> tuple[bool, str | None, str]:
     grades = _product_grades(name)
     middle = {_as_float(grade.split("-")[1]) for grade in grades}
     adds_phosphorus = nutrient == "P2O5" or (
-        any(part != 0 for part in middle) if grades else bool(_PHOSPHORUS_NAME.search(name))
+        any(part != 0 for part in middle)
+        if grades
+        else bool(_PHOSPHORUS_NAME.search(_PHOSPHORUS_FREE.sub(" ", name)))
     )
     if (nutrient_raw and nutrient != "P2O5") or not adds_phosphorus:
         return adds_phosphorus, "declared_nutrient_is_not_p2o5", ""
@@ -1166,7 +1230,12 @@ def generate_vra_prescription(
             "base_rate_outside_input_check",
             [f"base_rate from 0.01 to {limit:.10g} {unit}"],
             f"المعدل المطلوب خارج فحص الإدخال (من 0.01 إلى {limit:.10g} {_UNIT_AR[unit]}). هذا الحد "
-            "يكشف خطأ الكتابة أو الوحدة فقط، وليس توصية زراعية.",
+            "يكشف خطأ الكتابة أو الوحدة فقط، وليس توصية زراعية."
+            + (
+                " معدل البذار هنا بذور لكل متر مربع، لا لكل هكتار."
+                if product_type == "seed"
+                else ""
+            ),
         )
     crop = str(params.get("crop") or params.get("crop_hint") or "unspecified")
     target_yield = _as_float(params.get("target_yield"))

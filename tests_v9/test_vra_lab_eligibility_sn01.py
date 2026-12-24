@@ -599,8 +599,26 @@ def test_sufficient_phosphorus_is_said_before_any_product_detail(product):
     assert "lab_supported" not in set(_levels(out).values())
 
 
-def test_a_fertilizer_without_phosphorus_is_not_judged_by_the_phosphorus_result():
-    out = _vra("fertilizer", _p(80), **_UREA, allow_estimated=True)
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Urea 46-0-0",
+        "سوبر يوريا",
+        "phosphorus-free 20% N",
+        "سماد خالٍ من الفوسفور",
+        "Urea batch 2024-11",
+        "Urea 2024-11",
+        "يوريا دفعة 24-11",
+        "Urea 2-4 mm",
+        "Phosphogypsum",
+    ],
+)
+def test_a_fertilizer_without_phosphorus_is_not_judged_by_the_phosphorus_result(name):
+    product = {**_UREA, "product_ref": name}
+    strict = _vra("fertilizer", _p(80), **product)
+    assert _reason(strict) == "missing_lab_results_or_estimation_consent"
+    assert "غير ناقص" not in _message(strict)
+    out = _vra("fertilizer", _p(80), **product, allow_estimated=True)
     assert set(_not_eligible(out).values()) == {"declared_nutrient_is_not_p2o5"}
     assert not any("غير ناقص" in w for w in out["warnings"])
 
@@ -658,6 +676,22 @@ _LIME_NAMES = [
     "CaO 90%",
     "جبس مع جير",
     "Lime25kg",
+    "Garden lime soil amendment",
+    "Lime Soil Conditioner",
+    "كاربونات الكالسيوم",
+    "أوكسيد الكالسيوم",
+    "كالسيوم كربونات",
+    "هيدروكسيد كالسيوم",
+    "لايم",
+    "لايم ستون",
+    "CaMg(CO3)2",
+    # what looks like a grade but is not one, or adds no nutrient
+    "Dolomite 0-0-0",
+    "جير زراعي 2024-11-05",
+    "جير زراعي 03-11-24",
+    "Agricultural lime batch 5-11-3",
+    "Agricultural lime, nitrate-free",
+    "جير خالٍ من النترات",
     "جير50كغ",
 ]
 _NOT_LIME_NAMES = [
@@ -671,6 +705,34 @@ _NOT_LIME_NAMES = [
     "geranium جيرانيوم",
     "NPK for lime trees",
     "lime-free compost",
+    "sulphate of lime",
+    "كبريتات الجير",
+    "phosphate of lime",
+    "limestone soil improver",
+    "Persian lime seedlings",
+    "شتلات لايم",
+    "حمض كبريتيك لمعالجة الجير",
+    "مذيب الكلس",
+    "حديد للاصفرار الجيري",
+    "iron chelate for lime-induced chlorosis",
+]
+# Fertilizers whose trade names carry a lime word, with the nutrient they are sold for.
+_LIME_NAMED_FERTILIZERS = [
+    ("نترات الجير 15.5-0-0", "N", 15.5),
+    ("نيترات الجير", "N", 15.5),
+    ("نترات النشادر الجيرية", "N", 31),
+    ("نترات نشادر جيرية", "N", 31),
+    ("نترات الأمونيوم الجيري", "N", 26),
+    ("nitrate of lime 15.5-0-0", "N", 15.5),
+    ("ammonium nitrate limestone 27-0-0", "N", 27),
+    ("ammonium nitrate limestone", "N", 27),
+    ("CAN 27-0-0 + dolomite", "N", 27),
+    ("CAN ٢٧–٠–٠ مع دولوميت", "N", 27),
+    ("سيانميد الجير", "N", 20),
+    ("lime nitrogen", "N", 20),
+    ("superphosphate of lime 0-18-0", "P2O5", 18),
+    ("superphosphate of lime", "P2O5", 18),
+    ("سوبر فوسفات الجير", "P2O5", 18),
 ]
 
 
@@ -697,6 +759,38 @@ def test_a_product_named_as_lime_needs_acid_soil_even_as_fertilizer(name):
 def test_gypsum_and_names_that_only_mention_lime_are_not_lime(name):
     out = _as_fertilizer(name, _ph(value_json="8.5"))
     assert _rates(out)[0] == 2000 and out["vra_prescription"]["product_type"] == "fertilizer"
+
+
+@pytest.mark.parametrize("ph", ["5.5", "8.5"])
+@pytest.mark.parametrize("name, nutrient, grade", _LIME_NAMED_FERTILIZERS)
+def test_a_fertilizer_sold_under_a_lime_name_is_not_lime(name, nutrient, grade, ph):
+    params = {"nutrient": nutrient, "product_grade_pct": grade, "base_rate": 300}
+    strict = _as_fertilizer(name, _ph(value_json=ph), **params, allow_estimated=False)
+    assert _reason(strict) == "missing_lab_results_or_estimation_consent"
+    out = _as_fertilizer(name, _ph(value_json=ph), **params)
+    vra = out["vra_prescription"]
+    assert vra["product_type"] == "fertilizer" and vra["unit"] == "kg_ha"
+    assert _rates(out) == [300, 300] and "lab_supported" not in set(_levels(out).values())
+    zone = out["prescription_zones"][0]
+    assert (zone["nutrient"], zone["product_grade_pct"]) == (nutrient, grade)
+    # Declared as lime, it goes through the lime gate like any other lime.
+    declared = _vra("lime", _ph(value_json="8.5"), product_ref=name, base_rate=1)
+    assert _reason(declared) == "soil_ph_not_acid"
+
+
+def test_the_lime_word_is_also_read_from_product_name():
+    out = _as_fertilizer("SKU-1", _ph(value_json="8.5"), product_name="جير زراعي")
+    assert _reason(out) == "soil_ph_not_acid"
+
+
+def test_the_grade_is_also_read_from_product_name():
+    out = _vra("fertilizer", _p(5), product_ref="SKU-1", product_name="TSP 0-46-0")
+    assert set(_levels(out).values()) == {"lab_supported"}
+    out = _vra("fertilizer", _p(5), product_ref="TSP 0-46-0", product_name="DAP 18-46-0")
+    assert (
+        "product_is_not_phosphorus_only"
+        in out["readiness_gate"]["lab_results_not_eligible"].values()
+    )
 
 
 @pytest.mark.parametrize("declared", ["limestone", "جير", "Dolomite", "seed", "irrigation"])
@@ -840,7 +934,7 @@ def test_an_impossible_value_takes_the_support_from_its_own_zone():
     [
         ("fertilizer", [_p(5)], 100_000),
         ("lime", [_ph()], 100),
-        ("seed", [], 1e6),
+        ("seed", [], 10_000),
         ("irrigation", [], 1000),
     ],
 )
@@ -850,6 +944,39 @@ def test_an_impossible_base_rate_is_refused_as_an_input_error(product, rows, lim
         assert out["prescription_zones"] == [] and _reason(out) == "base_rate_outside_input_check"
         assert "ليس توصية زراعية" in _message(out)
     assert _rates(_vra(product, *rows, base_rate=limit, allow_estimated=True))[0] == limit
+
+
+def test_a_seed_rate_per_hectare_is_refused_and_the_unit_is_said():
+    out = _vra("seed", base_rate=60_000, allow_estimated=True)
+    assert _reason(out) == "base_rate_outside_input_check"
+    assert "لكل متر مربع، لا لكل هكتار" in _message(out)
+
+
+def test_an_unreadable_lab_block_is_not_reported_as_no_result():
+    ctx = _ctx()
+    ctx["approved_soil_lab"]["reason"] = "approved_soil_lab_read_failed"
+    for params in (_FERT_BASIS, {"product_type": "lime", "base_rate": 1}):
+        out = generate_vra_prescription(
+            {**params, "zones": _ZONES}, field_id=_FIELD, evidence_context=ctx
+        )
+        assert _reason(out) == "lab_results_unreadable"
+        assert "تعذّرت قراءة" in _message(out) and "لا نتيجة" not in _message(out)
+
+
+@pytest.mark.parametrize(
+    "params, reason, said",
+    [
+        ({"zones": []}, "missing_productivity_zones", "مناطق"),
+        ({"zones": [{"zone_id": "a"}]}, "unclassified_productivity_zones", "فئة"),
+        ({"product_grade_pct": 150}, "invalid_product_grade_pct", "100٪"),
+        ({"nutrient_rate": 60}, "conflicting_rate_basis", "معدلان"),
+        ({"nutrient": "S"}, "unsupported_nutrient_basis", "P2O5"),
+        ({"rate_basis": "area"}, "unsupported_rate_basis", "أساس"),
+    ],
+)
+def test_an_incomplete_request_is_answered_in_arabic(params, reason, said):
+    out = _vra("fertilizer", _p(5), **{"allow_estimated": True, **params})
+    assert _reason(out) == reason and said in _message(out)
 
 
 def test_the_tool_tells_the_model_to_ask_before_requesting_an_estimate():
