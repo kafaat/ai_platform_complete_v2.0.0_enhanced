@@ -78,6 +78,7 @@ def sealed(net, efficiency, area, volume, minutes, soak):
             "flow_evidence": {
                 "kind": "metered_run",
                 "run_id": "r",
+                "valve_id": "v",
                 "field_id": "f",
                 "actuator_device_id": "act",
                 "volume_quality": "measured_meter",
@@ -118,8 +119,8 @@ def test_whatever_the_platform_seals_the_owner_accepts():
             round(rng.uniform(0.1, 90), 3),
             rng.choice([1.0, 0.2, rng.randint(2000, 10000) / 10000]),
             round(10 ** rng.uniform(-2, 3), 2) or 0.01,
-            round(rng.uniform(0.5, 500), 3),
-            rng.uniform(0.5, 60),
+            round(rng.uniform(1, 500), 3),
+            rng.uniform(10, 60),
         )
         try:
             value = sealed(*inputs, soak)

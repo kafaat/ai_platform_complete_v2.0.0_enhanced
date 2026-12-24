@@ -361,12 +361,15 @@ _FIELD_AREA_SQL = "SELECT area_ha FROM fields WHERE field_id = $1 AND tenant_id 
 _FIELD_VALVES_SQL = """
 SELECT v.valve_id, v.device_id,
        (SELECT count(*) FROM irrigation_valves o
-         WHERE o.tenant_id = v.tenant_id AND o.device_id = v.device_id)::int AS valves_on_device
+         WHERE o.tenant_id = v.tenant_id AND o.device_id = v.device_id)::int AS valves_on_device,
+       v.created_at AS bound_since
   FROM irrigation_valves v
  WHERE v.field_id = $1 AND v.tenant_id = $2::uuid
  ORDER BY v.valve_id
 """
-# The newest metered run of this very actuator. ``irrigation_valves.flow_rate_lpm`` and
+# The newest metered run of this valve: its actuator, on its field, begun after the valve was
+# registered (a run names the actuator, which may have moved another valve before), and long enough
+# to show a flow. ``irrigation_valves.flow_rate_lpm`` and
 # ``fields.flow_rate_m3h`` are typed by hand and prove nothing, so they are never read here. The
 # volume is read from the snapshot: the truth's ``actual_volume_m3`` column is not written.
 _VALVE_METERED_RUN_SQL = """
@@ -381,6 +384,8 @@ SELECT r.id::text AS run_id, r.field_id, r.actuator_device_id,
    AND r.application_profile = 'fixed_block_valve'
    AND t.status = 'verified' AND t.verification_status = 'verified'
    AND t.snapshot->>'volume_quality' = $4 AND t.actual_end_at IS NOT NULL
+   AND t.actual_start_at > $5
+   AND t.actual_runtime_minutes >= $6 AND (t.snapshot->>'actual_volume_m3')::float8 >= $7
  ORDER BY t.actual_end_at DESC, t.created_at DESC
  LIMIT 1
 """
@@ -402,10 +407,18 @@ async def recorded_run_equipment(conn, tenant_id: str, field_id: str) -> dict:
             field_id,
             valves[0]["device_id"],
             automatic_run.FLOW_VOLUME_QUALITY,
+            valves[0]["bound_since"],
+            automatic_run.FLOW_RUN_MIN_MINUTES,
+            automatic_run.FLOW_RUN_MIN_M3,
         )
         if run is not None:
             measured_at = run["measured_at"].isoformat()
-            evidence = {"kind": "metered_run", **dict(run), "measured_at": measured_at}
+            evidence = {
+                "kind": "metered_run",
+                "valve_id": valves[0]["valve_id"],
+                **dict(run),
+                "measured_at": measured_at,
+            }
     return {
         "application_efficiency": await field_application_efficiency(conn, field_id),
         "irrigated_area_ha": None if area is None else float(area),

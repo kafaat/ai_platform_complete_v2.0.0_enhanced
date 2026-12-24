@@ -2072,7 +2072,7 @@ def _manual_source_violation(
     net, gross, volume, efficiency, area = (numbers[key] for key in numeric)
     if not _plausible_application_efficiency(efficiency):
         return "manual_irrigation_source_efficiency_invalid"
-    expected_net = _number((value.get("recommendation") or {}).get("target_refill_mm"))
+    expected_net = _number(_mapping(value.get("recommendation")).get("target_refill_mm"))
     if expected_net is None or not math.isclose(net, expected_net, rel_tol=1e-9, abs_tol=1e-9):
         return "manual_irrigation_source_net_mismatch"
     if not math.isclose(gross, net / efficiency, rel_tol=1e-9, abs_tol=1e-9):
@@ -2235,6 +2235,10 @@ def _automatic_run_expected(
     }
 
 
+# Letters to Unicode, blank to a reader (Hangul fillers).
+_BLANK_LETTERS = "\u115f\u1160\u3164\uffa0"
+
+
 def _aware_datetime(value: Any) -> datetime | None:
     try:
         moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -2244,7 +2248,27 @@ def _aware_datetime(value: Any) -> datetime | None:
 
 
 def _text(value: Any) -> str | None:
-    return value.strip() or None if isinstance(value, str) else None
+    """A name somebody can read: at least one visible letter or digit."""
+    if not isinstance(value, str) or not any(
+        char.isalnum() and char not in _BLANK_LETTERS for char in value
+    ):
+        return None
+    return value.strip()
+
+
+def _mapping(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _stored_as_is(value: Any) -> bool:
+    """Whether jsonb gives every number back as written: it has no -0.0, and 1e16 has no point."""
+    if isinstance(value, dict):
+        return all(map(_stored_as_is, value.values()))
+    if isinstance(value, list):
+        return all(map(_stored_as_is, value))
+    if not isinstance(value, float) or not math.isfinite(value):  # not finite: refused elsewhere
+        return True
+    return repr(value) != "-0.0" and abs(value) < 1e16
 
 
 def _evidence_digest(value: Any) -> str | None:
@@ -2256,10 +2280,21 @@ def _evidence_digest(value: Any) -> str | None:
             ensure_ascii=False,
             allow_nan=False,
             default=str,
-        )
-    except (TypeError, ValueError):
+        ).encode()
+    except (TypeError, ValueError):  # a lone surrogate is a ValueError too
         return None
-    return hashlib.sha256(blob.encode()).hexdigest()
+    return hashlib.sha256(blob).hexdigest()
+
+
+def _storable(value: Any) -> bool:
+    """PostgreSQL takes neither NaN nor a lone surrogate nor NUL in jsonb."""
+    if isinstance(value, dict):
+        return all(_storable(key) and _storable(item) for key, item in value.items())
+    if isinstance(value, list):
+        return all(map(_storable, value))
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return not isinstance(value, str) or not re.search("[\x00\ud800-\udfff]", value)
 
 
 def _automatic_flow_violation(source: dict[str, Any], valid_until: datetime) -> str | None:
@@ -2277,8 +2312,10 @@ def _automatic_flow_violation(source: dict[str, Any], valid_until: datetime) -> 
         or measured_at is None
         or volume is None
         or minutes is None
-        or volume <= 0
-        or minutes <= 0
+        or volume < automatic_run.FLOW_RUN_MIN_M3
+        or minutes < automatic_run.FLOW_RUN_MIN_MINUTES
+        or evidence.get("valve_id") != source["valve_id"]
+        or measured_at > datetime.now(UTC)
     ):
         return "automatic_irrigation_source_flow_unproven"
     try:
@@ -2295,20 +2332,41 @@ def _automatic_flow_violation(source: dict[str, Any], valid_until: datetime) -> 
 def _automatic_soak_violation(source: dict[str, Any]) -> str | None:
     """Several openings carry the soak a named person set for this field; one opening, none."""
     soak, evidence = source["soak_sec"], source["soak_evidence"]
+    set_at = _aware_datetime(_mapping(evidence).get("set_at"))
     if source["opening_count"] == 1:
         proven = soak is None and evidence is None
     else:
         proven = (
             type(soak) is int
-            and soak >= 0
+            and 0 <= soak <= automatic_run.MAX_SOAK_SEC
             and isinstance(evidence, dict)
             and type(evidence.get("soak_sec")) is int
             and evidence["soak_sec"] == soak
             and evidence.get("field_id") == source["field_id"]
             and _text(evidence.get("set_by")) is not None
-            and _aware_datetime(evidence.get("set_at")) is not None
+            and set_at is not None
+            and set_at <= datetime.now(UTC)
         )
     return None if proven else "automatic_irrigation_source_soak_unproven"
+
+
+def _unknown_automatic_key(source: dict[str, Any]) -> bool:
+    """A key this service does not check, in the source or in the evidence it carries.
+
+    Nothing may ride along: a reservation reads ``max_irrigation_mm`` from a plan's constraints.
+    """
+    water = source["water_truth"]
+    bodies = [
+        (source, {*_AUTOMATIC_REQUIRED, *_AUTOMATIC_EVIDENCE}),
+        (water, {"applied_water_status", *automatic_run.WATER_TRUTH_KEYS}),
+        *((water.get(name), keys) for name, keys in automatic_run.WATER_TRUTH_KEYS.items()),
+    ]
+    # Evidence that is no mapping at all is refused by the check of that evidence.
+    if isinstance(source["flow_evidence"], dict):
+        bodies.append((source["flow_evidence"], automatic_run.FLOW_EVIDENCE_KEYS))
+    if isinstance(source["soak_evidence"], dict):
+        bodies.append((source["soak_evidence"], automatic_run.SOAK_EVIDENCE_KEYS))
+    return any(not isinstance(body, dict) or not body.keys() <= known for body, known in bodies)
 
 
 def _automatic_source_violation(value: dict[str, Any], field_id: Any, tenant_id: Any) -> str | None:
@@ -2322,6 +2380,10 @@ def _automatic_source_violation(value: dict[str, Any], field_id: Any, tenant_id:
     canonical = water.get("canonical") if isinstance(water, dict) else None
     if not isinstance(canonical, dict):
         return "automatic_irrigation_source_water_not_operational"
+    if _unknown_automatic_key(source):
+        return "automatic_irrigation_source_unknown_key"
+    if not _stored_as_is(source):
+        return "automatic_irrigation_source_number_unstable"
     if (
         _text(source["field_id"]) is None
         or _text(source["season_id"]) is None
@@ -2356,7 +2418,7 @@ def _automatic_source_violation(value: dict[str, Any], field_id: Any, tenant_id:
     net, efficiency = amounts[:2]
     if not _plausible_application_efficiency(efficiency):
         return "automatic_irrigation_source_efficiency_invalid"
-    recommendation = value.get("recommendation") or {}
+    recommendation = _mapping(value.get("recommendation"))
     if (
         recommendation.get("should_irrigate") is not True
         or value.get("requires_expert_review")
@@ -2365,7 +2427,7 @@ def _automatic_source_violation(value: dict[str, Any], field_id: Any, tenant_id:
         return "decision_does_not_recommend_irrigation"
     if _number(recommendation.get("target_refill_mm")) != net:
         return "automatic_irrigation_source_net_mismatch"
-    advised = recommendation.get("application") or {}
+    advised = _mapping(recommendation.get("application"))
     if _number(advised.get("application_efficiency")) != efficiency:
         return "automatic_irrigation_source_efficiency_mismatch"
     start, end = _aware_datetime(source["valid_from"]), _aware_datetime(source["valid_until"])
@@ -2417,7 +2479,9 @@ def automatic_candidate_refusal(payload: Any, tenant_id: str) -> str | None:
         return "automatic_run_requires_irrigation_decision"
     if "manual_execution_source" in value:
         return "automatic_run_and_manual_source_together"
-    return _automatic_source_violation(value, payload.field_id, tenant_id)
+    if problem := _automatic_source_violation(value, payload.field_id, tenant_id):
+        return problem
+    return None if _storable(value) else "automatic_irrigation_decision_unstorable"
 
 
 def automatic_approval_refusal(
@@ -2495,8 +2559,6 @@ def _automatic_irrigation_plan_violation(decision: Any, payload: Any) -> str | N
     now = datetime.now(UTC)
     if end <= now:
         return "automatic_irrigation_source_expired"
-    if _aware_datetime(source["flow_evidence"]["measured_at"]) > now:
-        return "automatic_irrigation_source_flow_unproven"
     if timedelta(seconds=source["run_duration_sec"]) > end - max(start, now):
         return automatic_run.RUN_DOES_NOT_FIT_WINDOW
     return None
@@ -2511,7 +2573,7 @@ def _manual_irrigation_plan_violation(decision: Any, payload: Any) -> str | None
     value = decision["decision_value"]
     if isinstance(value, str):
         value = json.loads(value)
-    recommendation = (value or {}).get("recommendation") or {}
+    recommendation = _mapping(_mapping(value).get("recommendation"))
     if recommendation.get("should_irrigate") is not True:
         return "decision_does_not_recommend_irrigation"
     target = _number(recommendation.get("target_refill_mm"))
@@ -2532,7 +2594,8 @@ def _manual_irrigation_plan_violation(decision: Any, payload: Any) -> str | None
         # The refill is NET. The plan, the reservation, the meter and the ledger read this depth
         # as GROSS, so the plan states net / efficiency. A decision approved before it carried the
         # efficiency keeps the contract it was approved under.
-        efficiency = _number((recommendation["application"] or {}).get("application_efficiency"))
+        application = _mapping(recommendation["application"])
+        efficiency = _number(application.get("application_efficiency"))
         if efficiency is None:
             return "decision_application_efficiency_unknown"
         if not _plausible_application_efficiency(efficiency):

@@ -1368,12 +1368,14 @@ def build_manual_source(
         "source_reference": intent.source_reference,
         "observed_at": intent.observed_at.isoformat(),
     }
-    water = {
-        "canonical": canonical,
-        "applied_water_status": applied_status,
-        "weather": weather,
-        "et0": et0,
-    }
+    water = _as_postgres_returns_it(
+        {
+            "canonical": canonical,
+            "applied_water_status": applied_status,
+            "weather": weather,
+            "et0": et0,
+        }
+    )
     gross = net / intent.application_efficiency
     volume = gross * intent.irrigated_area_ha * 10
     if not math.isfinite(gross) or not math.isfinite(volume):
@@ -1420,6 +1422,25 @@ class AutomaticIrrigationIntent(BaseModel):
         if self.valid_until <= datetime.now(UTC) or self.valid_until <= self.valid_from:
             raise ValueError("execution window invalid")
         return self
+
+
+def _as_postgres_returns_it(value: Any) -> Any:
+    """The same evidence with its numbers as jsonb gives them back, so that its digest holds.
+
+    jsonb has no -0.0 and writes 1e16 without a point. Everything else comes back as it was.
+    """
+    if isinstance(value, dict):
+        return {key: _as_postgres_returns_it(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_as_postgres_returns_it(item) for item in value]
+    if isinstance(value, float) and math.isfinite(value):
+        return int(value) if abs(value) >= 1e16 else value + 0.0  # -0.0 + 0.0 is 0.0
+    return value
+
+
+def _sealed(evidence: dict, keys: frozenset[str]) -> dict:
+    """What the contract names of this evidence. decision-service refuses any other key."""
+    return _as_postgres_returns_it({key: evidence[key] for key in evidence if key in keys})
 
 
 def _positive_number(value: Any) -> bool:
@@ -1509,7 +1530,12 @@ def _single_valve(valves: list[dict]) -> tuple[str, str]:
 
 
 def _proven_flow_m3_h(
-    evidence: dict | None, field_id: str, device_id: str, now: datetime, until: datetime
+    evidence: dict | None,
+    field_id: str,
+    valve_id: str,
+    device_id: str,
+    now: datetime,
+    until: datetime,
 ) -> float:
     """The flow a recent metered run of this very valve showed; a design flow proves nothing."""
     evidence = evidence or {}
@@ -1519,8 +1545,11 @@ def _proven_flow_m3_h(
         evidence.get("kind") not in automatic_run.FLOW_EVIDENCE_KINDS
         or evidence.get("volume_quality") != automatic_run.FLOW_VOLUME_QUALITY
         or evidence.get("field_id") != field_id
+        or evidence.get("valve_id") != valve_id
         or evidence.get("actuator_device_id") != device_id
         or not all(_positive_number(value) for value in amounts)
+        or amounts[0] < automatic_run.FLOW_RUN_MIN_M3
+        or amounts[1] < automatic_run.FLOW_RUN_MIN_MINUTES
         or measured_at is None
         or measured_at > now
     ):
@@ -1546,6 +1575,7 @@ def _soak_seconds(evidence: dict | None, field_id: str, now: datetime) -> int | 
         or set_at is None
         or set_at > now
         or type(evidence.get("soak_sec")) is not int
+        or not 0 <= evidence["soak_sec"] <= automatic_run.MAX_SOAK_SEC
     ):
         raise ValueError("automatic_soak_invalid")
     return evidence["soak_sec"]
@@ -1616,7 +1646,9 @@ def build_automatic_source(
     window_sec = _automatic_window_seconds(intent, canonical.get("valid_until"), now)
     valve_id, device_id = _single_valve(equipment.get("valves") or [])
     flow_evidence, soak = equipment.get("flow_evidence"), equipment.get("soak_evidence")
-    flow = _proven_flow_m3_h(flow_evidence, field_id, device_id, now, intent.valid_until)
+    until = intent.valid_until
+    flow = _proven_flow_m3_h(flow_evidence, field_id, valve_id, device_id, now, until)
+    flow_evidence = _sealed(flow_evidence, automatic_run.FLOW_EVIDENCE_KEYS)
     run = automatic_run_numbers(
         net_depth_mm=net,
         application_efficiency=efficiency,
@@ -1625,11 +1657,9 @@ def build_automatic_source(
         soak_sec=_soak_seconds(soak, field_id, now),
         window_sec=window_sec,
     )
-    water = {
-        "canonical": canonical,
-        "applied_water_status": applied_status,
-        "weather": weather,
-        "et0": et0,
+    bodies = {"canonical": canonical, "weather": weather, "et0": et0}
+    water = {"applied_water_status": applied_status} | {
+        name: _sealed(body, automatic_run.WATER_TRUTH_KEYS[name]) for name, body in bodies.items()
     }
     return {
         "schema_version": automatic_run.SCHEMA_VERSION,
@@ -1647,10 +1677,12 @@ def build_automatic_source(
         **run,
         "valid_from": intent.valid_from.isoformat(),
         "valid_until": intent.valid_until.isoformat(),
-        "flow_evidence": dict(flow_evidence),
+        "flow_evidence": flow_evidence,
         "flow_evidence_digest": digest(flow_evidence),
         # A single opening uses no soak, so none is sealed as if it did.
-        "soak_evidence": None if run["soak_sec"] is None else dict(soak),
+        "soak_evidence": None
+        if run["soak_sec"] is None
+        else _sealed(soak, automatic_run.SOAK_EVIDENCE_KEYS),
         "water_truth": water,
         "water_truth_digest": digest(water),
     }

@@ -35,6 +35,7 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
 | Question | Proposed |
 |---|---|
 | How recent must the metered run be? | 30 days, counted to the END of the window (`FLOW_EVIDENCE_MAX_AGE_DAYS`) |
+| How long must a metered run be to prove a flow? | At least 10 minutes and 1 m3 (`FLOW_RUN_MIN_MINUTES`, `FLOW_RUN_MIN_M3`); a shorter one is passed over |
 | May the window outlive the evidence? | No: neither the water evidence's validity nor the flow's |
 | Does a single opening need a soak? | No; the run then states no soak |
 | Rounding | The total time is cut down to whole seconds and shared equally by the fewest openings |
@@ -45,6 +46,8 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
    which holds a season and a window and nothing else. Every number comes from a record: the net
    depth from the advice, efficiency and area from the field, the valve from `irrigation_valves`,
    the flow from that valve's newest verified `measured_meter` run (volume over confirmed time).
+   A run names an actuator, so it is that valve's only if it began on this field after the valve was
+   registered; the evidence names the valve.
    `irrigation_valves.flow_rate_lpm` and `fields.flow_rate_m3h` are typed by hand and never read.
 2. **What is unknown is refused by name** (409) and nothing is submitted: efficiency, area, no
    valve, more than one valve, an actuator that also moves another valve, unproven or stale flow, a
@@ -55,7 +58,12 @@ Each value has one home, `shared/automatic_irrigation_run.py`.
    22 openings of 1745 s deliver 2,559.33 of 2,560 m3. The arithmetic is exact on decimal values.
 4. **decision-service computes the run again with its own code** and compares every number, the
    evidence digests, the scope and the limits: when the decision is stored (422) and when a plan is
-   made (409). The two services share names and limits, not arithmetic, so one mistake cannot approve
+   made (409). A key it does not know, in the source or in its evidence, is refused: a reservation
+   reads `max_irrigation_mm`, and nothing unchecked may travel beside the signed numbers. Inside
+   the ledger's `evidence` and `forecast` and the lists, the copy is digested but not itemised; no
+   number is taken from it. A name must be visible, a date may not be ahead, and a number that
+   `jsonb` gives back differently (-0.0, or 1e16 and above) is refused before anybody signs it.
+   The two services share names and limits, not arithmetic, so one mistake cannot approve
    itself. At plan time the run must also fit what is LEFT of the window.
 5. **Only the signed run can be planned.** A decision that carries a source accepts one operation,
    `automatic_irrigation`, with every term equal, the same window, exactly the signed actuator and no
@@ -95,8 +103,17 @@ that somebody opens under another authority.
 - With the flag off a request that does not name `automatic_execution` behaves as before. One that
   names it is refused (`automatic_irrigation_run_disabled`); before, the unknown key was ignored.
 - Approving any decision reads its row once more inside the same transaction.
-- Both services read one switch. If only the platform has it on, decision-service refuses to store
-  the decision; nothing half-enabled runs. Helm does not carry the switch yet.
+- Both services read one switch. If only the platform has it on, a decision-service that RUNS THIS
+  CODE refuses to store the decision. An older one stores it unchecked, and would let any plan be
+  made from it. So the order is fixed: deploy decision-service first, then the platform, then turn
+  the switch on in decision-service, then in the platform. Rolling decision-service back removes the
+  guards: turn the platform's switch off first, and do not approve or plan the automatic decisions
+  that are already stored. Helm does not carry the switch yet.
+- decision-service proves that the numbers agree with the evidence they carry, not that the evidence
+  is true: it never looks up the run, the area, the valve's actuator or the soak. The platform does,
+  once, when it seals.
+- A valve replaced by another one under the same row and actuator is not visible to the software.
+  Register the new valve as a new row: the old runs then prove nothing.
 - The window check counts openings and soaks, not the time to confirm each close. The runner (S5)
   must stop at the window's end.
 - The flow is the average of one run. Pressure that changes during a longer run is not modelled; the
@@ -106,4 +123,9 @@ that somebody opens under another authority.
   soak is written, once it has a place.
 - The reservation reads `max_irrigation_mm`. This source has `target_depth_mm` (gross) and
   `target_volume_m3` instead, and refuses that key in a plan: S4 and S5 must read the signed volume.
+- **For S4 and S5.** Two sealed runs for the same field and the same deficit can both be approved and
+  planned; the reservation must stop the second dose. The runner must read the run, area, valve,
+  actuator and soak again before every opening, and stop when one differs from what was signed.
+- The manual source had the same `-0.0` weakness. New ones are normalised before their digest; stored
+  ones keep theirs, which is still computed the same way.
 - No device was run. Weather, soil and (in one test) the soak are simulated in the live tests.

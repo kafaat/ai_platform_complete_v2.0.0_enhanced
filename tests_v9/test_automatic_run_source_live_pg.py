@@ -108,7 +108,8 @@ class _AutoFarm(_Farm):
         )
         await self.admin.execute(
             "INSERT INTO irrigation_valves (valve_id, tenant_id, name, field_id, device_id,"
-            " flow_rate_lpm) VALUES ($1, $2::uuid, $1, $3, $4, 9999)",
+            " flow_rate_lpm, created_at)"
+            " VALUES ($1, $2::uuid, $1, $3, $4, 9999, now() - interval '1 year')",
             valve,
             tenant,
             field,
@@ -163,6 +164,13 @@ class _AutoFarm(_Farm):
             "valid_from": now.isoformat(),
             "valid_until": (now + dt.timedelta(hours=hours)).isoformat(),
         }
+
+    async def flow_evidence(self, field):
+        from api.irrigation_state_guard import recorded_run_equipment
+        from api.platform_runtime import tenant_connection
+
+        async with tenant_connection(self.people["planner"]) as conn:
+            return (await recorded_run_equipment(conn, self.tenant, field))["flow_evidence"]
 
     async def refused(self, field, **changes):
         path = f"/api/v1/fields/{field}/irrigation-recommendation"
@@ -398,6 +406,53 @@ async def test_each_missing_record_is_a_named_refusal(
         assert len(submitted) == 1
 
 
+async def test_a_valve_registered_after_the_run_is_not_the_valve_it_measured(monkeypatch):
+    """The proof is of a valve, not of the actuator that moved another one before it."""
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        old, device = await farm.valve(field)
+        await farm.metered_run(field, device)
+        evidence = await farm.flow_evidence(field)
+        assert (evidence["valve_id"], evidence["volume_m3"]) == (old, 120.0)
+        await farm.admin.execute("DELETE FROM irrigation_valves WHERE valve_id = $1", old)
+        new, _device = await farm.valve(field, device=device)
+        since = "UPDATE irrigation_valves SET created_at = $2 WHERE valve_id = $1"
+        await farm.admin.execute(since, new, dt.datetime.now(UTC) - dt.timedelta(days=1))
+        assert await farm.flow_evidence(field) is None
+        await farm.admin.execute(since, new, _local_noon(RUN_DAYS_AGO))  # as the run began
+        assert await farm.flow_evidence(field) is None
+
+
+async def test_only_a_verified_block_valve_run_of_this_field_is_a_proof(monkeypatch):
+    async with _AutoFarm(monkeypatch) as farm:
+        field, elsewhere = await farm.ready_field(), await farm.ready_field()
+        _valve, device = await farm.valve(field)
+        await farm.metered_run(field, device)
+        proof = await farm.flow_evidence(field)
+        assert proof["volume_m3"] == 120.0
+        run = "as_applied_irrigation_runs"
+        truth = "canonical_as_applied_irrigation_truths"
+        for table, column, wrong, right in (
+            (truth, "status", "blocked", "verified"),
+            (truth, "verification_status", "unverified", "verified"),
+            (run, "application_profile", "swept_controller", "fixed_block_valve"),
+            (run, "field_id", elsewhere, field),
+            (run, "actuator_device_id", f"{device}-n", device),
+        ):
+            for value, expected in ((wrong, None), (right, proof)):
+                async with farm.admin.transaction():
+                    await farm.admin.execute("SET LOCAL session_replication_role = replica")
+                    await farm.admin.execute(
+                        f"UPDATE {table} SET {column} = $2 WHERE tenant_id = $1::uuid",  # noqa: S608
+                        farm.tenant,
+                        value,
+                    )
+                assert await farm.flow_evidence(field) == expected, (column, value)
+        # A run too short to say anything does not hide the one that does.
+        await farm.metered_run(field, device, days_ago=3, m3=0.5)
+        assert await farm.flow_evidence(field) == proof
+
+
 async def test_another_tenants_valve_and_metered_run_prove_nothing(monkeypatch):
     async with _AutoFarm(monkeypatch) as farm, _AutoFarm(monkeypatch) as other:
         from api.irrigation_state_guard import recorded_run_equipment
@@ -431,6 +486,9 @@ async def test_only_a_signed_person_other_than_the_creator_approves(
     decision_service,  # noqa: F811
 ):
     async with _AutoFarm(monkeypatch, decision_service) as farm:
+        # UserSchema has no such field today. The creator is the user id all the same: under a display
+        # name the creator would pass for another person below.
+        farm.people["planner"].username = "farm-manager"
         field = await farm.ready_field()
         await farm.root_policy()
         _valve, device = await farm.valve(field)
@@ -492,7 +550,10 @@ async def test_the_owner_refuses_a_run_that_was_not_sealed_by_these_rules(
             body = {**sealed, "decision_id": f"dec_{uuid.uuid4().hex}", **changes}
             async with httpx.AsyncClient(trust_env=False) as client:
                 answer = await client.post(
-                    f"{decision_service}/v1/decisions/record", json=body, headers=headers
+                    f"{decision_service}/v1/decisions/record",
+                    # ASCII, so that a lone surrogate travels as the escape a client can send.
+                    content=json.dumps(body, default=str),
+                    headers={**headers, "Content-Type": "application/json"},
                 )
             assert answer.status_code == expect, answer.text[:400]
             assert reason is None or answer.json()["detail"] == reason
@@ -501,6 +562,30 @@ async def test_the_owner_refuses_a_run_that_was_not_sealed_by_these_rules(
         doctored[SOURCE]["opening_duration_sec"] = 1500
         mismatch = "automatic_irrigation_source_amount_mismatch"
         await store(422, mismatch, decision_value=doctored)
+
+        def changed(where, key, value):
+            copy = json.loads(json.dumps(sealed["decision_value"]))
+            node = copy
+            for step in where:
+                node = node[step]
+            node[key] = value
+            return copy
+
+        rain = (SOURCE, "water_truth", "weather")
+        for value, reason in (
+            (changed((SOURCE,), "max_irrigation_mm", 640.0), "source_unknown_key"),
+            (changed(rain, "max_irrigation_mm", 640.0), "source_unknown_key"),
+            (changed(rain, "rain_recent_mm", -0.0), "source_number_unstable"),
+            (
+                changed((SOURCE, "flow_evidence"), "run_id", "\ud800"),
+                "source_evidence_digest_mismatch",
+            ),
+            (changed((), "note", "\ud800"), "decision_unstorable"),
+            (changed((), "note", "\x00"), "decision_unstorable"),
+        ):
+            await store(422, f"automatic_irrigation_{reason}", decision_value=value)
+        for where, key in (((), "recommendation"), (("recommendation",), "application")):
+            await store(422, decision_value=changed(where, key, "text"))
         await store(
             422, "automatic_run_requires_irrigation_decision", decision_type="irrigation_deficit"
         )
