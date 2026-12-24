@@ -467,7 +467,7 @@ def test_a_margin_is_withheld_while_the_farm_book_holds_expenses_it_does_not_cou
         assert out["farm_book"]["totals"] == [both], out
         state = await router.get_economic_state(live.season_id, user=user)
         assert state["economic_state"]["gross_margin"] is None, state
-        from api.harvest_reconciliation import report_income
+        from api.harvest_models import report_income
 
         async with router.tenant_connection(user) as conn:  # the reader of the field's context
             income = await report_income(conn, user, live.season_id, field_id=live.field_id)

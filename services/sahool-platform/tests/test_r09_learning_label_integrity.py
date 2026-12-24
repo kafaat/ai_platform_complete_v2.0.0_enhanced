@@ -129,7 +129,9 @@ def test_router_bridge_path_uses_server_labels_and_dedupes_by_recommendation():
     bridge = text[start : text.index("# مُسجَّل أخيراً عمداً:", start)]
     assert "await _server_outcome_labels(conn, req)" in bridge
     assert "recommendation_outcome_write_action(" in bridge
-    assert "pg_advisory_xact_lock" in bridge
+    assert "await lock_existing_outcome(conn, tenant, req)" in bridge
+    lock = (API / "learning_feedback.py").read_text(encoding="utf-8")
+    assert "pg_advisory_xact_lock" in lock[lock.index("async def lock_existing_outcome") :]
     insert = bridge[bridge.index("INSERT INTO recommendation_outcomes") :]
     assert "req.predicted_yield_t_ha" not in insert.split("return", 1)[0]
     assert "req.matured_within_lag" not in insert.split("return", 1)[0]

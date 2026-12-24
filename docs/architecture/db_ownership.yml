@@ -2374,7 +2374,7 @@ tables:
     owner: sahool-platform
     writers: [sahool-platform]
     readers: [sahool-platform]
-    source: "migrations/v332_harvest_outcome_links.sql, services/sahool-platform/api/harvest_outcomes.py"
+    source: "migrations/v332_harvest_outcome_links.sql, services/sahool-platform/api/harvest_models.py"
   decision_learning_runs:
     owner: sahool-platform
     writers: [sahool-platform]

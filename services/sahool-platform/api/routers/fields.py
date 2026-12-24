@@ -3746,7 +3746,7 @@ async def field_state_full(
     البوّابة الصلبة الوحيدة: الحقل ضمن المستأجِر (404)؛ تعذّر القاعدة كلّياً ⇒ 503.
     """
     from api.field_state_projection import _derive_alerts_from_state, recompute_field_state
-    from api.harvest_outcomes import read_harvest_context
+    from api.harvest_models import read_harvest_context
 
     out: dict = {"field_id": field_id}
     try:

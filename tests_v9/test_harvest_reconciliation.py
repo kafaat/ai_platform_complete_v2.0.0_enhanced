@@ -5,7 +5,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
-from api.harvest_reconciliation import (
+from api.harvest_models import (
     HarvestReconciliationRequest,
     measure_harvest,
     read_harvest_economics,
@@ -156,7 +156,7 @@ def test_manual_revenue_cannot_claim_a_custody_identity(changes):
 
 @pytest.mark.asyncio
 async def test_sales_replay_refunds_and_financial_conflicts(monkeypatch):
-    from api.harvest_reconciliation import _book_sales
+    from api.harvest_models import _book_sales
     from api.routers import farm_operations_ledger as ledger
 
     monkeypatch.setenv("FEATURE_FARM_OPERATIONS_LEDGER", "true")
@@ -209,7 +209,7 @@ async def test_only_complete_recorded_sales_and_costs_have_a_margin(monkeypatch,
     from api.farm_ledger_amounts import SeasonIncome
 
     monkeypatch.setattr(
-        "api.harvest_reconciliation.report_income",
+        "api.harvest_models.report_income",
         AsyncMock(return_value=SeasonIncome("YER", 7700, "farm_revenue_records")),
     )
     monkeypatch.setattr(ledger, "fetch_budget_and_actual", AsyncMock(return_value=([], [actual])))

@@ -54,7 +54,7 @@ from api.farm_ledger_amounts import (
     report_income,
 )
 from api.feature_registry import is_enabled
-from api.harvest_reconciliation import Reversal
+from api.harvest_models import Reversal
 from api.idempotency import _idem_key, _idempotent
 from api.platform_runtime import (
     _assert_field_in_tenant,

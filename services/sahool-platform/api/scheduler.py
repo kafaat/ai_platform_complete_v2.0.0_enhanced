@@ -387,7 +387,7 @@ def register_default_tasks(
 
     register_settlement_task(scheduler, cluster_singleton)
 
-    from api.harvest_outcomes import register_harvest_dispatch
+    from api.harvest_models import register_harvest_dispatch
 
     register_harvest_dispatch(scheduler, cluster_singleton)
 

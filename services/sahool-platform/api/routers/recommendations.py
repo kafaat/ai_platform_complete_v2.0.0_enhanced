@@ -36,6 +36,8 @@ from api.farm_scope import on_the_fields_farm
 from api.field_context import _resolve_recommendation_policy
 from api.field_models import FieldRecommendationRequest
 from api.idempotency import _idem_key, _idempotent, model_digest
+from api.learning_feedback import lock_existing_outcome, require_outcome_farm
+from api.learning_feedback import server_outcome_labels as _server_outcome_labels
 from api.platform_runtime import (
     _db_unavailable,
     _emit_domain_event,
@@ -43,8 +45,6 @@ from api.platform_runtime import (
     require_permission,
     tenant_connection,
 )
-from api.recommendation_outcomes import lock_existing_outcome, require_outcome_farm
-from api.recommendation_outcomes import server_outcome_labels as _server_outcome_labels
 from api.recommendations_hub import (
     jsonb_text as _jsonb,
 )

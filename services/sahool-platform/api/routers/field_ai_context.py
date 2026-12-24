@@ -644,7 +644,7 @@ async def field_ai_context_pack(
         ai_policy_row = await load_tenant_ai_policy_row(conn, str(user.tenant_id))
 
         approved_soil_lab = await lab_store.read_approved_soil_lab(conn, user, field_id, warnings)
-        from api.harvest_outcomes import read_harvest_context
+        from api.harvest_models import read_harvest_context
 
         harvest, _ = await read_harvest_context(conn, user, field_id)
 

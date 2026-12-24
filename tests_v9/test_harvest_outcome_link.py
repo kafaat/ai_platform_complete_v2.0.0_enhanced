@@ -28,7 +28,7 @@ def source(**override):
 
 
 def test_crop_link_uses_original_evidence_and_scoped_key():
-    from api.harvest_outcomes import harvest_payload
+    from api.harvest_models import harvest_payload
 
     record = source()
     a = harvest_payload(record, 4.2, "f" * 64)
@@ -58,14 +58,14 @@ def test_crop_link_uses_original_evidence_and_scoped_key():
     ],
 )
 def test_unfit_or_ambiguous_evidence_is_never_an_outcome(changes):
-    from api.harvest_outcomes import harvest_payload
+    from api.harvest_models import harvest_payload
 
     assert harvest_payload(source(**changes), 4.2, "f" * 64) is None
 
 
 @pytest.mark.asyncio
 async def test_dispatch_requires_matching_persisted_authoritative_receipt():
-    from api.harvest_outcomes import send_verified
+    from api.harvest_models import send_verified
 
     job = {"tenant_id": "t", "recommendation_id": "r", "payload": {"recommendation_id": "r"}}
     receipt = dict(
@@ -87,8 +87,8 @@ async def test_dispatch_requires_matching_persisted_authoritative_receipt():
 async def test_context_is_observed_history_and_never_advisor_finances(monkeypatch):
     from unittest.mock import MagicMock
 
-    from api import harvest_reconciliation
-    from api.harvest_outcomes import read_harvest_context
+    from api import harvest_models
+    from api.harvest_models import read_harvest_context
     from core.canonical_schemas import UserRole, UserSchema
 
     conn = MagicMock()
@@ -104,7 +104,7 @@ async def test_context_is_observed_history_and_never_advisor_finances(monkeypatc
         )
     )
     money = AsyncMock(return_value={"available": True, "revenue": 30})
-    monkeypatch.setattr(harvest_reconciliation, "read_harvest_economics", money)
+    monkeypatch.setattr(harvest_models, "read_harvest_economics", money)
     owner = UserSchema("o", "t", UserRole.OWNER, "x")
     harvest, financial = await read_harvest_context(conn, owner, "f")
     assert harvest["available"] and harvest["season_id"] == "s" and "revenue" not in harvest
