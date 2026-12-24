@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 
 class ManualExecutionState(StrEnum):
@@ -103,6 +103,12 @@ class ManualExecutionConfirmation(BaseModel):
         if self.meter_start_m3 is not None and self.meter_end_m3 is not None:
             if self.meter_end_m3 < self.meter_start_m3:
                 raise ValueError("METER_READING_REGRESSION")
+        # Interruptions that swallow the run contradict a measured flow: water ran, so the volume
+        # is unknown and must not settle as a proven zero.
+        running = self.stopped_at - self.started_at - timedelta(minutes=self.interruptions_minutes)
+        by_flow = self.measured_flow_m3_h is not None and self.meter_start_m3 is None
+        if running < timedelta(0) or (by_flow and not running):
+            raise ValueError("INTERRUPTIONS_EXCEED_RUNTIME")
         for digest in self.evidence_digests:
             if len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
                 raise ValueError("INVALID_EVIDENCE_DIGEST")
@@ -136,6 +142,9 @@ class ManualConfirmationResult(ManualAsAppliedResult):
     """
 
     aquifer_settlement: dict[str, Any] | None = None
+    # What no longer matched the approval when the real use was recorded (ADR-0046); the same
+    # names are on the confirm event's ``plan_recheck``.
+    plan_violations: list[str] = Field(default_factory=list)
 
 
 # Owner decision (2026-10-06): an execution deviating more than 15% from the planned depth must
@@ -238,71 +247,112 @@ def derive_manual_as_applied(
 # decision IS the authorization. At start and again at confirm the platform re-reads the live plan
 # state from decision-service; any change fails closed. No separate dispatch authorization for the
 # manual path (that would mix manual confirmation with machine-dispatch authorization).
-def approved_plan_violation(
+def approved_plan_violations(
     row: dict[str, Any],
     state: dict[str, Any],
     *,
     now: datetime,
     executed_from: datetime | None = None,
     executed_until: datetime | None = None,
-) -> str | None:
-    """Why the manual execution may not proceed against the live plan state — or None.
+) -> list[str]:
+    """Everything in the live plan state that differs from what the manual execution was
+    approved as, most fundamental first.
 
     ``row`` is the local manual execution; ``state`` is decision-service's
     ``GET /v1/execution-plans/{id}``. At start the window is checked against ``now``; at confirm
-    the EXECUTED times must lie inside the approved window (a measurement confirmed after the
-    window closes is not lost, but one taken outside it is refused).
+    the EXECUTED times are compared with the approved window. A state that is not authoritative,
+    or that belongs to another plan or decision, says nothing further and ends the list.
     """
     if state.get("status") != "ok" or state.get("authoritative") is not True:
-        return "APPROVED_PLAN_STATE_NOT_AUTHORITATIVE"
+        return ["APPROVED_PLAN_STATE_NOT_AUTHORITATIVE"]
     if state.get("execution_plan_id") != row.get("execution_plan_id"):
-        return "APPROVED_PLAN_IDENTITY_MISMATCH"
+        return ["APPROVED_PLAN_IDENTITY_MISMATCH"]
     if state.get("decision_id") != row.get("decision_id"):
-        return "APPROVED_DECISION_IDENTITY_MISMATCH"
+        return ["APPROVED_DECISION_IDENTITY_MISMATCH"]
+    found: list[str] = []
     if state.get("plan_digest") != row.get("plan_digest"):
-        return "APPROVED_PLAN_DIGEST_CHANGED"
+        found.append("APPROVED_PLAN_DIGEST_CHANGED")
     if state.get("review_state") != "approved":
-        return "APPROVAL_WITHDRAWN"
+        found.append("APPROVAL_WITHDRAWN")
     if not state.get("decision_value_digest") or state.get("decision_value_digest") != state.get(
         "current_decision_value_digest"
     ):
-        return "APPROVED_DECISION_VERSION_CHANGED"
+        found.append("APPROVED_DECISION_VERSION_CHANGED")
     if state.get("bound") is not True:
-        return "APPROVED_PLAN_NOT_BOUND"
+        found.append("APPROVED_PLAN_NOT_BOUND")
     valid_from, valid_until = row.get("valid_from"), row.get("valid_until")
     if executed_from is None and executed_until is None:
         if valid_until is None or valid_until <= now:
-            return "EXECUTION_WINDOW_EXPIRED"
-        if valid_from is not None and now < valid_from:
-            return "EXECUTION_WINDOW_NOT_OPEN"
-    else:
-        if valid_from is None or valid_until is None:
-            return "EXECUTION_WINDOW_UNKNOWN"
-        if executed_from is None or executed_until is None:
-            return "EXECUTED_TIMES_REQUIRED"
-        if executed_from < valid_from or executed_until > valid_until:
-            return "EXECUTED_OUTSIDE_APPROVED_WINDOW"
+            found.append("EXECUTION_WINDOW_EXPIRED")
+        elif valid_from is not None and now < valid_from:
+            found.append("EXECUTION_WINDOW_NOT_OPEN")
+    elif valid_from is None or valid_until is None:
+        found.append("EXECUTION_WINDOW_UNKNOWN")
+    elif executed_from is None or executed_until is None:
+        found.append("EXECUTED_TIMES_REQUIRED")
+    elif executed_from < valid_from or executed_until > valid_until:
+        found.append("EXECUTED_OUTSIDE_APPROVED_WINDOW")
     # The local projection is not the authority for the execution window. v190
     # checks those columns at INSERT, but its UPDATE guard protects only the
     # four provenance identifiers. Re-read the owner fields before any action.
     if state.get("operation_type") != "manual_irrigation":
-        return "APPROVED_PLAN_OPERATION_MISMATCH"
+        found.append("APPROVED_PLAN_OPERATION_MISMATCH")
     if state.get("plan_state") != "planned":
-        return "APPROVED_PLAN_STATE_MISMATCH"
+        found.append("APPROVED_PLAN_STATE_MISMATCH")
     try:
         owner_from = datetime.fromisoformat(state["planned_start"])
         owner_until = datetime.fromisoformat(state["planned_end"])
     except (KeyError, TypeError, ValueError):
-        return "APPROVED_PLAN_WINDOW_UNVERIFIED"
+        return [*found, "APPROVED_PLAN_WINDOW_UNVERIFIED"]
     if (
         owner_from.utcoffset() is None
         or owner_until.utcoffset() is None
         or owner_until <= owner_from
     ):
-        return "APPROVED_PLAN_WINDOW_UNVERIFIED"
-    if (valid_from, valid_until) != (owner_from, owner_until):
-        return "APPROVED_PLAN_WINDOW_MISMATCH"
-    return None
+        found.append("APPROVED_PLAN_WINDOW_UNVERIFIED")
+    elif (valid_from, valid_until) != (owner_from, owner_until):
+        found.append("APPROVED_PLAN_WINDOW_MISMATCH")
+    return found
+
+
+def approved_plan_violation(
+    row: dict[str, Any], state: dict[str, Any], **window: Any
+) -> str | None:
+    """The first of :func:`approved_plan_violations`, or None: why a start is refused."""
+    return next(iter(approved_plan_violations(row, state, **window)), None)
+
+
+# DECISION-01: an execution that legally started drew real water, and no later change to its plan,
+# approval or window undraws it. At confirm these are recorded beside the use, never a refusal.
+# Any other name refuses (ADR-0046 decides each one): the plan or decision is not proven to be the
+# execution's own, or the request is incomplete.
+CONFIRM_RECORDED_VIOLATIONS = frozenset(
+    {
+        "APPROVED_PLAN_DIGEST_CHANGED",
+        "APPROVAL_WITHDRAWN",
+        "APPROVED_DECISION_VERSION_CHANGED",
+        "APPROVED_PLAN_NOT_BOUND",
+        "EXECUTED_OUTSIDE_APPROVED_WINDOW",
+        "APPROVED_PLAN_OPERATION_MISMATCH",
+        "APPROVED_PLAN_STATE_MISMATCH",
+        "APPROVED_PLAN_WINDOW_UNVERIFIED",
+        "APPROVED_PLAN_WINDOW_MISMATCH",
+    }
+)
+# The form fills the reported times from the recorded start and stop, cut to the minute; the margin
+# also covers a button pressed late and clock skew, and catches a wrong hour, day or time zone.
+EXECUTED_TIMES_TOLERANCE = timedelta(minutes=15)
+
+
+def executed_times_contradict_run(row: Any, executed_from: datetime, executed_until: datetime):
+    """The reported run must lie inside the recorded start and stop (± the tolerance)."""
+    started, stopped = row.get("started_at"), row.get("stopped_at")
+    return (
+        started is None
+        or stopped is None
+        or executed_from < started - EXECUTED_TIMES_TOLERANCE
+        or executed_until > stopped + EXECUTED_TIMES_TOLERANCE
+    )
 
 
 class ApprovedPlanRefused(Exception):  # noqa: N818 — a refusal with a named reason, not a fault
@@ -321,8 +371,10 @@ async def live_plan_recheck(
 
     The decision-service verdict is the authorization; an unreachable or mirror-mode service
     refuses the action (no local default). ``fetch_state(plan_id, tenant_id=...)`` raises an
-    exception carrying ``status_code`` when the service refuses. Returns the digests that were
-    verified, recorded on the lifecycle event as evidence.
+    exception carrying ``status_code`` when the service refuses. Returns what was read, recorded
+    on the lifecycle event as evidence, with the ``violations`` a confirm records instead of
+    refusing. A confirm whose reported times contradict the recorded run is refused, so that a
+    typing error is corrected before anything is booked.
     """
     try:
         state = await fetch_state(row["execution_plan_id"], tenant_id=tenant_id)
@@ -333,25 +385,30 @@ async def live_plan_recheck(
         ) from exc
     from datetime import UTC
 
-    violation = approved_plan_violation(
+    violations = approved_plan_violations(
         dict(row),
         state,
         now=datetime.now(UTC),
         executed_from=executed_from,
         executed_until=executed_until,
     )
-    if violation:
-        raise ApprovedPlanRefused(violation)
-    return {
-        "execution_plan_id": state["execution_plan_id"],
-        "plan_digest": state["plan_digest"],
-        "decision_value_digest": state["decision_value_digest"],
-        "review_state": state["review_state"],
-        "operation_type": state["operation_type"],
-        "plan_state": state["plan_state"],
-        "planned_start": state["planned_start"],
-        "planned_end": state["planned_end"],
-    }
+    confirming = executed_from is not None and executed_until is not None
+    for violation in violations:
+        if not confirming or violation not in CONFIRM_RECORDED_VIOLATIONS:
+            raise ApprovedPlanRefused(violation)
+    if confirming and executed_times_contradict_run(dict(row), executed_from, executed_until):
+        raise ApprovedPlanRefused("EXECUTED_TIMES_CONTRADICT_RECORDED_RUN")
+    evidence = (
+        "execution_plan_id",
+        "plan_digest",
+        "decision_value_digest",
+        "review_state",
+        "operation_type",
+        "plan_state",
+        "planned_start",
+        "planned_end",
+    )
+    return {**{key: state.get(key) for key in evidence}, "violations": violations}
 
 
 class ManualExecutionConfirmRequest(BaseModel):
@@ -370,7 +427,8 @@ class ManualExecutionConfirmRequest(BaseModel):
 #   approve  → reserve the planned volume over the remaining approved window (well fields)
 #   start    → the reservation becomes ``active``; no live reservation ⇒ the start is refused
 #   confirm  → measured volume ⇒ settle (remainder released; overrun booked and flagged);
-#              estimated volume ⇒ provisional: no booking, the reservation stays held
+#              estimated volume ⇒ provisional: no booking, the reservation stays held;
+#              use no settlement booked stays subtracted from the aquifer's balance
 #   cancel   → before start, the reservation is released; after start, settlement is required
 #   no stop  → the reservation stays ``active`` and counted (budgeted rows never expire)
 MANUAL_RESERVATION_REF_TYPE = "manual_execution"
@@ -422,7 +480,11 @@ class ManualExecutionTransitionRequest(BaseModel):
     aquifer_budget_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     # DECISION-01 emergency exception: a documented start of a well field without a live
     # reservation. Recorded on the start event; its use is reconciled, never booked silently.
-    emergency_reason: str | None = Field(default=None, min_length=10, max_length=500)
+    # Stripped before its length is checked: a blank reason documents nothing.
+    emergency_reason: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=500)]
+        | None
+    ) = None
 
 
 class ManualExecutionReservationPort:
@@ -552,7 +614,7 @@ def _charged(rows: list[Any]) -> Any | None:
 
 
 async def activate_manual_reservation(
-    conn: Any, *, tenant_id: str, execution_id: str, now: datetime
+    conn: Any, *, tenant_id: str, execution_id: str, now: datetime, row: Any
 ) -> dict[str, Any]:
     """At start: the execution's aquifer-charged reservation must be live; it becomes ``active``.
 
@@ -561,7 +623,10 @@ async def activate_manual_reservation(
     row or any row of its hydraulic path expired, cancelled or released — refuses with
     ``AQUIFER_MANUAL_RESERVATION_NOT_LIVE``: activating part of a path would start irrigation on
     capacity nobody holds. One whose window has closed refuses with
-    ``AQUIFER_MANUAL_RESERVATION_LAPSED``. Nothing is written on refusal.
+    ``AQUIFER_MANUAL_RESERVATION_LAPSED``. One charged to another aquifer than the field draws on
+    now refuses with ``AQUIFER_MANUAL_RESERVATION_SOURCE_CHANGED``; that read comes after the
+    reservation lock and holds the field's assignment until commit, so a reassignment cannot slip
+    between it and the activation. Nothing is written on refusal.
     """
     from uuid import UUID
 
@@ -575,6 +640,9 @@ async def activate_manual_reservation(
         raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_NOT_LIVE")
     if charged["ends_at"] <= now:
         raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_LAPSED")
+    aquifer, _ = await _field_aquifer(conn, tenant_id=tenant_id, row=row, now=now)
+    if aquifer != charged["shared_resource_id"]:
+        raise ManualReservationRefused("AQUIFER_MANUAL_RESERVATION_SOURCE_CHANGED")
     live = [r for r in rows if r["state"] == "reserved"]
     for reservation in live:
         await transition(
@@ -588,9 +656,67 @@ async def activate_manual_reservation(
     return {
         "evaluation_id": str(charged["evaluation_id"]),
         "aquifer_reservation_id": str(charged["reservation_id"]),
+        "shared_resource_id": aquifer,
         "activated_reservation_ids": [str(r["reservation_id"]) for r in live],
         "reserved_m3": str(_reserved_m3(charged)),
     }
+
+
+async def _field_aquifer(
+    conn: Any, *, tenant_id: str, row: Any, now: datetime
+) -> tuple[str | None, list[str]]:
+    from api.irrigation_source_binding import field_aquifer
+
+    try:
+        return await field_aquifer(
+            conn,
+            tenant_id=str(tenant_id),
+            field_id=row["field_id"],
+            season_id=row["season_id"],
+            start=now,
+            end=row["valid_until"],
+        )
+    except ValueError as exc:
+        raise ManualReservationRefused(str(exc)) from exc
+
+
+async def emergency_unreserved_start(
+    conn: Any,
+    *,
+    tenant_id: str,
+    execution_id: str,
+    row: Any,
+    now: datetime,
+    emergency_reason: str,
+    refused_reason: str,
+) -> dict[str, Any]:
+    """The start event's record of an emergency: the aquifer really drawn from and the plan.
+
+    A reservation still held on another aquifer than the one now drawn from will never be used:
+    it is released here, as a cancellation before the start would.
+    """
+    aquifer, sources = await _field_aquifer(conn, tenant_id=tenant_id, row=row, now=now)
+    record: dict[str, Any] = {
+        "exception": "AQUIFER_EMERGENCY_UNRESERVED_START",
+        "refused_reason": refused_reason,
+        "emergency_reason": emergency_reason,
+        "shared_resource_id": aquifer,
+        "water_source_ids": sources,
+        "planned_m3": str(row["target_volume_m3"]),
+    }
+    held = {
+        r["shared_resource_id"]
+        for r in await _manual_reservations(conn, tenant_id, execution_id)
+        if r["shared_resource_id"] and r["state"] == "reserved"
+    }
+    if aquifer is not None and held and aquifer not in held:
+        record["released"] = await release_manual_reservation(
+            conn,
+            tenant_id=tenant_id,
+            execution_id=execution_id,
+            reason="manual_emergency_start_on_another_aquifer",
+        )
+    return record
 
 
 async def release_manual_reservation(
@@ -628,6 +754,12 @@ async def release_manual_reservation(
     return {"released_reservation_ids": released, "reason": reason}
 
 
+def _volume_basis(as_applied: ManualAsAppliedResult) -> str:
+    if as_applied.quality in MEASURED_QUALITIES:
+        return "measured"
+    return "none" if "NO_VOLUME_EVIDENCE" in as_applied.blocking_reasons else "estimated"
+
+
 async def settle_manual_execution(
     conn: Any,
     *,
@@ -635,6 +767,7 @@ async def settle_manual_execution(
     execution_id: str,
     as_applied: ManualAsAppliedResult,
     emergency_reason: str | None = None,
+    emergency_start: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """At confirm: book measured use against the reservation, or keep it held. Idempotent.
 
@@ -649,7 +782,11 @@ async def settle_manual_execution(
       booked as proven use; the reservation stays held until reconciled.
     * a repeated call on a settled reservation writes nothing and returns ``replayed``.
     * no reservation — ``None``, or for an emergency start the unreserved use is recorded as a
-      documented exception pending reconciliation.
+      documented exception pending reconciliation, on the aquifer ``emergency_start`` (the start
+      event's record) names as drawn from.
+
+    Use returned here and not booked is subtracted from the aquifer's balance until a settlement
+    books it (``irrigation_source_binding.UNBOOKED_USE_SQL`` reads it from the confirm event).
     """
     from uuid import UUID
 
@@ -658,6 +795,12 @@ async def settle_manual_execution(
 
     volume = Decimal(str(as_applied.actual_volume_m3))
     measured = as_applied.quality in MEASURED_QUALITIES
+    basis = _volume_basis(as_applied)
+    drawn = {
+        key: emergency_start[key]
+        for key in ("shared_resource_id", "water_source_ids")
+        if emergency_start and key in emergency_start
+    }
     rows = await _manual_reservations(conn, tenant_id, execution_id)
     charged = _charged(rows)
     if charged is None:
@@ -667,8 +810,9 @@ async def settle_manual_execution(
             "status": "exception_unreserved_pending_reconciliation",
             "emergency_reason": emergency_reason,
             "volume_m3": str(volume),
-            "volume_basis": "measured" if measured else "estimated",
+            "volume_basis": basis,
             "quality": as_applied.quality,
+            **drawn,
             "flags": ["AQUIFER_EMERGENCY_UNRESERVED_USE"],
         }
     reserved = _reserved_m3(charged)
@@ -707,6 +851,7 @@ async def settle_manual_execution(
         # way the use is a documented exception awaiting reconciliation.
         return {
             **base,
+            **drawn,
             "status": (
                 "exception_unactivated_pending_reconciliation"
                 if held
@@ -715,7 +860,7 @@ async def settle_manual_execution(
             "reservation_state": charged["state"],
             "emergency_reason": emergency_reason,
             "volume_m3": str(volume),
-            "volume_basis": "measured" if measured else "estimated",
+            "volume_basis": basis,
             "reservation_held": held,
             "flags": [*flags, "AQUIFER_EMERGENCY_UNRESERVED_USE"],
         }
@@ -771,10 +916,12 @@ async def settle_manual_execution(
 
 
 # ── DECISION-01 route steps: the manual-execution routes call these and stay thin ──────────────
-EMERGENCY_START_REASON_SQL = """
-SELECT payload->>'emergency_reason' FROM irrigation_manual_execution_events
-WHERE execution_id=$1::uuid AND to_state='started'
-ORDER BY occurred_at DESC LIMIT 1
+# Only approved → started is the start: a field observation is appended to the same events with the
+# execution's current state on both sides, so ``to_state`` alone would read it as a later start.
+EMERGENCY_START_SQL = """
+SELECT payload FROM irrigation_manual_execution_events
+WHERE execution_id=$1::uuid AND from_state='approved' AND to_state='started'
+  AND payload->>'emergency_reason' IS NOT NULL
 """
 
 
@@ -848,16 +995,20 @@ async def _start_gate(
         raise ManualReservationRefused(blocker)
     try:
         return await activate_manual_reservation(
-            conn, tenant_id=str(tenant_id), execution_id=execution_id, now=now
+            conn, tenant_id=str(tenant_id), execution_id=execution_id, now=now, row=row
         )
     except ManualReservationRefused as exc:
         if emergency_reason is None:
             raise
-        return {
-            "exception": "AQUIFER_EMERGENCY_UNRESERVED_START",
-            "refused_reason": str(exc),
-            "emergency_reason": emergency_reason,
-        }
+        return await emergency_unreserved_start(
+            conn,
+            tenant_id=str(tenant_id),
+            execution_id=execution_id,
+            row=row,
+            now=now,
+            emergency_reason=emergency_reason,
+            refused_reason=str(exc),
+        )
 
 
 async def manual_transition_reservation(
@@ -895,7 +1046,7 @@ async def manual_transition_reservation(
         # reservation of a started execution holds its use: either way the execution leaves only
         # through a confirmed (settled or recorded) use, never by cancellation.
         if current == ManualExecutionState.STOPPED and await conn.fetchval(
-            EMERGENCY_START_REASON_SQL, execution_id
+            EMERGENCY_START_SQL, execution_id
         ):
             raise ManualReservationRefused("AQUIFER_MANUAL_SETTLEMENT_REQUIRED")
         return await release_manual_reservation(
@@ -946,7 +1097,8 @@ async def settle_confirmed_manual_execution(
     A settlement fault never drops the confirmed use: the refusal is returned, recorded on the
     confirm event, and the reservation stays counted until reconciled.
     """
-    emergency_reason = await conn.fetchval(EMERGENCY_START_REASON_SQL, execution_id)
+    start = await conn.fetchval(EMERGENCY_START_SQL, execution_id)
+    start = (json.loads(start) if isinstance(start, str) else start) or {}
     try:
         async with conn.transaction():
             return await settle_manual_execution(
@@ -954,7 +1106,14 @@ async def settle_confirmed_manual_execution(
                 tenant_id=str(tenant_id),
                 execution_id=execution_id,
                 as_applied=as_applied,
-                emergency_reason=emergency_reason,
+                emergency_reason=start.get("emergency_reason"),
+                emergency_start=start.get("water_reservation"),
             )
     except ManualReservationRefused as exc:
-        return {"status": "settlement_refused", "reason": str(exc), "reservation_held": True}
+        return {
+            "status": "settlement_refused",
+            "reason": str(exc),
+            "volume_m3": str(as_applied.actual_volume_m3),
+            "volume_basis": _volume_basis(as_applied),
+            "reservation_held": True,
+        }

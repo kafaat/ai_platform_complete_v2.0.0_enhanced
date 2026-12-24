@@ -86,6 +86,8 @@ class FakeConn:
             if self.water_gate_error:
                 raise TimeoutError("water source unavailable")
             return []
+        if "canonical_irrigation_capability_graphs" in sql:
+            return []
         assert "irrigation_resource_reservations" in sql, sql
         self.reservation_reads.append(args)
         return self.reservations
@@ -122,6 +124,8 @@ def _row(state: str, **kw) -> dict:
         "valid_from": now - timedelta(hours=12),
         "valid_until": now + timedelta(hours=12),
         "created_by": "u-planner",
+        "started_at": now - timedelta(hours=11) if state == "stopped" else None,
+        "stopped_at": now - timedelta(hours=1) if state == "stopped" else None,
     }
     base.update(kw)
     return base
@@ -305,12 +309,21 @@ def test_confirm_beyond_tolerance_without_reason_is_422_and_writes_nothing(monke
     assert conn.executed == []
 
 
-def test_confirm_of_an_execution_outside_the_approved_window_is_refused(monkeypatch):
+def test_confirm_of_an_execution_past_its_window_is_recorded_and_flagged(monkeypatch):
+    late = datetime.now(UTC) + timedelta(hours=12, minutes=5)
+    conn = FakeConn(_row("stopped", stopped_at=late))
+    _install(monkeypatch, conn)
+    result = _confirm(conn, stopped_at=late)
+    assert result.plan_violations == ["EXECUTED_OUTSIDE_APPROVED_WINDOW"]
+    assert conn.events()[0]["plan_recheck"]["violations"] == result.plan_violations
+
+
+def test_confirm_of_times_the_recorded_run_contradicts_is_refused(monkeypatch):
     conn = FakeConn(_row("stopped"))
     _install(monkeypatch, conn)
     with pytest.raises(HTTPException) as exc:
-        _confirm(conn, stopped_at=conn.row["valid_until"] + timedelta(minutes=5))
-    assert exc.value.detail == "EXECUTED_OUTSIDE_APPROVED_WINDOW"
+        _confirm(conn, stopped_at=conn.row["stopped_at"] + timedelta(minutes=16))
+    assert exc.value.detail == "EXECUTED_TIMES_CONTRADICT_RECORDED_RUN"
     assert conn.executed == []
 
 
@@ -597,16 +610,15 @@ def test_a_malformed_or_forged_completion_is_terminated(payload, reason):
         _outcome(conn, payload)
 
 
-@pytest.mark.parametrize("action", ["start", "confirm"])
-def test_owner_window_mismatch_refuses_action_before_any_write(monkeypatch, action):
-    conn = FakeConn(_row("approved" if action == "start" else "stopped"))
+def test_owner_window_mismatch_refuses_the_start_before_any_write(monkeypatch):
+    conn = FakeConn(_row("approved"))
     _install(
         monkeypatch,
         conn,
         state=_bound_state(planned_end=(conn.row["valid_until"] - timedelta(hours=1)).isoformat()),
     )
     with pytest.raises(HTTPException) as exc:
-        _start(conn) if action == "start" else _confirm(conn)
+        _start(conn)
     assert exc.value.status_code == 409
     assert exc.value.detail == "APPROVED_PLAN_WINDOW_MISMATCH"
     assert conn.executed == []
@@ -673,6 +685,9 @@ def test_an_emergency_well_start_is_a_recorded_exception(monkeypatch):
         "exception": "AQUIFER_EMERGENCY_UNRESERVED_START",
         "refused_reason": "AQUIFER_MANUAL_RESERVATION_REQUIRED",
         "emergency_reason": "frost protection, pump on site",
+        "shared_resource_id": None,
+        "water_source_ids": [],
+        "planned_m3": "1000.0",
     }
     assert event["emergency_reason"] == "frost protection, pump on site"
 

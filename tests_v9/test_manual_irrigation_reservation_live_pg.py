@@ -141,12 +141,13 @@ async def _execution(
     state: str = "recommended",
     mode: str = "manual_measured",
     nominal_flow: str | None = None,
+    valid_until: datetime | None = None,
 ) -> str:
     """One authoritative manual plan and its execution, seeded as the owner writes them."""
     admin, tenant = ctx["admin"], ctx["tenant"]
     plan = f"xplan-{uuid4()}"
     plan_digest = uuid4().hex + uuid4().hex
-    valid_from, valid_until = ctx["now"] - HOUR, ctx["now"] + 5 * HOUR
+    valid_from, valid_until = ctx["now"] - HOUR, valid_until or ctx["now"] + 5 * HOUR
     await admin.execute(
         """INSERT INTO irrigation_manual_execution_sources (
                tenant_id, execution_plan_id, decision_id, review_id, candidate_lineage_id,
@@ -200,6 +201,8 @@ def _install(monkeypatch, ctx):
     from api.routers import irrigation_engineering as route
 
     async def plan_state(plan_id, *, tenant_id=None):
+        if ctx.get("plan_service_down"):
+            raise TimeoutError("decision-service unreachable")
         await _scope(ctx["admin"], ctx["tenant"])
         row = await ctx["admin"].fetchrow(
             "SELECT * FROM irrigation_manual_executions WHERE execution_plan_id=$1", plan_id
@@ -218,6 +221,7 @@ def _install(monkeypatch, ctx):
             "plan_state": "planned",
             "planned_start": row["valid_from"].isoformat(),
             "planned_end": row["valid_until"].isoformat(),
+            **ctx.get("plan_changes", {}),
         }
 
     # The real tenant_connection (api.platform_runtime) on a pool of the restricted role:
@@ -246,7 +250,7 @@ async def _transition(route, ctx, execution_id, target, user=None, **extra):
 
 async def _confirm(route, ctx, execution_id, *, meter: str | None, **extra):
     base = {
-        "started_at": ctx["now"] - 30 * timedelta(minutes=1),
+        "started_at": ctx["now"] - 10 * timedelta(minutes=1),
         "stopped_at": ctx["now"] - 5 * timedelta(minutes=1),
         "completion_ratio": 1,
         "deviation_reason": "synthetic certification volume",
@@ -580,7 +584,7 @@ async def test_a_replayed_confirmation_never_settles_twice(manual_live, monkeypa
             execution_id=execution_id,
             as_applied=ManualAsAppliedResult.model_validate(
                 {
-                    **first.model_dump(exclude={"aquifer_settlement"}),
+                    **first.model_dump(exclude={"aquifer_settlement", "plan_violations"}),
                 }
             ),
         )
@@ -749,6 +753,8 @@ async def test_a_refused_settlement_reaches_the_answer_and_the_event(manual_live
     expected = {
         "status": "settlement_refused",
         "reason": "AQUIFER_SETTLEMENT_BUDGET_MISSING",
+        "volume_m3": "400.0",
+        "volume_basis": "measured",
         "reservation_held": True,
     }
     assert result.aquifer_settlement == expected
@@ -1291,3 +1297,631 @@ async def test_a_missing_sample_is_named_apart_from_a_hazard(manual_live, monkey
     assert await _execute(monkeypatch, ctx) == (missing, 0)
     await _record(ctx, "4.5", certified=False)
     assert await _execute(monkeypatch, ctx) == (BLOCKED, 0)
+
+
+# ── independent review of #2033: real use is never erased, stranded or promised twice ───────────
+EMERGENCY = {"emergency_reason": "frost protection, pump on site"}
+AQUIFER_B = "cert-fixture:aquifer-manual-b"
+
+
+async def _view(ctx, field_key="f2"):
+    from api.irrigation_source_binding import remaining_aquifer_allocation
+
+    app = ctx["app"]
+    async with app.transaction():
+        await app.execute("SELECT set_config('app.current_tenant', $1, true)", str(ctx["tenant"]))
+        return await remaining_aquifer_allocation(
+            app,
+            tenant_id=str(ctx["tenant"]),
+            field_id=ctx[field_key],
+            start=ctx["now"] + 6 * HOUR,
+            end=ctx["now"] + 7 * HOUR,
+        )
+
+
+async def _refusal(call):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as refused:
+        await call
+    return refused.value.status_code, refused.value.detail
+
+
+async def _observe(ctx, execution_id, field_key="f1") -> None:
+    """A worker's meter reading for the running execution, through the task observation writer."""
+    from api.irrigation_observations import IrrigationObservationInput
+    from api.task_irrigation_observations import record_observation
+
+    await ctx["admin"].execute(
+        "INSERT INTO fields (field_id, tenant_id, name) VALUES ($1,$2,'cert')",
+        ctx[field_key],
+        ctx["tenant"],
+    )
+    task = await ctx["admin"].fetchval(
+        "INSERT INTO field_tasks (tenant_id, field_id, task_type, status) "
+        "VALUES ($1,$2,'irrigation','in_progress') RETURNING task_id",
+        ctx["tenant"],
+        ctx[field_key],
+    )
+    reading = IrrigationObservationInput(
+        observation_id=uuid4(),
+        execution_id=UUID(execution_id),
+        source="farmer_task",
+        outcome="irrigated",
+        occurred_at=datetime.now(UTC),
+        quantity_method="meter",
+        meter_start_m3=100.0,
+        meter_end_m3=150.0,
+    )
+    app = ctx["app"]
+    async with app.transaction():
+        await app.execute("SELECT set_config('app.current_tenant', $1, true)", str(ctx["tenant"]))
+        await record_observation(app, _user(ctx, "u-worker"), str(task), reading)
+
+
+async def test_a_meter_reading_does_not_erase_the_emergency_start(manual_live, monkeypatch):
+    """An observation event repeats the execution's state; only approved→started is the start."""
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1", state="approved")
+    await _transition(route, ctx, execution_id, "started", **EMERGENCY)
+    await _observe(ctx, execution_id)
+    await _transition(route, ctx, execution_id, "stopped")
+    assert await _refusal(_transition(route, ctx, execution_id, "cancelled")) == (
+        409,
+        "AQUIFER_MANUAL_SETTLEMENT_REQUIRED",
+    )
+    settlement = (await _confirm(route, ctx, execution_id, meter="50")).aquifer_settlement
+    assert settlement["status"] == "exception_unreserved_pending_reconciliation"
+    assert settlement["emergency_reason"] == EMERGENCY["emergency_reason"]
+    assert settlement["flags"] == ["AQUIFER_EMERGENCY_UNRESERVED_USE"]
+
+
+async def _move_to_other_well(conn, ctx, field_key="f1") -> None:
+    """The owner ends the field's assignment and puts it on the other well source."""
+    await conn.execute(
+        "UPDATE field_irrigation_source_assignments SET valid_to = now() "
+        "WHERE tenant_id=$1 AND field_id=$2 AND valid_to IS NULL",
+        ctx["tenant"],
+        ctx[field_key],
+    )
+    await conn.execute(
+        "INSERT INTO field_irrigation_source_assignments "
+        "(tenant_id, field_id, water_source_id, valid_from) VALUES ($1,$2,$3,now())",
+        ctx["tenant"],
+        ctx[field_key],
+        ctx["other_source"],
+    )
+
+
+async def _budget_b(ctx, share: str) -> None:
+    await _insert_budget(
+        ctx["app"],
+        ctx,
+        share=share,
+        source=ctx["other_source"],
+        kind="approved",
+        aquifer=AQUIFER_B,
+        authority=AUTHORITY,
+        valid_from=ctx["period"][0],
+        valid_to=ctx["period"][1] + timedelta(days=1),
+        period=ctx["period"],
+    )
+
+
+@pytest.mark.parametrize("budgeted", [True, False], ids=["other-aquifer", "aquifer-unknown"])
+async def test_a_field_moved_to_another_well_cannot_start_on_the_old_reservation(
+    manual_live, monkeypatch, budgeted
+):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    if budgeted:
+        await _budget_b(ctx, "1000")
+    execution_id = await _execution(ctx, "f1")
+    await _transition(route, ctx, execution_id, "approved")
+    await _move_to_other_well(ctx["admin"], ctx)
+    before = await _snapshot(ctx, execution_id)
+    assert await _start_result(route, ctx, execution_id) == (
+        409,
+        "AQUIFER_MANUAL_RESERVATION_SOURCE_CHANGED",
+    )
+    assert await _snapshot(ctx, execution_id) == before
+    await _transition(route, ctx, execution_id, "cancelled")
+    assert await _balance(ctx) == (Decimal("0"), Decimal("0"), Decimal("2500"))
+
+
+async def test_a_reassignment_cannot_slip_between_the_check_and_the_activation(
+    manual_live, monkeypatch
+):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    await _budget_b(ctx, "1000")
+    execution_id = await _execution(ctx, "f1")
+    await _transition(route, ctx, execution_id, "approved")
+    owner = await asyncpg.connect(ADMIN_DSN, statement_cache_size=0)
+    try:
+        async with owner.transaction():
+            await _move_to_other_well(owner, ctx)
+            start = asyncio.create_task(_start_result(route, ctx, execution_id))
+            await _until_waiting(start)
+    finally:
+        await owner.close()
+    assert await asyncio.wait_for(start, 20) == (409, "AQUIFER_MANUAL_RESERVATION_SOURCE_CHANGED")
+    assert {r["state"] for r in await _reservations(ctx, execution_id)} == {"reserved"}
+
+
+async def test_an_unmoved_field_still_starts_after_its_budget_is_revoked(manual_live, monkeypatch):
+    """The aquifer identity outlives a revocation, which never cancelled reservations (O4)."""
+    from api.irrigation_source_binding import revoke_aquifer_budget
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    await _transition(route, ctx, execution_id, "approved")
+    async with ctx["approver"].transaction():
+        await revoke_aquifer_budget(
+            ctx["approver"],
+            tenant_id=str(ctx["tenant"]),
+            shared_resource_id=AQUIFER,
+            budget_version="v1",
+            reason="synthetic certification",
+        )
+    assert await _start_result(route, ctx, execution_id) == (200, "started")
+
+
+async def test_an_emergency_on_another_aquifer_is_recorded_against_the_one_drawn_from(
+    manual_live, monkeypatch
+):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    await _budget_b(ctx, "1000")
+    execution_id = await _execution(ctx, "f1")
+    await _transition(route, ctx, execution_id, "approved")
+    await _move_to_other_well(ctx["admin"], ctx)
+    started = (await _transition(route, ctx, execution_id, "started", **EMERGENCY))[
+        "water_reservation"
+    ]
+    assert started["refused_reason"] == "AQUIFER_MANUAL_RESERVATION_SOURCE_CHANGED"
+    assert started["shared_resource_id"] == AQUIFER_B
+    # Nothing will be drawn on the old aquifer: its share comes back, with the reason recorded.
+    assert len(started["released"]["released_reservation_ids"]) == 2
+    assert await _balance(ctx) == (Decimal("0"), Decimal("0"), Decimal("2500"))
+    # Until it is confirmed the run holds its planned volume on the aquifer it draws on.
+    assert (await _view(ctx, "f1")).unbooked_use_m3 == Decimal("600")
+
+    await _transition(route, ctx, execution_id, "stopped")
+    settlement = (await _confirm(route, ctx, execution_id, meter="250")).aquifer_settlement
+    assert settlement["status"] == "exception_unreserved_pending_reconciliation"
+    assert settlement["shared_resource_id"] == AQUIFER_B
+    assert (await _events(ctx, execution_id))[-1][1]["aquifer_settlement"] == settlement
+    moved = await _view(ctx, "f1")
+    assert (moved.shared_resource_id, moved.unbooked_use_m3) == (AQUIFER_B, Decimal("250"))
+    assert moved.remaining_m3 == Decimal("750")
+    assert await _balance(ctx) == (Decimal("0"), Decimal("0"), Decimal("2500"))
+
+
+async def _run_past_its_window(route, ctx):
+    """Started inside a window of seconds, stopped after it closed: the real transitions."""
+    valid_until = datetime.now(UTC) + timedelta(seconds=4)
+    execution_id = await _execution(ctx, "f1", volume="1", valid_until=valid_until)
+    await _transition(route, ctx, execution_id, "approved")
+    await _transition(route, ctx, execution_id, "started")
+    await asyncio.sleep((valid_until - datetime.now(UTC)).total_seconds() + 0.2)
+    await _transition(route, ctx, execution_id, "stopped")
+    row = await _row(ctx, execution_id)
+    assert row["started_at"] < valid_until < row["stopped_at"]
+    return execution_id, {"started_at": row["started_at"], "stopped_at": row["stopped_at"]}
+
+
+async def test_use_after_the_window_closed_is_recorded_booked_once_and_flagged(
+    manual_live, monkeypatch
+):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id, run = await _run_past_its_window(route, ctx)
+    result = await _confirm(route, ctx, execution_id, meter="3", **run)
+    assert result.plan_violations == ["EXECUTED_OUTSIDE_APPROVED_WINDOW"]
+    assert result.actual_volume_m3 == 3.0
+    assert result.aquifer_settlement["status"] == "settled"
+    event = (await _events(ctx, execution_id))[-1][1]
+    assert event["plan_recheck"]["violations"] == ["EXECUTED_OUTSIDE_APPROVED_WINDOW"]
+    assert await _balance(ctx) == (Decimal("3"), Decimal("0"), Decimal("2497"))
+    assert (await _refusal(_confirm(route, ctx, execution_id, meter="3", **run)))[0] == 409
+    assert await _balance(ctx) == (Decimal("3"), Decimal("0"), Decimal("2497"))
+
+
+async def test_a_run_outside_its_approval_is_not_reported_as_executed_as_approved(
+    manual_live, monkeypatch
+):
+    from api.irrigation_closed_loop_runtime import record_manual_execution_outcome
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _approved_and_started(route, ctx)
+    ctx["plan_changes"] = {"review_state": "rejected"}
+    digest = (await _confirm(route, ctx, execution_id, meter="600")).as_applied_digest
+    await ctx["admin"].execute(
+        "INSERT INTO irrigation_manual_ledger_reconciliations (tenant_id, execution_id, field_id,"
+        " season_id, ledger_date, applied_depth_mm, applied_volume_m3, depletion_before_mm,"
+        " depletion_after_mm, as_applied_digest, verification_digest, ledger_event_digest,"
+        " payload, reconciled_by)"
+        " VALUES ($1,$2::uuid,$3,'season-1',current_date,20,600,30,10,$4,$5,$6,'{}','u-v')",
+        ctx["tenant"],
+        execution_id,
+        ctx["f1"],
+        digest,
+        "b" * 64,
+        (ledger_digest := uuid4().hex + uuid4().hex),
+    )
+    completion = {
+        "source": "manual",
+        "execution_id": execution_id,
+        "execution_plan_id": "xplan",
+        "decision_id": "dec",
+        "field_id": ctx["f1"],
+        "season_id": "season-1",
+        "planned_depth_mm": 20.0,
+        "applied_depth_mm": 20.0,
+        "observed_at": ctx["now"].isoformat(),
+        "ledger_event_digest": ledger_digest,
+        "source_digests": {"plan_digest": "c" * 64},
+    }
+    app = ctx["app"]
+    async with app.transaction():
+        await app.execute("SELECT set_config('app.current_tenant', $1, true)", str(ctx["tenant"]))
+        out = await record_manual_execution_outcome(
+            app, tenant_id=str(ctx["tenant"]), event_id=str(uuid4()), payload=completion
+        )
+    assert out["executed_as_approved"] == "outside_the_approval"
+
+
+async def test_a_start_outside_the_window_is_still_refused(manual_live, monkeypatch):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    closing = datetime.now(UTC) + timedelta(seconds=2)
+    execution_id = await _execution(ctx, "f1", volume="1", valid_until=closing)
+    await _transition(route, ctx, execution_id, "approved")
+    await asyncio.sleep(2.2)
+    refused = (409, "EXECUTION_WINDOW_EXPIRED")
+    assert await _start_result(route, ctx, execution_id) == refused
+    assert await _start_result(route, ctx, execution_id, **EMERGENCY) == refused
+
+
+@pytest.mark.parametrize(
+    ("changes", "violation"),
+    [
+        ({"review_state": "rejected"}, "APPROVAL_WITHDRAWN"),
+        ({"current_decision_value_digest": "e" * 64}, "APPROVED_DECISION_VERSION_CHANGED"),
+        ({"plan_digest": "f" * 64}, "APPROVED_PLAN_DIGEST_CHANGED"),
+        ({"bound": False}, "APPROVED_PLAN_NOT_BOUND"),
+        ({"operation_type": "fertigation"}, "APPROVED_PLAN_OPERATION_MISMATCH"),
+        ({"plan_state": "cancelled"}, "APPROVED_PLAN_STATE_MISMATCH"),
+        ({"planned_end": None}, "APPROVED_PLAN_WINDOW_UNVERIFIED"),
+        ({"planned_end": "2030-01-01T00:00:00+00:00"}, "APPROVED_PLAN_WINDOW_MISMATCH"),
+    ],
+)
+async def test_a_plan_changed_after_the_start_never_strands_the_water(
+    manual_live, monkeypatch, changes, violation
+):
+    """The same change refuses a start and is recorded, with the water, on a started run."""
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _approved_and_started(route, ctx)
+    waiting = await _execution(ctx, "f2", volume="100")
+    await _transition(route, ctx, waiting, "approved")
+    ctx["plan_changes"] = changes
+    assert await _start_result(route, ctx, waiting) == (409, violation)
+    result = await _confirm(route, ctx, execution_id, meter="500")
+    assert result.plan_violations == [violation]
+    assert result.aquifer_settlement["status"] == "settled"
+    assert (await _events(ctx, execution_id))[-1][1]["plan_recheck"]["violations"] == [violation]
+    assert (await _balance(ctx))[0] == Decimal("500")
+
+
+@pytest.mark.parametrize(
+    ("changes", "down", "reason"),
+    [
+        ({"execution_plan_id": "another"}, False, "APPROVED_PLAN_IDENTITY_MISMATCH"),
+        ({"decision_id": "another"}, False, "APPROVED_DECISION_IDENTITY_MISMATCH"),
+        ({"authoritative": False}, False, "APPROVED_PLAN_STATE_NOT_AUTHORITATIVE"),
+        ({}, True, "APPROVED_PLAN_RECHECK_UNAVAILABLE"),
+    ],
+)
+async def test_an_unproven_plan_identity_still_refuses_and_can_be_retried(
+    manual_live, monkeypatch, changes, down, reason
+):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _approved_and_started(route, ctx)
+    before = await _snapshot(ctx, execution_id)
+    ctx["plan_changes"], ctx["plan_service_down"] = changes, down
+    assert await _refusal(_confirm(route, ctx, execution_id, meter="500")) == (409, reason)
+    assert await _snapshot(ctx, execution_id) == before
+    ctx["plan_changes"], ctx["plan_service_down"] = {}, False
+    result = await _confirm(route, ctx, execution_id, meter="500")
+    assert (result.plan_violations, result.aquifer_settlement["status"]) == ([], "settled")
+
+
+@pytest.mark.parametrize(
+    "typo",
+    [{"stopped_at": 2 * HOUR}, {"started_at": -2 * HOUR}, {"stopped_at": timedelta(days=1)}],
+    ids=["stopped-later", "started-earlier", "another-day"],
+)
+async def test_times_that_contradict_the_recorded_run_are_corrected_not_booked(
+    manual_live, monkeypatch, typo
+):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _approved_and_started(route, ctx)
+    before = await _snapshot(ctx, execution_id)
+    wrong = {key: ctx["now"] + shift for key, shift in typo.items()}
+    assert await _refusal(
+        _confirm(route, ctx, execution_id, meter=None, measured_flow_m3_h=100, **wrong)
+    ) == (409, "EXECUTED_TIMES_CONTRADICT_RECORDED_RUN")
+    assert await _snapshot(ctx, execution_id) == before
+    result = await _confirm(route, ctx, execution_id, meter="500")
+    assert result.aquifer_settlement["status"] == "settled"
+
+
+def _once(view, drawn: str) -> bool:
+    """Reserved plus unbooked is the drawn volume, each term rounded up to 1e-6 m³."""
+    excess = view.unsettled_reserved_m3 + view.unbooked_use_m3 - Decimal(drawn)
+    return Decimal(0) <= excess <= Decimal("0.000002") and view.unbooked_use_m3 > 0
+
+
+async def test_water_above_the_share_is_not_promised_again(manual_live, monkeypatch):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "1000")
+    execution_id = await _approved_and_started(route, ctx)
+    before = await _view(ctx)
+    settlement = (await _confirm(route, ctx, execution_id, meter="1100")).aquifer_settlement
+    assert settlement["status"] == "pending_share_exceeded"
+    view = await _view(ctx)
+    # Only the part above the held reservation is added: 1100 m³ in all, counted once.
+    assert _once(view, "1100")
+    assert (view.used_m3, view.remaining_m3) == (Decimal("0"), Decimal("0"))
+    assert Decimal("100") <= view.deficit_m3 <= Decimal("100.000002")
+    assert view.to_dict()["unbooked_use_m3"] == str(view.unbooked_use_m3)
+    # The budget is the same version; the balance read from it is not.
+    assert view.budget_digest == before.budget_digest and view.digest != before.digest
+    other = await _execution(ctx, "f2", volume="300")
+    assert await _refusal(_transition(route, ctx, other, "approved")) == (
+        409,
+        "PERIOD_VOLUME_EXCEEDED",
+    )
+
+
+async def test_emergency_use_reduces_the_share(manual_live, monkeypatch):
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "100")
+    execution_id = await _execution(ctx, "f1", state="approved", volume="95")
+    await _transition(route, ctx, execution_id, "started", **EMERGENCY)
+    await _transition(route, ctx, execution_id, "stopped")
+    # Declared, so it can never be booked as proven; it is still water drawn from the share.
+    settlement = (
+        await _confirm(route, ctx, execution_id, meter=None, manual_volume_m3=95)
+    ).aquifer_settlement
+    assert settlement["shared_resource_id"] == AQUIFER
+    view = await _view(ctx)
+    assert (view.unbooked_use_m3, view.remaining_m3) == (Decimal("95"), Decimal("5"))
+    other = await _execution(ctx, "f2", volume="90")
+    assert await _refusal(_transition(route, ctx, other, "approved")) == (
+        409,
+        "PERIOD_VOLUME_EXCEEDED",
+    )
+    small = await _execution(ctx, "f2", volume="4")
+    assert (await _transition(route, ctx, small, "approved"))["state"] == "approved"
+
+
+async def test_an_emergency_without_any_volume_evidence_holds_its_plan(manual_live, monkeypatch):
+    """Unknown is not zero: with nothing measured or declared the planned volume stays held."""
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "1000")
+    execution_id = await _execution(ctx, "f1", state="approved")
+    await _transition(route, ctx, execution_id, "started", **EMERGENCY)
+    await _transition(route, ctx, execution_id, "stopped")
+    settlement = (await _confirm(route, ctx, execution_id, meter=None)).aquifer_settlement
+    assert settlement["volume_basis"] == "none"
+    assert (await _view(ctx)).unbooked_use_m3 == Decimal("600")
+
+
+async def test_unbooked_use_leaves_the_balance_once_a_settlement_books_it(manual_live, monkeypatch):
+    """An emergency past a half-dead path: the aquifer row stays held, then the owner settles."""
+    from api.irrigation_reservation_lifecycle import transition
+    from api.irrigation_source_binding import settle_aquifer_reservation
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    await _transition(route, ctx, execution_id, "approved")
+    await _scope(ctx["admin"], ctx["tenant"])
+    nodes = {
+        r["resource_node_id"]: r["reservation_id"]
+        for r in await ctx["admin"].fetch(
+            "SELECT reservation_id, resource_node_id FROM irrigation_resource_reservations "
+            "WHERE execution_ref_id=$1",
+            execution_id,
+        )
+    }
+    app, tenant = ctx["app"], ctx["tenant"]
+
+    async def move(node, state):
+        await app.execute("SELECT set_config('app.current_tenant', $1, true)", str(tenant))
+        await transition(app, tenant_id=tenant, reservation_id=nodes[ctx[node]], target_state=state)
+
+    async with app.transaction():
+        await move("nv", "cancelled")
+    await _transition(route, ctx, execution_id, "started", **EMERGENCY)
+    await _transition(route, ctx, execution_id, "stopped")
+    settlement = (await _confirm(route, ctx, execution_id, meter="700")).aquifer_settlement
+    assert settlement["status"] == "exception_unactivated_pending_reconciliation"
+    view = await _view(ctx)
+    assert _once(view, "700")
+    async with app.transaction():
+        await move("n1", "active")
+        await settle_aquifer_reservation(
+            app,
+            tenant_id=str(tenant),
+            reservation_id=nodes[ctx["n1"]],
+            proven_m3=Decimal("700"),
+        )
+    view = await _view(ctx)
+    assert (view.used_m3, view.unsettled_reserved_m3, view.unbooked_use_m3) == (700, 0, 0)
+    assert view.remaining_m3 == Decimal("1800")
+
+
+async def test_an_approval_reads_the_unbooked_use_under_the_aquifer_lock(manual_live, monkeypatch):
+    """Use recorded while the approval waits for the aquifer is seen by that approval."""
+    from api.irrigation_source_binding import aquifer_lock_key
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "1000")
+    emergency = await _execution(ctx, "f1", state="approved", volume="800")
+    waiting = await _execution(ctx, "f2", volume="300")
+    async with ctx["peer"].transaction():
+        await ctx["peer"].execute(
+            "SELECT pg_advisory_xact_lock($1)", aquifer_lock_key(str(ctx["tenant"]), AQUIFER)
+        )
+        approval = asyncio.create_task(_refusal(_transition(route, ctx, waiting, "approved")))
+        await _until_waiting(approval)
+        await _transition(route, ctx, emergency, "started", **EMERGENCY)
+    assert await asyncio.wait_for(approval, 20) == (409, "PERIOD_VOLUME_EXCEEDED")
+
+
+@pytest.mark.parametrize("volume", [None, "abc", "NaN", "-5"])
+async def test_an_unverifiable_unbooked_use_fails_closed(manual_live, monkeypatch, volume):
+    from api.irrigation_source_binding import approved_aquifer_plan_budget
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    broken = await _execution(ctx, "f1", state="approved")
+    await ctx["admin"].execute(
+        "INSERT INTO irrigation_manual_execution_events (tenant_id, execution_id, from_state,"
+        " to_state, actor_id, payload, event_digest)"
+        " VALUES ($1,$2::uuid,'approved','started','u-operator',$3::jsonb,$4)",
+        ctx["tenant"],
+        broken,
+        json.dumps(
+            {
+                "water_reservation": {
+                    "exception": "AQUIFER_EMERGENCY_UNRESERVED_START",
+                    "shared_resource_id": AQUIFER,
+                    "planned_m3": volume,
+                }
+            }
+        ),
+        uuid4().hex + uuid4().hex,
+    )
+    other = await _execution(ctx, "f2", volume="100")
+    assert await _refusal(_transition(route, ctx, other, "approved")) == (
+        409,
+        "AQUIFER_UNBOOKED_USE_UNVERIFIED",
+    )
+    app = ctx["app"]
+    async with app.transaction():
+        await app.execute("SELECT set_config('app.current_tenant', $1, true)", str(ctx["tenant"]))
+        assert (
+            await approved_aquifer_plan_budget(
+                app,
+                tenant_id=str(ctx["tenant"]),
+                field_id=ctx["f2"],
+                start=ctx["now"] + 6 * HOUR,
+                end=ctx["now"] + 7 * HOUR,
+            )
+            is None
+        )
+
+
+async def test_a_blank_emergency_reason_starts_nothing(manual_live, monkeypatch):
+    from pydantic import ValidationError
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1", state="approved")
+    for blank in (" " * 20, "  fire \t\n   "):
+        with pytest.raises(ValidationError):
+            await _transition(route, ctx, execution_id, "started", emergency_reason=blank)
+    assert (await _row(ctx, execution_id))["state"] == "approved"
+    await _transition(
+        route, ctx, execution_id, "started", emergency_reason="  frost protection, pump  "
+    )
+    assert (await _events(ctx, execution_id))[0][1]["emergency_reason"] == "frost protection, pump"
+
+
+async def test_interruptions_longer_than_the_run_are_not_a_proven_zero(manual_live, monkeypatch):
+    from pydantic import ValidationError
+
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _approved_and_started(route, ctx)
+    flow = {"meter": None, "measured_flow_m3_h": 100}  # over the helper's five-minute run
+    for minutes in (5, 60):
+        with pytest.raises(ValidationError, match="INTERRUPTIONS_EXCEED_RUNTIME"):
+            await _confirm(route, ctx, execution_id, interruptions_minutes=minutes, **flow)
+    assert (await _balance(ctx))[1] >= Decimal("600")
+    settled = await _confirm(route, ctx, execution_id, interruptions_minutes=2, **flow)
+    assert Decimal(settled.aquifer_settlement["proven_m3"]) == Decimal("5")
+
+
+async def test_an_emergency_on_a_well_not_yet_budgeted_counts_once_it_is(manual_live, monkeypatch):
+    """The aquifer is unknown at the start, so the event names the well source it draws on."""
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    execution_id = await _execution(ctx, "f1", state="approved")
+    started = await _transition(route, ctx, execution_id, "started", **EMERGENCY)
+    assert started["water_reservation"]["shared_resource_id"] is None
+    assert started["water_reservation"]["water_source_ids"] == [str(ctx["source"])]
+    await _transition(route, ctx, execution_id, "stopped")
+    await _confirm(route, ctx, execution_id, meter="250")
+    await _budget(ctx, "1000")
+    await _budget_b(ctx, "1000")
+    view = await _view(ctx)
+    assert (view.unbooked_use_m3, view.remaining_m3) == (Decimal("250"), Decimal("750"))
+    assert (await _view(ctx, "other")).unbooked_use_m3 == Decimal("0")
+
+
+async def test_a_lost_assignment_is_placed_by_the_seasons_well_graph(manual_live, monkeypatch):
+    """The well gate still sees the season's graph, so the aquifer is read from the same well."""
+    ctx = manual_live
+    route = _install(monkeypatch, ctx)
+    await _budget(ctx, "2500")
+    execution_id = await _execution(ctx, "f1")
+    await _transition(route, ctx, execution_id, "approved")
+    await _end_well_assignment(ctx)
+    async with ctx["admin"].transaction():
+        # Only the well matters here; the other parents of a graph row are not seeded.
+        await ctx["admin"].execute("SET LOCAL session_replication_role = replica")
+        await ctx["admin"].execute(
+            "INSERT INTO canonical_irrigation_capability_graphs (capability_id, tenant_id,"
+            " project_id, field_id, season_id, well_id, pump_id, machine_id, controller_id,"
+            " energy_system_id, status, maximum_flow_lps, maximum_daily_depth_mm,"
+            " maximum_safe_depth_mm_event, terminal_pressure_bar, capability_digest, payload)"
+            " SELECT 'cert-graph-' || gen_random_uuid(), $1, $2, $3, 'season-1', w.id,"
+            " gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),"
+            " 'verified', 1, 1, 1, 1, repeat('a', 64), '{}'::jsonb"
+            " FROM irrigation_wells w WHERE w.tenant_id=$1 AND w.water_source_id=$4 LIMIT 1",
+            ctx["tenant"],
+            ctx["project"],
+            ctx["f1"],
+            ctx["source"],
+        )
+    assert await _start_result(route, ctx, execution_id) == (200, "started")

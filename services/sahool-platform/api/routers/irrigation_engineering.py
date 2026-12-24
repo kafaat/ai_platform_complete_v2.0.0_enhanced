@@ -511,9 +511,7 @@ async def confirm_manual_execution(
                 result.as_applied_digest,
                 result.ledger_eligible,
             )
-            # IRRIGATION-MANUAL-CONFIRM-HAS-NO-ACTOR-01: the measurement step recorded no actor and no
-            # event — the one transition that carries the as-applied water. It now writes the
-            # append-only event with the confirming actor, the live plan re-check and the deviation.
+            # IRRIGATION-MANUAL-CONFIRM-HAS-NO-ACTOR-01: actor, plan re-check and deviation.
             event_body = {
                 "execution_id": execution_id,
                 "from": ManualExecutionState.STOPPED.value,
@@ -533,7 +531,11 @@ async def confirm_manual_execution(
                 ManualExecutionState.CONFIRMED.value,
                 event_body,
             )
-    return ManualConfirmationResult(**result.model_dump(), aquifer_settlement=settlement)
+    return ManualConfirmationResult(
+        **result.model_dump(),
+        aquifer_settlement=settlement,
+        plan_violations=plan_recheck["violations"],
+    )
 
 
 # ── IRR-X1.3 Verified As-Applied + Water Ledger Bridge ───────────────────────

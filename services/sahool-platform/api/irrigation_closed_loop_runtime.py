@@ -962,9 +962,13 @@ async def record_manual_execution_outcome(
     if missing:
         raise ValueError(f"MANUAL_COMPLETION_FIELDS_REQUIRED:{','.join(missing)}")
     reconciliation = await conn.fetchrow(
-        """SELECT ledger_event_digest, applied_depth_mm
-             FROM irrigation_manual_ledger_reconciliations
-            WHERE execution_id=$1::uuid""",
+        """SELECT r.ledger_event_digest, r.applied_depth_mm,
+                  (SELECT c.payload #> '{plan_recheck,violations}'
+                     FROM irrigation_manual_execution_events c
+                    WHERE c.tenant_id=r.tenant_id AND c.execution_id=r.execution_id
+                      AND c.from_state='stopped' AND c.to_state='confirmed') AS plan_violations
+             FROM irrigation_manual_ledger_reconciliations r
+            WHERE r.execution_id=$1::uuid""",
         str(payload["execution_id"]),
     )
     if reconciliation is None:
@@ -984,6 +988,12 @@ async def record_manual_execution_outcome(
     planned = float(payload["planned_depth_mm"])
     deviation = (applied - planned) / planned if planned > 0 else None
     within = deviation is not None and abs(deviation) <= MANUAL_DEVIATION_TOLERANCE
+    # ADR-0046: real use is confirmed even when the approval no longer covered it, so the right
+    # depth alone does not say the run was the approved one.
+    violations = reconciliation.get("plan_violations") or []
+    if isinstance(violations, str):
+        violations = json.loads(violations)
+    adherence = "yes" if within else "deviated_with_stated_reason"
     body = {
         "source": "manual",
         "execution_id": str(payload["execution_id"]),
@@ -993,8 +1003,9 @@ async def record_manual_execution_outcome(
         "deviation_reason": payload.get("deviation_reason"),
         "questions": {
             "executed_as_approved": {
-                "answer": "yes" if within else "deviated_with_stated_reason",
+                "answer": "outside_the_approval" if violations else adherence,
                 "basis": "verified manual as-applied vs the approved plan (±15%)",
+                **({"plan_violations": violations} if violations else {}),
             },
             "outcome_improved": {
                 "answer": "not_measured",
