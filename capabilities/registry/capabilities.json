@@ -3538,8 +3538,8 @@
         "GET /healthz @ services/actuator-service/routers/health.py:21",
         "GET /readyz @ services/actuator-service/routers/health.py:33",
         "GET /v1/agent/actuator-audit @ services/supervisor-agent/routers/agent.py:273",
-        "GET /v1/commands @ services/actuator-service/routers/commands.py:135",
-        "GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:161",
+        "GET /v1/commands @ services/actuator-service/routers/commands.py:170",
+        "GET /v1/commands/{command_id} @ services/actuator-service/routers/commands.py:196",
         "GET /v1/idempotency/metrics @ services/actuator-service/routers/metrics.py:18",
         "POST /api/v1/irrigation/valves @ services/sahool-platform/api/routers/irrigation.py:108",
         "POST /api/v1/irrigation/valves/{valve_id}/state @ services/sahool-platform/api/routers/irrigation.py:188",
@@ -3547,7 +3547,7 @@
         "POST /api/v1/learning/activation-commands/{activation_command_id}/receipt @ services/sahool-platform/api/routers/decision_review.py:793",
         "POST /api/v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/sahool-platform/api/routers/decision_review.py:828",
         "POST /api/v1/portfolio/command @ services/sahool-platform/api/routers/portfolio_command.py:71",
-        "POST /v1/command @ services/actuator-service/routers/commands.py:26",
+        "POST /v1/command @ services/actuator-service/routers/commands.py:50",
         "POST /v1/learning/activation-commands/{activation_command_id}/claim @ services/decision-service/main.py:2696",
         "POST /v1/learning/activation-commands/{activation_command_id}/receipt @ services/decision-service/main.py:2737",
         "POST /v1/learning/activation-receipts/{activation_receipt_id}/rollback-command @ services/decision-service/main.py:2783",
@@ -3573,6 +3573,8 @@
         "tests_v9/test_actuator_dispatch_device_registry_live_pg.py",
         "tests_v9/test_actuator_idempotency.py",
         "tests_v9/test_actuator_mode.py",
+        "tests_v9/test_actuator_open_duration_live_pg.py",
+        "tests_v9/test_actuator_open_requires_duration.py",
         "tests_v9/test_actuator_token_revocation.py",
         "tests_v9/test_command_dispatch_race_v65.py",
         "tests_v9/test_command_event_causality_live_gate_contract.py",
@@ -3580,9 +3582,7 @@
         "tests_v9/test_container_command_path_guard.py",
         "tests_v9/test_firmware_valve_safety.py",
         "tests_v9/test_helm_migration_command_valid_20260705.py",
-        "tests_v9/test_manual_command_killswitch_scope.py",
-        "tests_v9/test_portfolio_command_shape.py",
-        "tests_v9/test_rls_instructions_do_not_teach_a_command_line_password.py"
+        "tests_v9/test_manual_command_killswitch_scope.py"
       ],
       "runtime": {
         "metrics": [],
@@ -3631,7 +3631,7 @@
         "Farmonaut": null
       },
       "evidence_truncated": {
-        "tests": 2
+        "tests": 4
       }
     },
     {

@@ -288,11 +288,12 @@ def test_envelope_field_reaches_device_and_scoped_halt_checks():
 def test_envelope_cannot_hide_nested_high_risk_even_as_json():
     import json
 
+    # An opening command: a CLOSE is never held for its declared risk (F2, ADR-0048).
     raw = {
         "device_id": "valve",
-        "command": "close",
+        "command": "open",
         "risk_level": "low",
-        "payload": {"risk_level": "high"},
+        "payload": {"risk_level": "high", "duration_sec": 60},
     }
     for envelope in (raw, json.dumps(raw)):
         assert main._plan_dispatch_execution({"command_payload": envelope}, allowlist={"low"}) == (
@@ -335,13 +336,13 @@ def test_consumer_halts_only_the_addressed_field(monkeypatch):
             )
         if path.endswith("/receipt"):
             receipts.append(json_body["receipt_status"])
-        return SimpleNamespace(status_code=200)
+        return SimpleNamespace(status_code=200, json=dict)
 
     async def halted(conn, tenant, *, field_id=None, valve_id=None, **_kwargs):
         return field_id == "pivot-1", "field-stop"
 
     publish = AsyncMock(return_value=True)
-    validate = AsyncMock(side_effect=lambda tenant, device, field: (True, "ok", field))
+    validate = AsyncMock(side_effect=lambda tenant, device, field, _cmd=None: (True, "ok", field))
     monkeypatch.setattr(main, "_pool", SimpleNamespace(acquire=acquire))
     monkeypatch.setattr(main, "_decision_request", decision)
     monkeypatch.setattr(main, "_validate_dispatch_device", validate)
@@ -389,7 +390,7 @@ def test_a_command_without_a_field_is_held_by_its_device_s_registered_field(monk
             )
         if path.endswith("/receipt"):
             receipts.append(json_body["receipt_payload"].get("device_validation"))
-        return SimpleNamespace(status_code=200)
+        return SimpleNamespace(status_code=200, json=dict)
 
     scopes = []
 
@@ -477,7 +478,7 @@ def _run_consumer_with(monkeypatch, command, device_field, halted_field=None):
             )
         if path.endswith("/receipt"):
             receipts.append(json_body["receipt_payload"].get("device_validation"))
-        return SimpleNamespace(status_code=200)
+        return SimpleNamespace(status_code=200, json=dict)
 
     async def halted(conn, tenant, *, field_id=None, valve_id=None, **_kwargs):
         return (halted_field is not None and field_id == halted_field), "field-stop"

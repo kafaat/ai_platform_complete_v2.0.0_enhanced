@@ -2,7 +2,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/commands.py",
-    "line": 26,
+    "line": 50,
     "method": "POST",
     "path": "/v1/command",
     "function": "send_command"
@@ -10,7 +10,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/commands.py",
-    "line": 135,
+    "line": 170,
     "method": "GET",
     "path": "/v1/commands",
     "function": "list_commands"
@@ -18,7 +18,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/commands.py",
-    "line": 161,
+    "line": 196,
     "method": "GET",
     "path": "/v1/commands/{command_id}",
     "function": "get_command"

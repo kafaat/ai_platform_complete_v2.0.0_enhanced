@@ -157,6 +157,19 @@ def actuator(monkeypatch):
 
 def _pool_returning(row):
     class _Conn:
+        async def execute(self, *_a):
+            return "OK"
+
+        def transaction(self):
+            class _Tx:
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *_exc):
+                    return False
+
+            return _Tx()
+
         async def fetchrow(self, *_a):
             return row
 
