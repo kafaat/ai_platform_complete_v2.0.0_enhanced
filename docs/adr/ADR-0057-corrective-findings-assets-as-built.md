@@ -1,6 +1,7 @@
 # ADR-0057 — Corrective findings, a farm asset register and as-built records in field-management-service
 
-- **Status:** Proposed. Migrations are `sensitive`, so the merge is the owner's decision. Not deployed.
+- **Status:** Accepted by the owner on 2026-12-24 (16:50 UTC). Not deployed: acceptance applies no migration
+  and switches nothing on, and v320 in Staging or Production needs its own approval.
 - **Date:** 2026-12-24
 - **Scope:** `services/field-management-service/` (`fm_farm_scope.py`, `fm_corrective_findings.py`,
   `fm_farm_assets.py`, `fm_as_built.py`, two `include_router` lines in `main.py`) and migration
