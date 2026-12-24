@@ -1027,7 +1027,17 @@ def generate_vra_prescription(
         phosphorus,
         incomplete=lab_gap is not None,
     )
-    not_eligible_reasons = {str(record["result_id"]): reason for record, reason in ineligible_lab}
+    other = sum(reason == _NOT_RELEVANT for _, reason in ineligible_lab)
+    list_other = other <= _OTHER_ANALYTES_LISTED
+    # A block counts the same rows as the card does, so its reason fits the result budget.
+    lab_not_used: dict[str, Any] = {
+        "lab_results_not_eligible": {
+            str(record["result_id"]): reason
+            for record, reason in ineligible_lab
+            if list_other or reason != _NOT_RELEVANT
+        },
+        **({} if list_other else {"other_analytes_not_listed": other}),
+    }
     zone_has_lab = [bool(ids) for ids in zone_lab_ids]
     has_lab = any(zone_has_lab)
     model_lab_ignored = any(params.get(key) for key in _MODEL_LAB_PARAMS)
@@ -1105,7 +1115,7 @@ def generate_vra_prescription(
             ),
             **({"product_treated_as": "lime"} if lime_by_name else {}),
             zones_without_acid_ph=unsupported,
-            lab_results_not_eligible=not_eligible_reasons,
+            **lab_not_used,
         )
     if unsupported and not allow_estimated:
         if not_deficient:
@@ -1127,7 +1137,7 @@ def generate_vra_prescription(
             f"{detail} المناطق: {', '.join(unsupported)}.".strip(),
             zones_without_lab_support=unsupported,
             model_lab_results_ignored=model_lab_ignored,
-            lab_results_not_eligible=not_eligible_reasons,
+            **lab_not_used,
         )
 
     fertilizer_basis: dict[str, Any] | None = None

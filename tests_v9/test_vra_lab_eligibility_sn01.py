@@ -802,6 +802,27 @@ def test_a_result_against_the_dose_stands_when_others_were_dropped():
         assert _reason(out) == reason
 
 
+def test_the_reason_of_a_block_is_not_lost_among_the_other_analytes():
+    from services.ai_agronomist.tool_governance import sanitize_tool_result
+
+    zones = [
+        {"zone_id": f"zone-{i}", "productivity_class": "low", "area_ha": 1.0} for i in range(8)
+    ]
+    rows = [
+        {
+            **_clay(zone_id=zone["zone_id"], result_id=f"{zone['zone_id']}-{analyte}"),
+            "analyte": analyte,
+        }
+        for zone in zones
+        for analyte in ("clay_pct", "sand_pct", "ec_dsm", "potassium_mg_kg", "silt_pct")
+    ]
+    out = _vra("fertilizer", _p(80), *rows, zones=zones)
+    gate = out["readiness_gate"]
+    assert set(gate["lab_results_not_eligible"].values()) == {"phosphorus_not_deficient"}
+    assert gate["other_analytes_not_listed"] == len(rows)
+    assert "phosphorus_analysis_shows_no_deficiency" in str(sanitize_tool_result({"data": out}))
+
+
 def test_an_impossible_value_takes_the_support_from_its_own_zone():
     out = _vra("fertilizer", _p(5), _p(-1, zone_id="z-low", result_id="x"), allow_estimated=True)
     assert _rates(out) == [120, 120]
