@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -239,3 +240,93 @@ def test_the_body_is_a_certificate_unless_it_names_a_record():
     ):
         with pytest.raises(ValidationError):
             body.validate_python(bad)
+
+
+def test_a_certificate_is_checked_as_it_was_before_there_were_records():
+    """Same answer, to the letter, as a route that takes only a certificate; and the
+    ``Idempotency-Key`` it never read is still not read."""
+    from api.routers import irrigation_engineering as routes
+    from core.canonical_schemas import UserRole, UserSchema
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    path = "/api/v1/irrigation/engineering/commissioning/certificates"
+    before, now = FastAPI(), FastAPI()
+
+    @before.post(path)
+    def only_a_certificate(req: CommissioningCertificateInput):
+        raise AssertionError("every body below is refused before the route runs")
+
+    now.include_router(routes.router)
+    user = UserSchema(user_id="u", tenant_id="t-other", role=UserRole.MANAGER, name_ar="u")
+    for route in now.routes:
+        for dependency in getattr(getattr(route, "dependant", None), "dependencies", ()):
+            if dependency.name == "user":
+                now.dependency_overrides[dependency.call] = lambda: user
+    before, now = TestClient(before), TestClient(now)
+
+    good = _payload().model_dump(mode="json")
+    same_people = {**good, "reviewed_by": good["issued_by"]}
+    bodies = [
+        {},
+        [],
+        "text",
+        7,
+        None,
+        {**good, "typo": 1},
+        {**good, "record": None},
+        {**good, "record": "certificate"},
+        {**good, "commissioning_version": 0},
+        {**good, "specification_digest": "short"},
+        {**good, "tests": [{"test_id": "t"}]},
+        {**good, "tested_at": "yesterday", "valid_until": 1.5},
+        {**good, "valid_until": good["tested_at"]},
+        same_people,
+        *({key: value for key, value in good.items() if key != gone} for gone in good),
+    ]
+    refused = 0
+    for body in bodies:
+        if _accepted(body):
+            continue  # an optional field left out
+        old = before.post(path, json=body)
+        new = now.post(path, json=body, headers={"Idempotency-Key": "x"})
+        assert (old.status_code, new.status_code) == (422, 422), (body, old.text, new.text)
+        assert new.json() == old.json(), body
+        refused += 1
+    assert refused > 20
+    assert now.post(path, content=b"{").json() == before.post(path, content=b"{").json()
+    # Past the body: the caller's tenant is the next check, whatever the key looks like.
+    for key in ("not-a-uuid", "", "0" * 300):
+        answer = now.post(path, json=good, headers={"Idempotency-Key": key})
+        assert (answer.status_code, answer.json()["detail"]) == (403, "tenant mismatch")
+    soak = {"record": "field_soak", "field_id": "f", "soak_sec": 0, "reason": "sandy soil here"}
+    strict = now.post(path, json=soak, headers={"Idempotency-Key": "not-a-uuid"})
+    assert strict.status_code == 400 and "UUID" in strict.json()["detail"]
+    missing = now.post(path, json=soak)
+    assert missing.json()["detail"] == {"error": "idempotency_key_required"}
+
+    # What neither the database nor an error message can hold is refused by name, not with a 500.
+    raw = json.dumps({**soak, "reason": "REASON", "soak_sec": 12345})
+    for old, bad in (
+        ("REASON", r"clay \ud800 loam"),
+        ("REASON", r"clay \u0000 loam"),
+        ("12345", "NaN"),
+        ("12345", "1e999"),
+        ("field_soak", r"\ud800"),
+    ):
+        sent = {"content": raw.replace(old, bad), "headers": {"Content-Type": "application/json"}}
+        answer = now.post(path, **sent)
+        assert (answer.status_code, answer.json()["detail"]) == (
+            422,
+            {"error": "value_not_storable"},
+        ), bad
+
+
+def _accepted(body) -> bool:
+    from pydantic import ValidationError
+
+    try:
+        CommissioningCertificateInput.model_validate(body)
+    except ValidationError:
+        return False
+    return True

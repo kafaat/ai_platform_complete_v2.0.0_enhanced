@@ -11,10 +11,12 @@ import hashlib
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
 from typing import Annotated, Any, Literal
 
+import asyncpg
 from fastapi import HTTPException
 from pydantic import (
     AwareDatetime,
@@ -23,6 +25,8 @@ from pydantic import (
     Discriminator,
     Field,
     Tag,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
     model_validator,
 )
 
@@ -554,6 +558,23 @@ def _request_kind(body: Any) -> str | None:
     return kind if isinstance(kind, str) else getattr(body, "record", "certificate")
 
 
+def _checked_body(body: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+    """A certificate is checked as it was before there were records (the union would put its tag in
+    every error's ``loc``); a record with a value nobody can store is refused by name."""
+    if _request_kind(body) == "certificate":
+        return CommissioningCertificateInput.model_validate(body, from_attributes=True)
+    if isinstance(body, dict):
+        # NUL, half a surrogate pair, NaN: PostgreSQL cannot keep them, and the last two cannot
+        # even be repeated in a validation error.
+        try:
+            json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
+        except ValueError as exc:
+            raise _refused(422, "value_not_storable") from exc
+        if any("\0" in value for value in body.values() if isinstance(value, str)):
+            raise _refused(422, "value_not_storable")
+    return handler(body)
+
+
 #: The body of ``POST …/commissioning/certificates``: a certificate, or one of the records.
 CommissioningRequest = Annotated[
     Annotated[CommissioningCertificateInput, Tag("certificate")]
@@ -562,6 +583,7 @@ CommissioningRequest = Annotated[
     | Annotated[ValveFlowApprovalRequest, Tag("valve_flow_approval")]
     | Annotated[RecordWithdrawalRequest, Tag("withdrawal")],
     Discriminator(_request_kind),
+    WrapValidator(_checked_body),
 ]
 
 
@@ -577,7 +599,9 @@ class CommissioningRecord(BaseModel):
     actuator_device_id: str | None
     measured_volume_m3: float | None
     duration_sec: int | None
+    #: Computed here, in both units, so that whoever approves sees a volume typed in litres.
     flow_m3_h: float | None
+    flow_l_s: float | None
     instrument: str | None
     soak_sec: int | None
     reason: str | None
@@ -614,7 +638,7 @@ _RECORDS_MIGRATED_SQL = """SELECT EXISTS (SELECT 1 FROM pg_attribute
  WHERE attrelid = to_regclass('irrigation_commissioning_tests_v2') AND attname = 'record_event'
    AND NOT attisdropped)"""
 # ``fits``: a flow test still speaks of the valve as it is now, with the same field and actuator,
-# and began after the valve was last given either.
+# and began after the valve was registered and last given either.
 _RECORDS_SQL = """
 SELECT t.test_id, t.test_type, t.field_id, t.valve_id, t.actuator_device_id,
        t.measured_volume_m3::float8 AS measured_volume_m3, t.measured_duration_sec, t.instrument,
@@ -629,9 +653,8 @@ SELECT t.test_id, t.test_type, t.field_id, t.valve_id, t.actuator_device_id,
        AND w.refers_to_test_id = t.test_id AND w.record_event = 'withdrawn'
   LEFT JOIN irrigation_valves v ON v.tenant_id = t.tenant_id AND v.valve_id = t.valve_id
        AND v.device_id = t.actuator_device_id AND v.field_id = t.field_id
-       AND t.created_at > v.created_at
        AND t.tested_at - make_interval(secs => t.measured_duration_sec)
-           > COALESCE(v.binding_changed_at, '-infinity')
+           > GREATEST(v.created_at, v.binding_changed_at)
  WHERE t.tenant_id = $1::uuid AND t.record_event = 'recorded'
    AND t.test_type IN ('valve_flow', 'field_soak')
 """
@@ -657,7 +680,7 @@ INSERT INTO irrigation_commissioning_tests_v2
      content_digest, record_event, refers_to_test_id, recorded_by, reason, valve_id,
      actuator_device_id, measured_volume_m3, measured_duration_sec, instrument, soak_sec)
 VALUES ($1, $2::uuid, $3, $4, $5, 'not_graded', COALESCE($6, clock_timestamp()), $7::jsonb,
-        $8, $9, $10, $11, $12, $13, $14, $15::float8::numeric, $16, $17, $18)
+        $8, $9, $10, $11, $12, $13, $14, $15::numeric, $16, $17, $18)
 ON CONFLICT (refers_to_test_id, record_event) WHERE refers_to_test_id IS NOT NULL DO NOTHING
 """
 
@@ -682,6 +705,7 @@ def _presented(row) -> CommissioningRecord:
         state=state,
         duration_sec=row["measured_duration_sec"],
         flow_m3_h=None if flow is None else float(flow),
+        flow_l_s=None if flow is None else round(float(flow / Fraction("3.6")), 3),
         recorded_at=row["created_at"],
         **{key: row[key] for key in same.split()},
     )
@@ -725,43 +749,44 @@ async def _write_event(conn, user, *, kind, event, field_id, subject, refers_to=
     test_id = f"ctr_{uuid.uuid4().hex}"
     said = {"test_id": test_id, "event": event, "test_type": kind, "field_id": field_id}
     said |= {"refers_to_test_id": refers_to, "recorded_by": str(user.user_id), **values}
-    await conn.execute(
-        _INSERT_RECORD_SQL,
-        test_id,
-        str(user.tenant_id),
-        field_id,
-        subject,
-        kind,
-        values.get("tested_at"),
-        json.dumps(said, default=str),
-        _digest(said),
-        event,
-        refers_to,
-        str(user.user_id),
-        *(
-            values.get(key)
-            for key in (
-                "reason",
-                "valve_id",
-                "actuator_device_id",
-                "measured_volume_m3",
-                "measured_duration_sec",
-                "instrument",
-                "soak_sec",
-            )
-        ),
-    )
+    volume = values.get("measured_volume_m3")
+    try:
+        await conn.execute(
+            _INSERT_RECORD_SQL,
+            test_id,
+            str(user.tenant_id),
+            field_id,
+            subject,
+            kind,
+            values.get("tested_at"),
+            json.dumps(said, default=str),
+            _digest(said),
+            event,
+            refers_to,
+            str(user.user_id),
+            values.get("reason"),
+            values.get("valve_id"),
+            values.get("actuator_device_id"),
+            # Every digit that was checked: a float cast in SQL keeps 15 of them and may round past
+            # the limit.
+            None if volume is None else Decimal(repr(volume)),
+            values.get("measured_duration_sec"),
+            values.get("instrument"),
+            values.get("soak_sec"),
+        )
+    except asyncpg.CheckViolationError as exc:
+        # The rules above said yes, so what they read has changed since: a withdrawal in between.
+        raise _refused(409, "commissioning_record_refused_by_the_database") from exc
     return test_id
 
 
 async def _record_valve_flow_test(conn, user, req: ValveFlowTestRequest) -> str:
-    flow = tested_flow_m3_h(req.measured_volume_m3, req.duration_sec)
-    if flow is None:
+    if tested_flow_m3_h(req.measured_volume_m3, req.duration_sec) is None:
         raise _refused(422, "valve_flow_test_implausible")
-    if req.tested_at > datetime.now(UTC):
-        raise _refused(422, "valve_flow_test_in_the_future")
+    # The database's clock, which its own check uses too: this server's may run ahead of it.
     valve = await conn.fetchrow(
-        "SELECT field_id, device_id, binding_changed_at FROM irrigation_valves"
+        "SELECT field_id, device_id, created_at, clock_timestamp() AS now,"
+        " GREATEST(created_at, binding_changed_at) AS bound_since FROM irrigation_valves"
         " WHERE valve_id = $1 AND tenant_id = $2::uuid FOR SHARE",
         req.valve_id,
         str(user.tenant_id),
@@ -773,8 +798,14 @@ async def _record_valve_flow_test(conn, user, req: ValveFlowTestRequest) -> str:
     if valve["device_id"] is None:
         raise _refused(409, "valve_has_no_actuator")
     await _assert_field_visible(conn, valve["field_id"])
-    began = req.tested_at - timedelta(seconds=req.duration_sec)
-    if valve["binding_changed_at"] is not None and began <= valve["binding_changed_at"]:
+    if req.tested_at > valve["now"]:
+        raise _refused(422, "valve_flow_test_in_the_future")
+    # It must have begun after the row and its last change of actuator or field: nothing says what
+    # stood there before.
+    took = timedelta(seconds=req.duration_sec)
+    if req.tested_at <= valve["created_at"] + took:
+        raise _refused(409, "valve_registered_after_test")
+    if req.tested_at <= valve["bound_since"] + took:
         raise _refused(409, "valve_changed_since_test")
     return await _write_event(
         conn,
@@ -849,12 +880,13 @@ async def _close_record(conn, user, req, record: CommissioningRecord) -> None:
     )
 
 
-async def store_commissioning_record(user, req, command_id: str | None) -> CommissioningRecord:
+async def store_commissioning_record(user, req, idempotency_key: str | None) -> CommissioningRecord:
     """Write one record or one decision about it, once per ``Idempotency-Key``."""
     from api.command_store import CommandStore
-    from api.idempotency import _idempotent, model_digest
+    from api.idempotency import _idem_key, _idempotent, model_digest
     from api.platform_runtime import get_pool, tenant_connection
 
+    command_id = _idem_key(idempotency_key)
     if not command_id:
         raise _refused(400, "idempotency_key_required")
     async with tenant_connection(user) as conn:
@@ -873,6 +905,11 @@ async def store_commissioning_record(user, req, command_id: str | None) -> Commi
                 await _close_record(conn, user, req, record)
             return (await _read_record(conn, user, record_id)).model_dump(mode="json")
 
+        async def as_it_is_now(stored: dict) -> dict:
+            record = await _read_record(conn, user, stored["record_id"])
+            await _assert_field_visible(conn, record.field_id)
+            return record.model_dump(mode="json")
+
         stored = await _idempotent(
             CommandStore(get_pool(), conn=conn),
             command_id,
@@ -883,5 +920,7 @@ async def store_commissioning_record(user, req, command_id: str | None) -> Commi
             payload={"record": req.record},
             # The person is part of the request: a key is no way to read somebody else's answer.
             request_digest=model_digest(req, str(user.user_id)),
+            # Sent again after a withdrawal, an approval must not answer "in force".
+            present_replay=as_it_is_now,
         )
     return CommissioningRecord.model_validate(stored)

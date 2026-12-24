@@ -14,7 +14,7 @@
 -- Enforced here, not only in Python:
 --   * the row's author is the session's user; a recorder cannot approve their own test;
 --   * a test names the valve's own field and its current actuator, is not dated ahead, and began
---     after the valve's last change of actuator or field;
+--     after the valve was registered and after its last change of actuator or field;
 --   * one approval and one withdrawal per record, and no approval after a withdrawal;
 --   * volume, duration and the flow they give are inside plausible limits (the same numbers as
 --     shared/automatic_irrigation_run.py; tests_v9 fails when they drift apart);
@@ -122,12 +122,14 @@ BEGIN
     END IF;
     IF NEW.record_event = 'recorded' THEN
         IF NEW.test_type = 'valve_flow' THEN
-            SELECT device_id, field_id, binding_changed_at INTO valve FROM irrigation_valves
+            -- GREATEST ignores a NULL: a valve never changed since v321 counts from its own row.
+            SELECT device_id, field_id, GREATEST(created_at, binding_changed_at) AS bound_since
+              INTO valve FROM irrigation_valves
              WHERE valve_id = NEW.valve_id AND tenant_id = NEW.tenant_id FOR SHARE;
             IF NOT FOUND OR valve.device_id IS DISTINCT FROM NEW.actuator_device_id
                OR valve.field_id IS DISTINCT FROM NEW.field_id
                OR NEW.tested_at - make_interval(secs => NEW.measured_duration_sec)
-                  <= valve.binding_changed_at THEN
+                  <= valve.bound_since THEN
                 RAISE EXCEPTION 'commissioning record: not this valve with its present actuator'
                     USING ERRCODE = '23514';
             END IF;

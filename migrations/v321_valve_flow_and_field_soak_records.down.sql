@@ -1,6 +1,9 @@
 -- v321 rollback. Not listed in MANIFEST.txt (forward-only manifest, as for every *.down.sql).
 -- Order: roll back the code first, then run this script. It refuses while any valve flow or field
--- soak record exists: dropping the columns would erase the evidence of approved runs.
+-- soak record exists: dropping the columns would erase the evidence of approved runs. It refuses
+-- too once a valve changed its actuator or field: that time is kept nowhere else, so after a later
+-- re-apply a flow measured before the change would count again. The older code works with v321 in
+-- place, so leaving the schema as it is needs no rollback.
 BEGIN;
 SET LOCAL lock_timeout = '15s';
 SET LOCAL row_security = off;
@@ -10,6 +13,9 @@ BEGIN
     IF EXISTS (SELECT 1 FROM irrigation_commissioning_tests_v2
                 WHERE test_type IN ('valve_flow', 'field_soak')) THEN
         RAISE EXCEPTION 'v321 rollback refused: valve flow or field soak records exist';
+    END IF;
+    IF EXISTS (SELECT 1 FROM irrigation_valves WHERE binding_changed_at IS NOT NULL) THEN
+        RAISE EXCEPTION 'v321 rollback refused: a valve''s change of actuator or field would be lost';
     END IF;
 END $$;
 

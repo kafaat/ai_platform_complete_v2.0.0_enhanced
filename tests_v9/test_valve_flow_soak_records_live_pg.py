@@ -73,6 +73,19 @@ async def _count(farm, **where):
     )
 
 
+async def _registered(farm, valve, created, rebound=None):
+    """Give the row these times: no route can, and the trigger keeps ``binding_changed_at``."""
+    async with farm.admin.transaction():
+        await farm.admin.execute("SET LOCAL session_replication_role = replica")
+        await farm.admin.execute(
+            "UPDATE irrigation_valves SET created_at = $2, binding_changed_at = $3"
+            " WHERE valve_id = $1",
+            valve,
+            created,
+            rebound,
+        )
+
+
 # ── the whole path ───────────────────────────────────────────────────────────
 
 
@@ -87,7 +100,9 @@ async def test_recorded_then_accepted_then_withdrawn_then_refused_by_name(
         await farm.specialty("agronomist")
         assert await farm.refused(field) == "automatic_valve_flow_unproven"
         test = await farm.flow_test(valve, approve=False)
+        # The flow it gives, in both units: litres typed as cubic metres show here.
         assert (test["state"], test["flow_m3_h"]) == ("pending_approval", 240.0)
+        assert test["flow_l_s"] == 66.667
         assert await farm.refused(field) == "automatic_valve_flow_unproven"
         done = await farm.record(
             "valve_flow_approval",
@@ -240,6 +255,65 @@ async def test_a_viewer_and_a_worker_cannot_write_and_bad_requests_are_refused(m
         assert await _count(farm, tenant_id=uuid.UUID(farm.tenant)) == 0
 
 
+async def test_what_the_database_cannot_take_is_refused_by_name(monkeypatch):
+    from api import irrigation_commissioning_runtime as runtime
+
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        valve, _device = await farm.valve(field)
+        await farm.specialty("agronomist")
+        good = {
+            "valve_id": valve,
+            "measured_volume_m3": 60.0,
+            "duration_sec": 900,
+            "instrument": "meter",
+            "tested_at": dt.datetime.now(UTC).isoformat(),
+        }
+        soak = {"field_id": field, "soak_sec": 1, "reason": WHY}
+        unstorable = {"error": "value_not_storable"}
+        for record, body in (
+            ("field_soak", {**soak, "reason": "clay loam\0, no runoff"}),
+            ("field_soak", {**soak, "field_id": "f\0"}),
+            ("valve_flow_test", {**good, "instrument": "met\0er"}),
+            ("valve_flow_test", {**good, "valve_id": "v\0"}),
+            ("withdrawal", {"record_id": "r\0", "reason": WHY}),
+            ("valve_flow_approval", {"record_id": "r\0", "content_digest": "0" * 64}),
+        ):
+            assert await farm.record(record, expect=422, **body) == unstorable, (record, body)
+        for early in ("0001-01-01T00:00:00Z", "0001-01-01T00:00:00+14:00"):
+            await farm.record("valve_flow_test", expect=409, **{**good, "tested_at": early})
+        assert await _count(farm, tenant_id=uuid.UUID(farm.tenant)) == 0
+
+        # 999.99999999999984 m3/h: it is kept to the last digit, not rounded past the limit.
+        edge = await farm.record(
+            "valve_flow_test",
+            **{**good, "measured_volume_m3": 16.666666666666664, "duration_sec": 60},
+        )
+        assert edge["measured_volume_m3"] == 16.666666666666664
+        kept = await farm.admin.fetchval(
+            f"SELECT measured_volume_m3::text FROM {TABLE} WHERE test_id = $1",  # noqa: S608
+            edge["record_id"],
+        )
+        assert kept == "16.666666666666664"
+
+        # The database's clock decides, also when this server's clock runs ahead of it.
+        class Ahead(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return super().now(tz) + dt.timedelta(minutes=10)
+
+        monkeypatch.setattr(runtime, "datetime", Ahead)
+        soon = (dt.datetime.now(UTC) + dt.timedelta(minutes=5)).isoformat()
+        late = await farm.record("valve_flow_test", expect=422, **{**good, "tested_at": soon})
+        assert late == {"error": "valve_flow_test_in_the_future"}
+
+        # Whatever else the database refuses, for instance a change between the read and the write.
+        monkeypatch.setattr(runtime, "tested_flow_m3_h", lambda *_: 1)
+        body = {**good, "measured_volume_m3": 300.0}
+        refused = await farm.record("valve_flow_test", expect=409, **body)
+        assert refused == {"error": "commissioning_record_refused_by_the_database"}
+
+
 # ── which record counts ──────────────────────────────────────────────────────
 
 
@@ -302,8 +376,13 @@ async def test_the_newest_soak_counts_and_withdrawing_it_leaves_none(monkeypatch
         assert await soak() == 0
         await farm.record("withdrawal", record_id=second["record_id"], reason="no longer true")
         assert await soak() is None
-        await farm.record("field_soak", field_id=field, soak_sec=300, reason=WHY)
+        third = await farm.record("field_soak", field_id=field, soak_sec=300, reason=WHY)
         assert await soak() == 300
+        newest = await farm.record("field_soak", field_id=field, soak_sec=600, reason=WHY)
+        await farm.record("withdrawal", record_id=newest["record_id"], reason="no longer true")
+        # The third one was never withdrawn, and it does not answer for the one that was.
+        assert third["state"] == "in_force"
+        assert await soak() is None
         wrong = await farm.record(
             "valve_flow_approval",
             expect=409,
@@ -363,6 +442,23 @@ async def test_another_actuator_or_field_voids_the_proof_even_if_it_comes_back(m
         assert (await _equipment(farm, elsewhere))["flow_evidence"] is None
 
 
+async def test_a_valve_moved_to_another_field_and_back_has_no_proof(monkeypatch):
+    async with _AutoFarm(monkeypatch) as farm:
+        field, elsewhere = await farm.ready_field(), await farm.ready_field()
+        valve, device = await farm.valve(field)
+        await farm.specialty("agronomist")
+        await farm.metered_run(field, device)
+        test = await farm.flow_test(valve)
+        assert await _proof(farm, field) == test["record_id"]
+        for where in (elsewhere, field):
+            await farm.admin.execute(
+                "UPDATE irrigation_valves SET field_id = $2 WHERE valve_id = $1", valve, where
+            )
+        assert (await _equipment(farm, field))["flow_evidence"] is None
+        await farm.record("withdrawal", record_id=test["record_id"], reason="valve was moved")
+        assert (await _equipment(farm, field))["flow_evidence"] is None
+
+
 async def test_a_metered_run_alone_does_not_outlive_the_actuators_replacement(monkeypatch):
     """No flow test here: only the time of the change stands between the old run and the new fit."""
     async with _AutoFarm(monkeypatch) as farm:
@@ -383,15 +479,135 @@ async def test_a_valve_registered_again_starts_without_proof(monkeypatch):
         valve, device = await farm.valve(field)
         await farm.specialty("agronomist")
         await farm.metered_run(field, device)
-        await farm.flow_test(valve)
+        now = dt.datetime.now(UTC)
+        ended = now - dt.timedelta(hours=2)
+        old = await farm.flow_test(valve, ended=ended)
+        assert await _proof(farm, field) == old["record_id"]
         await farm.admin.execute("DELETE FROM irrigation_valves WHERE valve_id = $1", valve)
         await farm.valve(field, valve=valve, device=device)
-        await farm.admin.execute(
-            "UPDATE irrigation_valves SET created_at = now() WHERE valve_id = $1", valve
-        )
+        await _registered(farm, valve, now - dt.timedelta(hours=1))
         assert (await _equipment(farm, field))["flow_evidence"] is None
+        too_early = await farm.flow_test(valve, ended=ended, approve=False, expect=409)
+        assert too_early == {"error": "valve_registered_after_test"}
         again = await farm.flow_test(valve)
         assert await _proof(farm, field) == again["record_id"]
+
+
+async def test_a_test_made_before_the_valve_was_registered_is_no_proof(monkeypatch):
+    """Nobody can say what stood there before the row: not even an approved test speaks for it."""
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        valve, device = await farm.valve(field)
+        await farm.specialty("agronomist")
+        now = dt.datetime.now(UTC)
+        ended = now - dt.timedelta(days=100)
+        test = await farm.flow_test(valve, ended=ended)
+        assert await _proof(farm, field) == test["record_id"]
+        started = ended - dt.timedelta(seconds=900)
+        # The row was made while the water ran, and exactly when it began: no proof either way.
+        for since, proven in (
+            (now, False),
+            (started + dt.timedelta(seconds=450), False),
+            (started, False),
+            (started - dt.timedelta(microseconds=1), True),
+        ):
+            await _registered(farm, valve, since)
+            assert (await _proof(farm, field) == test["record_id"]) is proven, since
+            listed = await farm.call("GET", "/api/v1/irrigation/valves")
+            state = next(row for row in listed if row["valve_id"] == valve)["flow_test"]["state"]
+            assert state == ("in_force" if proven else "valve_changed")
+            name = {"error": "valve_registered_after_test"}
+            expect = 200 if proven else 409
+            answer = await farm.flow_test(valve, ended=ended, approve=False, expect=expect)
+            assert proven or answer == name, answer
+
+
+async def test_the_database_itself_refuses_a_test_begun_before_the_row_or_the_rebind(monkeypatch):
+    """The trigger alone, in raw SQL: what the route would have refused never becomes a row."""
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        valve, device = await farm.valve(field)
+        ended = dt.datetime.now(UTC) - dt.timedelta(minutes=1)
+        started, tick = ended - dt.timedelta(seconds=900), dt.timedelta(microseconds=1)
+
+        async def insert():
+            by = farm.people["technician"].user_id
+            async with farm.app_pool.acquire() as conn, conn.transaction():
+                await conn.execute(
+                    "SELECT set_config('app.current_tenant', $1, true),"
+                    " set_config('app.current_user_id', $2, true)",
+                    farm.tenant,
+                    by,
+                )
+                await conn.execute(
+                    f"INSERT INTO {TABLE} (test_id, tenant_id, field_id, system_id, test_type,"  # noqa: S608
+                    " outcome, tested_at, snapshot, content_digest, recorded_by, valve_id,"
+                    " actuator_device_id, measured_volume_m3, measured_duration_sec, instrument)"
+                    " VALUES ($1, $2::uuid, $3, $4, 'valve_flow', 'not_graded', $5, '{}', $6, $7,"
+                    " $8, $9, 60, 900, 'meter')",
+                    uuid.uuid4().hex,
+                    farm.tenant,
+                    field,
+                    f"valve:{valve}",
+                    ended,
+                    uuid.uuid4().hex * 2,
+                    by,
+                    valve,
+                    device,
+                )
+
+        year = dt.timedelta(days=365)
+        for created, rebound, taken in (
+            (started - year, None, True),
+            (started, None, False),
+            (started - tick, None, True),
+            (started - year, started, False),
+            (started - year, started - tick, True),
+            (started, started - year, False),  # whichever of the two is later
+        ):
+            await _registered(farm, valve, created, rebound)
+            if taken:
+                await insert()
+                continue
+            with pytest.raises(asyncpg.CheckViolationError, match="present actuator"):
+                await insert()
+
+
+async def test_a_metered_run_counts_from_its_exact_limits_and_after_the_binding(monkeypatch):
+    from shared.automatic_irrigation_run import FLOW_RUN_MIN_M3, FLOW_RUN_MIN_MINUTES
+
+    async with _AutoFarm(monkeypatch) as farm:
+        for minutes, m3, counts in (
+            (FLOW_RUN_MIN_MINUTES, FLOW_RUN_MIN_M3, True),
+            (FLOW_RUN_MIN_MINUTES - 0.05, 40.0, False),
+            (30, FLOW_RUN_MIN_M3 - 0.01, False),
+        ):
+            field = await farm.ready_field()
+            valve, device = await farm.valve(field)
+            await farm.metered_run(field, device, minutes=minutes, m3=m3)
+            run = await farm.admin.fetchrow(
+                "SELECT actual_start_at, actual_runtime_minutes, snapshot->>'actual_volume_m3' AS m3"
+                " FROM canonical_as_applied_irrigation_truths t JOIN as_applied_irrigation_runs r"
+                " ON r.id = t.run_id WHERE r.field_id = $1",
+                field,
+            )
+            assert float(run["actual_runtime_minutes"]) == pytest.approx(minutes)
+            assert float(run["m3"]) == pytest.approx(m3)
+            found = (await _equipment(farm, field))["flow_evidence"]
+            assert (found is not None) is counts, (minutes, m3, found)
+            if not counts:
+                continue
+            start, year = run["actual_start_at"], dt.timedelta(days=365)
+            tick = dt.timedelta(microseconds=1)
+            for created, rebound, proven in (
+                (start, None, False),
+                (start - tick, None, True),
+                (start - year, start, False),
+                (start - year, start - tick, True),
+            ):
+                await _registered(farm, valve, created, rebound)
+                found = (await _equipment(farm, field))["flow_evidence"]
+                assert (found is not None) is proven, (created, rebound)
 
 
 async def test_a_test_older_than_its_limit_is_stale_and_does_not_hand_over_to_older_proof(
@@ -476,6 +692,41 @@ async def test_a_replay_writes_once_and_a_key_belongs_to_one_request_of_one_pers
         twice = await farm.record("withdrawal", record_id=test["record_id"], reason="a second one")
         assert twice["withdrawal_reason"] == "the first reason"
         assert await _count(farm, record_event="withdrawn") == 1
+
+
+async def test_a_replay_tells_what_the_record_is_now(monkeypatch):
+    async with _AutoFarm(monkeypatch) as farm:
+        field = await farm.ready_field()
+        valve, _device = await farm.valve(field)
+        await farm.specialty("agronomist")
+        keys = [str(uuid.uuid4()) for _ in range(3)]
+        test = await farm.flow_test(valve, approve=False, key=keys[0])
+        seen = {"record_id": test["record_id"], "content_digest": test["content_digest"]}
+        approved = await farm.record("valve_flow_approval", key=keys[1], **seen)
+        assert await farm.record("valve_flow_approval", key=keys[1], **seen) == approved
+        soak = {"field_id": field, "soak_sec": 300, "reason": WHY}
+        told = await farm.record("field_soak", key=keys[2], **soak)
+        gone = await farm.record("withdrawal", record_id=test["record_id"], reason="meter was off")
+        await farm.record("withdrawal", record_id=told["record_id"], reason="runoff seen")
+        again = await farm.record("valve_flow_approval", key=keys[1], **seen)
+        assert again == gone and again["state"] == "withdrawn"
+        assert (again["approved_by"], again["withdrawal_reason"]) == (
+            approved["approved_by"],
+            "meter was off",
+        )
+        assert (await farm.record("field_soak", key=keys[2], **soak))["state"] == "withdrawn"
+        assert await _count(farm, record_event="approved") == 1
+
+        other = await farm.flow_test(valve)
+        assert other["state"] == "in_force"
+        key = str(uuid.uuid4())
+        seen = {"record_id": other["record_id"], "content_digest": other["content_digest"]}
+        await farm.record("valve_flow_approval", key=key, **seen)
+        await farm.admin.execute(
+            "UPDATE irrigation_valves SET device_id = NULL WHERE valve_id = $1", valve
+        )
+        moved = await farm.record("valve_flow_approval", key=key, **seen)
+        assert moved["state"] == "valve_changed"
 
 
 async def test_concurrent_writes_leave_one_approval_and_one_newest_soak(monkeypatch):
@@ -693,13 +944,21 @@ async def test_the_limits_in_the_migration_are_the_limits_in_the_contract(monkey
         assert "soak_sec >= 0" in soak and f"soak_sec <= {contract.MAX_SOAK_SEC}" in soak
 
 
+async def _forget_records(farm):
+    await farm.admin.execute("SET LOCAL session_replication_role = replica")
+    await farm.admin.execute(
+        f"DELETE FROM {TABLE} WHERE test_type IN ('valve_flow', 'field_soak')"  # noqa: S608
+    )
+    await farm.admin.execute("SET LOCAL session_replication_role = origin")
+
+
 async def test_a_database_without_v321_reads_nothing_and_says_so(monkeypatch):
     """The code may arrive before the migration, and after its rollback."""
     from api import irrigation_commissioning_runtime as runtime
 
     async with _AutoFarm(monkeypatch) as farm:
         field = await farm.ready_field()
-        _valve, device = await farm.valve(field)
+        valve, device = await farm.valve(field)
         await farm.metered_run(field, device)
         await farm.specialty("agronomist")
         down = (ROOT / "migrations/v321_valve_flow_and_field_soak_records.down.sql").read_text(
@@ -711,17 +970,25 @@ async def test_a_database_without_v321_reads_nothing_and_says_so(monkeypatch):
             async with farm.admin.transaction():
                 await farm.admin.execute(body)
 
-        # As the owner, inside a transaction that is rolled back: the real reader on the old schema.
+        # A valve's change of actuator is not forgotten either, even with no record left.
+        rebound = "UPDATE irrigation_valves SET device_id = NULL WHERE valve_id = $1"
+
         class Undo(Exception):
             pass
 
         with pytest.raises(Undo):
             async with farm.admin.transaction():
-                await farm.admin.execute("SET LOCAL session_replication_role = replica")
-                await farm.admin.execute(
-                    f"DELETE FROM {TABLE} WHERE test_type IN ('valve_flow', 'field_soak')"
-                )
-                await farm.admin.execute("SET LOCAL session_replication_role = origin")
+                await _forget_records(farm)
+                await farm.admin.execute(rebound, valve)
+                with pytest.raises(asyncpg.RaiseError, match="change of actuator or field"):
+                    async with farm.admin.transaction():
+                        await farm.admin.execute(body)
+                raise Undo
+
+        # As the owner, inside a transaction that is rolled back: the real reader on the old schema.
+        with pytest.raises(Undo):
+            async with farm.admin.transaction():
+                await _forget_records(farm)
                 await farm.admin.execute(body)
                 from api.irrigation_state_guard import recorded_run_equipment
 

@@ -8,11 +8,10 @@ from datetime import UTC, datetime
 
 from core.authorization import Permission
 from core.canonical_schemas import UserSchema
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from api.decision_service_client import get_execution_plan_state
-from api.idempotency import _idem_key
 from api.irrigation_closed_loop_runtime import book_verified_irrigation, unbooked_manual_refusal
 from api.irrigation_commissioning_runtime import (
     CURRENT_CERTIFICATE_SQL,
@@ -133,10 +132,10 @@ async def publish_capability_graph(
 async def issue_commissioning_certificate(
     req: CommissioningRequest,
     user: UserSchema = Depends(require_permission(Permission.IRRIGATION_MANAGE)),
-    idem: str | None = Depends(_idem_key),
+    idempotency_key: str | None = Header(None),
 ) -> CommissioningAnswer:
     if hasattr(req, "record"):  # a valve's flow test or a field's soak (ADR-0060)
-        return await store_commissioning_record(user, req, idem)
+        return await store_commissioning_record(user, req, idempotency_key)
     if str(req.tenant_id) != str(user.tenant_id):
         raise HTTPException(status_code=403, detail="tenant mismatch")
     certificate = build_commissioning_certificate(req)
