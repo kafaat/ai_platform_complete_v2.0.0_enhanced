@@ -737,3 +737,78 @@ def test_without_v287_only_the_owner_has_a_farm_scope(monkeypatch):
         assert owner.farm_scope_loaded and owner.farm_access_all
 
     _run(monkeypatch, None, case)
+
+
+@pytest.mark.parametrize("flag", [None, "on"], ids=["flag-off", "flag-on"])
+def test_agriai_requires_current_grant_and_exact_owner_field_binding(monkeypatch, flag):
+    _platform()
+    from api import service_token_auth
+
+    from shared.security.tenant_assertion_headers import tenant_assertion_headers
+
+    key = "test-agriai-field-assertion-key-with-more-than-32-characters"
+    token = "test-agriai-field-service-token"
+    monkeypatch.setenv("PLATFORM_TENANT_ASSERTION_KEY", key)
+    monkeypatch.setenv("SAHOOL_AGENT_TOKEN", token)
+    monkeypatch.setattr(service_token_auth, "claim_assertion_once", lambda *args: None)
+
+    async def case(main, live):
+        agronomist = _user(live.tenant, "agronomist", f"a-{live.tag}")
+        owner = _user(live.tenant, "owner", f"o-{live.tag}")
+        viewer = _user(live.tenant, "viewer", f"v-{live.tag}")
+        foreign_owner = _user(live.other, "owner", f"f-{live.tag}")
+        await live.grant(agronomist.user_id, live.farm_a)
+
+        transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://platform") as client:
+
+            async def check(
+                user, key_name, farm_id, status, *, caller="supervisor-agent", bearer=True
+            ):
+                field_id = f"n06-{key_name}-0-{live.tag}"
+                path = f"/internal/fields/{field_id}/state"
+                headers = tenant_assertion_headers(
+                    key=key,
+                    key_id="current",
+                    service=caller,
+                    tenant_id=user.tenant_id,
+                    method="GET",
+                    path=path,
+                )
+                headers["X-Agent-Token"] = token
+                if bearer:
+                    headers["Authorization"] = f"Bearer {main.create_token(user)}"
+                result = await client.get(
+                    path,
+                    params={"tenant_id": user.tenant_id, "agriai_farm_id": farm_id},
+                    headers=headers,
+                )
+                assert result.status_code == status, result.text
+                if status == 200:
+                    assert result.json() == {
+                        "status": "authorized",
+                        "tenant_id": user.tenant_id,
+                        "user_id": user.user_id,
+                        "farm_id": farm_id,
+                        "field_id": field_id,
+                    }
+
+            await check(agronomist, "a", live.farm_a, 200)
+            await check(agronomist, "b", live.farm_a, 404)
+            await check(agronomist, "b", live.farm_b, 404)
+            await check(owner, "b", live.farm_b, 200)
+            await check(owner, "none", live.farm_a, 404)
+            await check(viewer, "a", live.farm_a, 403)
+            await check(foreign_owner, "a", live.farm_a, 404)
+            await check(owner, "a", live.farm_a, 401, bearer=False)
+            await check(owner, "a", live.farm_a, 403, caller="ai_agronomist")
+            await live.admin.execute(
+                "UPDATE farm_access_grants SET is_active = false"
+                " WHERE tenant_id = $1::uuid AND user_id = $2 AND farm_id = $3",
+                live.tenant,
+                agronomist.user_id,
+                live.farm_a,
+            )
+            await check(agronomist, "a", live.farm_a, 404)
+
+    _run(monkeypatch, flag, case)

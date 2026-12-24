@@ -5,10 +5,10 @@
   "production_certified": false,
   "compose_name_count": 142,
   "config_count": 4,
-  "upstream_count": 53,
-  "proxied_location_count": 87,
+  "upstream_count": 52,
+  "proxied_location_count": 86,
   "gateway_authenticated_location_count": 20,
-  "tenant_bound_location_count": 12,
+  "tenant_bound_location_count": 11,
   "hard_configuration_errors": [],
   "review_finding_count": 12,
   "files": [
@@ -766,21 +766,21 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 446,
+          "line": 443,
           "security_class": "public_or_service_enforced"
         },
         {
           "selector": "/api/agriai/",
-          "proxy_pass": "http://agriai_backend/v1/",
-          "upstream": "agriai_backend",
+          "proxy_pass": "http://supervisor_backend/v1/agriai/",
+          "upstream": "supervisor_backend",
           "upstream_defined": true,
           "auth_request": true,
           "tenant_header_cleared": true,
-          "trusted_tenant_injected": true,
+          "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 450,
-          "security_class": "authenticated_tenant_bound"
+          "line": 448,
+          "security_class": "authenticated"
         },
         {
           "selector": "/",
@@ -792,7 +792,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 463,
+          "line": 459,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -805,7 +805,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 467,
+          "line": 462,
           "security_class": "public_or_service_enforced"
         }
       ],
@@ -950,13 +950,6 @@
             "compose_declared": false
           }
         ],
-        "agriai_backend": [
-          {
-            "host": "agriai-engine",
-            "port": 8000,
-            "compose_declared": false
-          }
-        ],
         "frontend_backend": [
           {
             "host": "frontend",
@@ -976,7 +969,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 57,
+          "line": 56,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -989,7 +982,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 61,
+          "line": 60,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1002,7 +995,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 64,
+          "line": 63,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1015,7 +1008,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 68,
+          "line": 67,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1028,7 +1021,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 74,
+          "line": 73,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1041,7 +1034,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 81,
+          "line": 80,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1054,7 +1047,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 85,
+          "line": 84,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1067,7 +1060,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 89,
+          "line": 88,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1080,7 +1073,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 95,
+          "line": 94,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1093,20 +1086,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": true,
-          "line": 98,
-          "security_class": "public_or_service_enforced"
-        },
-        {
-          "selector": "/api/agriai/",
-          "proxy_pass": "http://agriai_backend/v1/",
-          "upstream": "agriai_backend",
-          "upstream_defined": true,
-          "auth_request": false,
-          "tenant_header_cleared": false,
-          "trusted_tenant_injected": false,
-          "internal": false,
-          "sensitive": false,
-          "line": 104,
+          "line": 97,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1119,7 +1099,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 111,
+          "line": 106,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1132,7 +1112,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 118,
+          "line": 113,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1145,7 +1125,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 125,
+          "line": 120,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1158,7 +1138,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 127,
+          "line": 124,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1171,7 +1151,7 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 130,
+          "line": 127,
           "security_class": "public_or_service_enforced"
         },
         {
@@ -1184,13 +1164,12 @@
           "trusted_tenant_injected": false,
           "internal": false,
           "sensitive": false,
-          "line": 136,
+          "line": 130,
           "security_class": "public_or_service_enforced"
         }
       ],
       "missing_compose_hosts": [
         "actuator-service",
-        "agriai-engine",
         "auth-service",
         "edge-inference",
         "erp-bridge",
@@ -1209,13 +1188,13 @@
         {
           "kind": "sensitive_route_without_gateway_auth",
           "selector": "/api/actuator/",
-          "line": 95,
+          "line": 94,
           "note": "May rely on service-level auth; requires review, not an automatic vulnerability finding."
         },
         {
           "kind": "sensitive_route_without_gateway_auth",
           "selector": "/api/rag/",
-          "line": 98,
+          "line": 97,
           "note": "May rely on service-level auth; requires review, not an automatic vulnerability finding."
         }
       ]
@@ -1651,5 +1630,5 @@
     }
   ],
   "boundary": "Static Nginx and Compose evidence only. Service-level authentication and live route behavior require runtime probes.",
-  "content_sha256": "3838c7355d48b11a9d09c8172a15136e6e6cf0864cc6387b36c7714d22782b7f"
+  "content_sha256": "8d11469b268ed03bc729fab36e40067c95a5601e837201c9a8e50a5df11280a7"
 }

@@ -212,5 +212,5 @@ def emit_audit(record: dict[str, Any], saver: AuditSaver | None) -> bool:
         saver(safe)
         return True
     except Exception as exc:  # التدقيق best-effort — لا يُعطّل استدعاء الأداة.
-        logger.warning("فشل إدامة تدقيق الأداة %s: %s", record.get("tool"), exc)
+        logger.warning("فشل إدامة تدقيق الأداة %s: %s", record.get("tool"), type(exc).__name__)
         return False

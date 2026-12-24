@@ -22,6 +22,7 @@ container: copy the evidence directory out before the container ends.
 | Redis | `library/redis@sha256:858f009f…` | same digest |
 | PostgreSQL | `postgis/postgis@sha256:6f4773bf…` (15-3.6: PostgreSQL 15.19, PostGIS 3.6.4, Debian 13) | `postgres@sha256:d4a8e1f8…` (15.19, Debian 12) plus `postgresql-15-postgis-3` from apt |
 | Ports, database, user | 5433 / 6380, `sahool_test` | same |
+| PostgreSQL logins and disk | SCRAM passwords, `fsync` on (the image defaults: slower, same results) | md5 passwords, `fsync=off` |
 | `psql`, `pg_isready` on the host | the host's own client (PostgreSQL 16 here) | `scripts/ci/provision_pg_client.sh` shims that run the container's client |
 | Python deps | fresh venv from `tests_v9/requirements-test.txt` (+ `constraints-ci-tools.txt`) | same files |
 | Certification switches | `HIL_`, `CLAIM_LEASE_`, `RECONCILIATION_RESUMPTION_`, `MIGRATOR_`, `FIELD_GEOMETRY_`, `FIELD_TIMELINE_`, `NOTIFICATION_DELIVERY_CERTIFICATION_REQUIRED=1` | same |
@@ -62,29 +63,30 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
      :8094 and runs `TestMarketMCP` against it as the restricted role; a skipped case fails the step.
    - Soil owner evidence (live PostgreSQL, restricted role) verifies soil product replay,
      immutable records and parent scope on the migrated database.
-2. IRR-F01 fresh-schema certification (Gate A + Gate B1)
-3. IRR-F01 upgrade certification (Gate U1 — v194→v195/v196)
-4. Exercise raster leases and scene enqueue as the restricted application role
-5. H5.1 field↔source binding certification (real-PG, restricted role)
-6. Field freshness page certification (real PostgreSQL, restricted role)
-7. RLS tenant isolation certification (real-PG, restricted role)
-8. Imagery automation RLS certification (migrated policy, restricted role)
-9. D1 raster invalidation queue RLS certification (migrated v96 policy, restricted role)
-10. MFA end-to-end via the real auth app (restricted role)
-11. Auth admin tenant scope (C-01, real auth app, restricted role)
-12. Auth admin authz gates (#1427, concurrent invitation, Redis outage, stale membership)
-13. Platform denial log tenant scope (#1427, real platform app, live Redis)
-14. Platform denial log persistence (audit_log, restart, outage, restricted role)
-15. soil-service functional H5 + guardrails L5 (restricted role)
-16. Field recommendations 503 rolls back field_state (restricted role)
-17. Soil-sampling plan copies (gap P6, real-PG, restricted role)
-18. Water ledger ET0 elevation and rain provenance (W0-10, real-PG)
-19. Soil moisture calibration into the water ledger (SM-01..08, restricted role)
-20. Irrigation with measured evidence, from ledger to booked manual run (real-PG)
-21. Model promotion waits for an external ack and leaves the queue (F-D04, real-PG)
-22. Phase10 atomic persistence and replay (real-PG, restricted role)
-23. Field task inspection and cost trace (v274-v277, restricted role)
-24. Field task inspection on the pre-v292 schema (legacy rollout, restricted role)
+1. IRR-F01 fresh-schema certification (Gate A + Gate B1)
+2. IRR-F01 upgrade certification (Gate U1 — v194→v195/v196)
+3. Exercise raster leases and scene enqueue as the restricted application role
+4. H5.1 field↔source binding certification (real-PG, restricted role)
+5. Field freshness page certification (real PostgreSQL, restricted role)
+6. RLS tenant isolation certification (real-PG, restricted role)
+7. Imagery automation RLS certification (migrated policy, restricted role)
+8. D1 raster invalidation queue RLS certification (migrated v96 policy, restricted role)
+9. MFA end-to-end via the real auth app (restricted role)
+10. Auth admin tenant scope (C-01, real auth app, restricted role)
+11. Auth admin authz gates (#1427, concurrent invitation, Redis outage, stale membership)
+12. Platform denial log tenant scope (#1427, real platform app, live Redis)
+13. Platform denial log persistence (audit_log, restart, outage, restricted role)
+14. soil-service functional H5 + guardrails L5 (restricted role)
+15. Field recommendations 503 rolls back field_state (restricted role)
+16. Soil-sampling plan copies (gap P6, real-PG, restricted role)
+17. Water ledger ET0 elevation and rain provenance (W0-10, real-PG)
+18. Soil moisture calibration into the water ledger (SM-01..08, restricted role)
+19. Irrigation with measured evidence, from ledger to booked manual run (real-PG)
+20. Model promotion waits for an external ack and leaves the queue (F-D04, real-PG)
+21. Phase10 atomic persistence and replay (real-PG, restricted role)
+22. Field task inspection and cost trace (v274-v277, restricted role)
+23. Field task inspection on the pre-v292 schema (legacy rollout, restricted role)
+24. Corrective findings, farm assets and as-built (v320, restricted role)
 25. Harvest custody integrity and market lot link (v278, restricted role)
 26. Auth audit log single writer (DW-03, v314, restricted role)
 27. Water quality writer (WAT-11, restricted role)

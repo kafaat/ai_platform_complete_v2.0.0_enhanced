@@ -15,24 +15,24 @@
     "capabilities_mapped": 81,
     "capabilities_unmapped": 0,
     "capabilities_multidimensional": 49,
-    "files_scanned": 8329,
+    "files_scanned": 8341,
     "files_by_kind": {
-      "backend": 1354,
-      "database": 411,
+      "backend": 1360,
+      "database": 413,
       "governance": 92,
       "mobile": 429,
-      "other": 2369,
-      "tests": 3047,
+      "other": 2370,
+      "tests": 3050,
       "web": 627
     },
-    "unmapped_artifacts": 3951,
-    "ambiguous_artifacts": 305,
+    "unmapped_artifacts": 3956,
+    "ambiguous_artifacts": 308,
     "files_by_reading": {
-      "python_functional": 4609,
-      "raw": 3720
+      "python_functional": 4618,
+      "raw": 3723
     },
-    "test_dependency_files": 2375,
-    "test_dependency_edges": 7702,
+    "test_dependency_files": 2378,
+    "test_dependency_edges": 7718,
     "test_dependency_bounded_files": 1373,
     "test_dependency_unresolved_relations": 26
   },
@@ -233,55 +233,55 @@
       ],
       "routes": [
         {
-          "value": "/healthz @ services/ai_agronomist/main.py:169",
+          "value": "/healthz @ services/ai_agronomist/main.py:193",
           "score": 9
         },
         {
-          "value": "/healthz/ai-provider @ services/ai_agronomist/main.py:179",
+          "value": "/healthz/ai-provider @ services/ai_agronomist/main.py:203",
           "score": 9
         },
         {
-          "value": "/metrics @ services/ai_agronomist/main.py:397",
+          "value": "/metrics @ services/ai_agronomist/main.py:421",
           "score": 9
         },
         {
-          "value": "/readyz @ services/ai_agronomist/main.py:459",
+          "value": "/readyz @ services/ai_agronomist/main.py:481",
           "score": 9
         },
         {
-          "value": "/v1/approvals/approve @ services/ai_agronomist/main.py:211",
+          "value": "/v1/approvals/approve @ services/ai_agronomist/main.py:235",
           "score": 9
         },
         {
-          "value": "/v1/approvals/deny @ services/ai_agronomist/main.py:260",
+          "value": "/v1/approvals/deny @ services/ai_agronomist/main.py:284",
           "score": 9
         },
         {
-          "value": "/v1/approvals/pending @ services/ai_agronomist/main.py:190",
+          "value": "/v1/approvals/pending @ services/ai_agronomist/main.py:214",
           "score": 9
         },
         {
-          "value": "/v1/approvals/resume @ services/ai_agronomist/main.py:304",
+          "value": "/v1/approvals/resume @ services/ai_agronomist/main.py:328",
           "score": 9
         },
         {
-          "value": "/v1/chat @ services/ai_agronomist/main.py:548",
+          "value": "/v1/chat @ services/ai_agronomist/main.py:572",
           "score": 9
         },
         {
-          "value": "/v1/explain @ services/ai_agronomist/main.py:568",
+          "value": "/v1/explain @ services/ai_agronomist/main.py:592",
           "score": 9
         },
         {
-          "value": "/v1/prescription/export-preview @ services/ai_agronomist/main.py:381",
+          "value": "/v1/prescription/export-preview @ services/ai_agronomist/main.py:405",
           "score": 9
         },
         {
-          "value": "/v1/query @ services/ai_agronomist/main.py:528",
+          "value": "/v1/query @ services/ai_agronomist/main.py:552",
           "score": 9
         },
         {
-          "value": "/v1/recommend @ services/ai_agronomist/main.py:588",
+          "value": "/v1/recommend @ services/ai_agronomist/main.py:612",
           "score": 9
         }
       ],
@@ -392,7 +392,7 @@
       ],
       "routes": [
         {
-          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3271",
+          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3357",
           "score": 8
         },
         {
@@ -3313,6 +3313,15 @@
           ]
         },
         {
+          "path": "services/field-management-service/fm_farm_assets.py",
+          "score": 20,
+          "signals": [
+            "path:farm",
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "services/sahool-platform/api/farm_scope.py",
           "score": 20,
           "signals": [
@@ -3333,6 +3342,15 @@
         {
           "path": "services/sahool-platform/core/farm_operations_ledger.py",
           "score": 18,
+          "signals": [
+            "path:farm",
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
+          "path": "services/field-management-service/fm_farm_scope.py",
+          "score": 17,
           "signals": [
             "path:farm",
             "content:farm",
@@ -3664,6 +3682,26 @@
         {
           "value": "/api/v1/farms/{farm_id}/fields @ services/sahool-platform/api/routers/farms.py:139",
           "score": 28
+        },
+        {
+          "value": "/farms/{farm_id}/assets @ services/field-management-service/fm_farm_assets.py:464",
+          "score": 20
+        },
+        {
+          "value": "/farms/{farm_id}/assets @ services/field-management-service/fm_farm_assets.py:477",
+          "score": 20
+        },
+        {
+          "value": "/farms/{farm_id}/assets/{asset_id} @ services/field-management-service/fm_farm_assets.py:520",
+          "score": 20
+        },
+        {
+          "value": "/farms/{farm_id}/assets/{asset_id}/as-built @ services/field-management-service/fm_farm_assets.py:551",
+          "score": 20
+        },
+        {
+          "value": "/farms/{farm_id}/assets/{asset_id}/revisions @ services/field-management-service/fm_farm_assets.py:535",
+          "score": 20
         },
         {
           "value": "/api/v1/farm-book/balances @ services/sahool-platform/api/routers/simple_farm_book.py:710",
@@ -4203,7 +4241,71 @@
           "score": 12
         },
         {
+          "value": "asset_as_built_versions @ migrations/v320_corrective_findings_assets_as_built.sql:181",
+          "score": 12
+        },
+        {
+          "value": "asset_as_built_versions @ migrations/v320_corrective_findings_assets_as_built.sql:607",
+          "score": 12
+        },
+        {
+          "value": "asset_as_built_versions @ migrations/v320_corrective_findings_assets_as_built.sql:608",
+          "score": 12
+        },
+        {
+          "value": "corrective_finding_events @ migrations/v320_corrective_findings_assets_as_built.sql:144",
+          "score": 12
+        },
+        {
+          "value": "corrective_finding_events @ migrations/v320_corrective_findings_assets_as_built.sql:601",
+          "score": 12
+        },
+        {
+          "value": "corrective_finding_events @ migrations/v320_corrective_findings_assets_as_built.sql:602",
+          "score": 12
+        },
+        {
+          "value": "corrective_findings @ migrations/v320_corrective_findings_assets_as_built.sql:110",
+          "score": 12
+        },
+        {
+          "value": "corrective_findings @ migrations/v320_corrective_findings_assets_as_built.sql:599",
+          "score": 12
+        },
+        {
+          "value": "corrective_findings @ migrations/v320_corrective_findings_assets_as_built.sql:600",
+          "score": 12
+        },
+        {
+          "value": "farm_asset_revisions @ migrations/v320_corrective_findings_assets_as_built.sql:605",
+          "score": 12
+        },
+        {
+          "value": "farm_asset_revisions @ migrations/v320_corrective_findings_assets_as_built.sql:606",
+          "score": 12
+        },
+        {
+          "value": "farm_asset_revisions @ migrations/v320_corrective_findings_assets_as_built.sql:86",
+          "score": 12
+        },
+        {
+          "value": "farm_assets @ migrations/v320_corrective_findings_assets_as_built.sql:48",
+          "score": 12
+        },
+        {
+          "value": "farm_assets @ migrations/v320_corrective_findings_assets_as_built.sql:603",
+          "score": 12
+        },
+        {
+          "value": "farm_assets @ migrations/v320_corrective_findings_assets_as_built.sql:604",
+          "score": 12
+        },
+        {
           "value": "farmer_knowledge @ services/sahool-platform/storage/lite_store.py:88",
+          "score": 12
+        },
+        {
+          "value": "farms @ migrations/v320_corrective_findings_assets_as_built.sql:38",
           "score": 12
         },
         {
@@ -4215,23 +4317,11 @@
           "score": 12
         },
         {
+          "value": "irrigation_system_specifications @ migrations/v320_corrective_findings_assets_as_built.sql:42",
+          "score": 12
+        },
+        {
           "value": "knowledge_snippets @ services/sahool-platform/storage/lite_store.py:77",
-          "score": 12
-        },
-        {
-          "value": "lab_requests @ services/sahool-platform/storage/lite_store.py:162",
-          "score": 12
-        },
-        {
-          "value": "observations @ services/sahool-platform/storage/lite_store.py:28",
-          "score": 12
-        },
-        {
-          "value": "raster_snapshots @ services/sahool-platform/storage/lite_store.py:181",
-          "score": 12
-        },
-        {
-          "value": "recommendations @ services/sahool-platform/storage/lite_store.py:61",
           "score": 12
         },
         {
@@ -4243,67 +4333,15 @@
           ]
         },
         {
-          "value": "user_consent @ services/sahool-platform/storage/lite_store.py:204",
-          "score": 12
-        },
-        {
-          "value": "users @ services/sahool-platform/storage/lite_store.py:151",
-          "score": 12
-        },
-        {
-          "value": "variety_trials @ services/sahool-platform/storage/lite_store.py:106",
-          "score": 12
-        },
-        {
-          "value": "yield_records @ services/sahool-platform/storage/lite_store.py:45",
-          "score": 12
-        },
-        {
           "value": "actuator_command_outbox @ migrations/v118_phase9_autonomous_farm_os.sql:19",
           "score": 11
         },
         {
-          "value": "actuator_command_outbox @ migrations/v118_phase9_autonomous_farm_os.sql:93",
-          "score": 11
-        },
-        {
-          "value": "actuator_command_outbox @ migrations/v118_phase9_autonomous_farm_os.sql:99",
-          "score": 11
-        },
-        {
-          "value": "autonomous_execution_plan @ migrations/v118_phase9_autonomous_farm_os.sql:5",
-          "score": 11
-        },
-        {
-          "value": "autonomous_execution_plan @ migrations/v118_phase9_autonomous_farm_os.sql:92",
-          "score": 11
-        },
-        {
-          "value": "autonomous_execution_plan @ migrations/v118_phase9_autonomous_farm_os.sql:98",
-          "score": 11
-        },
-        {
-          "value": "execution_verification_event @ migrations/v118_phase9_autonomous_farm_os.sql:100",
-          "score": 11
-        },
-        {
-          "value": "execution_verification_event @ migrations/v118_phase9_autonomous_farm_os.sql:36",
-          "score": 11
-        },
-        {
-          "value": "execution_verification_event @ migrations/v118_phase9_autonomous_farm_os.sql:94",
-          "score": 11
-        },
-        {
-          "value": "field_feature_store_candidate @ migrations/v118_phase9_autonomous_farm_os.sql:101",
-          "score": 11
-        },
-        {
-          "value": "field_feature_store_candidate @ migrations/v118_phase9_autonomous_farm_os.sql:48",
-          "score": 11
-        },
-        {
           "value": "farm_production_units @ tests_v9/test_ledger_scope_tuple_consistency.py:91",
+          "score": 10
+        },
+        {
+          "value": "farms @ migrations/v320_corrective_findings_assets_as_built.down.sql:33",
           "score": 10
         },
         {
@@ -4346,6 +4384,10 @@
         },
         {
           "value": "fields_list_cubit.dart @ mobile/sahool_app/lib/features/fields/presentation/fields_screen.dart:21",
+          "score": 12
+        },
+        {
+          "value": "public.irrigation_system_specifications @ migrations/v320_corrective_findings_assets_as_built.sql:41",
           "score": 12
         },
         {
@@ -5383,6 +5425,14 @@
           ]
         },
         {
+          "path": "tests_v9/test_corrective_findings_assets_live_pg.py",
+          "score": 12,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
           "score": 12,
           "signals": [
@@ -5937,6 +5987,14 @@
           ]
         },
         {
+          "path": "docs/adr/ADR-0057-corrective-findings-assets-as-built.md",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
           "path": "docs/history/COMPETITIVE_ANALYSIS.md",
           "score": 9,
           "signals": [
@@ -6022,18 +6080,18 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 11
+        "database": 32
       },
       "evidence_counts": {
-        "backend": 43,
-        "routes": 47,
+        "backend": 45,
+        "routes": 52,
         "database": 100,
-        "events": 34,
+        "events": 35,
         "web": 22,
         "mobile": 36,
-        "tests": 89,
+        "tests": 90,
         "governance": 0,
-        "other_evidence": 44
+        "other_evidence": 45
       },
       "coverage_dimensions": 7,
       "mapped": true
@@ -14273,11 +14331,11 @@
           "score": 20
         },
         {
-          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:248",
+          "value": "/internal/events/ai-advice @ services/sahool-platform/api/routers/internal_service.py:264",
           "score": 20
         },
         {
-          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:76",
+          "value": "/internal/fields/{field_id}/state @ services/sahool-platform/api/routers/internal_service.py:81",
           "score": 20
         }
       ],
@@ -14344,7 +14402,7 @@
           "score": 20
         },
         {
-          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:612",
+          "value": "ai_agronomist.plan_soil_sampling @ services/sahool-platform/api/routers/internal_service.py:628",
           "score": 20
         },
         {
@@ -16810,11 +16868,11 @@
           "score": 16
         },
         {
-          "value": "/ @ services/field-management-service/main.py:316",
+          "value": "/ @ services/field-management-service/main.py:336",
           "score": 8
         },
         {
-          "value": "/contract @ services/field-management-service/main.py:292",
+          "value": "/contract @ services/field-management-service/main.py:312",
           "score": 8
         },
         {
@@ -16878,27 +16936,27 @@
           "score": 8
         },
         {
-          "value": "/health @ services/field-management-service/main.py:245",
+          "value": "/health @ services/field-management-service/main.py:265",
           "score": 8
         },
         {
-          "value": "/healthz @ services/ai_agronomist/main.py:169",
+          "value": "/healthz @ services/ai_agronomist/main.py:193",
           "score": 8
         },
         {
-          "value": "/healthz @ services/field-management-service/main.py:240",
+          "value": "/healthz @ services/field-management-service/main.py:260",
           "score": 8
         },
         {
-          "value": "/healthz/ai-provider @ services/ai_agronomist/main.py:179",
+          "value": "/healthz/ai-provider @ services/ai_agronomist/main.py:203",
           "score": 8
         },
         {
-          "value": "/internal/fields @ services/field-management-service/main.py:357",
+          "value": "/internal/fields @ services/field-management-service/main.py:377",
           "score": 8
         },
         {
-          "value": "/internal/fields/{field_id} @ services/field-management-service/main.py:325",
+          "value": "/internal/fields/{field_id} @ services/field-management-service/main.py:345",
           "score": 8
         },
         {
@@ -16946,15 +17004,15 @@
           "score": 8
         },
         {
-          "value": "/metrics @ services/ai_agronomist/main.py:397",
+          "value": "/metrics @ services/ai_agronomist/main.py:421",
           "score": 8
         },
         {
-          "value": "/readyz @ services/ai_agronomist/main.py:459",
+          "value": "/readyz @ services/ai_agronomist/main.py:481",
           "score": 8
         },
         {
-          "value": "/readyz @ services/field-management-service/main.py:250",
+          "value": "/readyz @ services/field-management-service/main.py:270",
           "score": 8
         },
         {
@@ -16966,39 +17024,39 @@
           "score": 8
         },
         {
-          "value": "/v1/approvals/approve @ services/ai_agronomist/main.py:211",
+          "value": "/v1/approvals/approve @ services/ai_agronomist/main.py:235",
           "score": 8
         },
         {
-          "value": "/v1/approvals/deny @ services/ai_agronomist/main.py:260",
+          "value": "/v1/approvals/deny @ services/ai_agronomist/main.py:284",
           "score": 8
         },
         {
-          "value": "/v1/approvals/pending @ services/ai_agronomist/main.py:190",
+          "value": "/v1/approvals/pending @ services/ai_agronomist/main.py:214",
           "score": 8
         },
         {
-          "value": "/v1/approvals/resume @ services/ai_agronomist/main.py:304",
+          "value": "/v1/approvals/resume @ services/ai_agronomist/main.py:328",
           "score": 8
         },
         {
-          "value": "/v1/chat @ services/ai_agronomist/main.py:548",
+          "value": "/v1/chat @ services/ai_agronomist/main.py:572",
           "score": 8
         },
         {
-          "value": "/v1/explain @ services/ai_agronomist/main.py:568",
+          "value": "/v1/explain @ services/ai_agronomist/main.py:592",
           "score": 8
         },
         {
-          "value": "/v1/prescription/export-preview @ services/ai_agronomist/main.py:381",
+          "value": "/v1/prescription/export-preview @ services/ai_agronomist/main.py:405",
           "score": 8
         },
         {
-          "value": "/v1/query @ services/ai_agronomist/main.py:528",
+          "value": "/v1/query @ services/ai_agronomist/main.py:552",
           "score": 8
         },
         {
-          "value": "/v1/recommend @ services/ai_agronomist/main.py:588",
+          "value": "/v1/recommend @ services/ai_agronomist/main.py:612",
           "score": 8
         }
       ],
@@ -19176,6 +19234,15 @@
       "title": "Maintenance",
       "backend": [
         {
+          "path": "services/field-management-service/fm_corrective_findings.py",
+          "score": 14,
+          "signals": [
+            "content:equipment maintenance",
+            "content:Maintenance",
+            "content:maintenance record"
+          ]
+        },
+        {
           "path": "services/sahool-platform/api/equipment_models.py",
           "score": 9,
           "signals": [
@@ -19184,7 +19251,24 @@
           ]
         }
       ],
-      "routes": [],
+      "routes": [
+        {
+          "value": "/fields/{field_id}/corrective-findings @ services/field-management-service/fm_corrective_findings.py:376",
+          "score": 14
+        },
+        {
+          "value": "/fields/{field_id}/corrective-findings @ services/field-management-service/fm_corrective_findings.py:392",
+          "score": 14
+        },
+        {
+          "value": "/fields/{field_id}/corrective-findings/{finding_id} @ services/field-management-service/fm_corrective_findings.py:434",
+          "score": 14
+        },
+        {
+          "value": "/fields/{field_id}/corrective-findings/{finding_id}/actions @ services/field-management-service/fm_corrective_findings.py:449",
+          "score": 14
+        }
+      ],
       "database": [
         {
           "value": "equipment_maintenance @ migrations/v295_inspection_maintenance_reference.down.sql:28",
@@ -19213,6 +19297,83 @@
           ]
         },
         {
+          "value": "asset_as_built_versions @ migrations/v320_corrective_findings_assets_as_built.sql:181",
+          "score": 15
+        },
+        {
+          "value": "asset_as_built_versions @ migrations/v320_corrective_findings_assets_as_built.sql:607",
+          "score": 15
+        },
+        {
+          "value": "asset_as_built_versions @ migrations/v320_corrective_findings_assets_as_built.sql:608",
+          "score": 15
+        },
+        {
+          "value": "corrective_finding_events @ migrations/v320_corrective_findings_assets_as_built.sql:144",
+          "score": 15
+        },
+        {
+          "value": "corrective_finding_events @ migrations/v320_corrective_findings_assets_as_built.sql:601",
+          "score": 15
+        },
+        {
+          "value": "corrective_finding_events @ migrations/v320_corrective_findings_assets_as_built.sql:602",
+          "score": 15
+        },
+        {
+          "value": "corrective_findings @ migrations/v320_corrective_findings_assets_as_built.sql:110",
+          "score": 15
+        },
+        {
+          "value": "corrective_findings @ migrations/v320_corrective_findings_assets_as_built.sql:599",
+          "score": 15
+        },
+        {
+          "value": "corrective_findings @ migrations/v320_corrective_findings_assets_as_built.sql:600",
+          "score": 15
+        },
+        {
+          "value": "farm_asset_revisions @ migrations/v320_corrective_findings_assets_as_built.sql:605",
+          "score": 15
+        },
+        {
+          "value": "farm_asset_revisions @ migrations/v320_corrective_findings_assets_as_built.sql:606",
+          "score": 15
+        },
+        {
+          "value": "farm_asset_revisions @ migrations/v320_corrective_findings_assets_as_built.sql:86",
+          "score": 15
+        },
+        {
+          "value": "farm_assets @ migrations/v320_corrective_findings_assets_as_built.sql:48",
+          "score": 15
+        },
+        {
+          "value": "farm_assets @ migrations/v320_corrective_findings_assets_as_built.sql:603",
+          "score": 15
+        },
+        {
+          "value": "farm_assets @ migrations/v320_corrective_findings_assets_as_built.sql:604",
+          "score": 15
+        },
+        {
+          "value": "farms @ migrations/v320_corrective_findings_assets_as_built.sql:38",
+          "score": 15
+        },
+        {
+          "value": "irrigation_system_specifications @ migrations/v320_corrective_findings_assets_as_built.sql:42",
+          "score": 15
+        },
+        {
+          "path": "migrations/v320_corrective_findings_assets_as_built.sql",
+          "score": 15,
+          "signals": [
+            "content:equipment maintenance",
+            "content:Maintenance",
+            "content:maintenance record"
+          ]
+        },
+        {
           "value": "equipment @ migrations/v23_equipment.sql:11",
           "score": 12
         },
@@ -19238,6 +19399,10 @@
         }
       ],
       "events": [
+        {
+          "value": "public.irrigation_system_specifications @ migrations/v320_corrective_findings_assets_as_built.sql:41",
+          "score": 15
+        },
         {
           "value": "public.task_cost_history @ tests_v9/test_field_task_inspection_live_pg.py:1564",
           "score": 12
@@ -19328,26 +19493,43 @@
             "content:equipment maintenance",
             "content:Maintenance"
           ]
+        },
+        {
+          "path": "tests_v9/test_corrective_findings_assets_live_pg.py",
+          "score": 9,
+          "signals": [
+            "content:equipment maintenance",
+            "content:Maintenance"
+          ]
         }
       ],
       "governance": [],
-      "other_evidence": [],
+      "other_evidence": [
+        {
+          "path": "docs/adr/ADR-0057-corrective-findings-assets-as-built.md",
+          "score": 10,
+          "signals": [
+            "content:Maintenance",
+            "content:maintenance record"
+          ]
+        }
+      ],
       "ambiguous": [],
       "static_evidence_only": true,
       "runtime_verified": false,
       "production_certified": false,
       "evidence_counts": {
-        "backend": 1,
-        "routes": 0,
-        "database": 9,
-        "events": 1,
+        "backend": 2,
+        "routes": 4,
+        "database": 27,
+        "events": 2,
         "web": 5,
         "mobile": 1,
-        "tests": 4,
+        "tests": 5,
         "governance": 0,
-        "other_evidence": 0
+        "other_evidence": 1
       },
-      "coverage_dimensions": 6,
+      "coverage_dimensions": 7,
       "mapped": true
     },
     {
@@ -27789,7 +27971,7 @@
           "score": 16
         },
         {
-          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:410",
+          "value": "/healthz @ tests_v9/test_e2e_findings_regressions.py:408",
           "score": 10
         },
         {
@@ -27825,7 +28007,7 @@
           "score": 9
         },
         {
-          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3271",
+          "value": "/v1/execution-requests @ tests_v9/test_actuator_open_duration_live_pg.py:3357",
           "score": 9
         },
         {
@@ -28381,6 +28563,10 @@
           "score": 12
         },
         {
+          "value": "asset_as_built_versions @ migrations/v320_corrective_findings_assets_as_built.sql:181",
+          "score": 12
+        },
+        {
           "value": "auth_audit_log @ migrations/v314_auth_audit_log.sql:11",
           "score": 12
         },
@@ -28410,10 +28596,6 @@
         },
         {
           "value": "detection_provenance @ migrations/v239_detection_provenance.sql:24",
-          "score": 12
-        },
-        {
-          "value": "equipment_telemetry_frames @ migrations/v109_phase9_iot_execution_adapters.sql:25",
           "score": 12
         }
       ],
@@ -28505,6 +28687,10 @@
         {
           "value": "public.write_imagery_automation_fields_track @ tests_v9/test_readiness_followup_fixes_20260916.py:242",
           "score": 13
+        },
+        {
+          "value": "public.irrigation_system_specifications @ migrations/v320_corrective_findings_assets_as_built.sql:41",
+          "score": 12
         },
         {
           "value": "task.created @ tests_v9/test_field_task_relay_live_pg.py:248",
@@ -30269,14 +30455,14 @@
       "runtime_verified": false,
       "production_certified": false,
       "evidence_truncated": {
-        "database": 910,
+        "database": 928,
         "tests": 4
       },
       "evidence_counts": {
         "backend": 17,
         "routes": 20,
         "database": 100,
-        "events": 46,
+        "events": 47,
         "web": 0,
         "mobile": 0,
         "tests": 100,
@@ -31779,19 +31965,19 @@
           "score": 11
         },
         {
-          "value": "/ @ services/field-management-service/main.py:316",
+          "value": "/ @ services/field-management-service/main.py:336",
           "score": 9
         },
         {
-          "value": "/contract @ services/field-management-service/main.py:292",
+          "value": "/contract @ services/field-management-service/main.py:312",
           "score": 9
         },
         {
-          "value": "/health @ services/field-management-service/main.py:245",
+          "value": "/health @ services/field-management-service/main.py:265",
           "score": 9
         },
         {
-          "value": "/healthz @ services/field-management-service/main.py:240",
+          "value": "/healthz @ services/field-management-service/main.py:260",
           "score": 9
         },
         {
@@ -31799,11 +31985,11 @@
           "score": 9
         },
         {
-          "value": "/internal/fields @ services/field-management-service/main.py:357",
+          "value": "/internal/fields @ services/field-management-service/main.py:377",
           "score": 9
         },
         {
-          "value": "/internal/fields/{field_id} @ services/field-management-service/main.py:325",
+          "value": "/internal/fields/{field_id} @ services/field-management-service/main.py:345",
           "score": 9
         },
         {
@@ -31811,7 +31997,7 @@
           "score": 9
         },
         {
-          "value": "/readyz @ services/field-management-service/main.py:250",
+          "value": "/readyz @ services/field-management-service/main.py:270",
           "score": 9
         },
         {
@@ -41644,6 +41830,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/ai_agronomist/advisor_metrics.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/ai_agronomist/advisor_request.py",
       "kind": "backend"
     },
@@ -42204,6 +42394,10 @@
       "kind": "tests"
     },
     {
+      "path": "services/field-management-service/fm_as_built.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/field-management-service/fm_task_costs.py",
       "kind": "backend"
     },
@@ -42217,6 +42411,10 @@
     },
     {
       "path": "services/field-management-service/test_fm_task_authority_live_pg.py",
+      "kind": "tests"
+    },
+    {
+      "path": "services/field-management-service/tests/test_corrective_findings_assets_unit.py",
       "kind": "tests"
     },
     {
@@ -47652,6 +47850,10 @@
       "kind": "backend"
     },
     {
+      "path": "services/supervisor-agent/routers/agriai.py",
+      "kind": "backend"
+    },
+    {
       "path": "services/supervisor-agent/routers/health.py",
       "kind": "backend"
     },
@@ -48609,6 +48811,10 @@
     },
     {
       "path": "tests_v9/test_agriai_engine_hardening_adr0056.py",
+      "kind": "tests"
+    },
+    {
+      "path": "tests_v9/test_agriai_owner_scope.py",
       "kind": "tests"
     },
     {
@@ -53197,6 +53403,28 @@
       ]
     },
     {
+      "path": "docs/adr/ADR-0057-corrective-findings-assets-as-built.md",
+      "kind": "other",
+      "candidates": [
+        {
+          "capability_id": "OPS-007",
+          "score": 10,
+          "signals": [
+            "content:Maintenance",
+            "content:maintenance record"
+          ]
+        },
+        {
+          "capability_id": "FM-002",
+          "score": 9,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        }
+      ]
+    },
+    {
       "path": "docs/architecture/GIS_CLOUD_NATIVE_BEST_PRACTICES_PHASE4.md",
       "kind": "other",
       "candidates": [
@@ -55298,6 +55526,37 @@
             "content:rls",
             "content:row level security",
             "content:tenant isolation"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "migrations/v320_corrective_findings_assets_as_built.sql",
+      "kind": "database",
+      "candidates": [
+        {
+          "capability_id": "OPS-007",
+          "score": 15,
+          "signals": [
+            "content:equipment maintenance",
+            "content:Maintenance",
+            "content:maintenance record"
+          ]
+        },
+        {
+          "capability_id": "SEC-001",
+          "score": 12,
+          "signals": [
+            "content:row level security",
+            "content:tenant isolation"
+          ]
+        },
+        {
+          "capability_id": "FM-002",
+          "score": 12,
+          "signals": [
+            "content:farm",
+            "content:farms"
           ]
         }
       ]
@@ -59188,6 +59447,28 @@
       ]
     },
     {
+      "path": "tests_v9/test_corrective_findings_assets_live_pg.py",
+      "kind": "tests",
+      "candidates": [
+        {
+          "capability_id": "FM-002",
+          "score": 12,
+          "signals": [
+            "content:farm",
+            "content:farms"
+          ]
+        },
+        {
+          "capability_id": "OPS-007",
+          "score": 9,
+          "signals": [
+            "content:equipment maintenance",
+            "content:Maintenance"
+          ]
+        }
+      ]
+    },
+    {
       "path": "tests_v9/test_cropwise_evidence_quality.py",
       "kind": "tests",
       "candidates": [
@@ -62466,6 +62747,52 @@
           "source": "services/field-management-service/fm_task_authority.py",
           "kind": "import",
           "line": 41
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "services/field-management-service/tests/test_corrective_findings_assets_unit.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file",
+        "tree_wide_scan"
+      ],
+      "edges": [
+        {
+          "source": "services/field-management-service/fm_as_built.py",
+          "kind": "import",
+          "line": 28
+        },
+        {
+          "source": "services/field-management-service/fm_corrective_findings.py",
+          "kind": "import",
+          "line": 29
+        },
+        {
+          "source": "services/field-management-service/fm_farm_assets.py",
+          "kind": "import",
+          "line": 30
+        },
+        {
+          "source": "services/field-management-service/fm_farm_scope.py",
+          "kind": "import",
+          "line": 31
+        },
+        {
+          "source": "services/field-management-service/fm_gateway.py",
+          "kind": "import",
+          "line": 33
+        },
+        {
+          "source": "services/sahool-platform/api/irrigation_engineering_workspace.py",
+          "kind": "source_read",
+          "line": 351
+        },
+        {
+          "source": "services/soil-service/standards_registry.py",
+          "kind": "import",
+          "line": 89
         }
       ],
       "unresolved": []
@@ -82290,6 +82617,11 @@
           "line": 57
         },
         {
+          "source": "services/supervisor-agent/routers/agriai.py",
+          "kind": "import",
+          "line": 57
+        },
+        {
           "source": "services/supervisor-agent/routers/health.py",
           "kind": "import",
           "line": 57
@@ -85587,7 +85919,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "import",
-          "line": 242
+          "line": 245
         },
         {
           "source": "services/ai_agronomist/tool_loop.py",
@@ -85930,7 +86262,7 @@
         {
           "source": "services/actuator-service/cmd_signing_v2.py",
           "kind": "import",
-          "line": 3153
+          "line": 3239
         },
         {
           "source": "services/actuator-service/routers/commands.py",
@@ -85940,7 +86272,7 @@
         {
           "source": "services/decision-service/main.py",
           "kind": "source_read",
-          "line": 3270
+          "line": 3356
         }
       ],
       "unresolved": []
@@ -86333,6 +86665,11 @@
           "line": 12
         },
         {
+          "source": "services/ai_agronomist/advisor_metrics.py",
+          "kind": "import",
+          "line": 14
+        },
+        {
           "source": "services/ai_agronomist/advisor_request.py",
           "kind": "import",
           "line": 12
@@ -86340,12 +86677,17 @@
         {
           "source": "services/ai_agronomist/agent_stores.py",
           "kind": "import",
-          "line": 15
+          "line": 16
         },
         {
           "source": "services/ai_agronomist/ai_evidence_runtime.py",
           "kind": "import",
           "line": 13
+        },
+        {
+          "source": "services/ai_agronomist/approval_receipts.py",
+          "kind": "import",
+          "line": 21
         },
         {
           "source": "services/ai_agronomist/main.py",
@@ -86938,6 +87280,26 @@
           "source": "services/supervisor-agent/skills/crop_model_skill.py",
           "kind": "source_read",
           "line": 1220
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "test": "tests_v9/test_agriai_owner_scope.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "shared_test_helper"
+      ],
+      "edges": [
+        {
+          "source": "services/supervisor-agent/main.py",
+          "kind": "loader",
+          "line": 23
+        },
+        {
+          "source": "tests_v9/service_module.py",
+          "kind": "import",
+          "line": 9
         }
       ],
       "unresolved": []
@@ -93023,6 +93385,26 @@
       "unresolved": []
     },
     {
+      "test": "tests_v9/test_corrective_findings_assets_live_pg.py",
+      "bounded": false,
+      "unbounded_reasons": [
+        "reads_repository_data_file"
+      ],
+      "edges": [
+        {
+          "source": "services/field-management-service/main.py",
+          "kind": "loader",
+          "line": 125
+        },
+        {
+          "source": "services/field-management-service/main.py",
+          "kind": "source_read",
+          "line": 45
+        }
+      ],
+      "unresolved": []
+    },
+    {
       "test": "tests_v9/test_cors_origins_fallback.py",
       "bounded": true,
       "unbounded_reasons": [],
@@ -94841,7 +95223,7 @@
         {
           "source": "services/ai_agronomist/main.py",
           "kind": "source_read",
-          "line": 410
+          "line": 408
         },
         {
           "source": "services/auth/routers/mfa.py",
@@ -94871,17 +95253,17 @@
         {
           "source": "services/sahool-platform/api/routers/pest_escalation.py",
           "kind": "source_read",
-          "line": 284
+          "line": 280
         },
         {
           "source": "services/sahool-platform/api/routers/service_proxy.py",
           "kind": "source_read",
-          "line": 386
+          "line": 376
         },
         {
           "source": "shared/security/forwarded_client.py",
           "kind": "source_read",
-          "line": 387
+          "line": 377
         }
       ],
       "unresolved": []
@@ -98332,7 +98714,7 @@
         {
           "source": "services/sahool-platform/api/irrigation_observations.py",
           "kind": "import",
-          "line": 2347
+          "line": 2360
         },
         {
           "source": "services/sahool-platform/api/main.py",
@@ -98342,7 +98724,7 @@
         {
           "source": "services/sahool-platform/api/task_irrigation_observations.py",
           "kind": "import",
-          "line": 2348
+          "line": 2361
         },
         {
           "source": "services/sahool-platform/core/canonical_schemas.py",
@@ -105962,6 +106344,7 @@
       "test": "tests_v9/test_outbox_integrity_shards.py",
       "bounded": false,
       "unbounded_reasons": [
+        "directory_reference",
         "reads_repository_data_file",
         "subprocess"
       ],
@@ -105969,7 +106352,7 @@
         {
           "source": "tests_v9/test_outbox_event_integrity_live.py",
           "kind": "source_read",
-          "line": 23
+          "line": 177
         }
       ],
       "unresolved": []
@@ -106738,7 +107121,7 @@
         {
           "source": "scripts/architecture/build_platform_catalog.py",
           "kind": "loader",
-          "line": 360
+          "line": 368
         },
         {
           "source": "scripts/architecture/build_platform_catalog.py",
@@ -109752,7 +110135,7 @@
         {
           "source": "services/ai_agronomist/agent_stores.py",
           "kind": "source_read",
-          "line": 116
+          "line": 119
         },
         {
           "source": "services/knowledge-graph/main.py",
@@ -113434,9 +113817,19 @@
           "line": 393
         },
         {
+          "source": "services/sahool-platform/api/service_token_auth.py",
+          "kind": "import",
+          "line": 745
+        },
+        {
           "source": "services/sahool-platform/core/canonical_schemas.py",
           "kind": "import",
           "line": 91
+        },
+        {
+          "source": "shared/security/tenant_assertion_headers.py",
+          "kind": "import",
+          "line": 747
         },
         {
           "source": "tests_v9/field_task_owner_inprocess.py",

@@ -261,10 +261,6 @@ def test_v25_live_audit_wiring_regressions():
 
     nginx = _source("nginx/nginx.v9.conf")
 
-    # Finding #4, narrowed to the current trust model.
-    agriai = nginx.split("location /api/agriai/", 1)[1].split("location /api/", 1)[0]
-    assert 'proxy_set_header X-Agent-Token "${SAHOOL_AGENT_TOKEN}";' in agriai
-
     # Guardrails: nginx only strips /api/guardrails/ and never injects the service
     # token, so a browser call to /v1/validate fails closed (401) by design.
     guardrails = nginx.split("location /api/guardrails/", 1)[1].split("location /api/rag/", 1)[0]
@@ -354,13 +350,7 @@ def test_every_bundle_routes_the_spa_to_the_port_the_frontend_image_listens_on()
 
 
 def test_service_token_is_injected_only_behind_auth_request():
-    """Finding #2 of the v25 review, measured with a real nginx: the agriai block injected
-    `X-Agent-Token` on network position alone. real_ip trusts X-Forwarded-For from the same
-    private ranges the allowlist admits, so a private peer without XFF, or with a forged
-    `X-Forwarded-For: 10.9.9.9`, received 200 with the token injected — i.e. any public client
-    arriving through a private hop (Docker Desktop port forwarding, an LB without XFF,
-    docker-proxy for IPv6). A location that injects a server-side service token must verify
-    the caller first; the private allowlist stays as defence in depth, not as identity."""
+    """Gateways must authenticate the caller before injecting a service credential."""
     injecting = []
     for conf in _NGINX_CONFIGS:
         for selector, body in _location_blocks(_source(conf)):
@@ -371,7 +361,7 @@ def test_service_token_is_injected_only_behind_auth_request():
             if re.search(r'\bproxy_set_header\s+X-[A-Za-z-]*Token\s+"[^"]+"', body):
                 injecting.append((conf, selector))
                 assert re.search(r"\bauth_request\s+/", body), (conf, selector)
-    assert ("nginx/nginx.v9.conf", "/api/agriai/") in injecting, injecting
+    assert ("nginx/nginx.v9.conf", "^~ /api/v1/scouting-media/") in injecting, injecting
 
     # The edge token is read in exactly one place, and only to choose the rate-limit key.
     # The platform's BFF proxy names it only to drop it (it must not reach soil, edge, ...).
@@ -393,12 +383,20 @@ def test_service_token_is_injected_only_behind_auth_request():
     ]
     assert proxy_mentions == ['if lk == "x-sahool-edge-token":'], proxy_mentions
 
-    agriai = dict(_location_blocks(_source("nginx/nginx.v9.conf")))["/api/agriai/"]
-    assert "deny all;" in agriai
-    # identity reaches the service only from the verified auth response, never the client.
-    assert re.search(r"auth_request_set\s+\$tenant\s+\$upstream_http_x_tenant_id;", agriai)
-    assert re.search(r"proxy_set_header\s+X-Tenant-Id\s+\$tenant;", agriai)
-    assert re.search(r"proxy_set_header\s+X-User-Id\s+\$auth_uid;", agriai)
+
+def test_agriai_compute_routes_through_the_authorizing_supervisor():
+    v9 = dict(_location_blocks(_source("nginx/nginx.v9.conf")))["/api/agriai/"]
+    assert "deny all;" in v9
+    assert "auth_request /_auth_verify;" in v9
+    assert "client_max_body_size 1m;" in v9
+    assert re.findall(r"proxy_pass\s+([^;]+);", v9) == ["http://supervisor_backend/v1/agriai/"]
+    assert re.search(r"include\s+/etc/nginx/proxy_params\.conf;", v9)
+    assert "proxy_set_header Authorization $fwd_auth;" in v9
+    assert not re.search(r"proxy_set_header\s+X-(Agent-Token|Tenant-Id|User-Id)\b", v9)
+
+    unified = dict(_location_blocks(_source("nginx/nginx.unified.conf")))["/api/agriai/"]
+    assert "return 404" in unified
+    assert "proxy_pass" not in unified
 
 
 def test_ai_agronomist_healthz_is_exact_matched_before_the_v1_prefix():
