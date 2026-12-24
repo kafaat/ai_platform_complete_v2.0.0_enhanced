@@ -803,6 +803,7 @@ supervisor-agent.agent.journal.invocation_id,query,supervisor-agent,GET /v1/agen
 supervisor-agent.agent.optimize,command,supervisor-agent,POST /v1/agent/optimize,frontend,route,False
 supervisor-agent.agent.query,command,supervisor-agent,POST /v1/agent/query,frontend,route,False
 supervisor-agent.agent.tools,query,supervisor-agent,GET /v1/agent/tools,frontend,route,False
+supervisor-agent.agriai.operation,command,supervisor-agent,POST /v1/agriai/{operation},frontend,route,False
 supervisor-agent.healthz.deps,query,supervisor-agent,GET /healthz/deps,frontend,route,False
 supervisor-agent.runtime-identity,query,supervisor-agent,GET /runtime-identity,frontend,route,False
 tts-service.tts.status,query,tts-service,GET /v1/tts/status,frontend,route,False

@@ -14,12 +14,12 @@ export interface CatalogComponent {
   capabilityCount: number;
 }
 
-export const PLATFORM_CATALOG_FINGERPRINT = '9164f08281cd1d4470c42324a27e07fb83d4ba83e3909f88afe819f708a1672a';
+export const PLATFORM_CATALOG_FINGERPRINT = 'b9e1f96bede002a801edb4243fba66322600eef708c8875a4175a5ab7095f0f3';
 
 export const PLATFORM_CATALOG_COUNTS = {
   "backend_components": 33,
-  "capabilities": 855,
-  "capabilities_approval_gated": 5,
+  "capabilities": 856,
+  "capabilities_approval_gated": 6,
   "capabilities_field_scoped": 101,
   "capabilities_idempotent": 80,
   "capabilities_season_scoped": 10,
@@ -29,9 +29,9 @@ export const PLATFORM_CATALOG_COUNTS = {
   "duplicate_groups_classified": 12,
   "indicator_products": 34,
   "ownership_conflicts": 0,
-  "route_rows": 1196,
+  "route_rows": 1197,
   "ui_waivers": 55,
-  "unique_method_path": 1072
+  "unique_method_path": 1073
 } as const;
 
 export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
@@ -306,7 +306,7 @@ export const PLATFORM_CATALOG_COMPONENTS: CatalogComponent[] = [
     "wiringDisposition": "consumed"
   },
   {
-    "capabilityCount": 7,
+    "capabilityCount": 8,
     "domain": "agents",
     "id": "supervisor-agent",
     "tested": true,

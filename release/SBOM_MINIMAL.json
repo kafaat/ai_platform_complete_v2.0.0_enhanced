@@ -5705,7 +5705,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9cadaca90ce334179c103fdf246b0be2f7bbb8241259e3a89b62624e79ff794a"
+          "content": "7148eb39dfcf7161b4bb1ae24d656649648fd95d728b458ad6bf2aa6aece7d56"
         }
       ],
       "name": "frontend/src/lib/platformCatalog.generated.ts",
