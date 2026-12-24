@@ -119,32 +119,35 @@ def test_rendered_advisor_and_platform_share_assertion_key_and_id(overlay: str) 
             ]
 
 
+# One owner switch for the two services that enforce it: (variable, global value, the second one).
+SWITCHES = [
+    ("SAHOOL_SPECIALTY_ENFORCE", "specialtyEnforce", "sahool-decision-service"),
+    ("SAHOOL_FARM_SCOPE_ENFORCE", "farmScopeEnforce", "sahool-field-management"),
+]
+
+
 @needs_helm
-@pytest.mark.parametrize(
-    ("args", "value"), [((), "false"), (("--set", "global.specialtyEnforce=true"), "true")]
-)
+@pytest.mark.parametrize("value", ["false", "true"])
+@pytest.mark.parametrize(("name", "key", "second"), SWITCHES, ids=[s[1] for s in SWITCHES])
 @pytest.mark.parametrize("overlay", OVERLAYS)
-def test_one_specialty_switch_renders_into_both_services(overlay: str, args, value: str) -> None:
+def test_one_switch_renders_into_both_services(overlay: str, name, key, second, value) -> None:
+    args = () if value == "false" else ("--set", f"global.{key}=true")  # off is the default
     result = _helm("template", overlay, *args)
     assert result.returncode == 0, result.stderr
-    name, rendered = "SAHOOL_SPECIALTY_ENFORCE", {}
+    rendered: dict[str, list[str]] = {}
     docs = [doc for doc in yaml.safe_load_all(result.stdout) if doc]
     for workload, deployment in _by_kind(docs, "Deployment").items():
         for entry in deployment["spec"]["template"]["spec"]["containers"][0].get("env", []):
             if entry["name"] == name:
                 rendered.setdefault(workload, []).append(entry["value"])
-    assert rendered == {"sahool-platform": [value], "sahool-decision-service": [value]}
+    assert rendered == {"sahool-platform": [value], second: [value]}
 
 
 @needs_helm
-def test_a_service_cannot_set_the_specialty_switch_alone() -> None:
-    result = _helm(
-        "template",
-        OVERLAYS[0],
-        "--set-string",
-        "workloads.sahool-decision-service.env.SAHOOL_SPECIALTY_ENFORCE=1",
-    )
-    assert result.returncode != 0 and "global.specialtyEnforce" in result.stderr
+@pytest.mark.parametrize(("name", "key", "second"), SWITCHES, ids=[s[1] for s in SWITCHES])
+def test_a_service_cannot_set_the_switch_alone(name, key, second) -> None:
+    result = _helm("template", OVERLAYS[0], "--set-string", f"workloads.{second}.env.{name}=1")
+    assert result.returncode != 0 and f"global.{key}" in result.stderr
 
 
 @needs_helm

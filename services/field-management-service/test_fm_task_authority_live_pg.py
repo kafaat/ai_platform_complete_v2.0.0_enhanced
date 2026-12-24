@@ -138,6 +138,36 @@ def test_create_writes_one_task_and_one_event_and_a_replay_writes_nothing():
     ]
 
 
+def test_a_replay_and_a_changed_request_learn_the_decision_the_task_was_made_from():
+    """The caller recorded a decision before the first request; its own newer one is not the task's."""
+
+    async def go():
+        admin = await asyncpg.connect(ADMIN)
+        try:
+            tenant = str(uuid.uuid4())
+            field = await _field(admin, tenant)
+            key = "k-" + uuid.uuid4().hex
+
+            def ask(decision, **over):
+                payload = {"decision_id": decision, "operation": "irrigation"}
+                req = _create(field, **over)
+                req.event_payload = payload
+                digest = fa.request_digest(req)
+                return _tx(tenant, lambda c: fa.store_create(c, tenant, req, key, digest, None))
+
+            first, again = await ask("d-1"), await ask("d-1")
+            with pytest.raises(fa.TaskConflict) as caught:
+                await ask("d-2", priority=1)
+            return first, again, caught.value
+        finally:
+            await admin.close()
+
+    first, again, refused = run(go())
+    assert (first[1], again[1], again[0]["decision_id"]) == (False, True, "d-1")
+    assert refused.code == "idempotency_key_reused_with_different_request"
+    assert refused.detail["decision_id"] == "d-1"
+
+
 def test_the_point_must_lie_in_the_field():
     async def go():
         admin = await asyncpg.connect(ADMIN)

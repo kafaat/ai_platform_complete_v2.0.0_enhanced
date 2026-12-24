@@ -125,6 +125,29 @@ def test_role_permissions_equal_the_platform_matrix():
         assert f'"{alias}": UserRole.{role.upper()}' in main_src, alias
 
 
+def test_farm_scope_reads_the_platforms_switch_and_probe(monkeypatch):
+    """One switch for both services: another name, value set or probe here would enforce the farm
+    scope on the platform's routes and leave these open. The service cannot import the platform,
+    so its copy is pinned to api/farm_scope.py."""
+    import ast
+
+    source = (ROOT / "services/sahool-platform/api/farm_scope.py").read_text(encoding="utf-8")
+    platform = {
+        node.targets[0].id: node.value
+        for node in ast.parse(source).body
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+    }
+    assert ast.literal_eval(platform["FLAG"]) == fm_gateway.FARM_SCOPE_FLAG
+    assert ast.literal_eval(platform["_PROBE"]) == fm_gateway._FARM_SCOPE_PROBE
+    on = ast.literal_eval(platform["_ON"].args[0])
+    assert on == fm_gateway._FARM_SCOPE_ON
+    monkeypatch.delenv(fm_gateway.FARM_SCOPE_FLAG, raising=False)
+    assert fm_gateway.farm_scope_requested() is False
+    for value, expected in {**dict.fromkeys(on, True), " ON ": True, "0": False, "": False}.items():
+        monkeypatch.setenv(fm_gateway.FARM_SCOPE_FLAG, value)
+        assert fm_gateway.farm_scope_requested() is expected, value
+
+
 # ── evidence digest and the hand-off view ───────────────────────────────────
 
 

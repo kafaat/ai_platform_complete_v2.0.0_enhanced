@@ -31,6 +31,7 @@ from fm_gateway import (
     Caller,
     caller_connection,
     caller_dependency,
+    refuse_unwritable_field,
     require,
 )
 from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
@@ -410,6 +411,7 @@ async def assign_pin_inspection(
     try:
         async with caller_connection(caller) as conn:
             await _require_pin(conn, caller, field_id, pin_id)
+            await refuse_unwritable_field(conn, field_id)
             # Serialize creation and retries for this pin, including other managers' requests.
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
@@ -492,6 +494,7 @@ async def _transition(field_id: str, task_id: UUID, req, caller: Caller):
     reason = req.reason if reassignment else None
     async with caller_connection(caller) as conn:
         task, events = await _load(conn, caller, field_id, task_id, write=True)
+        await refuse_unwritable_field(conn, field_id)
         current = view(task, events, caller)
         # A revision names the exact command slot, even after a later shift has taken over.
         if req.expected_revision < current["revision"]:
@@ -609,6 +612,7 @@ async def _finding(field_id: str, task_id: UUID, req: InspectionFinding, caller:
     require(caller, OBSERVATION_RECORD if submit else INSPECTION_REVIEW)
     async with caller_connection(caller) as conn:
         task, events = await _load(conn, caller, field_id, task_id, write=True)
+        await refuse_unwritable_field(conn, field_id)
         if not await _eligible(
             conn, caller, caller.user_id, INSPECTOR_ROLES if submit else REVIEWER_ROLES
         ):

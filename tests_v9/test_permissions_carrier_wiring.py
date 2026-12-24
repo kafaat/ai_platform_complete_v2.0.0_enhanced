@@ -382,18 +382,26 @@ def test_production_needs_a_signed_approver_whatever_the_flag_says(review, monke
     assert reviewers == []
 
 
-def test_one_specialty_switch_reaches_the_platform_and_decision_service():
-    """The platform checks the specialty, decision-service the separation of duties (ADR-0052):
-    a switch that reached one of them would skip the other check silently."""
+@pytest.mark.parametrize(
+    ("flag", "helm_key", "second"),
+    [
+        ("SAHOOL_SPECIALTY_ENFORCE", "specialtyEnforce", "sahool-decision-service"),
+        ("SAHOOL_FARM_SCOPE_ENFORCE", "farmScopeEnforce", "sahool-field-management"),
+    ],
+)
+def test_one_switch_reaches_the_platform_and_the_other_enforcing_service(flag, helm_key, second):
+    """The platform checks the specialty and decision-service the separation of duties (ADR-0052);
+    the platform and field-management-service each check the farm scope of their own routes
+    (ADR-0053): a switch that reached one of them would skip the other check silently."""
     import yaml
 
-    flag, services = "SAHOOL_SPECIALTY_ENFORCE", ("sahool-platform", "sahool-decision-service")
+    services = ("sahool-platform", second)
     compose = yaml.safe_load((ROOT / "docker-compose.v9.yml").read_text(encoding="utf-8"))
     assert {compose["services"][s]["environment"].get(flag) for s in services} == {
-        "${SAHOOL_SPECIALTY_ENFORCE:-0}"
+        f"${{{flag}:-0}}"
     }
     values = yaml.safe_load((ROOT / "helm/sahool/values.yaml").read_text(encoding="utf-8"))
-    assert values["global"]["specialtyEnforce"] is False
+    assert values["global"][helm_key] is False
     template = (ROOT / "helm/sahool/templates/deployments.yaml").read_text(encoding="utf-8")
     assert f'(list "{services[0]}" "{services[1]}")' in template and f"- name: {flag}" in template
 
@@ -424,6 +432,24 @@ def test_the_platform_approver_is_the_signed_user_of_the_request(platform_path, 
     with pytest.raises(HTTPException) as refused:
         _approver_identity(_request(None), user)
     assert refused.value.status_code == 401
+
+
+@pytest.mark.parametrize("action", ["approve", "reject"])
+def test_the_platform_hands_decision_service_the_approvers_own_token(
+    platform_path, monkeypatch, action
+):
+    """decision-service verifies the approver's signature itself, so it must be sent the token."""
+    import asyncio
+
+    from api.routers.rbac import SPECIALTY_FLAG, signed_review_approver
+    from core.canonical_schemas import UserRole, UserSchema
+
+    monkeypatch.delenv("JWT_PUBLIC_KEY", raising=False)
+    monkeypatch.delenv(SPECIALTY_FLAG, raising=False)
+    user = UserSchema(user_id="expert-1", tenant_id=TENANT, role=UserRole.AGRONOMIST, name_ar="u")
+    token = _token("expert-1")
+    approver, forwarded = asyncio.run(signed_review_approver(_request(token), user, "d-1", action))
+    assert (approver.user_id, forwarded) == ("expert-1", {"approver_authorization": token})
 
 
 def test_helm_carries_every_assertion_key_rotation_compose_does():

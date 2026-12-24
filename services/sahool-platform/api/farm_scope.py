@@ -33,6 +33,9 @@ Before ``SAHOOL_FARM_SCOPE_ENFORCE`` is ever switched on (owner decisions, not c
   tenant-wide on purpose;
 * under enforcement a non-owner cannot write a ``farm_ledger_entries`` row with ``farm_id`` NULL
   (the restrictive write policies require a writable farm);
+* field-management-service writes the tasks and reads the same switch for its public routes
+  (``fm_gateway``): one value in both services. Its service-to-service
+  ``POST /internal/field-tasks/scouting`` names no user and stays tenant-wide;
 * the six preconditions recorded on #1579 (legacy farm-less rows, no automatic grants, backfill
   as the migration owner, colliding grant keys, non-composite FK, owner-only bypass).
 """
@@ -138,10 +141,13 @@ async def refuse_unwritable_field(conn, user, field_id: str) -> None:
     ``field_tasks`` no longer refuses the row (a field with no farm, for a non-owner). Same rule,
     ``sc_field_writable``, asked before anything is written. Off ``SAHOOL_FARM_SCOPE_ENFORCE``
     nothing is asked or refused. A field the caller cannot see is the caller's own 404, earlier.
+    The row lock keeps the field on its farm until the caller's transaction, which ends after the
+    task's owner has answered.
     """
-    if user.farm_scope_loaded and not await conn.fetchval(
-        "SELECT public.sc_field_writable($1)", field_id
-    ):
+    if not user.farm_scope_loaded:
+        return
+    await conn.execute("SELECT 1 FROM fields WHERE field_id = $1 FOR SHARE", field_id)
+    if not await conn.fetchval("SELECT public.sc_field_writable($1)", field_id):
         raise HTTPException(
             403,
             {

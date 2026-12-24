@@ -52,6 +52,13 @@ spec:
             - name: SAHOOL_SPECIALTY_ENFORCE
               value: {{ $.Values.global.specialtyEnforce | quote }}
             {{- end }}
+            {{- if has $name (list "sahool-platform" "sahool-field-management") }}
+            {{- if or (hasKey ($svc.env | default dict) "SAHOOL_FARM_SCOPE_ENFORCE") (hasKey ($svc.secretEnv | default dict) "SAHOOL_FARM_SCOPE_ENFORCE") }}
+            {{- fail (printf "%s must not set SAHOOL_FARM_SCOPE_ENFORCE itself; use global.farmScopeEnforce, which reaches both services" $name) }}
+            {{- end }}
+            - name: SAHOOL_FARM_SCOPE_ENFORCE
+              value: {{ $.Values.global.farmScopeEnforce | quote }}
+            {{- end }}
             {{- if and (eq $name "sahool-rag-retrieval") $.Values.ragRetrievalProfile.enabled }}
             - name: RAG_REINDEX_PROFILE_MANIFEST
               value: /etc/sahool/rag-profile/manifest.json

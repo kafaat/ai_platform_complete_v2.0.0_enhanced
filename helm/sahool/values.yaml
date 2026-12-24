@@ -9,6 +9,10 @@ global:
   # F180-N04 (ADR-0052): one switch for sahool-platform (checks the specialty) and
   # sahool-decision-service (checks the separation of duties). Turning it on is an owner decision.
   specialtyEnforce: false
+  # Service Center SC-1 (ADR-0053): farm scope from farm_access_grants, one switch for
+  # sahool-platform and sahool-field-management. Turning it on is an owner decision, after the
+  # conditions listed in ADR-0053.
+  farmScopeEnforce: false
   secretRefs:
     databaseUrl: sahool-database-url
     jobsDatabaseUrl: sahool-jobs-database-url

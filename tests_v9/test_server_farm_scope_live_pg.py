@@ -16,9 +16,11 @@ role (``TEST_DATABASE_URL``):
 * the same with the operator flag on, i.e. the flag no longer decides whether a scope exists;
 * the farm book's reads (entries, monthly report, balances, CSV export) follow the same scope:
   a worker sees the farm-less entries and its granted farms' entries, the owner every entry;
+* without v287 a non-owner's farms cannot be known and the read is refused, the owner's is not;
 * a task the platform asks its owner to create (weather plan, work order) is refused before
   anything is written when the operator flag is on and the caller may not write on the field,
-  as ``sc_farm_scope`` refused the platform's own INSERT; with the flag off nothing changes.
+  as ``sc_farm_scope`` refused the platform's own INSERT; with the flag off nothing changes. A
+  work order that asks for no task keeps its own rule, and so does the change of a task.
 
 Seeded with ``TEST_DATABASE_ADMIN_URL`` (rows of random tenants, removed afterwards).
 ``SERVER_FARM_SCOPE_CERTIFICATION_REQUIRED=1`` turns a missing dependency or database into a
@@ -334,7 +336,9 @@ async def _written(live, field: str) -> tuple[int, ...]:
     )
 
 
-async def _ask_for_task(main, live, user, field: str, path: str) -> tuple[object, tuple[int, ...]]:
+async def _ask_for_task(
+    main, live, user, field: str, path: str, *, create_field_task: bool = True
+) -> tuple[object, tuple[int, ...]]:
     """``(200 or the refusal, rows written)`` of one request that asks for a task on ``field``."""
     if path == "weather":
         url = "/api/v1/weather/tasks/from-operation-plan"
@@ -344,7 +348,7 @@ async def _ask_for_task(main, live, user, field: str, path: str) -> tuple[object
     else:
         url = "/api/v1/work-orders/from-recommendation"
         rec = {"id": f"rec-{uuid.uuid4().hex[:8]}", "action": "irrigation"}
-        body = {"field_id": field, "recommendation": rec, "create_field_task": True}
+        body = {"field_id": field, "recommendation": rec, "create_field_task": create_field_task}
     before = await _written(live, field)
     transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
     async with httpx.AsyncClient(transport=transport, base_url="http://platform") as client:
@@ -383,12 +387,21 @@ def test_a_task_is_asked_of_its_owner_only_on_a_field_the_caller_may_write(monke
     from tests_v9.field_task_owner_inprocess import install
 
     main, _farm_scope = _platform()
+    from api import decision_service_client
     from api.routers import weather as weather_router
 
     async def plan(**_kwargs):
         return {"operations": [WINDOW], "recommended_now": [WINDOW], "top_recommendation": WINDOW}
 
+    told: list[str] = []
+
+    async def record_decision(payload, *, tenant_id=None):
+        told.append(payload["field_id"])
+        return {"authoritative": True, "persisted": True, "decision_id": payload["decision_id"]}
+
     monkeypatch.setattr(weather_router, "weather_operation_plan", plan)
+    # decision-service commits on its own: a request refused after it was told leaves a decision.
+    monkeypatch.setattr(decision_service_client, "record_decision", record_decision)
     monkeypatch.setenv("WORK_ORDER_FIELD_TASK_LINK_ENABLED", "1")
     install(monkeypatch, DSN)  # the task's owner, as the restricted role, with no farm scope
     # What an accepted request writes: the task with its decision, or with its work order.
@@ -415,13 +428,135 @@ def test_a_task_is_asked_of_its_owner_only_on_a_field_the_caller_may_write(monke
         for who, answers in expected.items():
             for key, answer in answers.items():
                 answer = answer if flag else OK
+                told.clear()
                 got, rows = await _ask_for_task(main, live, people[who], fields[key], path)
                 assert got == answer, (who, key, got)
+                asked = [fields[key]] if answer == OK and path == "weather" else []
+                assert told == asked, (who, key, told)
                 if answer == OK:
                     assert rows[:3] == wrote, (who, key, rows)
                 else:
                     assert rows == (0, 0, 0, 0), (who, key, rows)
         if flag and path == "work-order":
             await _the_task_step_alone_refuses_too(live, people["granted"], fields["none"])
+            # The check is the task's: a work order that makes none is written as before it.
+            alone = (OK, (0, 0, 1))
+            for asks, link in ((False, "1"), (True, "0")):
+                monkeypatch.setenv("WORK_ORDER_FIELD_TASK_LINK_ENABLED", link)
+                got, rows = await _ask_for_task(
+                    main, live, people["granted"], fields["none"], path, create_field_task=asks
+                )
+                assert (got, rows[:3]) == alone, (asks, link, got, rows)
 
     _run(monkeypatch, flag, case)
+
+
+def test_the_field_stays_on_its_farm_until_the_task_is_written(monkeypatch):
+    """The scope is checked before the owner is asked: another farm's manager must not move the
+    field in between, or the task would land on a farm its author may not write."""
+    from tests_v9.field_task_owner_inprocess import install
+
+    main, _farm_scope = _platform()
+    from api.routers import tasks as task_client
+    from api.routers import weather as weather_router
+
+    async def plan(**_kwargs):
+        return {"operations": [WINDOW], "recommended_now": [WINDOW], "top_recommendation": WINDOW}
+
+    monkeypatch.setattr(weather_router, "weather_operation_plan", plan)
+    monkeypatch.setenv("WORK_ORDER_FIELD_TASK_LINK_ENABLED", "1")
+    install(monkeypatch, DSN)
+    ask_the_owner = task_client._owner_call
+
+    async def case(main, live):
+        field, move = f"n06-a-0-{live.tag}", "UPDATE fields SET farm_id = $1 WHERE field_id = $2"
+        await live.admin.execute(
+            "UPDATE fields SET geom = ST_GeomFromText($1, 4326) WHERE field_id = $2", RING, field
+        )
+        await live.grant(f"g-{live.tag}", live.farm_a)
+        manager = _user(live.tenant, "manager", f"g-{live.tag}")
+        moves = []
+
+        async def move_it_meanwhile(method, path, *args, **kwargs):
+            if (method, path) == ("POST", task_client.OWNER_TASKS_PATH):
+                try:
+                    async with live.admin.transaction():
+                        await live.admin.execute("SET LOCAL lock_timeout = '200ms'")
+                        moves.append(await live.admin.execute(move, live.farm_b, field))
+                except asyncpg.LockNotAvailableError:
+                    moves.append("waits")
+            return await ask_the_owner(method, path, *args, **kwargs)
+
+        monkeypatch.setattr(task_client, "_owner_call", move_it_meanwhile)
+        for path in ("weather", "work-order"):
+            got, rows = await _ask_for_task(main, live, manager, field, path)
+            assert (got, rows[0]) == (OK, 1), (path, got, rows)
+        assert moves == ["waits", "waits"]
+        assert await live.admin.execute(move, live.farm_b, field) == "UPDATE 1"
+
+    _run(monkeypatch, "1", case)
+
+
+@pytest.mark.parametrize("flag", [None, "1"], ids=["flag-off", "flag-on"])
+def test_a_task_is_changed_only_by_a_caller_who_may_write_on_its_field(monkeypatch, flag):
+    """The owner changes any task of the tenant, so who may ask is the platform's own check."""
+    from tests_v9.field_task_owner_inprocess import install
+
+    main, _farm_scope = _platform()
+    install(monkeypatch, DSN)
+
+    async def case(main, live):
+        await live.grant(f"g-{live.tag}", live.farm_a)
+        people = {
+            "owner": (_user(live.tenant, "owner", f"o-{live.tag}"), {"a", "b", "none"}),
+            "granted": (_user(live.tenant, "manager", f"g-{live.tag}"), {"a"}),
+            "ungranted": (_user(live.tenant, "manager", f"m-{live.tag}"), set()),
+            "another tenant": (_user(live.other, "owner", f"x-{live.tag}"), set()),
+        }
+        transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://platform") as client:
+            for who, (user, may_write) in people.items():
+                if flag is None and user.tenant_id == live.tenant:
+                    may_write = {"a", "b", "none"}
+                headers = {"Authorization": f"Bearer {main.create_token(user)}"}
+                for key in ("a", "b", "none"):
+                    task = await live.admin.fetchval(
+                        "INSERT INTO field_tasks (tenant_id, field_id, task_type, status)"
+                        " VALUES ($1::uuid, $2, 'irrigation', 'pending') RETURNING task_id::text",
+                        live.tenant,
+                        f"n06-{key}-0-{live.tag}",
+                    )
+                    r = await client.patch(
+                        f"/api/v1/tasks/{task}", json={"status": "in_progress"}, headers=headers
+                    )
+                    stored = await live.admin.fetchval(
+                        "SELECT status FROM field_tasks WHERE task_id = $1::uuid", task
+                    )
+                    allowed = key in may_write
+                    expected = (200, "in_progress") if allowed else (404, "pending")
+                    assert (r.status_code, stored) == expected, (who, key, r.text)
+
+    _run(monkeypatch, flag, case)
+
+
+def test_without_v287_only_the_owner_has_a_farm_scope(monkeypatch):
+    main, farm_scope = _platform()
+    from fastapi import HTTPException
+
+    async def case(main, live):
+        worker = _user(live.tenant, "worker", f"w-{live.tag}")
+        owner = _user(live.tenant, "owner", f"o-{live.tag}")
+        migrated = live.admin.transaction()
+        await migrated.start()
+        try:  # v287's table is away for this transaction only; the change is rolled back
+            await live.admin.execute("ALTER TABLE farm_access_grants RENAME TO n06_grants_away")
+            with pytest.raises(HTTPException) as refused:
+                await farm_scope.require_server_farm_scope(live.admin, worker)
+            await farm_scope.require_server_farm_scope(live.admin, owner)
+        finally:
+            await migrated.rollback()
+        assert (refused.value.status_code, refused.value.detail) == (503, "farm_scope_unavailable")
+        assert not worker.farm_scope_loaded and not worker.farm_access_all
+        assert owner.farm_scope_loaded and owner.farm_access_all
+
+    _run(monkeypatch, None, case)

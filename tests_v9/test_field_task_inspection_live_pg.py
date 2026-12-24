@@ -2117,6 +2117,133 @@ def test_an_expense_link_needs_the_tasks_farm_and_field():
     assert out["control"] == out["stray"]
 
 
+# ── farm scope of the gateway routes (SAHOOL_FARM_SCOPE_ENFORCE, ADR-0053) ──
+
+
+async def _open_pin(live, farm) -> tuple[str, str]:
+    """A field on ``farm`` (None: on no farm) with one scouting pin."""
+    field, pin = (f"fti-{kind}-{uuid.uuid4().hex[:8]}" for kind in ("scope", "scopepin"))
+    await live.admin.execute(
+        "INSERT INTO fields (field_id, name, farm_id, tenant_id) VALUES ($1, $1, $2, $3::uuid)",
+        field,
+        farm,
+        live.tenant,
+    )
+    await live.admin.execute(
+        "INSERT INTO scouting_pins (pin_id, tenant_id, field_id, lat, lng, issue_category)"
+        " VALUES ($1, $2::uuid, $3, 15.3, 44.2, 'pest')",
+        pin,
+        live.tenant,
+        field,
+    )
+    return field, pin
+
+
+async def _rows(live, field: str) -> tuple:
+    """What the gateway routes can write for ``field``."""
+    return tuple(
+        [
+            await live.admin.fetchval(f"SELECT count(*) FROM {table} WHERE field_id = $1", field)
+            for table in (
+                "field_tasks",
+                "inspection_handoffs",
+                "inspection_evidence_versions",
+                "task_expense_links",
+            )
+        ]
+    )
+
+
+@pytest.mark.parametrize("flag", [None, "1"], ids=["flag-off", "flag-on"])
+def test_a_gateway_write_follows_the_callers_farm_scope(monkeypatch, flag):
+    """Assign, accept, submit, reassign and the expense link, by a manager and an inspector with a
+    grant on the field's farm, without one, and by the tenant's owner. A refusal writes nothing."""
+    if flag:
+        monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", flag)
+    else:
+        monkeypatch.delenv("SAHOOL_FARM_SCOPE_ENFORCE", raising=False)
+    base = "/internal/field-tasks"
+
+    async def target():
+        got: dict = {}
+        async with Live() as live:
+            sub = {name: live.users[(live.tenant, name)] for name in ("manager", "inspector")}
+
+            async def journey(farm, *, owner_assigns=False):
+                field, pin = await _open_pin(live, farm)
+                steps, detail = {}, {}
+
+                async def post(step, path, body, name, role=None):
+                    before = await _rows(live, field)
+                    res = await live.fm.post(
+                        f"{base}{path}", json=body, headers=live.headers(name, role=role)
+                    )
+                    wrote = await _rows(live, field) != before
+                    assert wrote is (res.status_code == 200), (step, res.status_code, res.text)
+                    steps[step], detail[step] = res.status_code, res.json().get("detail")
+                    return res.json()
+
+                assignment = {
+                    "assigned_to": int(sub["inspector"]),
+                    "due_at": live.due_at.isoformat(),
+                    "priority": 2,
+                }
+                path = f"/fields/{field}/pins/{pin}/inspection-task"
+                made = await post("assign", path, assignment, "manager")
+                if owner_assigns and "task" not in made:
+                    made = await post("owner", path, assignment, "reviewer", "owner")
+                if "task" not in made:
+                    return steps, detail
+                task = made["task"]["task_id"]
+                handoff = f"/fields/{field}/tasks/{task}/handoff"
+                await post("accept", f"{handoff}/accept", {"expected_revision": 0}, "inspector")
+                finding = {
+                    "expected_revision": 1,
+                    "action": "submit",
+                    "reason": "seen",
+                    "notes": "n",
+                }
+                await post("submit", f"{handoff}/finding", finding, "inspector")
+                other = {
+                    "expected_revision": 2 if steps["submit"] == 200 else 0,
+                    "assigned_to": int(live.users[(live.tenant, "inspector2")]),
+                    "reason": "another shift",
+                }
+                await post("reassign", f"{handoff}/reassign", other, "manager")
+                entry = await live.ledger(farm=farm, field=field)
+                link = f"/farm-book/entries/{entry}/task"
+                await post("expense", link, {"task_id": task}, "manager")
+                return steps, detail
+
+            got["ungranted"] = await journey(live.other_farm, owner_assigns=True)
+            for user in sub.values():
+                await live.admin.execute(
+                    "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                    " VALUES ($1::uuid, $2, $3, 'test')",
+                    live.tenant,
+                    user,
+                    live.farm,
+                )
+            got["granted"] = await journey(live.farm)
+            got["no farm"] = await journey(None, owner_assigns=True)
+        return got
+
+    got = run(target())
+    steps = ("assign", "accept", "submit", "reassign", "expense")
+    assert got["granted"][0] == dict.fromkeys(steps, 200), got
+    # An expense of a field on no farm cannot be linked by anyone, with or without the switch.
+    no_farm_expense = {"expense": 422}
+    if not flag:  # off: any manager and assignee of the tenant, as before
+        assert got["ungranted"][0] == got["granted"][0], got
+        assert got["no farm"][0] == {**got["granted"][0], **no_farm_expense}, got
+        return
+    # A farm without a grant is not visible at all; a field on no farm is read, never written.
+    assert got["ungranted"][0] == {**dict.fromkeys(steps, 404), "owner": 200}, got
+    assert got["no farm"][0] == {**dict.fromkeys(steps, 403), "owner": 200, **no_farm_expense}, got
+    refused = {step: got["no farm"][1][step] for step in steps[:-1]}
+    assert refused == dict.fromkeys(steps[:-1], "farm_access_denied"), refused
+
+
 # ── inspector-only meter gate (platform, reads inspection_handoffs) ─────────
 
 

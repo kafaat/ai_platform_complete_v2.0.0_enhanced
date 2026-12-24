@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from math import atan, degrees, pi, sinh
 from time import monotonic
 from typing import Annotated, Literal
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import uuid4
 
 from core.authorization import Permission
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -25,6 +25,9 @@ from api.service_token_auth import _require_service_token
 from api.weather_advice import (  # noqa: E402 — moved out (router size ratchet)
     _operation_plan_save_refusal,
     _weather_runtime_smoke_plan,
+    decision_of_stored_task,
+    task_exists_under,
+    weather_task_decision_id,
 )
 from api.weather_alerts import derive_weather_alerts
 from api.weather_service_client import (
@@ -1221,16 +1224,13 @@ def _build_weather_decision_record(
 
 
 async def _persist_weather_decision_record(
-    conn, user, record: dict, request_key: str | None = None
+    conn, user, record: dict, decision_id: str | None = None
 ) -> str | None:
     """يُدِيم صفّ القرار المشتقّ من الطقس في decision_record ضمن **نفس** معاملة المستأجِر، وحدثه
     DECISION_RECORDED معه؛ يظهر في الخطّ الزمني (…/field/{id}/lineage). يُرجِع decision_id.
 
-    ``request_key`` (``weather_task_key``) names the record: a retry or a replay of one request
-    keeps the first one (no second row, event or mirror call), and ``record["why_ar"]`` becomes its
-    stored reason. Strict mode: decision-service commits before the task and keeps one row for the
-    id, so a request that then fails leaves that row without a task; when the retry's forecast
-    differs the first row stays, and its reason is not in the answer (``why_ar`` is None).
+    ``decision_id`` (``weather_task_decision_id``) covers the record's content: the same record again
+    writes, emits and mirrors nothing, and an id that names another record is a 409 in both modes.
     """
     if not record.get("field_id"):
         return None
@@ -1243,9 +1243,7 @@ async def _persist_weather_decision_record(
     )
     from api.platform_runtime import _emit_domain_event
 
-    decision_id = f"weather-{uuid4().hex[:16]}"
-    if request_key:  # the column is VARCHAR(40)
-        decision_id = f"weather-{uuid5(NAMESPACE_URL, f'{user.tenant_id}:{request_key}').hex}"
+    decision_id = decision_id or f"weather-{uuid4().hex[:16]}"
     service_payload = {
         "decision_id": decision_id,
         "field_id": record["field_id"],
@@ -1257,15 +1255,9 @@ async def _persist_weather_decision_record(
     }
     mode = get_platform_decision_sor_mode()
     if mode.strict_decision_service_required:
-        try:
-            service_result = await _mirror_decision_to_service(
-                service_payload, tenant_id=str(user.tenant_id)
-            )
-        except HTTPException as refused:
-            if not request_key or "decision_id_payload_mismatch" not in str(refused.detail):
-                raise
-            record["why_ar"] = None
-            return decision_id
+        service_result = await _mirror_decision_to_service(
+            service_payload, tenant_id=str(user.tenant_id)
+        )
         if not service_result.get("authoritative") or not service_result.get("persisted"):
             raise RuntimeError(
                 "decision-service did not prove authoritative weather-decision persistence"
@@ -1273,6 +1265,7 @@ async def _persist_weather_decision_record(
         return str(service_result.get("decision_id") or decision_id)
 
     assert_platform_may_write_decision_sor("decision_record")
+    value = json.dumps(record["decision_value"], ensure_ascii=False, default=str)
     inserted = await conn.fetchval(
         """INSERT INTO decision_record
             (decision_id, tenant_id, field_id, decision_type, region,
@@ -1283,16 +1276,23 @@ async def _persist_weather_decision_record(
         str(user.tenant_id),
         record["field_id"],
         record["decision_type"],
-        json.dumps(record["decision_value"], ensure_ascii=False, default=str),
+        value,
         record["confidence"],
         str(user.user_id),
     )
     if inserted is None:
-        # A replay: the first record, its event and its mirror call stand.
-        record["why_ar"] = await conn.fetchval(
-            "SELECT decision_value->>'why_ar' FROM decision_record WHERE decision_id = $1",
+        # Already there: the same record, or a row this request must not claim as its own.
+        same = await conn.fetchval(
+            "SELECT field_id = $2 AND decision_type = $3 AND decision_value = $4::jsonb"
+            " FROM decision_record WHERE decision_id = $1 AND tenant_id = $5::uuid",
             decision_id,
+            record["field_id"],
+            record["decision_type"],
+            value,
+            str(user.tenant_id),
         )
+        if same is not True:
+            raise HTTPException(409, {"reason_code": "decision_id_conflict"})
         return decision_id
     event = {k: record[k] for k in ("decision_type", "field_id", "confidence")}
     event["source"] = "weather_operation_plan"
@@ -2628,8 +2628,7 @@ async def weather_create_task_from_operation_plan(
 ):
     """ينشئ مهمة حقل من أفضل نافذة في Weather Operation Plan.
 
-    dry_run=true يعيد المسودة فقط ولا يكتب في قاعدة البيانات؛ مفيد للواجهة قبل أن
-    يضغط المستخدم «إنشاء مهمة».
+    dry_run=true يعيد المسودة فقط ولا يكتب في قاعدة البيانات؛ للواجهة قبل «إنشاء مهمة».
     """
     plan = await weather_operation_plan(
         lat=req.lat,
@@ -2646,8 +2645,7 @@ async def weather_create_task_from_operation_plan(
         draft = None
         if refusal is None:
             draft = _build_weather_task_draft(req.field_id, top, extra_notes=req.notes)
-            draft["assigned_to"] = req.assigned_to
-            draft["estimated_cost_usd"] = req.estimated_cost_usd
+            draft |= {"assigned_to": req.assigned_to, "estimated_cost_usd": req.estimated_cost_usd}
         _record_weather_observation(
             "task-from-operation-plan", cache_state="dry_run", operation=req.operation
         )
@@ -2661,8 +2659,7 @@ async def weather_create_task_from_operation_plan(
     if refusal is not None:
         raise HTTPException(status_code=422, detail=refusal)
     draft = _build_weather_task_draft(req.field_id, top, extra_notes=req.notes)
-    draft["assigned_to"] = req.assigned_to
-    draft["estimated_cost_usd"] = req.estimated_cost_usd
+    draft |= {"assigned_to": req.assigned_to, "estimated_cost_usd": req.estimated_cost_usd}
 
     try:
         from api.farm_scope import refuse_unwritable_field
@@ -2673,17 +2670,20 @@ async def weather_create_task_from_operation_plan(
             await _refuse_point_outside_field(conn, user, req.field_id, req.lat, req.lon)
             # The task's owner checks no farm scope, so it is checked here, before any write.
             await refuse_unwritable_field(conn, user, req.field_id)
-            # رابط الخطّ الزمني: نُدِيم سبب الطقس (نافذة + درجة + مصدر) في decision_record
-            # ضمن **نفس** المعاملة (RLS) ليظهر «لماذا أُنشئت المهمّة» في خطّ الحقل الزمني.
-            decision_record = _build_weather_decision_record(
+            record = _build_weather_decision_record(
                 req.field_id, top, model=req.model, target="task"
             )
             key = weather_task_key(req, idem, draft["recommended_date"])
-            weather_decision_id = await _persist_weather_decision_record(
-                conn, user, decision_record, key
-            )
+            own_id = weather_decision_id = weather_task_decision_id(user, record, key)
+            if not await task_exists_under(conn, user, key):
+                await _persist_weather_decision_record(conn, user, record, own_id)
             # Last on purpose: the owner commits on its own (see create_weather_task).
-            row, replayed = await create_weather_task(conn, user, req, draft, idem)
+            made = await create_weather_task(conn, user, req, draft, idem, own_id)
+            row, replayed, made_from = made
+            if replayed and made_from == own_id:  # its first answer may have been lost
+                await _persist_weather_decision_record(conn, user, record, own_id)
+            elif replayed:
+                weather_decision_id = await decision_of_stored_task(conn, user, record, made_from)
             task = _row_to_task(row).model_dump()
     except HTTPException:
         raise
@@ -2700,7 +2700,7 @@ async def weather_create_task_from_operation_plan(
         "dry_run": False,
         "task": task,
         "weather_decision_id": weather_decision_id,
-        "weather_decision_why_ar": decision_record["why_ar"],
+        "weather_decision_why_ar": record["why_ar"],
         "operation_plan": plan,
     }
 
