@@ -2,7 +2,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/commands.py",
-    "line": 26,
+    "line": 50,
     "method": "POST",
     "path": "/v1/command",
     "function": "send_command"
@@ -10,7 +10,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/commands.py",
-    "line": 135,
+    "line": 170,
     "method": "GET",
     "path": "/v1/commands",
     "function": "list_commands"
@@ -18,7 +18,7 @@
   {
     "service": "actuator-service",
     "file": "services/actuator-service/routers/commands.py",
-    "line": 161,
+    "line": 196,
     "method": "GET",
     "path": "/v1/commands/{command_id}",
     "function": "get_command"
@@ -1170,7 +1170,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 385,
+    "line": 402,
     "method": "POST",
     "path": "/internal/field-tasks/tasks",
     "function": "create_task"
@@ -1178,7 +1178,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 412,
+    "line": 429,
     "method": "PATCH",
     "path": "/internal/field-tasks/tasks/{task_id}",
     "function": "update_task"
@@ -1186,7 +1186,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 433,
+    "line": 450,
     "method": "GET",
     "path": "/internal/field-tasks/events",
     "function": "pending_events"
@@ -1194,7 +1194,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_authority.py",
-    "line": 444,
+    "line": 461,
     "method": "POST",
     "path": "/internal/field-tasks/events/ack",
     "function": "ack_events"
@@ -1218,7 +1218,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 370,
+    "line": 371,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/inspection-assignees",
     "function": "list_inspection_assignees"
@@ -1226,7 +1226,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 389,
+    "line": 390,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task",
     "function": "get_pin_inspection_task"
@@ -1234,7 +1234,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 404,
+    "line": 405,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/pins/{pin_id}/inspection-task",
     "function": "assign_pin_inspection"
@@ -1242,7 +1242,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 454,
+    "line": 456,
     "method": "GET",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff",
     "function": "inspect_handoff"
@@ -1250,7 +1250,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 545,
+    "line": 548,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/accept",
     "function": "accept_inspection"
@@ -1258,7 +1258,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 560,
+    "line": 563,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/reassign",
     "function": "reassign_inspection"
@@ -1266,7 +1266,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/fm_task_inspection.py",
-    "line": 699,
+    "line": 703,
     "method": "POST",
     "path": "/internal/field-tasks/fields/{field_id}/tasks/{task_id}/handoff/finding",
     "function": "record_inspection_finding"
@@ -4682,7 +4682,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 189,
+    "line": 200,
     "method": "GET",
     "path": "/api/v1/economics/cost-categories",
     "function": "economics_categories_endpoint"
@@ -4690,7 +4690,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 195,
+    "line": 206,
     "method": "POST",
     "path": "/api/v1/economics/feasibility",
     "function": "economics_feasibility_endpoint"
@@ -4698,7 +4698,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/economics.py",
-    "line": 313,
+    "line": 324,
     "method": "GET",
     "path": "/api/v1/economics/break-even",
     "function": "economics_break_even_endpoint"
@@ -5954,7 +5954,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 75,
+    "line": 77,
     "method": "GET",
     "path": "/internal/fields/{field_id}/state",
     "function": "internal_field_state"
@@ -5962,7 +5962,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/internal_service.py",
-    "line": 247,
+    "line": 249,
     "method": "POST",
     "path": "/internal/events/ai-advice",
     "function": "internal_ai_advice_event"
@@ -6322,7 +6322,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_recommendation.py",
-    "line": 106,
+    "line": 109,
     "method": "POST",
     "path": "/api/v1/irrigation-recommendation",
     "function": "irrigation_recommendation"
@@ -6330,7 +6330,7 @@
   {
     "service": "sahool-platform",
     "file": "services/sahool-platform/api/routers/irrigation_recommendation.py",
-    "line": 201,
+    "line": 204,
     "method": "POST",
     "path": "/api/v1/fields/{field_id}/irrigation-recommendation",
     "function": "field_irrigation_recommendation"

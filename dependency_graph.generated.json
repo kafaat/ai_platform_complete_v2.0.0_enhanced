@@ -1,5 +1,5 @@
 {
-  "edge_count": 1404,
+  "edge_count": 1406,
   "edges": [
     {
       "evidence": "docker-compose.v9.yml",
@@ -682,7 +682,7 @@
       "to_kind": "component"
     },
     {
-      "evidence": "services/actuator-service/actuator_runtime.py:2275",
+      "evidence": "services/actuator-service/actuator_runtime.py:3323",
       "from": "actuator-service",
       "from_kind": "component",
       "protocol": "nats",
@@ -1419,6 +1419,16 @@
       "relation": "READS",
       "resource": "db://field_tasks",
       "to": "db://field_tasks",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/field-management-service/fm_gateway.py",
+      "from": "field-management-service",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://fields",
+      "to": "db://fields",
       "to_kind": "resource"
     },
     {
@@ -4949,6 +4959,16 @@
       "relation": "READS",
       "resource": "db://historical_weather_daily",
       "to": "db://historical_weather_daily",
+      "to_kind": "resource"
+    },
+    {
+      "evidence": "services/sahool-platform/api/persisted_canonical_repositories.py",
+      "from": "sahool-platform",
+      "from_kind": "component",
+      "protocol": "postgres",
+      "relation": "READS",
+      "resource": "db://hourly_irrigation_mpc_schedules",
+      "to": "db://hourly_irrigation_mpc_schedules",
       "to_kind": "resource"
     },
     {
@@ -14060,7 +14080,7 @@
     "CALLS": 68,
     "CONSUMES": 4,
     "EMITS": 3,
-    "READS": 782,
+    "READS": 784,
     "ROUTES_TO": 87,
     "WRITES": 460
   },
@@ -14077,8 +14097,8 @@
       "unresolved_component_paths": 0
     },
     "postgres": {
-      "observed": 1244,
-      "resolved": 1242,
+      "observed": 1246,
+      "resolved": 1244,
       "unresolved_component_paths": 0
     }
   }

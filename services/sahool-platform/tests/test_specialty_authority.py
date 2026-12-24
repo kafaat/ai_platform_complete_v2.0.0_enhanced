@@ -438,17 +438,36 @@ def test_enforcement_off_reads_nothing_extra(monkeypatch):
     assert _approve(client).status_code == 200
 
 
-def test_non_authoritative_candidate_read_fails_closed(monkeypatch):
+_CANDIDATE = {"decision_id": "dec_1", "decision_type": "irrigation", "created_by": "u-r"}
+
+
+@pytest.mark.parametrize(
+    ("wrong", "status"),
+    [
+        ({}, 200),  # the control: this very read, with nothing wrong, is approved
+        ({"authoritative": False}, 503),
+        ({"authoritative": None}, 503),
+        ({"tenant_id": "someone-else"}, 503),
+        ({"decision_id": "dec_2"}, 503),
+        ({"decision": None}, 503),
+        ({"decision": {**_CANDIDATE, "decision_id": "dec_2"}}, 503),
+    ],
+)
+def test_non_authoritative_candidate_read_fails_closed(monkeypatch, wrong, status):
     GRANTS.clear()
     GRANTS["u-approver"] = frozenset({"irrigation"})
     client, reviewed = _client(monkeypatch, _user(), decision_type="irrigation", created_by="u-r")
 
-    async def other_tenant(decision_id, *, tenant_id=None):
-        return {"authoritative": True, "tenant_id": "someone-else", "decision_id": decision_id}
+    async def read(decision_id, *, tenant_id=None):
+        candidate = {"tenant_id": tenant_id, "decision_id": decision_id, "decision": _CANDIDATE}
+        return {"authoritative": True, **candidate, **wrong}
 
-    monkeypatch.setattr(facade, "get_decision_agronomic_evidence", other_tenant)
-    assert _approve(client).status_code == 503
-    assert reviewed == []
+    monkeypatch.setattr(facade, "get_decision_agronomic_evidence", read)
+    response = _approve(client)
+    assert response.status_code == status, response.text
+    if status == 503:
+        assert "non-authoritative candidate read" in response.json()["detail"]
+    assert reviewed == (["u-approver"] if status == 200 else [])
 
 
 def test_platform_route_refuses_a_type_outside_the_policy(monkeypatch):

@@ -436,6 +436,9 @@ def test_another_tenants_schedule_is_refused_for_the_caller():
         (lambda p: p["result"]["actions"].append("not-an-action"), r"actions\[\]"),
         (lambda p: p["result"].update(objectives=[]), "objectives"),
         (lambda p: p["result"].update(limitations="text"), "limitations"),
+        # Not an object: it must not be read as "the volumes are net".
+        (lambda p: p["result"].update(application="net"), "application: must be an object"),
+        (lambda p: p["result"].update(application=[]), "application: must be an object"),
         # Unhashable subjects were a TypeError (HTTP 500), not a validation error.
         (lambda p: p["result"].update(field_id={"x": 1}), "field_id: text or null"),
         (lambda p: p["result"].update(tenant_id=["t"]), "tenant_id: text or null"),

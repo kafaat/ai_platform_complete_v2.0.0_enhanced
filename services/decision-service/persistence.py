@@ -1972,6 +1972,13 @@ async def read_decision_lineage(
 MANUAL_IRRIGATION_PLAN_TOLERANCE = 0.10
 
 
+def _plausible_application_efficiency(efficiency: float) -> bool:
+    """A fraction no lower than the platform's floor: 0.01 would plan 100 times the refill."""
+    from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
+
+    return MIN_APPLICATION_EFFICIENCY <= efficiency <= 1
+
+
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -2033,7 +2040,7 @@ def _manual_source_violation(
     if any(_number(constraints[key]) is None for key in numeric):
         return "plan_constraints_differ_from_approved_source"
     net, gross, volume, efficiency, area = (numbers[key] for key in numeric)
-    if efficiency > 1:
+    if not _plausible_application_efficiency(efficiency):
         return "manual_irrigation_source_efficiency_invalid"
     expected_net = _number((value.get("recommendation") or {}).get("target_refill_mm"))
     if expected_net is None or not math.isclose(net, expected_net, rel_tol=1e-9, abs_tol=1e-9):
@@ -2158,9 +2165,24 @@ def _manual_irrigation_plan_violation(decision: Any, payload: Any) -> str | None
     if constraints.get("field_id") != decision["field_id"]:
         return "plan_field_differs_from_decision"
     depth = _number(constraints.get("target_depth_mm"))
-    if depth is None or abs(depth - target) > MANUAL_IRRIGATION_PLAN_TOLERANCE * target:
+    refill = target
+    if "application" in recommendation:
+        # The refill is NET. The plan, the reservation, the meter and the ledger read this depth
+        # as GROSS, so the plan states net / efficiency. A decision approved before it carried the
+        # efficiency keeps the contract it was approved under.
+        efficiency = _number((recommendation["application"] or {}).get("application_efficiency"))
+        if efficiency is None:
+            return "decision_application_efficiency_unknown"
+        if not _plausible_application_efficiency(efficiency):
+            return "decision_application_efficiency_implausible"
+        target = refill / efficiency
+    if depth is None:
         return "plan_amount_diverges_from_decision"
-    return None
+    if abs(depth - target) <= MANUAL_IRRIGATION_PLAN_TOLERANCE * target:
+        return None
+    if abs(depth - refill) <= MANUAL_IRRIGATION_PLAN_TOLERANCE * refill:
+        return "plan_depth_is_net_not_gross"
+    return "plan_amount_diverges_from_decision"
 
 
 def _plan_operation_violation(decision: Any, operation_type: Any, payload: Any) -> str | None:
@@ -3017,6 +3039,28 @@ def _equipment_duration_violation(layers: list[dict[str, Any]]) -> str | None:
     return None
 
 
+def _equipment_open_duration_violation(layers: list[dict[str, Any]]) -> str | None:
+    """Pure (ACTUATOR-OPEN-WITHOUT-DURATION-01, ADR-0048): an opening request needs a bounded duration.
+
+    The actuator reads ``duration_sec`` from the nested ``payload`` only (``_parse_dispatch_command``)
+    and refuses an OPEN without a positive whole number of seconds within the firmware ceiling.
+    Refusing here keeps such a request from ever being queued or claimed. A close needs none.
+    """
+    from shared.actuation_duration import open_duration_refusal
+
+    if not _opens_water(layers):
+        return None
+    inner = layers[1] if len(layers) > 1 else {}
+    duration = inner.get("duration_sec")
+    refusal = open_duration_refusal(duration)
+    if refusal:
+        return refusal
+    outer = layers[0].get("duration_sec") if layers else None
+    if outer is not None and (isinstance(outer, bool) or outer != duration):
+        return "conflicting_duration_fields"
+    return None
+
+
 def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime) -> str | None:
     """Pure check: is this request covered by the approved plan? ``None`` or a conflict reason.
 
@@ -3032,6 +3076,13 @@ def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime)
         return "operation_type_mismatch"
 
     layers = _command_layers(payload.command_payload)
+    # N4: the actuator records the claimed request's plan id; a command naming another plan's id
+    # in either layer is refused rather than recorded beside it.
+    command_plans = {str(v).strip() for v in _layer_values(layers, ("execution_plan_id",))}
+    if command_plans and command_plans != {
+        str(getattr(payload, "execution_plan_id", "") or "").strip()
+    }:
+        return "command_plan_mismatch"
     target_id = str(payload.target_id or "").strip()
     resources = _jsonish(plan.get("required_resources")) or []
     plan_targets = {
@@ -3073,6 +3124,9 @@ def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime)
         duration_violation = _equipment_duration_violation(layers)
         if duration_violation:
             return duration_violation
+        open_violation = _equipment_open_duration_violation(layers)
+        if open_violation:
+            return open_violation
 
     constraints = _jsonish(plan.get("constraints")) or {}
     if not isinstance(constraints, dict):
@@ -3239,14 +3293,19 @@ async def list_queued_execution_requests(
     queued work here, then claims each item atomically via the existing WX-10.11b
     claim endpoint. Rows already claimed for delivery are excluded — two adapters
     polling concurrently still converge because the claim itself is the atomic gate.
+
+    CLOSE/stop commands come first (``closes_first``), then the oldest: under an engaged kill
+    switch the openings stay queued, and a page full of them hid the CLOSE behind them.
     """
+    from shared.actuation_killswitch import SAFE_DIRECTION_COMMANDS, sql_is_safe_direction
+
     conn = await _connect()
     try:
         async with conn.transaction():
             # 037 forces tenant RLS on execution requests/attempts: bind first.
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
             rows = await conn.fetch(
-                """SELECT r.execution_request_id, r.decision_id, r.execution_plan_id,
+                f"""SELECT r.execution_request_id, r.decision_id, r.execution_plan_id,
                           r.dispatch_authorization_id, r.target_type, r.target_id,
                           r.operation_type, r.command_payload, r.requested_at
                    FROM decision_execution_requests r
@@ -3266,13 +3325,15 @@ async def list_queued_execution_requests(
                          AND (p.planned_start IS NULL
                               OR p.planned_start <= now() + $5::double precision * interval '1 second')
                      )
-                   ORDER BY r.requested_at
+                   ORDER BY {sql_is_safe_direction("r.command_payload", "$6")} DESC,
+                            r.requested_at
                    LIMIT $3""",
                 tenant_id,
                 target_type,
                 limit,
                 _execution_request_max_age_s(),
                 PLAN_START_SKEW_S,
+                sorted(SAFE_DIRECTION_COMMANDS),
             )
         items = []
         for r in rows:
@@ -3284,6 +3345,7 @@ async def list_queued_execution_requests(
             "authoritative": True,
             "persisted": True,
             "read_only": True,
+            "closes_first": True,
             "items": items,
             "count": len(items),
         }
@@ -3295,13 +3357,15 @@ async def list_inflight_execution_requests(
     *, tenant_id: str, adapter_id: str, target_type: str | None = None, limit: int = 20
 ) -> dict[str, Any]:
     """Recovery feed for requests claimed by this adapter but missing a terminal receipt."""
+    from shared.actuation_killswitch import SAFE_DIRECTION_COMMANDS, sql_is_safe_direction
+
     conn = await _connect()
     try:
         async with conn.transaction():
             # 037 forces tenant RLS on execution requests/attempts: bind first.
             await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant_id)
             rows = await conn.fetch(
-                """SELECT r.execution_request_id, r.decision_id, r.execution_plan_id,
+                f"""SELECT r.execution_request_id, r.decision_id, r.execution_plan_id,
                           r.dispatch_authorization_id, r.target_type, r.target_id,
                           r.operation_type, r.command_payload, r.requested_at, a.claimed_at
                    FROM decision_execution_requests r
@@ -3317,13 +3381,15 @@ async def list_inflight_execution_requests(
                        WHERE p.tenant_id=r.tenant_id AND p.execution_plan_id=r.execution_plan_id
                          AND (p.planned_end IS NULL OR p.planned_end >= now())
                      )
-                   ORDER BY a.claimed_at
+                   ORDER BY {sql_is_safe_direction("r.command_payload", "$6")} DESC,
+                            a.claimed_at
                    LIMIT $4""",
                 tenant_id,
                 adapter_id,
                 target_type,
                 limit,
                 _execution_request_max_age_s(),
+                sorted(SAFE_DIRECTION_COMMANDS),
             )
         items = []
         for r in rows:
@@ -3336,11 +3402,50 @@ async def list_inflight_execution_requests(
             "authoritative": True,
             "persisted": True,
             "read_only": True,
+            "closes_first": True,
             "items": items,
             "count": len(items),
         }
     finally:
         await conn.close()
+
+
+async def _later_close_requested_at(conn: Any, request: Any) -> str | None:
+    """When a CLOSE to the same target was asked for at or after ``request``, an OPEN; else None.
+
+    The adapter must not send the OPEN after that CLOSE. It knows the CLOSE commands it recorded;
+    this answer also covers one it sent while its own database was down, before a restart, or on
+    another replica. Whatever became of the CLOSE, its request counts, but not before its plan
+    starts: a stop scheduled for later says nothing about an opening now.
+    """
+    from shared.actuation_killswitch import (
+        SAFE_DIRECTION_COMMANDS,
+        is_safe_direction,
+        sql_is_safe_direction,
+    )
+
+    command = _jsonish(request["command_payload"])
+    if request["target_type"] != "equipment" or not isinstance(command, dict):
+        return None
+    if is_safe_direction(command.get("command") or command.get("cmd")):
+        return None
+    latest = await conn.fetchval(
+        f"""SELECT max(r.requested_at)
+             FROM decision_execution_requests r
+             JOIN decision_execution_plans p
+               ON p.tenant_id=r.tenant_id AND p.execution_plan_id=r.execution_plan_id
+            WHERE r.tenant_id=$1::uuid AND r.target_type='equipment' AND r.target_id=$2
+              AND r.requested_at >= $3
+              AND {sql_is_safe_direction("r.command_payload", "$4")}
+              AND (r.status <> 'queued' OR p.planned_start IS NULL
+                   OR p.planned_start <= now() + $5::double precision * interval '1 second')""",
+        str(request["tenant_id"]),
+        request["target_id"],
+        request["requested_at"],
+        sorted(SAFE_DIRECTION_COMMANDS),
+        PLAN_START_SKEW_S,
+    )
+    return _iso(latest) if latest is not None else None
 
 
 async def claim_execution_request(
@@ -3403,8 +3508,12 @@ async def claim_execution_request(
                 return {"status": "conflict", "reason": "plan_expired"}
             if _plan_not_started(plan["planned_start"], now):
                 return {"status": "conflict", "reason": "plan_not_started"}
+            later_close = await _later_close_requested_at(conn, request)
             if prior:
-                return _authoritative_delivery(prior, replay=True)
+                return {
+                    **_authoritative_delivery(prior, replay=True),
+                    "later_close_requested_at": later_close,
+                }
             attempt_id = (
                 "del_"
                 + hashlib.sha256(f"{tenant_id}:{execution_request_id}".encode()).hexdigest()[:20]
@@ -3437,7 +3546,10 @@ async def claim_execution_request(
                     "adapter_kind": adapter_kind,
                 },
             )
-            return _authoritative_delivery(row, replay=False)
+            return {
+                **_authoritative_delivery(row, replay=False),
+                "later_close_requested_at": later_close,
+            }
     finally:
         await conn.close()
 

@@ -5572,10 +5572,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/field-management-service/fm_gateway.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/field-management-service/fm_task_costs.py",
     "kind": "backend"
   },
@@ -7717,10 +7713,6 @@
   },
   {
     "path": "services/sahool-platform/api/water_twin_seed.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/weather_advice.py",
     "kind": "backend"
   },
   {
@@ -11872,6 +11864,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_actuator_open_requires_duration.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_actuator_token_revocation.py",
     "kind": "tests"
   },
@@ -13472,6 +13468,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_hourly_schedule_readers_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_imagery_automation_item_id_and_bands_20261015.py",
     "kind": "tests"
   },
@@ -14113,6 +14113,10 @@
   },
   {
     "path": "tests_v9/test_otp.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_outbox_integrity_shards.py",
     "kind": "tests"
   },
   {

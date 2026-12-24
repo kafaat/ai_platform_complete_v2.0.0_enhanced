@@ -132,14 +132,6 @@
     },
     {
       "assessed_maturity": 2,
-      "capability_id": "IRR-005",
-      "declared_maturity": 3,
-      "finding_id": "IRR-005:declared_above_evidence",
-      "kind": "declared_above_evidence",
-      "ratchet_identity": "IRR-005:declared_above_evidence:evidence-maturity"
-    },
-    {
-      "assessed_maturity": 2,
       "capability_id": "IRR-007",
       "declared_maturity": 3,
       "finding_id": "IRR-007:declared_above_evidence",
@@ -379,9 +371,9 @@
     "baseline_source": "docs/capability-registry/reconciliation_drift_baseline.json",
     "classes": {
       "evidence_maturity": {
-        "baseline_count": 40,
+        "baseline_count": 39,
         "new": [],
-        "observed_count": 40,
+        "observed_count": 39,
         "stale": []
       },
       "registry_reconciliation": {

@@ -114,6 +114,37 @@ def test_builds_deficit_weighted_recommendation_only_prescription():
     assert abs(result.prescribed_volume_m3 - 4000.0) < 1e-6
 
 
+def test_the_machine_applies_the_gross_depth_of_the_schedule():
+    """8 mm net at 80 % is 10 mm at the machine: the pumped 5000 m3 is allocated, not 4000."""
+    schedule = _schedule(depth=8.0, volume=5000.0)
+    stated = {
+        "application_efficiency": 0.8,
+        "depth_basis": "net",
+        "volume_basis": "pumped",
+        "gross_irrigation_mm": 10.0,
+    }
+    schedule["application"] = stated
+    zones = [{**zone, "maximum_safe_depth_mm": 12.0} for zone in _zones()]
+    result = _build(hourly_mpc_schedule=schedule, management_zones=zones)
+    assert result.planned_uniform_depth_mm == 10.0
+    assert result.prescribed_volume_m3 == pytest.approx(5000.0)
+
+    contradictions = (
+        {"gross_irrigation_mm": 12.0},  # not the net depth over the efficiency
+        {"gross_irrigation_mm": None},  # pumped volumes without the depth that fills them
+        {"volume_basis": "net"},
+        {"volume_basis": None},
+        {"depth_basis": "gross"},
+        {"depth_basis": None},
+    )
+    # An application that is not an object is refused too: it does not mean "net volumes".
+    for application in (*({**stated, **c} for c in contradictions), "net", [], 0.8, False):
+        blocked = _build(
+            hourly_mpc_schedule={**schedule, "application": application}, management_zones=zones
+        )
+        assert blocked.blocking_reasons == ["VALID_HOURLY_MPC_WATER_BUDGET_REQUIRED"], application
+
+
 def test_excluded_zone_receives_zero_application():
     zones = _zones()
     zones[1]["excluded"] = True
