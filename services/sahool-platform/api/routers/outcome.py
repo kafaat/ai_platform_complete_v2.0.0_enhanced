@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from api.decision_lineage import ensure_decision_id, lineage_stage
+from api.farm_scope import ON_VISIBLE_MANUAL
 from api.outcome_measurement import compare_irrigation_executions, measure_outcome
 from api.platform_runtime import (
     _db_unavailable,
@@ -90,13 +91,13 @@ async def measure_decision_outcome(
         try:
             async with tenant_connection(user) as conn:
                 rows = await conn.fetch(
-                    """SELECT execution_id, field_id, season_id, system_id,
+                    f"""SELECT execution_id, field_id, season_id, system_id,
                               execution_mode, state, target_depth_mm, target_volume_m3,
                               ledger_eligible, as_applied, as_applied_digest,
                               verification, verification_digest
                          FROM irrigation_manual_executions
                         WHERE tenant_id=$1::uuid AND field_id=$2
-                          AND execution_id=ANY($3::uuid[])""",
+                          AND execution_id=ANY($3::uuid[]) AND {ON_VISIBLE_MANUAL}""",
                     str(user.tenant_id),
                     req.field_id,
                     [comparison.baseline_execution_id, comparison.candidate_execution_id],

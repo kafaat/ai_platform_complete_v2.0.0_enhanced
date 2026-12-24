@@ -50,6 +50,22 @@ def normalize_provider(raw: str | None) -> str:
     return PROVIDER_ALIASES.get((raw or "").strip().lower(), DEFAULT_PROVIDER)
 
 
+# ``allowed_providers`` (v124) carries two grants in one list: text providers by name, and
+# external speech providers as ``tts:<name>`` (the tts service's ``TTSProvider.name`` with
+# ``external = True``). An unknown speech name grants no speech.
+TTS_PROVIDER_PREFIX = "tts:"
+EXTERNAL_TTS_PROVIDERS: tuple[str, ...] = ("edge_tts",)
+_SPEECH_GRANTS = frozenset(TTS_PROVIDER_PREFIX + name for name in EXTERNAL_TTS_PROVIDERS)
+
+
+def text_provider_names(allowed: list[str]) -> set[str]:
+    """The entries of ``allowed_providers`` that restrict text: all but the known speech grants.
+
+    Anything else that starts with ``tts:`` (an unknown name, or two names typed as one entry)
+    still restricts: it names no text provider, so it can only close text, never open it."""
+    return {name.strip().lower() for name in allowed} - _SPEECH_GRANTS
+
+
 # ──────────────────────────────────────────────────────────────────────────
 # ثوابت عقد الشبكة المشتركة (يجب أن تطابق نسختَي الخدمة حرفيّاً).
 # ──────────────────────────────────────────────────────────────────────────

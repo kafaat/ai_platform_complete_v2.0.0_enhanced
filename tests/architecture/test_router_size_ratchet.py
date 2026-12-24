@@ -57,8 +57,10 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # → 3883 (PERF-03): the paged field list is read by api.field_models.read_field_list.
     # 3883 → 3874 (orphan remediation 2026-12-01): unconsumed private helpers removed.
     # 3872 → 3866: merge/split geometry validation moved to api.field_models.
-    # 3864 → 3863: project verified harvest and scoped economics via api.harvest_models.
-    "services/sahool-platform/api/routers/fields.py": 3863,
+    # 3864 → 3843 (farm scope): the event read of the field history, with its farm condition, moved
+    # to api.field_context.read_field_history.
+    # 3843 → 3842: verified harvest and scoped economics are projected by api.harvest_models.
+    "services/sahool-platform/api/routers/fields.py": 3842,
     # 3022 → 3013 (W1-22, 2026-11-16): the delegated-breaker state moved to weather_service_client
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan
@@ -69,7 +71,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 2852 → 2850: safe cache diagnostics and explicit cache ownership reuse compact blocks.
     # 2850 → 2822 (permissions carrier, 2026-12-23): the weather-plan task goes to its owner
     # through api.routers.tasks.
-    "services/sahool-platform/api/routers/weather.py": 2822,
+    # 2822 → 2783 (farm scope): the point-in-field check moved to api.weather_advice, beside the
+    # other helpers of the two weather save routes.
+    "services/sahool-platform/api/routers/weather.py": 2783,
     # 1712 → 1675 (#1135) → 1673: date/cloud aggregation moved to raster_available_dates.
     # 1673 → 1668 (unified 2026-10-27): pixel sampling moved to raster_field_runtime and
     # _authenticated_tenant to raster_security_context while the audit fixes landed here.
@@ -95,8 +99,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # models moved to api.api_models, more than offsetting it.
     # Budget and revenue totals are now resolved once at the request boundary.
     # 950 → 942 (DATA-03): ownership and scope-consistency checks moved to api.farm_ledger_amounts.
-    # 942 → 931: validated revenue and posting arguments now live on their request models.
-    "services/sahool-platform/api/routers/farm_operations_ledger.py": 931,
+    # 942 → 930: validated revenue and posting arguments now live on their request models.
+    "services/sahool-platform/api/routers/farm_operations_ledger.py": 930,
     # 920 → 917: shared authoritative-response validation lives with the decision client.
     # 917 → 912 (carrier of #1929): the dispatch-authorization proof, now bound to the caller's
     # tenant, uses that shared validation instead of an inline copy.
@@ -104,7 +108,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 901 → 859 (permissions carrier, 2026-12-23): the signed approver and the specialist check
     # live beside the grants (api.routers.rbac); one helper maps "decision-service down" to 503.
     # 859 → 850 (water carrier, 2026-12-23): the execution request lives beside its water gate.
-    "services/sahool-platform/api/routers/decision_review.py": 850,
+    # 850 → 832 (farm scope): storing the source of a manual irrigation plan, with its farm check,
+    # moved to api.farm_scope.store_manual_source.
+    "services/sahool-platform/api/routers/decision_review.py": 832,
 }
 
 

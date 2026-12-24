@@ -9,11 +9,34 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import UTC, datetime
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+from fractions import Fraction
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+import asyncpg
+from fastapi import HTTPException
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    Tag,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    model_validator,
+)
+
+from shared import automatic_irrigation_run as automatic_run
+from shared.security.specialty_authority import (
+    AuthorityRefused,
+    require_distinct_approver,
+    require_specialty,
+    same_actor,
+)
 
 
 class CommissioningState(StrEnum):
@@ -478,3 +501,438 @@ class ExecutionAuthorizationRequest(BaseModel):
     blocking_alarm: bool = False
     execution_window_valid: bool
     adapter_capable: bool = False
+
+
+# ── A valve's measured flow and a field's soak (v321, ADR-0060) ──────────────────────────────
+#
+# Two records an automatic run must prove, as append-only events in v186's commissioning tests:
+#   valve flow test  somebody measures volume and time; ANOTHER person who holds the irrigation
+#                    specialty approves it. The server computes the flow; a typed one is refused.
+#   field soak       an agronomist (the irrigation specialty, server-side grant) sets it.
+# The newest counts, by test time for a flow and by order of writing for a soak. Withdrawing the
+# one that counts leaves none: an older record never comes back. Migration v321 enforces the
+# author, the second person, the present actuator, the time and the limits again.
+_SPECIALTY = "irrigation"
+_FLOW, _SOAK = "valve_flow", "field_soak"
+
+
+class _RecordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class ValveFlowTestRequest(_RecordRequest):
+    record: Literal["valve_flow_test"]
+    valve_id: str = Field(min_length=1, max_length=50)
+    measured_volume_m3: float = Field(strict=True, gt=0, allow_inf_nan=False)
+    duration_sec: int = Field(
+        strict=True, ge=automatic_run.FLOW_TEST_SEC[0], le=automatic_run.FLOW_TEST_SEC[1]
+    )
+    instrument: str = Field(min_length=3, max_length=200)
+    #: When the test ended.
+    tested_at: AwareDatetime
+
+
+class FieldSoakRequest(_RecordRequest):
+    record: Literal["field_soak"]
+    field_id: str = Field(min_length=1, max_length=50)
+    soak_sec: int = Field(strict=True, ge=0, le=automatic_run.MAX_SOAK_SEC)
+    reason: str = Field(min_length=10, max_length=2000)
+
+
+class ValveFlowApprovalRequest(_RecordRequest):
+    """``content_digest`` is the test the approver was shown; another one is refused."""
+
+    record: Literal["valve_flow_approval"]
+    record_id: str = Field(min_length=1, max_length=100)
+    content_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class RecordWithdrawalRequest(_RecordRequest):
+    record: Literal["withdrawal"]
+    record_id: str = Field(min_length=1, max_length=100)
+    reason: str = Field(min_length=10, max_length=2000)
+
+
+def _request_kind(body: Any) -> str | None:
+    kind = body.get("record", "certificate") if isinstance(body, dict) else None
+    return kind if isinstance(kind, str) else getattr(body, "record", "certificate")
+
+
+def _checked_body(body: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+    """A certificate is checked as it was before there were records (the union would put its tag in
+    every error's ``loc``); a record with a value nobody can store is refused by name."""
+    if _request_kind(body) == "certificate":
+        return CommissioningCertificateInput.model_validate(body, from_attributes=True)
+    if isinstance(body, dict):
+        # NUL, half a surrogate pair, NaN: PostgreSQL cannot keep them, and the last two cannot
+        # even be repeated in a validation error.
+        try:
+            json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
+        except ValueError as exc:
+            raise _refused(422, "value_not_storable") from exc
+        if any("\0" in value for value in body.values() if isinstance(value, str)):
+            raise _refused(422, "value_not_storable")
+    return handler(body)
+
+
+#: The body of ``POST …/commissioning/certificates``: a certificate, or one of the records.
+CommissioningRequest = Annotated[
+    Annotated[CommissioningCertificateInput, Tag("certificate")]
+    | Annotated[ValveFlowTestRequest, Tag("valve_flow_test")]
+    | Annotated[FieldSoakRequest, Tag("field_soak")]
+    | Annotated[ValveFlowApprovalRequest, Tag("valve_flow_approval")]
+    | Annotated[RecordWithdrawalRequest, Tag("withdrawal")],
+    Discriminator(_request_kind),
+    WrapValidator(_checked_body),
+]
+
+
+class CommissioningRecord(BaseModel):
+    """One record as it stands now."""
+
+    model_config = ConfigDict(extra="forbid")
+    record_id: str
+    record: Literal["valve_flow_test", "field_soak"]
+    state: Literal["pending_approval", "in_force", "withdrawn", "valve_changed"]
+    field_id: str
+    valve_id: str | None
+    actuator_device_id: str | None
+    measured_volume_m3: float | None
+    duration_sec: int | None
+    #: Computed here, in both units, so that whoever approves sees a volume typed in litres.
+    flow_m3_h: float | None
+    flow_l_s: float | None
+    instrument: str | None
+    soak_sec: int | None
+    reason: str | None
+    tested_at: datetime
+    recorded_by: str
+    recorded_at: datetime
+    approved_by: str | None
+    approved_at: datetime | None
+    withdrawn_by: str | None
+    withdrawn_at: datetime | None
+    withdrawal_reason: str | None
+    content_digest: str
+
+
+CommissioningAnswer = CommissioningCertificate | CommissioningRecord
+
+
+def tested_flow_m3_h(volume_m3: Any, duration_sec: Any) -> Fraction | None:
+    """Measured volume over measured time; None when it cannot be one valve's flow."""
+    shortest, longest = automatic_run.FLOW_TEST_SEC
+    if (
+        type(duration_sec) is not int
+        or not shortest <= duration_sec <= longest
+        or type(volume_m3) not in (int, float)
+        or not 0 < volume_m3 < float("inf")
+    ):
+        return None
+    flow = Fraction(repr(volume_m3)) * 3600 / duration_sec
+    lowest, highest = automatic_run.FLOW_TEST_M3_H
+    return flow if Fraction(repr(lowest)) <= flow <= highest else None
+
+
+_RECORDS_MIGRATED_SQL = """SELECT EXISTS (SELECT 1 FROM pg_attribute
+ WHERE attrelid = to_regclass('irrigation_commissioning_tests_v2') AND attname = 'record_event'
+   AND NOT attisdropped)"""
+# ``fits``: a flow test still speaks of the valve as it is now, with the same field and actuator,
+# and began after the valve was registered and last given either.
+_RECORDS_SQL = """
+SELECT t.test_id, t.test_type, t.field_id, t.valve_id, t.actuator_device_id,
+       t.measured_volume_m3::float8 AS measured_volume_m3, t.measured_duration_sec, t.instrument,
+       t.soak_sec, t.reason, t.tested_at, t.recorded_by, t.created_at, t.record_seq,
+       t.content_digest, a.recorded_by AS approved_by, a.created_at AS approved_at,
+       w.recorded_by AS withdrawn_by, w.created_at AS withdrawn_at, w.reason AS withdrawal_reason,
+       t.test_type = 'field_soak' OR v.valve_id IS NOT NULL AS fits
+  FROM irrigation_commissioning_tests_v2 t
+  LEFT JOIN irrigation_commissioning_tests_v2 a ON a.tenant_id = t.tenant_id
+       AND a.refers_to_test_id = t.test_id AND a.record_event = 'approved'
+  LEFT JOIN irrigation_commissioning_tests_v2 w ON w.tenant_id = t.tenant_id
+       AND w.refers_to_test_id = t.test_id AND w.record_event = 'withdrawn'
+  LEFT JOIN irrigation_valves v ON v.tenant_id = t.tenant_id AND v.valve_id = t.valve_id
+       AND v.device_id = t.actuator_device_id AND v.field_id = t.field_id
+       AND t.tested_at - make_interval(secs => t.measured_duration_sec)
+           > GREATEST(v.created_at, v.binding_changed_at)
+ WHERE t.tenant_id = $1::uuid AND t.record_event = 'recorded'
+   AND t.test_type IN ('valve_flow', 'field_soak')
+"""
+_ONE_RECORD_SQL = _RECORDS_SQL + " AND t.test_id = $2"
+# The newest of each kind per valve or field: approved flow tests, flow tests still waiting, soaks.
+# A withdrawn one keeps its place, so that nothing older takes it.
+_NEWEST_RECORDS_SQL = f"""
+WITH records AS ({_RECORDS_SQL} AND ($2::text IS NULL OR t.field_id = $2))
+(SELECT DISTINCT ON (valve_id) 'flow' AS role, r.* FROM records r
+  WHERE test_type = 'valve_flow' AND approved_by IS NOT NULL
+  ORDER BY valve_id, tested_at DESC, record_seq DESC)
+UNION ALL
+(SELECT DISTINCT ON (valve_id) 'waiting', r.* FROM records r
+  WHERE test_type = 'valve_flow' AND approved_by IS NULL AND withdrawn_by IS NULL AND fits
+  ORDER BY valve_id, tested_at DESC, record_seq DESC)
+UNION ALL
+(SELECT DISTINCT ON (field_id) 'soak', r.* FROM records r
+  WHERE test_type = 'field_soak' ORDER BY field_id, record_seq DESC)
+"""
+_INSERT_RECORD_SQL = """
+INSERT INTO irrigation_commissioning_tests_v2
+    (test_id, tenant_id, field_id, system_id, test_type, outcome, tested_at, snapshot,
+     content_digest, record_event, refers_to_test_id, recorded_by, reason, valve_id,
+     actuator_device_id, measured_volume_m3, measured_duration_sec, instrument, soak_sec)
+VALUES ($1, $2::uuid, $3, $4, $5, 'not_graded', COALESCE($6, clock_timestamp()), $7::jsonb,
+        $8, $9, $10, $11, $12, $13, $14, $15::numeric, $16, $17, $18)
+ON CONFLICT (refers_to_test_id, record_event) WHERE refers_to_test_id IS NOT NULL DO NOTHING
+"""
+
+
+def _presented(row) -> CommissioningRecord:
+    is_flow = row["test_type"] == _FLOW
+    flow = tested_flow_m3_h(row["measured_volume_m3"], row["measured_duration_sec"])
+    if row["withdrawn_by"] is not None:
+        state = "withdrawn"
+    elif not row["fits"]:
+        state = "valve_changed"
+    else:
+        state = "pending_approval" if is_flow and row["approved_by"] is None else "in_force"
+    same = (
+        "field_id valve_id actuator_device_id measured_volume_m3 instrument soak_sec reason"
+        " tested_at recorded_by approved_by approved_at withdrawn_by withdrawn_at"
+        " withdrawal_reason content_digest"
+    )
+    return CommissioningRecord(
+        record_id=row["test_id"],
+        record="valve_flow_test" if is_flow else "field_soak",
+        state=state,
+        duration_sec=row["measured_duration_sec"],
+        flow_m3_h=None if flow is None else float(flow),
+        flow_l_s=None if flow is None else round(float(flow / Fraction("3.6")), 3),
+        recorded_at=row["created_at"],
+        **{key: row[key] for key in same.split()},
+    )
+
+
+async def newest_commissioning_records(
+    conn, tenant_id: str, field_id: str | None = None
+) -> dict[str, dict[str, CommissioningRecord]]:
+    """``flow`` and ``waiting`` by valve, ``soak`` by field; empty on a database without v321.
+
+    ``flow`` and ``soak`` hold the newest record whatever its state: it counts only while its
+    ``state`` is ``in_force``.
+    """
+    newest: dict[str, dict[str, CommissioningRecord]] = {"flow": {}, "waiting": {}, "soak": {}}
+    if await conn.fetchval(_RECORDS_MIGRATED_SQL) is True:
+        for row in await conn.fetch(_NEWEST_RECORDS_SQL, tenant_id, field_id):
+            key = row["field_id"] if row["role"] == "soak" else row["valve_id"]
+            newest[row["role"]][key] = _presented(row)
+    return newest
+
+
+def _refused(status: int, code: str) -> HTTPException:
+    return HTTPException(status_code=status, detail={"error": code})
+
+
+async def _require_agronomist(conn, user, *, recorded_by: str | None = None) -> None:
+    """A currently granted irrigation specialty (ADR-0052), whatever SAHOOL_SPECIALTY_ENFORCE says:
+    these records let water flow without a person. With ``recorded_by``: and not that person."""
+    from api.routers.rbac import load_specialties
+
+    try:
+        require_specialty(await load_specialties(conn, user), _SPECIALTY)
+        if recorded_by is not None:
+            require_distinct_approver(recorded_by, user)
+    except AuthorityRefused as refused:
+        raise HTTPException(status_code=403, detail=refused.detail()) from refused
+
+
+async def _write_event(conn, user, *, kind, event, field_id, subject, refers_to=None, **values):
+    """Append one event; its digest covers everything it says, its own id included."""
+    test_id = f"ctr_{uuid.uuid4().hex}"
+    said = {"test_id": test_id, "event": event, "test_type": kind, "field_id": field_id}
+    said |= {"refers_to_test_id": refers_to, "recorded_by": str(user.user_id), **values}
+    volume = values.get("measured_volume_m3")
+    try:
+        await conn.execute(
+            _INSERT_RECORD_SQL,
+            test_id,
+            str(user.tenant_id),
+            field_id,
+            subject,
+            kind,
+            values.get("tested_at"),
+            json.dumps(said, default=str),
+            _digest(said),
+            event,
+            refers_to,
+            str(user.user_id),
+            values.get("reason"),
+            values.get("valve_id"),
+            values.get("actuator_device_id"),
+            # Every digit that was checked: a float cast in SQL keeps 15 of them and may round past
+            # the limit.
+            None if volume is None else Decimal(repr(volume)),
+            values.get("measured_duration_sec"),
+            values.get("instrument"),
+            values.get("soak_sec"),
+        )
+    except asyncpg.CheckViolationError as exc:
+        # The rules above said yes, so what they read has changed since: a withdrawal in between.
+        raise _refused(409, "commissioning_record_refused_by_the_database") from exc
+    return test_id
+
+
+async def _record_valve_flow_test(conn, user, req: ValveFlowTestRequest) -> str:
+    if tested_flow_m3_h(req.measured_volume_m3, req.duration_sec) is None:
+        raise _refused(422, "valve_flow_test_implausible")
+    # The database's clock, which its own check uses too: this server's may run ahead of it.
+    valve = await conn.fetchrow(
+        "SELECT field_id, device_id, created_at, clock_timestamp() AS now,"
+        " GREATEST(created_at, binding_changed_at) AS bound_since FROM irrigation_valves"
+        " WHERE valve_id = $1 AND tenant_id = $2::uuid FOR SHARE",
+        req.valve_id,
+        str(user.tenant_id),
+    )
+    if valve is None:
+        raise _refused(404, "valve_not_found")
+    if valve["field_id"] is None:
+        raise _refused(409, "valve_has_no_field")
+    await _refuse_ungranted_farm(conn, user, valve["field_id"], "valve_not_found")
+    if valve["device_id"] is None:
+        raise _refused(409, "valve_has_no_actuator")
+    await _assert_field_visible(conn, valve["field_id"])
+    if req.tested_at > valve["now"]:
+        raise _refused(422, "valve_flow_test_in_the_future")
+    # It must have begun after the row and its last change of actuator or field: nothing says what
+    # stood there before.
+    took = timedelta(seconds=req.duration_sec)
+    if req.tested_at <= valve["created_at"] + took:
+        raise _refused(409, "valve_registered_after_test")
+    if req.tested_at <= valve["bound_since"] + took:
+        raise _refused(409, "valve_changed_since_test")
+    return await _write_event(
+        conn,
+        user,
+        kind=_FLOW,
+        event="recorded",
+        field_id=valve["field_id"],
+        subject=f"valve:{req.valve_id}",
+        tested_at=req.tested_at,
+        valve_id=req.valve_id,
+        actuator_device_id=valve["device_id"],
+        measured_volume_m3=req.measured_volume_m3,
+        measured_duration_sec=req.duration_sec,
+        instrument=req.instrument,
+    )
+
+
+async def _assert_field_visible(conn, field_id: str) -> None:
+    from api.platform_runtime import _assert_field_in_tenant
+
+    await _assert_field_in_tenant(conn, field_id)
+
+
+async def _refuse_ungranted_farm(conn, user, field_id: str, missing: str | None = None) -> None:
+    """A record is a write: farm scope on (ADR-0053), a field with no farm is the owner's to write,
+    and one of an ungranted farm answers as ``missing`` does. Nothing is asked with it off."""
+    from api.farm_scope import refuse_ungranted_field
+
+    await refuse_ungranted_field(conn, user, field_id, missing and {"error": missing})
+
+
+async def _record_field_soak(conn, user, req: FieldSoakRequest) -> str:
+    await _refuse_ungranted_farm(conn, user, req.field_id)
+    await _require_agronomist(conn, user)
+    await _assert_field_visible(conn, req.field_id)
+    return await _write_event(
+        conn,
+        user,
+        kind=_SOAK,
+        event="recorded",
+        field_id=req.field_id,
+        subject=f"field:{req.field_id}",
+        soak_sec=req.soak_sec,
+        reason=req.reason,
+    )
+
+
+async def _read_record(conn, user, record_id: str) -> CommissioningRecord:
+    row = await conn.fetchrow(_ONE_RECORD_SQL, str(user.tenant_id), record_id)
+    if row is None:
+        raise _refused(404, "commissioning_record_not_found")
+    return _presented(row)
+
+
+async def _close_record(conn, user, req, record: CommissioningRecord) -> None:
+    """Approve a flow test, or withdraw a record. Said twice it is written once."""
+    is_flow = record.record == "valve_flow_test"
+    if isinstance(req, ValveFlowApprovalRequest):
+        if not is_flow:
+            raise _refused(409, "field_soak_needs_no_approval")
+        await _require_agronomist(conn, user, recorded_by=record.recorded_by)
+        if req.content_digest != record.content_digest:
+            raise _refused(409, "commissioning_record_differs_from_the_one_shown")
+        if record.state in ("withdrawn", "valve_changed"):
+            raise _refused(409, f"commissioning_record_{record.state}")
+        event, said = "approved", {"approved_digest": req.content_digest}
+    else:
+        # Withdrawing only ever stops a run, so whoever recorded a test may take it back alone.
+        if not (is_flow and same_actor(record.recorded_by, user.user_id)):
+            await _require_agronomist(conn, user)
+        event, said = "withdrawn", {"reason": req.reason}
+    await _write_event(
+        conn,
+        user,
+        kind=_FLOW if is_flow else _SOAK,
+        event=event,
+        field_id=record.field_id,
+        subject=f"valve:{record.valve_id}" if is_flow else f"field:{record.field_id}",
+        refers_to=record.record_id,
+        **said,
+    )
+
+
+async def store_commissioning_record(user, req, idempotency_key: str | None) -> CommissioningRecord:
+    """Write one record or one decision about it, once per ``Idempotency-Key``."""
+    from api.command_store import CommandStore
+    from api.idempotency import _idem_key, _idempotent, model_digest
+    from api.platform_runtime import get_pool, tenant_connection
+
+    command_id = _idem_key(idempotency_key)
+    if not command_id:
+        raise _refused(400, "idempotency_key_required")
+    async with tenant_connection(user) as conn:
+        if await conn.fetchval(_RECORDS_MIGRATED_SQL) is not True:
+            raise _refused(503, "commissioning_records_not_migrated")
+
+        async def work() -> dict:
+            if isinstance(req, ValveFlowTestRequest):
+                record_id = await _record_valve_flow_test(conn, user, req)
+            elif isinstance(req, FieldSoakRequest):
+                record_id = await _record_field_soak(conn, user, req)
+            else:
+                record_id = req.record_id
+                record = await _read_record(conn, user, record_id)
+                missing = "commissioning_record_not_found"
+                await _refuse_ungranted_farm(conn, user, record.field_id, missing)
+                await _assert_field_visible(conn, record.field_id)
+                await _close_record(conn, user, req, record)
+            return (await _read_record(conn, user, record_id)).model_dump(mode="json")
+
+        async def as_it_is_now(stored: dict) -> dict:
+            record = await _read_record(conn, user, stored["record_id"])
+            await _assert_field_visible(conn, record.field_id)
+            return record.model_dump(mode="json")
+
+        stored = await _idempotent(
+            CommandStore(get_pool(), conn=conn),
+            command_id,
+            work,
+            command_type=f"commissioning.{req.record}",
+            actor_id=str(user.user_id),
+            tenant_id=str(user.tenant_id),
+            payload={"record": req.record},
+            # The person is part of the request: a key is no way to read somebody else's answer.
+            request_digest=model_digest(req, str(user.user_id)),
+            # Sent again after a withdrawal, an approval must not answer "in force".
+            present_replay=as_it_is_now,
+        )
+    return CommissioningRecord.model_validate(stored)

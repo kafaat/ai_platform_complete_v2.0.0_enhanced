@@ -757,15 +757,17 @@
 \i migrations/v309_weather_registration_per_tenant.sql
 \echo '═══ 306. v316_automatic_as_applied_producer.sql ═══'
 \i migrations/v316_automatic_as_applied_producer.sql
-\echo '═══ 307. v330_season_learning_refresh.sql ═══'
+\echo '═══ 307. v321_valve_flow_and_field_soak_records.sql ═══'
+\i migrations/v321_valve_flow_and_field_soak_records.sql
+\echo '═══ 308. v330_season_learning_refresh.sql ═══'
 \i migrations/v330_season_learning_refresh.sql
-\echo '═══ 308. v331_harvest_reconciliation.sql ═══'
+\echo '═══ 309. v331_harvest_reconciliation.sql ═══'
 \i migrations/v331_harvest_reconciliation.sql
-\echo '═══ 309. v332_harvest_outcome_links.sql ═══'
+\echo '═══ 310. v332_harvest_outcome_links.sql ═══'
 \i migrations/v332_harvest_outcome_links.sql
-\echo '═══ 310. v333_harvest_farm_snapshot.sql ═══'
+\echo '═══ 311. v333_harvest_farm_snapshot.sql ═══'
 \i migrations/v333_harvest_farm_snapshot.sql
-\echo '═══ 311. v240_converge_first_pass_schema.sql ═══'
+\echo '═══ 312. v240_converge_first_pass_schema.sql ═══'
 \i migrations/v240_converge_first_pass_schema.sql
-\echo '═══ 312. v206_rls_final_hardening.sql ═══'
+\echo '═══ 313. v206_rls_final_hardening.sql ═══'
 \i migrations/v206_rls_final_hardening.sql

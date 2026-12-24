@@ -158,6 +158,9 @@ def _handler(monkeypatch, response, *, connection=None):
             "json": json,
         }
     )
+    from api import farm_scope  # the real one: its switch is off, so it asks nothing
+
+    ns["farm_scope"] = farm_scope
     handler = _load(BFF, ["create_decision_execution_plan"], ns)["create_decision_execution_plan"]
     return handler, conn, entered, remote.create_execution_plan
 

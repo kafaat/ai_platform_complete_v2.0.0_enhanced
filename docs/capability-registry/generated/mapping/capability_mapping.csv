@@ -5,12 +5,12 @@ DEC-003,decision,Human approval,True,3,4,13,0,0,0,0,3,0
 DEC-004,decision,Execution request,True,5,6,6,16,5,0,0,11,0
 DEC-005,decision,Dispatch authorization,True,3,0,0,10,1,0,0,3,0
 DEC-006,decision,Execution receipt,True,1,0,0,0,0,0,0,1,0
-DEC-007,decision,Outcome recording,True,6,4,8,4,3,1,0,5,0
+DEC-007,decision,Outcome recording,True,6,4,8,4,5,1,0,5,0
 DEC-008,decision,Learning attribution,True,4,0,1,2,1,0,0,1,0
 DEC-009,decision,Model calibration,True,1,0,0,2,0,0,0,0,0
 DEC-010,decision,Model lifecycle and activation,True,5,5,93,60,15,0,0,10,1
 FM-001,farm_management,Tenant and organization management,True,6,17,2,50,12,1,0,51,0
-FM-002,farm_management,Farm registry,True,7,45,52,100,35,22,36,90,0
+FM-002,farm_management,Farm registry,True,7,45,52,100,40,22,36,92,0
 FM-003,farm_management,Field registry and boundaries,True,7,15,56,5,57,3,2,18,1
 FM-004,farm_management,Season lifecycle,True,7,35,82,74,48,19,17,76,0
 FM-005,farm_management,Crop and cultivar catalog,True,5,14,0,0,15,5,1,9,0
@@ -27,7 +27,7 @@ INT-003,irrigation,IoT and sensors,True,2,1,0,0,0,0,0,2,0
 INT-004,precision,External machinery integrations,True,5,5,9,8,12,0,0,3,0
 IRR-001,irrigation,Water source registry,True,2,0,0,14,0,0,0,1,0
 IRR-002,irrigation,Water quality samples,True,5,3,16,14,4,0,0,6,0
-IRR-003,irrigation,Field water-source binding,True,3,1,0,4,0,0,0,3,1
+IRR-003,irrigation,Field water-source binding,True,4,1,0,4,2,0,0,4,1
 IRR-004,irrigation,Water balance,True,3,3,1,0,0,0,0,2,0
 IRR-005,irrigation,Irrigation recommendation,True,4,2,2,0,12,0,0,8,0
 IRR-006,irrigation,Irrigation scheduling,True,2,0,0,0,4,0,0,5,0

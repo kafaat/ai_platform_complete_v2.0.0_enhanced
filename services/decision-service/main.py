@@ -1070,6 +1070,8 @@ async def review_candidate(
         decision_value_digest=payload.decision_value_digest,
         self_approval_acknowledged=payload.self_approval_acknowledged,
         self_approval_reason=payload.self_approval_reason,
+        # Verified above by _signed_reviewer; a header alone never counts as a signed person.
+        reviewer_signed=signed_identity(request, token_header=APPROVER_TOKEN_HEADER) is not None,
     )
     status = result.get("status")
     if status == "ok":
@@ -1441,19 +1443,27 @@ async def learning_summary(
     }
 
 
+NO_NUL = r"^[^\x00]*$"  # PostgreSQL text has no NUL: 422, not the store's 500
+
+
 @app.get("/v1/decisions")
 async def list_decisions(
-    field_id: str | None = None,
-    decision_type: str | None = None,
+    field_id: str | None = Query(None, pattern=NO_NUL),
+    decision_type: str | None = Query(None, pattern=NO_NUL),
     limit: int = Query(50, ge=1, le=200),
+    outcome_id: str | None = Query(None, pattern=NO_NUL),
     x_tenant_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
+    """``outcome_id``: only the decision that outcome is of. It is named back in the answer, so a
+    caller can tell this filter from a service that ignored it."""
     tenant = _tenant(x_tenant_id)
     if sor_enabled():
+        named = {"outcome_id": outcome_id} if outcome_id is not None else {}
         data = await list_decision_records(
-            tenant_id=tenant, field_id=field_id, decision_type=decision_type, limit=limit
+            tenant_id=tenant, field_id=field_id, decision_type=decision_type, limit=limit, **named
         )
         return {
+            **named,
             "tenant_id": tenant,
             "field_id": field_id,
             "decision_type": decision_type,

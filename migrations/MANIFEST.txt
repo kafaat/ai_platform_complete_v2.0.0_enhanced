@@ -974,6 +974,10 @@ v309_weather_registration_per_tenant.sql
 #   as_applied_irrigation_runs, and the meter_volume observation type. Additive; no new table or
 #   writer; RLS unchanged. Before v240.
 v316_automatic_as_applied_producer.sql
+# v321: measured flow of one valve and the soak an agronomist set for a field, as events in v186's
+#   commissioning tests (ADR-0060); irrigation_valves.binding_changed_at. Additive; no new table or
+#   writer; RLS unchanged. Before v240.
+v321_valve_flow_and_field_soak_records.sql
 # Field-season evidence. Apply after v227 and v281, before final RLS convergence.
 v330_season_learning_refresh.sql
 v331_harvest_reconciliation.sql

@@ -57,6 +57,7 @@ from api.field_context import (
     _latest_soil_moisture,
     _load_recommendation_policy,
     delete_field_row,
+    read_field_history,
     refuse_if_fields_have_harvest_lots,
 )
 from api.field_geometry_save_guard import sanitize_boundary_metadata, validate_boundary_for_save
@@ -120,7 +121,6 @@ from api.platform_runtime import (
     _db_unavailable,
     _emit_domain_event,
     _evaluate_field_alerts_persist,
-    _issue_tags_from_event,
     _parse_date,
     _reverse_geocode,
     _row_to_soil_test,
@@ -3483,30 +3483,9 @@ async def field_history(
             "total_events": 0,
             "note_ar": "القاعدة غير مفعّلة (DATABASE_URL) — لا تاريخ حيّ",
         }
-    out_events: list[dict] = []
     try:
         async with tenant_connection(user) as conn:
-            rows = await conn.fetch(
-                """
-                SELECT event_id, event_type, payload, occurred_at
-                FROM events
-                WHERE entity_type = 'field' AND entity_id = $1
-                ORDER BY occurred_at DESC
-                LIMIT $2
-                """,
-                field_id,
-                max(1, min(limit, 1000)),  # قصّ [1..1000]: limit≤0 يرمي/يُفرغ بلا داعٍ
-            )
-        for r in rows:
-            payload = r["payload"] if isinstance(r["payload"], dict) else {}
-            out_events.append(
-                {
-                    "event_id": str(r["event_id"]),
-                    "event_type": r["event_type"],
-                    "occurred_at": r["occurred_at"].isoformat() if r["occurred_at"] else "",
-                    "issue_tags": _issue_tags_from_event(r["event_type"], payload),
-                }
-            )
+            out_events = await read_field_history(conn, field_id, limit)
     except Exception as e:  # noqa: BLE001 — صدق: نُعلن الفشل لا نخترع تاريخاً
         return {
             "field_id": field_id,
