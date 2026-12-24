@@ -6,7 +6,7 @@
 
 - Services: **33**
 - Services with probeable endpoints: **29**
-- Planned probes: **101**
+- Planned probes: **102**
 - Valid live evidence files: **0**
 - Runtime verified services: **0**
 - Production certified services: **0**
@@ -19,7 +19,7 @@ Each evidence file must bind the tested Git SHA, immutable live runtime identity
 
 | Service | Planned probes | Evidence state |
 |---|---:|---|
-| actuator-service | 4 | not verified |
+| actuator-service | 5 | not verified |
 | agriai-engine | 4 | not verified |
 | ai_agronomist | 4 | not verified |
 | auth | 4 | not verified |

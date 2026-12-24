@@ -4836,6 +4836,10 @@
     "kind": "tests"
   },
   {
+    "path": "prometheus/tests/valves.test.yml",
+    "kind": "tests"
+  },
+  {
     "path": "scripts/ci/test_impact.py",
     "kind": "tests"
   },
@@ -11800,6 +11804,10 @@
     "kind": "database"
   },
   {
+    "path": "tests_v9/fixtures/water_ledger_upsert_before_carry.sql",
+    "kind": "database"
+  },
+  {
     "path": "tests_v9/golden_advisor/test_advisor_golden_eval.py",
     "kind": "tests"
   },
@@ -15445,6 +15453,14 @@
   },
   {
     "path": "tests_v9/test_v9_internal_tls_inventory.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_valve_alert_rules_promtool.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_valve_end_close_live_pg.py",
     "kind": "tests"
   },
   {

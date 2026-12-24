@@ -3,6 +3,7 @@ actuator-service.command,command,actuator-service,POST /v1/command,frontend,rout
 actuator-service.commands,query,actuator-service,GET /v1/commands,frontend,route,False
 actuator-service.commands.command_id,query,actuator-service,GET /v1/commands/{command_id},frontend,route,False
 actuator-service.idempotency.metrics,query,actuator-service,GET /v1/idempotency/metrics,frontend,route,False
+actuator-service.openings.unconfirmed-closes,query,actuator-service,GET /v1/openings/unconfirmed-closes,frontend,route,False
 agriai-engine.plan,command,agriai-engine,POST /v1/plan,,route,False
 agriai-engine.recommend,command,agriai-engine,POST /v1/recommend,,route,False
 agriai-engine.replay.verify,command,agriai-engine,POST /v1/replay/verify,,route,False

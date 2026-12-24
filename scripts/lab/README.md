@@ -109,29 +109,30 @@ list, the runner's reading of `ci.yml` or the test files drift apart):
 46. Yield estimate is tenant-checked (W0-11, restricted role)
 47. Actuator command delivery state and v2 device acks (v238, R-C2, restricted role)
 48. Actuator rules refuse an opening without a bounded duration (ADR-0048, restricted role)
-49. Field and Water twins read the active season (restricted role)
-50. Field-season state reads its platform sources (restricted role)
-51. Historical weather ingest and replay over HTTP (two tenants, restricted role)
-52. Drawing topology validation and save on PostGIS over HTTP (restricted role)
-53. Canonical observations store (W1-11, v286, restricted role)
-54. Install pinned nats-server for the W3-01 outbox proof
-55. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
-56. Outbox event integrity across a broker outage (F180-N01, real-PG, JetStream, restricted role)
-57. Work order creates its field task and records the close outcome (G3, real-PG)
-58. Field task on an API-created field (G3, real-PG)
-59. Field task owner authority and outbox (DATA-01, restricted role)
-60. Governed learning proposals are reviewed under RLS (G14, real-PG)
-61. Weather save refuses a point outside the field (G1, real-PG)
-62. Farm ledger deducts a named inventory batch once (G6, real-PG)
-63. Activity lifecycle on its own row (v319, restricted role)
-64. Equipment maintenance schedule (real-PG, restricted role)
-65. Feasibility from a stored hourly schedule (real-PG, restricted role)
-66. Owner-bound irrigation graph publication (real-PG, restricted role)
-67. Aquifer budget allocation (restricted role)
-68. Stored hourly schedule readers (real-PG, restricted role)
-69. Recommendation policy read rolls back to a savepoint (restricted role)
-70. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
-71. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
+49. Valves are closed at the end of an opening (ADR-0048 addendum 4, restricted role)
+50. Field and Water twins read the active season (restricted role)
+51. Field-season state reads its platform sources (restricted role)
+52. Historical weather ingest and replay over HTTP (two tenants, restricted role)
+53. Drawing topology validation and save on PostGIS over HTTP (restricted role)
+54. Canonical observations store (W1-11, v286, restricted role)
+55. Install pinned nats-server for the W3-01 outbox proof
+56. NATS outbox staging enablement on real PostgreSQL and JetStream (W3-01)
+57. Outbox event integrity across a broker outage (F180-N01, real-PG, JetStream, restricted role)
+58. Work order creates its field task and records the close outcome (G3, real-PG)
+59. Field task on an API-created field (G3, real-PG)
+60. Field task owner authority and outbox (DATA-01, restricted role)
+61. Governed learning proposals are reviewed under RLS (G14, real-PG)
+62. Weather save refuses a point outside the field (G1, real-PG)
+63. Farm ledger deducts a named inventory batch once (G6, real-PG)
+64. Activity lifecycle on its own row (v319, restricted role)
+65. Equipment maintenance schedule (real-PG, restricted role)
+66. Feasibility from a stored hourly schedule (real-PG, restricted role)
+67. Owner-bound irrigation graph publication (real-PG, restricted role)
+68. Aquifer budget allocation (restricted role)
+69. Stored hourly schedule readers (real-PG, restricted role)
+70. Recommendation policy read rolls back to a savepoint (restricted role)
+71. Knowledge Graph PostgreSQL store (coverage lane, dedicated ICU database)
+72. Advice enters a decision only with a verified audit receipt (ADR-0055, restricted role)
 
 The raster step loads `scripts.raster_pg.required_cases`, which requires all seven
 live cases without skips, failures or duplicates. It validates the JUnit path
@@ -152,11 +153,11 @@ from `pg_roles`; either of the first two true fails the run. Steps, exit codes,
 switches, suites and role flags are recorded under `ci_certification_steps` in
 `lab_evidence.json`, and the verdict is `PASS` only when all of them pass.
 
-Step 50 downloads nats-server v2.15.0 from github.com into
+Step 55 downloads nats-server v2.15.0 from github.com into
 `/tmp/sahool-nats-server-v2.15.0/` and checks the sha256 that
 `notification-rollout.yml` pins. Without network to github.com, place the release
 tarball there as `nats-server.tar.gz` first: it is used only if it matches that
-digest, otherwise the step fails (and steps 51 and 52 fail rather than skips).
+digest, otherwise the step fails (and steps 56 and 57 fail rather than skips).
 
 ## What it does not cover
 
