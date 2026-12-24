@@ -54,10 +54,31 @@ from api.soil_moisture_advisor import (
     irrigation_guidance,
     list_soil_types,
 )
+from api.water_ledger_auto import run_closed_sql
 
 router = APIRouter()
 
 _log = logging.getLogger("sahool.irrigation")
+
+
+async def _end_known_runs(conn, user, valve_id: str) -> None:
+    """Store the end of the valve's ``running`` runs that already had one (``run_closed_sql``).
+
+    Before the valve's own row changes: ``last_changed_at`` may be the only record of that end, and
+    a later CLOSE must not move it. Best effort, as :func:`_record_run_ledger`.
+    """
+    ended = run_closed_sql("i")
+    try:
+        async with conn.transaction():
+            await conn.execute(
+                f"UPDATE irrigation_runs i SET stopped_at = {ended}, status = 'completed'"
+                " WHERE i.tenant_id = $1::uuid AND i.valve_id = $2 AND i.status = 'running'"
+                f" AND {ended} IS NOT NULL",
+                str(user.tenant_id),
+                valve_id,
+            )
+    except Exception:  # noqa: BLE001 — as below
+        _log.warning("irrigation_runs known ends not stored (valve=%s)", valve_id)
 
 
 async def _record_run_ledger(conn, user, valve_id: str, field_id, req: ValveStateRequest) -> None:
@@ -195,6 +216,7 @@ async def set_valve_state(
     async with tenant_connection(user) as conn:
 
         async def _work():
+            await _end_known_runs(conn, user, valve_id)
             updated = await conn.fetchrow(
                 "UPDATE irrigation_valves SET status = $1, last_changed_at = NOW() "
                 "WHERE valve_id = $2 RETURNING valve_id, field_id, last_changed_at",

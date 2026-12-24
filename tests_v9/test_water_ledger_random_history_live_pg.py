@@ -65,6 +65,7 @@ _DAYS = 8
 _TZ = ZoneInfo("Asia/Aden")
 _MIN = dt.timedelta(minutes=1)
 _DAY = dt.timedelta(days=1)
+_KINDS = {"run", "automatic", "manual", "farm", "by_hand", "tap"}
 _NEVER = dt.datetime(9000, 1, 1, tzinfo=dt.UTC)
 _ROUNDING_MM = 0.15  # two decimals on each of the days of a history
 _REAL = dt.datetime
@@ -803,8 +804,17 @@ class Live:
 async def test_a_recorded_balance_holds_all_the_water_of_any_history(monkeypatch):
     claims = recorded = 0
     kinds: set[str] = set()
+
+    def proven() -> bool:
+        """Not true because nothing was ever claimed."""
+        return claims >= 10 * _HISTORIES and recorded >= _HISTORIES and kinds == _KINDS
+
     async with Live(monkeypatch) as live:
-        for seed in range(_FIRST_SEED, _FIRST_SEED + _HISTORIES):
+        # How much a history claims depends on its seed, so a run that claimed too little goes on
+        # with the next seeds. One that has not claimed enough after twice as many has failed.
+        for seed in range(_FIRST_SEED, _FIRST_SEED + 2 * _HISTORIES):
+            if seed >= _FIRST_SEED + _HISTORIES and (_HISTORIES < 25 or proven()):
+                break
             history = History(live, seed)
             try:
                 await history.run()
@@ -815,8 +825,4 @@ async def test_a_recorded_balance_holds_all_the_water_of_any_history(monkeypatch
                 await live.forget(history)
             claims, recorded = claims + history.claims, recorded + history.recorded
             kinds |= history.kinds
-    if _HISTORIES < 25:
-        return
-    # Not true because nothing was ever claimed.
-    assert claims >= 10 * _HISTORIES and recorded >= _HISTORIES, (claims, recorded)
-    assert kinds == {"run", "automatic", "manual", "farm", "by_hand", "tap"}, kinds
+    assert _HISTORIES < 25 or proven(), (claims, recorded, kinds)

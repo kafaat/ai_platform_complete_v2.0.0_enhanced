@@ -143,7 +143,9 @@ The first version could book the wrong water, and the same water twice, as measu
     earliest CLOSE recorded after it opened, which is the stop time of a completed run of the same
     valve opened later, or `last_changed_at` of a valve recorded closed. The water counts up to that
     moment. A run's age ends nothing: a valve still recorded open, of unknown state, or whose close
-    has no time holds, and so does a run that names no valve. Rewriting the stored rows was rejected:
+    has no time holds, and so does a run that names no valve. The next OPEN or CLOSE of the valve
+    stores that end before it changes the valve's own row, which may be its only record; a later
+    CLOSE stamps only the runs whose end was not known. Rewriting the stored rows was rejected:
     it needs a migration, and the reader can be corrected later while a rewritten time cannot. The
     rule that lets a probe reading start a day uses the same evidence.
   - **Irrigation that never stopped has no exit by entry alone.** A depletion entered while a valve is

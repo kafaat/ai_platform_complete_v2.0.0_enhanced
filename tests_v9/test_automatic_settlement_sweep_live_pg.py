@@ -3106,6 +3106,56 @@ async def test_the_water_of_an_orphan_counts_until_the_moment_that_ended_it(
     assert await _blocking(world) == held
 
 
+@pytest.mark.parametrize("settlement", ["true", "false"])
+@pytest.mark.parametrize("known_by", ["the_valve", "a_later_run"])
+@pytest.mark.parametrize(
+    "then", [("open", "closed"), ("closed",)], ids=["used_again", "closed_again"]
+)
+async def test_a_known_end_is_not_moved_by_the_next_use_of_the_valve(
+    world, monkeypatch, known_by, then, settlement
+):
+    """The valve's own row says when it closed only until it is opened or closed again."""
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED", settlement)
+    await _worker_chain(world, 8, 60.0)
+    valve, over = await _valve(world), _ago(_OLD - 60)
+    await _run_row(world, _ago(_OLD), None, volume=None, status="running", valve=valve)
+    if known_by == "a_later_run":
+        await _run_row(world, _ago(_OLD - 30), over, valve=valve)
+    await _valve_seen(world, valve, "closed", over)
+    assert await _blocking(world) == []
+    for state in then:
+        await _toggle(world, valve, state)
+        newest = (await _runs(world, valve))[-1]
+        new = [f"irrigation_run:{newest['id']}"] if "open" in then else []
+        assert await _blocking(world) == new, "its water had ended long before"
+    if new:
+        assert newest["stopped_at"] > newest["started_at"] > over, "its own end, not the old one"
+        await _person_posts(world, _today(), irrigation_mm=5.0)
+        await _worker_day(world, _today(), irrigation=5.0)
+    assert await _blocking(world) == []
+    assert await world.next_decision_status() == "recorded"
+    orphan = (await _runs(world, valve))[0]
+    assert (orphan["status"], orphan["stopped_at"]) == ("completed", over)
+
+
+async def test_the_known_ends_of_other_valves_are_left_as_they_are(world):
+    """Also for a role that bypasses row-level security."""
+    from types import SimpleNamespace
+
+    from api.routers.irrigation import _end_known_runs
+
+    used, other = await _valve(world), await _valve(world)
+    for valve, tenant in ((used, world.other), (other, world.tenant)):
+        await _run_row(world, _ago(90), None, status="running", valve=valve, tenant=tenant)
+        await _run_row(world, _ago(60), _ago(30), valve=valve, tenant=tenant)
+    await _end_known_runs(world.admin, SimpleNamespace(tenant_id=world.tenant), used)
+    for valve in (used, other):
+        assert (await _runs(world, valve))[0]["status"] == "running"
+    await _end_known_runs(world.admin, SimpleNamespace(tenant_id=world.tenant), other)
+    ended, later = await _runs(world, other)
+    assert (ended["status"], ended["stopped_at"]) == ("completed", later["stopped_at"])
+
+
 async def test_an_orphan_that_ended_lets_a_reading_start_the_day_again(world):
     from api import water_ledger_inputs as inputs
 
@@ -3162,3 +3212,50 @@ async def test_a_day_made_drier_behind_a_skipped_day_leaves_no_upper_bound(
     assert await world.next_decision_status() == ("recorded" if exact else "inherited_unknown")
     await _person_posts(world, _today(), depletion_mm=10.0)
     assert await world.next_decision_status() is None and await _blocking(world) == []
+
+
+async def test_two_people_correcting_one_day_do_not_miss_which_way_it_went(world, monkeypatch):
+    """One reads 2 mm and is about to write 5. Another's 12 mm must not come between the two:
+    12 to 5 is drier, and the first would have called it more water."""
+    from api.routers import water_ledger as route
+
+    await _worker_chain(world, 8, 60.0)
+    await world.admin.execute(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _days_ago(2),
+    )
+    await _set_day(world, _days_ago(4), irrigation_mm=2.0)
+    await _set_day(world, _days_ago(1), decision="auto:missing_days_consumption_estimated")
+    real, has_read, may_write = route.day_before_entry, asyncio.Event(), asyncio.Event()
+
+    async def pauses_after_reading(conn, **kwargs):
+        before = await real(conn, **kwargs)
+        if not has_read.is_set():
+            has_read.set()
+            await may_write.wait()
+        return before
+
+    monkeypatch.setattr(route, "day_before_entry", pauses_after_reading)
+    first = asyncio.create_task(_person_posts(world, _days_ago(4), irrigation_mm=5.0))
+    await asyncio.wait_for(has_read.wait(), 10)
+    second = asyncio.create_task(_person_posts(world, _days_ago(4), irrigation_mm=12.0))
+    waits = "SELECT count(*) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0"
+    waits += " AND datname = current_database()"
+    try:
+        for _ in range(200):
+            if second.done() or await world.admin.fetchval(waits):
+                break
+            await asyncio.sleep(0.05)
+        assert not second.done(), "written between the first one's read and its write"
+    finally:
+        may_write.set()
+        await asyncio.gather(first, second)
+    day, after = await world.admin.fetch(
+        "SELECT irrigation_mm, decision FROM water_ledger WHERE field_id = $1"
+        " AND ledger_date = ANY($2::date[]) ORDER BY ledger_date",
+        world.field_id,
+        [_days_ago(4), _days_ago(1)],
+    )
+    assert day["irrigation_mm"] == 12.0
+    assert after["decision"].endswith(";irrigation_unknown_inherited"), after["decision"]
