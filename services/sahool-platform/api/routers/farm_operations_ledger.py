@@ -418,13 +418,12 @@ async def farm_ledger_summary(
 async def _write_harvest_receipt(conn, scope, user_id, action, sale, amount):
     """Use the same locked field-season transaction as the verified custody proof."""
     _require_enabled()
-    tenant_id, field_id, season_id = scope
-    eid = action.custody_event_id
+    (tenant_id, field_id, season_id), eid = scope, action.custody_event_id
     if isinstance(action, Reversal):
         return await conn.fetchval(
             """UPDATE farm_revenue_records SET harvest_reversed_amount=amount, amount=0,
-                  harvest_reversal_ref=$3,harvest_reversed_at=now(),harvest_reversed_by=$4,
-                  harvest_reversal_reason=$5
+                  harvest_reversal_ref=$3, harvest_reversal_reason=$5,
+                  harvest_reversed_at=now(), harvest_reversed_by=$4
                WHERE tenant_id=$1::uuid AND custody_event_id=$2 AND harvest_reversal_ref IS NULL
                  AND field_id=$6 AND season_id=$7 RETURNING revenue_id""",
             tenant_id,
@@ -937,8 +936,7 @@ async def get_economic_state(
         "currency": cur,
         **coverage,
         "economic_state": {
-            **state.__dict__,
-            **({"profitability_status": None} if income.outside else {}),  # not the whole season
+            **income.verdict(state.__dict__),
             "recommendations": [r.__dict__ for r in state.recommendations],
         },
     }

@@ -324,6 +324,10 @@ class SeasonIncome:
             currency=self.currency,
         )
 
+    def verdict(self, state: dict) -> dict:
+        """No profit or loss is stated while money of the season is outside the margin."""
+        return {**state, "profitability_status": None} if self.outside else state
+
     @property
     def metadata(self):
         book = {"farm_book": {"included_in_profitability": False, "totals": self.outside}}
