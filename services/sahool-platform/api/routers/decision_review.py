@@ -369,7 +369,7 @@ async def create_authorized_execution_request(
     """WX-10.11a thin BFF; persists one queued task/equipment execution request.
 
     ADR-0058: behind its flag, a well field's opening command first holds its aquifer water."""
-    from api.irrigation_automatic_reservation import execute_dispatch_authorization
+    from api.irrigation_automatic_reservation import execute_dispatch_authorization, request_state
 
     await refuse_opening_on_blocked_water(req, user)
     result = await execute_dispatch_authorization(
@@ -384,7 +384,7 @@ async def create_authorized_execution_request(
         target_type=req.target_type,
         target_id=req.target_id,
         operation_type=req.operation_type,
-        execution_state="queued",
+        execution_state=request_state(result),
         requested_by=user.user_id,
         required=("execution_request_id", "requested_at"),
         proof_name="execution request",
@@ -398,7 +398,7 @@ async def create_authorized_execution_request(
         "target_type": result["target_type"],
         "target_id": result["target_id"],
         "operation_type": result["operation_type"],
-        "state": "queued",
+        "state": result["execution_state"],
         "replay": bool(result.get("replay", False)),
         "requested_at": result["requested_at"],
         **({"water_reservation": held} if (held := result.get("water_reservation")) else {}),

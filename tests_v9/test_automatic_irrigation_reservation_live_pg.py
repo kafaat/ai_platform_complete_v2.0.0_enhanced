@@ -67,6 +67,7 @@ class Owner:
         self.reading = asyncio.Lock()
         self.one_at_a_time = True  # False when a test runs two executes at once
         self.lose_answer = False  # the request is created, the answer never arrives
+        self.progress = "queued"  # where a stored request has got to, as a replay reports it
 
     def authorize(self, field, *, mm: float | None = 30, tenant=None, **plan) -> str:
         now = datetime.now(UTC)
@@ -82,6 +83,7 @@ class Owner:
             "planned_end": (now + 5 * HOUR).isoformat(),
             "field_id": field,
             "season_id": "season-1",
+            "decided_at": now.isoformat(),
             "target_zone_ids": [field],
             "required_resources": [{"target_id": "valve-1"}],
             "constraints": {} if mm is None else {"max_irrigation_mm": mm},
@@ -144,7 +146,7 @@ class Owner:
                     "operation_type",
                 )
             },
-            "execution_state": "queued",
+            "execution_state": self.progress,
             "requested_by": requested_by,
             "requested_at": datetime.now(UTC).isoformat(),
             "replay": replay,
@@ -280,14 +282,15 @@ class Run:
         return self
 
     async def command(self, verb, at, state):
+        state, _, reason = state.partition(":")
         command_id = f"cmd-{uuid4().hex[:12]}"
         plan_id = self.ctx["owner"].plans[self.authorization]["execution_plan_id"]
         inserted = state if state in ("queued", "publish_failed", "simulated") else "published"
         await self.ctx["admin"].execute(
             "INSERT INTO device_commands_log (tenant_id, device_id, command, payload, status,"
-            " triggered_by, command_id, delivery_state, queued_at, published_at, ack_deadline)"
-            " VALUES ($1, $2, $3, $4::jsonb, 'x', 'decision_dispatch', $5, $6, $7::timestamptz,"
-            " $7::timestamptz, $7::timestamptz + interval '2 minutes')",
+            " triggered_by, command_id, delivery_state, queued_at, published_at, ack_deadline,"
+            " delivery_reason) VALUES ($1, $2, $3, $4::jsonb, 'x', 'decision_dispatch', $5, $6,"
+            " $7::timestamptz, $7::timestamptz, $7::timestamptz + interval '2 minutes', $8)",
             self.ctx["tenant"],
             self.actuator,
             verb,
@@ -295,6 +298,7 @@ class Run:
             command_id,
             inserted,
             at,
+            reason or None,
         )
         if state != inserted:
             await self.ctx["admin"].execute(
@@ -648,6 +652,38 @@ async def test_a_lost_answer_is_replayed_and_never_reserves_twice(auto):
         "execution_request_already_exists",
     )
     assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+@pytest.mark.parametrize("flag", ["true", "false"])
+@pytest.mark.parametrize("progress", ["delivering", "accepted", "failed"])
+async def test_a_replay_after_dispatch_reports_the_one_request_there_is(
+    auto, monkeypatch, progress, flag
+):
+    """The first answer was lost and the actuator took the request before the caller came back."""
+    ctx = auto
+    monkeypatch.setenv(FLAG, flag)
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    ctx["owner"].lose_answer = True
+    assert (await _refused(ctx, authorization))[0] == 503
+    ctx["owner"].lose_answer, ctx["owner"].progress = False, progress
+    for _ in range(2):
+        out = await _execute(ctx, authorization)
+        assert (out["state"], out["replay"]) == (progress, True)
+        assert out["execution_request_id"] == ctx["owner"].requests[authorization]["id"]
+    assert len(ctx["owner"].requests) == 1
+    held = ["reserved", "reserved"] if flag == "true" else []
+    assert await _states(ctx, authorization) == held
+
+
+async def test_a_new_request_that_is_not_queued_is_no_proof(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    ctx["owner"].progress = "accepted"
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    assert (await _refused(ctx, authorization))[0] == 503
+    ctx["owner"].progress = "cancelled"  # a replay in a state decision-service does not have
+    assert (await _refused(ctx, authorization))[0] == 503
 
 
 async def test_two_concurrent_executes_hold_one_reservation(auto):
@@ -1232,7 +1268,10 @@ async def test_a_weaker_estimate_after_the_meter_settled_is_named_not_counted(au
 
 
 # ── proven never to have run ─────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("state", ["simulated", "device_rejected"])
+NOT_SENT = "publish_failed:not_handed_to_broker"
+
+
+@pytest.mark.parametrize("state", ["simulated", "device_rejected", NOT_SENT])
 async def test_a_command_proven_never_to_have_run_returns_its_water(auto, state):
     ctx = auto
     await _budget(ctx, "1000")
@@ -1243,7 +1282,19 @@ async def test_a_command_proven_never_to_have_run_returns_its_water(auto, state)
     assert (await _balance(ctx))[1] == 0
 
 
-@pytest.mark.parametrize("state", ["queued", "published", "publish_failed", "expired"])
+@pytest.mark.parametrize(
+    "state",
+    [
+        "queued",
+        "queued:publish_outcome_unknown",
+        "published",
+        "publish_failed",  # an older actuator: the message may have reached the broker
+        "publish_failed:something_else",
+        "expired",
+        "expired:publication_unconfirmed",
+        "expired:no_device_ack_before_deadline",
+    ],
+)
 async def test_a_command_not_proven_unrun_keeps_its_water(auto, state):
     ctx = auto
     await _budget(ctx, "1000")
@@ -1262,6 +1313,36 @@ async def test_proven_unused_water_is_freed_for_the_next_field_without_an_operat
     await Run(ctx, unused).start("device_rejected", close=False)
     assert (await _execute(ctx, ctx["owner"].authorize(ctx["f2"])))["state"] == "queued"
     assert await _states(ctx, unused) == ["cancelled", "cancelled"]
+
+
+async def test_an_end_of_opening_close_is_neither_a_run_nor_a_doubt_about_one(auto):
+    """The CLOSE queued with every OPEN (ADR-0048), and the one asked for again, open nothing."""
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start(NOT_SENT, close=False)
+    for state, status, command_id in (
+        ("queued", "queued", "cmd-end"),
+        (None, "close_asked_again", None),
+    ):
+        await ctx["admin"].execute(
+            "INSERT INTO device_commands_log (tenant_id, device_id, command, payload, status,"
+            " triggered_by, command_id, delivery_state, queued_at, ack_deadline) VALUES ($1, $2,"
+            " 'close', $3::jsonb, $4, 'open_end', $5, $6, now(), now() + interval '1 hour')",
+            ctx["tenant"],
+            run.actuator,
+            json.dumps(
+                {
+                    "ends_command_id": run.open_id,
+                    "execution_plan_id": ctx["owner"].plans[authorization]["execution_plan_id"],
+                }
+            ),
+            status,
+            command_id and f"{command_id}-{uuid4().hex}",
+            state,
+        )
+    assert (await run.record())["water_reservation"]["status"] == "released_never_ran"
+    assert await _states(ctx, authorization) == ["cancelled", "cancelled"]
 
 
 async def test_a_second_open_of_the_plan_is_no_proof_that_nothing_ran(auto):
@@ -1297,6 +1378,194 @@ async def test_use_without_any_reservation_leaves_less_for_the_next_field(auto, 
     assert (await _execute(ctx, ctx["owner"].authorize(ctx["f2"], mm=9)))["state"] == "queued"
     monkeypatch.setenv(FLAG, "false")  # off: planning reads what it read before
     assert (await _balance(ctx))[2] > 800
+
+
+async def _well_graph(ctx, field="f1", *, days_ago=1, source="source"):
+    """The season's capability graph names a well, and no assignment row does."""
+    async with ctx["admin"].transaction():
+        await ctx["admin"].execute("SET LOCAL session_replication_role = replica")
+        await ctx["admin"].execute(
+            "INSERT INTO canonical_irrigation_capability_graphs (capability_id, tenant_id,"
+            " project_id, field_id, season_id, well_id, pump_id, machine_id, controller_id,"
+            " energy_system_id, status, maximum_flow_lps, maximum_daily_depth_mm,"
+            " maximum_safe_depth_mm_event, terminal_pressure_bar, capability_digest, payload,"
+            " created_at) SELECT 'cert-graph-' || gen_random_uuid(), $1, $2, $3, 'season-1',"
+            " COALESCE((SELECT w.id FROM irrigation_wells w WHERE w.tenant_id = $1"
+            " AND w.water_source_id = $4 LIMIT 1), gen_random_uuid()), gen_random_uuid(), gen_random_uuid(),"
+            " gen_random_uuid(), gen_random_uuid(), 'verified', 1, 1, 1, 1, repeat('a', 64), '{}',"
+            " now() - make_interval(days => $5)",
+            ctx["tenant"],
+            ctx["project"],
+            ctx[field],
+            ctx[source],
+            days_ago,
+        )
+
+
+async def test_a_well_known_only_from_the_seasons_graph_counts_too(auto, monkeypatch):
+    """The gate calls it a well field by that graph, so its use may not count nowhere."""
+    ctx = auto
+    await _budget(ctx, "1000")
+    await ctx["admin"].execute(
+        "DELETE FROM field_irrigation_source_assignments WHERE tenant_id = $1 AND field_id = $2",
+        ctx["tenant"],
+        ctx["f1"],
+    )
+    await _well_graph(ctx)
+    run = await _unreserved(ctx, monkeypatch, 800)
+    for _ in range(2):
+        water = (await run.record())["water_reservation"]
+        assert water["counted_on_aquifers"] == {AQUIFER: "800"}
+        assert (await _balance(ctx))[2] == 200
+    assert (await _refused(ctx, ctx["owner"].authorize(ctx["f2"], mm=45)))[0] == 409  # 900 m3
+    # An assignment says more than the graph, and only the newest graph speaks.
+    await _assign(ctx, "f1", ctx["other_source"], since=2 * HOUR)
+    assert (await _balance(ctx))[2] == 1000
+    await ctx["admin"].execute(
+        "DELETE FROM field_irrigation_source_assignments WHERE tenant_id = $1 AND field_id = $2",
+        ctx["tenant"],
+        ctx["f1"],
+    )
+    assert (await _balance(ctx))[2] == 200
+    await _well_graph(ctx, days_ago=0, source="other_source")
+    assert (await _balance(ctx))[2] == 1000
+
+
+async def test_an_assignment_renewed_during_the_run_counts_it_once(auto, monkeypatch):
+    ctx = auto
+    await _budget(ctx, "1000")
+    run = await _unreserved(ctx, monkeypatch, 800)
+    await ctx["admin"].execute(  # opened 20, closed 5 minutes ago: the same well, two rows
+        "UPDATE field_irrigation_source_assignments SET valid_to = $3"
+        " WHERE tenant_id = $1 AND field_id = $2",
+        ctx["tenant"],
+        ctx["f1"],
+        run.opened + 5 * MINUTE,
+    )
+    await _assign(ctx, "f1", ctx["source"], since=datetime.now(UTC) - run.opened - 5 * MINUTE)
+    assert (await run.record())["water_reservation"]["counted_on_aquifers"] == {AQUIFER: "800"}
+    assert (await _balance(ctx))[2] == 200
+
+
+async def test_an_unreserved_run_with_an_unproven_zero_counts_as_planned(auto, monkeypatch):
+    ctx = auto
+    await _budget(ctx, "1000")
+    run = await _unreserved(ctx, monkeypatch)
+    await _flow(run, *((minute, 0.0) for minute in range(16)))
+    assert (await run.record())["volume_quality"] == "derived_flow_time"
+    assert (await _balance(ctx))[2] == 400  # 600 planned
+
+
+async def test_an_unreserved_run_does_not_count_in_a_period_it_did_not_open_in(auto, monkeypatch):
+    """The well's first budget began after the valve had opened: that period owes nothing."""
+    ctx = auto
+    run = await _unreserved(ctx, monkeypatch, 800)
+    period = (run.opened + 5 * MINUTE, run.opened + 24 * HOUR)
+    await _insert_budget(
+        ctx["app"],
+        ctx,
+        share="1000",
+        kind="approved",
+        aquifer=AQUIFER,
+        authority=AUTHORITY,
+        valid_from=period[0],
+        valid_to=period[1],
+        period=period,
+    )
+    assert (await run.record())["water_reservation"]["counted_on_aquifers"] == {}
+    assert (await _balance(ctx))[2] == 1000
+
+
+# ── one dose per field and deficit (ADR-0060 can seal two runs for it) ───────────────────────
+HELD = (409, "AQUIFER_FIELD_WATER_ALREADY_HELD")
+STALE = (409, "AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED")
+
+
+def _later() -> str:
+    """A decision made after what is on record now (and past the clocks' tolerance)."""
+    return (datetime.now(UTC) + 2 * MINUTE).isoformat()
+
+
+async def test_two_runs_for_one_deficit_give_one_dose(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    first, second = (ctx["owner"].authorize(ctx["f1"]) for _ in range(2))
+    await _execute(ctx, first)
+    assert await _refused(ctx, second) == HELD
+    assert await _refused(ctx, ctx["owner"].authorize(ctx["f1"], decided_at=_later())) == HELD
+    run = await Run(ctx, first).start()
+    await run.metered(550)
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    assert await _refused(ctx, second) == STALE  # it still answers the deficit already watered
+    assert await _rows(ctx, second) == [] and len(ctx["owner"].requests) == 1
+    assert (await _balance(ctx))[:2] == (550, 0)
+    # Another field, and a decision that could read this run, are not held back.
+    assert (await _execute(ctx, ctx["owner"].authorize(ctx["f2"])))["state"] == "queued"
+    fresh = ctx["owner"].authorize(ctx["f1"], decided_at=_later())
+    assert (await _execute(ctx, fresh))["state"] == "queued"
+
+
+async def test_two_runs_for_one_deficit_at_once_give_one_dose(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    ctx["owner"].one_at_a_time = False
+    for _ in range(3):
+        pair = [ctx["owner"].authorize(ctx["f1"], decided_at=_later()) for _ in range(2)]
+        results = await asyncio.gather(*(_execute(ctx, a) for a in pair), return_exceptions=True)
+        refused = [r for r in results if isinstance(r, HTTPException)]
+        assert [(r.status_code, r.detail) for r in refused] == [HELD], results
+        winner = pair[1 - results.index(refused[0])]
+        run = await Run(ctx, winner).start(NOT_SENT, close=False)  # returns the water
+        await run.record()
+        assert await _states(ctx, winner) == ["cancelled", "cancelled"]
+
+
+async def test_a_run_proven_not_to_have_watered_is_no_dose(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    first, second, third = (ctx["owner"].authorize(ctx["f1"]) for _ in range(3))
+    await _execute(ctx, first)
+    await Run(ctx, first).start("simulated", close=False)
+    await _execute(ctx, second)  # the first command never opened anything
+    run = await Run(ctx, second).start()
+    await run.metered(0)
+    await run.record()
+    assert (await _execute(ctx, third))["state"] == "queued"  # a totalizer proved zero
+
+
+async def test_a_run_nobody_measured_stops_only_what_was_decided_before_it(auto):
+    """Its water stays held against the share; the field is not blocked for good."""
+    ctx = auto
+    await _budget(ctx, "2500")
+    first, second = (ctx["owner"].authorize(ctx["f1"]) for _ in range(2))
+    await _execute(ctx, first)
+    run = await Run(ctx, first).start()
+    assert (await run.record())["water_reservation"]["status"] == "provisional_unconfirmed"
+    assert await _refused(ctx, second) == STALE
+    window = {
+        "planned_start": (datetime.now(UTC) + 6 * HOUR).isoformat(),  # the first one's is taken
+        "planned_end": (datetime.now(UTC) + 9 * HOUR).isoformat(),
+    }
+    await _execute(ctx, ctx["owner"].authorize(ctx["f1"], decided_at=_later(), **window))
+    assert await _states(ctx, first) == ["active", "active"]
+
+
+async def test_a_run_made_without_a_reservation_is_a_dose_too(auto, monkeypatch):
+    ctx = auto
+    await _budget(ctx, "2500")
+    second = ctx["owner"].authorize(ctx["f1"])
+    await (await _unreserved(ctx, monkeypatch, 500)).record()
+    assert await _refused(ctx, second) == STALE
+    assert (await _execute(ctx, ctx["owner"].authorize(ctx["f1"], decided_at=_later())))["state"]
+
+
+async def test_a_plan_that_does_not_say_when_it_was_decided_is_refused(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    for value in (None, "yesterday"):
+        authorization = ctx["owner"].authorize(ctx["f1"], decided_at=value)
+        assert await _refused(ctx, authorization) == (503, "AQUIFER_PLAN_STATE_INCOMPLETE")
+        assert await _rows(ctx, authorization) == []
 
 
 async def test_an_unreserved_run_counts_as_planned_until_it_is_measured(auto, monkeypatch):

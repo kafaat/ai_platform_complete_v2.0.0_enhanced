@@ -2431,7 +2431,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
                        p.decision_value_digest AS plan_decision_value_digest,
                        p.target_zone_ids, p.required_resources, p.constraints,
                        d.review_state, d.decision_value_digest AS current_decision_value_digest,
-                       d.field_id,
+                       d.field_id, d.created_at AS decided_at,
                        COALESCE(d.season_id, d.decision_value->>'season_id') AS season_id,
                        a.dispatch_authorization_id, a.authorized_at,
                        x.execution_request_id, x.target_type, x.target_id, x.command_payload
@@ -2477,6 +2477,7 @@ async def get_execution_plan_state(*, tenant_id: str, execution_plan_id: str) ->
         "current_decision_value_digest": row["current_decision_value_digest"],
         "bound": bound,
         "field_id": row["field_id"],
+        "decided_at": _iso(row["decided_at"]),
         "season_id": row["season_id"],
         "target_zone_ids": _jsonish(row["target_zone_ids"]) or [],
         "required_resources": _jsonish(row["required_resources"]) or [],

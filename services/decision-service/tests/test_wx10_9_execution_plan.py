@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -335,6 +336,8 @@ def test_plan_state_says_what_was_approved_and_what_was_dispatched():
     assert state["required_resources"] == [{"type": "water"}]
     assert state["constraints"] == {"max_mm": 20}
     assert "field_id" in state and "season_id" in state
+    # When the decision was made: a reservation refuses one made before the field's last run was known.
+    assert datetime.fromisoformat(state["decided_at"]) <= datetime.now(UTC)
     assert state["dispatch_authorization_id"] is None and state["authorized_at"] is None
     assert state["execution_request"] is None
 

@@ -65,6 +65,17 @@ class WellWorld(World):
         )
         return [dict(row) for row in rows]
 
+    async def key_of(self, authorization) -> str:
+        conn = await asyncpg.connect(self.decision_dsn)
+        try:
+            return await conn.fetchval(
+                "SELECT idempotency_key FROM decision_execution_requests"
+                " WHERE dispatch_authorization_id = $1",
+                authorization,
+            )
+        finally:
+            await conn.close()
+
     async def states(self, req) -> list[str]:
         return sorted(row["state"] for row in await self.reservations(req))
 
@@ -329,6 +340,121 @@ async def test_the_real_owner_refuses_and_the_water_returns(well):
         well.ctx["tenant"],
     )
     assert [row["state"] for row in rows] == ["cancelled", "cancelled"]
+
+
+async def _again(well, req, duration=1800):
+    """The same execute body once more, as a caller whose first answer was lost sends it."""
+    from api.routers import decision_review as route
+
+    authorization = req["authorization_id"]
+    body = {
+        "dispatch_authorization_id": authorization,
+        "execution_plan_id": req["plan_id"],
+        "decision_id": req["decision_id"],
+        "target_type": "equipment",
+        "target_id": req["device"],
+        "operation_type": "irrigation",
+        "command_payload": {
+            "device_id": req["device"],
+            "command": "open",
+            "field_id": well.field_id,
+            "payload": {"execution_plan_id": req["plan_id"], "duration_sec": duration},
+        },
+        "idempotency_key": await well.key_of(authorization),
+    }
+    return await route.create_authorized_execution_request(
+        authorization, route.ExecutionRequest(**body), user=well._user()
+    )
+
+
+@pytest.mark.parametrize("flag", ["true", "false"])
+async def test_an_execute_replayed_after_dispatch_is_the_same_one_command(well, monkeypatch, flag):
+    """The real owner, before and after the actuator took the request, and after the run settled."""
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RESERVATION_ENABLED", flag)
+    await _budget(well.ctx, "1000")
+    opened = _ago(60)
+    run = await well.request("open", start=opened)
+    before = await _again(well, run)
+    assert (before["state"], before["replay"]) == ("queued", True)
+    assert await well.dispatch() == 1
+    held = ["reserved", "reserved"] if flag == "true" else []
+    for _ in range(2):
+        after = await _again(well, run)
+        assert (after["state"], after["replay"]) == ("accepted", True)
+        assert after["execution_request_id"] == run["command_id"]
+        assert await well.states(run) == held
+    assert await well.dispatch() == 0
+    await well.device_ack(run, opened)
+    await well.act("close", opened + 20 * MIN)
+    await well.metered(opened - 2 * MIN, opened + 22 * MIN, 80.0)
+    await well.sweep()
+    assert (await _again(well, run))["state"] == "accepted"
+    assert await well.dispatch() == 0
+    opens = "SELECT count(*) FROM device_commands_log WHERE command = 'open' AND tenant_id = $1"
+    assert await well.admin.fetchval(opens, well.ctx["tenant"]) == 1
+    assert await well.states(run) == (["released", "released"] if flag == "true" else [])
+    if flag == "true":
+        assert await _balance(well.ctx) == (80, 0, 920)
+
+
+async def test_two_runs_approved_for_one_deficit_water_the_field_once(well):
+    """With the real owner: the second decision was made before the first run was on record."""
+    await _budget(well.ctx, "1000")
+    opened = _ago(60)
+    first = await well.request("open", start=opened)
+    with pytest.raises(HTTPException) as err:
+        await well.request("open", start=opened)
+    assert (err.value.status_code, err.value.detail) == (409, "AQUIFER_FIELD_WATER_ALREADY_HELD")
+    assert await well.dispatch() == 1
+    await well.device_ack(first, opened)
+    await well.act("close", opened + 20 * MIN)
+    await well.metered(opened - 2 * MIN, opened + 22 * MIN, 80.0)
+    await well.sweep()
+    with pytest.raises(HTTPException) as err:  # decided within the clocks' tolerance of the record
+        await well.request("open")
+    assert err.value.detail == "AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED"
+    assert await well.dispatch() == 0
+    assert await _balance(well.ctx) == (80, 0, 920)
+
+
+async def test_a_run_ended_by_its_end_of_opening_close_settles_once(well):
+    """ADR-0048: the actuator closes the valve itself, and that CLOSE belongs to no plan."""
+    await _budget(well.ctx, "1000")
+    opened = _ago(60)
+    run = await well.act("open", opened)
+    for state, acked, status in (
+        ("device_acked", opened + 20 * MIN, "sent"),
+        (None, None, "close_asked_again"),
+    ):
+        await well.raw_command(
+            "close", opened + 20 * MIN, state, acked, status=status, triggered_by="open_end"
+        )
+    waiting = _one(await well.sweep(), run)["water_reservation"]
+    assert waiting["status"] == "provisional_unconfirmed" and waiting["reservation_held"] is True
+    assert await well.states(run) == ["active", "active"]
+    await well.metered(opened - 2 * MIN, opened + 22 * MIN, 80.0)
+    assert _one(await well.sweep(), run)["water_reservation"]["status"] == "settled"
+    await well.sweep()
+    assert len(await well.booked(run)) == 1
+    assert await _balance(well.ctx) == (80, 0, 920)
+
+
+async def test_a_refused_reading_after_an_unreserved_run_was_booked_counts_nowhere(
+    well, monkeypatch
+):
+    flag = "AUTOMATIC_IRRIGATION_RESERVATION_ENABLED"
+    await _budget(well.ctx, "1000")
+    await well.capability(50.0)
+    opened = _ago(60)
+    monkeypatch.setenv(flag, "false")
+    run, _ = await well.irrigate(opened)
+    monkeypatch.setenv(flag, "true")
+    await well.flow(opened)
+    await well.sweep()
+    left = (await _balance(well.ctx))[2]
+    await well.metered(opened - 2 * MIN, opened + 22 * MIN, 5000.0)  # above the hardware limit
+    await well.sweep()
+    assert 989 < left < 991 and (await _balance(well.ctx))[2] == left
 
 
 # ── evidence the sweep refuses (ADR-0049): the water stays held, named and counted ──────────

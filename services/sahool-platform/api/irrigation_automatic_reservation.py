@@ -70,8 +70,9 @@ _INCONCLUSIVE_CLIENT_CODES = frozenset({408, 425, 429})
 _REQUEST_EXISTS_REASON = "execution_request_already_exists"
 # decision-service refuses a request after the plan's window; allow for the two clocks.
 _PLAN_CLOCK_SKEW = timedelta(seconds=60)
-# Terminal delivery states in which the device never opened. ``publish_failed`` is not one: the
-# publish may have reached the broker before its acknowledgement was lost.
+# Terminal delivery states in which the device never opened. ``publish_failed`` alone is not one: an
+# older actuator wrote it when the message may have reached the broker. With the reason
+# ``not_handed_to_broker`` it is (``_NEVER_RAN_SQL``): nothing was sent, and it is never sent again.
 _NEVER_RAN_DELIVERY_STATES = ("simulated", "device_rejected")
 
 _LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
@@ -134,14 +135,50 @@ SELECT DISTINCT r.execution_ref_id
        SELECT 1 FROM device_commands_log l
         WHERE l.tenant_id = r.tenant_id AND l.triggered_by = 'decision_dispatch'
           AND l.payload ->> 'execution_plan_id' = e.payload ->> 'execution_plan_id'
-          AND lower(btrim(l.command)) = ANY($2::text[]) AND l.delivery_state = ANY($3::text[]))
+          AND lower(btrim(l.command)) = ANY($2::text[])
+          AND (l.delivery_state = ANY($3::text[])
+               OR (l.delivery_state = 'publish_failed'
+                   AND l.delivery_reason = 'not_handed_to_broker')))
    AND NOT EXISTS (
        SELECT 1 FROM device_commands_log l
         WHERE l.tenant_id = r.tenant_id
           AND l.payload ->> 'execution_plan_id' = e.payload ->> 'execution_plan_id'
           AND lower(btrim(l.command)) = ANY($2::text[])
-          AND NOT COALESCE(l.delivery_state = ANY($3::text[]), false))
+          AND NOT COALESCE((l.delivery_state = ANY($3::text[])
+               OR (l.delivery_state = 'publish_failed'
+                   AND l.delivery_reason = 'not_handed_to_broker')), false))
  ORDER BY r.execution_ref_id
+"""
+# Would this command water a field twice for one deficit? (ADR-0058 §9.) Two plans are never proven
+# to answer different deficits, so what is asked is whether the decision could have known about the
+# field's other automatic irrigation. Returns that irrigation's authorization and why it stops this
+# one: water held for an opening nobody has recorded, or a run recorded, booked or still open after
+# the decision was made. A run whose meter proved that nothing flowed is no dose.
+_OTHER_DOSE_SQL = """
+SELECT r.execution_ref_id AS other, true AS unrecorded
+  FROM irrigation_resource_reservations r
+  JOIN irrigation_resource_reservation_events e
+    ON e.tenant_id = r.tenant_id AND e.reservation_id = r.reservation_id
+   AND e.event_type = 'reserved' AND e.payload ->> 'attempt_state' = 'requested'
+ WHERE r.tenant_id = $1 AND r.execution_ref_type = 'execution_request' AND r.state = 'reserved'
+   AND r.execution_ref_id <> $3 AND e.payload ->> 'field_id' = $2
+UNION ALL
+SELECT r.authorization_id, false
+  FROM as_applied_irrigation_runs r
+  JOIN LATERAL (
+       SELECT min(c.observed_at) FILTER (WHERE c.state = 'running') AS opened,
+              max(c.observed_at) FILTER (WHERE c.state = 'completed') AS closed
+         FROM as_applied_irrigation_receipts c
+        WHERE c.tenant_id = r.tenant_id AND c.run_id = r.id) o ON o.opened IS NOT NULL
+  LEFT JOIN irrigation_water_ledger_reconciliations w
+    ON w.tenant_id = r.tenant_id AND w.run_id = r.id
+ WHERE r.tenant_id = $1 AND r.field_id = $2 AND r.application_profile = 'fixed_block_valve'
+   AND r.authorization_id <> $3
+   AND GREATEST(r.created_at, w.created_at, w.reconciled_at,
+                COALESCE(o.closed, r.planned_end_at)) > $4
+   AND NOT COALESCE(w.applied_volume_m3 = 0
+                    AND w.payload ->> 'volume_quality' = 'measured_meter', false)
+ ORDER BY 2 DESC, 1 LIMIT 1
 """
 # The attempt event sits on the charged row, so this names the water one plan still holds.
 _HELD_FOR_PLAN_SQL = """
@@ -185,7 +222,9 @@ SELECT EXISTS (SELECT 1 FROM field_irrigation_source_assignments a
 # Runs that opened with no reservation ever made (the flag was off): their own as-applied record is
 # the only record, so it is read where it is instead of being copied. One row per run and aquifer
 # the field drew on while the valve was open. An accepted figure counts, or a later meter reading
-# above it; until there is one, or when zero is not proven, the planned volume does.
+# above it; until there is one, or when zero is not proven, the planned volume does. A field no
+# assignment ties to a well then draws on the well its season's capability graph names, which is
+# how ``aquifer_allocation_blocker`` decides that it is a well field.
 _UNRESERVED_USE_SQL = """
 SELECT DISTINCT u.id, b.shared_resource_ref AS aquifer_id, u.m3
   FROM (SELECT r.id, r.tenant_id, r.field_id, r.season_id, o.opened,
@@ -219,7 +258,21 @@ SELECT DISTINCT u.id, b.shared_resource_ref AS aquifer_id, u.m3
          JOIN irrigation_water_sources s ON s.tenant_id = a.tenant_id AND s.id = a.water_source_id
         WHERE a.tenant_id = u.tenant_id AND a.field_id = u.field_id AND a.status = 'active'
           AND s.source_type = 'well'
-          AND a.valid_from <= u.ended AND (a.valid_to IS NULL OR a.valid_to > u.opened)) d
+          AND a.valid_from <= u.ended AND (a.valid_to IS NULL OR a.valid_to > u.opened)
+       UNION ALL
+       SELECT w.water_source_id
+         FROM (SELECT g.well_id FROM canonical_irrigation_capability_graphs g
+                WHERE g.tenant_id = u.tenant_id AND g.field_id = u.field_id
+                  AND g.season_id = u.season_id
+                ORDER BY g.created_at DESC LIMIT 1) latest
+         JOIN irrigation_wells w ON w.tenant_id = u.tenant_id AND w.id = latest.well_id
+        WHERE NOT EXISTS (
+              SELECT 1 FROM field_irrigation_source_assignments a
+                JOIN irrigation_water_sources s
+                  ON s.tenant_id = a.tenant_id AND s.id = a.water_source_id
+               WHERE a.tenant_id = u.tenant_id AND a.field_id = u.field_id
+                 AND a.status = 'active' AND s.source_type = 'well' AND a.valid_from <= u.ended
+                 AND (a.valid_to IS NULL OR a.valid_to > u.opened))) d
   JOIN irrigation_water_allocations b
     ON b.tenant_id = u.tenant_id AND b.water_source_id = d.water_source_id
    AND b.budget_kind IS NOT NULL AND b.quota_period @> u.opened
@@ -649,6 +702,13 @@ async def _hold_water(
             raise AutomaticReservationRefused("EXECUTION_WINDOW_UNBOUNDED")
         if planned_end <= start:
             raise AutomaticReservationRefused("EXECUTION_WINDOW_EXPIRED")
+        await _refuse_a_second_dose(
+            conn,
+            tenant_id=tenant_id,
+            dispatch_authorization_id=dispatch_authorization_id,
+            field_id=fields[0],
+            decided_at=plan.get("decided_at"),
+        )
         volume = planned_volume_m3(
             plan.get("constraints"), await conn.fetchval(_FIELD_AREA_SQL, fields[0])
         )
@@ -702,6 +762,46 @@ async def _hold_water(
     return held
 
 
+async def _refuse_a_second_dose(
+    conn: Any, *, tenant_id: str, dispatch_authorization_id: str, field_id: str, decided_at: Any
+) -> None:
+    """One automatic dose per field at a time, each decided after the last one was on record.
+
+    Two sealed runs can answer one deficit (ADR-0060): each is approved and planned on its own and
+    fits the share, and only the field shows that the second repeats the first. The lock is held
+    until this transaction ends, so a second execute sees the first one's reservation.
+    """
+    await conn.execute(_LOCK_SQL, f"automatic-irrigation-field:{tenant_id}:{field_id}")
+    decided = _instant(decided_at)
+    if decided is None:
+        raise AutomaticReservationRefused("AQUIFER_PLAN_STATE_INCOMPLETE", 503)
+    # Two services' clocks, and a record is dated when its transaction began: a decision made this
+    # close to a record is not proven to have known it.
+    row = await conn.fetchrow(
+        _OTHER_DOSE_SQL,
+        UUID(tenant_id),
+        field_id,
+        dispatch_authorization_id,
+        decided - _PLAN_CLOCK_SKEW,
+    )
+    if row is None:
+        return
+    logger.warning(
+        "automatic irrigation refused as a possible second dose: tenant=%s field=%s"
+        " authorization=%s other=%s other_unrecorded=%s",
+        tenant_id,
+        field_id,
+        dispatch_authorization_id,
+        row["other"],
+        row["unrecorded"],
+    )
+    raise AutomaticReservationRefused(
+        "AQUIFER_FIELD_WATER_ALREADY_HELD"
+        if row["unrecorded"]
+        else "AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED"
+    )
+
+
 async def _reserve_for_execute(
     dispatch_authorization_id: str, request: dict[str, Any], *, user: Any
 ) -> HeldReservation | list[str]:
@@ -712,10 +812,9 @@ async def _reserve_for_execute(
 
     tenant_id = str(user.tenant_id) if user.tenant_id else None
     plan = await get_execution_plan_state(request["execution_plan_id"], tenant_id=tenant_id)
-    if not {"field_id", "constraints", "dispatch_authorization_id", "execution_request"} <= set(
-        plan
-    ):
-        # An older decision-service: it cannot say which field or how much was approved.
+    required = {"field_id", "constraints", "decided_at", "dispatch_authorization_id"}
+    if not required | {"execution_request"} <= set(plan):
+        # An older decision-service: it cannot say which field, how much or when it was decided.
         raise AutomaticReservationRefused("AQUIFER_PLAN_STATE_INCOMPLETE", 503)
     if plan["dispatch_authorization_id"] != dispatch_authorization_id:
         raise AutomaticReservationRefused("execution_plan_id_mismatch")
@@ -870,15 +969,29 @@ async def execute_dispatch_authorization(
     return result
 
 
+def request_state(result: Any) -> str:
+    """The state an authoritative answer of the execute call may carry.
+
+    A new request is ``queued``. A replay is the same stored request wherever it has got to: once
+    the actuator took it, it is no longer ``queued``, and refusing that answer (503) would leave a
+    caller whose first answer was lost unable to learn that the command already exists.
+    """
+    answer = result if isinstance(result, dict) else {}
+    state = answer.get("execution_state")
+    replayed = answer.get("replay") is True and state in ("delivering", "accepted", "failed")
+    return state if replayed else "queued"
+
+
 # ── proven never to have run ────────────────────────────────────────────────────────────────
 async def release_proven_never_ran(
     conn: Any, *, tenant_id: str, dispatch_authorization_id: str | None = None
 ) -> list[str]:
     """Release the tenant's automatic reservations whose command provably never opened a valve.
 
-    Proof is the actuator's own record: the plan's only dispatched OPEN ended ``simulated`` or
-    ``device_rejected`` (a signed device answer). No row, ``publish_failed``, ``expired`` and
-    every other state prove nothing and keep the water held. Runs before a new reservation, so
+    Proof is the actuator's own record: the plan's only dispatched OPEN ended ``simulated``,
+    ``device_rejected`` (a signed device answer), or ``publish_failed`` with the reason
+    ``not_handed_to_broker``. No row, ``publish_failed`` without that reason (an older actuator),
+    ``expired`` and every other state prove nothing and keep the water held. Runs before a new reservation, so
     unused water is never the reason another field is refused. With an authorization it looks at
     that one only: a caller that already holds one authorization's rows must not wait for others.
     """
