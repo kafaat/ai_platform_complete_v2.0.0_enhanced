@@ -1907,15 +1907,14 @@ def test_an_idempotent_replay_that_writes_nothing_emits_nothing(tmp_path, monkey
     """The routes whose write can be a no-op, called through their own handlers as the
     restricted role: the event goes with the row that was written, not with the request."""
     _platform_path()
-    from types import SimpleNamespace
-
     from api import platform_runtime
     from api.routers import calibration, decision_record, execution_lineage, fields
     from api.season_models import SeasonUpdateRequest
+    from core.canonical_schemas import UserRole, UserSchema
 
     monkeypatch.setenv("FEATURE_UNIFIED_LINEAGE", "1")
     tenant = str(uuid.uuid4())
-    user = SimpleNamespace(tenant_id=tenant, user_id="tester", role="owner", roles=["owner"])
+    user = UserSchema(user_id="tester", tenant_id=tenant, role=UserRole.OWNER, name_ar="م")
 
     async def no_mirror(*a, **k):
         return {}

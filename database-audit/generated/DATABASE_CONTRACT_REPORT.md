@@ -8,16 +8,16 @@
 
 ## Summary
 
-- **manifest_entries**: 308
-- **sql_files**: 351
+- **manifest_entries**: 309
+- **sql_files**: 353
 - **manifest_missing_count**: 0
 - **unlisted_sql_count**: 0
 - **tables**: 377
 - **tenant_tables**: 360
 - **tenant_column_unknown**: 0
-- **rls_enabled**: 245
-- **rls_forced**: 228
-- **tenant_rls_gaps**: 139
+- **rls_enabled**: 246
+- **rls_forced**: 229
+- **tenant_rls_gaps**: 138
 - **policies**: 254
 - **surviving_policies**: 247
 - **policy_declarations**: 254
@@ -77,7 +77,6 @@
 - `irrigation_commissioning_certificates_v2` — enabled=False, forced=False, policies=0
 - `irrigation_commissioning_certifications` — enabled=False, forced=False, policies=0
 - `irrigation_commissioning_evidence` — enabled=False, forced=False, policies=0
-- `irrigation_commissioning_tests_v2` — enabled=False, forced=False, policies=0
 - `irrigation_controller_command_requests` — enabled=False, forced=False, policies=0
 - `irrigation_controller_handshakes` — enabled=False, forced=False, policies=0
 - `irrigation_controller_telemetry` — enabled=False, forced=False, policies=0

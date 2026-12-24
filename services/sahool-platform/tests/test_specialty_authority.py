@@ -480,3 +480,52 @@ def test_platform_route_refuses_a_type_outside_the_policy(monkeypatch):
     assert response.status_code == 403
     assert response.json()["detail"]["error"] == sa.SPECIALTY_POLICY_UNKNOWN_TYPE
     assert reviewed == []
+
+
+def test_the_candidate_is_read_once_for_both_checks_and_never_with_both_switches_off(monkeypatch):
+    """The specialty and an automatic run's evidence (ADR-0060) come from one read of the owner."""
+    from api import irrigation_state_guard
+
+    from shared.automatic_irrigation_run import SOURCE_KEY
+
+    GRANTS.clear()
+    GRANTS["u-approver"] = frozenset({"irrigation"})
+    client, reviewed = _client(monkeypatch, _user(), decision_type="irrigation", created_by="u-r")
+    reads, checked = [], []
+    state = {"review_state": "pending_approval", "field_id": "f"}
+
+    async def read(decision_id, *, tenant_id=None):
+        reads.append(decision_id)
+        decision = {**_CANDIDATE, **state, "decision_value": {SOURCE_KEY: {"field_id": "f"}}}
+        candidate = {"tenant_id": tenant_id, "decision_id": decision_id, "decision": decision}
+        return {"authoritative": True, **candidate}
+
+    async def changed(_connect, _source, **where):
+        checked.append(where)
+        return ["flow_evidence"]
+
+    monkeypatch.setattr(facade, "get_decision_agronomic_evidence", read)
+    monkeypatch.setattr(irrigation_state_guard, "changed_run_evidence", changed)
+    refused = {"error": "automatic_run_evidence_not_in_force", "changed": ["flow_evidence"]}
+    for specialty, automatic, status, count in (
+        ("1", "1", 409, 1),
+        ("0", "1", 409, 1),
+        ("1", "0", 200, 1),
+        ("0", "0", 200, 0),
+    ):
+        reads.clear()
+        checked.clear()
+        monkeypatch.setenv(rbac.SPECIALTY_FLAG, specialty)
+        monkeypatch.setenv("AUTOMATIC_IRRIGATION_RUN_ENABLED", automatic)
+        answer = _approve(client)
+        assert (answer.status_code, len(reads)) == (status, count), answer.text
+        assert len(checked) == int(status == 409)
+        assert status == 200 or answer.json()["detail"] == refused
+    # Turning it down, and an approval sent again after it was given, need no evidence.
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_RUN_ENABLED", "1")
+    checked.clear()
+    assert _approve(client, action="reject").status_code == 200
+    state["review_state"] = "approved"
+    assert _approve(client).status_code == 200
+    assert checked == []
+    assert len(reviewed) == 4

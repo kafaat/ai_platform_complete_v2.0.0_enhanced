@@ -24,6 +24,7 @@ from api.routers.tasks import create_weather_task, relay_after_owner_write, weat
 from api.service_token_auth import _require_service_token
 from api.weather_advice import (  # noqa: E402 — moved out (router size ratchet)
     _operation_plan_save_refusal,
+    _refuse_point_outside_field,
     _weather_runtime_smoke_plan,
     decision_of_stored_task,
     task_exists_under,
@@ -1334,48 +1335,6 @@ def _recommendation_payload_from_plan(field_id: str, plan: dict, crop: str | Non
             "partial": plan.get("partial"),
         },
     }
-
-
-async def _refuse_point_outside_field(conn, user, field_id: str, lat: float, lon: float) -> None:
-    """The clicked point must lie in the tenant's stored field geometry (PostGIS ``ST_Covers``).
-
-    The map sends the point from the click and the field from the selection; nothing tied
-    them. Unknown field ⇒ 404; no stored geometry ⇒ 422 (cannot be verified); outside ⇒ 422.
-    """
-    row = await conn.fetchrow(
-        """SELECT geom IS NOT NULL AS has_geometry,
-                  ST_Covers(geom, ST_SetSRID(ST_MakePoint($3, $4), 4326)) AS covers
-             FROM fields
-            WHERE field_id = $1 AND tenant_id = $2::uuid""",
-        field_id,
-        str(user.tenant_id),
-        float(lon),
-        float(lat),
-    )
-    if row is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"reason_code": "field_not_found", "message_ar": "الحقل غير موجود."},
-        )
-    if not row["has_geometry"]:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "reason_code": "field_geometry_missing",
-                "message_ar": "لا توجد حدود محفوظة لهذا الحقل؛ لا يمكن التحقّق من النقطة.",
-            },
-        )
-    if row["covers"] is not True:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "reason_code": "point_outside_field",
-                "message_ar": "النقطة المختارة خارج حدود الحقل؛ لا يُحفَظ شيء.",
-                "field_id": field_id,
-                "lat": lat,
-                "lon": lon,
-            },
-        )
 
 
 def _operation_label_ar(operation: str) -> str:
@@ -2745,11 +2704,13 @@ async def weather_recommendation_from_operation_plan(
     try:
         import json as _json
 
+        from api.farm_scope import refuse_unwritable_field
         from api.platform_runtime import _db_unavailable, _emit_domain_event, tenant_connection
 
         async with tenant_connection(user) as conn:
             # G1: the point comes from the map click; the field must contain it.
             await _refuse_point_outside_field(conn, user, req.field_id, req.lat, req.lon)
+            await refuse_unwritable_field(conn, user, req.field_id)  # it stores a decision
             await conn.execute(
                 """INSERT INTO recommendations
                     (rec_id, tenant_id, farm_id, field_id, crop, delivered, reason_ar,
