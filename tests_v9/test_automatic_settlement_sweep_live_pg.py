@@ -2921,9 +2921,21 @@ async def _valve(world, tenant: str | None = None) -> str:
     from api.irrigation_models import ValveRequest
     from api.routers import irrigation as route
 
+    # The route refuses another tenant's field; rows from before it did are still there.
+    ours = tenant in (None, world.tenant)
     out = await route.register_valve(
-        ValveRequest(name="v", field_id=world.field_id), idem=None, user=world._user(tenant)
+        ValveRequest(name="v", field_id=world.field_id if ours else None),
+        idem=None,
+        user=world._user(tenant),
     )
+    if not ours:
+        async with world.admin.transaction():  # as registered: v321 records no change of field
+            await world.admin.execute("SET LOCAL session_replication_role = replica")
+            await world.admin.execute(
+                "UPDATE irrigation_valves SET field_id = $2 WHERE valve_id = $1",
+                out["valve_id"],
+                world.field_id,
+            )
     return out["valve_id"]
 
 
