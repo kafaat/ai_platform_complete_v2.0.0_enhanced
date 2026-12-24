@@ -2663,7 +2663,7 @@ async def weather_create_task_from_operation_plan(
 
     try:
         from api.farm_scope import refuse_unwritable_field
-        from api.platform_runtime import _row_to_task, tenant_connection
+        from api.platform_runtime import _db_unavailable, _row_to_task, tenant_connection
 
         async with tenant_connection(user) as conn:
             # G1: the point comes from the map click; the field must contain it.
@@ -2688,10 +2688,9 @@ async def weather_create_task_from_operation_plan(
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
-        from api.platform_runtime import _db_unavailable
-
         raise _db_unavailable("إنشاء مهمة من خطة الطقس", e) from e
-    await relay_after_owner_write(str(user.tenant_id))  # no lock or connection held during it
+    # After the transaction on purpose: no lock or connection is held during the relay.
+    await relay_after_owner_write(str(user.tenant_id))
     _record_weather_observation(
         "task-from-operation-plan", cache_state="created", operation=req.operation
     )
