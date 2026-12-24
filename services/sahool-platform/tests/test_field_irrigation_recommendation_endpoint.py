@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import contextlib
-from datetime import date
+from datetime import UTC, date, datetime
 
 import api.routers.irrigation_recommendation as mod
 import pytest
@@ -65,6 +65,12 @@ class _FakeConn:
             head = {"depletion_mm": self._depletion, "decision": self._decision}
             return [head, *self._history]
         return []
+
+    async def fetchval(self, sql, *a):
+        """A field with an efficiency on record and no assigned water source."""
+        if "clock_timestamp" in sql:
+            return datetime.now(UTC)
+        return 80.0 if "irrigation_efficiency_pct" in sql else None
 
     async def fetchrow(self, sql, *a):
         if "FROM seasons" in sql:
