@@ -3030,6 +3030,13 @@ def _execution_request_plan_violation(plan: Any, payload: Any, *, now: datetime)
     }:
         return "command_plan_mismatch"
     target_id = str(payload.target_id or "").strip()
+    # The adapter looks the device up by the id as it is written: a padded one is no device there,
+    # and the request would be refused for good after it had been accepted here.
+    named = [payload.target_id, *_layer_values(layers, ("device_id", "device"))]
+    if payload.target_type == "equipment" and any(
+        isinstance(name, str) and name != name.strip() for name in named
+    ):
+        return "device_id_not_canonical"
     resources = _jsonish(plan.get("required_resources")) or []
     plan_targets = {
         str(r.get(k)).strip()
@@ -3454,12 +3461,18 @@ async def claim_execution_request(
                 return {"status": "conflict", "reason": "plan_expired"}
             if _plan_not_started(plan["planned_start"], now):
                 return {"status": "conflict", "reason": "plan_not_started"}
-            later_close = await _later_close_requested_at(conn, request)
+            # What the adapter must know and cannot: a CLOSE asked for later, and how much of the
+            # plan's window is left. A duration that fitted when the request was created need not
+            # fit any more; seconds left, not a time, so that its clock does not matter.
+            planned_end = _as_utc(plan["planned_end"])
+            at_dispatch = {
+                "later_close_requested_at": await _later_close_requested_at(conn, request),
+                "plan_window_remaining_s": (planned_end - now).total_seconds()
+                if planned_end
+                else None,
+            }
             if prior:
-                return {
-                    **_authoritative_delivery(prior, replay=True),
-                    "later_close_requested_at": later_close,
-                }
+                return {**_authoritative_delivery(prior, replay=True), **at_dispatch}
             attempt_id = (
                 "del_"
                 + hashlib.sha256(f"{tenant_id}:{execution_request_id}".encode()).hexdigest()[:20]
@@ -3492,10 +3505,7 @@ async def claim_execution_request(
                     "adapter_kind": adapter_kind,
                 },
             )
-            return {
-                **_authoritative_delivery(row, replay=False),
-                "later_close_requested_at": later_close,
-            }
+            return {**_authoritative_delivery(row, replay=False), **at_dispatch}
     finally:
         await conn.close()
 

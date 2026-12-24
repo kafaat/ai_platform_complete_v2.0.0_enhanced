@@ -215,3 +215,35 @@ async def get_command(command_id: str, claims: dict = Depends(main._verify_token
     if row is None:
         raise HTTPException(404, "الأمر غير موجود")
     return _command_view(dict(row), datetime.now(UTC))
+
+
+@router.get("/v1/openings/unconfirmed-closes")
+async def list_unconfirmed_closes(claims: dict = Depends(main._verify_token)):
+    """Valves of this tenant whose latest opening should be over and whose CLOSE no device
+    acknowledged (last 7 days; ADR-0048, addendum 4).
+
+    An acknowledgement says that the device ran the relay command, so its absence does not say
+    that the valve is open, and its presence would not say that it is closed.
+    ``end_closes_recorded`` is 0 for openings from before the end CLOSE was switched on.
+    """
+    if not main._pool:
+        raise HTTPException(503, "سجلّ الأوامر غير متاح")
+    rows = await main._read_openings(
+        str(claims["tenant_id"]), lookback=main._UNCONFIRMED_LOOKBACK_SEC
+    )
+    return {
+        "end_close_enabled": main._end_close_on(),
+        "unconfirmed": [
+            {
+                "device_id": row["device_id"],
+                "field_id": row["field_id"],
+                "opening_command_id": row["command_id"],
+                "opening_acknowledged": row["open_acknowledged"],
+                "should_have_ended_at": row["ends_at"].isoformat(),
+                "end_closes_recorded": row["attempts"],
+            }
+            for row in rows
+            if main._is_unconfirmed(row)
+        ],
+        "valve_position": "not_verified",
+    }

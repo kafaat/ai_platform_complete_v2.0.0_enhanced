@@ -2286,9 +2286,11 @@ async def test_a_newer_opening_is_not_closed_for_the_older_one(
             cid = await _queue(runtime, tenant, device, "open_valve", {"duration_sec": 60})
             if newer == "publish_failed":
                 await _admin(
-                    "UPDATE device_commands_log SET delivery_state = $2 WHERE command_id = $1",
+                    "UPDATE device_commands_log SET delivery_state = $2, delivery_reason = $3 "
+                    "WHERE command_id = $1",
                     cid,
                     newer,
+                    runtime.cd.NOT_HANDED_TO_BROKER,
                 )
         elif newer == "blocked":
             await runtime.log_command(None, device, "open_valve", {}, "blocked", tenant)

@@ -438,3 +438,89 @@ Limits that remain after addendum 3:
   example devices whose id cannot be signed) would hide the ones behind them for that hour.
 - Clock synchronisation (NTP) on the two databases and the service hosts, with an alarm.
 - The rollout order of point 22.
+
+## Addendum 4 (2026-12-24, branch `claude/valve-end-close-20261224`): the service closes at the end of an opening
+
+Until now only the device's own timer ended an opening. The decisions here add a second stop, say when
+nobody confirmed it, and close the gaps an independent review found. Physical behaviour stays **NOT
+VERIFIED**: an acknowledgement says that the device ran the relay command, never where the valve is.
+
+23. **At the end of every opening the service sends CLOSE itself** (`FEATURE_ACTUATOR_END_CLOSE`, off by
+    default). The end is the OPEN's acknowledgement plus its duration; without an acknowledgement, the
+    latest moment it can have been published plus its duration. Only an OPEN known not to have opened
+    the valve is left out. The CLOSE is repeated every 5 s in the first minute and every 30 s after
+    that, for one hour, until the device acknowledges one.
+    - *State.* The existing rows of `device_commands_log`; no migration. The CLOSE has
+      `triggered_by = 'open_end'` and `payload.ends_command_id` = the OPEN's `command_id`. Its own
+      `command_id` is a hash of tenant and OPEN plus a number, so replicas and a restarted process use
+      the same row. The next number is used only when a row can no longer be acknowledged.
+    - *Nothing holds it up.* One loop finds openings, another ends them, each in a task of its own. A
+      closing waits at most 2 s for each of its two database steps (the check for a newer OPEN or an
+      acknowledged CLOSE, and its row) and then goes out without them.
+    - *It is not a stop someone asked for.* The checks of points 18 and 19 leave these rows out, so they
+      neither refuse nor close an opening requested earlier and sent later, and a person's CLOSE stays
+      visible as their own.
+    - *Its counter lies right after its OPEN's*, not at the present moment. A device therefore still
+      accepts an OPEN that was requested before this CLOSE and is sent after it, and refuses this CLOSE
+      if it arrives after that OPEN. If the device refuses it, or has not acknowledged it after a
+      minute, and the database says it is still wanted, it is sent with a present counter: when unsure,
+      close.
+    - *After a restart* only the tenants listed in `ACTUATOR_END_CLOSE_TENANT_IDS` or
+      `ACTUATOR_DISPATCH_TENANT_IDS` are covered, because row-level security lets the service read a
+      tenant only by name. An OPEN for any other tenant is logged as such.
+    - In simulation the CLOSE is one row with the state `simulated`, and nothing is published.
+24. **A CLOSE nobody confirmed is counted, logged and listed.** One minute after an opening's end without
+    an acknowledged CLOSE: `sahool_actuator_unconfirmed_closes` on the service's new `/metrics`, one
+    `UNCONFIRMED CLOSE` error line, and `GET /v1/openings/unconfirmed-closes` for the tenant. It clears
+    when a CLOSE is acknowledged or a newer OPEN takes its place, otherwise after seven days. Two rules
+    are in `prometheus/alerts.yml`. **Who receives them is the owner's decision and is open.**
+25. **The kill switch is read again after an OPEN was published**, on all four paths. It may have been
+    engaged during the connection to the broker. If so the valve is closed at once. If it cannot be
+    read, the check is owed (point 18) and asked until it is answered; an outage alone closes nothing.
+26. **An OPEN in between ends the deduplication of a CLOSE rule.** A second CLOSE within 60 s was dropped
+    even if the valve had been opened meanwhile. If the database does not answer, the CLOSE is sent.
+27. **A CLOSE does not wait for an OPEN of another reading.** Readings of one field are looked at in
+    order, those of different fields side by side (eight at most). What they open runs in one line per
+    tenant. An OPEN that waited there does not run if a CLOSE came after its reading, nor if the reading
+    is older than 30 s.
+28. **An OPEN must still fit in its plan's window when it is sent.** decision-service already defined the
+    window that way at creation (`duration_exceeds_plan_window`: the whole duration ends before
+    `planned_end`). The claim now returns `plan_window_remaining_s`, and the actuator refuses with the
+    same name, before the row and again before the hand-over to the broker. An OPEN already on record is
+    not refused when its receipt is recovered.
+29. **decision-service refuses an equipment request whose device id has surrounding spaces**
+    (`device_id_not_canonical`). It used to accept it, and the actuator then refused it for good.
+30. **The log tells a message that was never handed over from one that nobody confirmed**
+    (`device_commands_log.delivery_reason`):
+
+    | `delivery_state` | `delivery_reason` | The OPEN |
+    |---|---|---|
+    | `publish_failed` | `not_handed_to_broker` | never sent |
+    | `publish_failed` | NULL | possibly sent (written by an earlier version) |
+    | `queued` | `publish_outcome_unknown` | possibly sent: handed over, no confirmation |
+    | `queued` | NULL | possibly sent: on its way, or the process died |
+    | `expired` | `publication_unconfirmed` | possibly sent |
+    | `expired` | `no_device_ack_before_deadline` | sent, not acknowledged |
+    | `expired` | `ack_after_expiry` | sent, acknowledged too late to settle it |
+
+    The device's signed `applied` now settles a row that is still `queued`: at once with
+    `publish_outcome_unknown`, otherwise after the short wait for the publish to be recorded. The row
+    passes through `published`; `published_at` is then the row's own `sent_at`, the earliest moment it
+    can have gone out. A signed `rejected` still settles nothing.
+
+**Alternatives.** A column or table for the end of an opening: refused, the rows already say it. A
+present counter for every end CLOSE: simpler, but devices would drop every opening approved before that
+moment. Sending the CLOSE only after its row exists: refused, a database outage would keep a valve open.
+
+Limits of addendum 4:
+- With the database silent the CLOSE can be up to 4 s late, and it cannot be recorded or confirmed until
+  the database answers. A restart during that time forgets openings until it does.
+- With the database down for the whole hour after an end, only the log and
+  `sahool_actuator_end_closes_given_up_total` say so.
+- A device with protocol v1 has no counter. A repeated CLOSE that arrives after a newer OPEN ends that
+  opening early. The same holds for v2 once the CLOSE carries a present counter.
+- The CLOSE at a present counter makes a v2 device refuse an OPEN requested before it (as with any
+  other CLOSE).
+- The end follows the service's and the database's clocks; they must agree (conditions above).
+- The metric covers openings the service has tried to end, or that ended in the last hour. Older ones,
+  from before the feature was switched on, are only listed by the query.

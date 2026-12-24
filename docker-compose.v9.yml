@@ -2301,6 +2301,10 @@ services:
       ACTUATOR_DELIVERY_TOKEN_KEY: ${ACTUATOR_DELIVERY_TOKEN_KEY:-}
       # v238: مهلة إقرار الجهاز (published ⇒ expired بعدها)، محصورة 5..3600 ثانية.
       ACTUATOR_ACK_TIMEOUT_SECONDS: ${ACTUATOR_ACK_TIMEOUT_SECONDS:-120}
+      # ADR-0048 addendum 4: the service sends CLOSE itself at the end of every opening (off by
+      # default). After a restart it covers these tenants and those of ACTUATOR_DISPATCH_TENANT_IDS.
+      FEATURE_ACTUATOR_END_CLOSE: ${FEATURE_ACTUATOR_END_CLOSE:-}
+      ACTUATOR_END_CLOSE_TENANT_IDS: ${ACTUATOR_END_CLOSE_TENANT_IDS:-}
     depends_on:
       sahool-postgres:
         condition: service_healthy

@@ -245,3 +245,28 @@ groups:
           summary: "Model promotion failure"
           description: "Phase 10 model promotion failed. Verify model registry, serving alias, rollback history, and approval gates."
 
+
+  # ── Valves (ADR-0048, addendum 4) ────────────────────────────────
+  # Who receives these is not decided here: alertmanager.yml routes by severity today, and the
+  # person on site for a valve is the owner's decision.
+  - name: valves
+    rules:
+      - alert: SahoolValveCloseUnconfirmed
+        expr: max(sahool_actuator_unconfirmed_closes) > 0
+        for: 1m
+        labels:
+          severity: critical
+          domain: iot
+        annotations:
+          summary: "{{ $value }} valve opening(s) past their end without an acknowledged CLOSE"
+          description: "No device acknowledged a CLOSE for these openings. Whether the valves are closed is not known. List them with GET /v1/openings/unconfirmed-closes (actuator-service) or by its UNCONFIRMED CLOSE log lines, and check them on site."
+
+      - alert: SahoolValveOpeningsNotRead
+        expr: max(sahool_actuator_openings_read_age_seconds) > 300
+        for: 1m
+        labels:
+          severity: warning
+          domain: iot
+        annotations:
+          summary: "actuator-service has not read its valve openings for {{ $value | humanizeDuration }}"
+          description: "While this lasts SahoolValveCloseUnconfirmed cannot be relied on. Openings this process sent are still closed at their end; those of another process are not found."
