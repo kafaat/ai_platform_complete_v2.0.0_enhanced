@@ -139,3 +139,14 @@ def test_ndvi_domain_does_not_apply_to_temperature_change():
     assert res["valid_pixels"] == 1
     assert res["delta_grid"] == [[1.0]]
     assert res["mean_delta"] == 1.0
+
+
+def test_invalid_ndvi_operands_are_excluded_before_subtraction():
+    import numpy as np
+
+    # An unmasked subtraction overflows even if the invalid result is discarded later.
+    limit = np.finfo(np.float64).max
+    with np.errstate(over="raise", invalid="raise"):
+        result = cd.detect_change([[-limit, 0.25]], [[limit, 0.75]], index="ndvi")
+    assert result["valid_pixels"] == 1
+    assert result["delta_grid"] == [[None, 0.5]]

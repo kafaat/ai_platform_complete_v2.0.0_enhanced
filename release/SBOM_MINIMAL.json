@@ -1605,7 +1605,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "939bb67cebe52f55dfa2c456fa72362a051e91e62a58a74b0609e241b82be6b5"
+          "content": "c80d4ef7b73335e8b658d5b93207735a3092c6af9c9a5255a3d0ead4962a3e51"
         }
       ],
       "name": "frontend/src/components/fieldview/EnergyLifecycleComparison.invalidation.test.tsx",
@@ -25555,7 +25555,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "77a2b1107d1093ab4ffed0b4c2ceb4b2886572a34f922f6d7b7b37489946b4cf"
+          "content": "76cd9e5dbeea1eac2ff3f5266721f2e2c267165d7cd0c64c3cdd0070e1af7034"
         }
       ],
       "name": "services/raster-service/test_change_detection_grid.py",
@@ -41085,7 +41085,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ff6c9d4d40fa1325f36739a76453a63c05814cff775d7f66f82060af7e5d9904"
+          "content": "aa46bf8e59a435aa4c106ab576790d5cac60be4d1f335c19cb75002ef919a1fd"
         }
       ],
       "name": "services/sahool-platform/tests/test_w3_book_policy.py",
