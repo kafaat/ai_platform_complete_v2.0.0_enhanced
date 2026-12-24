@@ -439,7 +439,7 @@
       "category": "platform_domain_compute",
       "identity": "services/sahool-platform/api/irrigation_automatic_reservation.py",
       "owner": "IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01",
-      "reason": "NOT APPROVED BY THE OWNER YET; this branch may not merge on this entry alone. ADR-0058: automatic irrigation holds and settles a well's water through the existing platform authority (reserve_authoritative_intent, settle_aquifer_reservation). It writes only the platform's own reservation tables (v195, v298), adds no route, table or migration, and is off by default. It must live beside that authority: the reservation and the as-applied record settle in one database transaction. Close by moving the irrigation reservation and settlement modules together to the service that owns them; an identity exception, not a count waiver.",
+      "reason": "The owner approved keeping this module in the platform until 2027-02-28 (2026-12-24, 16:50 UTC, relayed by the coordinating session; ADR-0058, Consequences). That covers this exception only: not ADR-0058 as a whole, no switching on, no deployment. ADR-0058: automatic irrigation holds and settles a well's water through the existing platform authority (reserve_authoritative_intent, settle_aquifer_reservation). It writes only the platform's own reservation tables (v195, v298), adds no route, table or migration, and is off by default. It must live beside that authority: the reservation and the as-applied record settle in one database transaction. Close by moving the irrigation reservation and settlement modules together to the service that owns them; an identity exception, not a count waiver.",
       "target_close_by": "2027-02-28"
     },
     {

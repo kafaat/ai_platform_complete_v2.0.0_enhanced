@@ -323,12 +323,16 @@ The other preconditions are in `.env.example`.
   open).
 - **A held run is retried for seven days.** After that the sweep asks again only about booked or
   verified water; a run with no accepted measurement keeps its reservation and waits for a person.
-- **One new platform module, by an exception the owner has NOT approved.**
-  `platform_shrink_ratchet.json` lists it until 2027-02-28, and says so. It writes the platform's own
+- **One new platform module, by an exception that ends on 2027-02-28.** The owner approved keeping
+  `irrigation_automatic_reservation.py` in the platform until then, on 2026-12-24 at 16:50 UTC:
+  «نعم أوافق على إبقاء وحدة الحجز وعلى قبول ADR-0057», as the coordinating session relayed it; its
+  question named this module and this date. The approval covers that alone: this ADR stays
+  Proposed, and nothing is switched on or deployed by it. `platform_shrink_ratchet.json` lists the
+  exception, and its guard fails after that date. The module writes the platform's own
   reservation tables inside its transaction. Two ways around it were looked at. Removing an unused
   module does not help: the ratchet forbids compensation. Pasting these 1,800 lines into
   `irrigation_authoritative_reservation.py` would satisfy the check, but the platform would grow by
-  the same logic with nothing left to show it; it stays open to the owner as a choice.
+  the same logic with nothing left to show it.
   The number of platform modules is a separate guard and is not raised: it stays at 689, because the
   dispatch relay's 71-line mapper moved, unchanged, into the relay worker, which alone called it.
 - **Outside this gate.** actuator-service's own `POST /v1/command` and automation rules publish
