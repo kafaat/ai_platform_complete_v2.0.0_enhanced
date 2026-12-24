@@ -32,8 +32,8 @@
       "raw": 3708
     },
     "test_dependency_files": 2354,
-    "test_dependency_edges": 7506,
-    "test_dependency_bounded_files": 1366,
+    "test_dependency_edges": 7507,
+    "test_dependency_bounded_files": 1365,
     "test_dependency_unresolved_relations": 22
   },
   "capabilities": [
@@ -71021,8 +71021,10 @@
     },
     {
       "test": "services/sahool-platform/tests/test_field_ai_context_outcomes_loop.py",
-      "bounded": true,
-      "unbounded_reasons": [],
+      "bounded": false,
+      "unbounded_reasons": [
+        "tree_wide_scan"
+      ],
       "edges": [
         {
           "source": "services/sahool-platform/api/__init__.py",
@@ -86291,29 +86293,34 @@
           "line": 28
         },
         {
-          "source": "services/ai_agronomist/main.py",
+          "source": "services/ai_agronomist/approval_receipts.py",
           "kind": "import",
           "line": 29
         },
         {
           "source": "services/ai_agronomist/main.py",
+          "kind": "import",
+          "line": 30
+        },
+        {
+          "source": "services/ai_agronomist/main.py",
           "kind": "source_read",
-          "line": 200
+          "line": 248
         },
         {
           "source": "services/sahool-platform/api/platform_runtime.py",
           "kind": "source_read",
-          "line": 114
+          "line": 115
         },
         {
           "source": "services/sahool-platform/core/authorization.py",
           "kind": "source_read",
-          "line": 117
+          "line": 118
         },
         {
           "source": "tests_v9/advisor_receipt_support.py",
           "kind": "import",
-          "line": 30
+          "line": 31
         }
       ],
       "unresolved": []
