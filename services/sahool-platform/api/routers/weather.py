@@ -1282,16 +1282,16 @@ async def _persist_weather_decision_record(
     )
     if inserted is None:
         # Already there: the same record, or a row this request must not claim as its own.
-        same = await conn.fetchval(
-            "SELECT field_id = $2 AND decision_type = $3 AND decision_value = $4::jsonb"
-            " FROM decision_record WHERE decision_id = $1 AND tenant_id = $5::uuid",
-            decision_id,
-            record["field_id"],
-            record["decision_type"],
-            value,
-            str(user.tenant_id),
-        )
-        if same is not True:
+        # Read by the module that already reads it: no new reader of a record S5 is moving out.
+        from api.routers.decision_record import _replayed_decision_matches, stored_decision
+
+        if not _replayed_decision_matches(
+            await stored_decision(conn, decision_id),
+            decision_value=json.loads(value),
+            field_id=record["field_id"],
+            decision_type=record["decision_type"],
+            stage="decision",
+        ):
             raise HTTPException(409, {"reason_code": "decision_id_conflict"})
         return decision_id
     event = {k: record[k] for k in ("decision_type", "field_id", "confidence")}

@@ -680,20 +680,17 @@ async def decision_of_stored_task(conn, user, record: dict, decision_id: str | N
     id comes without its reason, which the platform does not hold.
     """
     from api.decision_sor_mode import get_platform_decision_sor_mode
+    from api.routers.decision_record import stored_decision
 
     record["why_ar"] = None
     if decision_id is None or get_platform_decision_sor_mode().strict_decision_service_required:
         return decision_id
-    row = await conn.fetchrow(
-        "SELECT decision_id, decision_value->>'why_ar' AS why_ar FROM decision_record"
-        " WHERE decision_id = $1 AND tenant_id = $2::uuid",
-        decision_id,
-        str(user.tenant_id),
-    )
+    row = await stored_decision(conn, decision_id)
     if row is None:
         return None
-    record["why_ar"] = row["why_ar"]
-    return row["decision_id"]
+    value = row["decision_value"]  # text, unless the connection decodes jsonb
+    record["why_ar"] = (json.loads(value) if isinstance(value, str) else value).get("why_ar")
+    return decision_id
 
 
 def _operation_plan_save_refusal(plan_item: dict | None) -> dict | None:

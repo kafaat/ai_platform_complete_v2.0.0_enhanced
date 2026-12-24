@@ -179,10 +179,10 @@ class _DecisionReplayConflict(Exception):
     """`decision_id` قائم بمحتوى مختلف — يُرفَع داخل المعاملة ويُترجَم 409 خارجها."""
 
 
-_STORED_DECISION_SQL = (
-    "SELECT field_id, decision_type, stage, decision_value FROM decision_record "
-    "WHERE decision_id = $1"
-)
+async def stored_decision(conn, decision_id: str):
+    """The stored decision this tenant may see (RLS): the one reader behind every replay check."""
+    sql = "SELECT field_id, decision_type, stage, decision_value FROM decision_record "
+    return await conn.fetchrow(sql + "WHERE decision_id = $1", decision_id)
 
 
 def _replayed_decision_matches(
@@ -258,7 +258,7 @@ async def persist_decision_if_enabled(
                 str(user.user_id),
             )
             if inserted is None and not _replayed_decision_matches(
-                await conn.fetchrow(_STORED_DECISION_SQL, decision_id),
+                await stored_decision(conn, decision_id),
                 decision_value=decision_value,
                 field_id=field_id,
                 decision_type=decision_type,
@@ -437,7 +437,7 @@ async def record_decision(
                 str(user.user_id),
             )
             if inserted is None and not _replayed_decision_matches(
-                await conn.fetchrow(_STORED_DECISION_SQL, did),
+                await stored_decision(conn, did),
                 decision_value=decision_value,
                 field_id=req.field_id,
                 decision_type=req.decision_type,
