@@ -109,8 +109,7 @@ def test_nginx_unified_upstreams_match_compose_service_names():
         "erp-bridge:8126",
     ]:
         assert expected in src
-    # AgriAI needs the Platform's field grant check, which only the v9 gateway has (PR 2048).
-    assert "agriai-engine:8000" not in src
+    assert "agriai-engine:8000" not in src, "Public AgriAI needs the supervisor's field grant check"
 
 
 def test_agent_store_fails_closed_in_production_when_redis_requested():
