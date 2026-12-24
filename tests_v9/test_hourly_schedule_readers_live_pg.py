@@ -470,6 +470,13 @@ async def test_every_reader_accepts_the_schedule_the_route_stored(monkeypatch, c
         # At 100 % the volume also fills the net depth: only the shape gives these away.
         ("jsonb_set(payload, '{application}', '\"net\"')", False),
         ("jsonb_set(payload, '{application}', '[]')", False),
+        # The record names its bases: volumes called pumped need the gross depth, volumes called
+        # net have none, and the scheduled depth is always net.
+        ("jsonb_set(payload, '{application,gross_irrigation_mm}', 'null')", False),
+        ("jsonb_set(payload, '{application,volume_basis}', '\"net\"')", False),
+        ("jsonb_set(payload, '{application,depth_basis}', '\"gross\"')", False),
+        ("payload #- '{application,volume_basis}'", False),
+        ("payload #- '{application,depth_basis}'", False),
     ],
     ids=[
         "stored-before",
@@ -480,6 +487,11 @@ async def test_every_reader_accepts_the_schedule_the_route_stored(monkeypatch, c
         "no-efficiency",
         "text-application",
         "list-application",
+        "pumped-without-gross",
+        "net-with-gross",
+        "gross-depth-basis",
+        "no-volume-basis",
+        "no-depth-basis",
     ],
 )
 async def test_an_older_row_still_reads_and_a_contradiction_is_hidden_and_logged(

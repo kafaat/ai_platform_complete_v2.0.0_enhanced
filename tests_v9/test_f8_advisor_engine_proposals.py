@@ -268,15 +268,32 @@ def test_projection_withholds_records_that_are_not_reviewable(review_mod):
         assert proposal is None and reason == expected, (expected, reason)
 
 
+_PUMPED = {
+    "application_efficiency": 0.8,
+    "depth_basis": "net",
+    "volume_basis": "pumped",
+    "gross_irrigation_mm": 5.0,
+}
+
+
 @pytest.mark.parametrize(
     ("application", "reason"),
     [
-        ({"application_efficiency": 0.8, "gross_irrigation_mm": 5.0}, None),
-        ({"application_efficiency": 0.8, "gross_irrigation_mm": 9.0}, "integrity_mismatch"),
-        ({"gross_irrigation_mm": 5.0}, "integrity_mismatch"),
+        (_PUMPED, None),
+        ({**_PUMPED, "gross_irrigation_mm": 9.0}, "integrity_mismatch"),
+        ({**_PUMPED, "application_efficiency": None}, "integrity_mismatch"),
+        ({**_PUMPED, "volume_basis": "net"}, "integrity_mismatch"),
+        ({**_PUMPED, "gross_irrigation_mm": None}, "integrity_mismatch"),
         ("net", "integrity_mismatch"),
     ],
-    ids=["agrees", "another-depth", "no-efficiency", "not-an-object"],
+    ids=[
+        "agrees",
+        "another-depth",
+        "no-efficiency",
+        "net-with-gross",
+        "pumped-without-gross",
+        "not-an-object",
+    ],
 )
 def test_projection_withholds_a_schedule_that_contradicts_its_own_depth(
     review_mod, application, reason

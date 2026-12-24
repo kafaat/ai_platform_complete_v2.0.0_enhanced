@@ -10,7 +10,9 @@ depth, and the schedule states it in ``application`` so that no reader derives i
 ``gross_irrigation_mm`` is null when the efficiency is unknown or implausible: the volumes are
 then net too (``volume_basis`` "net", named in the schedule's limitations). A schedule stored
 before these keys existed has net volumes as well. Both are read against the net depth. An
-``application`` that is present but is not an object is a contradiction, never a net record.
+``application`` that is present but is not an object is a contradiction, never a net record. So
+is one whose stated bases do not fit its gross depth: ``depth_basis`` is always "net", "pumped"
+volumes need the gross depth and "net" volumes have none.
 """
 
 from __future__ import annotations
@@ -53,6 +55,11 @@ def depth_behind_volume(schedule: dict[str, Any]) -> float | None:
     if not isinstance(application, dict):
         raise ValueError("application: must be an object")
     stated = application.get("gross_irrigation_mm")
+    volumes = "net" if stated is None else "pumped"
+    if application.get("depth_basis") != "net" or application.get("volume_basis") != volumes:
+        raise ValueError(
+            "application: the depth and volume bases do not agree with the stated gross depth"
+        )
     if stated is None:
         return net
     gross = _number(stated)
@@ -77,6 +84,13 @@ def depth_behind_volume(schedule: dict[str, Any]) -> float | None:
 DEPTH_BEHIND_VOLUME_SQL = """
 (CASE
    WHEN coalesce(jsonb_typeof(s.payload->'application'), 'null') NOT IN ('null', 'object')
+     THEN NULL
+   WHEN jsonb_typeof(s.payload->'application') = 'object'
+        AND (s.payload#>'{application,depth_basis}' IS DISTINCT FROM '"net"'::jsonb
+             OR s.payload#>'{application,volume_basis}' IS DISTINCT FROM
+                CASE WHEN coalesce(jsonb_typeof(s.payload#>'{application,gross_irrigation_mm}'),
+                                   'null') = 'null'
+                     THEN '"net"'::jsonb ELSE '"pumped"'::jsonb END)
      THEN NULL
    WHEN coalesce(jsonb_typeof(s.payload#>'{application,gross_irrigation_mm}'), 'null') = 'null'
      THEN s.scheduled_irrigation_mm::numeric
