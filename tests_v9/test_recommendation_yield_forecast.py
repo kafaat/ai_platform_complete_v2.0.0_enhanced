@@ -45,3 +45,29 @@ def test_two_requests_in_the_same_second_can_be_linked_without_collision(monkeyp
     assert a.delivered and b.delivered
     assert a.base_recommendation["predicted_yield_t_ha"] is None
     assert a.rec_id != b.rec_id and len(a.rec_id) <= 64
+
+
+@pytest.mark.parametrize("case", ["model_value", "zero_model_value", "farm_not_granted"])
+def test_a_baseline_never_replaces_a_model_value_or_reaches_an_ungranted_farm(case):
+    import asyncio
+    import copy
+
+    from api.field_models import FieldRecommendationRequest
+    from api.harvest_models import attach_yield_forecast
+    from core.canonical_schemas import UserRole, UserSchema
+
+    user = UserSchema("u", "00000000-0000-0000-0000-000000000001", UserRole.MANAGER, "manager")
+    user.farm_scope_loaded = True
+    user.farm_ids_access = ["elsewhere" if case == "farm_not_granted" else "farm"]
+    value = {"model_value": 5.5, "zero_model_value": 0.0}.get(case)
+    enriched = {
+        "delivered": True,
+        "timestamp": "2026-06-01T00:00:00+00:00",
+        "base_recommendation": {"status": "issued", "predicted_yield_t_ha": value},
+        "provenance": {},
+    }
+    before = copy.deepcopy(enriched)
+    request = FieldRecommendationRequest(field_id="f1", farm_id="farm", crop="wheat")
+    # With no connection to read from, any attempt at a baseline leaves its trace.
+    asyncio.run(attach_yield_forecast(None, user, request, enriched, "s1"))
+    assert enriched == before

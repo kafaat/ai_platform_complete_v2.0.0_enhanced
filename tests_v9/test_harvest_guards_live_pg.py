@@ -795,3 +795,69 @@ async def test_the_review_refuses_altered_custody_and_another_farm(world):
 
     with pytest.raises(HTTPException, match="custody_hash_not_verified"):
         await world.review()
+
+
+async def test_lots_are_created_replayed_and_read_only_on_a_granted_farm(world):
+    from api.routers import harvest_traceability as router
+
+    elsewhere, person = world.manager("another-farm"), world.manager(world.farm)
+    request = router.HarvestLotCreateRequest(
+        field_id=world.field,
+        season_id=world.season,
+        crop="wheat",
+        harvest_date=_day(10).isoformat(),
+        quantity_kg=100,
+    )
+    lots = "SELECT count(*) FROM harvest_lots WHERE tenant_id=$1::uuid"
+    assert await _status(router.create_harvest_lot(request, None, elsewhere)) == 403
+    assert await world.db.fetchval(lots, world.tenant) == 0
+
+    key = uuid4().hex
+    lot = (await router.create_harvest_lot(request, key, person))["harvest_lot_id"]
+    again = await router.create_harvest_lot(request, key, person)
+    assert again["harvest_lot_id"] == lot and await world.db.fetchval(lots, world.tenant) == 1
+    assert await router.get_traceability(lot, user=person)
+    assert await _status(router.get_traceability(lot, user=elsewhere)) == 404
+
+
+async def test_a_season_sealed_on_one_farm_is_closed_to_the_next_one(world):
+    from api.routers import harvest_traceability as router
+
+    lot = await world.lot()
+    await world.seal(lot)
+    other = uuid4().hex
+    await world.db.execute(
+        "INSERT INTO farms(farm_id,tenant_id,name) VALUES($1,$2::uuid,$1)", other, world.tenant
+    )
+    await world.db.execute("UPDATE fields SET farm_id=$1 WHERE field_id=$2", other, world.field)
+    both = world.manager(world.farm, other)
+    page = {"status": None, "limit": 50, "offset": 0}
+    assert await router.list_harvest_lots(world.field, season_id=None, user=both, **page) == []
+    assert await _status(router.get_traceability(lot, user=both)) == 404
+    for person in (both, world.owner):
+        assert await _status(world.custody(lot, "sales", 5, 3, user=person)) == 404
+
+
+async def test_a_role_without_analytics_reads_the_yield_and_not_the_money(world):
+    from api.harvest_models import read_harvest_context
+    from core.canonical_schemas import UserRole, UserSchema
+
+    lot = await world.lot()
+    event = await world.custody(lot, "sales", 100, 3)
+    await world.cost(300)
+    await world.seal(lot, sales=[_sale(event, "inv-1")])
+    worker = UserSchema(str(uuid4()), world.tenant, UserRole.WORKER, "worker")
+    worker.farm_scope_loaded, worker.farm_ids_access = True, [world.farm]
+    for person, sees_money in ((world.manager(world.farm), True), (worker, False)):
+        measured, money = await read_harvest_context(
+            world.db, person, world.field, with_economics=True
+        )
+        assert measured["available"] and money["available"] is sees_money
+
+
+async def test_a_field_with_no_farm_cannot_be_sealed_even_by_sql(world):
+    await world.db.execute("UPDATE fields SET farm_id=NULL WHERE field_id=$1", world.field)
+    seal = """UPDATE seasons SET harvest_digest=repeat('a',64), actual_yield_kg_ha=1,
+                     harvested_area_ha=1, harvest_reconciled_by='u', harvest_reconciled_at=now()
+               WHERE season_id=$1"""
+    assert await world.refused(seal, world.season) == ("55000", "harvest_farm_unavailable")

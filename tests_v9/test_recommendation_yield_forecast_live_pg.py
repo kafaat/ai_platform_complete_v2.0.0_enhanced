@@ -203,6 +203,20 @@ async def _exercise(conn, tenant, monkeypatch, asyncpg):
         assert view["method"] == "verified_harvest_median.v1" and not view["calibrated"]
         assert view["sample_size"] == 3
         assert [view["observed_min_t_ha"], view["observed_max_t_ha"]] == [2.3, 4.5]
+        # The same proven seasons with the newest one sown before the previous harvest ended.
+        seen = {}
+        verify = harvest._verify_history
+
+        def overlapping(rows, *records, **about):
+            seen["disjoint"] = verify(rows, *records, **about)
+            newest, *older = map(dict, rows)
+            newest["sowing_date"] = today - timedelta(days=365 * 2)
+            seen["overlapping"] = verify([newest, *older], *records, **about)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(harvest, "_verify_history", overlapping)
+            assert (await issue())["recommendation"]["predicted_yield_t_ha"] is None
+        assert len(seen["disjoint"]) == 3 and seen["overlapping"] is None
         rid = good["rec_id"]
         full = (await client.get(path + "/" + rid)).json()
         assert full["recommendation"] == forecast
