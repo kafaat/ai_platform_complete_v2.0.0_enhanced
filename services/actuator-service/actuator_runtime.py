@@ -2273,6 +2273,10 @@ async def _run_rules(
                 ):
                     _IDEM_METRICS[_name] = _IDEM_METRICS.get(_name, 0) + 1
                 if not fire and is_safe_direction(cmd):
+                    # Sent or not, it came after every OPEN asked for before it: one that still
+                    # waits for its turn, or is on its way, must not have the last word. Noted
+                    # before the question below, so that an OPEN it does not see yet sees this.
+                    _note_close(tenant_id, device, None)
                     # The same CLOSE is not repeated inside the window, unless the valve may have
                     # been opened since: then it is not the same CLOSE any more.
                     fire = await _opened_since_last_close(tenant_id, device)
@@ -2560,8 +2564,11 @@ _OPEN_TIME_FIELD = "open_requested_us"
 #: closed valve then: it is the second half of the OPEN. So it is no answer to "did a CLOSE come
 #: after this OPEN was asked for", and the two queries below leave it out.
 _END_CLOSE_TRIGGERED_BY = "open_end"
+#: In the row of every OPEN queued while the service ends openings. Without it the OPEN is from
+#: before the feature was switched on (or from a process that has it off), however old it is.
+_END_CLOSE_FIELD = "end_close"
 #: The service's own fields, which do not make two commands different.
-_TIME_FIELDS = f"ARRAY['{_CLOSE_TIME_FIELD}', '{_OPEN_TIME_FIELD}']::text[]"
+_OWN_FIELDS = f"ARRAY['{_CLOSE_TIME_FIELD}', '{_OPEN_TIME_FIELD}', '{_END_CLOSE_FIELD}']::text[]"
 _ASKED_CLOSE = f"c.triggered_by IS DISTINCT FROM '{_END_CLOSE_TRIGGERED_BY}'"
 #: The time of the latest CLOSE on record for a device, whatever its origin and outcome. Without a
 #: request time it is the row's own, which is later: an OPEN requested in between is refused.
@@ -2910,7 +2917,8 @@ async def _close_again(
 # Two loops, so that finding openings never holds up ending one. ``openings_loop`` reads them from
 # ``device_commands_log``: after a restart, and those another replica sent. ``end_close_loop`` ends
 # each in a task of its own at its time, with or without the database.
-#: Repeat interval in the first minute, the interval after it, and how long it goes on.
+#: Repeat interval in the first minute, the interval after it, and how long it goes on. All three
+#: count from the first try of this process, which is late if nobody was there at the end.
 _END_CLOSE_RETRY_SEC = 5.0
 _END_CLOSE_SLOW_RETRY_SEC = 30.0
 _END_CLOSE_FAST_SEC = 60.0
@@ -2928,8 +2936,8 @@ _UNCONFIRMED_LOOKBACK_SEC = 7.0 * 86400
 _UNCONFIRMED_INTERVAL_SEC = 60.0
 
 #: The latest OPEN of each device that may have opened its valve, when it ends, and what became of
-#: it. Only the latest: a later OPEN could enter the queue only after this one was over, and has an
-#: end of its own. ``$5``: one device, or all. ``$6``: simulated openings instead of real ones.
+#: it: the opening a CLOSE can still end. Only the latest: a later OPEN could enter the queue only
+#: after this one was over, and has an end of its own. ``$5``: one device, or all. ``$6``: simulated openings instead of real ones.
 _OPENINGS_SQL = f"""
 SELECT o.command_id, o.device_id, t.seconds,
        (o.device_acked_at IS NOT NULL) AS open_acknowledged,
@@ -2941,6 +2949,9 @@ SELECT o.command_id, o.device_id, t.seconds,
             THEN (o.payload ->> '{_OPEN_TIME_FIELD}')::numeric
             ELSE EXTRACT(EPOCH FROM GREATEST(t.sent_by, o.device_acked_at)) * 1000000
        END::bigint AS after_us,
+       (o.triggered_by = '{_DISPATCH_TRIGGERED_BY}'
+        AND jsonb_typeof(o.payload -> '{_OPEN_TIME_FIELD}') = 'number') IS TRUE AS dispatched,
+       (o.payload ? '{_END_CLOSE_FIELD}') IS TRUE AS marked,
        (SELECT d.field_id FROM iot_devices d
          WHERE d.tenant_id = o.tenant_id AND d.device_id = o.device_id) AS field_id,
        EXISTS (
@@ -2990,6 +3001,84 @@ async def _read_openings(
     return [dict(row) for row in rows]
 
 
+#: Of each device, the opening that has waited longest for an acknowledged CLOSE: over for a minute
+#: and followed by none. A newer OPEN is no answer to it, whether the device acknowledged that OPEN
+#: or not; the CLOSE of the newer opening is one, as any later CLOSE.
+#:   * ``alarm``: false only for an OPEN that carries no mark (``_END_CLOSE_FIELD``), so was not
+#:     queued under this feature, that ended over an hour ago and that nobody here tried to end.
+#:     The two kinds are kept apart, so that an opening of the one never hides one of the other.
+#:   * ``z``: the device's last acknowledged CLOSE. No other can have come after an OPEN that this
+#:     one does not follow, so each OPEN is compared with one row; only an OPEN acknowledged after
+#:     that CLOSE was needs the full question.
+_UNCONFIRMED_SQL = f"""
+WITH last_closes AS MATERIALIZED (
+  SELECT DISTINCT ON (c.device_id) c.device_id, c.sent_at, c.device_acked_at
+    FROM device_commands_log c
+   WHERE c.tenant_id = $1::uuid AND c.delivery_state = 'device_acked'
+     AND {_sql_canonical_command("c.command")} = ANY($3::text[])
+     AND c.sent_at > now() - make_interval(secs => $4::double precision)
+   ORDER BY c.device_id, c.sent_at DESC
+), waiting AS (
+  SELECT o.command_id, o.device_id, o.tenant_id, o.sent_at,
+         (o.device_acked_at IS NOT NULL) AS open_acknowledged,
+         GREATEST(t.sent_by, o.device_acked_at) + make_interval(secs => t.seconds) AS ends_at,
+         (o.payload ? '{_END_CLOSE_FIELD}') IS TRUE AS marked
+    FROM device_commands_log o
+   CROSS JOIN LATERAL {_OPEN_TIMES}
+    LEFT JOIN last_closes z ON z.device_id = o.device_id
+   WHERE o.tenant_id = $1::uuid AND o.command_id IS NOT NULL
+     AND {_sql_canonical_command("o.command")} = ANY($2::text[])
+     AND o.sent_at > now() - make_interval(secs => $4::double precision)
+     AND ({_MAY_HAVE_OPENED})
+     AND CASE WHEN z.sent_at IS NULL OR z.sent_at < t.sent_by THEN true
+              WHEN o.device_acked_at IS NULL OR z.device_acked_at >= o.device_acked_at THEN false
+              ELSE NOT EXISTS (
+                SELECT 1 FROM device_commands_log c
+                 WHERE c.tenant_id = o.tenant_id AND c.device_id = o.device_id
+                   AND {_sql_canonical_command("c.command")} = ANY($3::text[])
+                   AND {_CLOSED_AFTER_OPEN}) END
+), judged AS (
+  SELECT w.*, (w.marked
+               OR w.ends_at > clock_timestamp() - interval '1 hour'
+               OR w.command_id IN (
+                 SELECT c.payload ->> 'ends_command_id' FROM device_commands_log c
+                  WHERE c.tenant_id = $1::uuid AND c.triggered_by = '{_END_CLOSE_TRIGGERED_BY}'
+                    AND c.sent_at > now() - make_interval(secs => $4::double precision)
+                    AND c.payload ->> 'ends_command_id' IS NOT NULL)) AS alarm
+    FROM waiting w
+   WHERE w.ends_at < clock_timestamp() - make_interval(secs => $5::double precision)
+), longest AS MATERIALIZED (
+  SELECT DISTINCT ON (j.device_id, j.alarm) j.*
+    FROM judged j
+   ORDER BY j.device_id, j.alarm, j.sent_at, j.command_id
+)
+SELECT l.command_id, l.device_id, l.open_acknowledged, l.ends_at, l.alarm,
+       (SELECT count(*)::int FROM device_commands_log c
+         WHERE c.tenant_id = l.tenant_id AND c.device_id = l.device_id
+           AND c.triggered_by = '{_END_CLOSE_TRIGGERED_BY}'
+           AND c.payload ->> 'ends_command_id' = l.command_id) AS attempts,
+       (SELECT d.field_id FROM iot_devices d
+         WHERE d.tenant_id = l.tenant_id AND d.device_id = l.device_id) AS field_id
+  FROM longest l
+ ORDER BY l.device_id, l.alarm
+"""
+
+
+async def _read_unconfirmed(tenant_id: str) -> list[dict]:
+    if _pool is None:
+        raise ConnectionError("no database pool")
+    async with _db() as conn, conn.transaction():
+        await _set_tenant(conn, tenant_id)
+        rows = await conn.fetch(
+            _UNCONFIRMED_SQL,
+            tenant_id,
+            *_WIRE_ALIASES,
+            _UNCONFIRMED_LOOKBACK_SEC,
+            _UNCONFIRMED_GRACE_SEC,
+        )
+    return [dict(row) for row in rows]
+
+
 class _Opening:
     """One OPEN whose end this process looks after. Times are on the event loop's clock."""
 
@@ -3002,6 +3091,7 @@ class _Opening:
         seconds: float,
         ends: float = 0.0,
         after_us: int = 0,
+        dispatched: bool = False,
     ) -> None:
         self.tenant_id = tenant_id
         self.device_id = device_id
@@ -3011,6 +3101,13 @@ class _Opening:
         self.ends = ends
         #: The OPEN's place among the device's commands, in microseconds (``_end_close_ctr``).
         self.after_us = after_us
+        #: ``after_us`` is the request time of a dispatched OPEN, not the time of its publish.
+        self.dispatched = dispatched
+        #: When this process first tried to end it, how many CLOSEs it handed over, and whether the
+        #: database answered at the last one.
+        self.first_try: float | None = None
+        self.handed_over = 0
+        self.checked = False
         #: Which CLOSE row of this opening is in use, from 1, and its state (None: not written).
         self.number = 1
         self.row_state: str | None = None
@@ -3019,12 +3116,18 @@ class _Opening:
         self.next_try = 0.0
         self.task: asyncio.Task | None = None
 
+    def tried_for(self, now: float) -> float:
+        """Seconds since the end, or since the first try if that came later."""
+        return now - max(self.ends, now if self.first_try is None else self.first_try)
+
 
 _openings: dict[tuple[str, str], _Opening] = {}
 #: Tenants whose OPEN this process sent. They are looked after even if nobody listed them.
 _end_close_served: set[str] = set()
-#: Openings past their end without an acknowledged CLOSE, by tenant, as last read.
+#: The openings that raise the alarm, by tenant and command id, as last read (``_UNCONFIRMED_SQL``).
 _unconfirmed: dict[str, dict[str, dict]] = {}
+#: Openings whose CLOSE this process stopped repeating, until their device confirms one.
+_given_up: dict[tuple[str, str], _Opening] = {}
 _END_CLOSE_METRICS = {"sent": 0, "unsent": 0, "given_up": 0}
 _openings_read_at: dict[str, float] = {}
 
@@ -3047,14 +3150,22 @@ def _end_close_id(opening: _Opening) -> str:
     return f"end_{hashlib.sha256(name.encode()).hexdigest()[:32]}_{opening.number}"
 
 
-def _end_close_ctr(opening: _Opening, late: float) -> int:
-    """Right after its OPEN and before any command asked for later, growing by ten a second.
+def _end_close_ctr(opening: _Opening) -> int:
+    """Right after its OPEN and before any command asked for later, one higher for each CLOSE sent.
 
     The device runs a command only if its counter is above the last one it ran. A live counter
     would make it refuse an OPEN that was requested before this moment and is sent after it, and a
-    CLOSE that arrives late would end that newer opening.
+    CLOSE that arrives late would end that newer opening. Another OPEN requested in the same
+    millisecond differs only in the slot below it (``stable_counter``), so the CLOSE takes the slots
+    next to its own OPEN's.
     """
-    return (opening.after_us // 1000 + 1) * cs.CTR_SUB_RANGE + max(0, int(late * 10))
+    own = None
+    if opening.dispatched:
+        asked = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=opening.after_us)
+        own = cs.stable_counter(asked.isoformat(), opening.command_id)
+    if own is None:  # a live counter, taken before ``after_us``
+        own = (opening.after_us // 1000 + 1) * cs.CTR_SUB_RANGE
+    return own + 1 + opening.handed_over
 
 
 def _note_opening(
@@ -3086,6 +3197,7 @@ def _note_opening(
         seconds=seconds,
         ends=publish_by + seconds,
         after_us=asked_us if dispatched else time.time_ns() // 1000,
+        dispatched=dispatched,
     )
 
 
@@ -3126,6 +3238,7 @@ def _learn(opening: _Opening, row: dict) -> None:
     """Take over what the database knows of an opening."""
     opening.ends = asyncio.get_running_loop().time() + row["ends_in"]
     opening.after_us = row["after_us"]
+    opening.dispatched = row["dispatched"]
     opening.field_id = row["field_id"] or opening.field_id
     # A row that can still be acknowledged is used again; otherwise the next CLOSE gets a new one.
     pending = row["pending"] if row["pending"] in (cd.QUEUED, cd.PUBLISHED) else None
@@ -3141,12 +3254,17 @@ async def _end_opening(opening: _Opening) -> None:
     try:
         async with asyncio.timeout(_END_CLOSE_DB_WAIT_SEC):
             rows = await _read_openings(
-                opening.tenant_id, device_id=opening.device_id, simulated=simulated
+                opening.tenant_id,
+                # As far back as ``openings_loop`` finds an opening that nobody ended.
+                lookback=_UNCONFIRMED_LOOKBACK_SEC,
+                device_id=opening.device_id,
+                simulated=simulated,
             )
         known = True
     except Exception as exc:  # noqa: BLE001 — a closed valve does not wait for the database
         logger.warning("the end CLOSE to %s goes out unchecked: %r", opening.device_id, exc)
         known = False
+    opening.checked = known
     if known:
         row = rows[0] if rows else None
         if row is None or row["command_id"] != opening.command_id or row["closed"]:
@@ -3157,10 +3275,10 @@ async def _end_opening(opening: _Opening) -> None:
         _learn(opening, row)
         if opening.ends > loop.time():
             return
-    late = loop.time() - opening.ends
-    opening.next_try = loop.time() + (
-        _END_CLOSE_RETRY_SEC if late < _END_CLOSE_FAST_SEC else _END_CLOSE_SLOW_RETRY_SEC
-    )
+    if opening.first_try is None:
+        opening.first_try = loop.time()
+    fast = opening.tried_for(loop.time()) < _END_CLOSE_FAST_SEC
+    opening.next_try = loop.time() + (_END_CLOSE_RETRY_SEC if fast else _END_CLOSE_SLOW_RETRY_SEC)
     # Every publisher asks the kill switch; it never holds a CLOSE (``is_safe_direction``).
     halted, halt_reason = await _consult_killswitch(
         opening.tenant_id, opening.field_id, opening.device_id, "close"
@@ -3195,10 +3313,10 @@ async def _end_opening(opening: _Opening) -> None:
         field_id=opening.field_id,
         # Refused by the device, or nothing after a minute: it may have run a command numbered
         # higher. Then the CLOSE goes above everything, if the database says it is still wanted.
-        close_ctr=None
-        if known and (opening.refused or late >= _END_CLOSE_FAST_SEC)
-        else _end_close_ctr(opening, late),
+        close_ctr=None if known and (opening.refused or not fast) else _end_close_ctr(opening),
     )
+    if sent is not False:
+        opening.handed_over += 1
     _END_CLOSE_METRICS["unsent" if sent is False else "sent"] += 1
     logger.info(
         "end CLOSE %s to %s for the opening %s: %s",
@@ -3238,8 +3356,9 @@ def _end_due_openings() -> None:
             continue
         if opening.task is not None and not opening.task.done():
             continue
-        if now - opening.ends > _END_CLOSE_GIVE_UP_SEC:
+        if opening.tried_for(now) > _END_CLOSE_GIVE_UP_SEC:
             del _openings[key]
+            _given_up[key] = opening
             _END_CLOSE_METRICS["given_up"] += 1
             logger.error(
                 "no acknowledged CLOSE for the opening %s of %s after %s s: no longer repeated. "
@@ -3262,48 +3381,52 @@ async def end_close_loop() -> None:
         await asyncio.sleep(_END_CLOSE_TICK_SEC)
 
 
-async def _find_openings(tenant_id: str) -> None:
-    """Take over the openings on record: from before a restart, or sent by another replica."""
-    for row in await _read_openings(tenant_id, simulated=ACTUATOR_MODE != "real"):
+async def _find_openings(tenant_id: str, lookback: float = _OPENINGS_LOOKBACK_SEC) -> None:
+    """Take over the openings on record: from before a restart, or sent by another replica.
+
+    One that ended long ago too, if nobody was there to end it: a late CLOSE cannot harm a newer
+    opening on a v2 device (``_end_close_ctr``), and there was none on record a moment before it is
+    sent. An OPEN from before the feature is ended only in the hour after its end.
+    """
+    simulated = ACTUATOR_MODE != "real"
+    for row in await _read_openings(tenant_id, lookback=lookback, simulated=simulated):
         key = (tenant_id, row["command_id"])
         if row["closed"]:
             _openings.pop(key, None)
-        elif row["ends_in"] > -_END_CLOSE_GIVE_UP_SEC:
-            opening = _openings.get(key)
-            if opening is None:
-                opening = _openings[key] = _Opening(
-                    tenant_id=tenant_id,
-                    device_id=row["device_id"],
-                    command_id=row["command_id"],
-                    seconds=row["seconds"],
-                )
-            if opening.task is None or opening.task.done():
-                _learn(opening, row)
-
-
-def _is_unconfirmed(row: dict) -> bool:
-    """Over for a while without an acknowledged CLOSE."""
-    return not row["closed"] and row["ends_in"] < -_UNCONFIRMED_GRACE_SEC
+            continue
+        if not (row["marked"] or row["ends_in"] > -_END_CLOSE_GIVE_UP_SEC):
+            continue
+        if key in _given_up:
+            if _given_up[key].checked:
+                continue
+            # Given up without an answer from the database, so no acknowledgement could be kept.
+            del _given_up[key]
+        opening = _openings.get(key)
+        if opening is None:
+            opening = _openings[key] = _Opening(
+                tenant_id=tenant_id,
+                device_id=row["device_id"],
+                command_id=row["command_id"],
+                seconds=row["seconds"],
+            )
+        if opening.task is None or opening.task.done():
+            _learn(opening, row)
 
 
 async def _find_unconfirmed(tenant_id: str) -> None:
-    """Refresh the openings that the metric and the alert are about, and say what is new.
-
-    One that ended more than an hour ago and has no end CLOSE row is from before the feature was
-    switched on. It does not raise the alert; the query of ``routers/commands.py`` lists it.
-    """
-    rows = await _read_openings(tenant_id, lookback=_UNCONFIRMED_LOOKBACK_SEC)
+    """Refresh the openings that the metric and the alert are about, and say what is new."""
     before = _unconfirmed.get(tenant_id, {})
-    found = _unconfirmed[tenant_id] = {
-        row["command_id"]: row
-        for row in rows
-        if _is_unconfirmed(row) and (row["attempts"] or row["ends_in"] > -_END_CLOSE_GIVE_UP_SEC)
-    }
+    found = {row["command_id"]: row for row in await _read_unconfirmed(tenant_id) if row["alarm"]}
+    _unconfirmed[tenant_id] = found
+    waiting = {row["device_id"] for row in found.values()}
+    for key, opening in list(_given_up.items()):
+        if key[0] == tenant_id and opening.device_id not in waiting:
+            del _given_up[key]
     for command_id in found.keys() - before.keys():
         logger.error(
             "UNCONFIRMED CLOSE tenant=%s device=%s opening=%s: it should have ended at %s and no "
-            "CLOSE was acknowledged by the device (%s recorded). Whether the valve is closed is "
-            "not known",
+            "CLOSE was acknowledged by the device since (%s recorded). Whether the valve is closed "
+            "is not known",
             tenant_id,
             found[command_id]["device_id"],
             command_id,
@@ -3311,9 +3434,19 @@ async def _find_unconfirmed(tenant_id: str) -> None:
             found[command_id]["attempts"],
         )
     for command_id in before.keys() - found.keys():
-        logger.info(
-            "tenant=%s opening=%s is not an unconfirmed CLOSE any more", tenant_id, command_id
-        )
+        if before[command_id]["ends_at"] < datetime.now(UTC) - timedelta(
+            seconds=_UNCONFIRMED_LOOKBACK_SEC - MAX_OPEN_DURATION_SEC
+        ):
+            logger.error(
+                "tenant=%s opening=%s is not looked at any more: too long ago. No CLOSE was "
+                "acknowledged since",
+                tenant_id,
+                command_id,
+            )
+        else:
+            logger.info(
+                "tenant=%s opening=%s is not an unconfirmed CLOSE any more", tenant_id, command_id
+            )
 
 
 async def openings_loop() -> None:
@@ -3324,18 +3457,39 @@ async def openings_loop() -> None:
     while True:
         for tenant in sorted(_end_close_listed() | _end_close_served):
             try:
-                await _find_openings(tenant)
                 now = asyncio.get_running_loop().time()
                 if now - checked.get(tenant, -_UNCONFIRMED_INTERVAL_SEC) >= (
                     _UNCONFIRMED_INTERVAL_SEC
                 ):
+                    await _find_openings(tenant, _UNCONFIRMED_LOOKBACK_SEC)
                     await _find_unconfirmed(tenant)
                     checked[tenant] = now
+                else:
+                    await _find_openings(tenant)
+                now = asyncio.get_running_loop().time()
                 _openings_read_at[tenant] = now
             except Exception as exc:  # noqa: BLE001 — one tenant's turn does not end the loop
                 logger.error("openings of tenant %s were not read: %r", tenant, exc)
                 _openings_read_at.setdefault(tenant, asyncio.get_running_loop().time())
         await asyncio.sleep(_OPENINGS_INTERVAL_SEC)
+
+
+def _unconfirmed_count(now: float) -> int | None:
+    """Valves to look at: those on record, and those this process knows of while the database is
+    silent. ``None`` when there are none but not every tenant has been read yet: after a restart a
+    zero would clear the alert of the process before."""
+    if not _end_close_on():
+        return 0
+    valves = {(t, row["device_id"]) for t, found in _unconfirmed.items() for row in found.values()}
+    valves |= {(key[0], opening.device_id) for key, opening in _given_up.items()}
+    valves |= {
+        (key[0], opening.device_id)
+        for key, opening in _openings.items()
+        if now - opening.ends > _UNCONFIRMED_GRACE_SEC
+    }
+    if not valves and not (_end_close_listed() | _end_close_served) <= _unconfirmed.keys():
+        return None
+    return len(valves)
 
 
 def end_close_metrics_text() -> str:
@@ -3347,8 +3501,9 @@ def end_close_metrics_text() -> str:
         (
             "unconfirmed_closes",
             "gauge",
-            "Openings past their end whose CLOSE no device acknowledged.",
-            sum(len(found) for found in _unconfirmed.values()),
+            "Valves with an opening past its end and no acknowledged CLOSE since. Absent until "
+            "the openings have been read.",
+            _unconfirmed_count(now),
         ),
         (
             "openings_read_age_seconds",
@@ -3372,6 +3527,8 @@ def end_close_metrics_text() -> str:
     )
     lines = []
     for name, kind, text, value in values:
+        if value is None:
+            continue
         full = f"sahool_actuator_{name}"
         lines += [f"# HELP {full} {text}", f"# TYPE {full} {kind}", f"{full} {value}"]
     return "\n".join(lines) + "\n"
@@ -3530,6 +3687,8 @@ async def record_command_queued(
     payload, dropped = _json_fields(payload)
     if dropped:
         logger.warning("%s: fields JSON cannot carry were dropped: %s", command_id, dropped)
+    if _end_close_on() and _to_firmware_wire(command, payload)[0] == "OPEN":
+        payload = {**payload, _END_CLOSE_FIELD: True}
     try:
         async with _db() as conn:
             # READ COMMITTED whatever the server's default is: the check below must see an OPEN
@@ -3599,7 +3758,7 @@ async def record_command_queued(
                     row = await conn.fetchrow(
                         f"""SELECT delivery_state, ack_deadline,
                                   (device_id = $3
-                                   AND payload - {_TIME_FIELDS} = $5::jsonb - {_TIME_FIELDS}
+                                   AND payload - {_OWN_FIELDS} = $5::jsonb - {_OWN_FIELDS}
                                    AND {_sql_canonical_command("command")} = $4
                                    AND rule_id IS NOT DISTINCT FROM $6::uuid
                                    AND triggered_by IS NOT DISTINCT FROM $7::text
@@ -3698,7 +3857,7 @@ async def log_command(
                               delivery_reason = $12
                         WHERE tenant_id=$1::uuid AND command_id=$2 AND device_id=$3
                           AND command=$4 AND delivery_state='queued'
-                          AND payload - {_TIME_FIELDS} = $5::jsonb - {_TIME_FIELDS}
+                          AND payload - {_OWN_FIELDS} = $5::jsonb - {_OWN_FIELDS}
                           AND rule_id IS NOT DISTINCT FROM $9::uuid AND triggered_by=$10
                           AND mqtt_topic=$11""",
                     tenant_id,

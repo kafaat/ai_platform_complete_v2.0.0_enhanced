@@ -133,13 +133,15 @@ async def send_command(req: main.CommandRequest, claims: dict = Depends(main._ve
     elif main.ACTUATOR_MODE == "real" and success:
         delivery_state = cd.UNTRACKED
     # A CLOSE that came while this OPEN was on its way must be the last word.
-    await main._close_if_overtaken(
+    closed_again = await main._close_if_overtaken(
         tenant_id, req.device_id, req.command, success, queue, field_id=device_field_id
     )
     dropped = main._json_fields(req.payload)[1]
     return {
         # The fields of a CLOSE its record could not keep (NaN, NUL, …). None is sent on the wire.
         **({"dropped_fields": dropped} if dropped else {}),
+        # Why this OPEN was followed by a CLOSE at once: "sent" alone would read as an open valve.
+        **({"closed_again": closed_again} if closed_again else {}),
         "device_id": req.device_id,
         "command": req.command,
         "sent": bool(success),
@@ -219,18 +221,20 @@ async def get_command(command_id: str, claims: dict = Depends(main._verify_token
 
 @router.get("/v1/openings/unconfirmed-closes")
 async def list_unconfirmed_closes(claims: dict = Depends(main._verify_token)):
-    """Valves of this tenant whose latest opening should be over and whose CLOSE no device
-    acknowledged (last 7 days; ADR-0048, addendum 4).
+    """Valves of this tenant with an opening past its end and no acknowledged CLOSE since: of each,
+    the opening that has waited longest (last 7 days; ADR-0048, addendum 4).
 
     An acknowledgement says that the device ran the relay command, so its absence does not say
-    that the valve is open, and its presence would not say that it is closed.
-    ``end_closes_recorded`` is 0 for openings from before the end CLOSE was switched on.
+    that the valve is open, and its presence would not say that it is closed. ``raises_alarm`` is
+    false for an opening from before the end CLOSE was switched on.
     """
     if not main._pool:
         raise HTTPException(503, "سجلّ الأوامر غير متاح")
-    rows = await main._read_openings(
-        str(claims["tenant_id"]), lookback=main._UNCONFIRMED_LOOKBACK_SEC
-    )
+    try:
+        rows = await main._read_unconfirmed(str(claims["tenant_id"]))
+    except Exception as exc:  # noqa: BLE001 — no list is not an empty list
+        main.logger.error("the unconfirmed CLOSEs could not be read: %r", exc)
+        raise HTTPException(503, "سجلّ الأوامر غير متاح") from exc
     return {
         "end_close_enabled": main._end_close_on(),
         "unconfirmed": [
@@ -241,9 +245,9 @@ async def list_unconfirmed_closes(claims: dict = Depends(main._verify_token)):
                 "opening_acknowledged": row["open_acknowledged"],
                 "should_have_ended_at": row["ends_at"].isoformat(),
                 "end_closes_recorded": row["attempts"],
+                "raises_alarm": row["alarm"],
             }
             for row in rows
-            if main._is_unconfirmed(row)
         ],
         "valve_position": "not_verified",
     }

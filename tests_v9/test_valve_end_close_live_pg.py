@@ -38,6 +38,7 @@ from test_actuator_open_duration_live_pg import (  # noqa: E402, F401 — fixtur
     manual,
     runtime,
     silenced,
+    unreachable,
     world,
 )
 
@@ -766,13 +767,12 @@ async def test_simulation_stays_simulated(service, world, valve, open_by, runnin
 
 
 # ══ B. a CLOSE nobody confirmed ══════════════════════════════════════════════
-def _gauge(service, name: str) -> float:
-    [value] = [
-        line.split()[1]
-        for line in service.end_close_metrics_text().splitlines()
-        if line.startswith(f"sahool_actuator_{name} ")
-    ]
-    return float(value)
+def _gauge(service, name: str) -> float | None:
+    """The metric's value; ``None`` if the service does not report it."""
+    for sample in service.end_close_metrics_text().splitlines():
+        if sample.startswith(f"sahool_actuator_{name} "):
+            return float(sample.split()[1])
+    return None
 
 
 async def test_an_unconfirmed_close_is_counted_logged_and_listed_until_it_is_confirmed(
@@ -814,37 +814,339 @@ async def test_an_unconfirmed_close_is_counted_logged_and_listed_until_it_is_con
     await crash()
 
 
-async def test_it_is_repeated_for_an_hour_and_stays_listed_after_that(
-    service, world, valve, open_by, running, caplog
+async def test_it_is_repeated_for_its_time_and_stays_counted_after_that(
+    service, world, valve, open_by, running, monkeypatch, caplog
 ):
     tenant, _field, device = world
+    monkeypatch.setattr(service, "_UNCONFIRMED_GRACE_SEC", 0.3)
+    monkeypatch.setattr(service, "_END_CLOSE_GIVE_UP_SEC", 1.0)
     running(service)
     valve.online = False
     await open_by("manual")
-    await _until(lambda: _has_ends(tenant, 1))
-    [opened, *_] = await _log(tenant)
-    await harness._age(tenant, opened["command_id"], 3500)
-    sent = len(_Broker.published)
-    await _until(lambda: len(_Broker.published) > sent)
+    [opened] = await _log(tenant)
     with caplog.at_level(logging.ERROR):
-        await harness._age(tenant, opened["command_id"], 200)
         await _until(lambda: _gauge(service, "end_closes_given_up_total") == 1)
     assert "Check the valve on site" in caplog.text
+    assert len(_Broker.published) >= 3, "the OPEN and more than one CLOSE"
     await asyncio.sleep(0.3)
     sent = len(_Broker.published)
     await asyncio.sleep(1.0)
     assert len(_Broker.published) == sent and service._openings == {}
     assert _gauge(service, "unconfirmed_closes") == 1
+    await harness._age(tenant, opened["command_id"], 5 * 86400)
+    await asyncio.sleep(0.4)
+    assert _gauge(service, "unconfirmed_closes") == 1, "age alone does not clear it"
+    assert (await _listed(tenant))[0]["opening_command_id"] == opened["command_id"]
 
 
-async def test_openings_from_before_the_feature_raise_no_alarm_but_can_be_listed(service, world):
+async def _listed(tenant: str) -> list[dict]:
+    route = harness.importlib.import_module("routers.commands")
+    answer = await route.list_unconfirmed_closes(claims={**harness.CLAIMS, "tenant_id": tenant})
+    return answer["unconfirmed"]
+
+
+@pytest.mark.parametrize("ago", [3700, 5 * 3600, 6 * 86400])
+async def test_an_opening_that_ended_while_the_service_was_down_is_counted_and_closed(
+    service, world, valve, replica, running, monkeypatch, ago
+):
+    """Nobody ended it and no CLOSE is on record. A new process says so and sends the CLOSE."""
     tenant, _field, device = world
+    cid = await _open_row(service, tenant, device, 600, "device_acked")
+    await harness._age(tenant, cid, 600 + ago)
+    valve.online = False
+    fresh = await replica()
+    valve.services = (fresh,)
+    said = []  # a new process sets up logging anew, which ends caplog's
+    monkeypatch.setattr(fresh.logger, "error", lambda text, *args: said.append(text % args))
+    running(fresh)
+    await _until(lambda: _gauge(fresh, "unconfirmed_closes") == 1)
+    await _until(lambda: _has_ends(tenant, 1))
+    await _until(lambda: said)
+    assert said[0].startswith(f"UNCONFIRMED CLOSE tenant={tenant} device={device} opening={cid}")
+    [item] = await _listed(tenant)
+    assert item["opening_command_id"] == cid and item["raises_alarm"] is True
+    valve.online = True
+    await _until(lambda: _acked(tenant, "close"))
+    await _until(lambda: _gauge(fresh, "unconfirmed_closes") == 0)
+    assert {r["payload"]["ends_command_id"] for r in await _ends(tenant)} == {cid}
+
+
+async def test_a_late_close_does_not_refuse_an_opening_that_waited_out_the_outage(
+    service,
+    world,
+    valve,
+    replica,
+    running,
+    dispatch,  # noqa: F811
+):
+    """Approved during the outage and sent after it. The late CLOSE belongs to the first opening."""
+    tenant, _field, device = world
+    await dispatch(tenant, _now_item(device, "open_valve", {"duration_sec": 60}, ago=7200))
+    await _until(lambda: _acked(tenant, "open"))
+    [opened] = await _log(tenant)
+    await harness._age(tenant, opened["command_id"], 7200)
+    crash = running(service)
+    await _until(lambda: _acked(tenant, "close"))
+    await crash()
+    await dispatch(tenant, _now_item(device, "open_valve", {"duration_sec": 60}, ago=1800))
+    await _until(lambda: len(valve.got) >= 3)
+    assert valve.commands(valve.cs.ACCEPT) == ["OPEN", "CLOSE", "OPEN"], valve.got
+
+
+async def test_an_outage_of_the_database_for_the_whole_time_is_counted_too(
+    service,
+    world,
+    valve,
+    line,
+    silenced,
+    open_by,
+    running,  # noqa: F811
+    monkeypatch,
+):
+    """The device answers, but no answer can be recorded. Memory counts until the database can."""
+    tenant, _field, _device = world
+    monkeypatch.setattr(service, "_UNCONFIRMED_GRACE_SEC", 0.3)
+    monkeypatch.setattr(service, "_END_CLOSE_GIVE_UP_SEC", 1.5)
+    crash = running(service)
+    await open_by("manual")
+    await _until(lambda: _acked(tenant, "open"))
+    await _until(lambda: service._openings_read_at)
+    await silenced("established")
+    await _until(lambda: _gauge(service, "unconfirmed_closes") == 1)
+    assert _gauge(service, "end_closes_given_up_total") == 0, "it does not wait for the giving up"
+    await _until(lambda: _gauge(service, "end_closes_given_up_total") == 1)
+    assert service._openings == {} and _gauge(service, "unconfirmed_closes") == 1
+    line.heal()
+    await _until(lambda: _acked(tenant, "close"), seconds=15)
+    await _until(lambda: _gauge(service, "unconfirmed_closes") == 0)
+    await crash()
+
+
+async def test_openings_from_before_the_feature_raise_no_alarm_but_can_be_listed(
+    service, world, running, monkeypatch
+):
+    """What tells them apart is how they were recorded, not their age."""
+    tenant, _field, device = world
+    monkeypatch.setattr(service, "FEATURE_ACTUATOR_END_CLOSE", None)
     cid = await _open_row(service, tenant, device, 60, "device_acked")
+    monkeypatch.setattr(service, "FEATURE_ACTUATOR_END_CLOSE", "true")
     await harness._age(tenant, cid, 7200)
+    running(service)
+    await _until(lambda: service._openings_read_at)
+    await asyncio.sleep(0.4)
+    assert _gauge(service, "unconfirmed_closes") == 0
+    assert _Broker.published == [] and await _ends(tenant) == []
+    [item] = await _listed(tenant)
+    assert item["opening_command_id"] == cid and item["raises_alarm"] is False
+
+
+async def test_an_opening_from_before_the_feature_that_it_tried_to_end_stays_counted(
+    service, world, valve, running, monkeypatch
+):
+    tenant, _field, device = world
+    monkeypatch.setattr(service, "FEATURE_ACTUATOR_END_CLOSE", None)
+    cid = await _open_row(service, tenant, device, 1, "published")
+    monkeypatch.setattr(service, "FEATURE_ACTUATOR_END_CLOSE", "true")
+    valve.online = False
+    crash = running(service)
+    await _until(lambda: _has_ends(tenant, 1))
+    await crash()
+    await harness._age(tenant, cid, 7200)
+    service._openings.clear()  # what the next process knows
     await service._find_unconfirmed(tenant)
-    assert service._unconfirmed[tenant] == {}
-    [row] = await service._read_openings(tenant, lookback=service._UNCONFIRMED_LOOKBACK_SEC)
-    assert service._is_unconfirmed(row) and row["attempts"] == 0
+    assert _gauge(service, "unconfirmed_closes") == 1
+
+
+async def test_a_process_that_has_not_looked_yet_reports_no_number(
+    service, world, running, monkeypatch
+):
+    """A zero would clear the alert of the process before it."""
+    assert _gauge(service, "unconfirmed_closes") is None
+    running(service)
+    await _until(lambda: _gauge(service, "unconfirmed_closes") == 0)
+    service._unconfirmed.clear()
+    monkeypatch.setattr(service, "FEATURE_ACTUATOR_END_CLOSE", None)
+    assert _gauge(service, "unconfirmed_closes") == 0, "switched off: nobody looks"
+
+
+@pytest.mark.parametrize("answers", [False, True])
+async def test_a_newer_opening_does_not_clear_the_alarm_its_confirmed_close_does(
+    service, world, answers
+):
+    """Pulses: each ends less than a minute before the next. Only a CLOSE is an answer."""
+    tenant, _field, device = world
+    first = await _open_row(service, tenant, device, 60, "published")
+    await harness._age(tenant, first, 200)
+    for ago in (130, 70, 0):  # ended 70 s ago, ended 10 s ago, running
+        pulse = await _open_row(
+            service, tenant, device, 60, "device_acked" if answers else "published"
+        )
+        await harness._age(tenant, pulse, ago)
+        await service._find_unconfirmed(tenant)
+        assert _gauge(service, "unconfirmed_closes") == 1
+        [item] = await _listed(tenant)
+        assert item["opening_command_id"] == first, "the one that has been waiting longest"
+    closed = await harness._publish(service, tenant, device, "close_valve", {})
+    await service._find_unconfirmed(tenant)
+    assert _gauge(service, "unconfirmed_closes") == 1, "published is not acknowledged"
+    assert (await harness._ack(service, tenant, device, closed)).accepted
+    await service._find_unconfirmed(tenant)
+    assert _gauge(service, "unconfirmed_closes") == 0 and await _listed(tenant) == []
+
+
+async def test_a_week_of_unanswered_pulses_is_read_within_one_database_step(service, world):
+    """Five silent valves pulsed every three minutes: 33 000 rows. ``_db`` cuts it after 5 s."""
+    tenant, _field, _device = world
+    await _admin(
+        """INSERT INTO device_commands_log
+             (tenant_id, device_id, command, payload, status, triggered_by, command_id,
+              delivery_state, queued_at, ack_deadline, sent_at)
+           SELECT $1::text::uuid, 'v' || d, CASE WHEN k = 0 THEN 'open_valve' ELSE 'close' END,
+                  CASE WHEN k = 0 THEN jsonb_build_object('duration_sec', 120)
+                       ELSE jsonb_build_object('ends_command_id', $1::text || d || '_' || g) END,
+                  'sent', CASE WHEN k = 0 THEN 'rule' ELSE 'open_end' END,
+                  CASE WHEN k = 0 THEN '' ELSE 'end_' END || $1::text || d || '_' || g,
+                  'queued', at, at + interval '1 min', at
+             FROM generate_series(1, 5) d, generate_series(1, 3300) g, generate_series(0, 1) k,
+                  LATERAL (SELECT now() - g * interval '3 min' + k * interval '2 min' AS at) t""",
+        tenant,
+    )
+    found = await _listed(tenant)
+    assert [item["device_id"] for item in found] == [f"v{n}" for n in range(1, 6)]
+    assert {item["opening_command_id"].rpartition("_")[2] for item in found} == {"3300"}
+    assert all(item["raises_alarm"] and item["end_closes_recorded"] == 1 for item in found)
+
+
+async def test_a_close_acknowledged_before_the_open_was_does_not_clear_the_alarm(service, world):
+    """The CLOSE was sent second and ran first."""
+    tenant, _field, device = world
+    cid = await _open_row(service, tenant, device, 60, "published")
+    closed = await harness._publish(service, tenant, device, "close_valve", {})
+    assert (await harness._ack(service, tenant, device, closed)).accepted
+    assert (await harness._ack(service, tenant, device, cid)).accepted
+    for command_id in (cid, closed):
+        await harness._age(tenant, command_id, 200)
+    assert [i["opening_command_id"] for i in await _listed(tenant)] == [cid]
+
+
+async def test_the_list_answers_503_while_the_database_is_down(
+    service,
+    world,
+    unreachable,
+    monkeypatch,  # noqa: F811
+):
+    monkeypatch.setattr(service, "_pool", unreachable)
+    with pytest.raises(harness.importlib.import_module("fastapi").HTTPException) as refused:
+        await _listed(world[0])
+    assert refused.value.status_code == 503
+
+
+# ── the counter and the time, without the database's help ──
+def _ctrs(command: str) -> list[int]:
+    wire = [json.loads(m) for _t, m in _Broker.published]
+    return [m["ctr"] for m in wire if m["cmd"] == command]
+
+
+async def test_two_openings_requested_in_the_same_millisecond_both_run(
+    service,
+    world,
+    valve,
+    running,
+    dispatch,  # noqa: F811
+):
+    """Their counters differ only in the slot below the millisecond; the CLOSE goes in between."""
+    tenant, _field, device = world
+    at = (datetime.now(UTC) - timedelta(seconds=5)).isoformat()
+
+    def item(slots: range, seconds: int) -> tuple[dict, int]:
+        while True:
+            found = _item(device, "open_valve", {"duration_sec": seconds}, requested_at=at)
+            slot = service.cs.stable_counter(at, found["execution_request_id"]) % 1000
+            if slot in slots:
+                return found, slot
+
+    first, slot = item(range(800), 1)
+    second, _ = item(range(slot + 20, slot + 120), 5)
+    crash = running(service)
+    await dispatch(tenant, first)
+    await _until(lambda: _acked(tenant, "close"))
+    await crash()
+    await dispatch(tenant, second)
+    await _until(lambda: len(valve.got) == 3)
+    assert valve.commands(valve.cs.ACCEPT) == ["OPEN", "CLOSE", "OPEN"], valve.got
+
+
+async def test_a_close_sent_while_the_database_is_silent_keeps_its_place(
+    service,
+    world,
+    valve,
+    line,
+    silenced,
+    running,
+    dispatch,  # noqa: F811
+    monkeypatch,
+):
+    """Nobody can tell whether it is still wanted. Even refused and repeated for long, it must not
+    be numbered above an opening requested since."""
+    tenant, _field, device = world
+    monkeypatch.setattr(service, "_END_CLOSE_FAST_SEC", 0.5)
+    await dispatch(tenant, _now_item(device, "open_valve", {"duration_sec": 1}, ago=600))
+    await _until(lambda: _acked(tenant, "open"))
+    [opening] = service._openings.values()
+    await silenced("established")
+    opening.refused = True
+    crash = running(service)
+    await _until(lambda: len(_ctrs("CLOSE")) >= 3)
+    await crash()
+    [opened], closes = _ctrs("OPEN"), _ctrs("CLOSE")
+    assert closes == sorted(set(closes)) and opened < closes[0]
+    assert closes[-1] < opened + 1000 * 1000, "within a second of the OPEN, not at the present"
+
+
+async def test_the_end_moves_with_an_acknowledgement_only_the_database_knows(
+    service, world, valve, open_by, running, replica
+):
+    """Another replica took the acknowledgement. The CLOSE here must not come before the end."""
+    tenant, _field, device = world
+    other = await replica()
+    valve.acks = False
+    await open_by("manual", 1)
+    [opened] = await _log(tenant)
+    await asyncio.sleep(0.8)
+    assert (await harness._ack(other, tenant, device, opened["command_id"])).accepted
+    acknowledged = time.monotonic()
+    task = asyncio.create_task(service.end_close_loop())
+    try:
+        await _until(lambda: "CLOSE" in valve.commands())
+    finally:
+        task.cancel()
+    assert valve.at("CLOSE") - acknowledged >= 0.95
+
+
+async def test_a_lost_confirmation_does_not_count_as_sent_now(service, valve, open_by, monkeypatch):
+    """This process's own memory: the OPEN may still go out until the end of its window."""
+    valve.acks = False
+    monkeypatch.setattr(service, "MQTTClient", _EdgeWithoutPuback)
+    await open_by("manual", 1)
+    monkeypatch.setattr(service, "MQTTClient", _Edge)
+    [opening] = service._openings.values()
+    left = opening.ends - asyncio.get_running_loop().time()
+    assert WINDOW - 2 < left <= WINDOW + 1
+
+
+async def test_an_acknowledgement_waits_for_the_publish_to_be_recorded(service, world):
+    """A quick device: its answer must not replace the time at which the OPEN was sent."""
+    tenant, _field, device = world
+    payload = {"duration_sec": 60}
+    cid = await harness._queue(service, tenant, device, "open", payload)
+    answer = asyncio.create_task(harness._ack(service, tenant, device, cid))
+    await asyncio.sleep(0.3)
+    await service.log_command(
+        None, device, "open", payload, "sent", tenant, command_id=cid, delivery_state="published"
+    )
+    assert (await answer).accepted
+    [row] = await _log(tenant)
+    assert row["published_at"] - row["sent_at"] >= timedelta(seconds=0.25)
 
 
 async def test_the_age_of_the_last_look_grows_while_the_database_gives_no_answer(
@@ -904,6 +1206,23 @@ async def test_a_switch_engaged_during_the_broker_connect_closes_the_valve_at_on
     await open_by(origin, 600)
     await _until(lambda: _acked(tenant, "close"))
     assert valve.commands(valve.cs.ACCEPT) == ["OPEN", "CLOSE"]
+
+
+async def test_the_manual_answer_says_that_the_valve_was_closed_again(
+    service,
+    world,
+    valve,
+    manual,  # noqa: F811
+    monkeypatch,
+):
+    tenant, _field, device = world
+    monkeypatch.setattr(service, "MQTTClient", _engaging(tenant))
+    answer = await manual(tenant, device, "open_valve", {"duration_sec": 60})
+    assert harness._wire() == ["OPEN", "CLOSE"]
+    assert answer["sent"] is True and answer["closed_again"] == "killswitch:drill", answer
+    await harness._release(tenant)
+    closed = await manual(tenant, device, "close_valve")
+    assert "closed_again" not in closed
 
 
 async def test_without_a_switch_the_opening_stays(service, world, valve, open_by):
@@ -1079,6 +1398,31 @@ async def test_an_open_that_waited_behind_a_close_of_a_later_reading_is_not_sent
     fresh = service._Reading(time.time_ns() // 1000)
     await service.evaluate_rules("soil_moisture", 42.0, tenant, field, openings_of=fresh)
     assert harness._wire() == ["OPEN"]
+
+
+async def test_a_close_that_is_not_repeated_still_stops_an_open_that_waits(service, world):
+    """CLOSE rule, an OPEN reading that has to wait, the CLOSE rule again. The second CLOSE is the
+    same one, so it is not sent; the OPEN was asked for before it all the same."""
+    tenant, field, device = world
+    await harness._add_rule(tenant, field, device, "open_valve", {"duration_sec": 60})
+    await harness._add_rule(tenant, field, device, "close_valve", {})
+    await _admin(
+        "UPDATE automation_rules SET trigger_sensor = 'rain' "
+        "WHERE tenant_id = $1::uuid AND action_command = 'close_valve'",
+        tenant,
+    )
+    waiting = []
+    await service.evaluate_rules("rain", 42.0, tenant, field)
+    await service.evaluate_rules(
+        "soil_moisture", 42.0, tenant, field, later=lambda _key, work: waiting.append(work)
+    )
+    [again] = await service.evaluate_rules("rain", 42.0, tenant, field)
+    assert again["deduped"] is True and harness._wire() == ["CLOSE"]
+    [work] = waiting
+    await work()
+    assert harness._wire() == ["CLOSE"]
+    await service.evaluate_rules("soil_moisture", 42.0, tenant, field)
+    assert harness._wire() == ["CLOSE", "OPEN"], "a later reading may open"
 
 
 # ══ C4. an OPEN must fit into what is left of its plan's window ══════════════

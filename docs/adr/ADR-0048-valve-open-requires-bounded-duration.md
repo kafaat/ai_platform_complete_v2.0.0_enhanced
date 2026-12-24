@@ -449,7 +449,8 @@ VERIFIED**: an acknowledgement says that the device ran the relay command, never
     default). The end is the OPEN's acknowledgement plus its duration; without an acknowledgement, the
     latest moment it can have been published plus its duration. Only an OPEN known not to have opened
     the valve is left out. The CLOSE is repeated every 5 s in the first minute and every 30 s after
-    that, for one hour, until the device acknowledges one.
+    that, for one hour, until the device acknowledges one. The hour counts from the first try of the
+    process that sends it.
     - *State.* The existing rows of `device_commands_log`; no migration. The CLOSE has
       `triggered_by = 'open_end'` and `payload.ends_command_id` = the OPEN's `command_id`. Its own
       `command_id` is a hash of tenant and OPEN plus a number, so replicas and a restarted process use
@@ -462,18 +463,39 @@ VERIFIED**: an acknowledgement says that the device ran the relay command, never
       visible as their own.
     - *Its counter lies right after its OPEN's*, not at the present moment. A device therefore still
       accepts an OPEN that was requested before this CLOSE and is sent after it, and refuses this CLOSE
-      if it arrives after that OPEN. If the device refuses it, or has not acknowledged it after a
-      minute, and the database says it is still wanted, it is sent with a present counter: when unsure,
-      close.
+      if it arrives after that OPEN. After a dispatched OPEN it takes the next of the 1000 slots inside
+      the millisecond of the request, one more for each repeat, so that an OPEN requested in the same
+      millisecond can still follow. If the device refuses the CLOSE, or has not acknowledged it after a
+      minute of trying, and the database says it is still wanted, it is sent with a present counter:
+      when unsure, close.
+    - *It is also sent late.* When the service or the database was away at the end, however long (up to
+      seven days), the next process that finds the opening sends the CLOSE then. A valve that nobody
+      ended may still be open, and a CLOSE to a closed one changes nothing. The database is asked for a
+      newer OPEN right before. On a v2 device the counter protects a newer opening as well. A v1 device
+      has no counter: an OPEN queued by another path between that question and the CLOSE can be ended
+      early. That is the side on which this decision errs.
     - *After a restart* only the tenants listed in `ACTUATOR_END_CLOSE_TENANT_IDS` or
       `ACTUATOR_DISPATCH_TENANT_IDS` are covered, because row-level security lets the service read a
       tenant only by name. An OPEN for any other tenant is logged as such.
     - In simulation the CLOSE is one row with the state `simulated`, and nothing is published.
 24. **A CLOSE nobody confirmed is counted, logged and listed.** One minute after an opening's end without
-    an acknowledged CLOSE: `sahool_actuator_unconfirmed_closes` on the service's new `/metrics`, one
-    `UNCONFIRMED CLOSE` error line, and `GET /v1/openings/unconfirmed-closes` for the tenant. It clears
-    when a CLOSE is acknowledged or a newer OPEN takes its place, otherwise after seven days. Two rules
-    are in `prometheus/alerts.yml`. **Who receives them is the owner's decision and is open.**
+    an acknowledged CLOSE: `sahool_actuator_unconfirmed_closes` on the service's new `/metrics` (valves,
+    each once), one `UNCONFIRMED CLOSE` error line, and `GET /v1/openings/unconfirmed-closes` for the
+    tenant, with the opening that has waited longest.
+    - *Only an acknowledged CLOSE later than the opening clears it*, a person's or that of a newer
+      opening. A newer OPEN does not, acknowledged or not. After seven days it is not looked for any
+      more, which is logged as an error.
+    - *Age is no reason to be silent.* Every OPEN queued while the feature is on carries
+      `payload.end_close`. Without that mark it is from before the feature was switched on (or from a
+      process that has it off): it is listed with `raises_alarm: false`. It does raise the alarm if it
+      ended within the last hour or if the service tried to end it.
+    - *With the database silent* the openings this process knows of are counted from memory, also after
+      it stopped repeating their CLOSE.
+    - *A process that has not read the openings yet reports no number*, because a zero would clear the
+      alert of the process before it. With the feature off the number is 0.
+    - Four rules are in `prometheus/alerts.yml`: unconfirmed, given up, openings not read, and the
+      service gone. The first and the third use the last value of the past seven days, so they do not
+      resolve because the service died. **Who receives them is the owner's decision and is open.**
 25. **The kill switch is read again after an OPEN was published**, on all four paths. It may have been
     engaged during the connection to the broker. If so the valve is closed at once. If it cannot be
     read, the check is owed (point 18) and asked until it is answered; an outage alone closes nothing.
@@ -482,7 +504,8 @@ VERIFIED**: an acknowledgement says that the device ran the relay command, never
 27. **A CLOSE does not wait for an OPEN of another reading.** Readings of one field are looked at in
     order, those of different fields side by side (eight at most). What they open runs in one line per
     tenant. An OPEN that waited there does not run if a CLOSE came after its reading, nor if the reading
-    is older than 30 s.
+    is older than 30 s. A CLOSE that is not sent because the same one went out a moment ago (point 26)
+    counts as one that came.
 28. **An OPEN must still fit in its plan's window when it is sent.** decision-service already defined the
     window that way at creation (`duration_exceeds_plan_window`: the whole duration ends before
     `planned_end`). The claim now returns `plan_window_remaining_s`, and the actuator refuses with the
@@ -515,12 +538,17 @@ moment. Sending the CLOSE only after its row exists: refused, a database outage 
 Limits of addendum 4:
 - With the database silent the CLOSE can be up to 4 s late, and it cannot be recorded or confirmed until
   the database answers. A restart during that time forgets openings until it does.
-- With the database down for the whole hour after an end, only the log and
-  `sahool_actuator_end_closes_given_up_total` say so.
-- A device with protocol v1 has no counter. A repeated CLOSE that arrives after a newer OPEN ends that
-  opening early. The same holds for v2 once the CLOSE carries a present counter.
+- While the database is down, a process that has just started knows of no opening. It reports no number;
+  the alert keeps the last one, and `SahoolValveOpeningsNotRead` follows after five minutes.
+- An opening of a tenant that is not listed is forgotten by a restart, and so is its alarm.
+- Two OPENs requested in the same millisecond get their order from their ids. The device refuses the
+  second one if its slot is the lower one, with or without this CLOSE, or if it is among the few slots
+  that the repeats of the CLOSE have used.
+- A CLOSE rule that does not fire (its own cooldown, daily limit or time window) is no CLOSE for point 27.
+- The alert rules were read by a test, not evaluated: no `promtool` was at hand. A valve whose CLOSE is
+  confirmed while Prometheus does not scrape stays in the alert until the next scrape.
+- A device with protocol v1 has no counter. A repeated or late CLOSE that arrives after a newer OPEN ends
+  that opening early. The same holds for v2 once the CLOSE carries a present counter.
 - The CLOSE at a present counter makes a v2 device refuse an OPEN requested before it (as with any
   other CLOSE).
 - The end follows the service's and the database's clocks; they must agree (conditions above).
-- The metric covers openings the service has tried to end, or that ended in the last hour. Older ones,
-  from before the feature was switched on, are only listed by the query.
