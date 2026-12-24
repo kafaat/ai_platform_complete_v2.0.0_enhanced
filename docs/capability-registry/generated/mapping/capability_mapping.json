@@ -86956,12 +86956,12 @@
         {
           "source": "services/supervisor-agent/main.py",
           "kind": "loader",
-          "line": 22
+          "line": 23
         },
         {
           "source": "tests_v9/service_module.py",
           "kind": "import",
-          "line": 8
+          "line": 9
         }
       ],
       "unresolved": []
