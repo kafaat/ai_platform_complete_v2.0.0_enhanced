@@ -702,6 +702,18 @@ async def _unbooked_use_m3(conn: Any, tenant_id: str, budget: Any) -> Decimal:
                 budget["period_end"],
             )
         total += max(Fraction(0), used - held)
+    from api.irrigation_automatic_reservation import unbooked_automatic_use_m3
+
+    # ADR-0058: the automatic path records its own; one term here, never a second subtraction.
+    total += Fraction(
+        await unbooked_automatic_use_m3(
+            conn,
+            tenant_id=str(tenant_id),
+            shared_resource_id=budget["shared_resource_ref"],
+            period_start=budget["period_start"],
+            period_end=budget["period_end"],
+        )
+    )
     return _round_up(total)
 
 
