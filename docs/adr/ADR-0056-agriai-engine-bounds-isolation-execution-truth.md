@@ -302,7 +302,8 @@ and the generated gateway inventories.
 
 ## Field-scoped gateway contract
 
-The v9 gateway forwards AgriAI scenario requests to the supervisor. For
+The v9 gateway accepts AgriAI scenario requests from `127.0.0.1` or RFC 1918 private
+IPv4 networks and forwards them to the supervisor. For
 `POST /api/agriai/simulate` and `POST /api/agriai/plan`, send one `field_id` and one
 `farm_id` as query parameters, a user access token, and a bounded JSON scenario. The supervisor
 has the Platform verify the delegated user and resolve the stored farm that owns the field.

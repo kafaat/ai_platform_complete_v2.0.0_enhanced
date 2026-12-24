@@ -87294,7 +87294,7 @@
         {
           "source": "services/supervisor-agent/main.py",
           "kind": "loader",
-          "line": 23
+          "line": 32
         },
         {
           "source": "tests_v9/service_module.py",
