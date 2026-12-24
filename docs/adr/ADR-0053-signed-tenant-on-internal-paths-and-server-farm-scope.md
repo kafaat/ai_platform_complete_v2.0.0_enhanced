@@ -224,3 +224,12 @@ its reviewer from `X-Reviewed-By`; the owner decision covers decision approvals.
 passwords; `JWT_PUBLIC_KEY` reachable by the advisor, the graph and decision-service; v313, v314, v315
 and v317 applied; and farm grants filled in (`scripts/ops/farm_access_backfill.py`), since a non-owner
 without a grant now reaches no farm on any path.
+
+## Carrier wiring (C-F180-02, 2026-12-23)
+
+Building and approving a probe calibration (`soil-service`, SM-03) take the person from their
+access token in `Authorization`; that header is free on this hop, where the service credential is
+`X-Agent-Token`. `built_by` and `approved_by` in the body may only repeat the signed person (else
+403). `SOIL_REQUIRE_SIGNED_APPROVER` (on in compose and Helm, implied by production) makes a request
+without one 401. The record says how each person was known, and a signed approver never approves a
+candidate whose builder was only declared: the two could be one person.

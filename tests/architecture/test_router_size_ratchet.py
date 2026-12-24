@@ -101,7 +101,8 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 907 → 901: tenant-bound verified-outcome and learning-attribution proof reuse.
     # 901 → 859 (permissions carrier, 2026-12-23): the signed approver and the specialist check
     # live beside the grants (api.routers.rbac); one helper maps "decision-service down" to 503.
-    "services/sahool-platform/api/routers/decision_review.py": 859,
+    # 859 → 850 (water carrier, 2026-12-23): the execution request lives beside its water gate.
+    "services/sahool-platform/api/routers/decision_review.py": 850,
 }
 
 

@@ -73,6 +73,9 @@ _BIASING_ASSUMPTIONS = frozenset(
         "missing_days_consumption_estimated",
         "missing_days_irrigation_unobserved",
         "missing_days_irrigation_volume_untracked",
+        # The probe read on a day whose rain is not recorded: rain after the reading would make
+        # the measured start too dry (water_ledger_inputs, the calibrated anchor).
+        "calibrated_day_rain_unknown",
     }
 )
 
@@ -114,6 +117,24 @@ _APPLIED_WATER_UNKNOWN = frozenset(
 LEDGER_CHAIN_WINDOW = 400
 
 _BOOTSTRAP_NOTE = "bootstrap_assumed_field_capacity"
+
+#: The day starts from a calibrated sensor measurement, not from the previous row. The measured
+#: start itself is stored beside it (``water_ledger_inputs.CALIBRATED_START_NOTE``).
+CALIBRATED_ANCHOR_NOTE = "prior_depletion_from_calibrated_sensor"
+
+#: ``calibrated_sensor_not_checked:<reason>``: the day keeps the start an earlier pass measured,
+#: and the evidence behind it could not be read again. It is a limit of the balance like those of
+#: ``_BIASING_ASSUMPTIONS`` and lowers the confidence as they do; it carries its reason, so it is
+#: matched by its first part.
+CALIBRATED_NOT_CHECKED_NOTE = "calibrated_sensor_not_checked"
+
+#: The reading behind the day's start was withdrawn and nothing better is stored. The error of
+#: that balance has no known direction: it is not an upper bound, and its zero is not exact.
+DIRECTION_UNKNOWN_NOTE = "depletion_direction_unknown"
+
+
+def start_not_checked(notes) -> bool:
+    return any(note.partition(":")[0] == CALIBRATED_NOT_CHECKED_NOTE for note in notes)
 
 
 def applied_water_status(notes) -> str:
@@ -180,6 +201,8 @@ def ledger_chain_applied_water_status(rows) -> str | None:
     for row in rows:
         notes = ledger_notes_from_decision(row.get("decision"))
         depletion = row.get("depletion_mm")
+        if notes is not None and DIRECTION_UNKNOWN_NOTE in notes:
+            return APPLIED_WATER_INHERITED_UNKNOWN  # no known beginning, whatever its figure
         if notes is None or (depletion is not None and float(depletion) <= 0.0):
             return APPLIED_WATER_RECORDED
         if applied_water_status(notes) != APPLIED_WATER_RECORDED:
@@ -219,7 +242,76 @@ async def resolve_applied_water_status(conn, field_id, latest_row) -> str | None
             LEDGER_CHAIN_WINDOW,
         )
         status = ledger_chain_applied_water_status([dict(r) for r in chain])
+    if (
+        status == APPLIED_WATER_RECORDED
+        and (await provisional_automatic_runs(conn, field_id))["blocking"]
+    ):
+        # A device-confirmed automatic run whose water is still an estimate: irrigation happened
+        # and its amount is unknown. The balance lacks it, so it is an upper bound until the
+        # measurement is booked (APPLIED-IRRIGATION-NEVER-MEASURED-01).
+        status = APPLIED_WATER_VOLUME_UNTRACKED
     return status
+
+
+# v316 may not be applied yet: probe the column first, so the read never aborts the caller's
+# transaction on a database without it (and then there is no automatic run to find). The
+# catalogue is readable by every role; information_schema hides a table the role cannot read,
+# and "cannot read" must raise below, never pass for "no run" (a recorded balance).
+_V316_PROFILE_COLUMN_SQL = (
+    "SELECT 1 AS present FROM pg_attribute WHERE attrelid ="
+    " to_regclass('as_applied_irrigation_runs') AND attname = 'application_profile'"
+    " AND NOT attisdropped"
+)
+#: How long an unmeasured automatic run holds the field's applied water at ``volume_untracked``.
+#: After it the run is carried as "unmeasured, upper-bound estimate" (named, not blocking): a
+#: run that ended on the device's own timer has no confirmed close and may never be measured,
+#: and it must not freeze the field's recommendation for a season.
+PROVISIONAL_RUN_BLOCKING_HOURS = 72
+#: Valve runs with a device-confirmed open whose water is not booked ('reconciled' only — a
+#: 'persisted' reconciliation is verified water that did NOT enter the balance). A run stops
+#: blocking once (a) its water is booked, (b) the ledger re-anchors after it (a person's entry,
+#: a zero depletion or a bootstrap row dated after the run, the chain's own anchor rule), or
+#: (c) PROVISIONAL_RUN_BLOCKING_HOURS have passed; (b) and (c) leave it listed as carried.
+_PROVISIONAL_AUTOMATIC_RUNS_SQL = (
+    "SELECT r.execution_plan_id, c.opened,"
+    " c.opened >= now() - make_interval(hours => $2) AS recent,"
+    " EXISTS (SELECT 1 FROM water_ledger l WHERE l.field_id = r.field_id"
+    " AND l.ledger_date > (c.opened AT TIME ZONE $3)::date"
+    " AND (l.created_by IS DISTINCT FROM $4 OR l.depletion_mm <= 0"
+    " OR l.decision LIKE '%bootstrap_assumed_field_capacity%')) AS anchored"
+    " FROM as_applied_irrigation_runs r"
+    " JOIN LATERAL (SELECT min(x.observed_at) AS opened FROM as_applied_irrigation_receipts x"
+    " WHERE x.run_id = r.id AND x.tenant_id = r.tenant_id"
+    " AND x.state IN ('accepted', 'running')) c ON c.opened IS NOT NULL"
+    " WHERE r.field_id = $1 AND r.application_profile = 'fixed_block_valve'"
+    " AND NOT EXISTS (SELECT 1 FROM irrigation_water_ledger_reconciliations w"
+    " WHERE w.run_id = r.id AND w.tenant_id = r.tenant_id AND w.status = 'reconciled')"
+    " ORDER BY r.execution_plan_id"
+)
+
+
+async def provisional_automatic_runs(conn, field_id) -> dict[str, list[str]]:
+    """The field's automatic runs whose applied water is still provisional.
+
+    ``blocking``: recent and not re-anchored — the balance is an upper bound because of them.
+    ``carried_unmeasured``: older or re-anchored — named as unmeasured estimates, not blocking.
+    """
+    out: dict[str, list[str]] = {"blocking": [], "carried_unmeasured": []}
+    if not await conn.fetch(_V316_PROFILE_COLUMN_SQL):  # no row: v316 not applied
+        return out
+    from api.water_ledger_compute import ledger_timezone
+
+    rows = await conn.fetch(
+        _PROVISIONAL_AUTOMATIC_RUNS_SQL,
+        field_id,
+        PROVISIONAL_RUN_BLOCKING_HOURS,
+        ledger_timezone(),
+        AUTO_CREATED_BY,
+    )
+    for r in rows:
+        key = "blocking" if r["recent"] and not r["anchored"] else "carried_unmeasured"
+        out[key].append(str(r["execution_plan_id"]))
+    return out
 
 
 #: Decisions the as-applied writers stored on rows they took before they wrote as reports.
@@ -328,6 +420,10 @@ def compute_daily_ledger_entry(
     missing_days_irrigation_mm: float | Sequence[float] = 0.0,
     missing_days_irrigation_unobserved: bool = False,
     missing_days_irrigation_untracked: bool = False,
+    prior_from_calibrated_sensor: bool = False,
+    calibrated_sensor_disagrees: bool = False,
+    irrigation_response: str | None = None,
+    calibrated_sensor_notes: Sequence[str] = (),
 ) -> dict:
     """قيد اليوم من قيد الأمس + مدخلات اليوم — نقيّ، مع افتراضات مُعلَنة لا صامتة.
 
@@ -411,6 +507,23 @@ def compute_daily_ledger_entry(
         raise ValueError(f"RAW ({raw_mm}) يتجاوز TAW ({taw_mm}) — علاقةُ سعاتٍ مقلوبة")
 
     notes: list[str] = []
+    if prior_from_calibrated_sensor:
+        # SM-05: yesterday's depletion is a calibrated sensor measurement, not the carried chain.
+        notes.append(CALIBRATED_ANCHOR_NOTE)
+    # The measured start (so a later rebuild of this row starts from it), or why the calibrated
+    # sensor did not set the start today.
+    notes.extend(calibrated_sensor_notes)
+    if calibrated_sensor_disagrees:
+        # SM-08: the carried balance and the calibrated probe disagree beyond 2 sigma: a field
+        # check of the probe or of the recorded water is due. The calibration is not changed.
+        notes.append("calibrated_sensor_disagrees_with_balance")
+    if irrigation_response in {
+        "irrigation_response_as_expected",
+        "irrigation_response_less_than_booked",
+        "irrigation_response_more_than_booked",
+    }:
+        # SM-07: how the soil answered yesterday's irrigation, as the calibrated probe saw it.
+        notes.append(irrigation_response)
     if rain_assumed_zero:
         # الطقس لم يُرجِع هطولاً لهذا اليوم ⇒ يُفترَض 0mm **صراحةً** (تقدير محافِظ: أعلى
         # استنزاف) لا تعبئة صامتة. p_eff=0 عندئذٍ. القيد يبقى أدنى تقدير للماء المتاح.
@@ -482,7 +595,7 @@ def compute_daily_ledger_entry(
         # إلى المجموعة يُخفَّض أثرُه تلقائيّاً، ولا يُنسى سطرٌ ثانٍ يُحدَّث معه.
         "confidence": (
             CONFIDENCE_BOOTSTRAP
-            if (bootstrap or _BIASING_ASSUMPTIONS.intersection(notes))
+            if (bootstrap or _BIASING_ASSUMPTIONS.intersection(notes)) or start_not_checked(notes)
             else CONFIDENCE_AUTO
         ),
         "notes": notes,

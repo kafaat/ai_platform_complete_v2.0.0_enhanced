@@ -864,6 +864,27 @@ def _model_fields(tree: ast.Module) -> dict[str, set[str]]:
     return {cls: resolve(cls, frozenset()) for cls in own}
 
 
+def _imported_model_fields(tree: ast.Module, path: Path) -> dict[str, set[str]]:
+    """النماذجُ المستورَدةُ على مستوى الوحدة من ملفٍّ في الخدمة نفسها (``from api.x import M``):
+    نقلُ النموذج إلى وحدةٍ أخرى لا يُسقِط إلزامَه. قفزةٌ واحدة؛ وما لا يُحسَم لا يُدَّعى منه شيء."""
+    out: dict[str, set[str]] = {}
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom) or node.level or not node.module:
+            continue
+        relative = Path(*node.module.split(".")).with_suffix(".py")
+        for root in path.parents:
+            if root == ROOT:
+                break
+            if (source := root / relative).is_file():
+                try:
+                    found = _model_fields(ast.parse(source.read_text(encoding="utf-8")))
+                except (SyntaxError, UnicodeDecodeError):
+                    break
+                out |= {a.asname or a.name: found[a.name] for a in node.names if a.name in found}
+                break
+    return out
+
+
 def _literal_names(node: ast.expr) -> set[str] | None:
     """مفاتيحُ ``include=``/``exclude=`` حين تكون حرفيّة؛ وإلّا None (غيرُ محسوم ⇒ لا ادّعاء)."""
     if isinstance(node, (ast.Set, ast.List, ast.Tuple)):
@@ -954,7 +975,8 @@ def scan_route_governance(routes: list[dict]) -> dict[tuple[str, str, str], dict
                     for n in ast.walk(tree)
                     if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
                 }
-                file_cache[rel] = (text, _function_source_ranges(text), _model_fields(tree), funcs)
+                models = _imported_model_fields(tree, ROOT / rel) | _model_fields(tree)
+                file_cache[rel] = (text, _function_source_ranges(text), models, funcs)
             text, ranges, fields, funcs = file_cache[rel]
             fn, line = r.get("function"), int(r.get("line") or 0)
             body = ""

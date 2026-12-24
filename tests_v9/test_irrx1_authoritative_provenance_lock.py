@@ -13,7 +13,7 @@ def test_manual_execution_creation_no_longer_accepts_free_recommendation_payload
     )
     request = text[
         text.index("class ManualExecutionCreateRequest") : text.index(
-            "class ManualExecutionTransitionRequest"
+            '@router.get("/manual-executions")'
         )
     ]
     assert "execution_plan_id: str" in request

@@ -991,7 +991,7 @@
     },
     {
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.decision_review",
       "node_id": "services.sahool-platform.api.routers.decision_review:router",
       "route_count": 16,
@@ -1414,16 +1414,16 @@
     },
     {
       "kind": "router",
-      "line": 50,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.irrigation",
       "node_id": "services.sahool-platform.api.routers.irrigation:router",
-      "route_count": 9,
+      "route_count": 10,
       "statically_reachable": false,
       "symbol": "router"
     },
     {
       "kind": "router",
-      "line": 67,
+      "line": 72,
       "module": "services.sahool-platform.api.routers.irrigation_engineering",
       "node_id": "services.sahool-platform.api.routers.irrigation_engineering:router",
       "route_count": 13,
@@ -1441,7 +1441,7 @@
     },
     {
       "kind": "router",
-      "line": 60,
+      "line": 61,
       "module": "services.sahool-platform.api.routers.irrigation_mpc",
       "node_id": "services.sahool-platform.api.routers.irrigation_mpc:router",
       "route_count": 6,
@@ -1765,7 +1765,7 @@
     },
     {
       "kind": "router",
-      "line": 29,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.rbac",
       "node_id": "services.sahool-platform.api.routers.rbac:router",
       "route_count": 3,
@@ -2323,10 +2323,10 @@
     },
     {
       "kind": "router",
-      "line": 16,
+      "line": 29,
       "module": "services.soil-service.routers.p5_certification",
       "node_id": "services.soil-service.routers.p5_certification:router",
-      "route_count": 5,
+      "route_count": 7,
       "statically_reachable": false,
       "symbol": "router"
     },
@@ -3414,7 +3414,7 @@
       "target": null
     }
   ],
-  "inventory_sha256": "1104baac45b9c6b5702e36344e23c9fe05458a018bcef424b48063445dbc8b07",
+  "inventory_sha256": "edd188003a94fba10defbf4058c7678954246ac5717ff1efdc2fe866b9246a02",
   "orphan_candidate_count": 239,
   "orphan_candidates": [
     {
@@ -4210,7 +4210,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 32,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.decision_review",
       "node_id": "services.sahool-platform.api.routers.decision_review:router",
       "route_count": 16,
@@ -4680,17 +4680,17 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 50,
+      "line": 58,
       "module": "services.sahool-platform.api.routers.irrigation",
       "node_id": "services.sahool-platform.api.routers.irrigation:router",
-      "route_count": 9,
+      "route_count": 10,
       "safe_to_delete": false,
       "symbol": "router"
     },
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 67,
+      "line": 72,
       "module": "services.sahool-platform.api.routers.irrigation_engineering",
       "node_id": "services.sahool-platform.api.routers.irrigation_engineering:router",
       "route_count": 13,
@@ -4710,7 +4710,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 60,
+      "line": 61,
       "module": "services.sahool-platform.api.routers.irrigation_mpc",
       "node_id": "services.sahool-platform.api.routers.irrigation_mpc:router",
       "route_count": 6,
@@ -5070,7 +5070,7 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 29,
+      "line": 33,
       "module": "services.sahool-platform.api.routers.rbac",
       "node_id": "services.sahool-platform.api.routers.rbac:router",
       "route_count": 3,
@@ -5620,10 +5620,10 @@
     {
       "classification": "review_only_not_statically_reachable",
       "kind": "router",
-      "line": 16,
+      "line": 29,
       "module": "services.soil-service.routers.p5_certification",
       "node_id": "services.soil-service.routers.p5_certification:router",
-      "route_count": 5,
+      "route_count": 7,
       "safe_to_delete": false,
       "symbol": "router"
     },

@@ -11,9 +11,9 @@
 - Capabilities: **81**
 - Mapped: **81**
 - Unmapped: **0**
-- Multi-dimensional mappings: **48**
-- Files scanned: **8291**
-- Ambiguous artifacts queued: **300**
+- Multi-dimensional mappings: **49**
+- Files scanned: **8307**
+- Ambiguous artifacts queued: **303**
 - Unmapped artifacts queued: **3944**
 
 ## Capability coverage
@@ -47,14 +47,14 @@
 | INT-003 | irrigation | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-004 | precision | 5 | 9 | 8 | 12 | 0 | 0 | 3 | 5 |
 | IRR-001 | irrigation | 0 | 0 | 14 | 0 | 0 | 0 | 1 | 2 |
-| IRR-002 | irrigation | 1 | 6 | 14 | 2 | 0 | 0 | 3 | 5 |
+| IRR-002 | irrigation | 3 | 16 | 14 | 4 | 0 | 0 | 5 | 5 |
 | IRR-003 | irrigation | 1 | 0 | 4 | 0 | 0 | 0 | 3 | 3 |
 | IRR-004 | irrigation | 3 | 1 | 0 | 0 | 0 | 0 | 2 | 3 |
 | IRR-005 | irrigation | 2 | 2 | 0 | 12 | 0 | 0 | 7 | 4 |
 | IRR-006 | irrigation | 0 | 0 | 0 | 4 | 0 | 0 | 5 | 2 |
 | IRR-007 | irrigation | 0 | 0 | 1 | 0 | 0 | 0 | 1 | 2 |
-| IRR-008 | irrigation | 2 | 0 | 0 | 2 | 0 | 0 | 2 | 3 |
-| IRR-009 | irrigation | 9 | 1 | 7 | 4 | 2 | 0 | 14 | 6 |
+| IRR-008 | irrigation | 3 | 0 | 1 | 3 | 0 | 0 | 4 | 4 |
+| IRR-009 | irrigation | 10 | 1 | 7 | 4 | 2 | 0 | 14 | 6 |
 | IRR-010 | irrigation | 3 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | OPS-001 | operations | 0 | 0 | 24 | 11 | 0 | 1 | 5 | 4 |
 | OPS-002 | operations | 4 | 9 | 6 | 10 | 1 | 0 | 9 | 6 |
@@ -67,7 +67,7 @@
 | PA-001 | precision | 9 | 34 | 8 | 4 | 2 | 0 | 12 | 6 |
 | PA-002 | precision | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | PA-003 | precision | 4 | 4 | 12 | 1 | 0 | 0 | 5 | 5 |
-| PA-004 | precision | 1 | 0 | 18 | 1 | 0 | 0 | 1 | 4 |
+| PA-004 | precision | 1 | 0 | 32 | 1 | 0 | 0 | 3 | 4 |
 | PA-005 | precision | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | SAT-001 | satellite | 50 | 100 | 20 | 30 | 6 | 0 | 70 | 6 |
 | SAT-002 | satellite | 0 | 1 | 0 | 1 | 1 | 0 | 4 | 4 |
@@ -90,9 +90,9 @@
 | SOIL-002 | soil | 13 | 32 | 14 | 15 | 3 | 1 | 11 | 7 |
 | SOIL-003 | soil | 4 | 3 | 15 | 0 | 0 | 1 | 3 | 5 |
 | SOIL-004 | soil | 3 | 6 | 7 | 0 | 0 | 0 | 0 | 3 |
-| SOIL-005 | soil | 7 | 0 | 0 | 8 | 0 | 0 | 2 | 3 |
+| SOIL-005 | soil | 8 | 0 | 0 | 9 | 0 | 0 | 4 | 3 |
 | WX-001 | weather | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
-| WX-002 | weather | 15 | 21 | 6 | 38 | 8 | 1 | 23 | 7 |
+| WX-002 | weather | 15 | 21 | 6 | 39 | 8 | 1 | 24 | 7 |
 | WX-003 | weather | 2 | 6 | 4 | 0 | 0 | 0 | 1 | 4 |
 | WX-004 | weather | 3 | 0 | 23 | 1 | 0 | 0 | 10 | 4 |
 | WX-005 | weather | 3 | 0 | 0 | 1 | 0 | 0 | 3 | 3 |

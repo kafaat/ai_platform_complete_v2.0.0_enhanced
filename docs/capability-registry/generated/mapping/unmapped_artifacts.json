@@ -6712,10 +6712,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/canonical_well_capability.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/chat_proxy_reference.py",
     "kind": "backend"
   },
@@ -7400,10 +7396,6 @@
     "kind": "backend"
   },
   {
-    "path": "services/sahool-platform/api/routers/irrigation.py",
-    "kind": "backend"
-  },
-  {
     "path": "services/sahool-platform/api/routers/irrigation_engineering.py",
     "kind": "backend"
   },
@@ -7713,10 +7705,6 @@
   },
   {
     "path": "services/sahool-platform/api/water_ledger_compute.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/water_ledger_inputs.py",
     "kind": "backend"
   },
   {
@@ -10460,10 +10448,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/sahool-platform/tests/test_water_ledger_inputs.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/sahool-platform/tests/test_water_twin_sensor_join.py",
     "kind": "tests"
   },
@@ -10764,6 +10748,10 @@
     "kind": "backend"
   },
   {
+    "path": "services/soil-service/sensor_calibration.py",
+    "kind": "backend"
+  },
+  {
     "path": "services/soil-service/soil_science.py",
     "kind": "backend"
   },
@@ -10965,6 +10953,10 @@
   },
   {
     "path": "services/soil-service/test_soil_router_decomposition_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/soil-service/test_soil_sensor_calibration_live_pg.py",
     "kind": "tests"
   },
   {
@@ -13828,6 +13820,10 @@
     "kind": "tests"
   },
   {
+    "path": "tests_v9/test_manual_irrigation_reservation_live_pg.py",
+    "kind": "tests"
+  },
+  {
     "path": "tests_v9/test_manual_measurement_evidence_binding.py",
     "kind": "tests"
   },
@@ -15093,6 +15089,10 @@
   },
   {
     "path": "tests_v9/test_soil_script_entrypoint.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_soil_sensor_calibration.py",
     "kind": "tests"
   },
   {

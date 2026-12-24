@@ -3087,6 +3087,13 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql://sahool_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD
         required}@sahool-postgres:5432/sahool?sslmode=verify-full&sslrootcert=/etc/sahool/postgres-ca/ca.pem}
       SAHOOL_AGENT_TOKEN: ${SAHOOL_AGENT_TOKEN:?SAHOOL_AGENT_TOKEN required}
+      # ADR-0053: who built and who approved a probe calibration is the signed access token,
+      # verified here. On: a request without it is refused (401).
+      SOIL_REQUIRE_SIGNED_APPROVER: ${SOIL_REQUIRE_SIGNED_APPROVER:-true}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      JWT_SECRET: ${JWT_SECRET}
+      SAHOOL_ALLOW_HS256_IN_PROD: ${SAHOOL_ALLOW_HS256_IN_PROD:-false}
+      SAHOOL_SPECIALTY_ENFORCE: ${SAHOOL_SPECIALTY_ENFORCE:-0}
       EDGE_READINESS_MODE: ${EDGE_READINESS_MODE:-partial}
       EDGE_PRODUCTION_REQUIRED: ${EDGE_PRODUCTION_REQUIRED:-false}
     depends_on:

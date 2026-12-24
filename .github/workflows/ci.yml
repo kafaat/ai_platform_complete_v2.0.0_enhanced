@@ -1628,7 +1628,8 @@ jobs:
             services/soil-service/test_soil_p5_history.py \
             services/soil-service/test_p4_owner_measurement_pg.py \
             services/soil-service/test_soil_p5_dataset_readback.py \
-            services/soil-service/test_soil_p4_learning_owner.py
+            services/soil-service/test_soil_p4_learning_owner.py \
+            services/soil-service/test_soil_sensor_calibration_live_pg.py
       - name: IRR-F01 fresh-schema certification (Gate A + Gate B1)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
@@ -1851,6 +1852,31 @@ jobs:
           WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_water_ledger_et0_provenance_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # SM-01..08: the approved soil-moisture calibration reaches the platform's water ledger through
+      # the real worker, as the restricted role. These files skip without a database, so the step
+      # fails on any skip (the market MCP pattern) instead of passing green on nothing.
+      - name: Soil moisture calibration into the water ledger (SM-01..08, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          SOIL_CALIBRATION_CERTIFICATION_REQUIRED: "1"
+          # The worker test's harness module reads its own switch; it must be strict here too.
+          WATER_LEDGER_ET0_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: |
+          pytest -v -m integration -rs --cov=services --cov-config=config/coverage-live-integration.rc \
+            --cov-append --cov-report= \
+            tests_v9/test_soil_moisture_calibration_live_pg.py \
+            tests_v9/test_water_ledger_calibrated_sensor_live_pg.py \
+            --junitxml="$RUNNER_TEMP/soil-calibration.xml"
+          python - "$RUNNER_TEMP/soil-calibration.xml" <<'PYRESULT'
+          import sys
+          from xml.etree import ElementTree
+
+          cases = ElementTree.parse(sys.argv[1]).findall(".//testcase")
+          if not cases or any(case.find("skipped") is not None for case in cases):
+              raise SystemExit("Soil calibration certification requires executed tests without skips")
+          PYRESULT
       # F-D04 (v288): a model promotion writes its serving alias pending_external_ack, never
       # active, and the model worker claims each promotion once (requested | blocked | skipped),
       # so the default disabled configuration does not re-pick it every cycle. Real writer on a
@@ -1943,6 +1969,17 @@ jobs:
           AUTH_AUDIT_LOG_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_auth_audit_log_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # WAT-11 (#2001): the authorized water-quality writer over HTTP into the platform app, as the
+      # restricted role, and the source-binding reader that consumes it. The flag turns any skip
+      # into a failure (lab receipt 2001-v1: the owner DSN made every test skip); the owner URL
+      # seeds the source and its binding only.
+      - name: Water quality writer (WAT-11, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          WATER_QUALITY_WRITER_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_water_quality_writer_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # Carrier C3 (#1757, #1758, #1763): the harvest lot list filters season/status in SQL
       # before LIMIT/OFFSET, and automation re-reads the current persisted commissioning
       # certificate (no fall-back to an older pass, no request-supplied snapshot). Both drive the
@@ -2024,6 +2061,16 @@ jobs:
           FARM_WATER_LEDGER_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
         run: pytest -v -m integration -rs tests_v9/test_farm_water_ledger_projection_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+      # APPLIED-IRRIGATION-NEVER-MEASURED-01 (v316, ADR-0049): the automatic as-applied producer
+      # writes measured / derived / provisional water from device acks and meter telemetry, replay
+      # safe and tenant scoped; the next decision and the outcome read it. Restricted role.
+      - name: Automatic as-applied measurement (v316, restricted role)
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
+          TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
+          AUTOMATIC_AS_APPLIED_CERTIFICATION_REQUIRED: "1"
+          COVERAGE_FILE: .coverage.integration-auth
+        run: pytest -v -m integration -rs tests_v9/test_automatic_as_applied_producer_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
       # W1-14/W1-12: the ledger accepts a same-tenant season from seasons or farm_season_projects
       # (v281 trigger), reports refuse to sum currencies, and the pesticide gate reads its farm
       # context from the ledger. The flag turns any skip into a failure.
@@ -2276,13 +2323,15 @@ jobs:
       # of one aquifer cannot exceed its share, concurrent reservations serialize on the aquifer,
       # settlement counts use once, revoked/expired/re-versioned budgets block, RLS isolates
       # tenants and the database refuses forbidden shapes. Needs the restricted role (RLS).
+      # DECISION-01: manual irrigation reserves and settles through the same authority
+      # (test_manual_irrigation_reservation_live_pg.py drives the real routes on the same role).
       - name: Aquifer budget allocation (restricted role)
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://sahool_test:test_password@localhost:5433/sahool_test
           TEST_DATABASE_URL: postgresql://sahool_app_test:app_test_password@localhost:5433/sahool_test
           AQUIFER_BUDGET_CERTIFICATION_REQUIRED: "1"
           COVERAGE_FILE: .coverage.integration-auth
-        run: pytest -v -m integration -rs tests_v9/test_aquifer_budget_live_pg.py tests_v9/test_hourly_mpc_owner_scope_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
+        run: pytest -v -m integration -rs tests_v9/test_aquifer_budget_live_pg.py tests_v9/test_hourly_mpc_owner_scope_live_pg.py tests_v9/test_manual_irrigation_reservation_live_pg.py --cov=services --cov-config=config/coverage-live-integration.rc --cov-append --cov-report=
 
       # The optional recommendation-policy read in field_context runs inside a savepoint, so a
       # failed read leaves the request transaction usable (FIELD-CONTEXT-POLICY-READ-NO-SAVEPOINT-01).

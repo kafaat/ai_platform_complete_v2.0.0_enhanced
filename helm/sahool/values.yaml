@@ -388,10 +388,13 @@ workloads:
       # Compose values.
       EDGE_READINESS_MODE: partial
       EDGE_PRODUCTION_REQUIRED: "false"
+      SOIL_REQUIRE_SIGNED_APPROVER: "true"
     secretEnv:
       # Runtime role sahool_app, as in compose.
       DATABASE_URL: databaseUrl
       SAHOOL_AGENT_TOKEN: agentToken
+      # The signed builder and approver of a probe calibration (ADR-0053) are verified here.
+      JWT_PUBLIC_KEY: jwtPublicKey
   # W3-09: the decision mirror (interim dual-path: sahool-platform stays the Source of
   # Record and mirrors to it). Called at DECISION_SERVICE_URL (default
   # http://sahool-decision-service:8160) by sahool-platform and sahool-raster-service with

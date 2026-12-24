@@ -108,11 +108,13 @@ first's not-yet-inserted reservation, and both persisted rows would later be cou
 ## 3. Available share without double counting
 
 ```
-remaining_m3 = share_m3 − used_m3 − unsettled_reserved_m3
+remaining_m3 = share_m3 − used_m3 − unsettled_reserved_m3 − unbooked_use_m3   (never below 0)
 share_m3              = budget row daily_allocation_m3
 used_m3               = budget row daily_used_m3            (proven, settled consumption)
 unsettled_reserved_m3 = Σ reserved_flow_m3h × hours, clipped to quota_period,
                         over reservations in state reserved/active bound to shared_resource_ref
+unbooked_use_m3       = real use on the manual runs' append-only events that no settlement booked,
+                        above any reservation still held for the run (ADR-0046)
 ```
 
 Consumption moves from the third term to the second in one transaction, through

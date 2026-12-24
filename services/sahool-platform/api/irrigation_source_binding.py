@@ -32,12 +32,12 @@ No second allocation store and no second reservation lifecycle exist here:
 * ``remaining_aquifer_allocation`` is the read both MPC paths use. It resolves the field's
   well source the way ``aquifer_allocation_blocker`` does, picks the one budget row whose
   period and validity contain the window, and reports
-  ``remaining = share − proven use − unsettled reservations`` in m³.
+  ``remaining = share − proven use − unsettled reservations − unbooked use`` in m³.
 * ``aquifer_period_budget_resolver`` plugs into the existing ``resolve_period_volume_budget``
   seam of the reservation adapter's ``reserve_and_request_dispatch_db``. It locks the
   aquifer (after the adapter's node locks), re-reads the row ``FOR SHARE``, re-verifies the
-  planned version, and hands the adapter ``share − proven use``; the adapter adds every
-  outstanding reservation charged to the same aquifer under that lock. The governed entry
+  planned version, and hands the adapter ``share − proven use − unbooked use``; the adapter
+  adds every outstanding reservation charged to the same aquifer under that lock. The governed entry
   point ``irrigation_authoritative_reservation.reserve_authoritative_intent`` passes it for
   every field that draws on a well (approved budgets only, planned ``budget_digest``
   required); that entry point itself has no production caller yet, and
@@ -69,7 +69,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from typing import Any
 
@@ -78,6 +78,7 @@ from core.irrigation_water_analysis import BLEND_ION_FIELDS, compute_blend_water
 from api.canonical_well_capability import (
     AQUIFER_ALLOCATION_UNVERIFIED,
     DECISION_GRADE_SAMPLE_QUALITIES,
+    wq_source_state_sql,
 )
 from api.irrigation_capacity_reservation import (
     PeriodVolumeBudget,
@@ -97,43 +98,41 @@ from api.lexicographic_irrigation_mpc import DECISION_DEPTH_PLACES
 # Sorted for a deterministic bound parameter (list, not set — asyncpg binds text[]).
 DECISION_GRADE_SAMPLE_QUALITY_LIST = sorted(DECISION_GRADE_SAMPLE_QUALITIES)
 
-# Resolve active bindings and their evidence in one tenant-scoped statement. The lateral lookup
-# can use the (tenant_id, water_source_id, sampled_at) index and retains the latest eligible sample
-# observed no later than the evaluation instant, even if its EC is missing. For equal sample times,
-# prefer missing EC, then highest EC, so conflicting evidence cannot select a less restrictive
-# result; use id for a stable tie. During the v312 rollout, nullable ion keys are decoded
+# Resolve active bindings and their evidence in one tenant-scoped statement, over the
+# (tenant_id, water_source_id, sampled_at) index. The latest eligible sample observed no later than
+# the evaluation instant is kept even if its EC is missing. For equal sample times, prefer missing
+# EC, then highest EC, so conflicting evidence cannot select a less restrictive result; id breaks
+# a stable tie. During the v312 rollout, nullable ion keys are decoded
 # from the selected sample: a missing column is SQL NULL, and observed zeros stay numeric.
 # Keep the tenant, sample selection and salinity evidence in the same statement.
-ACTIVE_BINDINGS_SQL = """
+# DECISION-02: which samples count (corrections, rejections) and the three hazards that block
+# without waiting come from one definition shared with the writer (wq_source_state_sql).
+ACTIVE_BINDINGS_SQL = f"""
 SELECT a.water_source_id,
        a.priority,
        a.mixing_ratio,
        s.maximum_allowed_ec_ds_m,
-       latest.sample_id,
+       latest.id AS sample_id,
        latest.ec_ds_m,
        latest.sampled_at,
        latest.quality,
        ions.sodium_meq_l,
        ions.calcium_meq_l,
        ions.magnesium_meq_l,
-       CASE WHEN latest.quality IS NULL THEN EXISTS (
-           SELECT 1 FROM irrigation_water_quality_samples any_sample
-           WHERE any_sample.tenant_id = a.tenant_id AND any_sample.water_source_id = a.water_source_id
-             AND any_sample.sampled_at <= $2
-       ) ELSE false END AS non_decision_grade_sample_present
+       latest.id IS NULL AND state.any_sample AS non_decision_grade_sample_present,
+       state.pending_hazard AS pending_hazard_present,
+       state.unvalidated_hazard AS unvalidated_hazard_present,
+       state.late_hazard AS late_hazard_present,
+       state.stop_review_recorders
 FROM field_irrigation_source_assignments a
 JOIN irrigation_water_sources s
   ON s.id = a.water_source_id AND s.tenant_id = a.tenant_id
-LEFT JOIN LATERAL (
-    SELECT q.id AS sample_id, q.ec_ds_m, q.sampled_at, q.quality, to_jsonb(q) AS sample
-    FROM irrigation_water_quality_samples q
-    WHERE q.tenant_id = a.tenant_id AND q.water_source_id = a.water_source_id
-      AND q.sampled_at <= $2
-      AND q.quality = ANY($3::text[])
-    ORDER BY q.sampled_at DESC, q.ec_ds_m DESC NULLS FIRST, q.id ASC
-    LIMIT 1
-) latest ON true
-LEFT JOIN LATERAL jsonb_to_record(latest.sample) AS ions(
+CROSS JOIN LATERAL (
+    {wq_source_state_sql("a.tenant_id", "a.water_source_id", "s.maximum_allowed_ec_ds_m")}
+) state
+LEFT JOIN irrigation_water_quality_samples latest
+  ON latest.id = state.latest_id AND latest.tenant_id = a.tenant_id
+LEFT JOIN LATERAL jsonb_to_record(to_jsonb(latest)) AS ions(
     sodium_meq_l numeric, calcium_meq_l numeric, magnesium_meq_l numeric
 ) ON true
 WHERE a.field_id = $1
@@ -261,6 +260,11 @@ def _sample_ion(value: Any) -> float | None:
     return ion
 
 
+def pending_hazard_from_row(row: Any, key: str = "pending_hazard_present") -> bool:
+    """DECISION-02: a row that cannot prove there is no pending or unvalidated hazard blocks."""
+    return row.get(key, True) is not False
+
+
 async def resolve_active_bindings(
     conn: Any, field_id: str, *, now: datetime
 ) -> list[dict[str, Any]]:
@@ -294,6 +298,12 @@ async def resolve_active_bindings(
                 "maximum_allowed_ec_ds_m": _float(row["maximum_allowed_ec_ds_m"]),
                 "water_quality": water_quality,
                 "non_decision_grade_sample_present": row["non_decision_grade_sample_present"],
+                "pending_hazard_present": pending_hazard_from_row(row),
+                "unvalidated_hazard_present": pending_hazard_from_row(
+                    row, "unvalidated_hazard_present"
+                ),
+                "late_hazard_present": pending_hazard_from_row(row, "late_hazard_present"),
+                "stop_review_recorders": list(row.get("stop_review_recorders") or []),
             }
         )
     return bindings
@@ -443,6 +453,62 @@ WHERE tenant_id = $1::uuid AND shared_resource_ref = $2 AND budget_version = $3
 """
 
 
+# Real use of a manual run that no settlement has booked, from its append-only events: water above
+# the share (v170 refuses to book it) and emergency use. A run belongs to the period of its
+# recorded start (approved → started; an observation repeats the current state on both sides), on
+# the aquifer that start names. An emergency whose aquifer was unknown at the start names its well
+# sources instead, and counts against the budget of each.
+UNBOOKED_USE_SQL = """
+SELECT s.payload #>> '{water_reservation,planned_m3}' AS planned_m3,
+       c.event_id IS NOT NULL AS confirmed,
+       s.payload #>> '{water_reservation,exception}' IS NOT NULL AS emergency,
+       COALESCE(c.payload #>> '{aquifer_settlement,measured_m3}',
+                c.payload #>> '{aquifer_settlement,estimated_m3}',
+                c.payload #>> '{aquifer_settlement,volume_m3}') AS used_m3,
+       c.payload #>> '{aquifer_settlement,volume_basis}' AS volume_basis,
+       r.state, r.reserved_flow_m3h, lower(r.active_interval) AS starts_at,
+       upper(r.active_interval) AS ends_at
+FROM irrigation_manual_execution_events s
+LEFT JOIN irrigation_manual_execution_events c
+  ON c.tenant_id = s.tenant_id AND c.execution_id = s.execution_id
+ AND c.from_state = 'stopped' AND c.to_state = 'confirmed'
+LEFT JOIN (irrigation_resource_reservations r
+           JOIN hydraulic_capacity_evaluations e
+             ON e.evaluation_id = r.evaluation_id AND e.tenant_id = r.tenant_id
+            AND e.derating_factors -> 'period_volume_budgets'
+                  -> (r.resource_node_id::text) ->> 'shared_resource_id' = $2::text)
+  ON r.tenant_id = s.tenant_id AND r.execution_ref_type = 'manual_execution'
+ AND r.execution_ref_id = s.execution_id::text
+WHERE s.tenant_id = $1::uuid AND s.from_state = 'approved' AND s.to_state = 'started'
+  AND s.occurred_at >= $3 AND s.occurred_at < $4
+  AND r.aquifer_settled_xact IS NULL
+  AND (s.payload #>> '{water_reservation,shared_resource_id}' = $2::text
+       OR (s.payload #>> '{water_reservation,shared_resource_id}' IS NULL
+           AND s.payload #> '{water_reservation,water_source_ids}' ? $5::text))
+"""
+
+# The well sources a field draws on, locked so that ending an assignment waits for the caller's
+# commit; the read that follows is a fresh statement. A field whose assignment is missing is still
+# placed by the well of its season's latest capability graph, as in aquifer_allocation_blocker.
+LOCK_FIELD_ASSIGNMENTS_SQL = """
+SELECT 1 FROM field_irrigation_source_assignments
+WHERE tenant_id = $1::uuid AND field_id = $2 FOR SHARE
+"""
+GRAPH_WELL_SOURCE_SQL = """
+SELECT w.water_source_id FROM canonical_irrigation_capability_graphs g
+JOIN irrigation_wells w ON (w.id, w.tenant_id) = (g.well_id, g.tenant_id)
+WHERE g.tenant_id = $1::uuid AND g.field_id = $2 AND g.season_id = $3
+ORDER BY g.created_at DESC LIMIT 1
+"""
+# v293 leaves one budget row per source per instant, revoked ones included: the identity of the
+# aquifer outlives its budget's revocation.
+SOURCE_AQUIFER_SQL = """
+SELECT shared_resource_ref FROM irrigation_water_allocations
+WHERE tenant_id = $1::uuid AND water_source_id = $2 AND budget_kind IS NOT NULL
+  AND quota_period @> $3::timestamptz
+"""
+
+
 class AquiferBudgetUnresolvable(ValueError):
     """The field's budget cannot be identified without guessing (e.g. two well sources)."""
 
@@ -474,6 +540,8 @@ class AquiferAllocationView:
     approved_at: datetime
     budget_digest: str
     digest: str
+    # Recorded real use that no settlement has booked, already subtracted from remaining_m3.
+    unbooked_use_m3: Decimal = Decimal(0)
 
     def to_dict(self) -> dict[str, Any]:
         return {key: _jsonable(value) for key, value in asdict(self).items()}
@@ -591,6 +659,76 @@ def _round_up(value: Fraction) -> Decimal:
     return Decimal(math.ceil(value * scale)).scaleb(-_VOLUME_PLACES)
 
 
+def _recorded_m3(value: Any) -> Fraction:
+    try:
+        volume = Decimal(value)
+    except (InvalidOperation, TypeError, ValueError):
+        volume = Decimal("NaN")
+    if not volume.is_finite() or volume < 0:
+        raise AquiferBudgetUnresolvable("AQUIFER_UNBOOKED_USE_UNVERIFIED")
+    return Fraction(volume)
+
+
+async def _unbooked_use_m3(conn: Any, tenant_id: str, budget: Any) -> Decimal:
+    """The m³ drawn on the budget's aquifer in its period and not booked by any settlement.
+
+    A run whose reservation is still held counts only above that reservation, which the balance
+    already subtracts. An emergency run counts its planned volume until its confirmation states
+    one. A volume that cannot be read as a finite, non-negative number fails closed.
+    """
+    rows = await conn.fetch(
+        UNBOOKED_USE_SQL,
+        str(tenant_id),
+        budget["shared_resource_ref"],
+        budget["period_start"],
+        budget["period_end"],
+        str(budget["water_source_id"]),
+    )
+    total = Fraction(0)
+    for run in rows:
+        if run["confirmed"] and run["volume_basis"] != "none":
+            used = _recorded_m3(run["used_m3"])
+        elif run["emergency"]:
+            used = _recorded_m3(run["planned_m3"])
+        else:
+            continue  # running on its reservation, which is counted as reserved
+        held = Fraction(0)
+        if run["state"] in ("reserved", "active"):
+            held = _clipped_volume(
+                run["starts_at"],
+                run["ends_at"],
+                run["reserved_flow_m3h"],
+                budget["period_start"],
+                budget["period_end"],
+            )
+        total += max(Fraction(0), used - held)
+    return _round_up(total)
+
+
+async def field_aquifer(
+    conn: Any, *, tenant_id: str, field_id: str, season_id: str, start: datetime, end: datetime
+) -> tuple[str | None, list[str]]:
+    """The aquifer the field draws on now and its well sources, held until the caller commits.
+
+    The aquifer is ``None`` when several well sources cover ``[start, end)`` or the source has no
+    budget row (revoked ones count) at ``start``: it is never guessed. A failed read raises.
+    """
+    import asyncpg
+
+    try:
+        await conn.fetch(LOCK_FIELD_ASSIGNMENTS_SQL, str(tenant_id), field_id)
+        rows = await conn.fetch(FIELD_WELL_SOURCES_SQL, str(tenant_id), field_id, start, end)
+        if not rows:
+            rows = await conn.fetch(GRAPH_WELL_SOURCE_SQL, str(tenant_id), field_id, season_id)
+        sources = {row["water_source_id"] for row in rows}
+        aquifer = None
+        if len(sources) == 1:
+            aquifer = await conn.fetchval(SOURCE_AQUIFER_SQL, str(tenant_id), *sources, start)
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as exc:
+        raise AquiferBudgetUnresolvable("water_source_binding_unresolved") from exc
+    return aquifer, sorted(str(source) for source in sources)
+
+
 async def remaining_aquifer_allocation(
     conn: Any, *, tenant_id: str, field_id: str, start: datetime, end: datetime
 ) -> AquiferAllocationView | None:
@@ -599,8 +737,8 @@ async def remaining_aquifer_allocation(
     ``None`` means no active budget (approved or declared synthetic) covers the whole window:
     no well source, no budget row, a revoked or expired one, or a window that crosses a quota
     period (ask per period). ``conn`` must already be scoped to ``tenant_id``. Volumes are
-    m³ as ``Decimal``; unsettled reservations are rounded up to 1e-6 m³. This is a planning
-    read. A reservation that passes ``aquifer_period_budget_resolver`` re-verifies it under the
+    m³ as ``Decimal``; unsettled reservations and unbooked use (``_unbooked_use_m3``) are each
+    rounded up to 1e-6 m³. This is a planning read. A reservation that passes ``aquifer_period_budget_resolver`` re-verifies it under the
     aquifer lock; ``reserve_authoritative_intent`` does so for every well field.
     """
     _require_zoned(start, end)
@@ -636,7 +774,8 @@ async def remaining_aquifer_allocation(
     )
     share = Decimal(row["daily_allocation_m3"])
     used = Decimal(row["daily_used_m3"])
-    balance = share - used - unsettled
+    unbooked = await _unbooked_use_m3(conn, tenant_id, row)
+    balance = share - used - unsettled - unbooked
     fields: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "budget_id": str(row["id"]),
@@ -662,6 +801,7 @@ async def remaining_aquifer_allocation(
         "approved_by": row["budget_approved_by"],
         "approved_at": row["budget_approved_at"],
         "budget_digest": _budget_digest(row),
+        "unbooked_use_m3": unbooked,
     }
     return AquiferAllocationView(**fields, digest=_digest(fields))
 
@@ -796,7 +936,8 @@ def aquifer_period_budget_resolver(
     transaction (node locks already held) the resolver locks the aquifer, re-reads the budget
     row ``FOR SHARE`` so a concurrent revocation waits for this transaction, refuses any
     version other than the planned one and refuses a declared synthetic budget unless
-    ``allow_synthetic``. It returns ``share − proven use``; the adapter charges the
+    ``allow_synthetic``. It returns ``share − proven use − unbooked use`` (an unverifiable
+    volume raises ``AQUIFER_UNBOOKED_USE_UNVERIFIED``); the adapter charges the
     aquifer-wide outstanding reservations against it. ``None`` (no active budget) makes the
     adapter refuse with ``PERIOD_VOLUME_BUDGET_REQUIRED``.
 
@@ -840,7 +981,11 @@ def aquifer_period_budget_resolver(
             raise ValueError("AQUIFER_BUDGET_VERSION_CHANGED")
         if row["budget_kind"] != BUDGET_KIND_APPROVED and not allow_synthetic:
             raise ValueError("AQUIFER_BUDGET_SYNTHETIC_NOT_OPERATIONAL")
-        available = Decimal(row["daily_allocation_m3"]) - Decimal(row["daily_used_m3"])
+        available = (
+            Decimal(row["daily_allocation_m3"])
+            - Decimal(row["daily_used_m3"])
+            - await _unbooked_use_m3(conn, tenant_id, row)
+        )
         return PeriodVolumeBudget(
             starts_at=row["period_start"],
             ends_at=row["period_end"],

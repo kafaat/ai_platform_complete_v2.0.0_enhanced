@@ -122,6 +122,8 @@ class _Profile:
     taw_mm = 140.0
     raw_mm = 77.0
     root_depth_m = 0.9
+    field_capacity_weighted = 0.31
+    wilting_point_weighted = 0.15
 
 
 def _zone(monkeypatch, resolved):

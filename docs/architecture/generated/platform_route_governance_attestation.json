@@ -6,29 +6,29 @@
     },
     {
       "path": "docs/architecture/platform_extraction_map.json",
-      "sha256": "8834c740a833d621dd2419ce8170a68c7945596d8984c80dec9cb803058aa657"
+      "sha256": "7704347430e01ddfc1fd7e432fd9e1732420cd48d0746965e1b357776803acde"
     },
     {
       "path": "docs/architecture/generated/platform_route_budget_inventory.json",
-      "sha256": "d8645ce379b253c6da2fa1165ef1b366388f7277d708848e11ae98fcc1559edc"
+      "sha256": "ea7fe5ebea55fab7cec80400ff1306147a6d2cc9f2cca05af909956733c7ea1d"
     },
     {
       "path": "docs/architecture/generated/platform_route_ownership_inventory.json",
-      "sha256": "b2cdbda4ba616cf777f21f70418448f5d0b7161dcd18c647f78bccbefbad4c26"
+      "sha256": "9282ef2b27e32a01039147ca6edbb7bd7c01eeb306aa6ac06b241d740444f331"
     }
   ],
   "schema_version": "sahool.platform-route-governance-attestation.v1",
   "statement": {
     "api_route_declarations": 4,
-    "budget_inventory_sha256": "0dfc291067276e8c0360fae518d8c0b00b45123fd506d444f0d79962815b4621",
+    "budget_inventory_sha256": "2e00765cfac2bc43967ca851e12aa4a608653778e5fae7d0419cd8d20b006ef3",
     "classification_sha256": "c8a152411892b5aa921e717ade91f6235f80e62da01cad148bda7de686b6971f",
-    "domain_budget_routes": 622,
+    "domain_budget_routes": 623,
     "domain_route_budget": 623,
-    "full_ownership_surface": 630,
+    "full_ownership_surface": 631,
     "infrastructure_routes": 4,
-    "map_sha256": "8834c740a833d621dd2419ce8170a68c7945596d8984c80dec9cb803058aa657",
-    "ownership_inventory_sha256": "04afd87ab0eda4e5578f30e0af49a809713db15d43c9fd732a4a023390ea5f6d",
-    "raw_routes": 626
+    "map_sha256": "7704347430e01ddfc1fd7e432fd9e1732420cd48d0746965e1b357776803acde",
+    "ownership_inventory_sha256": "50145b6f2dbf9c6271cb8ca2813a671e86add2ab12dbbef08f7ce5c050efed0a",
+    "raw_routes": 627
   },
-  "statement_sha256": "f29c8d8f9feeefcd5abfa462694987bb6c3d39a0e3d3c42bb6d15ee4ed44e07e"
+  "statement_sha256": "66c24c26705a5e6c61dc55fbdb088511159053636900403d6d23f9a2e0bbd824"
 }

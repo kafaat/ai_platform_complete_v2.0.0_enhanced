@@ -39,6 +39,13 @@ class FakeConn:
         self.well_graph = False
         self.source_read_error = False
         self.source_reads: list[tuple] = []
+        # DECISION-01: the execution's reservation rows (none by default) and every read of them.
+        self.reservations: list[dict] = []
+        self.reservation_reads: list[tuple] = []
+        self.emergency_reason: str | None = None
+        # DECISION-02: the water-quality gate reads the field's bound sources last (none here).
+        self.water_gate_reads: list[tuple] = []
+        self.water_gate_error = False
 
     @contextlib.asynccontextmanager
     async def transaction(self):
@@ -48,6 +55,8 @@ class FakeConn:
         return self.row
 
     async def fetchval(self, sql, *args):
+        if sql == "SELECT clock_timestamp()":
+            return datetime.now(UTC)
         if "field_irrigation_source_assignments" in sql:
             self.source_reads.append(args)
             if self.source_read_error:
@@ -56,6 +65,8 @@ class FakeConn:
         if "canonical_irrigation_capability_graphs" in sql:
             self.source_reads.append(args)
             return self.well_graph
+        if "emergency_reason" in sql:
+            return self.emergency_reason
         assert "irrigation_manual_execution_events" in sql
         if self.log is None:
             return self.confirmer
@@ -68,6 +79,18 @@ class FakeConn:
 
     async def execute(self, sql, *args):
         self.executed.append((" ".join(sql.split()), args))
+
+    async def fetch(self, sql, *args):
+        if "field_irrigation_source_assignments" in sql:
+            self.water_gate_reads.append(args)
+            if self.water_gate_error:
+                raise TimeoutError("water source unavailable")
+            return []
+        if "canonical_irrigation_capability_graphs" in sql:
+            return []
+        assert "irrigation_resource_reservations" in sql, sql
+        self.reservation_reads.append(args)
+        return self.reservations
 
     def events(self) -> list[dict]:
         return [
@@ -101,6 +124,8 @@ def _row(state: str, **kw) -> dict:
         "valid_from": now - timedelta(hours=12),
         "valid_until": now + timedelta(hours=12),
         "created_by": "u-planner",
+        "started_at": now - timedelta(hours=11) if state == "stopped" else None,
+        "stopped_at": now - timedelta(hours=1) if state == "stopped" else None,
     }
     base.update(kw)
     return base
@@ -284,12 +309,21 @@ def test_confirm_beyond_tolerance_without_reason_is_422_and_writes_nothing(monke
     assert conn.executed == []
 
 
-def test_confirm_of_an_execution_outside_the_approved_window_is_refused(monkeypatch):
+def test_confirm_of_an_execution_past_its_window_is_recorded_and_flagged(monkeypatch):
+    late = datetime.now(UTC) + timedelta(hours=12, minutes=5)
+    conn = FakeConn(_row("stopped", stopped_at=late))
+    _install(monkeypatch, conn)
+    result = _confirm(conn, stopped_at=late)
+    assert result.plan_violations == ["EXECUTED_OUTSIDE_APPROVED_WINDOW"]
+    assert conn.events()[0]["plan_recheck"]["violations"] == result.plan_violations
+
+
+def test_confirm_of_times_the_recorded_run_contradicts_is_refused(monkeypatch):
     conn = FakeConn(_row("stopped"))
     _install(monkeypatch, conn)
     with pytest.raises(HTTPException) as exc:
-        _confirm(conn, stopped_at=conn.row["valid_until"] + timedelta(minutes=5))
-    assert exc.value.detail == "EXECUTED_OUTSIDE_APPROVED_WINDOW"
+        _confirm(conn, stopped_at=conn.row["stopped_at"] + timedelta(minutes=16))
+    assert exc.value.detail == "EXECUTED_TIMES_CONTRADICT_RECORDED_RUN"
     assert conn.executed == []
 
 
@@ -576,17 +610,205 @@ def test_a_malformed_or_forged_completion_is_terminated(payload, reason):
         _outcome(conn, payload)
 
 
-@pytest.mark.parametrize("action", ["start", "confirm"])
-def test_owner_window_mismatch_refuses_action_before_any_write(monkeypatch, action):
-    conn = FakeConn(_row("approved" if action == "start" else "stopped"))
+def test_owner_window_mismatch_refuses_the_start_before_any_write(monkeypatch):
+    conn = FakeConn(_row("approved"))
     _install(
         monkeypatch,
         conn,
         state=_bound_state(planned_end=(conn.row["valid_until"] - timedelta(hours=1)).isoformat()),
     )
     with pytest.raises(HTTPException) as exc:
-        _start(conn) if action == "start" else _confirm(conn)
+        _start(conn)
     assert exc.value.status_code == 409
     assert exc.value.detail == "APPROVED_PLAN_WINDOW_MISMATCH"
     assert conn.executed == []
     assert conn.source_reads == []
+
+
+# ── DECISION-01: reservation wiring (SQL semantics: test_manual_irrigation_reservation_live_pg) ──
+@pytest.mark.parametrize(
+    ("current", "target", "extra", "reason"),
+    [
+        (
+            "approved",
+            "started",
+            {"aquifer_budget_digest": "a" * 64},
+            "AQUIFER_BUDGET_DIGEST_ONLY_AT_APPROVAL",
+        ),
+        (
+            "recommended",
+            "approved",
+            {"emergency_reason": "pump on site now"},
+            "EMERGENCY_REASON_ONLY_AT_START",
+        ),
+    ],
+)
+def test_reservation_fields_are_refused_outside_their_transition(
+    monkeypatch, current, target, extra, reason
+):
+    conn = FakeConn(_row(current))
+    _install(monkeypatch, conn)
+    req = route.ManualExecutionTransitionRequest(target_state=target, **extra)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+        )
+    assert (exc.value.status_code, exc.value.detail) == (422, reason)
+    assert conn.executed == []
+
+
+def test_approving_a_non_well_field_reserves_nothing(monkeypatch):
+    conn = FakeConn(_row("recommended"))
+    _install(monkeypatch, conn)
+    req = route.ManualExecutionTransitionRequest(target_state="approved")
+    out = asyncio.run(
+        route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+    )
+    assert out == {"execution_id": conn.row["execution_id"], "state": "approved"}
+    assert conn.reservation_reads == [] and len(conn.source_reads) == 2
+    assert "water_reservation" not in conn.events()[0]
+
+
+def test_an_emergency_well_start_is_a_recorded_exception(monkeypatch):
+    conn = FakeConn(_row("approved"))
+    conn.has_well = True
+    _install(monkeypatch, conn)
+    req = route.ManualExecutionTransitionRequest(
+        target_state="started", emergency_reason="frost protection, pump on site"
+    )
+    out = asyncio.run(
+        route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+    )
+    assert out["state"] == "started"
+    event = conn.events()[0]
+    assert event["water_reservation"] == {
+        "exception": "AQUIFER_EMERGENCY_UNRESERVED_START",
+        "refused_reason": "AQUIFER_MANUAL_RESERVATION_REQUIRED",
+        "emergency_reason": "frost protection, pump on site",
+        "shared_resource_id": None,
+        "water_source_ids": [],
+        "planned_m3": "1000.0",
+    }
+    assert event["emergency_reason"] == "frost protection, pump on site"
+
+
+@pytest.mark.parametrize("emergency", [None, "frost protection, pump on site"])
+def test_an_unreadable_water_gate_refuses_the_start(monkeypatch, emergency):
+    """The last check before water flows fails closed; an emergency reason does not pass it."""
+    conn = FakeConn(_row("approved"))
+    conn.has_well = emergency is not None
+    conn.water_gate_error = True
+    _install(monkeypatch, conn)
+    req = route.ManualExecutionTransitionRequest(target_state="started", emergency_reason=emergency)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+        )
+    assert (exc.value.status_code, exc.value.detail) == (409, "water_source_binding_unresolved")
+    assert conn.water_gate_reads == [(TENANT, conn.row["field_id"])]
+    assert conn.executed == []
+
+
+def test_cancelling_after_a_reserved_start_requires_settlement(monkeypatch):
+    conn = FakeConn(_row("stopped"))
+    conn.reservations = [
+        {
+            "reservation_id": "r-1",
+            "evaluation_id": "e-1",
+            "state": "active",
+            "shared_resource_id": "cert-fixture:aquifer",
+        }
+    ]
+    _install(monkeypatch, conn)
+    req = route.ManualExecutionTransitionRequest(target_state="cancelled")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+        )
+    assert (exc.value.status_code, exc.value.detail) == (409, "AQUIFER_MANUAL_SETTLEMENT_REQUIRED")
+    assert conn.executed == []
+
+
+def test_confirm_without_a_reservation_stores_the_as_applied_unchanged(monkeypatch):
+    conn = FakeConn(_row("stopped"))
+    _install(monkeypatch, conn)
+    result = _confirm(conn)
+    assert result.aquifer_settlement is None
+    assert conn.reservation_reads == [(TENANT, conn.row["execution_id"])]
+    assert "aquifer_settlement" not in conn.events()[0]
+    stored = next(args for sql, args in conn.executed if sql.startswith("UPDATE"))
+    assert "aquifer_settlement" not in json.loads(stored[5])
+
+
+def test_an_unactivated_reservation_gate_refuses_a_well_approval_with_403(monkeypatch):
+    from api import irrigation_manual_execution as manual
+    from api.irrigation_activation_gate import IrrigationActivationNotEnabled
+
+    async def refused(*_a, **_k):
+        raise IrrigationActivationNotEnabled("test", "disabled")
+
+    conn = FakeConn(_row("recommended"))
+    conn.has_well = True
+    _install(monkeypatch, conn)
+    monkeypatch.setattr(manual, "reserve_manual_execution", refused)
+    req = route.ManualExecutionTransitionRequest(target_state="approved")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+        )
+    assert (exc.value.status_code, exc.value.detail) == (403, "IRR_F01_RESERVATION_NOT_ACTIVATED")
+    assert conn.executed == []
+
+
+def test_an_emergency_start_cannot_be_cancelled_after_stopping(monkeypatch):
+    conn = FakeConn(_row("stopped"))
+    conn.emergency_reason = "frost protection, pump on site"
+    _install(monkeypatch, conn)
+    req = route.ManualExecutionTransitionRequest(target_state="cancelled")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+        )
+    assert (exc.value.status_code, exc.value.detail) == (409, "AQUIFER_MANUAL_SETTLEMENT_REQUIRED")
+    assert conn.executed == [] and conn.reservation_reads == []
+
+
+def test_cancelling_after_a_start_is_refused_whatever_its_reservation_state(monkeypatch):
+    conn = FakeConn(_row("stopped"))
+    conn.reservations = [
+        {
+            "reservation_id": "r-1",
+            "evaluation_id": "e-1",
+            "state": "cancelled",
+            "shared_resource_id": "cert-fixture:aquifer",
+        }
+    ]
+    _install(monkeypatch, conn)
+    req = route.ManualExecutionTransitionRequest(target_state="cancelled")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            route.transition_manual_execution_endpoint(conn.row["execution_id"], req, user=OPERATOR)
+        )
+    assert (exc.value.status_code, exc.value.detail) == (409, "AQUIFER_MANUAL_SETTLEMENT_REQUIRED")
+    assert conn.executed == []
+
+
+@pytest.mark.parametrize(
+    "field", ["meter_end_m3", "measured_flow_m3_h", "estimated_flow_m3_h", "manual_volume_m3"]
+)
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_a_non_finite_measurement_is_refused_at_the_request_boundary(field, value):
+    from pydantic import ValidationError
+
+    now = datetime.now(UTC)
+    body = {"started_at": now - timedelta(hours=2), "stopped_at": now, "completion_ratio": 1}
+    if field == "meter_end_m3":
+        body["meter_start_m3"] = 0
+    body[field] = value
+    with pytest.raises(ValidationError, match="finite"):
+        route.ManualExecutionConfirmation(**body)
+    # FastAPI answers a body that fails validation with 422 before the handler runs.
+    with pytest.raises(ValidationError):
+        route.ManualExecutionConfirmRequest.model_validate_json(
+            json.dumps({"confirmation": {**body, field: "Infinity"}}, default=str)
+        )

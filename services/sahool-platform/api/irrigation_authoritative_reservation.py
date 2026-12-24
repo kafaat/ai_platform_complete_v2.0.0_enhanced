@@ -141,6 +141,14 @@ async def reserve_authoritative_intent(
     blocker = await aquifer_allocation_blocker(
         conn, field_id, tenant_id=str(tenant_id), start=requested_start, end=requested_end
     )
+    # DECISION-02: no water is reserved, for a manual or an automatic execution, from a source
+    # that the planning gate blocks for quality now.
+    from api.irrigation_runtime_orchestrator import water_quality_action_blocker
+
+    if hazard := await water_quality_action_blocker(
+        conn, tenant_id=str(tenant_id), field_id=field_id, wait_for_writers=False
+    ):
+        raise ValueError(hazard)
     resources = resolved.resources
     resolve_budget = None
     validate_locked_resources = None
