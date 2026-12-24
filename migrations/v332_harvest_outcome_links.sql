@@ -1,5 +1,6 @@
 -- Verified yield delivery receipts, keyed independently of the current writer.
 BEGIN;
+SET LOCAL lock_timeout = '15s';
 CREATE TABLE IF NOT EXISTS harvest_outcome_links (
     tenant_id uuid NOT NULL,
     field_id text NOT NULL,
