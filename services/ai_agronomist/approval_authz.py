@@ -76,6 +76,7 @@ _SERVER_OWNED_APPROVAL_FIELDS = frozenset(
         "requested_at",
         "result_summary",
         APPROVAL_RECEIPT_FIELD,
+        "advice_audit_receipt",  # the owner's stamp, read from the platform, never from a body
         *SCOUTING_DRAFT_FIELDS,
     }
 )
