@@ -2998,6 +2998,7 @@ jobs:
           pytest -q -p no:cacheprovider
           tests/test_execution_outcome_receipt_gate.py
           tests/test_execution_request_plan_binding.py
+          tests/test_automatic_irrigation_source_binding.py
           tests/test_model_promotion_guardrail_direction.py
       # AC-9→terminal lineage static contracts (pure token checks, no DB).
       - name: agronomic lineage chain static tests
