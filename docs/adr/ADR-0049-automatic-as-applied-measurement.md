@@ -127,6 +127,32 @@ The first version could book the wrong water, and the same water twice, as measu
     `recorded`; the response asks for today's depletion. Known limit: until then the recommendation
     still names the stored figure `depletion_upper_bound_mm` (it gives no amount from it), and a farm
     record lowered or withdrawn behind a skipped day still gets the mark of an upper bound.
+    Both last until the worker's next pass (next item), unless a row's inputs are not stored.
+  - **Each pass of the worker first settles the past days today's balance rests on**
+    (`catch_up_past_days`), in a transaction of its own: a failure there is logged and costs today
+    nothing. The worker computed today only, so water stored for a day after its last pass (a run
+    that ended late, a report) was in no balance, and with the rule above that would have held every
+    field with one such day, on the day this code is deployed, until somebody stated a depletion. A
+    past day of the worker now gets the sum of its completed runs when nobody reported its water, and
+    is rebuilt when its balance is not the one its figures give; the days after it follow, and a day
+    after skipped ones is estimated again by the worker's own rule. A person's depletion, a measured
+    start and a bootstrap stay as they are. Water without a stored depth stays unknown and says so.
+    It belongs to the hourly worker (`WATER_LEDGER_AUTO_ENABLED`), not to the settlement task.
+  - **A ledger older than this code is read by what it can say.** Before, `created_at` of a day with a
+    report was when the row was opened, not when the report was made. A tenant's first entry through
+    this code stores `water_report_times_since` in `settings` (scope `irrigation`); only rows opened
+    since then are asked for the time of their report. An older reported total counts as the whole
+    day's, which is how the worker always used it: the cost is that an old run which nobody measured
+    and which followed that report on the same day is not named.
+    Rejected: a new column (a migration), and naming every such day (each metered field held).
+  - **Known limit: what the older code lost of a person's balance.** Water reported after a balance
+    left no trace of the order, so the balance is too high by that water. A balance entered for a day
+    the worker had already computed was written over by its next pass, so the worker's own figure
+    stands. Nothing holds such a field. One new balance per field ends it; waiting does not, short of
+    a full root zone. For the first, `updated_at` later than `created_at` is the only sign, and any
+    write moves it. Holding on it was built and measured on 100 random fields whose ledgers `main`
+    wrote: it held 17, 3 of them with a sound balance, and released none in 8 days. Rejected for
+    that, in favour of the deployment step.
   - **What a balance holds is read from its rows, not from its dates.** A person's day total holds
     the runs that ended before it was stated. A valve run is in a computed day only when the day's
     figure is the sum of that day's completed runs. Water on a skipped day is in the next balance if

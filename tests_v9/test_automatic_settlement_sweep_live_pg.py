@@ -1448,6 +1448,13 @@ async def _entered_at(world, day: dt.date, when: dt.datetime):
         day,
         when,
     )
+    # The times of reports were kept by then: in an older row created_at is not that time.
+    await world.admin.execute(
+        "UPDATE settings SET created_at = $2::timestamptz - interval '30 days'"
+        " WHERE tenant_id = $1::uuid AND key = 'water_report_times_since' AND created_at > $2",
+        world.tenant,
+        when,
+    )
 
 
 # (days after the run's own day, what is written there, does it release the run)
@@ -2038,6 +2045,19 @@ async def test_a_run_is_in_a_reported_day_only_when_the_person_stated_the_total_
     if held:
         await _person_posts(world, _days_ago(1), irrigation_mm=21.0)  # the day's total, again
         assert await world.next_decision_status() == "recorded"
+
+
+async def test_a_later_entry_does_not_make_an_earlier_report_newer(world):
+    """Since when report times are kept is stored once: a row judged by its time stays so."""
+    noon = _local_noon(1)
+    await _worker_chain(world, 8, 60.0)
+    await _person_posts(world, _days_ago(1), irrigation_mm=20.0)
+    await _entered_at(world, _days_ago(1), noon - 60 * MIN)
+    await _run_row(world, noon - 30 * MIN, noon, volume=None)
+    held = await _blocking(world)
+    assert [h.partition(":")[0] for h in held] == ["irrigation_run"]
+    await _person_posts(world, _days_ago(3), soil_moisture_pct=30.0)
+    assert await _blocking(world) == held
 
 
 async def test_a_run_that_ended_after_its_days_last_pass_holds(world):
@@ -3212,6 +3232,28 @@ async def test_a_day_made_drier_behind_a_skipped_day_leaves_no_upper_bound(
     assert await world.next_decision_status() == ("recorded" if exact else "inherited_unknown")
     await _person_posts(world, _today(), depletion_mm=10.0)
     assert await world.next_decision_status() is None and await _blocking(world) == []
+
+
+async def test_the_past_is_settled_up_to_a_day_that_cannot_be_and_that_day_says_so(world):
+    """Under the restricted role: water nobody counted on day 3, no stored root zone on day 1."""
+    from api.platform_runtime import tenant_connection
+    from api.water_ledger_compute import catch_up_past_days
+
+    await _worker_chain(world, 8, 60.0)
+    await _set_day(world, _days_ago(3), irrigation_mm=4.0, irrigation_reported_by="farmer-1")
+    await _set_day(world, _days_ago(1), taw_mm=None)
+    for settled in ([_days_ago(3).isoformat(), _days_ago(2).isoformat()], []):  # once
+        async with tenant_connection(world._user()) as conn:
+            out = await catch_up_past_days(conn, field_id=world.field_id)
+        assert out == settled
+        found = await _balances(world)
+        assert [found[ago] for ago in (4, 3, 2, 1, 0)] == [36.0, 38.0, 44.0, 54.0, 60.0]
+        decision = await world.admin.fetchval(
+            "SELECT decision FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+            world.field_id,
+            _days_ago(1),
+        )
+        assert decision == "auto:irrigation_unknown_inherited"  # its figure is an upper bound
 
 
 async def test_two_people_correcting_one_day_do_not_miss_which_way_it_went(world, monkeypatch):

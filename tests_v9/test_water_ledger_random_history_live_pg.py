@@ -71,6 +71,8 @@ _ROUNDING_MM = 0.15  # two decimals on each of the days of a history
 _REAL = dt.datetime
 _PLATFORM = Path(__file__).resolve().parents[1] / "services" / "sahool-platform"
 _DIGEST = "a" * 64
+#: What the route wrote before a past day's entry was carried into the balances after it.
+_WRITE_BEFORE_CARRY = Path(__file__).parent / "fixtures" / "water_ledger_upsert_before_carry.sql"
 
 
 @dataclass
@@ -146,6 +148,8 @@ def _clock(history):
 class History:
     """One field, its events in time order, and the platform they reach."""
 
+    days = _DAYS
+
     def __init__(self, live, seed: int):
         self.live, self.rng, self.seed = live, random.Random(seed), seed
         self.model = Model()
@@ -202,7 +206,7 @@ class History:
         self.plan()
         while self.events:
             when, _order, what, args = heapq.heappop(self.events)
-            if when >= self.midnight(_DAYS):
+            if when >= self.midnight(self.days):
                 break
             self.now = max(when, self.now + dt.timedelta(seconds=1))  # one thing at a time
             await self.live.set_clock(self)
@@ -213,7 +217,7 @@ class History:
     async def ends(self):
         """Whatever happened, a balance stated once all the water has ended holds the field no
         longer: nothing is held for good."""
-        self.now = max(self.now, self.midnight(_DAYS))
+        self.now = max(self.now, self.midnight(self.days))
         stops = (self.run_ends, self.tap_closes, self.manual_stops, self.valve_closes)
         for _when, _order, what, args in sorted(self.events):
             if what in stops:
@@ -264,7 +268,7 @@ class History:
             (self.person_notes_moisture, 1),
         ]
         actions, weights = zip(*kinds, strict=True)
-        for day in range(_DAYS):
+        for day in range(self.days):
             starts = self.midnight(day)
             if rng.random() < 0.12:
                 self.at(starts + 5 * _MIN, self.probe_reads)
@@ -793,6 +797,7 @@ class Live:
                 "farm_water_records",
                 "farm_operation_ledger",
                 "water_ledger",
+                "settings",
                 "seasons",
                 "fields",
             ):
@@ -826,3 +831,228 @@ async def test_a_recorded_balance_holds_all_the_water_of_any_history(monkeypatch
             claims, recorded = claims + history.claims, recorded + history.recorded
             kinds |= history.kinds
     assert _HISTORIES < 25 or proven(), (claims, recorded, kinds)
+
+
+class Older(History):
+    """An ordinary field whose ledger was written before past days were settled.
+
+    Its route wrote an entry and carried nothing; its worker computed today and never looked back.
+    """
+
+    def __init__(self, live, seed: int, kind: str):
+        super().__init__(live, seed)
+        self.kind = kind
+        if kind == "long ago":
+            self.days = 20
+            self.first = _REAL.now(_TZ).date() - (self.days + 4) * _DAY
+            self.now = self.midnight(0)
+
+    def plan(self):
+        rng = self.rng
+        for day in range(self.days):
+            kind = self.kind
+            if kind == "long ago":  # the late reports are older than any window of the worker
+                kind = "late" if day < 5 else "same day"
+            starts = self.midnight(day)
+            for minute in sorted(rng.sample(range(10, 1190), 3)):
+                self.at(starts + minute * _MIN, self.worker)
+            if kind in ("metered", "unmeasured", "after the pass"):
+                minute = 1400 if kind == "after the pass" else rng.randrange(100, 1100)
+                volume = kind == "after the pass" or (kind == "metered" and rng.random() < 0.5)
+                self.at(starts + minute * _MIN, self.valve_run, volume)
+            if kind in ("same day", "metered"):
+                self.at(starts + 1200 * _MIN, self.person_reports, 0)
+                self.at(starts + 1300 * _MIN, self.worker)
+            elif kind == "late":
+                self.at(starts + 1400 * _MIN, self.person_reports, 0)
+
+    def amount(self) -> float:
+        # Less than a day uses: an old error is not washed out by a full root zone since.
+        return round(self.rng.uniform(2.0, 5.0), 1) if self.kind == "long ago" else super().amount()
+
+    async def valve_run(self, volume: bool):
+        water = Water("run", self.amount(), self.today, self.now)
+        self.say(f"a run ends, {water.mm} mm, volume stored: {volume}")
+        self.model.waters.append(water)
+        await self.planted(
+            "INSERT INTO irrigation_runs (id, tenant_id, field_id, started_at, stopped_at, status,"
+            " volume_mm) VALUES ($1, $2::uuid, $3, $4, $5, 'completed', $6)",
+            uuid.uuid4(),
+            self.tenant,
+            self.field,
+            self.now - 20 * _MIN,
+            self.now,
+            water.mm if volume else None,
+        )
+
+    async def check(self):
+        """Today's rules judge the ledger once it is written: :meth:`reads`."""
+
+    async def ends(self):
+        self.now = self.midnight(self.days) - _MIN
+        await self.live.set_clock(self)
+
+    async def reads(self) -> tuple[str | None, list[str], float]:
+        """The status, what holds the field, and how much its balance differs from the model."""
+        from api.irrigation_state_guard import fetch_latest_ledger_row
+        from api.platform_runtime import tenant_connection
+
+        async with tenant_connection(self.user()) as conn:
+            latest = await fetch_latest_ledger_row(conn, self.field)
+            status = await self.live.auto.resolve_applied_water_status(conn, self.field, latest)
+        truth = self.model.depletion(await self.rows(), latest["ledger_date"], self.today)
+        return status, await self.held(), latest["depletion_mm"] - truth
+
+
+class Corrected(Older):
+    """A person's balance that the older code lost, or did not carry. Uses 6.9 mm a day."""
+
+    days = 5
+    #: day -> [(minute, what, mm, days ahead)]
+    ENTRIES = {
+        # As in the lab's scenario 3008: a balance, and 15 h later water reported for its day.
+        "water after a balance": {2: [(300, "states", 22.1, 0), (1200, "waters", 4.3, 0)]},
+        "water after a balance for tomorrow": {
+            2: [(700, "states", 22.1, 1), (1200, "waters", 4.3, 0)]
+        },
+        # The worker had computed the day: its next pass wrote its own figure again.
+        "a balance the worker wrote over": {4: [(700, "states", 30.0, 0)]},
+        # As in scenario 2360: a full root zone since, on the uncorrected balance only.
+        "a correction of an earlier day": {
+            2: [(500, "waters", 14.0, 0)],
+            3: [(1100, "states", 25.0, -2)],
+            4: [(500, "waters", 21.0, 0)],
+        },
+        # On the bootstrap day, after its last pass: 25 mm where the worker itself writes 6.9.
+        "a balance on the first day": {0: [(1350, "states", 25.0, 0)]},
+    }
+    #: How far the balance is from the truth at the switch, with nothing that shows it.
+    WRONG = {
+        "water after a balance": 4.3,
+        "water after a balance for tomorrow": 4.3,
+        "a balance the worker wrote over": 5 * 6.9 - 30.0,
+        "a balance on the first day": 0.0,
+    }
+
+    def plan(self):
+        for day in range(self.days):
+            entries = self.ENTRIES[self.kind].get(day, [])
+            if not any(what == "waters" for _minute, what, _mm, _ahead in entries):
+                entries = [*entries, (1000, "waters", 0.0, 0)]
+            for minute, what, mm, ahead in entries:
+                self.at(self.midnight(day) + minute * _MIN, getattr(self, what), mm, ahead)
+            for minute in (600, 1300):
+                self.at(self.midnight(day) + (minute + 1) * _MIN, self.worker)
+
+    async def waters(self, mm: float, _ahead: int = 0):
+        if mm:
+            self.model.waters.append(Water("by_hand", mm, self.today, self.now))
+        await self.post(self.today, irrigation_mm=mm)
+
+    async def states(self, mm: float, ahead: int = 0):
+        day = self.today + ahead * _DAY
+        self.model.stated[day] = (mm, self.now)
+        await self.post(day, depletion_mm=mm)
+
+
+async def _nothing(*_args, **_kwargs) -> dict:
+    return {}
+
+
+async def _written_before(monkeypatch, field: Older):
+    """Let ``field`` live its history on the route and the worker as they were."""
+    from api import water_ledger_compute as compute
+
+    router = field.live.router
+    with monkeypatch.context() as before:
+        before.setattr(router, "LEDGER_UPSERT_SQL", _WRITE_BEFORE_CARRY.read_text(encoding="utf-8"))
+        before.setattr(router, "day_before_entry", _nothing)
+        before.setattr(router, "carry_entry", _nothing)
+        before.setattr(router, "keep_report_times", _nothing)
+        before.setattr(compute, "catch_up_past_days", _nothing)
+        await field.run()
+
+
+@pytest.mark.parametrize(
+    "kind", ["same day", "metered", "late", "long ago", "after the pass", "unmeasured"]
+)
+async def test_a_ledger_from_before_past_days_were_settled_recovers_by_itself(monkeypatch, kind):
+    """The day this code is first deployed, for every field that has a ledger."""
+    from_before = ("ledger_day_not_recomputed:", "irrigation_run:")
+    held_at_first = 0
+    async with Live(monkeypatch) as live:
+        for seed in range(_FIRST_SEED, _FIRST_SEED + 4):
+            field = Older(live, seed, kind)
+            try:
+                await _written_before(monkeypatch, field)
+
+                status, held, off = await field.reads()
+                await History.check(field)
+                assert all(name.startswith(from_before) for name in held), held
+                held_at_first += bool(held)
+                if kind in ("same day", "metered"):  # no water came after the day's last pass
+                    assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
+
+                # One pass of the worker, and nobody has touched the past.
+                field.now = field.midnight(field.days) + 60 * _MIN
+                await live.set_clock(field)
+                await field.worker()
+                status, held, off = await field.reads()
+                await History.check(field)
+                assert held == [], held
+                if kind == "unmeasured":  # nobody knows how much: still said, and still so
+                    assert status != "recorded" and off > 1
+                    continue
+                assert abs(off) <= _ROUNDING_MM, off
+                await field.post(field.today, irrigation_mm=0)
+                await field.worker()
+                status, held, off = await field.reads()
+                await History.check(field)
+                assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
+            except Exception as failure:
+                steps = "\n".join(field.log)
+                raise AssertionError(f"{kind}, seed {seed}\n{steps}\n{failure}") from failure
+            finally:
+                await live.forget(field)
+    if kind in ("late", "long ago", "after the pass"):
+        assert held_at_first, "none of these ledgers needed settling"
+
+
+@pytest.mark.parametrize("kind", sorted(Corrected.ENTRIES))
+async def test_a_new_balance_ends_what_an_older_ledger_cannot_say(monkeypatch, kind):
+    """The step after deployment: one new balance per field, whatever its ledger holds."""
+    async with Live(monkeypatch) as live:
+        field = Corrected(live, _FIRST_SEED, kind)
+
+        async def next_day(day: int):
+            field.now = field.midnight(day) + 60 * _MIN
+            await live.set_clock(field)
+            await field.waters(0)
+            await field.worker()
+            return await field.reads()
+
+        try:
+            await _written_before(monkeypatch, field)
+            status, held, off = await field.reads()
+            assert (status, held) == ("recorded", []), "nothing in the ledger shows it"
+            if kind == "a correction of an earlier day":
+                newest = (await field.rows())[field.today]
+                assert newest["depletion_mm"] == 0.0 and off < -10
+                # The correction is still in the ledger: the next pass carries it.
+                status, held, off = await next_day(field.days)
+                assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
+            else:
+                # Known limit: the older code kept no trace of it, and waiting does not end it.
+                wrong = pytest.approx(field.WRONG[kind], abs=_ROUNDING_MM)
+                assert off == wrong
+                status, held, off = await next_day(field.days)
+                assert (status, held) == ("recorded", []) and off == wrong
+            field.now += _MIN
+            await live.set_clock(field)
+            await field.states(18.0)
+            status, held, off = await field.reads()
+            assert (held, off) == ([], 0.0)
+            status, held, off = await next_day(field.days + 1)
+            assert (status, held) == ("recorded", []) and abs(off) <= _ROUNDING_MM
+        finally:
+            await live.forget(field)

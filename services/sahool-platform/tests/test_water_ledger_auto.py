@@ -1076,3 +1076,214 @@ def test_forecast_rain_stops_at_an_anchor_and_ignores_dry_forecasts():
     report = _chain_row(29, decision=None, depletion_mm=None)
     legacy = _chain_row(28, decision="measured_as_applied", created_by="as_applied:" + "a" * 64)
     assert ledger_chain_forecast_rain([_chain_row(30), report, legacy, wet]) is not None
+
+
+# ── the worker settles the past days today's balance rests on ──
+
+
+def _past_day(day: int, depletion, *notes, etc=5.0, mm=0.0, by=AUTO_CREATED_BY, reporter=None):
+    import datetime as dt
+
+    decision = "auto:" + (";".join(notes) or "daily_balance") if by == AUTO_CREATED_BY else None
+    return {
+        "ledger_date": dt.date(2026, 11, day),
+        "depletion_mm": depletion,
+        "deficit_mm": 0.0,
+        "confidence": 0.7,
+        "decision": decision if depletion is not None else None,
+        "created_by": by,
+        "irrigation_reported_by": reporter,
+        "irrigation_source": None,
+        "etc_mm": etc,
+        "rain_mm": 0.0,
+        "rain_source": "observed",
+        "irrigation_mm": mm,
+        "taw_mm": 100.0,
+        "raw_mm": 50.0,
+    }
+
+
+def _caught_up(rows, runs=None):
+    import datetime as dt
+
+    from api.water_ledger_compute import plan_catch_up
+
+    runs = {
+        dt.date(2026, 11, d): {"mm": mm, "untracked": untracked}
+        for d, (mm, untracked) in (runs or {}).items()
+    }
+    updates, unreached = plan_catch_up(rows, runs)
+    return (
+        {u["ledger_date"].day: (u["depletion_mm"], u["decision"]) for u in updates},
+        [(day.day, note) for day, note in unreached],
+        updates,
+    )
+
+
+_START = "bootstrap_assumed_field_capacity"
+_INHERITED = "irrigation_unknown_inherited"
+
+
+@pytest.mark.unit
+def test_an_intact_past_is_left_as_it_is():
+    rows = [
+        _past_day(1, 5.0, _START),
+        _past_day(2, 10.0),
+        _past_day(3, 3.0, mm=12.0, reporter="u1"),
+    ]
+    # The person said how much water the whole day had: a run of that day is in it.
+    assert _caught_up(rows, {3: (7.0, 0)}) == ({}, [], [])
+
+
+@pytest.mark.unit
+def test_a_report_no_balance_counted_is_counted_and_carried():
+    """What the code before this wrote for a report after the day's last pass."""
+    rows = [
+        _past_day(1, 5.0, _START),
+        _past_day(2, 10.0, mm=8.0, reporter="u1"),
+        _past_day(3, 15.0),
+    ]
+    rebuilt, unreached, updates = _caught_up(rows)
+    assert rebuilt == {2: (2.0, "auto:daily_balance"), 3: (7.0, "auto:daily_balance")}
+    assert unreached == []
+    assert [u["expected_depletion_mm"] for u in updates] == [10.0, 15.0]
+    assert all("irrigation_mm" not in u for u in updates)
+
+
+@pytest.mark.unit
+def test_a_run_that_ended_after_the_last_pass_is_booked_on_its_day():
+    rows = [
+        _past_day(1, 5.0, _START),
+        _past_day(2, 10.0, "irrigation_unobserved"),
+        _past_day(3, 15.0, _INHERITED),
+    ]
+    rebuilt, _unreached, updates = _caught_up(rows, {2: (6.0, 0)})
+    assert rebuilt == {2: (4.0, "auto:daily_balance"), 3: (9.0, "auto:daily_balance")}
+    assert updates[0]["irrigation_mm"] == 6.0
+
+
+@pytest.mark.unit
+def test_a_run_without_a_volume_stays_unknown_water():
+    rows = [
+        _past_day(1, 5.0, _START),
+        _past_day(2, 10.0, "irrigation_unobserved"),
+        _past_day(3, 15.0, _INHERITED),
+    ]
+    rebuilt, _unreached, updates = _caught_up(rows, {2: (6.0, 1)})
+    assert rebuilt[2] == (4.0, "auto:irrigation_volume_untracked")
+    assert rebuilt[3] == (9.0, f"auto:{_INHERITED}")
+    assert updates[0]["irrigation_mm"] == 6.0
+
+
+@pytest.mark.unit
+def test_a_persons_balance_is_not_touched_and_starts_the_days_after_it():
+    rows = [_past_day(1, 5.0, _START), _past_day(2, 40.0, by="u1"), _past_day(3, 10.0)]
+    rebuilt, unreached, _updates = _caught_up(rows, {2: (6.0, 0)})
+    assert rebuilt == {3: (45.0, "auto:daily_balance")} and unreached == []
+
+
+@pytest.mark.unit
+def test_a_day_after_skipped_ones_is_estimated_again_with_their_water():
+    gap = ("missing_days_consumption_estimated", "missing_days_irrigation_unobserved")
+    rows = [
+        _past_day(1, 5.0, _START),
+        {
+            **_past_day(2, None, mm=4.0, reporter="u1"),
+            "etc_mm": None,
+            "taw_mm": None,
+            "raw_mm": None,
+        },
+        _past_day(3, 15.0, *gap),
+    ]
+    rebuilt, _unreached, _updates = _caught_up(rows)
+    # 5 on day 1, 5 used and 4 applied on day 2, 5 used on day 3; nothing about it is unobserved.
+    assert rebuilt == {3: (11.0, "auto:missing_days_consumption_estimated")}
+
+
+@pytest.mark.unit
+def test_a_day_with_booked_or_farm_water_does_not_get_its_runs_as_well():
+    booked = _past_day(2, 4.0, mm=6.0, reporter="as_applied:" + "a" * 64)
+    farm = {**_past_day(3, 2.0, mm=7.0), "irrigation_source": "farm_ledger"}
+    rows = [_past_day(1, 5.0, _START), booked, farm]
+    assert _caught_up(rows, {2: (3.0, 1), 3: (3.0, 1)}) == ({}, [], [])
+
+
+@pytest.mark.unit
+def test_nothing_unknown_is_inherited_from_a_persons_balance():
+    rows = [_past_day(1, 40.0, by="u1"), _past_day(2, 45.0, _INHERITED)]
+    assert _caught_up(rows)[0] == {2: (45.0, "auto:daily_balance")}
+
+
+@pytest.mark.unit
+def test_a_day_after_a_person_wrote_without_a_balance_is_not_estimated_again():
+    """What the worker started from is not known. Nothing before it moved, so it keeps quiet."""
+    gap = "missing_days_consumption_estimated"
+    note = {**_past_day(2, None, by="u1"), "irrigation_mm": 4.0}
+    rows = [_past_day(1, 5.0, _START), note, _past_day(3, 9.0, gap)]
+    assert _caught_up(rows) == ({}, [], [])
+
+
+@pytest.mark.unit
+def test_a_report_lowered_behind_a_skipped_day_reaches_the_days_after_it():
+    """The route marks the first day it cannot rebuild; the next pass gives it its balance."""
+    gap, lost = "missing_days_consumption_estimated", "depletion_direction_unknown"
+    rows = [
+        _past_day(1, 5.0, _START),
+        {**_past_day(2, None, mm=1.0, reporter="u1"), "etc_mm": None, "taw_mm": None},
+        _past_day(3, 6.0, gap, lost),  # it had counted 9 mm
+        _past_day(4, 11.0),
+    ]
+    rebuilt, unreached, _updates = _caught_up(rows)
+    assert rebuilt == {3: (14.0, f"auto:{gap}"), 4: (19.0, "auto:daily_balance")}
+    assert unreached == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("mm", "note"), [(8.0, "irrigation_unknown_inherited"), (0.0, "depletion_direction_unknown")]
+)
+def test_a_day_that_cannot_follow_a_changed_one_says_which_way_it_errs(mm, note):
+    """Its root zone was not stored. Less depletion before it leaves its own an upper bound."""
+    stored = 10.0 if mm else 4.0
+    rows = [
+        _past_day(1, 5.0, _START),
+        _past_day(2, stored, mm=mm, reporter="u1"),
+        {**_past_day(3, stored + 5.0), "taw_mm": None},
+    ]
+    rebuilt, unreached, _updates = _caught_up(rows)
+    assert list(rebuilt) == [2] and unreached == [(3, note)]
+
+
+@pytest.mark.unit
+def test_a_withdrawn_start_keeps_saying_that_water_may_be_missing():
+    gone = "calibrated_sensor_anchor_withdrawn:57.0:irrigation_time_unknown"
+    rows = [
+        _past_day(1, 5.0, _START),
+        _past_day(2, 10.0, gone, _INHERITED),
+        _past_day(3, 15.0, _INHERITED),
+    ]
+    assert _caught_up(rows) == ({}, [], [])
+
+
+# ── what a row from before report times were kept can say ──
+
+
+@pytest.mark.unit
+def test_an_old_days_total_counts_as_reported_by_the_end_of_its_day():
+    import datetime as dt
+
+    from api.water_ledger_auto import _Balance
+
+    row = _past_day(5, 20.0, mm=6.0, reporter="u1")
+    row["created_at"] = dt.datetime(2026, 11, 5, 8, tzinfo=dt.UTC)  # when its day was opened
+    hour = lambda day, h: dt.datetime(2026, 11, day, h, tzinfo=dt.UTC)  # noqa: E731
+
+    def holds(since, ended):
+        water = {"source": "run", "day": row["ledger_date"], "ended": ended, "completed": True}
+        water |= {"last_day": ended.date(), "volume_mm": None}
+        return _Balance([row], dt.date(2026, 11, 9), "UTC", since).holds(water, {})
+
+    assert holds(None, hour(5, 20)) and holds(hour(8, 0), hour(5, 20))
+    assert not holds(hour(5, 1), hour(5, 20))  # the time is kept: reported at 08:00
+    assert not holds(None, hour(6, 1))  # it went on into the next day
+    assert not holds(hour(5, 18), hour(5, 20))  # and never later than the times are kept

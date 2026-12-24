@@ -563,6 +563,10 @@ def rebuild_ledger_row(
     }
 
 
+#: Two stored balances are one when they differ by no more than their rounding.
+SAME_BALANCE_MM = 0.011
+
+
 def _rebuilt_on(row, day_before, auto_created_by: str) -> dict | None:
     """The worker's ``row`` computed again on the row before it, or ``None`` when it cannot be."""
     if not _row_rebuildable(row, auto_created_by) or float(row["rain_mm"]) < 0:
@@ -590,7 +594,7 @@ def rests_on(row, day_before, auto_created_by: str = AUTO_CREATED_BY) -> bool | 
     stored = _finite(row["depletion_mm"])
     if again is None or stored is None:
         return None
-    return abs(again["depletion_mm"] - stored) <= 0.011
+    return abs(again["depletion_mm"] - stored) <= SAME_BALANCE_MM
 
 
 #: What ended the carry of a person's balance: a day with a start of its own.
