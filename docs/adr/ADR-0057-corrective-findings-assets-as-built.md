@@ -96,9 +96,12 @@ What it did not hold:
   have completed a round, neither can close it: a third person has to.
 - One finished maintenance record may complete two different findings on the same equipment. The
   rule against reuse holds within one finding.
-- Raw SQL only: a measured value stored without its `value` object passes the comparison check, and
-  with `app.enforce_farm_scope` on, one equipment row can stand behind assets of two farms. The
-  routes write neither.
+- Raw SQL only: a measured value stored without its `value` object passes the comparison check. The
+  routes don't write one.
+- An asset's row is checked against every farm of the tenant, also with `SAHOOL_FARM_SCOPE_ENFORCE`
+  on. So a caller can learn that a row is registered at a farm they cannot see, but not at which.
+- With that switch on, some refusals read 404 instead of 403, because the caller no longer sees the
+  row. The switch is off by default, and this service's live suite runs with it off but for one test.
 - `maintenance_id` has no foreign key: the platform owns that table and may delete a record. The
   record's state is checked when the event is written and shown live afterwards.
 - As-built evidence is a pin inspection on a field of the same farm. An asset outside every field
@@ -108,7 +111,9 @@ What it did not hold:
 - `v320` adds a unique constraint to `farms` and one to `irrigation_system_specifications`, which
   the platform owns. Both contain the primary key, so no existing row can violate them.
 - The `sc_farm_scope` row policy exists only where v287 does. Its functions create it when v320 is
-  applied after it, as MANIFEST orders. To run v287's down file, run v320's first.
+  applied after it, as MANIFEST orders. While v320 is in place v287's down file fails and changes
+  nothing. v320's down file has to run first, and that one refuses once any row exists: from the
+  first use on, v287 cannot be taken back without a retention plan for these rows.
 - Until v320 is applied the routes answer 503. The service's readiness does not depend on it.
 
 ## Rollback

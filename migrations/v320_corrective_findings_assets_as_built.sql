@@ -437,8 +437,11 @@ $$;
 -- farm, by its project and by that project's field, and a row whose farm nothing names is refused;
 -- and one row stands behind one asset that is not retired. The advisory lock serialises two
 -- registrations.
+-- This guard alone reads across the tenant's farms: a row that stands behind an asset of a farm the
+-- caller cannot see is taken all the same. The caller's own scope is back when it returns, so the
+-- insert itself is still checked against it. Tenant isolation is not touched.
 CREATE OR REPLACE FUNCTION farm_asset_guard() RETURNS trigger LANGUAGE plpgsql
-    SET search_path = pg_catalog, pg_temp AS $$
+    SET search_path = pg_catalog, pg_temp SET app.enforce_farm_scope = 'off' AS $$
 DECLARE
     v_place record;
     v_node text;

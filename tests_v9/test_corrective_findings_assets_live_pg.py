@@ -1159,6 +1159,51 @@ def test_an_asset_cannot_reference_what_is_not_its_own():
     run(target())
 
 
+def test_a_row_registered_at_a_farm_the_caller_cannot_see_is_still_taken(monkeypatch):
+    """The farm-scope switch hides the other farm's asset, not the fact that its row is taken."""
+    monkeypatch.setenv("SAHOOL_FARM_SCOPE_ENFORCE", "1")
+
+    async def target():
+        async with Live() as s:
+
+            def pump(equipment):
+                ref = {"type": "equipment", "id": equipment}
+                return asset_body("Pump", "pump", reference=ref)
+
+            await s.post("owner", f"/farms/{s.farm}/assets", pump(s.equipment))
+            manager = s.users[(s.tenant, "manager")]
+            await s.admin.execute(
+                "UPDATE farm_access_grants SET is_active = false WHERE user_id = $1", manager
+            )
+            await s.admin.execute(
+                "INSERT INTO farm_access_grants (tenant_id, user_id, farm_id, granted_by)"
+                " VALUES ($1::uuid, $2, $3, 'test-seed')",
+                s.tenant,
+                manager,
+                s.farm2,
+            )
+            there = f"/farms/{s.farm2}/assets"
+            await s.refused(
+                s.post("manager", there, pump(s.equipment), status=409),
+                "asset_reference_already_registered",
+            )
+            await s.post("manager", there, pump(s.equipment2))
+            # The caller's own scope is back after the check: this farm stays closed to it.
+            await s.sql_refused(
+                "manager",
+                "42501",
+                "INSERT INTO farm_assets (tenant_id, farm_id, kind, client_operation_id,"
+                " request_digest, registered_by) VALUES ($1::uuid, $2, 'road', gen_random_uuid(),"
+                " repeat('a', 64), $3)",
+                s.tenant,
+                s.farm,
+                manager,
+                enforce=True,
+            )
+
+    run(target())
+
+
 def test_the_farm_of_a_reference_is_read_through_its_project_and_its_field():
     async def target():
         async with Live() as s:
