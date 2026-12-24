@@ -44,7 +44,7 @@ from api.water_ledger_auto import AUTO_CREATED_BY
 from api.water_ledger_compute import (
     LEDGER_SELECT_COLS,
     LEDGER_UPSERT_SQL,
-    carry_persons_balance,
+    carry_entry,
     is_irrigation_report,
     ledger_write_columns,
     normalize_ledger_input,
@@ -140,11 +140,7 @@ async def upsert_water_ledger(
                 AUTO_CREATED_BY,
                 user.user_id,
             )
-            chain = {}
-            if norm["depletion_mm"] is not None:
-                chain = await carry_persons_balance(
-                    conn, field_id=field_id, day=norm["ledger_date"]
-                )
+            chain = await carry_entry(conn, field_id=field_id, entry=norm, columns=columns)
     except HTTPException:
         raise  # 404 (حقل خارج المستأجِر) يصعد كما هو
     except Exception as e:  # noqa: BLE001 — خطأ DB ⇒ 503 موثَّق (لا ادّعاء حفظ)

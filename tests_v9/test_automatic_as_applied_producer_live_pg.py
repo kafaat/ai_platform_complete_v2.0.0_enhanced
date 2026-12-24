@@ -129,21 +129,22 @@ class Live:
         # The meter is declared to measure this actuator's block.
         await self.add_device(self.meter, "water_meter", self.tenant, self.field_id, self.actuator)
         # A computed chain the past-day booking can rebuild: bootstrap 3 days ago, then 2 days.
-        for days_ago, depletion, decision in (
-            (3, 20.0, "auto:bootstrap_assumed_field_capacity"),
-            (2, 26.0, "auto:daily_balance"),
-            (1, 32.0, "auto:daily_balance"),
+        for days_ago, depletion, etc, decision in (
+            (3, 20.0, 20.0, "auto:bootstrap_assumed_field_capacity"),
+            (2, 26.0, 6.0, "auto:daily_balance"),
+            (1, 32.0, 6.0, "auto:daily_balance"),
         ):
             await self.admin.execute(
                 "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm,"
                 " deficit_mm, decision, confidence, created_by, etc_mm, irrigation_mm, rain_mm,"
                 " rain_source, taw_mm, raw_mm) VALUES ($1::uuid, $2, $3, $4, $4, $5, 0.7,"
-                " 'water-balance-auto', 6.0, 0, 0, 'station_observed', 120, 60)",
+                " 'water-balance-auto', $6, 0, 0, 'station_observed', 120, 60)",
                 self.tenant,
                 self.field_id,
                 _local_noon(days_ago).astimezone(ZoneInfo(_TZ)).date(),
                 depletion,
                 decision,
+                etc,
             )
         return self
 

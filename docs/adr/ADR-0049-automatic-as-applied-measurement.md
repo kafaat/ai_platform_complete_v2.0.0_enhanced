@@ -99,9 +99,11 @@ The first version could book the wrong water, and the same water twice, as measu
     next day's start instead was rejected: the balance has no column for such a carry, and every
     reader and rebuild of the chain would have to learn it, for a case that one entry ends.
   - Released by booking, or by a ledger day that is an **anchor**: its balance does not rest on the
-    days before it, and today's balance rests on it. The day is after the day the water ended (opened
-    + 30 min when no CLOSE is confirmed), or it is that day and a person stated its balance after the
-    water ended (`created_at`, now the time of a person's depletion). An anchor is:
+    days before it, and today's balance rests on it. A worker's anchor releases water that ended on a
+    day before it (opened + 30 min when no CLOSE is confirmed). A person's releases water that ended
+    by its day **and** before it was stated: an entry may be dated tomorrow, and water between the two
+    is not in it. `created_at` is that time. The same depletion sent again, as an outbox does, does
+    not move it. An anchor is:
     - a bootstrap row, or a zero **of the worker** (an upper bound of zero is exact), unless its own
       inputs show that it was computed from another start or it rests on an unknown one;
     - a person's depletion, zero included, when every later balance is the one it gives. That is
@@ -110,9 +112,26 @@ The first version could book the wrong water, and the same water twice, as measu
   - **A person's depletion for a past day is carried to today in the same transaction**, by the rule
     that already rebuilds the days after a verified booking. Before, the worker, which computes only
     its own today, never used it. The walk ends at the next day with a start of its own (another
-    person's entry, a calibrated measurement, a bootstrap after a gap). The first day that cannot be rebuilt (it
-    followed a skipped day, or has no stored TAW) keeps its figure and is marked
+    person's entry, a calibrated measurement, a bootstrap after a gap), and the response names that
+    day and the reason (`ledger_carry_ended_at`, `ledger_carry_ended_by`). The first day that cannot
+    be rebuilt (it followed a skipped day, or has no stored TAW) keeps its figure and is marked
     `depletion_direction_unknown`; the response names it and asks for today's depletion.
+  - **A person's report for a day the worker computed is carried the same way.** It was stored in its
+    row and reached no balance. Water added to today's own row counts from the worker's next pass;
+    until then the row's figure is not the one its inputs give, and it holds the field by name
+    (`ledger_day_not_recomputed:<day>`). A today that followed a skipped day does not
+    show this and is marked instead.
+  - **What a balance holds is read from its rows, not from its dates.** A person's day total holds
+    the runs that ended before it was stated. A valve run is in a computed day only when the day's
+    figure is the sum of that day's completed runs. Water on a skipped day is in the next balance if
+    it had ended when that day began. A balance that started from a calibrated reading holds older
+    water only if it ended before the reading, whatever a person states of the day before.
+    A manual irrigation holds from its start until it is booked or an anchor follows it.
+  - **A completed run with a volume of 0 is no water** and holds nothing: the record states the
+    volume. A run without a volume, still running or aborted is unmeasured water and holds.
+  - **An unchanged depletion needs the next day's entry.** Since the same figure for the same day
+    does not show that it follows the water, the exit when the true value has not changed is the next
+    day's depletion; the refusal and the advice say so. There is no other one.
   - A verified manual irrigation refused on such a day is no longer called retryable: the refusal says
     whether its water is already in the person's figure or came after it, and what to do.
   - A person's depletion on a day the worker computed now makes the day that person's (`created_by`).
@@ -256,8 +275,12 @@ The first version could book the wrong water, and the same water twice, as measu
 - Openings that were not dispatched from a decision (a person's direct command, an automation rule)
   are neither settled nor do they hold the applied-water status. With the settlement task off, every
   dispatched opening holds it until a release.
-- A manual irrigation confirmed but not yet verified does not hold the status. An entry made offline
-  counts from when the server received it, so water between the two is taken as already in it.
+- An entry made offline counts from when the server received it, so water between the two is taken as
+  already in it.
+- `recorded` is about the water the platform has evidence of. An irrigation nobody reports, and an
+  opening by a direct command or an automation rule, are not seen.
+- `tests_v9/test_water_ledger_random_history_live_pg.py` checks the status against a water balance of
+  its own over seeded random histories (25 in CI; `RANDOM_WATER_HISTORIES` runs more).
 - A pass of the worker that read yesterday before a correction and writes today after it leaves today
   on the old balance until its next pass, within the hour. Unbooked water holds the field meanwhile.
 - An efficiency edited after the approval to another plausible value is used without a warning. Booking

@@ -511,7 +511,13 @@ class World(Live):
         )
         return digest
 
-    async def manual(self, started: dt.datetime, stopped: dt.datetime, state: str):
+    async def manual(
+        self,
+        started: dt.datetime,
+        stopped: dt.datetime,
+        state: str,
+        booked_on: dt.date | None = None,
+    ):
         """A manual execution as its confirm, verify and reconcile routes leave it."""
         execution_id, digest = str(uuid.uuid4()), uuid.uuid4().hex * 2
         await self._planted(
@@ -519,7 +525,8 @@ class World(Live):
             " system_id, recommendation_id, recommendation_digest, execution_mode, state,"
             " target_depth_mm, target_volume_m3, valid_from, valid_until, started_at, stopped_at,"
             " idempotency_key, created_by) VALUES ($1::uuid, $2::uuid, $3, $4, 's', 'r', $5,"
-            " 'manual_measured', $6, 5, 100, $7, $8, $7, $8, gen_random_uuid()::text, 'person')",
+            " 'manual_measured', $6, 5, 100, $7, $8, CASE WHEN $6 <> 'approved' THEN $7::timestamptz"
+            " END, $8, gen_random_uuid()::text, 'person')",
             execution_id,
             self.tenant,
             self.field_id,
@@ -540,7 +547,7 @@ class World(Live):
                 execution_id,
                 self.field_id,
                 self.season_id,
-                _today(),
+                booked_on or _today(),
                 digest,
             )
 
@@ -1377,10 +1384,11 @@ async def _worker_day(
     await world.admin.execute(
         "INSERT INTO water_ledger (tenant_id, field_id, ledger_date, depletion_mm, decision,"
         " created_by, etc_mm, rain_mm, rain_source, irrigation_mm, taw_mm, raw_mm)"
-        " VALUES ($1::uuid, $2, $3, $4, $5, 'water-balance-auto', 6, 0, 'station_observed', $6,"
+        " VALUES ($1::uuid, $2, $3, $4, $5, 'water-balance-auto', $8, 0, 'station_observed', $6,"
         " $7, 60)"
         " ON CONFLICT (field_id, ledger_date) DO UPDATE SET depletion_mm = EXCLUDED.depletion_mm,"
         " decision = EXCLUDED.decision, irrigation_mm = EXCLUDED.irrigation_mm,"
+        " etc_mm = EXCLUDED.etc_mm,"
         " updated_at = clock_timestamp()",
         world.tenant,
         world.field_id,
@@ -1389,6 +1397,8 @@ async def _worker_day(
         decision,
         irrigation,
         taw,
+        # A bootstrap starts from zero, so its own inputs give its figure.
+        depletion + irrigation if "bootstrap" in decision else 6.0,
     )
 
 
@@ -1521,7 +1531,8 @@ async def test_a_later_write_to_todays_row_does_not_release_a_correction(world):
     await _worker_day(world, _today(), depletion=60.0)  # a pass that had read yesterday before it
     assert await world.next_decision_status() == "volume_untracked"
     await _person_posts(world, _today(), irrigation_mm=3.0)
-    assert await _blocking(world) == [open_req["plan_id"]], "a report moved updated_at only"
+    behind = f"ledger_day_not_recomputed:{_today()}"
+    assert await _blocking(world) == [behind, open_req["plan_id"]], "a report moved updated_at only"
     await _worker_day(world, _today(), irrigation=3.0)
     assert await world.next_decision_status() == "recorded"
 
@@ -1531,7 +1542,8 @@ async def test_a_zero_computed_from_another_start_is_no_anchor(world):
     open_req, _ = await world.irrigate(_local_noon(5))
     await _person_posts(world, _days_ago(1), depletion_mm=50.0)
     await _worker_day(world, _today(), depletion=0.0)  # 6 mm above the balance it had read
-    assert await _blocking(world) == [open_req["plan_id"]]
+    behind = f"ledger_day_not_recomputed:{_today()}"
+    assert await _blocking(world) == [behind, open_req["plan_id"]]
 
 
 async def test_an_unknown_start_ends_at_a_persons_balance(world):
@@ -1590,14 +1602,51 @@ async def test_an_implausible_efficiency_books_nothing_until_it_is_corrected(wor
 
 
 # ── water that arrives on a day whose balance a person had already stated ────────────────────
-async def _run_row(world, started: dt.datetime, stopped: dt.datetime | None):
+async def _run_row(
+    world,
+    started: dt.datetime,
+    stopped: dt.datetime | None,
+    *,
+    volume: float | None = 20,
+    status: str = "completed",
+):
     await world._planted(
         "INSERT INTO irrigation_runs (tenant_id, field_id, started_at, stopped_at, status,"
-        " volume_mm) VALUES ($1::uuid, $2, $3, $4, 'completed', 20)",
+        " volume_mm) VALUES ($1::uuid, $2, $3, $4, $5, $6)",
         world.tenant,
         world.field_id,
         started,
         stopped,
+        status,
+        volume,
+    )
+
+
+async def _set_day(world, day: dt.date, **columns):
+    for column, value in columns.items():
+        await world.admin.execute(
+            f"UPDATE water_ledger SET {column} = $3 WHERE field_id = $1 AND ledger_date = $2",
+            world.field_id,
+            day,
+            value,
+        )
+
+
+async def _bare_field(world):
+    """A field just registered: no season, area or efficiency, and an empty ledger."""
+    await world._planted("DELETE FROM seasons WHERE field_id = $1", world.field_id)
+    await world._planted("DELETE FROM water_ledger WHERE field_id = $1", world.field_id)
+    await world.admin.execute(
+        "UPDATE fields SET area_ha = NULL, irrigation_efficiency_pct = NULL WHERE field_id = $1",
+        world.field_id,
+    )
+
+
+async def _manual_reconcile(world):
+    from api.routers import irrigation_engineering as route
+
+    return await route.reconcile_manual_execution_to_water_ledger(
+        str(uuid.uuid4()), user=world._user()
     )
 
 
@@ -1679,11 +1728,14 @@ async def test_a_run_that_its_days_balance_holds_does_not_hold_the_field(world):
     noon = _local_noon(1)
     await _worker_chain(world, 8, 60.0)
     await _entered_at(world, _days_ago(1), noon - 600 * MIN)
-    await _run_row(world, noon - 30 * MIN, noon)  # the worker reads these itself
+    await _run_row(world, noon - 30 * MIN, noon)  # the worker reads these itself, at its next pass
+    assert [h.partition(":")[0] for h in await _blocking(world)] == ["irrigation_run"]
+    await _worker_day(world, _days_ago(1), irrigation=20.0)
+    await _worker_day(world, _today())
     assert await _blocking(world) == []
     await _person_posts(world, _days_ago(1), depletion_mm=14.0)
     await _worker_day(world, _today(), depletion=60.0)  # not computed from that entry
-    assert await _blocking(world) == []
+    assert await _blocking(world) == [f"ledger_day_not_recomputed:{_today()}"]
 
 
 async def test_the_same_report_sent_again_holds_nothing(world):
@@ -1693,6 +1745,505 @@ async def test_the_same_report_sent_again_holds_nothing(world):
     assert await _blocking(world) == []
     await _person_posts(world, _days_ago(1), irrigation_mm=25.0)
     assert len(await _blocking(world)) == 1
+
+
+# ── a field the ledger knows little about: every reader answers, with the flag off ───────────
+_WEATHER = {"t_min_c": 19.0, "t_max_c": 33.0, "rain_recent_mm": 0.0, "forecast_rain_mm": 0.0}
+_LEDGERS = {
+    "no_ledger": None,
+    "water_only": {"irrigation_mm": 12.0},
+    "a_person_without_a_balance": {"soil_moisture_pct": 30.0},
+    "one_balance": {"depletion_mm": 20.0},
+}
+
+
+@pytest.mark.parametrize("ledger", list(_LEDGERS))
+async def test_a_field_without_a_balance_gets_an_answer_from_every_reader(
+    world, monkeypatch, ledger
+):
+    """No season, no efficiency, no area either. The first call is the one that raised."""
+    from api.irrigation_models import FieldIrrigationRequest
+    from api.routers import fields, irrigation_mpc, irrigation_recommendation, water_ledger
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("AUTOMATIC_IRRIGATION_SETTLEMENT_ENABLED", "false")
+    await _bare_field(world)
+    posted = None
+    if _LEDGERS[ledger] is not None:
+        posted = await _person_posts(world, _today(), **_LEDGERS[ledger])
+    user = world._user()
+    out = await irrigation_recommendation.field_irrigation_recommendation(
+        world.field_id, FieldIrrigationRequest(**_WEATHER), user=user
+    )
+    if ledger != "one_balance":
+        assert out["status"] == "insufficient_data", out
+    assert posted is None or posted["persisted"] is True
+    assert await world.next_decision_status() in (None, "volume_untracked")
+    listed = await water_ledger.list_water_ledger(world.field_id, None, None, user=user)
+    assert listed["total"] == (ledger != "no_ledger")
+    await water_ledger.field_water_efficiency(world.field_id, None, None, user=user)
+    assert await world.sweep() == []
+    day = await _person_posts(world, _days_ago(1), irrigation_mm=5.0)
+    assert day["persisted"] is True
+    assert (await _person_posts(world, _days_ago(1), depletion_mm=9.0))["persisted"] is True
+    for read in (
+        lambda: fields.field_canonical_state(world.field_id, user=user),
+        lambda: irrigation_mpc.irrigation_mpc_recommendation(
+            world.field_id, irrigation_mpc.RecommendationRequest(), user=user
+        ),
+        lambda: _manual_reconcile(world),
+    ):
+        try:
+            await read()
+        except HTTPException as refused:  # an answer too, not a fault
+            assert refused.status_code < 500, refused.detail
+
+
+# ── what a person states, when, and what it holds ────────────────────────────────────────────
+async def test_an_entry_dated_tomorrow_does_not_hold_the_water_that_follows_it(world):
+    """Stated this morning for tomorrow; the valve opens at noon; tomorrow becomes yesterday."""
+    noon = _local_noon(2)
+    await _worker_chain(world, 8, 60.0)
+    await world.admin.execute(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date >= $2",
+        world.field_id,
+        _days_ago(1),
+    )
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    await _entered_at(world, _days_ago(1), noon - 240 * MIN)
+    await _worker_day(world, _today())
+    assert await world.next_decision_status() == "recorded"
+    open_req, _ = await world.irrigate(noon)
+    assert await world.next_decision_status() == "volume_untracked"
+    assert await _blocking(world) == [open_req["plan_id"]]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "automatic",
+        "manual",
+        "run",
+        "report",
+        "report_on_a_persons_day",
+        "report_on_a_persons_day_without_a_balance",
+        "report_with_its_balance",
+        "farm_record",
+    ],
+)
+async def test_water_booked_the_day_before_a_future_entry_is_not_in_it(world, source):
+    """The day of the water holds it; the entry for the day after was stated before it."""
+    noon = _local_noon(2)
+    await _worker_chain(world, 8, 60.0)
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    await _worker_day(world, _today())
+    await _entered_at(world, _days_ago(1), noon - 240 * MIN)
+    if source == "automatic":
+        open_req, _ = await world.irrigate(noon)
+        await world.metered(noon - 2 * MIN, noon + 22 * MIN, 50.0)
+        await world.sweep()
+        assert [b["status"] for b in await world.booked(open_req)] == ["reconciled"]
+    elif source == "manual":
+        await world.manual(noon - 30 * MIN, noon, "reconciled", booked_on=_days_ago(2))
+    elif source == "run":
+        await _run_row(world, noon - 30 * MIN, noon)
+        await _worker_day(world, _days_ago(2), irrigation=20.0)
+    elif source == "report_with_its_balance":
+        await _person_posts(world, _days_ago(2), depletion_mm=9.0, irrigation_mm=20.0)
+    elif source.startswith("report"):
+        if source == "report_on_a_persons_day":
+            await _person_posts(world, _days_ago(2), depletion_mm=9.0)
+        elif source == "report_on_a_persons_day_without_a_balance":
+            await world.admin.execute(
+                "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+                world.field_id,
+                _days_ago(2),
+            )
+            await _person_posts(world, _days_ago(2), soil_moisture_pct=30.0)
+            await _entered_at(world, _days_ago(2), noon - 300 * MIN)
+        await _person_posts(world, _days_ago(2), irrigation_mm=20.0)
+    else:
+        await _farm_record(world, _days_ago(2), noon)
+        await _set_day(world, _days_ago(2), irrigation_source="farm_ledger", irrigation_mm=20.0)
+    assert await world.next_decision_status() == "volume_untracked"
+    await _entered_at(world, _days_ago(1), dt.datetime.now(UTC))
+    assert await world.next_decision_status() == "recorded"
+
+
+@pytest.mark.parametrize("body", [{}, {"irrigation_mm": 20.0}], ids=["alone", "with_a_report"])
+async def test_the_same_depletion_sent_again_does_not_say_it_holds_later_water(world, body):
+    noon = _local_noon(1)
+    await _worker_chain(world, 8, 60.0)
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    await _entered_at(world, _days_ago(1), noon - 60 * MIN)
+    open_req, _ = await world.irrigate(noon)
+    held = await _blocking(world)
+    assert held == [open_req["plan_id"]]
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0, **body)
+    assert await world.next_decision_status() == "volume_untracked"
+    assert set(held) <= set(await _blocking(world))
+    if body:
+        assert f"irrigation_reported_after_balance:{_days_ago(1)}" in await _blocking(world)
+    await _person_posts(world, _days_ago(1), depletion_mm=13.0)  # another figure is a new one
+    assert await _blocking(world) == []
+
+
+async def test_an_unchanged_depletion_is_stated_again_by_the_next_day(world):
+    """The way out when the true figure did not move, and the refusal that names it."""
+    noon = _local_noon(1)
+    await _worker_chain(world, 8, 60.0)
+    await _person_posts(world, _days_ago(1), depletion_mm=0.0)
+    await _entered_at(world, _days_ago(1), noon - 60 * MIN)
+    await world.irrigate(noon)
+    await _person_posts(world, _days_ago(1), depletion_mm=0.0)
+    assert len(await _blocking(world)) == 1
+    says = world.wla.applied_water_limitation_notes("volume_untracked")[0]
+    assert "اليوم التالي" in says, says
+    await _person_posts(world, _today(), depletion_mm=0.0)
+    assert await _blocking(world) == []
+
+
+async def test_a_report_for_a_past_day_reaches_todays_balance(world):
+    await _worker_chain(world, 8, 60.0)
+    await _worker_day(world, _days_ago(3), 42.0, "auto:irrigation_unobserved")
+    out = await _person_posts(world, _days_ago(3), irrigation_mm=20.0)
+    after = await _balances(world)
+    assert [after[n] for n in (4, 3, 2, 1, 0)] == [36.0, 22.0, 28.0, 34.0, 40.0]
+    assert await world.next_decision_status() == "recorded"
+    assert out["ledger_recomputed_dates"] == [_days_ago(n).isoformat() for n in (3, 2, 1, 0)]
+
+
+async def test_a_past_report_that_cannot_reach_today_holds_the_field(world):
+    await _worker_chain(world, 8, 60.0)
+    await _set_day(world, _days_ago(2), taw_mm=None)
+    out = await _person_posts(world, _days_ago(3), irrigation_mm=20.0)
+    assert (await _balances(world))[0] == 60.0
+    assert await world.next_decision_status() != "recorded"
+    assert out["ledger_chain_stale_from"] == _days_ago(2).isoformat()
+    assert "أدخِل استنزاف اليوم" in out["note_ar"]
+
+
+@pytest.mark.parametrize("gap", [False, True], ids=["after_yesterday", "after_a_skipped_day"])
+async def test_a_report_after_todays_pass_holds_until_the_next_one(world, gap):
+    await _worker_chain(world, 8, 60.0)
+    if gap:
+        await world.admin.execute(
+            "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+            world.field_id,
+            _days_ago(1),
+        )
+        await _set_day(world, _today(), decision="auto:missing_days_consumption_estimated")
+    assert await world.next_decision_status() == "recorded"
+    await _person_posts(world, _today(), irrigation_mm=20.0)
+    assert (await _balances(world))[0] == 60.0, "today is the worker's to compute"
+    assert await world.next_decision_status() != "recorded"
+    await _worker_day(world, _today(), 40.0, irrigation=20.0)
+    assert await world.next_decision_status() == "recorded"
+
+
+async def test_a_carry_that_ends_at_a_new_start_says_so(world):
+    await _worker_chain(world, 8, 60.0)
+    await world.admin.execute(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _days_ago(3),
+    )
+    await _worker_day(world, _days_ago(2), 6.0, "auto:bootstrap_assumed_field_capacity")
+    out = await _person_posts(world, _days_ago(4), depletion_mm=30.0)
+    assert (await _balances(world))[2] == 6.0
+    assert out["ledger_carry_ended_at"] == _days_ago(2).isoformat()
+    assert out["ledger_carry_ended_by"] == "bootstrap_after_skipped_days"
+    assert "السعة الحقليّة" in out["note_ar"], out
+    out = await _person_posts(world, _days_ago(1), depletion_mm=30.0)
+    assert "ledger_carry_ended_at" not in out
+
+
+@pytest.mark.parametrize(
+    ("volume", "status", "holds"),
+    [
+        (0, "completed", False),
+        (None, "completed", True),
+        (0, "running", True),
+        (3, "aborted", True),
+    ],
+)
+async def test_a_measured_zero_is_no_water_and_an_unmeasured_run_is(world, volume, status, holds):
+    noon = _local_noon(1)
+    await _worker_chain(world, 8, 60.0)
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    await _entered_at(world, _days_ago(1), noon - 60 * MIN)
+    stopped = None if status == "running" else noon
+    await _run_row(world, noon - 30 * MIN, stopped, volume=volume, status=status)
+    assert (len(await _blocking(world)) == 1) is holds
+
+
+# ── water a worker's day does not hold ───────────────────────────────────────────────────────
+@pytest.mark.parametrize("reporter", ["person_before", "person_after", "as_applied:x", "farm"])
+async def test_a_run_is_in_a_reported_day_only_when_the_person_stated_the_total_after_it(
+    world, reporter
+):
+    """The worker takes any reported figure as the day's water and reads no run of that day."""
+    noon = _local_noon(1)
+    await _worker_chain(world, 8, 60.0)
+    await _run_row(world, noon - 30 * MIN, noon, volume=None)
+    await _person_posts(world, _days_ago(1), irrigation_mm=20.0)
+    if reporter == "person_before":
+        await _entered_at(world, _days_ago(1), noon - 60 * MIN)
+    elif reporter == "farm":
+        await _set_day(world, _days_ago(1), irrigation_source="farm_ledger")
+    elif reporter != "person_after":
+        await _set_day(world, _days_ago(1), irrigation_reported_by=reporter)
+    assert (await _balances(world))[0] == 40.0
+    held = [h.partition(":")[0] for h in await _blocking(world)]
+    assert held == ([] if reporter == "person_after" else ["irrigation_run"])
+    if held:
+        await _person_posts(world, _days_ago(1), irrigation_mm=21.0)  # the day's total, again
+        assert await world.next_decision_status() == "recorded"
+
+
+async def test_a_run_that_ended_after_its_days_last_pass_holds(world):
+    """It is dated by its start, and nothing computes that day again."""
+    midnight = _local_noon(1) - dt.timedelta(hours=12)
+    await _worker_chain(world, 8, 60.0)
+    await _run_row(world, midnight - 10 * MIN, midnight + 10 * MIN)
+    assert [h.partition(":")[0] for h in await _blocking(world)] == ["irrigation_run"]
+    await _worker_day(world, _days_ago(2), irrigation=20.0)
+    await _worker_day(world, _days_ago(1))
+    await _worker_day(world, _today())
+    assert await world.next_decision_status() == "recorded"
+
+
+async def test_a_report_on_a_skipped_day_ends_no_unknown_before_it(world):
+    """Its row holds water and no balance: the days after it still rest on the unmeasured run."""
+    await _worker_chain(world, 8, 60.0)
+    await _set_day(world, _days_ago(2), decision="auto:irrigation_volume_untracked")
+    await _set_day(
+        world,
+        _days_ago(1),
+        decision=None,
+        depletion_mm=None,
+        etc_mm=None,
+        irrigation_mm=7.0,
+        irrigation_reported_by="farmer",
+    )
+    await _set_day(world, _today(), decision="auto:missing_days_consumption_estimated")
+    assert await world.next_decision_status() == "inherited_unknown"
+
+
+async def _starts_from_a_reading(world, day: dt.date, at: dt.datetime):
+    """The worker's ``day`` starting from the calibrated probe's 40 mm, read ``at``."""
+    from api.water_ledger_inputs import MeasuredStart
+
+    note = MeasuredStart(40.0, 2.0, at, "probe-1").note()
+    await _worker_day(world, day, 46.0, f"auto:prior_depletion_from_calibrated_sensor;{note}")
+
+
+@pytest.mark.parametrize(
+    ("run", "row"),
+    [
+        ({"volume": None}, {}),  # the day does not say that an irrigation was unmeasured
+        ({"status": "aborted"}, {}),  # the worker sums completed runs only
+        ({}, {"irrigation_mm": 20.0, "irrigation_reported_by": "as_applied:x"}),  # other water
+    ],
+    ids=["unmeasured", "aborted", "beside_a_booking_of_the_same_depth"],
+)
+async def test_a_run_a_computed_day_does_not_count_holds(world, run, row):
+    noon = _local_noon(1)
+    await _worker_chain(world, 8, 60.0)
+    await _run_row(world, noon - 30 * MIN, noon, **run)
+    await _set_day(world, _days_ago(1), **row)
+    held = [h.partition(":")[0] for h in await _blocking(world)]
+    assert "irrigation_run" in held, held
+
+
+async def test_a_later_entry_for_an_earlier_day_holds_no_later_water(world):
+    """Entered after the water ended, for the day before it: that day's end came first."""
+    noon, midnight = _local_noon(1), _local_noon(1) - 720 * MIN
+    await _worker_chain(world, 8, 60.0)
+    await world.manual(noon - 30 * MIN, noon, "confirmed")
+    await _run_row(world, midnight - 60 * MIN, midnight + 60 * MIN)
+    assert len(await _blocking(world)) == 2
+    await _person_posts(world, _days_ago(2), depletion_mm=14.0)
+    assert len(await _blocking(world)) == 2, "the run went on into the day after that entry"
+    await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    assert await _blocking(world) == []
+
+
+async def test_a_farm_record_is_water_of_its_day_whenever_it_was_written(world):
+    await _worker_chain(world, 8, 60.0)
+    await _farm_record(world, _days_ago(2), dt.datetime.now(UTC))
+    await _worker_day(world, _days_ago(2), irrigation=20.0)
+    await _set_day(world, _days_ago(2), irrigation_source="farm_ledger")
+    await _worker_day(world, _days_ago(1))
+    await _starts_from_a_reading(world, _today(), _local_noon(1))  # before it was written
+    await _farm_record(world, _today() + dt.timedelta(days=1), dt.datetime.now(UTC))
+    assert await _blocking(world) == []
+
+
+async def test_rain_a_person_corrects_reaches_today_and_says_nothing_of_irrigation(world):
+    await _worker_chain(world, 8, 60.0)
+    await _set_day(world, _days_ago(1), decision="auto:irrigation_unobserved")
+    before = await _balances(world)
+    await _person_posts(world, _days_ago(1), rain_mm=20.0)
+    after = await _balances(world)
+    assert after[1] < before[1] and after[0] < before[0]
+    note = await world.admin.fetchval(
+        "SELECT decision FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _days_ago(1),
+    )
+    assert "irrigation_unobserved" in note
+
+
+@pytest.mark.parametrize("source", ["farm_record", "verified_booking"])
+async def test_water_added_to_a_today_after_a_skipped_day_holds_until_the_next_pass(world, source):
+    """Its start was an estimate, so nothing else in the row shows that its figure is older."""
+    from api.platform_runtime import tenant_connection
+    from api.water_ledger_compute import project_farm_water_to_ledger
+
+    await _worker_chain(world, 8, 60.0)
+    await world.admin.execute(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _days_ago(1),
+    )
+    await _set_day(world, _today(), decision="auto:missing_days_consumption_estimated")
+    assert await world.next_decision_status() == "recorded"
+    await _farm_record(world, _today(), _local_noon(1))
+    async with tenant_connection(world._user()) as conn:
+        if source == "farm_record":
+            out = await project_farm_water_to_ledger(
+                conn,
+                tenant_id=str(world.tenant),
+                field_id=world.field_id,
+                record_date=_today(),
+                reporter="farmer",
+                auto_created_by="water-balance-auto",
+            )
+            assert out["status"] == "projected", out
+        else:
+            out = await world.rt.book_verified_irrigation(
+                conn,
+                field_id=world.field_id,
+                observed_at=dt.datetime.now(UTC),
+                gross_depth_mm=20.0,
+                reporter="as_applied:x",
+            )
+            assert out["ledger_booked"] is True, out
+    assert await world.next_decision_status() == "inherited_unknown"
+
+
+@pytest.mark.parametrize("stated", ["depletion", "report"])
+async def test_a_persons_day_without_a_balance_ends_no_carry(world, stated):
+    """Soil moisture alone states no balance: today, computed before it, rests on the day before."""
+    await _worker_chain(world, 8, 60.0)
+    await world.admin.execute(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _days_ago(1),
+    )
+    await _set_day(world, _today(), decision="auto:missing_days_consumption_estimated")
+    await _person_posts(world, _days_ago(1), soil_moisture_pct=30.0)
+    assert await world.next_decision_status() == "recorded"
+    if stated == "depletion":
+        out = await _person_posts(world, _days_ago(2), depletion_mm=14.0)
+    else:
+        out = await _person_posts(world, _days_ago(1), irrigation_mm=20.0)
+    assert out["ledger_chain_stale_from"] == _today().isoformat()
+    assert await world.next_decision_status() == "inherited_unknown"
+
+
+@pytest.mark.parametrize("today", ["after_a_skipped_day", "started_from_a_reading"])
+async def test_a_farm_record_for_an_earlier_day_holds_todays_older_balance(world, today):
+    """After a skipped day its start was an estimate: it is marked. A start from a reading holds
+    only water that ended before the reading, and a farm record names no hour."""
+    from api.platform_runtime import tenant_connection
+    from api.water_ledger_compute import project_farm_water_to_ledger
+
+    await _worker_chain(world, 8, 60.0)
+    if today == "after_a_skipped_day":
+        day = _days_ago(2)
+        await world.admin.execute(
+            "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+            world.field_id,
+            _days_ago(1),
+        )
+        await _set_day(world, _today(), decision="auto:missing_days_consumption_estimated")
+    else:
+        day = _days_ago(1)
+        await _starts_from_a_reading(world, _today(), _local_noon(1) + 600 * MIN)
+    assert await world.next_decision_status() == "recorded"
+    await _farm_record(world, day, dt.datetime.now(UTC))
+    async with tenant_connection(world._user()) as conn:
+        out = await project_farm_water_to_ledger(
+            conn,
+            tenant_id=str(world.tenant),
+            field_id=world.field_id,
+            record_date=day,
+            reporter="farmer",
+            auto_created_by="water-balance-auto",
+        )
+    assert out["status"] == "projected" and out["balance_recomputed"] is True, out
+    expected = "inherited_unknown" if today == "after_a_skipped_day" else "volume_untracked"
+    assert await world.next_decision_status() == expected
+
+
+@pytest.mark.parametrize("read", [-60, 60], ids=["before_the_water", "after_the_water"])
+async def test_an_entry_before_a_measured_start_releases_what_the_reading_followed(world, read):
+    """Today's balance starts from the reading, not from yesterday's entry."""
+    noon = _local_noon(1)
+    await _worker_chain(world, 8, 60.0)
+    await _starts_from_a_reading(world, _today(), noon + read * MIN)
+    await world.manual(noon - 30 * MIN, noon, "confirmed")
+    out = await _person_posts(world, _days_ago(1), depletion_mm=14.0)
+    assert out["ledger_carry_ended_by"] == "calibrated_measurement"
+    expected = "recorded" if read > 0 else "volume_untracked"
+    assert await world.next_decision_status() == expected
+
+
+@pytest.mark.parametrize("late", [False, True])
+async def test_a_run_on_a_skipped_day_is_in_the_next_balance_if_it_had_ended(world, late):
+    await _worker_chain(world, 8, 60.0)
+    await world.admin.execute(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _days_ago(1),
+    )
+    await _set_day(world, _today(), decision="auto:missing_days_consumption_estimated")
+    started = _local_noon(1) + 710 * MIN
+    await _run_row(world, started, started + (20 if late else 5) * MIN)
+    assert (await _blocking(world) == []) is not late
+
+
+async def test_a_farm_record_beside_a_verified_booking_holds(world):
+    """The projection leaves a day another writer reported: the record is in no figure."""
+    await _worker_chain(world, 8, 60.0)
+    await _set_day(world, _days_ago(1), irrigation_reported_by="as_applied:x")
+    await _farm_record(world, _days_ago(1), _local_noon(1))
+    assert [h.partition(":")[0] for h in await _blocking(world)] == ["farm_operation"]
+
+
+@pytest.mark.parametrize("state", ["started", "stopped", "confirmed", "cancelled", "approved"])
+async def test_a_manual_irrigation_that_ran_holds_before_it_is_verified(world, state):
+    noon = _local_noon(1)
+    await _worker_chain(world, 8, 60.0)
+    await world.manual(noon - 30 * MIN, noon, state)
+    ran = [] if state == "approved" else ["manual"]
+    assert [h.partition(":")[0] for h in await _blocking(world)] == ran
+
+
+async def test_water_of_a_day_no_balance_has_reached_holds(world):
+    """Reported today, and the worker has not computed today: yesterday's balance lacks it."""
+    await _worker_chain(world, 8, 60.0)
+    await world.admin.execute(
+        "DELETE FROM water_ledger WHERE field_id = $1 AND ledger_date = $2",
+        world.field_id,
+        _today(),
+    )
+    await _person_posts(world, _today() + dt.timedelta(days=1), irrigation_mm=20.0)
+    assert await _blocking(world) == [], "planned for tomorrow, not applied"
+    await _person_posts(world, _today(), irrigation_mm=20.0)
+    assert await _blocking(world) == [f"irrigation_reported_not_in_balance:{_today()}"]
 
 
 @pytest.mark.parametrize(

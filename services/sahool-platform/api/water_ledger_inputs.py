@@ -592,34 +592,43 @@ def rests_on(row, day_before, auto_created_by: str = AUTO_CREATED_BY) -> bool | 
     return abs(again["depletion_mm"] - stored) <= 0.011
 
 
+#: What ended the carry of a person's balance: a day with a start of its own.
+CARRY_ENDED_BY_PERSON = "person_entry"
+CARRY_ENDED_BY_MEASUREMENT = "calibrated_measurement"
+CARRY_ENDED_BY_BOOTSTRAP = "bootstrap_after_skipped_days"
+
+
 def plan_correction_recompute(rows, auto_created_by: str = AUTO_CREATED_BY):
     """Carry a person's balance through the worker's days after it — pure.
 
-    ``rows`` ascending, the person's own first. Returns ``(updates, stale_from)``: the rebuilt
-    rows, and the first computed day that cannot be rebuilt (``None``: all were). The walk ends
-    at a day with a start of its own: another person's, a calibrated measurement, or a bootstrap
-    that does not follow a stated day.
+    ``rows`` ascending, the person's own first. Returns ``(updates, stale_from, ended)``: the
+    rebuilt rows, the first computed day that cannot be rebuilt (``None``: all were), and the day
+    with a start of its own that ended the walk, with what it is: another person's, a calibrated
+    measurement, or a bootstrap that does not follow a stated day (``None``: it reached the last).
     """
     from api.water_ledger_auto import _BOOTSTRAP_NOTE
 
     updates: list[dict] = []
     previous = rows[0]
     for row in rows[1:]:
+        day = row["ledger_date"]
+        uncomputed = row["created_by"] == auto_created_by and row["decision"] is None
+        if uncomputed or row["depletion_mm"] is None:
+            continue  # it holds water and no balance, whoever wrote it
         if row["created_by"] != auto_created_by:
-            break
-        if row["decision"] is None:
-            continue  # it holds water and no balance
+            return updates, None, (day, CARRY_ENDED_BY_PERSON)
         notes = ledger_notes_from_decision(row["decision"]) or []
-        follows = (row["ledger_date"] - previous["ledger_date"]).days == 1
-        if measured_start(row) is not None or (_BOOTSTRAP_NOTE in notes and not follows):
-            break
+        if measured_start(row) is not None:
+            return updates, None, (day, CARRY_ENDED_BY_MEASUREMENT)
+        if _BOOTSTRAP_NOTE in notes and (day - previous["ledger_date"]).days != 1:
+            return updates, None, (day, CARRY_ENDED_BY_BOOTSTRAP)
         # What the old start lacked is not inherited from the new one, and a day that assumed
         # field capacity for want of a balance before it has one now.
         gone = (_STALE_CHAIN_NOTE, _BOOTSTRAP_NOTE)
         kept = ";".join(n for n in notes if n not in gone) or "daily_balance"
         fixed = _rebuilt_on({**dict(row), "decision": "auto:" + kept}, previous, auto_created_by)
         if fixed is None:
-            return updates, row["ledger_date"]
+            return updates, day, None
         updates.append(
             {
                 **fixed,
@@ -628,7 +637,7 @@ def plan_correction_recompute(rows, auto_created_by: str = AUTO_CREATED_BY):
             }
         )
         previous = {**dict(row), **fixed}
-    return updates, None
+    return updates, None, None
 
 
 def reconcile_forecast_rain(

@@ -175,9 +175,25 @@ def test_every_column_is_written_on_conflict_only_when_sent(wl_mod):
     assert "WHEN $16::text IS NOT NULL THEN water_ledger.irrigation_reported_by" in update, (
         "a report on a manual or as-applied day must leave the reporter column alone"
     )
+    new_balance = (
+        f"({states} AND (water_ledger.created_by = $18"
+        " OR EXCLUDED.depletion_mm IS DISTINCT FROM water_ledger.depletion_mm))"
+    )
+    new_total = (
+        "((water_ledger.created_by = $18 OR water_ledger.depletion_mm IS NULL)"
+        " AND 'irrigation_mm' = ANY($17::text[]) AND EXCLUDED.irrigation_mm IS NOT NULL"
+        " AND (EXCLUDED.irrigation_mm IS DISTINCT FROM water_ledger.irrigation_mm"
+        " OR water_ledger.created_by = $18 AND (water_ledger.irrigation_reported_by IS NULL"
+        " OR water_ledger.irrigation_reported_by LIKE 'as_applied:%'"
+        " OR water_ledger.irrigation_reported_by LIKE 'manual_as_applied:%'"
+        " OR water_ledger.irrigation_source IS NOT NULL)))"
+    )
     assert (
-        f"created_at = CASE WHEN {states} THEN now() ELSE water_ledger.created_at END,"
-        f" irrigation_reported_by = CASE WHEN {states} THEN NULL"
+        f"created_at = CASE WHEN {new_balance} OR {new_total} THEN now()"
+        " ELSE water_ledger.created_at END,"
+    ) in update, "the same figure sent again does not say when the water it holds ended"
+    assert (
+        f" irrigation_reported_by = CASE WHEN {new_balance} THEN NULL"
         " WHEN (NOT water_ledger.created_by = $18 AND water_ledger.depletion_mm IS NOT NULL"
         " AND 'irrigation_mm' = ANY($17::text[])"
         " AND EXCLUDED.irrigation_mm > COALESCE(water_ledger.irrigation_mm, 0)) THEN $19 "
@@ -221,33 +237,85 @@ def _calibrated() -> str:
 
 
 @pytest.mark.parametrize(
-    ("rows", "expected", "stale_after"),
+    ("rows", "expected", "stale_after", "ends"),
     [
         (
             [(1, "auto:daily_balance", 0.0), (2, "auto:irrigation_unobserved", 5.0)],
             [(20.0, "auto:daily_balance"), (21.0, "auto:irrigation_unobserved")],
             None,
+            None,
         ),
         # What the old start lacked is not inherited from the person's balance.
-        ([(1, "auto:irrigation_unknown_inherited", 0.0)], [(20.0, "auto:daily_balance")], None),
+        (
+            [(1, "auto:irrigation_unknown_inherited", 0.0)],
+            [(20.0, "auto:daily_balance")],
+            None,
+            None,
+        ),
         # Field capacity was assumed for want of the balance that is stated now.
         (
             [(1, "auto:bootstrap_assumed_field_capacity", 0.0)],
             [(20.0, "auto:daily_balance")],
             None,
+            None,
         ),
-        ([(3, "auto:bootstrap_assumed_field_capacity", 0.0)], [], None),
-        ([(1, _calibrated(), 0.0), (2, "auto:daily_balance", 0.0)], [], None),
-        ([(2, "auto:daily_balance", 0.0)], [], 2),  # a skipped day: it started from an estimate
-        ([(1, None, 9.0), (2, "auto:daily_balance", 0.0)], [], 2),  # day 1 holds water only
+        (
+            [(3, "auto:bootstrap_assumed_field_capacity", 0.0)],
+            [],
+            None,
+            (1, "bootstrap_after_skipped_days"),
+        ),
+        (
+            [(1, _calibrated(), 0.0), (2, "auto:daily_balance", 0.0)],
+            [],
+            None,
+            (1, "calibrated_measurement"),
+        ),
+        (
+            [(2, "auto:daily_balance", 0.0)],
+            [],
+            2,
+            None,
+        ),  # a skipped day: it started from an estimate
+        ([(1, None, 9.0), (2, "auto:daily_balance", 0.0)], [], 2, None),  # day 1 holds water only
     ],
 )
-def test_a_persons_balance_is_carried_as_far_as_it_reaches(rows, expected, stale_after):
+def test_a_persons_balance_is_carried_as_far_as_it_reaches(rows, expected, stale_after, ends):
     chain = _chain(*rows)
-    updates, stale_from = plan_correction_recompute(chain)
+    updates, stale_from, ended = plan_correction_recompute(chain)
     assert [(u["depletion_mm"], u["decision"]) for u in updates] == expected
     stale = None if stale_after is None else chain[0]["ledger_date"] + dt.timedelta(stale_after)
     assert stale_from == stale
+    assert ended == (None if ends is None else (chain[ends[0]]["ledger_date"], ends[1]))
+
+
+def test_a_carry_ends_at_another_persons_day():
+    chain = _chain((1, "auto:daily_balance", 0.0), (2, "auto:daily_balance", 0.0))
+    chain[2]["created_by"] = "another"
+    updates, stale_from, ended = plan_correction_recompute(chain)
+    assert [u["ledger_date"] for u in updates] == [chain[1]["ledger_date"]]
+    assert (stale_from, ended) == (None, (chain[2]["ledger_date"], "person_entry"))
+
+
+def test_a_booking_before_a_persons_day_without_a_balance_reaches_no_new_start():
+    """The worker starts anew after such a day: that start lacks nothing of the booked water."""
+    from api.irrigation_closed_loop_runtime import plan_verified_chain_recompute
+
+    person, booked, unstated, anew = _chain(
+        (1, "auto:daily_balance", 5.0),
+        (2, None, None),
+        (3, "auto:bootstrap_assumed_field_capacity", 0.0),
+    )
+    unstated.update(created_by="u", depletion_mm=None)
+    day = booked["ledger_date"]
+    updates, stale_from, _ = plan_verified_chain_recompute([person, booked, unstated, anew], day)
+    assert ([u["depletion_mm"] for u in updates], stale_from) == ([15.0], None)
+    anew["decision"] = "auto:missing_days_consumption_estimated"  # computed before that entry
+    _, stale_from, _ = plan_verified_chain_recompute([person, booked, unstated, anew], day)
+    assert stale_from == anew["ledger_date"]
+    booked.update(decision=None, depletion_mm=None)
+    assert plan_verified_chain_recompute([person, booked], day) == ([], None, True)
+    assert plan_verified_chain_recompute([person, booked, unstated], day) == ([], None, False)
 
 
 async def test_an_empty_write_is_refused_before_the_database(wl_mod, monkeypatch):

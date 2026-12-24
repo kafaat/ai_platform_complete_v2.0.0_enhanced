@@ -41,7 +41,7 @@ from api.canonical_as_applied_irrigation import (
 from api.event_bus import EventSource
 from api.persisted_canonical_repositories import decode_jsonb
 from api.water_ledger_auto import AUTO_CREATED_BY
-from api.water_ledger_compute import ledger_timezone
+from api.water_ledger_compute import hold_until_next_pass, ledger_timezone
 from shared.agronomy.numeric_validation import MIN_APPLICATION_EFFICIENCY
 
 _logger = logging.getLogger(__name__)
@@ -530,7 +530,9 @@ async def book_verified_irrigation(
             why = (
                 "water_after_persons_balance — it ended after a person entered this day's "
                 "depletion, which does not hold it and is not overwritten: the field's applied "
-                "water stays volume_untracked until a person enters today's depletion."
+                "water stays volume_untracked until a person enters today's depletion, or, "
+                "for water of today, another figure for today or tomorrow's depletion (the "
+                "same figure sent again for the same day does not show that it follows the water)."
             )
         out["ledger_limitations"] = [why]
         return out
@@ -539,6 +541,7 @@ async def book_verified_irrigation(
     today = ledger_date_for(datetime.now(UTC))
     if ledger_date >= today:
         # Today (or later): the daily worker recomputes the day around the reported water.
+        await hold_until_next_pass(conn, field_id=field_id, day=ledger_date)
         out.update(
             balance_recomputed_by_worker=True,
             ledger_recomputed_dates=[],
@@ -638,6 +641,7 @@ def plan_verified_chain_recompute(
     it and the walk ends there, or it did not, and the anchor is withdrawn with its reason.
     ``water_at`` None is water of unknown time: nothing shows the reading followed it.
     """
+    from api.water_ledger_auto import _BOOTSTRAP_NOTE, ledger_notes_from_decision
     from api.water_ledger_inputs import (
         _finite,
         _row_rebuildable,
@@ -650,13 +654,17 @@ def plan_verified_chain_recompute(
     previous = None
     carry: float | None = None
     booked_uncomputed = False
+    unstated = False  # a person's row without a depletion: the worker's next day starts anew
     for row in rows:
         day = row["ledger_date"]
         if day < booked_date:
             previous = row
             continue
         if row["created_by"] != auto_created_by:
-            return updates, None, False  # a person's entry anchors what follows
+            if row["depletion_mm"] is not None:
+                return updates, None, False  # a person's entry anchors what follows
+            carry, previous, unstated = None, row, True
+            continue
         if row["decision"] is None:  # a day the worker never computed: it holds water only
             booked_uncomputed = booked_uncomputed or day == booked_date
             carry, previous = None, row
@@ -672,6 +680,8 @@ def plan_verified_chain_recompute(
             start = None  # its own measured start
         elif carry is not None and contiguous:
             start = carry
+        elif unstated and _BOOTSTRAP_NOTE in (ledger_notes_from_decision(row["decision"]) or []):
+            return updates, None, False
         else:
             return updates, day, False  # its start predates the booked water
         fixed = None
@@ -692,7 +702,7 @@ def plan_verified_chain_recompute(
         if anchored and withdrawn is None:
             return updates, None, False  # nothing after it rests on the booked water
         carry, previous = fixed["depletion_mm"], {**row, **fixed}
-    return updates, None, booked_uncomputed
+    return updates, None, booked_uncomputed and not unstated
 
 
 async def _recompute_past_chain(
@@ -704,13 +714,24 @@ async def _recompute_past_chain(
     water_at: datetime | None = None,
     water_ref: str | None = None,
 ) -> dict[str, Any]:
-    from datetime import timedelta
-
-    rows = await conn.fetch(_PAST_CHAIN_SQL, field_id, booked_date - timedelta(days=1), today)
+    one = timedelta(days=1)
+    rows = [
+        dict(r) for r in await conn.fetch(_PAST_CHAIN_SQL, field_id, booked_date - one, today + one)
+    ]
+    past = [r for r in rows if r["ledger_date"] < today]
     updates, stale_from, worker_carries = plan_verified_chain_recompute(
-        [dict(r) for r in rows], booked_date, water_at=water_at, water_ref=water_ref
+        past, booked_date, water_at=water_at, water_ref=water_ref
     )
     recomputed, stale_from = await store_rebuilt_chain(conn, field_id, updates, stale_from)
+    if stale_from is None and len(past) < len(rows):
+        # Today is the worker's to compute again, and until its next pass the applied-water status
+        # sees that its figure is older. A balance that followed a skipped day does not show it, so
+        # it is marked.
+        _plan, reached, _carries = plan_verified_chain_recompute(
+            rows, booked_date, water_at=water_at, water_ref=water_ref
+        )
+        if reached == today:
+            await store_rebuilt_chain(conn, field_id, [], today)
     return {
         "balance_recomputed_by_worker": worker_carries and stale_from is None,
         "ledger_recomputed_dates": recomputed,
