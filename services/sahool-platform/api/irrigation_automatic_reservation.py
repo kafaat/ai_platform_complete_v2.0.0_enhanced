@@ -41,6 +41,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
@@ -72,7 +73,8 @@ _REQUEST_EXISTS_REASON = "execution_request_already_exists"
 # decision-service refuses a request after the plan's window; allow for the two clocks.
 _PLAN_CLOCK_SKEW = timedelta(seconds=60)
 # A receipt this new may stand beside a second actuator that took the same request and is about to
-# send it: longer than that one's claim (15 s) and its three database steps (5 s each).
+# send it. That one hands an OPEN over within 45 s of its claim or not at all
+# (``OPEN_CLAIM_MAX_AGE_SEC`` in actuator-service), and no claim is given after a receipt.
 _RECEIPT_SETTLED_SECONDS = 60
 # Terminal delivery states in which the device never opened. ``publish_failed`` alone is not one: an
 # older actuator wrote it when the message may have reached the broker. With the reason
@@ -162,7 +164,7 @@ SELECT DISTINCT r.execution_ref_id
 # dose.
 _OTHER_DOSE_SQL = """
 SELECT 1 AS rank, r.execution_ref_id AS other, e.payload ->> 'execution_plan_id' AS plan_id,
-       'held' AS why
+       'held' AS why, e.occurred_at AS since, NULL::timestamptz AS ended, false AS closed
   FROM irrigation_resource_reservations r
   JOIN irrigation_resource_reservation_events e
     ON e.tenant_id = r.tenant_id AND e.reservation_id = r.reservation_id
@@ -170,8 +172,10 @@ SELECT 1 AS rank, r.execution_ref_id AS other, e.payload ->> 'execution_plan_id'
  WHERE r.tenant_id = $1 AND r.execution_ref_type = 'execution_request' AND r.state = 'reserved'
    AND e.payload ->> 'field_id' = $2
 UNION ALL
-SELECT 2, u.other, u.plan_id, CASE WHEN u.known_at IS NULL THEN 'unbooked' ELSE 'earlier' END
+SELECT 2, u.other, u.plan_id, CASE WHEN u.known_at IS NULL THEN 'unbooked' ELSE 'earlier' END,
+       COALESCE(u.known_at, u.ended), u.ended, u.closed
   FROM (SELECT r.authorization_id AS other, r.execution_plan_id AS plan_id,
+               x.ended, o.closed IS NOT NULL AS closed,
                CASE WHEN w.status = 'reconciled'
                     THEN GREATEST(r.created_at, w.created_at, w.reconciled_at, x.ended)
                     ELSE (SELECT min(l.created_at) FROM water_ledger l
@@ -192,18 +196,32 @@ SELECT 2, u.other, u.plan_id, CASE WHEN u.known_at IS NULL THEN 'unbooked' ELSE 
            AND NOT COALESCE(w.applied_volume_m3 = 0
                             AND w.payload ->> 'volume_quality' = 'measured_meter', false)) u
  WHERE u.known_at IS NULL OR u.known_at > $3
- ORDER BY 1, 4 DESC, 2 LIMIT 1
+ ORDER BY 1, 4 DESC, 6 DESC, 2 LIMIT 1
 """
 # The field's opened runs whose volume no balance has booked.
 _UNBOOKED_RUNS_SQL = """
-SELECT r.execution_plan_id
+SELECT r.execution_plan_id AS plan_id, COALESCE(o.closed, r.planned_end_at) AS ended,
+       o.closed IS NOT NULL AS closed
   FROM as_applied_irrigation_runs r
+  JOIN LATERAL (
+       SELECT min(c.observed_at) FILTER (WHERE c.state = 'running') AS opened,
+              max(c.observed_at) FILTER (WHERE c.state = 'completed') AS closed
+         FROM as_applied_irrigation_receipts c
+        WHERE c.tenant_id = r.tenant_id AND c.run_id = r.id) o ON o.opened IS NOT NULL
  WHERE r.tenant_id = $1 AND r.field_id = $2 AND r.application_profile = 'fixed_block_valve'
-   AND EXISTS (SELECT 1 FROM as_applied_irrigation_receipts c
-                WHERE c.tenant_id = r.tenant_id AND c.run_id = r.id AND c.state = 'running')
    AND NOT EXISTS (SELECT 1 FROM irrigation_water_ledger_reconciliations w
                     WHERE w.tenant_id = r.tenant_id AND w.run_id = r.id
                       AND w.status = 'reconciled')
+"""
+# A person's balance for the day a run ended or a later one, entered before the run ended ($2). The
+# ledger dates a balance by when its figure first appeared: the same figure sent again keeps it.
+_STATED_BEFORE_SQL = """
+SELECT l.ledger_date, l.depletion_mm::float8 AS depletion_mm, l.created_at AS stated_at
+  FROM water_ledger l
+ WHERE l.field_id = $1 AND l.depletion_mm IS NOT NULL AND l.created_at < $2
+   AND l.ledger_date >= ($2::timestamptz AT TIME ZONE $3)::date
+   AND l.created_by IS DISTINCT FROM $4 AND COALESCE(l.decision, '') <> ALL($5::text[])
+ ORDER BY l.ledger_date DESC LIMIT 1
 """
 # Every opening an automatic reservation still holds water for, with the latest record of it that
 # the actuator wrote (all null when there is none). The command log is read once for all of them.
@@ -426,18 +444,25 @@ SELECT r.evaluation_id, r.state, lower(r.active_interval) AS starts_at,
 
 
 class AutomaticReservationRefused(Exception):  # noqa: N818 — a refusal with a named reason
-    """The automatic command may not be requested; ``str(exc)`` is the named reason."""
+    """The automatic command may not be requested; ``str(exc)`` is the named reason.
 
-    def __init__(self, reason: str, status_code: int = 409) -> None:
+    ``detail`` is what the caller is told: the reason, and beside it what a person can do
+    (``message_ar``) where one can.
+    """
+
+    def __init__(
+        self, reason: str, status_code: int = 409, *, to_do: dict[str, Any] | None = None
+    ) -> None:
         super().__init__(reason)
         self.status_code = status_code
+        self.detail = {"code": reason, **to_do} if to_do else reason
 
 
 class FieldWaterAlreadyHeld(AutomaticReservationRefused):
     """The field's water is held for another opening: ``plan_id`` of ``authorization_id``."""
 
-    def __init__(self, authorization_id: str, plan_id: str) -> None:
-        super().__init__("AQUIFER_FIELD_WATER_ALREADY_HELD")
+    def __init__(self, authorization_id: str, plan_id: str, to_do: dict[str, Any]) -> None:
+        super().__init__("AQUIFER_FIELD_WATER_ALREADY_HELD", to_do=to_do)
         self.authorization_id, self.plan_id = authorization_id, plan_id
 
 
@@ -831,6 +856,82 @@ async def _hold_water(
     return held
 
 
+def _local(at: datetime, tz: str) -> str:
+    return at.astimezone(ZoneInfo(tz)).strftime("%Y-%m-%d %H:%M")
+
+
+def held_water_to_do(field_id: str, plan_id: str, since: datetime, tz: str) -> dict[str, Any]:
+    """Pure: beside ``AQUIFER_FIELD_WATER_ALREADY_HELD``."""
+    return {
+        "message_ar": (
+            f"ماء هذا الحقل محجوز منذ {_local(since, tz)} لأمر فتح سابق (الخطّة {plan_id}) لم يُسجَّل "
+            "بعدُ ما آل إليه. يتحرّر وحده حين يُسجَّل تنفيذ الأمر ويُقيَّد ماؤه، أو حين يثبت أنّه لم يُرسَل. "
+            "فإن طال ذلك فتحقّق من الصمّام في الحقل وأبلِغ مدير النظام: إدخال الاستنزاف لا يحرّر "
+            "هذا الحجز."
+        ),
+        "field_id": field_id,
+        "execution_plan_id": plan_id,
+        "since": since.isoformat(),
+    }
+
+
+def stale_decision_to_do(field_id: str, plan_id: str, since: datetime, tz: str) -> dict[str, Any]:
+    """Pure: beside ``AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED``."""
+    return {
+        "message_ar": (
+            f"اتُّخذ هذا القرار قبل أن يُعرف ماء آخر ريّة آليّة لهذا الحقل (الخطّة {plan_id}، عُرف في "
+            f"{_local(since, tz)}). أعِد حساب التوصية واعتمِد قراراً جديداً."
+        ),
+        "field_id": field_id,
+        "execution_plan_id": plan_id,
+        "since": since.isoformat(),
+    }
+
+
+def unbooked_run_to_do(
+    field_id: str, plan_id: str, ended: datetime, tz: str, *, closed: bool, before: Any
+) -> dict[str, Any]:
+    """Pure: beside ``AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED``.
+
+    ``before``: the person's balance of that day or a later one that was entered before the run
+    ended (``_STATED_BEFORE_SQL``). The same figure sent again does not date it anew, and the
+    ledger cannot tell a person who repeats it from an outbox, so the way out is named.
+    """
+    said = [
+        f"آخر ريّة آليّة لهذا الحقل (الخطّة {plan_id}) "
+        + (
+            f"انتهت في {_local(ended, tz)}"
+            if closed
+            else f"كان انتهاؤها المقرَّر {_local(ended, tz)}"
+        )
+        + " ولم يُقيَّد حجمها في الميزان، فلا يُعرف كم ماءً أخذ الحقل."
+    ]
+    if not closed:
+        said.append("ولم يؤكِّد صمّامها الإغلاق: أغلِقه وتحقّق منه أوّلاً.")
+    said.append(
+        "لتحرير الحقل أدخِل الآن استنزافه (depletion_mm) في دفتر الماء ليوم "
+        f"{ended.astimezone(ZoneInfo(tz)).date()} أو ليوم بعده، ثمّ اعتمِد قراراً جديداً."
+    )
+    if before is not None:
+        said.append(
+            f"والاستنزاف المسجَّل ليوم {before['ledger_date']} ({before['depletion_mm']:g} مم) أُدخل "
+            "قبل انتهائها، وإعادة الرقم نفسه لليوم نفسه لا تُحتسب إدخالاً جديداً: إن لم يتغيّر "
+            "الاستنزاف حقّاً فأدخِل استنزاف اليوم التالي له."
+        )
+    return {
+        "message_ar": " ".join(said),
+        "field_id": field_id,
+        "execution_plan_id": plan_id,
+        "since": ended.isoformat(),
+        "stated_before": before
+        and {
+            "ledger_date": before["ledger_date"].isoformat(),
+            "depletion_mm": before["depletion_mm"],
+            "stated_at": before["stated_at"].isoformat(),
+        },
+    }
+
+
 async def _refuse_a_second_dose(
     conn: Any,
     *,
@@ -853,6 +954,7 @@ async def _refuse_a_second_dose(
         AUTO_CREATED_BY,
         provisional_automatic_runs,
     )
+    from api.water_ledger_compute import ledger_timezone
 
     await conn.execute(_LOCK_SQL, f"automatic-irrigation-field:{tenant_id}:{field_id}")
     decided = _instant(decided_at)
@@ -871,34 +973,52 @@ async def _refuse_a_second_dose(
         AUTO_CREATED_BY,
         sorted(_LEGACY_AS_APPLIED_DECISIONS),
     )
-    other, why = (row["other"], row["why"]) if row is not None else (None, None)
     if row is None:
         # A balance was stated since each unbooked run. Does the field's balance rest on it, by the
         # rule every irrigation advice reads (one stated for an earlier day holds no later water)?
-        unbooked = {
-            run["execution_plan_id"]
-            for run in await conn.fetch(_UNBOOKED_RUNS_SQL, UUID(tenant_id), field_id)
-        }
+        unbooked = await conn.fetch(_UNBOOKED_RUNS_SQL, UUID(tenant_id), field_id)
         if unbooked:
-            unbooked &= set((await provisional_automatic_runs(conn, field_id))["blocking"])
+            blocking = set((await provisional_automatic_runs(conn, field_id))["blocking"])
+            unbooked = [run for run in unbooked if run["plan_id"] in blocking]
         if not unbooked:
             return
-        other, why = min(unbooked), "unbooked"
+        row, why = max(unbooked, key=lambda run: run["ended"]), "unbooked"
+    else:
+        why = row["why"]
     logger.warning(
         "automatic irrigation refused as a possible second dose: tenant=%s field=%s"
         " authorization=%s other=%s why=%s",
         tenant_id,
         field_id,
         dispatch_authorization_id,
-        other,
+        row["plan_id"],
         why,
     )
+    tz = ledger_timezone()
     if why == "held":
-        raise FieldWaterAlreadyHeld(other, row["plan_id"])
+        raise FieldWaterAlreadyHeld(
+            row["other"],
+            row["plan_id"],
+            held_water_to_do(field_id, row["plan_id"], row["since"], tz),
+        )
+    if why == "earlier":
+        raise AutomaticReservationRefused(
+            "AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED",
+            to_do=stale_decision_to_do(field_id, row["plan_id"], row["since"], tz),
+        )
+    before = await conn.fetchrow(
+        _STATED_BEFORE_SQL,
+        field_id,
+        row["ended"],
+        tz,
+        AUTO_CREATED_BY,
+        sorted(_LEGACY_AS_APPLIED_DECISIONS),
+    )
     raise AutomaticReservationRefused(
-        "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED"
-        if why == "unbooked"
-        else "AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED"
+        "AQUIFER_LAST_RUN_VOLUME_NOT_BOOKED",
+        to_do=unbooked_run_to_do(
+            field_id, row["plan_id"], row["ended"], tz, closed=row["closed"], before=before
+        ),
     )
 
 
@@ -1052,7 +1172,7 @@ async def execute_dispatch_authorization(
         try:
             answer = await _reserve_for_execute(dispatch_authorization_id, request, user=user)
         except AutomaticReservationRefused as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
         except HTTPException as exc:
             if exc.status_code in _ENGINE_DOWN_CODES:
                 raise HTTPException(

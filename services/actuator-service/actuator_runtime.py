@@ -768,8 +768,9 @@ async def _dispatch_items(
         )
         if claim.status_code != 200:
             continue  # سبقنا adapter آخر (409) أو اختفى الطلب (404) — الادّعاء الذرّيّ حكم.
-        window_end = None
+        window_end = claim_end = None
         if pre and not is_safe_direction(pre[1]):
+            claim_end = asked_at + OPEN_CLAIM_MAX_AGE_SEC
             claimed = claim.json() or {}
             # What was left of the plan's window when decision-service answered, on its own clock.
             # Counted from before the question, so it never ends later here than it does there.
@@ -840,6 +841,7 @@ async def _dispatch_items(
                         triggered_by=_DISPATCH_TRIGGERED_BY,
                         requested_us=requested_us,
                         window_end=window_end,
+                        claim_end=claim_end,
                     )
                     if queue.reason == "existing_queued":
                         # Another publisher may still be completing this claim. Leave the
@@ -2529,6 +2531,12 @@ async def _set_tenant(conn, tenant_id: str) -> None:
 #: moment, and the hold on the next OPEN is bounded. Longer than the client's own connect and
 #: publish timeouts (10 s each).
 OPEN_PUBLISH_WINDOW_SEC = 30.0
+#: A dispatched OPEN is handed to the broker within this many seconds of asking for its claim, or not
+#: at all. Another replica with the same claim may refuse the request meanwhile, and the platform
+#: returns the OPEN's water 60 s after that refusal (``_RECEIPT_SETTLED_SECONDS``, ADR-0058 §10). A
+#: process that froze in between must not open then. No receipt comes before the claim, so 45 leaves
+#: 15 s; a slow but healthy pass (a claim of 15 s, four database steps of 5 s) fits. A CLOSE has none.
+OPEN_CLAIM_MAX_AGE_SEC = 45.0
 #: Canonical commands of each wire verb.
 _WIRE_ALIASES = (
     [k for k, v in _FIRMWARE_WIRE_COMMANDS.items() if v == "OPEN"],
@@ -3631,12 +3639,14 @@ async def _prepare_publication(
     requested_us: int | None = None,
     asked_us: int | None = None,
     window_end: float | None = None,
+    claim_end: float | None = None,
 ) -> _Publication:
     """Record a command as queued and say whether it may be published.
 
     ``window_end`` (event-loop clock): the end of the approved plan's window. An OPEN whose duration
     does not fit before it is refused, and one that no longer fits when the broker takes it is not
-    handed over.
+    handed over. ``claim_end`` (same clock): the same for the claim of a dispatched OPEN
+    (``OPEN_CLAIM_MAX_AGE_SEC``).
 
     ``requested_us`` is the request time of a dispatched command (``_requested_us``). An OPEN
     with one is refused when a CLOSE to its device came at or after it. Any other OPEN is asked
@@ -3657,6 +3667,8 @@ async def _prepare_publication(
     if window_end is not None and not closing:
         start_by = window_end - float((payload or {}).get("duration_sec") or MAX_OPEN_DURATION_SEC)
         publish_by = min(publish_by, start_by)
+    if claim_end is not None and not closing:
+        publish_by = min(publish_by, claim_end)
     dispatched = requested_us is not None
     asked_us = requested_us if dispatched else asked_us or time.time_ns() // 1000
     try:
@@ -3672,6 +3684,7 @@ async def _prepare_publication(
             triggered_by=triggered_by,
             requested_us=requested_us,
             start_by=start_by,
+            claim_end=claim_end,
         )
     except _ExistingCommand as existing:
         if closing and str(existing) == "existing_queued":
@@ -3736,6 +3749,7 @@ async def record_command_queued(
     triggered_by: str = "rule",
     requested_us: int | None = None,
     start_by: float | None = None,
+    claim_end: float | None = None,
 ) -> bool:
     """Only a newly committed insert grants publication. Classify occupied IDs under RLS."""
     if not _pool:
@@ -3767,8 +3781,10 @@ async def record_command_queued(
                         tenant_id,
                         device_id,
                     )
-                    refusal = None
-                    if start_by is not None and asyncio.get_running_loop().time() > start_by:
+                    refusal, at = None, asyncio.get_running_loop().time()
+                    if claim_end is not None and at >= claim_end:
+                        refusal = "claim_too_old"
+                    elif start_by is not None and at > start_by:
                         refusal = "duration_exceeds_plan_window"
                     elif (
                         requested_us is not None

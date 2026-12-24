@@ -130,6 +130,7 @@ NOTHING_SENT_REASONS = frozenset(
         # (_prepare_publication, record_command_queued)
         "invalid_command_id",
         "command_queue_unavailable",
+        "claim_too_old",
         "duration_exceeds_plan_window",
         "superseded_by_close",
         "device_already_open",

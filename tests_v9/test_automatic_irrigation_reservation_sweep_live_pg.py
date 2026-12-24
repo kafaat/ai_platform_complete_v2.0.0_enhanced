@@ -407,7 +407,8 @@ async def test_two_runs_approved_for_one_deficit_water_the_field_once(well):
     first = await well.request("open", start=opened)
     with pytest.raises(HTTPException) as err:
         await well.request("open", start=opened)
-    assert (err.value.status_code, err.value.detail) == (409, "AQUIFER_FIELD_WATER_ALREADY_HELD")
+    assert err.value.status_code == 409
+    assert err.value.detail["code"] == "AQUIFER_FIELD_WATER_ALREADY_HELD"
     assert await well.dispatch() == 1
     await well.device_ack(first, opened)
     await well.act("close", opened + 20 * MIN)
@@ -415,7 +416,7 @@ async def test_two_runs_approved_for_one_deficit_water_the_field_once(well):
     await well.sweep()
     with pytest.raises(HTTPException) as err:  # decided within the clocks' tolerance of the record
         await well.request("open")
-    assert err.value.detail == "AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED"
+    assert err.value.detail["code"] == "AQUIFER_DOSE_DECIDED_BEFORE_LAST_RUN_RECORDED"
     assert await well.dispatch() == 0
     assert await _balance(well.ctx) == (80, 0, 920)
 
@@ -607,7 +608,7 @@ async def _receipt_settled(well, run, minutes=2):
 async def _refused_request(well) -> tuple[int, str]:
     with pytest.raises(HTTPException) as err:
         await well.request("open")
-    return err.value.status_code, err.value.detail
+    return err.value.status_code, err.value.detail["code"]
 
 
 async def _device(well, sets):
@@ -806,6 +807,47 @@ async def test_a_refusal_after_the_open_was_already_sent_proves_nothing(well):
     assert _held_item(await well.sweep(), run) == ["OPENING_NOT_ANSWERED:published"]
     assert await _refused_request(well) == ALREADY_HELD
     assert await well.states(run) == ["reserved", "reserved"]
+
+
+async def test_an_actuator_frozen_after_its_claim_never_sends_an_open_whose_water_went_back(
+    well, monkeypatch
+):
+    """It claimed and froze; another actuator refused the same request, the water went back and a
+    second dose was accepted. When it wakes up it opens nothing."""
+    await _budget(well.ctx, "1000")
+    run = await well.request("open")
+    mod, frozen, wake = well.actuator_mod, asyncio.Event(), asyncio.Event()
+    monkeypatch.setattr(mod, "OPEN_CLAIM_MAX_AGE_SEC", 0.5)  # 45 s in the service
+    validate = mod._validate_dispatch_device
+
+    async def freezes(*args, **kw):
+        answer = await validate(*args, **kw)
+        if not frozen.is_set():
+            frozen.set()
+            await wake.wait()
+        return answer
+
+    monkeypatch.setattr(mod, "_validate_dispatch_device", freezes)
+    sent = []
+
+    class Broker(mod.MQTTClient):
+        async def publish(self, topic, *_a, **_k):
+            sent.append(topic)
+
+    monkeypatch.setattr(mod, "MQTTClient", Broker)
+    first = asyncio.create_task(well.dispatch())
+    await asyncio.wait_for(frozen.wait(), 20)
+    await _refuse(well, run, "device_not_online")
+    assert await well.dispatch() == 1
+    await _undo(well)
+    await _receipt_settled(well, run)
+    second = await well.request("open")
+    assert await well.states(run) == ["cancelled", "cancelled"]
+    await asyncio.sleep(0.5)
+    wake.set()
+    await asyncio.wait_for(first, 20)
+    assert sent == [], "the OPEN of the returned water was sent"
+    assert await well.states(second) == ["reserved", "reserved"]
 
 
 async def test_a_request_never_taken_before_its_window_closed_returns_its_water(well):

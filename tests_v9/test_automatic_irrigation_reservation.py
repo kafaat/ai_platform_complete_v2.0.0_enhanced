@@ -301,6 +301,20 @@ def test_the_classification_notices_a_new_reason(old, new, seen):
     assert seen in _refusal_reasons(source.replace(old, new))
 
 
+def test_an_open_is_never_sent_so_late_that_its_water_may_be_back():
+    """Two services, one bound: the claim precedes any receipt for it, and water returns only this
+    long after the receipt."""
+    from api.irrigation_automatic_reservation import _RECEIPT_SETTLED_SECONDS
+
+    source = (ACTUATOR / "actuator_runtime.py").read_text(encoding="utf-8")
+    [limit] = [
+        ast.literal_eval(node.value)
+        for node in ast.parse(source).body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "OPEN_CLAIM_MAX_AGE_SEC"
+    ]
+    assert 35 <= limit <= _RECEIPT_SETTLED_SECONDS - 15  # and longer than a slow, healthy pass
+
+
 def test_only_a_listed_reason_proves_that_nothing_was_sent():
     proves = _command_delivery().proves_nothing_sent
     assert proves({"device_validation": "device_not_online"})

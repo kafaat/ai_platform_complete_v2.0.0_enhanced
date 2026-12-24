@@ -115,6 +115,15 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    (`provisional_automatic_runs`), and the worker's own balance does not count. The third ends with a
    new decision.
 
+   A field without a meter meets the second refusal after every automatic run, so each of the three
+   says what a person can do. The answer's `detail` holds the reason as `code` and beside it
+   `message_ar`, the plan of the run or opening, `since`, and the field. The second also holds
+   `stated_before`: the balance a person entered for that day before the run ended. **The same figure
+   entered again for the same day does not free the field** (ADR-0049): the ledger dates a balance by
+   when its figure first appeared, because an outbox sends an entry again and nothing tells that from
+   a person who repeats it. The route still answers `persisted: true`. The refusal names what does
+   free the field: the next day's depletion, or another figure for the same day.
+
    The second refusal does not ask when the decision was made, because its date says nothing here.
    A decision, its approval, its plan and its authorization all pass without anything naming water
    nobody measured: the recommendation route and the water bridge report `applied_water_status`,
@@ -139,9 +148,16 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
       `command_id_conflict`, every `existing_*` and every reason not in the list keep the water held.
       A test reads the reasons out of the actuator's source and fails when one is not classified;
     - the actuator has no record of an OPEN of this plan. It commits that record before the broker is
-      given the command, so a refusal on a retry never hides an OPEN sent by the first attempt;
+      given the command, so a refusal on a retry never hides an OPEN sent by the first attempt.
+      **`nothing_sent` speaks for its own attempt only and must never be relied on alone:** after a
+      crash and a recovery it can stand in the receipt of an OPEN that the first attempt did send.
+      The record is what protects the water;
     - the receipt is 60 seconds old, on decision-service's clock. A second actuator that claimed the
-      same request may still be sending it, and it takes less than that.
+      same request may still be sending it. It hands an OPEN to the broker within 45 seconds of asking
+      for its claim, on its own monotonic clock, or not at all (`OPEN_CLAIM_MAX_AGE_SEC`,
+      `claim_too_old`): checked before its record is written and again right before the hand-over, so
+      a process that froze in between opens nothing. decision-service gives no claim after a receipt,
+      so 15 seconds are left. A CLOSE has no such limit.
 
     The same is done for a request nobody claimed, and for one that was never created, once the
     plan's window has closed: decision-service then creates none and hands none over. The proof is

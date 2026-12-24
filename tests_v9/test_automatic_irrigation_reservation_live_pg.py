@@ -205,8 +205,9 @@ async def _refused(ctx, authorization, **kw) -> tuple[int, str]:
     with pytest.raises(HTTPException) as err:
         await _execute(ctx, authorization, **kw)
     detail = err.value.detail
+    ctx["said"] = detail
     while isinstance(detail, dict):
-        detail = detail["detail"]
+        detail = detail["code"] if "code" in detail else detail["detail"]
     return err.value.status_code, detail
 
 
@@ -1545,8 +1546,12 @@ async def test_two_runs_for_one_deficit_give_one_dose(auto):
     ctx = auto
     await _budget(ctx, "2500")
     first, second = (ctx["owner"].authorize(ctx["f1"]) for _ in range(2))
-    await _execute(ctx, first)
+    held = await _execute(ctx, first)
     assert await _refused(ctx, second) == HELD
+    assert ctx["said"]["execution_plan_id"] == held["execution_plan_id"]
+    since = datetime.fromisoformat(ctx["said"]["since"])
+    assert timedelta(0) <= datetime.now(UTC) - since < MINUTE
+    assert held["execution_plan_id"] in ctx["said"]["message_ar"]
     assert (
         await _refused(ctx, ctx["owner"].authorize(ctx["f1"], decided_at=await _later(ctx))) == HELD
     )
@@ -1570,7 +1575,7 @@ async def test_two_runs_for_one_deficit_at_once_give_one_dose(auto):
         pair = [ctx["owner"].authorize(ctx["f1"], decided_at=await _later(ctx)) for _ in range(2)]
         results = await asyncio.gather(*(_execute(ctx, a) for a in pair), return_exceptions=True)
         refused = [r for r in results if isinstance(r, HTTPException)]
-        assert [(r.status_code, r.detail) for r in refused] == [HELD], results
+        assert [(r.status_code, r.detail["code"]) for r in refused] == [HELD], results
         winner = pair[1 - results.index(refused[0])]
         run = await Run(ctx, winner).start(NOT_SENT, close=False)  # returns the water
         await run.record()
@@ -1609,12 +1614,20 @@ async def test_a_run_nobody_measured_stops_every_later_dose_until_a_person_state
         return ctx["owner"].authorize(ctx["f1"], decided_at=at, **window)
 
     assert await _refused(ctx, second) == UNBOOKED
+    said = ctx["said"]  # which run, since when, and what frees the field
+    assert said["execution_plan_id"] == run.plan.execution_plan_id and said["field_id"] == ctx["f1"]
+    assert datetime.fromisoformat(said["since"]) == run.closed and said["stated_before"] is None
+    assert run.plan.execution_plan_id in said["message_ar"] and "depletion_mm" in said["message_ar"]
     assert await _refused(ctx, later(await _later(ctx))) == UNBOOKED
     await _state_balance(ctx, "f1", day=1)  # the balance of a day before the run holds none of it
     assert await _refused(ctx, later(await _later(ctx))) == UNBOOKED
     await _state_balance(ctx, "f1")  # closed 5 minutes ago, stated 2 minutes ago
     before_it = (datetime.now(UTC) - 4 * MINUTE).isoformat()
     assert await _refused(ctx, later(before_it)) == STALE
+    assert (
+        ctx["said"]["execution_plan_id"] == run.plan.execution_plan_id
+        and "قرار" in ctx["said"]["message_ar"]
+    )
     assert (await _execute(ctx, later(await _later(ctx))))["state"] == "queued"
     assert await _states(ctx, first) == ["active", "active"]  # its water is still held
 
@@ -1625,9 +1638,84 @@ async def test_a_balance_stated_before_the_run_ended_does_not_know_it(auto):
     first = ctx["owner"].authorize(ctx["f1"])
     await _execute(ctx, first)
     await (await Run(ctx, first).start()).record()
-    await _state_balance(ctx, "f1", minutes_ago=6)  # it closed 5 minutes ago
+    await _state_balance(ctx, "f1", day=1, minutes_ago=6)  # it closed 5 minutes ago
     fresh = ctx["owner"].authorize(ctx["f1"], decided_at=await _later(ctx))
     assert await _refused(ctx, fresh) == UNBOOKED
+    assert ctx["said"]["stated_before"] is None  # a figure of an earlier day is not in the way
+    await _state_balance(ctx, "f1", minutes_ago=6)
+    assert await _refused(ctx, fresh) == UNBOOKED
+    assert ctx["said"]["stated_before"]["ledger_date"] == _ledger_day().isoformat()
+    # A later statement for a later day is what counts, and is never called an earlier one.
+    await _state_balance(ctx, "f1", day=-1)
+    from api.irrigation_automatic_reservation import _STATED_BEFORE_SQL
+
+    ended = datetime.fromisoformat(ctx["said"]["since"])
+    said = await ctx["admin"].fetchrow(_STATED_BEFORE_SQL, ctx["f1"], ended, "UTC", "worker", [])
+    assert said["ledger_date"] == _ledger_day()
+
+
+async def _enter(ctx, field, mm, *, day=0):
+    """The one route through which a person states a depletion."""
+    from api.routers import water_ledger as route
+
+    entry = route.WaterLedgerUpsertRequest(
+        ledger_date=_ledger_day(day).isoformat(), depletion_mm=mm
+    )
+    answer = await route.upsert_water_ledger(entry, field_id=ctx[field], user=_user(ctx))
+    assert answer["persisted"] is True
+
+
+@pytest.mark.parametrize("exit_by", ["the_next_day", "another_figure"])
+async def test_the_same_figure_entered_again_is_refused_by_name_and_the_named_exit_works(
+    auto, exit_by
+):
+    """The ledger cannot tell a person who repeats 0.0 from an outbox that sends it again."""
+    ctx = auto
+    await _budget(ctx, "2500")
+    first = ctx["owner"].authorize(ctx["f1"])
+    await _execute(ctx, first)
+    await _enter(ctx, "f1", 0.0)
+    await ctx["admin"].execute(
+        "UPDATE water_ledger SET created_at = now() - interval '6 minutes' WHERE field_id = $1",
+        ctx["f1"],
+    )
+    await (await Run(ctx, first).start()).record()  # closed 5 minutes ago
+    await _enter(ctx, "f1", 0.0)
+    window = {
+        "planned_start": (datetime.now(UTC) + 6 * HOUR).isoformat(),
+        "planned_end": (datetime.now(UTC) + 9 * HOUR).isoformat(),
+    }
+
+    async def fresh():
+        # An entry just made is 2 minutes old by the time of the decision.
+        await ctx["admin"].execute(
+            "UPDATE water_ledger SET created_at = created_at - interval '2 minutes'"
+            " WHERE field_id = $1 AND created_at > now() - interval '1 minute'",
+            ctx["f1"],
+        )
+        decided = await _later(ctx)
+        return ctx["owner"].authorize(ctx["f1"], decided_at=decided, **window)
+
+    assert await _refused(ctx, await fresh()) == UNBOOKED
+    stated = ctx["said"]["stated_before"]
+    assert (stated["ledger_date"], stated["depletion_mm"]) == (_ledger_day().isoformat(), 0.0)
+    assert "اليوم التالي" in ctx["said"]["message_ar"]
+    if exit_by == "the_next_day":
+        await _enter(ctx, "f1", 0.0, day=-1)
+    else:  # and back: the ledger then says when the second one was stated
+        await _enter(ctx, "f1", 0.1)
+        await _enter(ctx, "f1", 0.0)
+    assert (await _execute(ctx, await fresh()))["state"] == "queued"
+
+
+async def test_a_run_whose_valve_never_confirmed_its_close_says_so(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    first = ctx["owner"].authorize(ctx["f1"])
+    await _execute(ctx, first)
+    await (await Run(ctx, first).start(close=False)).record()
+    assert await _refused(ctx, ctx["owner"].authorize(ctx["f1"])) == UNBOOKED
+    assert "أغلِقه" in ctx["said"]["message_ar"]
 
 
 async def test_the_workers_own_balance_is_nobodys_statement(auto):
