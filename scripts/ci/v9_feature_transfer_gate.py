@@ -71,10 +71,14 @@ for loc in ["location /tts/", "location /api/video/", "location /api/agriai/"]:
 
 agriai_block = nginx.split("location /api/agriai/", 1)[1].split("location /api/", 1)[0]
 require_text(
-    "agriai service-token injection",
+    "agriai owner-scoped supervisor proxy",
     agriai_block,
-    'proxy_set_header X-Agent-Token "${SAHOOL_AGENT_TOKEN}";',
+    "proxy_pass http://supervisor_backend/v1/agriai/;",
 )
+require_text("agriai authentication", agriai_block, "auth_request /_auth_verify;")
+require_text("agriai body limit", agriai_block, "client_max_body_size 1m;")
+if "proxy_set_header X-Agent-Token" in agriai_block:
+    errors.append("the agriai gateway must leave compute service credentials to the supervisor")
 
 guardrails_block = nginx.split("location /api/guardrails/", 1)[1].split("location /api/rag/", 1)[0]
 require_text(

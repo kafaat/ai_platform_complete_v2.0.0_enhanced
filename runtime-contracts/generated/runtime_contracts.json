@@ -2812,6 +2812,7 @@
         "configuration": [
           "services/supervisor-agent/main.py",
           "services/supervisor-agent/router_registry.py",
+          "services/supervisor-agent/routers/agriai.py",
           "services/supervisor-agent/server_facts.py",
           "services/supervisor-agent/skills/advisory_skill.py",
           "services/supervisor-agent/skills/crop_model_skill.py",
@@ -2823,6 +2824,7 @@
         ],
         "routes": [
           "services/supervisor-agent/routers/agent.py",
+          "services/supervisor-agent/routers/agriai.py",
           "services/supervisor-agent/routers/health.py"
         ],
         "tracing": []

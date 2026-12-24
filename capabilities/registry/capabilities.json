@@ -3933,7 +3933,7 @@
         "POST /api/v1/fields/{field_id}/prescriptions @ services/sahool-platform/api/routers/prescriptions.py:215",
         "POST /api/v1/gis/cloud-native/phase6/prescriptions/generate @ services/sahool-platform/api/routers/gis_cloud_native.py:747",
         "POST /v1/fields/{field_id}/prescription @ services/raster-service/routers/fields.py:1068",
-        "POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:382"
+        "POST /v1/prescription/export-preview @ services/ai_agronomist/main.py:406"
       ],
       "ui_consumers": [],
       "mobile_consumers": [],
@@ -5184,7 +5184,7 @@
         "POST /internal/scouting-drafts/approval-requests @ services/ai_agronomist/scouting_drafts.py:308",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/human-review-events @ services/scout-ingest-service/human_review_api.py:169",
         "POST /internal/scouting-media/fields/{field_id}/pins/{pin_id}/photo/treatment-review-events @ services/scout-ingest-service/treatment_review_api.py:175",
-        "POST /v1/approvals/approve @ services/ai_agronomist/main.py:212",
+        "POST /v1/approvals/approve @ services/ai_agronomist/main.py:236",
         "POST /v1/approve/{workflow_id} @ services/guardrails-engine/routers/validation.py:42",
         "POST /v1/decisions/{decision_id}/review @ services/decision-service/main.py:977",
         "POST /v1/learning/activation-requests/{activation_request_id}/review @ services/decision-service/main.py:2644",
