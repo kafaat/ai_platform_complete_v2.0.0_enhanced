@@ -34,6 +34,8 @@ IconData activityTypeIcon(String t) =>
 String activityStatusAr(String s) => switch (s) {
   'done' => 'مُنفَّذ',
   'planned' => 'مُجدوَل',
+  'in_progress' => 'قيد التنفيذ',
+  'cancelled' => 'مُلغى',
   'skipped' => 'مُتجاوَز',
   _ => s.isEmpty ? '—' : s,
 };
@@ -41,6 +43,7 @@ String activityStatusAr(String s) => switch (s) {
 StatusTone activityStatusTone(String s) => switch (s) {
   'done' => StatusTone.success,
   'planned' => StatusTone.warning,
+  'in_progress' => StatusTone.info,
   _ => StatusTone.neutral,
 };
 

@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **49**
-- Files scanned: **8311**
+- Files scanned: **8318**
 - Ambiguous artifacts queued: **303**
-- Unmapped artifacts queued: **3945**
+- Unmapped artifacts queued: **3947**
 
 ## Capability coverage
 
@@ -43,7 +43,7 @@
 | GIS-003 | gis | 35 | 100 | 11 | 54 | 13 | 4 | 45 | 7 |
 | GIS-004 | gis | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 3 |
 | INT-001 | farm_management | 0 | 3 | 0 | 0 | 0 | 0 | 2 | 2 |
-| INT-002 | farm_management | 8 | 19 | 2 | 100 | 0 | 0 | 25 | 5 |
+| INT-002 | farm_management | 8 | 19 | 9 | 100 | 0 | 0 | 27 | 5 |
 | INT-003 | irrigation | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
 | INT-004 | precision | 5 | 9 | 8 | 12 | 0 | 0 | 3 | 5 |
 | IRR-001 | irrigation | 0 | 0 | 14 | 0 | 0 | 0 | 1 | 2 |

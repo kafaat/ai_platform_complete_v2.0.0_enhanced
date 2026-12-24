@@ -17,11 +17,14 @@ from __future__ import annotations
 
 import json as _json
 import logging
+import math
 from datetime import UTC, date, datetime, timedelta
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
 from fastapi import HTTPException, Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
+
+from api.api_models import ActivityCreateRequest, ActivitySummary
 
 
 class FieldSummary(BaseModel):
@@ -572,18 +575,88 @@ def reject_future_performed_on(performed: date | None) -> None:
         )
 
 
-class ActivityTransitionRequest(BaseModel):
-    """انتقال حالة نشاط قائم: planned→done (تاريخ تنفيذ + قيم فعليّة اختياريّة) أو planned→skipped.
+_CREATE_ONLY_FIELDS = ("activity_type", "title_ar", "scheduled_for", "season_id")
+_LIFECYCLE_FIELDS = (
+    "transition",
+    "expected_version",
+    "executed_at",
+    "actual_quantity",
+    "actual_unit",
+    "actual_product",
+    "actual_cost",
+    "reason",
+)
+# details في أمر دورة الحياة: تجاوز PHI في إنجازٍ أو تصحيح فقط (الفعليّات حقول صريحة، والملاحظة
+# تُرفَض لأنّها لا تُحفَظ: سبب الإلغاء والتصحيح في reason).
+_LIFECYCLE_DETAIL_KEYS = frozenset({"phi_override", "phi_override_reason"})
 
-    القيم الفعليّة تُدمَج في details بمفاتيح دفتر المدخلات (quantity/unit/product_name/cost).
+
+def _finite_input(value):
+    """NaN/Infinity ⇒ 422 مباشرةً: ValidationError تُعيد القيمة في جسم الخطأ فيفشل ترميزه (500)."""
+    if isinstance(value, float) and not math.isfinite(value):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message_ar": "الكمّيّة والكلفة رقمٌ غير سالب ومحدود",
+                "code": "activity_amount_invalid",
+            },
+        )
+    return value
+
+
+_Amount = Annotated[float, BeforeValidator(_finite_input), Field(ge=0, allow_inf_nan=False)]
+
+
+class ActivityWriteRequest(ActivityCreateRequest):
+    """جسم ``POST /api/v1/fields/{field_id}/activities`` (ACTIVITY-LIFECYCLE-CREATE-ONLY-01).
+
+    بلا ``activity_id``: إنشاء كما كان (201، جسم ActivityCreateRequest حرفيّاً). مع
+    ``activity_id``: أمر دورة حياة على الصفّ نفسه (200): ``start`` / ``complete`` /
+    ``cancel`` / ``skip`` / ``correct``، بنسخةٍ متوقَّعة إلزاميّة (تزامن متفائل). لا مسار
+    جديد: ميزانيّة مسارات النطاق شبه ممتلئة، فامتدّ المسار القائم.
     """
 
-    status: Literal["done", "skipped"]
-    performed_on: str | None = None
-    actual_quantity: float | None = Field(default=None, ge=0)
+    activity_type: str | None = None  # type: ignore[assignment]  # إلزاميّ للإنشاء فقط
+    activity_id: str | None = Field(default=None, min_length=1, max_length=50)
+    transition: Literal["start", "complete", "cancel", "skip", "correct"] | None = None
+    expected_version: int | None = Field(default=None, ge=1)
+    executed_at: datetime | None = None
+    actual_quantity: _Amount | None = None
     actual_unit: str | None = Field(default=None, min_length=1, max_length=20)
     actual_product: str | None = Field(default=None, min_length=1, max_length=120)
-    actual_cost: float | None = Field(default=None, ge=0)
+    actual_cost: _Amount | None = None
+    reason: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def _one_shape(self):
+        if self.activity_id is None:
+            sent = [f for f in _LIFECYCLE_FIELDS if getattr(self, f) is not None]
+            if sent:
+                raise ValueError(f"lifecycle fields need activity_id: {sent}")
+            if not self.activity_type:
+                raise ValueError("activity_type is required to create an activity")
+            return self
+        if self.transition is None or self.expected_version is None:
+            raise ValueError("a lifecycle command needs transition and expected_version")
+        sent = [f for f in _CREATE_ONLY_FIELDS if getattr(self, f) is not None]
+        if sent:
+            raise ValueError(f"a lifecycle command does not carry create fields: {sent}")
+        extra = set(self.details or {}) - _LIFECYCLE_DETAIL_KEYS
+        if extra:
+            raise ValueError(f"lifecycle details accept only {sorted(_LIFECYCLE_DETAIL_KEYS)}")
+        if self.details and self.transition not in ("complete", "correct"):
+            raise ValueError("only complete and correct carry a PHI override")
+        return self
+
+    @property
+    def is_lifecycle(self) -> bool:
+        return self.activity_id is not None
+
+    def create_request(self) -> ActivityCreateRequest:
+        """الإنشاء بجسمه القديم حرفيّاً (بصمة Idempotency المخزَّنة سابقاً لا تتغيّر)."""
+        return ActivityCreateRequest(
+            **self.model_dump(include=set(ActivityCreateRequest.model_fields))
+        )
 
     def actuals(self) -> dict:
         """القيم الفعليّة المُرسَلة فقط (None مُسقَطة)."""
@@ -598,27 +671,48 @@ class ActivityTransitionRequest(BaseModel):
             if v is not None
         }
 
-    def validate_for_transition(self, performed: date | None) -> None:
-        """done يتطلّب تاريخ تنفيذ غير مستقبليّ؛ skipped لا يحمل تاريخاً ولا قيماً فعليّة (422)."""
-        if self.status == "done":
-            if performed is None:
+    def execution_date(self) -> date | None:
+        """تاريخ التنفيذ للإنجاز/التصحيح: performed_on، أو يوم executed_at، أو اليوم للإنجاز.
+
+        تاريخ مستقبليّ ⇒ 422 (يطابق الإنشاء)؛ performed_on يخالف يوم executed_at ⇒ 422."""
+        performed = None
+        if self.performed_on is not None:
+            try:
+                performed = date.fromisoformat(self.performed_on.strip())
+            except ValueError as e:
+                raise HTTPException(
+                    status_code=400, detail="تاريخ التنفيذ غير صالح (YYYY-MM-DD)"
+                ) from e
+        if self.executed_at is not None:
+            day = self.executed_at.date()
+            if performed is not None and performed != day:
                 raise HTTPException(
                     status_code=422,
                     detail={
-                        "message_ar": "إنجاز العمليّة يتطلّب تاريخ التنفيذ (performed_on)",
-                        "code": "performed_on_required",
+                        "message_ar": "تاريخ التنفيذ يخالف لحظة التنفيذ",
+                        "code": "performed_on_mismatch",
                     },
                 )
-            reject_future_performed_on(performed)
-            return
-        if performed is not None or self.actuals():
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "message_ar": "العمليّة المُتخطّاة لا تحمل تاريخ تنفيذ ولا قيماً فعليّة",
-                    "code": "skipped_has_no_execution",
-                },
-            )
+            performed = day
+        if performed is None and self.transition == "complete":
+            performed = datetime.now(UTC).date()
+        reject_future_performed_on(performed)
+        return performed
+
+
+class ActivityLifecycleSummary(ActivitySummary):
+    """ActivitySummary + دورة الحياة (v319): النسخة ومن/متى والفعليّات وسجلّ المدخلات."""
+
+    version: int | None = None
+    started_at: str | None = None
+    started_by: str | None = None
+    completed_at: str | None = None
+    completed_by: str | None = None
+    cancelled_at: str | None = None
+    cancelled_by: str | None = None
+    status_reason: str | None = None
+    actuals: dict | None = None
+    input_journal: list = Field(default_factory=list)
 
 
 # ─── قفل الحدود ورفض التداخل تحت المعاملة — نُقلا من api/routers/fields.py (حدّ حجم الراوتر) ───

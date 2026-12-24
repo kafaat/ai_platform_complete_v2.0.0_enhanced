@@ -67,7 +67,19 @@
       "dynamic_expr": "row['nats_subject']",
       "file": "services/sahool-platform/api/event_bus.py",
       "kind": "producer",
-      "line": 983,
+      "line": 1603,
+      "queue": null,
+      "resolution": "dynamic",
+      "subject": null
+    },
+    {
+      "client_expr": "self",
+      "component": "sahool-platform",
+      "durable": null,
+      "dynamic_expr": "row['nats_subject']",
+      "file": "services/sahool-platform/api/event_bus.py",
+      "kind": "producer",
+      "line": 1607,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -169,13 +181,13 @@
       "subject": null
     },
     {
-      "client_expr": "jetstream",
+      "client_expr": "self._context",
       "component": "shared",
       "durable": null,
       "dynamic_expr": "subject",
       "file": "shared/broker_url.py",
       "kind": "producer",
-      "line": 92,
+      "line": 184,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -187,7 +199,19 @@
       "dynamic_expr": "subject",
       "file": "shared/broker_url.py",
       "kind": "producer",
-      "line": 94,
+      "line": 315,
+      "queue": null,
+      "resolution": "dynamic",
+      "subject": null
+    },
+    {
+      "client_expr": "jetstream",
+      "component": "shared",
+      "durable": null,
+      "dynamic_expr": "subject",
+      "file": "shared/broker_url.py",
+      "kind": "producer",
+      "line": 317,
       "queue": null,
       "resolution": "dynamic",
       "subject": null
@@ -365,7 +389,7 @@
   "summary": {
     "consumer_only_subjects": 4,
     "cross_component_duplicate_durables": 0,
-    "dynamic_contracts": 17,
+    "dynamic_contracts": 19,
     "files_scanned": 1395,
     "matched_subjects": 0,
     "producer_only_subjects": 3,

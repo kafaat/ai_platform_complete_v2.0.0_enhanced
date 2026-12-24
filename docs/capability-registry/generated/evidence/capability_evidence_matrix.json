@@ -5037,7 +5037,8 @@
         "tests_v9/test_nats_outbox_staging_enablement_live.py",
         "tests_v9/test_nats_password_expansion.py",
         "tests_v9/test_notification_queue_rollout.py",
-        "tests_v9/test_outbox_delivery_attempts_v19_5.py"
+        "tests_v9/test_outbox_delivery_attempts_v19_5.py",
+        "tests_v9/test_outbox_event_integrity_live.py"
       ],
       "learning_linked": false,
       "maturity_alignment": "aligned",
@@ -5158,6 +5159,16 @@
         },
         {
           "evidence_type": "unit",
+          "path": "tests_v9/test_outbox_event_integrity.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_outbox_event_integrity_live.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
+          "evidence_type": "unit",
           "path": "tests_v9/test_outbox_idempotent_consumption.py",
           "signal": "pytest.mark.unit"
         },
@@ -5191,6 +5202,7 @@
         "tests_v9/test_notification_test_endpoint_wiring.py",
         "tests_v9/test_operational_evidence_artefacts.py",
         "tests_v9/test_outbox_claim_lease.py",
+        "tests_v9/test_outbox_event_integrity.py",
         "tests_v9/test_outbox_idempotent_consumption.py",
         "tests_v9/test_outbox_requires_jetstream_ack.py",
         "tests_v9/test_runtime_behavioral_guards_v66.py"

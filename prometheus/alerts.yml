@@ -186,24 +186,36 @@ groups:
           description: "AI advice must fail closed/degraded when RAG, KG, guardrails, or ai-agronomist is unavailable."
 
       - alert: SahoolOutboxBacklogGrowing
-        expr: increase(sahool_outbox_pending_total[10m]) > 100
-        for: 10m
+        # Held on purpose while the relay is off (FEATURE_NATS_PUBLISHERS), so only with it on.
+        expr: sahool_platform_outbox_oldest_held_age_seconds > 300 and sahool_platform_nats_publishers_enabled == 1
+        for: 5m
         labels:
           severity: warning
           domain: events
         annotations:
-          summary: "Outbox backlog growing"
-          description: "The event outbox backlog has increased by more than 100 entries over 10 minutes. Check NATS and publisher workers."
+          summary: "Outbox events are held and not leaving"
+          description: "The oldest held event has waited more than 5 minutes with the relay enabled. Nothing is lost: check NATS, the sahool stream and the relay (outbox and nats in /readyz)."
+
+      - alert: SahoolOutboxSubjectNotCovered
+        # The number is what the relay found at its last check (45 s at most), so only with it on.
+        expr: sahool_platform_outbox_held_subject_not_covered > 0 and sahool_platform_nats_publishers_enabled == 1
+        for: 2m
+        labels:
+          severity: critical
+          domain: events
+        annotations:
+          summary: "The sahool stream does not take some event subjects"
+          description: "At the relay's last check, less than a minute ago, held events were waiting for the stream's subjects to be corrected to the declared ones (python -m shared.nats_stream_contract plan). No attempt is spent and they are delivered in order once it takes them."
 
       - alert: SahoolOutboxPublishFailures
-        expr: rate(sahool_outbox_failed_total[5m]) > 0
+        expr: sahool_platform_outbox_dead_letter > 0
         for: 5m
         labels:
           severity: critical
           domain: events
         annotations:
-          summary: "Outbox publish failures detected"
-          description: "Outbox publish failures are non-zero. Verify NATS, idempotency keys, and dead-letter handling."
+          summary: "Outbox events in the dead letter"
+          description: "Events exhausted their attempts for a reason of their own (an outage never does that). Read last_error in /api/v1/admin/events/dead-letter, correct the cause and requeue them."
 
       - alert: SahoolPluginSandboxViolation
         expr: rate(sahool_plugin_sandbox_violations_total[5m]) > 0

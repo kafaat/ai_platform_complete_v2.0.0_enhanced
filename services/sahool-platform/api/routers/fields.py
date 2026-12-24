@@ -28,14 +28,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from api import field_aggregate as agg
 from api import idempotency, platform_runtime
 
 # validate_field_geometry يُستورَد من مصدره مباشرةً (كان main يعيد تصديره، لكنه صار
 # يتيماً فيه بعد نقل _persist_field إلى هنا — تفكيك B1).
 from api.alert_models import AlertEvaluateResponse
 from api.api_models import (
-    ActivityCreateRequest,
-    ActivitySummary,
     GeometryValidateRequest,
     GrowthNarrativeRequest,
     NitrogenRxRequest,
@@ -66,6 +65,8 @@ from api.field_geometry_save_guard import sanitize_boundary_metadata, validate_b
 # من هناك مباشرةً؛ معالِج الحفظ _persist_field يُعرَّف محليّاً أدناه (مستهلِكه الوحيد).
 from api.field_models import (
     _FIELD_DETAIL_SELECT,
+    ActivityLifecycleSummary,
+    ActivityWriteRequest,
     ChildField,
     DriftRiskRequest,
     FieldCreateRequest,
@@ -122,7 +123,6 @@ from api.platform_runtime import (
     _issue_tags_from_event,
     _parse_date,
     _reverse_geocode,
-    _row_to_activity,
     _row_to_soil_test,
     _rx_generator,
     _trueup_engine,
@@ -1620,7 +1620,7 @@ async def delete_field(
     try:
         async with tenant_connection(user) as conn:
             row = await conn.fetchrow(
-                "SELECT field_id, name, crop, farm_id FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid",
+                "SELECT field_id, name, crop, farm_id FROM fields WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                 field_id,
                 str(user.tenant_id),
             )
@@ -1729,7 +1729,7 @@ async def merge_fields(
                 for src_id in req.source_field_ids:
                     src = await conn.fetchrow(
                         "SELECT field_id, name, crop, geometry FROM fields "
-                        "WHERE field_id = $1 AND tenant_id = $2::uuid",
+                        "WHERE field_id = $1 AND tenant_id = $2::uuid FOR UPDATE",
                         src_id,
                         str(user.tenant_id),
                     )
@@ -2333,17 +2333,17 @@ async def update_season(
                         *params,
                     )
 
-                # حدث التحديث (row_version بعد الكتابة هويّةُ الطفرة، C-14) + حدث الإغلاق عند closed.
-                changed_fields = [c for c, _, _ in updates]
-                rv = current["row_version"] + (1 if updates else 0)  # trigger: +1/UPDATE
-                await _emit_domain_event(
-                    conn,
-                    user,
-                    "SEASON_UPDATED",
-                    "season",
-                    season_id,
-                    {"field_id": field_id, "changed_fields": changed_fields, "row_version": rv},
-                )
+                    # حدث التحديث (row_version بعد الكتابة هويّةُ الطفرة، C-14) + حدث الإغلاق عند closed.
+                    changed_fields = [c for c, _, _ in updates]
+                    rv = current["row_version"] + 1  # trigger: +1/UPDATE
+                    await _emit_domain_event(
+                        conn,
+                        user,
+                        "SEASON_UPDATED",
+                        "season",
+                        season_id,
+                        {"field_id": field_id, "changed_fields": changed_fields, "row_version": rv},
+                    )
                 if status_changed and req.status == "closed":
                     await _emit_domain_event(
                         conn,
@@ -2796,11 +2796,12 @@ async def field_recommendations(
 @router.post(
     "/api/v1/fields/{field_id}/activities",
     status_code=201,
-    response_model=ActivitySummary,
+    response_model=ActivityLifecycleSummary,
 )
 async def create_activity(
     field_id: str,
-    req: ActivityCreateRequest,
+    body: ActivityWriteRequest,
+    response: Response,
     idem: str | None = Depends(_idem_key),
     user: UserSchema = Depends(require_permission(Permission.FIELD_EDIT)),
 ):
@@ -2808,11 +2809,15 @@ async def create_activity(
 
     يتحقّق من نوع العمليّة (422)، ويحوّل التواريخ (400)، ويؤكّد أنّ الحقل
     يخصّ المستأجِر (404) قبل الإدراج، ثمّ يردّ العمليّة المُنشأة. idempotent:
-    Idempotency-Key (UUID) يمنع تكرار التسجيل عند إعادة الموبايل (offline).
+    Idempotency-Key (UUID) يمنع تكرار التسجيل عند إعادة الموبايل (offline). جسمٌ يحمل
+    activity_id = أمر دورة حياة على الصفّ نفسه (200) لا صفّ ثانٍ (v319، field_aggregate).
     """
     import uuid as _uuid
 
-    from api.field_aggregate import activity_event_payload
+    if body.is_lifecycle:
+        response.status_code = 200
+        return await agg.activity_lifecycle_command(field_id, body, idem, user)
+    req = body.create_request()
 
     if req.activity_type not in _ACTIVITY_TYPES:
         raise HTTPException(status_code=422, detail="نوع عمليّة غير معروف")
@@ -2851,11 +2856,16 @@ async def create_activity(
                 from api.field_context import activity_details_with_phi_gate  # PHI (حصاد)
 
                 details_out = await activity_details_with_phi_gate(conn, user, field_id, req)
-                await conn.execute(
-                    """INSERT INTO activities
+                # أعمدة v319 لنشاطٍ يُسجَّل مُنفَّذاً؛ بلا v319 يُدرَج كما كان قبلها.
+                extra = await agg.create_time_completion(
+                    conn, user, activity_id, details_out, status, idem
+                )
+                row = await conn.fetchrow(
+                    f"""INSERT INTO activities
                         (activity_id, tenant_id, field_id, season_id, activity_type,
-                         title_ar, details, scheduled_for, performed_on, status)
-                       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)""",
+                         title_ar, details, scheduled_for, performed_on, status{extra.columns})
+                       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb, $8, $9, $10{extra.params})
+                       RETURNING {agg.ACTIVITY_COLUMNS}""",
                     activity_id,
                     str(user.tenant_id),
                     field_id,
@@ -2866,6 +2876,7 @@ async def create_activity(
                     scheduled,
                     performed,
                     status,
+                    *extra.values,
                 )
                 # حدث domain بنفس المعاملة (outbox): operation.* حين done وإلّا ACTIVITY_RECORDED.
                 await _emit_domain_event(
@@ -2874,7 +2885,7 @@ async def create_activity(
                     _activity_event_type(req.activity_type, status),
                     "activity",
                     activity_id,
-                    activity_event_payload(
+                    agg.activity_event_payload(
                         field_id, req.season_id, req.activity_type, status, scheduled, performed
                     ),
                 )
@@ -2897,19 +2908,8 @@ async def create_activity(
                             "trigger": "activity.recorded",
                         },
                     )
-                # نُعيد JSON (model_dump) ليُخزَّن كنتيجة أمر idempotent ويُعاد حرفيّاً
-                # عند الإعادة (مع حفظ activity_id الأصليّ) — response_model يتحقّق منه.
-                return ActivitySummary(
-                    activity_id=activity_id,
-                    field_id=field_id,
-                    season_id=req.season_id,
-                    activity_type=req.activity_type,
-                    title_ar=req.title_ar,
-                    details=details_out,
-                    scheduled_for=scheduled.isoformat() if scheduled else None,
-                    performed_on=performed.isoformat() if performed else None,
-                    status=status,
-                ).model_dump()
+                # JSON يُخزَّن نتيجةَ أمر idempotent ويُعاد حرفيّاً (مع activity_id الأصليّ).
+                return agg.activity_lifecycle_view(row)
 
             # idempotent عند توفّر مفتاح (إعادة الموبايل لا تُكرّر)؛ وإلّا تنفيذ عاديّ.
             if idem:
@@ -2932,7 +2932,7 @@ async def create_activity(
     return result
 
 
-@router.get("/api/v1/fields/{field_id}/activities", response_model=list[ActivitySummary])
+@router.get("/api/v1/fields/{field_id}/activities", response_model=list[ActivityLifecycleSummary])
 async def list_field_activities(
     field_id: str,
     limit: int | None = Query(default=None, ge=1),
@@ -2946,10 +2946,8 @@ async def list_field_activities(
         async with tenant_connection(user) as conn:
             await _assert_field_in_tenant(conn, field_id)  # 404 لو الحقل ليس للمستأجِر
             rows = await conn.fetch(
-                "SELECT activity_id, field_id, season_id, activity_type, title_ar, "
-                "details, scheduled_for, performed_on, status, created_at "
-                "FROM activities WHERE field_id = $1 ORDER BY created_at DESC, activity_id ASC "
-                "LIMIT $2 OFFSET $3",
+                f"SELECT {agg.ACTIVITY_COLUMNS} FROM activities WHERE field_id = $1 "
+                "ORDER BY created_at DESC, activity_id ASC LIMIT $2 OFFSET $3",
                 field_id,
                 lim,
                 off,
@@ -2958,7 +2956,7 @@ async def list_field_activities(
         raise
     except Exception as e:  # noqa: BLE001
         raise _db_unavailable("قراءة العمليّات", e) from e
-    return [_row_to_activity(r) for r in rows]
+    return [agg.activity_lifecycle_view(r) for r in rows]
 
 
 @router.get("/api/v1/fields/{field_id}/input-traceability")

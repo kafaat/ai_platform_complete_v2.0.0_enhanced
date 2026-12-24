@@ -225,11 +225,15 @@ def test_staging_enablement_holds_then_delivers_once_and_dedups_a_replay_in_the_
                 f"a held row lost an attempt while the relay was gated: {row}"
             )
             # The retry path, directly: a publish with no stream fails and the row stays
-            # replayable with the error recorded — not marked sent, not lost.
+            # replayable with the error recorded — not marked sent, not lost. JetStream not
+            # answering is the broker being unavailable, not the event being bad, so the row
+            # keeps every attempt (OUTBOX-EVENT-INTEGRITY-01: an outage never dead-letters).
             await worker._send_one(None, row)
             row = await _row(admin, event_id)
-            assert row["status"] == "pending" and row["retry_count"] == 1, row
-            assert row["last_error"], f"the failure left no trace: {row}"
+            assert row["status"] == "pending" and row["retry_count"] == 0, row
+            assert (row["last_error"] or "").startswith("BROKER_UNAVAILABLE"), (
+                f"the failure left no trace: {row}"
+            )
 
             # ③ provision from the declaration, bind the real consumers, preflight passes.
             assert (await contract.ensure_stream(js, apply=True))["action"] == "created"
