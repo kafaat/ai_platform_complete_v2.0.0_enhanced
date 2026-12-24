@@ -22,8 +22,14 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
-from test_aquifer_budget_live_pg import _scope, _seed_governed_path, _seed_tenant
+from test_aquifer_budget_live_pg import (
+    _insert_budget,
+    _scope,
+    _seed_governed_path,
+    _seed_tenant,
+)
 from test_manual_irrigation_reservation_live_pg import (
+    AUTHORITY,
     HOUR,
     _approved_and_started,
     _balance,
@@ -38,6 +44,7 @@ from test_manual_irrigation_reservation_live_pg import (
 
 pytestmark = pytest.mark.integration
 
+OTHER_AQUIFER = "cert-fixture:aquifer-automatic-other"
 FLAG = "AUTOMATIC_IRRIGATION_RESERVATION_ENABLED"
 MINUTE = timedelta(minutes=1)
 AREA_HA = 2.0  # 30 mm over 2 ha is 600 m3
@@ -298,11 +305,12 @@ class Run:
             )
         return command_id
 
-    async def metered(self, volume_m3: float):
-        for value, at in (
+    async def metered(self, volume_m3: float, *, end: bool = True):
+        readings = (
             (1000.0, self.opened - MINUTE),
             (1000.0 + volume_m3, self.closed + MINUTE),
-        ):
+        )
+        for value, at in readings if end else readings[:1]:
             await self.ctx["admin"].execute(
                 "INSERT INTO device_telemetry (tenant_id, device_id, sensor_type, value, unit,"
                 " recorded_at) VALUES ($1, $2, 'water_meter_total', $3, 'm3', $4)",
@@ -312,7 +320,7 @@ class Run:
                 at,
             )
 
-    async def record(self):
+    async def record(self, now=None):
         from api.irrigation_closed_loop_runtime import record_automatic_irrigation_as_applied
         from api.platform_runtime import tenant_connection
 
@@ -323,6 +331,7 @@ class Run:
                 actuator_device_id=self.actuator,
                 open_command_id=self.open_id,
                 close_command_id=self.close_id,
+                now=now,
             )
 
 
@@ -794,8 +803,8 @@ async def test_use_above_the_share_is_held_and_on_record_never_booked_as_less(au
         assert water["status"] == "pending_share_exceeded" and water["reservation_held"] is True
         assert "AQUIFER_SHARE_EXCEEDED" in water["flags"] and Decimal(water["measured_m3"]) == 700
     assert await _states(ctx, authorization) == ["active", "active"]
-    used, unsettled, _ = await _balance(ctx)
-    assert used == 0 and unsettled >= 600
+    used, _, left = await _balance(ctx)
+    assert used == 0 and left == 0  # 700 of 650 are gone, not the 600 that were reserved
     assert len(await _flag_events(ctx, authorization)) == 1
 
 
@@ -889,6 +898,282 @@ async def test_a_settlement_fault_keeps_the_as_applied_evidence_and_the_water_he
     assert truths == 1 and "reserved" in await _states(ctx, authorization)
     monkeypatch.setattr(binding, "settle_aquifer_reservation", real)
     assert (await run.record())["water_reservation"]["status"] == "settled"
+
+
+async def test_the_excess_a_share_refused_still_reduces_what_others_may_reserve(auto):
+    """600 m3 reserved, 800 drawn: a share of 900 leaves the next field 100, not 300."""
+    ctx = auto
+    await _budget(ctx, "750")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await run.metered(800)
+    assert (await run.record())["water_reservation"]["status"] == "pending_share_exceeded"
+    share = "UPDATE irrigation_water_allocations SET daily_allocation_m3 = $2, budget_version = $3 WHERE tenant_id = $1"
+    await ctx["admin"].execute(share, ctx["tenant"], 900, "v2")
+    assert 99 < (await _balance(ctx))[2] <= 100
+    over = ctx["owner"].authorize(ctx["f2"], mm=10)  # 200 m3
+    status, reason = await _refused(ctx, over)
+    assert status == 409 and "VOLUME" in reason
+    assert (await _execute(ctx, ctx["owner"].authorize(ctx["f2"], mm=4)))["state"] == "queued"
+    # Once the share takes it, it is booked, and the excess is counted once, not twice.
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    used, unsettled, left = await _balance(ctx)
+    assert used == 800 and 80 <= unsettled < 81 and 19 < left <= 20
+
+
+async def _reassign(ctx, at, *, field="f1", budget=True):
+    """The field moves to the well of another aquifer (and that aquifer has a budget)."""
+    if budget:
+        await _insert_budget(
+            ctx["app"],
+            ctx,
+            share="1000",
+            source=ctx["other_source"],
+            kind="approved",
+            aquifer=OTHER_AQUIFER,
+            authority=AUTHORITY,
+            valid_from=ctx["period"][0],
+            valid_to=ctx["period"][1] + 24 * HOUR,
+            period=ctx["period"],
+        )
+    await ctx["admin"].execute(
+        "UPDATE field_irrigation_source_assignments SET valid_to = $3"
+        " WHERE tenant_id = $1 AND field_id = $2",
+        ctx["tenant"],
+        ctx[field],
+        at,
+    )
+    await ctx["admin"].execute(
+        "INSERT INTO field_irrigation_source_assignments"
+        " (tenant_id, field_id, water_source_id, valid_from) VALUES ($1, $2, $3, $4)",
+        ctx["tenant"],
+        ctx[field],
+        ctx["other_source"],
+        at,
+    )
+
+
+async def test_a_run_on_another_aquifers_well_is_never_booked_to_the_reserved_one(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await _reassign(ctx, run.opened - 2 * MINUTE)
+    await run.metered(450)
+    for _ in range(2):
+        water = (await run.record())["water_reservation"]
+        assert water["status"] == "held_source_changed" and water["reservation_held"] is True
+        assert water["drawn_from_aquifers"] == [OTHER_AQUIFER]
+        assert "AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION" in water["flags"]
+    assert await _states(ctx, authorization) == ["active", "active"]
+    used, unsettled, _ = await _balance(ctx)
+    assert used == 0 and 600 <= unsettled < 601  # nothing booked here, and still held
+    # The water left the other aquifer: 1000 - 450, whoever plans from it.
+    used, _, left = await _balance(ctx, "other")
+    assert (used, left) == (0, 550)
+    (event,) = await _flag_events(ctx, authorization)
+    assert (event["aquifer_id"], event["measured_m3"]) == (OTHER_AQUIFER, "450.0")
+
+
+async def test_an_unmeasured_run_on_another_aquifer_counts_as_planned_until_measured(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await _reassign(ctx, run.opened - 2 * MINUTE)
+    water = (await run.record())["water_reservation"]
+    assert (water["status"], water["measured_m3"]) == ("held_source_changed", None)
+    assert 399 < (await _balance(ctx, "other"))[2] <= 400  # 600 planned, of 1000
+    await run.metered(450)
+    await run.record()
+    assert (await _balance(ctx, "other"))[2] == 550
+    assert (await _balance(ctx))[0] == 0
+
+
+async def test_a_run_across_a_change_of_well_is_held_not_split(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await _reassign(ctx, run.opened + 5 * MINUTE)
+    await run.metered(450)
+    assert (await run.record())["water_reservation"]["status"] == "held_source_changed"
+    assert (await _balance(ctx))[0] == 0 and (await _balance(ctx, "other"))[2] == 550
+
+
+async def test_a_run_whose_field_left_its_well_is_flagged_even_with_no_aquifer_to_name(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await _reassign(ctx, run.opened - 2 * MINUTE, budget=False)
+    await run.metered(450)
+    water = (await run.record())["water_reservation"]
+    assert (water["status"], water["drawn_from_aquifers"]) == ("held_source_changed", [None])
+    (event,) = await _flag_events(ctx, authorization)
+    assert (event["aquifer_id"], event["measured_m3"]) == (None, "450.0")
+    assert (await _balance(ctx))[0] == 0
+
+
+async def test_a_change_of_well_after_the_run_changes_nothing(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await _reassign(ctx, run.closed + MINUTE)
+    await run.metered(450)
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    assert await _balance(ctx) == (450, 0, 2050)
+
+
+async def test_a_retry_after_the_field_changed_wells_asks_for_no_command(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    authorization = ctx["owner"].authorize(ctx["f1"])
+    await _owner_says(ctx, 503, "decision-service timeout")
+    await _refused(ctx, authorization)
+    ctx["owner"].before = None
+    asked = len(ctx["owner"].asked)
+    await _reassign(ctx, datetime.now(UTC))
+    assert await _refused(ctx, authorization) == (409, "AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION")
+    assert len(ctx["owner"].asked) == asked
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+
+
+async def test_a_run_that_ended_after_its_window_is_settled_and_flagged(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    now = datetime.now(UTC)
+    ends = (now + timedelta(seconds=2)).isoformat()
+    authorization = await _dispatched(ctx, mm=0.05, planned_end=ends)  # 1 m3
+    await asyncio.sleep(2.2)
+    run = Run(ctx, authorization)
+    run.opened, run.closed = now - MINUTE, now + 4 * MINUTE
+    await run.start()
+    await run.metered(3)
+    water = (await run.record(now=now + 10 * MINUTE))["water_reservation"]
+    assert (water["status"], Decimal(water["proven_m3"])) == ("settled", 3)
+    assert water["flags"] == [
+        "AUTOMATIC_USE_EXCEEDED_RESERVATION",
+        "AQUIFER_USE_OUTSIDE_RESERVED_WINDOW",
+    ]
+    assert await _balance(ctx) == (3, 0, 2497)
+
+
+async def test_a_run_is_settled_although_the_budget_was_revoked_meanwhile(auto):
+    ctx = auto
+    await _budget(ctx, "2500")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await run.metered(450)
+    await _scope(ctx["approver"], ctx["tenant"])
+    await ctx["approver"].execute(
+        "UPDATE irrigation_water_allocations SET budget_revoked_at = now(),"
+        " budget_revocation_reason = 'test' WHERE tenant_id = $1",
+        ctx["tenant"],
+    )
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    used = "SELECT daily_used_m3 FROM irrigation_water_allocations WHERE tenant_id = $1"
+    assert await ctx["admin"].fetchval(used, ctx["tenant"]) == 450
+
+
+async def test_water_drawn_on_a_cancelled_reservation_still_counts(auto):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    for row in await _rows(ctx, authorization):
+        await ctx["admin"].execute(
+            "SELECT transition_irrigation_reservation($1, $2, 'cancelled', 'test', NULL, $3)",
+            ctx["tenant"],
+            row["reservation_id"],
+            uuid4(),
+        )
+    assert await _balance(ctx) == (0, 0, 1000)
+    run = await Run(ctx, authorization).start()
+    await run.metered(450)
+    for _ in range(2):
+        water = (await run.record())["water_reservation"]
+        assert water["status"] == "use_unbooked_no_live_reservation"
+    used, _, left = await _balance(ctx)
+    assert (used, left) == (0, 550)
+    assert len(await _flag_events(ctx, authorization)) == 1
+
+
+async def _flow(run, *samples: tuple[int, float]):
+    for minute, m3h in samples:
+        await run.ctx["admin"].execute(
+            "INSERT INTO device_telemetry (tenant_id, device_id, sensor_type, value, unit,"
+            " recorded_at) VALUES ($1, $2, 'water_flow_rate', $3, 'm3/h', $4)",
+            run.ctx["tenant"],
+            run.meter,
+            m3h,
+            run.opened + minute * MINUTE,
+        )
+
+
+@pytest.mark.parametrize("evidence", ["flow_gaps_read_zero", "a_still_meter_beside_a_flow"])
+async def test_an_opened_valve_is_not_proven_dry_by_gaps_or_a_still_meter(auto, evidence):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    if evidence == "flow_gaps_read_zero":
+        await _flow(run, *((m, 0.0) for m in (1, 2, 3, 12, 13, 14)))
+    else:
+        await run.metered(0)
+        await _flow(run, *((m, 30.0) for m in range(15)))
+    for _ in range(2):
+        out = await run.record()
+        water = out["water_reservation"]
+        assert out["reconciliation"]["applied_volume_m3"] == 0, out["volume_quality"]
+        assert water["status"] == "zero_use_not_proven" and water["reservation_held"] is True
+        assert "AQUIFER_ZERO_USE_NOT_PROVEN" in water["flags"]
+    assert await _states(ctx, authorization) == ["active", "active"]
+    assert (await _balance(ctx))[1] >= 600
+
+
+async def test_an_uncontradicted_totalizer_does_prove_that_nothing_flowed(auto):
+    ctx = auto
+    await _budget(ctx, "1000")
+    run = await Run(ctx, await _dispatched(ctx)).start()
+    await run.metered(0)
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    assert await _balance(ctx) == (0, 0, 1000)
+
+
+@pytest.mark.parametrize("gap", ["no_close", "no_end_reading", "meter_reset"])
+async def test_an_interrupted_run_is_held_never_zero(auto, gap):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start(close=gap != "no_close")
+    if gap == "meter_reset":
+        await run.metered(-400)
+    elif gap == "no_end_reading":
+        await run.metered(100, end=False)
+    else:
+        await run.metered(100)
+    water = (await run.record())["water_reservation"]
+    assert water["status"] == "provisional_unconfirmed" and water["reservation_held"] is True
+    assert await _states(ctx, authorization) == ["active", "active"]
+    assert (await _balance(ctx))[1] >= 600
+
+
+async def test_a_weaker_estimate_after_the_meter_settled_is_named_not_counted(auto):
+    ctx = auto
+    await _budget(ctx, "1000")
+    authorization = await _dispatched(ctx)
+    run = await Run(ctx, authorization).start()
+    await run.metered(80)
+    await _flow(run, *((m, 1000.0) for m in range(15)))  # 250 m3; the meter wins
+    assert (await run.record())["water_reservation"]["status"] == "settled"
+    await ctx["admin"].execute(  # a reading that resets the totalizer inside the bracket
+        "INSERT INTO device_telemetry (tenant_id, device_id, sensor_type, value, unit, recorded_at)"
+        " VALUES ($1, $2, 'water_meter_total', 5, 'm3', $3)",
+        ctx["tenant"],
+        run.meter,
+        run.opened + 7 * MINUTE,
+    )
+    correction = (await run.record())["water_reservation"]["correction"]
+    assert correction["later_quality"] == "derived_flow_time"
+    assert Decimal(correction["later_m3"]) > 200
+    assert await _balance(ctx) == (80, 0, 920)
 
 
 # ── proven never to have run ─────────────────────────────────────────────────────────────────

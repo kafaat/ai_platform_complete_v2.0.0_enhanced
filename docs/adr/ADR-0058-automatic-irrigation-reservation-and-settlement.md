@@ -40,6 +40,7 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    | timeout, 5xx, 408, 425, 429 | held; the same authorization reuses it |
    | `execution_request_already_exists` | held |
    | any other 4xx | released, if every attempt that relied on it was refused |
+   | a retry after the field moved to another well | held, and refused as `AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION` |
    | crash, or some attempt unanswered | held; a later execute of the same authorization reuses it, or releases it once the window has closed and the owner reports no request |
 
 4. **Settle where the as-applied record is written**, in the same transaction, inside a savepoint:
@@ -50,6 +51,9 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
    | measured or derived volume | settled; the remainder returns to the share |
    | measured above the reservation | settled in full and flagged `AUTOMATIC_USE_EXCEEDED_RESERVATION` |
    | measured above what the share can take | held, flagged `AQUIFER_SHARE_EXCEEDED`, volume recorded |
+   | the field no longer drew on the reserved well during the run | held, `AQUIFER_SOURCE_CHANGED_SINCE_RESERVATION`; nothing booked to the reserved aquifer, and the use counts against the other one, as planned until it is measured |
+   | ended after the window, or the owner no longer stands by the plan | settled as usual, flagged `AQUIFER_USE_OUTSIDE_RESERVED_WINDOW` or `AQUIFER_USE_APPROVAL_NOT_STANDING` |
+   | zero, from flow samples or from a still meter beside a measured flow | held, `AQUIFER_ZERO_USE_NOT_PROVEN`; only an uncontradicted totalizer proves zero |
    | provisional | held and visible; nothing booked |
    | a better reading after the settlement | refused as `AQUIFER_SETTLEMENT_WRITTEN_ONCE`; the later volume and the difference are recorded and flagged |
    | no record could be made (for example, no season on the decision) | held, and named in the sweep's account |
@@ -66,7 +70,12 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
 6. **Other ways in.** An `irrigation` *task* on a well field is refused: nothing would measure or
    settle it, and `manual_irrigation` already has its governed path. Phase 9's IoT dispatch route
    refuses `apply_irrigation` on a well field: it carries no authorization and no volume.
-7. **One proof for a later gate.** `automatic_reservation_blocker` answers, read only, whether this
+7. **Use that no budget row can take still counts.** Use above the share, on another aquifer, on a
+   cancelled reservation, or read by the meter after settlement is one event on the reservation's
+   append-only log (`aquifer_id`, `measured_m3` or `estimated_m3`, `counts_at`). `unbooked_automatic_use_m3` gives the
+   part that neither the budget row nor a live reservation counts. The planning read and the
+   reservation both subtract it (`_unbooked_use_m3`), and a later settlement takes it back to zero.
+8. **One proof for a later gate.** `automatic_reservation_blocker` answers, read only, whether this
    authorization's water is held right now for this field, device and whole duration, or names why
    not. A check just before the publish can call it. It takes the dispatch authorization id that
    decision-service returns with the claimed request, never an id from the command payload.
@@ -100,9 +109,11 @@ Behind `AUTOMATIC_IRRIGATION_RESERVATION_ENABLED` (default off):
   the as-applied producer attributes water by it. PR #2017 makes actuator-service record it.
 - **Zone plans stay held.** The sweep records only whole-field plans (`PLAN_ZONE_AREA_UNKNOWN`), so a
   well field's zone plan reserves for the whole field and is never settled by itself.
-- **Water stays held on doubt.** A crashed execute nobody repeats, `publish_failed`, `expired`, provisional and above-share runs keep
-  the share reduced until reconciled. No reconciliation route is added here (ADR-0046 leaves the same
+- **Water stays held on doubt.** A crashed execute nobody repeats, `publish_failed`, `expired`, provisional and above-share
+  runs, and runs whose field changed wells, keep the share reduced until reconciled. No reconciliation route is added here (ADR-0046 leaves the same
   open).
+- **Two new platform modules.** `platform_shrink_ratchet.json` lists each as a dated identity
+  exception: they write the platform's own reservation tables inside its transaction.
 - **Outside this gate.** actuator-service's own `POST /v1/command` and automation rules publish
   without an authorization. Both are off by default (`FEATURE_MANUAL_ACTUATOR_COMMANDS`,
   `FEATURE_AUTOMATION_RULES_ACTUATION`); switching either on for a well field bypasses the

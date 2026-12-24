@@ -13,6 +13,7 @@ import asyncio
 import json
 from decimal import Decimal
 
+import asyncpg
 import pytest
 from fastapi import HTTPException
 from test_aquifer_budget_live_pg import _scope
@@ -156,9 +157,34 @@ async def test_a_better_reading_after_settlement_is_refused_by_name_and_kept(wel
     ]
     await well.sweep()
     assert len(await well.booked(run)) == 1
-    assert (await _balance(well.ctx))[:2] == (settled, 0)
+    # The budget row cannot take the difference, so it is counted beside it.
+    used, _, left = await _balance(well.ctx)
+    assert used == settled and abs(left - 880) < Decimal("0.001")
     (event,) = await well.flagged(run)
     assert (event["settlement"], event["measured_m3"]) == ("correction_refused", "120.0")
+
+
+async def test_a_run_whose_approval_was_withdrawn_is_settled_and_stays_flagged(well):
+    await _budget(well.ctx, "1000")
+    opened = _ago(60)
+    run, _ = await well.irrigate(opened)
+    conn = await asyncpg.connect(well.decision_dsn)
+    try:  # the owner offers no withdrawal after dispatch: write what its row would then say
+        async with conn.transaction():
+            await conn.execute("SET LOCAL session_replication_role = replica")
+            await conn.execute(
+                "UPDATE decision_record SET review_state = 'rejected' WHERE decision_id = $1",
+                run["decision_id"],
+            )
+    finally:
+        await conn.close()
+    first = _one(await well.sweep(), run)["water_reservation"]
+    assert first["status"] == "provisional_unconfirmed"
+    await well.metered(opened - 2 * MIN, opened + 22 * MIN, 80.0)
+    water = _one(await well.sweep(), run)["water_reservation"]
+    assert water["status"] == "settled"
+    assert first["flags"] == water["flags"] == ["AQUIFER_USE_APPROVAL_NOT_STANDING"]
+    assert await _balance(well.ctx) == (80, 0, 920)
 
 
 async def test_a_first_measurement_after_a_provisional_pass_settles_it(well):
