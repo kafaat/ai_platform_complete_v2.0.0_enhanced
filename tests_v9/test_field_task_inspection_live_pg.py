@@ -2320,6 +2320,12 @@ def test_without_v287_the_gateway_routes_work_as_with_the_switch_off(monkeypatch
             taken_down = unmigrated.transaction()
             await taken_down.start()
             try:
+                # Later tables carry v287's policy too (v320); their own down file goes first.
+                for table in await unmigrated.fetch(
+                    "SELECT polrelid::regclass::text AS name FROM pg_policy"
+                    " WHERE polname = 'sc_farm_scope'"
+                ):
+                    await unmigrated.execute(f"DROP POLICY sc_farm_scope ON {table['name']}")
                 await unmigrated.execute(down.replace("BEGIN;", "", 1).replace("COMMIT;", ""))
                 await unmigrated.execute(f'SET LOCAL ROLE "{app_role}"')
                 with monkeypatch.context() as patch:
