@@ -619,6 +619,123 @@ async def test_only_an_irrigation_task_on_a_well_field_is_sent_to_the_manual_pat
         assert (await _execute(ctx, authorization, **kw))["state"] == "queued"
 
 
+def _sign(ctx, field, *, target, planned, area=50, **terms) -> str:
+    """A sealed run of ADR-0060, as the owner returns its approved plan."""
+    owner = ctx["owner"]
+    authorization = owner.authorize(ctx[field], mm=None)
+    plan = owner.plans[authorization]
+    plan |= {
+        "operation_type": "automatic_irrigation",
+        "bound": True,
+        "review_state": "approved",
+        "target_zone_ids": [],
+        "constraints": {
+            "schema_version": "automatic-irrigation-source/v1",
+            "tenant_id": plan["tenant_id"],
+            "field_id": plan["field_id"],
+            "season_id": plan["season_id"],
+            "actuator_device_id": "valve-1",
+            "irrigated_area_ha": area,
+            "valid_from": plan["planned_start"],
+            "valid_until": plan["planned_end"],
+            "opening_count": 9,
+            "target_volume_m3": target,
+            "planned_volume_m3": planned,
+            **terms,
+        },
+    }
+    return authorization
+
+
+async def _areas(ctx, area, *fields):
+    for field in fields:
+        await ctx["admin"].execute(
+            "UPDATE fields SET area_ha=$2 WHERE field_id=$1", ctx[field], area
+        )
+
+
+async def _held_m3(ctx, authorization) -> list[Decimal]:
+    """What each of the run's reservation rows holds over its window."""
+    return [
+        row["reserved_flow_m3h"]
+        * Decimal((row["active_interval"].upper - row["active_interval"].lower).total_seconds())
+        / 3600
+        for row in await _rows(ctx, authorization)
+    ]
+
+
+async def test_two_signed_runs_hold_their_approved_volumes_once_each(auto):
+    """Two 50 ha pivots, several openings each: one hold per run, of the target and not of what
+    whole-second openings deliver; repeating the execute holds nothing more."""
+    ctx = auto
+    await _areas(ctx, 50, "f1", "f2")
+    await _budget(ctx, "1100")
+    first = _sign(ctx, "f1", target=500, planned=499.2)
+    second = _sign(ctx, "f2", target=500, planned=499.2)
+    for authorization in (first, second, first):
+        await _execute(ctx, authorization)
+    for authorization in (first, second):
+        held = await _held_m3(ctx, authorization)
+        assert len(held) == 2 and all(500 <= m3 < Decimal("500.01") for m3 in held)
+    third = _sign(ctx, "dry", target=500, planned=499.2)
+    ctx["owner"].plans[third]["field_id"] = ctx["f1"]  # the same field again: no second dose
+    ctx["owner"].plans[third]["constraints"]["field_id"] = ctx["f1"]
+    assert await _refused(ctx, third) == (409, "AQUIFER_FIELD_WATER_ALREADY_HELD")
+    assert len(ctx["owner"].requests) == 2
+
+
+async def test_a_share_below_the_signed_target_refuses_even_if_the_openings_would_fit(auto):
+    ctx = auto
+    await _areas(ctx, 50, "f1")
+    await _budget(ctx, "499.5")
+    authorization = _sign(ctx, "f1", target=500, planned=499.2)
+    assert await _refused(ctx, authorization) == (409, "PERIOD_VOLUME_EXCEEDED")
+    assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
+
+
+@pytest.mark.parametrize(
+    ("over", "code"),
+    [
+        ({"max_irrigation_mm": 30}, "AQUIFER_MIXED_PLAN_CONTRACTS"),
+        ({"actuator_device_id": "valve-2"}, "AQUIFER_SIGNED_SCOPE_MISMATCH"),
+        ({"season_id": "season-2"}, "AQUIFER_SIGNED_SCOPE_MISMATCH"),
+        ({"irrigated_area_ha": 49.99}, "AQUIFER_SIGNED_AREA_MISMATCH"),
+        ({"planned_volume_m3": 501}, "AQUIFER_PLANNED_VOLUME_UNPROVEN"),
+    ],
+)
+async def test_a_signed_run_that_is_not_this_one_holds_no_water(auto, over, code):
+    ctx = auto
+    await _areas(ctx, 50, "f1")
+    await _budget(ctx, "1100")
+    authorization = _sign(ctx, "f1", **{"target": 500, "planned": 499.2} | over)
+    assert await _refused(ctx, authorization) == (409, code)
+    assert ctx["owner"].asked == [] and await _rows(ctx, authorization) == []
+
+
+async def test_a_changed_area_stops_a_retry_but_not_the_answer_of_a_run_that_started(auto):
+    ctx = auto
+    await _areas(ctx, 50, "f1")
+    await _budget(ctx, "1100")
+    authorization = _sign(ctx, "f1", target=500, planned=499.2)
+    await _owner_says(ctx, 503, "decision-service timeout")
+    assert (await _refused(ctx, authorization))[0] == 503
+    ctx["owner"].before = None
+    assert await _states(ctx, authorization) == ["reserved", "reserved"]
+    await _areas(ctx, 40, "f1")
+    # Nothing was requested yet: the held dose no longer belongs to this field.
+    assert await _refused(ctx, authorization) == (409, "AQUIFER_SIGNED_AREA_MISMATCH")
+    assert ctx["owner"].requests == {}
+    await _areas(ctx, 50, "f1")
+    await _execute(ctx, authorization)
+    run = await Run(ctx, authorization).start()
+    await run.metered(480)
+    await run.record()
+    await _areas(ctx, 40, "f1")
+    out = await _execute(ctx, authorization)
+    assert out["replay"] is True
+    assert (await _balance(ctx))[0] == 480
+
+
 async def test_an_exhausted_budget_refuses_and_the_owner_is_never_asked(auto):
     ctx = auto
     await _budget(ctx, "599")

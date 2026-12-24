@@ -593,6 +593,70 @@ def planned_volume_m3(constraints: Any, area_ha: Any) -> Decimal:
     return (depth * area * 10).quantize(Decimal("0.001"), rounding=ROUND_CEILING)
 
 
+def signed_reservation_volume(
+    plan: dict[str, Any], *, tenant_id: str, target_id: str, area_ha: Any
+) -> Decimal | None:
+    """ADR-0060 reserves the signed gross target, before whole-second valve rounding.
+
+    The decision owner checked the arithmetic and signed terms when it accepted this
+    plan. Never recover a signed volume from an OPEN payload or a legacy depth.
+    """
+    from shared import automatic_irrigation_run as run
+
+    terms = plan.get("constraints")
+    terms = terms if isinstance(terms, dict) else {}
+    if str(plan.get("operation_type") or "").strip().lower() != run.OPERATION:
+        if (
+            terms.get("schema_version") == run.SCHEMA_VERSION
+            or "target_volume_m3" in terms
+            or "planned_volume_m3" in terms
+        ):
+            raise AutomaticReservationRefused("AQUIFER_MIXED_PLAN_CONTRACTS")
+        return None
+    if (
+        terms.get("schema_version") != run.SCHEMA_VERSION
+        or {"max_irrigation_mm", "max_amount_mm"} & terms.keys()
+    ):
+        raise AutomaticReservationRefused("AQUIFER_MIXED_PLAN_CONTRACTS")
+    if (
+        plan.get("authoritative") is not True
+        or plan.get("bound") is not True
+        or plan.get("review_state") != "approved"
+    ):
+        raise AutomaticReservationRefused("AQUIFER_SIGNED_APPROVAL_REQUIRED")
+    if (
+        not tenant_id
+        or plan.get("tenant_id") != tenant_id
+        or terms.get("tenant_id") != tenant_id
+        or not target_id
+        or terms.get("actuator_device_id") != target_id
+        or plan.get("target_zone_ids")
+        or any(
+            not plan.get(key) or plan[key] != terms.get(key) for key in ("field_id", "season_id")
+        )
+        or any(
+            _instant(plan.get(a)) is None or _instant(plan[a]) != _instant(terms.get(b))
+            for a, b in (("planned_start", "valid_from"), ("planned_end", "valid_until"))
+        )
+    ):
+        raise AutomaticReservationRefused("AQUIFER_SIGNED_SCOPE_MISMATCH")
+
+    def positive(key: str) -> Decimal:
+        value = terms.get(key)
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            amount = Decimal(str(value))
+            if amount.is_finite() and amount > 0:
+                return amount
+        raise AutomaticReservationRefused("AQUIFER_PLANNED_VOLUME_UNPROVEN")
+
+    if area_ha is None or positive("irrigated_area_ha") != Decimal(str(area_ha)):
+        raise AutomaticReservationRefused("AQUIFER_SIGNED_AREA_MISMATCH")
+    approved = positive("target_volume_m3")
+    if positive("planned_volume_m3") > approved:
+        raise AutomaticReservationRefused("AQUIFER_PLANNED_VOLUME_UNPROVEN")
+    return approved
+
+
 def _authorization_correlation(tenant_id: str, dispatch_authorization_id: str) -> UUID:
     return uuid5(NAMESPACE_URL, f"dispatch-authorization:{tenant_id}:{dispatch_authorization_id}")
 
@@ -770,11 +834,19 @@ async def _hold_water(
         raise AutomaticReservationRefused("AQUIFER_COMMAND_NOT_BOUND_TO_PLAN")
 
     reused = current is not None
+    if reused and current[1]["state"] != "reserved":
+        # Already started or settled: its request exists, the owner answers the replay.
+        return []
+    # A retry is checked again, with the field's area locked, before it reuses the hold.
+    from shared import automatic_irrigation_run as run
+
+    signed = str(plan.get("operation_type") or "").strip().lower() == run.OPERATION
+    area = await conn.fetchval(_FIELD_AREA_SQL + " FOR SHARE", fields[0]) if signed else None
+    signed_volume = signed_reservation_volume(
+        plan, tenant_id=tenant_id, target_id=request.get("target_id"), area_ha=area
+    )
     if reused:
         rows, charged = current
-        if charged["state"] != "reserved":
-            # Already started or settled: its request exists, the owner answers the replay.
-            return []
         if charged["ends_at"] > now and any(row["state"] != "reserved" for row in rows):
             raise AutomaticReservationRefused("AQUIFER_AUTOMATIC_RESERVATION_NOT_LIVE")
         if charged["ends_at"] > now:
@@ -804,8 +876,12 @@ async def _hold_water(
             decided_at=plan.get("decided_at"),
             now=now,
         )
-        volume = planned_volume_m3(
-            plan.get("constraints"), await conn.fetchval(_FIELD_AREA_SQL, fields[0])
+        volume = (
+            signed_volume
+            if signed_volume is not None
+            else planned_volume_m3(
+                plan.get("constraints"), await conn.fetchval(_FIELD_AREA_SQL, fields[0])
+            )
         )
         try:
             evidence = await reserve_field_volume(

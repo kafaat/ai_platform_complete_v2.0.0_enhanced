@@ -399,3 +399,90 @@ def test_held_water_is_named_once_something_is_wrong(row, state, over, reason):
         "ends_at": NOW + (timedelta(hours=-1) if over else timedelta(hours=1)),
     } | row
     assert mod.held_reason(held, state, now=NOW) == reason
+
+
+def _approved_signed_plan(**over):
+    return {
+        "operation_type": "automatic_irrigation",
+        "bound": True,
+        "review_state": "approved",
+        "authoritative": True,
+        "tenant_id": USER.tenant_id,
+        "field_id": "f-1",
+        "season_id": "s-1",
+        "planned_start": "2026-12-01T10:00:00+00:00",
+        "planned_end": "2026-12-02T03:00:00+00:00",
+        "constraints": {
+            "schema_version": "automatic-irrigation-source/v1",
+            "tenant_id": USER.tenant_id,
+            "field_id": "f-1",
+            "season_id": "s-1",
+            "actuator_device_id": "v1",
+            "irrigated_area_ha": 4,
+            "valid_from": "2026-12-01T10:00:00Z",
+            "valid_until": "2026-12-02T03:00:00Z",
+            "target_volume_m3": 2560,
+            "planned_volume_m3": 2559.3333333333335,
+        },
+        **over,
+    }
+
+
+def _amount(plan, **kwargs):
+    return mod.signed_reservation_volume(plan, tenant_id=USER.tenant_id, target_id="v1", **kwargs)
+
+
+def test_sealed_plan_holds_the_gross_target_and_keeps_the_device_rounding_margin():
+    amount = _amount(_approved_signed_plan(), area_ha="4.00")
+    assert amount == 2560
+    assert (
+        _amount({"operation_type": "irrigation", "constraints": {"max_amount_mm": 8}}, area_ha=4)
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"bound": False},
+        {"review_state": "rejected"},
+        {"authoritative": False},
+        {"tenant_id": "other"},
+        {"field_id": "neighbour"},
+        {"season_id": "s-2"},
+        {"planned_end": "2026-12-03T03:00:00Z"},
+        {"operation_type": "irrigation"},
+        {"target_zone_ids": ["f-1"]},
+    ],
+)
+def test_sealed_plan_must_still_belong_to_this_approval_and_scope(over):
+    with pytest.raises(mod.AutomaticReservationRefused):
+        _amount(_approved_signed_plan(**over), area_ha=4)
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"schema_version": "future"},
+        {"max_amount_mm": 1},
+        {"max_irrigation_mm": None},
+        {"tenant_id": "other"},
+        {"field_id": "neighbour"},
+        {"season_id": None},
+        {"actuator_device_id": "v2"},
+        {"irrigated_area_ha": True},
+        {"irrigated_area_ha": 3.99},
+        {"target_volume_m3": 0},
+        {"target_volume_m3": None},
+        {"planned_volume_m3": "4"},
+        {"target_volume_m3": float("inf")},
+        {"target_volume_m3": float("nan")},
+        {"planned_volume_m3": False},
+        {"planned_volume_m3": 2561},
+    ],
+)
+def test_mixed_or_malformed_signed_amounts_never_fall_back_to_depth(over):
+    plan = _approved_signed_plan()
+    plan["constraints"].update(over)
+    with pytest.raises(mod.AutomaticReservationRefused):
+        _amount(plan, area_ha=4)
