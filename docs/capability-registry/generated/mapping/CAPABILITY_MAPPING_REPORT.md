@@ -12,9 +12,9 @@
 - Mapped: **81**
 - Unmapped: **0**
 - Multi-dimensional mappings: **49**
-- Files scanned: **8323**
-- Ambiguous artifacts queued: **304**
-- Unmapped artifacts queued: **3947**
+- Files scanned: **8326**
+- Ambiguous artifacts queued: **305**
+- Unmapped artifacts queued: **3950**
 
 ## Capability coverage
 
@@ -78,7 +78,7 @@
 | SAT-007 | satellite | 1 | 1 | 0 | 0 | 0 | 0 | 3 | 3 |
 | SAT-008 | satellite | 3 | 1 | 7 | 4 | 0 | 0 | 6 | 5 |
 | SAT-009 | satellite | 12 | 52 | 0 | 11 | 2 | 1 | 29 | 6 |
-| SEC-001 | security | 17 | 19 | 100 | 46 | 0 | 0 | 100 | 5 |
+| SEC-001 | security | 17 | 20 | 100 | 46 | 0 | 0 | 100 | 5 |
 | SEC-002 | security | 4 | 5 | 0 | 15 | 0 | 0 | 9 | 4 |
 | SEC-003 | security | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | SEC-004 | security | 6 | 9 | 21 | 17 | 5 | 5 | 15 | 7 |
