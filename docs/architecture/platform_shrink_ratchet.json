@@ -437,6 +437,20 @@
   },
   "exceptions": [
     {
+      "category": "platform_domain_compute",
+      "identity": "services/sahool-platform/api/irrigation_automatic_reservation.py",
+      "owner": "IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01",
+      "reason": "ADR-0058: automatic irrigation holds and settles a well's water through the existing platform authority (reserve_authoritative_intent, settle_aquifer_reservation). It writes only the platform's own reservation tables (v195, v298), adds no route, table or migration, and is off by default. It must live beside that authority: the reservation and the as-applied record settle in one database transaction. Close by moving the irrigation reservation and settlement modules together to the service that owns them; an identity exception, not a count waiver.",
+      "target_close_by": "2027-02-28"
+    },
+    {
+      "category": "platform_domain_compute",
+      "identity": "services/sahool-platform/api/irrigation_execution_reservation.py",
+      "owner": "IRR-AQUIFER-BUDGET-RESERVATION-NOT-WIRED-01",
+      "reason": "ADR-0058: the steps the manual and the automatic path share around that authority, moved out of irrigation_manual_execution.py unchanged so that no second copy exists. It owns no table and no policy. Close by moving the irrigation reservation and settlement modules together to the service that owns them; an identity exception, not a count waiver.",
+      "target_close_by": "2027-02-28"
+    },
+    {
       "category": "platform_domain_table_ownership",
       "identity": "drawing_features",
       "owner": "field-management-service-cutover",
