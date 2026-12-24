@@ -57,7 +57,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # → 3883 (PERF-03): the paged field list is read by api.field_models.read_field_list.
     # 3883 → 3874 (orphan remediation 2026-12-01): unconsumed private helpers removed.
     # 3872 → 3866: merge/split geometry validation moved to api.field_models.
-    "services/sahool-platform/api/routers/fields.py": 3864,
+    # 3864 → 3843 (farm scope): the event read of the field history, with its farm condition, moved
+    # to api.field_context.read_field_history.
+    "services/sahool-platform/api/routers/fields.py": 3843,
     # 3022 → 3013 (W1-22, 2026-11-16): the delegated-breaker state moved to weather_service_client
     # and the probe reuses _get_weather_sample_cached instead of a copy of it.
     # 3013 → 3004 (wave 3 #1587): G1 added its save gate here; the gate and the runtime smoke plan
@@ -68,7 +70,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 2852 → 2850: safe cache diagnostics and explicit cache ownership reuse compact blocks.
     # 2850 → 2822 (permissions carrier, 2026-12-23): the weather-plan task goes to its owner
     # through api.routers.tasks.
-    "services/sahool-platform/api/routers/weather.py": 2822,
+    # 2822 → 2783 (farm scope): the point-in-field check moved to api.weather_advice, beside the
+    # other helpers of the two weather save routes.
+    "services/sahool-platform/api/routers/weather.py": 2783,
     # 1712 → 1675 (#1135) → 1673: date/cloud aggregation moved to raster_available_dates.
     # 1673 → 1668 (unified 2026-10-27): pixel sampling moved to raster_field_runtime and
     # _authenticated_tenant to raster_security_context while the audit fixes landed here.
@@ -102,7 +106,9 @@ FROZEN_OVERSIZE: dict[str, int] = {
     # 901 → 859 (permissions carrier, 2026-12-23): the signed approver and the specialist check
     # live beside the grants (api.routers.rbac); one helper maps "decision-service down" to 503.
     # 859 → 850 (water carrier, 2026-12-23): the execution request lives beside its water gate.
-    "services/sahool-platform/api/routers/decision_review.py": 850,
+    # 850 → 829 (farm scope): storing the source of a manual irrigation plan, with its farm check,
+    # moved to api.farm_scope.store_manual_source; (ADR-0058) the execute call beside the water it holds.
+    "services/sahool-platform/api/routers/decision_review.py": 829,
 }
 
 

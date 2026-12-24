@@ -3180,6 +3180,14 @@
     "kind": "database"
   },
   {
+    "path": "migrations/v321_valve_flow_and_field_soak_records.down.sql",
+    "kind": "database"
+  },
+  {
+    "path": "migrations/v321_valve_flow_and_field_soak_records.sql",
+    "kind": "database"
+  },
+  {
     "path": "migrations/v33_fields_extended.sql",
     "kind": "database"
   },
@@ -5492,10 +5500,6 @@
     "kind": "tests"
   },
   {
-    "path": "services/decision-service/tests/test_wx10_9_execution_plan.py",
-    "kind": "tests"
-  },
-  {
     "path": "services/decision-service/tests/test_wx11_2_model_evaluation.py",
     "kind": "tests"
   },
@@ -7021,10 +7025,6 @@
   },
   {
     "path": "services/sahool-platform/api/irrigation_commissioning_runtime.py",
-    "kind": "backend"
-  },
-  {
-    "path": "services/sahool-platform/api/irrigation_dispatch_relay.py",
     "kind": "backend"
   },
   {
@@ -9009,6 +9009,14 @@
   },
   {
     "path": "services/sahool-platform/tests/test_auto_persist_decisions.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_automatic_irrigation_request.py",
+    "kind": "tests"
+  },
+  {
+    "path": "services/sahool-platform/tests/test_automatic_irrigation_source.py",
     "kind": "tests"
   },
   {
@@ -12285,6 +12293,18 @@
   },
   {
     "path": "tests_v9/test_authority_cutover_guard.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_automatic_irrigation_reservation.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_automatic_run_source_live_pg.py",
+    "kind": "tests"
+  },
+  {
+    "path": "tests_v9/test_automatic_run_source_parity.py",
     "kind": "tests"
   },
   {

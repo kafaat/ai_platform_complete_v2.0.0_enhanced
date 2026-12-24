@@ -10091,7 +10091,7 @@
         "POST /api/v1/irrigation/engineering/commissioning/authorize",
         "POST /api/v1/irrigation/engineering/commissioning/certificates"
       ],
-      "idempotency_required": false,
+      "idempotency_required": true,
       "kind": "mixed",
       "owner": "sahool-platform",
       "producer": "sahool-platform",
@@ -18151,7 +18151,7 @@
     "capabilities": 857,
     "capabilities_approval_gated": 6,
     "capabilities_field_scoped": 101,
-    "capabilities_idempotent": 80,
+    "capabilities_idempotent": 81,
     "capabilities_season_scoped": 10,
     "capabilities_tenant_scoped": 483,
     "components": 37,
@@ -18424,7 +18424,7 @@
       "path": "/v1/recommend"
     }
   ],
-  "fingerprint": "5137d211de58a24ca375f1b5955d2ed29918a260aec21c1325e5d8f7f100dc74",
+  "fingerprint": "31d8a6f3a34b82141a94d4f953761b9f1109942b6767314d728ba3c9d6d8cdd3",
   "gateway": {
     "proxied_components": [
       "agriai-engine",
@@ -18478,16 +18478,16 @@
       "passed": true
     },
     "s2_dependency_truth": {
-      "edge_count": 1445,
+      "edge_count": 1475,
       "failures": [],
       "passed": true,
       "relation_counts": {
         "CALLS": 68,
         "CONSUMES": 4,
         "EMITS": 3,
-        "READS": 818,
+        "READS": 846,
         "ROUTES_TO": 86,
-        "WRITES": 466
+        "WRITES": 468
       }
     },
     "u3_wiring_ownership": {

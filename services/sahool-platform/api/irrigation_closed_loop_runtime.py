@@ -27,8 +27,10 @@ from api.canonical_as_applied_irrigation import (
     METER_OBSERVATION_TYPE,
     PROFILE_FIXED_BLOCK_VALVE,
     PROFILE_SWEPT_CONTROLLER,
+    RUN_LENGTH_UNCERTAIN,
     START_RECEIPT_STATES,
     TERMINAL_RECEIPT_STATES,
+    WATER_SOURCE_NOT_ON_RECORD,
     as_applied_truth_to_water_ledger_event,
     build_as_applied_observation,
     build_authorized_irrigation_plan,
@@ -532,8 +534,9 @@ async def book_verified_irrigation(
                 "water_after_persons_balance — it ended after a person entered this day's "
                 "depletion, which does not hold it and is not overwritten: the field's applied "
                 "water stays volume_untracked until a person enters today's depletion, or, "
-                "for water of today, another figure for today or tomorrow's depletion (the "
-                "same figure sent again for the same day does not show that it follows the water)."
+                "for water of today, another figure for today, the same figure with a new note in "
+                "`decision` that says when it was checked, or tomorrow's depletion (the same entry "
+                "sent again for the same day does not show that it follows the water)."
             )
         out["ledger_limitations"] = [why]
         return out
@@ -1409,6 +1412,8 @@ _COMMAND_SENT_SQL = "SELECT published_at FROM device_commands_log WHERE command_
 
 async def _run_circumstances(conn, *, run_id: str, plan) -> dict[str, Any]:
     """What else is on record about the time this valve was open: the builder's named holds."""
+    from api.irrigation_automatic_reservation import opened_without_a_recorded_source
+
     # Read from the run's own OPEN, so every reconcile of the run (not only the producer's) knows
     # when the valve could first have opened and whether flow x time may measure it.
     open_id = await conn.fetchval(_RUN_OPEN_RECEIPT_SQL, run_id, sorted(START_RECEIPT_STATES))
@@ -1438,6 +1443,7 @@ async def _run_circumstances(conn, *, run_id: str, plan) -> dict[str, Any]:
         "flow_time_excluded": ending.get("flow_excluded"),
         "shared_meter_intervals": shared,
         "manual_intervals": [(m["started_at"], m["stopped_at"]) for m in manual],
+        "water_source_unrecorded": await opened_without_a_recorded_source(conn, plan=plan),
     }
 
 
@@ -1576,17 +1582,15 @@ async def closing_command(conn, open_command_id: str) -> dict[str, Any]:
     limit = _open_limit_seconds(row["open_payload"])
     flow_excluded = None
     if elapsed > limit * (1.0 + DEVICE_TIMER_OVERSHOOT_FRACTION):
-        flow_excluded = "CLOSE_AFTER_DEVICE_TIMER"
+        flow_excluded = RUN_LENGTH_UNCERTAIN[0]
     elif row["other_close_state"] is not None:
         # Repeating a CLOSE seconds before its first ack moves the end by less than the margin
         # already allowed above; anything earlier makes the length of the run unknown.
         uncertain = (row["closed_at"] - row["may_have_acted_at"]).total_seconds()
         if uncertain > elapsed * DEVICE_TIMER_OVERSHOOT_FRACTION:
-            flow_excluded = (
-                "ANOTHER_CLOSE_CONFIRMED_DURING_THE_RUN"
-                if row["other_close_state"] == "device_acked"
-                else "EARLIER_CLOSE_UNCONFIRMED"
-            )
+            flow_excluded = RUN_LENGTH_UNCERTAIN[
+                1 if row["other_close_state"] == "device_acked" else 2
+            ]
     return {
         "command_id": str(row["close_id"]),
         "at": row["closed_at"],
@@ -1880,13 +1884,26 @@ async def record_automatic_irrigation_as_applied(
         account["late_evidence_after_booking"] = await _record_late_evidence(
             conn, run_id=run_id, booked=reconciliation, now=now
         )
-    return {
+    result = {
         "status": reconciliation.get("status"),
         "volume_quality": reconciliation.get("volume_quality")
         or (reconciliation.get("truth") or {}).get("volume_quality"),
         "producer": account,
         "reconciliation": reconciliation,
     }
+    # ADR-0058: the record just written settles the water this dispatch reserved, in this
+    # transaction. ``None`` (no reservation, none needed) leaves the answer as it was.
+    from api.irrigation_automatic_reservation import settle_automatic_irrigation
+
+    water = await settle_automatic_irrigation(
+        conn,
+        plan=plan,
+        opened=bool(opened.get("confirmed")),
+        reconciliation=reconciliation,
+        volume_quality=result["volume_quality"],
+        late_evidence=account.get("late_evidence_after_booking"),
+    )
+    return result if water is None else {**result, "water_reservation": water}
 
 
 LATE_EVIDENCE_AFTER_BOOKING = "LATE_EVIDENCE_AFTER_BOOKING"
@@ -1921,6 +1938,7 @@ async def _record_late_evidence(
         "booked_quality": booked.get("volume_quality"),
         "later_volume_m3": later.actual_volume_m3,
         "later_quality": later.volume_quality,
+        "later_refused": list(later.blocking_reasons),
         "difference_m3": (
             None
             if later.actual_volume_m3 is None or booked_m3 is None
@@ -2177,7 +2195,11 @@ async def _read_plan_state(plan_id: str, *, tenant_id: str) -> dict[str, Any]:
 
 
 # Limitations of a booked truth a person should see beside the booking.
-_SHOWN_WHEN_SETTLED = (METER_FLOW_CONFLICT_METER_WINS, HARDWARE_LIMIT_NOT_ON_RECORD)
+_SHOWN_WHEN_SETTLED = (
+    METER_FLOW_CONFLICT_METER_WINS,
+    HARDWARE_LIMIT_NOT_ON_RECORD,
+    WATER_SOURCE_NOT_ON_RECORD,
+)
 
 
 def _settlement_outcome(command: dict[str, Any], result: dict[str, Any], *, waiting: str | None):
@@ -2221,6 +2243,8 @@ def _settlement_outcome(command: dict[str, Any], result: dict[str, Any], *, wait
             out["overrun_m3"] = overrun
         if producer.get("late_evidence_after_booking"):
             out["late_evidence"] = producer["late_evidence_after_booking"]
+    if result.get("water_reservation"):
+        out["water_reservation"] = result["water_reservation"]
     return out
 
 
@@ -2228,6 +2252,7 @@ async def settle_dispatched_command(
     user, command: dict[str, Any], *, state: dict[str, Any] | None, now: datetime
 ) -> dict[str, Any]:
     """Settle one dispatched OPEN in its own tenant transaction: all of its rows, or none."""
+    from api.irrigation_automatic_reservation import note_approval_not_standing
     from api.platform_runtime import tenant_connection
 
     async with tenant_connection(user) as conn:
@@ -2273,6 +2298,10 @@ async def settle_dispatched_command(
             close_command_id=close_id,
             now=now,
         )
+        # After the settlement: the run's lock is always taken before the reservation's.
+        await note_approval_not_standing(
+            conn, plan=plan, state=state, water=result.get("water_reservation")
+        )
         outcome = _settlement_outcome(command, result, waiting=waiting)
         if outcome["outcome"] == "settled" and await manual_irrigation_overlaps(
             conn, plan.field_id, result["reconciliation"].get("truth")
@@ -2305,11 +2334,18 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
     first (newest first), then the longest untried. The rest are left to the next pass, counted.
     No connection is held while decision-service is asked.
     """
+    from api.irrigation_automatic_reservation import (
+        sweep_held_water,
+        water_held_by_unrecorded_run,
+        water_still_held,
+    )
     from api.platform_runtime import tenant_connection
 
     now = now or datetime.now(UTC)
     current = _PASS.get() or _Pass()
     async with tenant_connection(user) as conn:
+        still_held = await sweep_held_water(conn, tenant_id=str(user.tenant_id))
+        openings = await water_still_held(conn, tenant_id=str(user.tenant_id))
         rows = await conn.fetch(
             _UNSETTLED_DISPATCHES_SQL,
             _DISPATCH_TRIGGERED_BY,
@@ -2321,11 +2357,17 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
                 + (CLOSE_SEARCH_MARGIN_MINUTES + METER_BRACKET_TOLERANCE_MINUTES) * 60
             ),
         )
+    found = {row["command_id"] for row in rows}
+    rows = [*rows, *(row for row in still_held if row["command_id"] not in found)]
+    asked = {row["execution_plan_id"] for row in rows}  # accounted for as runs, below
+    openings = [row for row in openings if row["execution_plan_id"] not in asked]
     tenant_id = str(user.tenant_id)
-    current.unsettled[tenant_id] = {row["command_id"] for row in rows}
+    current.unsettled[tenant_id] = {row["command_id"] for row in rows} | {
+        row["authorization_id"] for row in openings
+    }
     before = _TRIED.pop(tenant_id, {})
     tried = {key: at for key, at in before.items() if key in current.unsettled[tenant_id]}
-    if rows:
+    if rows or openings:
         _TRIED[tenant_id] = tried
     queue = sorted(
         rows, key=lambda r: (tried.get(r["command_id"], 0), -r["device_acked_at"].timestamp())
@@ -2356,6 +2398,80 @@ async def settle_tenant_dispatches(user, *, now: datetime | None = None) -> list
             _logger.exception("automatic settlement failed for %s", command["command_id"])
             out.append(_failed_outcome(command, f"SETTLEMENT_ERROR:{type(exc).__name__}"))
         tried[command["command_id"]] = next(_TRY_NUMBER)
+    unrecorded = [i for i in out if i["outcome"] == "unsettled" and "water_reservation" not in i]
+    if unrecorded:  # their reservation stays held; say so beside the reason
+        async with tenant_connection(user) as conn:
+            for item in unrecorded:
+                water = await water_held_by_unrecorded_run(
+                    conn,
+                    tenant_id=str(user.tenant_id),
+                    execution_plan_id=item["execution_plan_id"],
+                )
+                if water:
+                    item["water_reservation"] = water
+    out += await _account_for_held_water(user, openings, current=current, tried=tried, now=now)
+    return out
+
+
+async def _account_for_held_water(
+    user, openings: list[Any], *, current: _Pass, tried: dict[str, int], now: datetime
+) -> list[dict[str, Any]]:
+    """Return the water of commands that were never sent, and name every other one still held.
+
+    decision-service is asked only about openings actuator-service has no record of, the longest
+    untried first, as long as the pass lasts and it answers.
+    """
+    from api.irrigation_automatic_reservation import held_reason, return_unsent_water
+
+    tenant_id = str(user.tenant_id)
+    out: list[dict[str, Any]] = []
+    for row in sorted(openings, key=lambda r: tried.get(r["authorization_id"], 0)):
+        state: dict[str, Any] | str | None = None
+        if row["delivery_state"] is None:
+            if current.over():
+                current.deferred += 1
+                continue
+            try:
+                if current.owner_down:
+                    raise _Unsettleable(current.owner_down)
+                tried[row["authorization_id"]] = next(_TRY_NUMBER)
+                state = await _plan_state_in_pass(
+                    current, row["execution_plan_id"], tenant_id=tenant_id
+                )
+                if await return_unsent_water(
+                    user,
+                    authorization_id=row["authorization_id"],
+                    plan_id=row["execution_plan_id"],
+                    state=state,
+                    now=now,
+                ):
+                    continue
+            except _Unsettleable as exc:
+                state = str(exc)
+            except Exception as exc:  # noqa: BLE001 — it stays held; the rest go on
+                _logger.exception("held water of %s could not be decided", row["authorization_id"])
+                state = f"SETTLEMENT_ERROR:{type(exc).__name__}"
+        reason = held_reason(row, state, now=now)
+        if reason is None:
+            continue
+        out.append(
+            {
+                "execution_plan_id": row["execution_plan_id"],
+                "command_id": row["command_id"],
+                "dispatch_authorization_id": row["authorization_id"],
+                "field_id": row["field_id"],
+                "held_since": row["held_since"].isoformat(),
+                "outcome": "held",
+                "reasons": [reason],
+                "water_reservation": {
+                    "status": "held_opening_not_settled",
+                    "aquifer_reservation_id": str(row["reservation_id"]),
+                    "state": row["state"],
+                    "reservation_held": True,
+                    "flags": ["AQUIFER_SETTLEMENT_REQUIRED"],
+                },
+            }
+        )
     return out
 
 
@@ -2410,6 +2526,7 @@ async def run_settlement_sweep(jobs_pool, *, now: datetime | None = None) -> dic
         "settled": 0,
         "waiting": 0,
         "unsettled": 0,
+        "held": 0,
         "deferred": 0,
         "tenants_failed": 0,
         "tenants_deferred": 0,
@@ -2450,19 +2567,22 @@ async def run_settlement_sweep(jobs_pool, *, now: datetime | None = None) -> dic
         for item in outcomes:
             outcome = item["outcome"]
             counts[outcome] += 1
-            if outcome == "unsettled":
+            if outcome in ("unsettled", "held"):
                 rec.mark_errored(item["execution_plan_id"], "; ".join(item["reasons"]))
             elif outcome == "waiting":
                 rec.mark_skipped()
             else:
                 rec.mark_evaluated()
-            if _changed(f"{tenant_id}:{item['command_id']}", item, seen):
+            key = item.get("dispatch_authorization_id") or item["command_id"]
+            if _changed(f"{tenant_id}:{key}", item, seen):
                 news = True
+                water = item.get("water_reservation") or {}
                 loud = (
-                    outcome == "unsettled"
+                    outcome in ("unsettled", "held")
                     or item.get("overrun_m3")
                     or item.get("late_evidence")
                     or (outcome == "settled" and item["reasons"])
+                    or water.get("flags")
                 )
                 _logger.log(
                     logging.WARNING if loud else logging.INFO,

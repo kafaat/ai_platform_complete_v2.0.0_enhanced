@@ -107,8 +107,11 @@ _PERSONS_BALANCE = f"({_STATES_BALANCE} AND {_WORKER_DAY})"
 #
 # created_at is when that balance was stated: water that ended before it is in the figure. The
 # same figure sent again (an outbox does that) is not a new statement, so it does not move the
-# time. On a day without a person's balance created_at is, in the same way, when a person stated
-# the day's total.
+# time. With a note in ``decision`` other than the stored one it is: that is how a person confirms
+# a figure that did not change, and an outbox repeats the note too. Put the time in the note: one
+# that was sent before may come from an outbox. An empty note does not erase the stored one while
+# the figure stays: without it, the first entry sent again would look like a new one. On a day
+# without a person's balance created_at is, in the same way, when a person stated the day's total.
 #
 # Water reported onto the day afterwards is not in it, and has no time: the figure stays, and
 # irrigation_reported_by names who reported it. On a person's day that column says only this, and
@@ -116,7 +119,14 @@ _PERSONS_BALANCE = f"({_STATES_BALANCE} AND {_WORKER_DAY})"
 # total no higher than the stored one is the same water sent again.
 _NEW_BALANCE = (
     f"({_STATES_BALANCE} AND ({_WORKER_DAY}"
-    " OR EXCLUDED.depletion_mm IS DISTINCT FROM water_ledger.depletion_mm))"
+    " OR EXCLUDED.depletion_mm IS DISTINCT FROM water_ledger.depletion_mm"
+    " OR 'decision' = ANY($17::text[]) AND EXCLUDED.decision IS NOT NULL"
+    " AND EXCLUDED.decision IS DISTINCT FROM water_ledger.decision))"
+)
+_KEEPS_NOTE = (
+    f"(NOT {_WORKER_DAY} AND water_ledger.depletion_mm IS NOT NULL AND EXCLUDED.decision IS NULL"
+    " AND NOT ('depletion_mm' = ANY($17::text[])"
+    " AND EXCLUDED.depletion_mm IS DISTINCT FROM water_ledger.depletion_mm))"
 )
 _NEW_TOTAL = (
     f"(({_WORKER_DAY} OR water_ledger.depletion_mm IS NULL)"
@@ -162,7 +172,8 @@ LEDGER_UPSERT_SQL = (
     " deficit_mm = CASE WHEN 'deficit_mm' = ANY($17::text[]) THEN EXCLUDED.deficit_mm"
     f" WHEN {_PERSONS_BALANCE} THEN NULL ELSE water_ledger.deficit_mm END,"
     " stage = CASE WHEN 'stage' = ANY($17::text[]) THEN EXCLUDED.stage ELSE water_ledger.stage END,"
-    " decision = CASE WHEN 'decision' = ANY($17::text[]) THEN EXCLUDED.decision"
+    f" decision = CASE WHEN {_KEEPS_NOTE} THEN water_ledger.decision"
+    " WHEN 'decision' = ANY($17::text[]) THEN EXCLUDED.decision"
     f" WHEN {_PERSONS_BALANCE} THEN NULL ELSE water_ledger.decision END,"
     " confidence = CASE WHEN 'confidence' = ANY($17::text[]) THEN EXCLUDED.confidence"
     f" WHEN {_PERSONS_BALANCE} THEN NULL ELSE water_ledger.confidence END,"

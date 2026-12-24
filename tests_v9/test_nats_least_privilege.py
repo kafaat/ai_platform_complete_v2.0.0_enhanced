@@ -713,10 +713,9 @@ def test_the_actuator_subject_is_a_notice_not_a_command_and_nobody_may_consume_i
 
 
 def _relay_durables() -> list[str]:
-    relay = _platform_import("irrigation_dispatch_relay")
     worker = _platform_import("irrigation_dispatch_relay_worker")
     return [
-        worker.durable_for_subject(f"sahool.events.{e}") for e in relay.SUPPORTED_DISPATCH_EVENTS
+        worker.durable_for_subject(f"sahool.events.{e}") for e in worker.SUPPORTED_DISPATCH_EVENTS
     ]
 
 

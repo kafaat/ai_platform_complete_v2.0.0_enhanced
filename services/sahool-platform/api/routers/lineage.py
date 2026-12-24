@@ -17,7 +17,8 @@ from fastapi import APIRouter, Depends
 
 # LineageAssembler تُستورَد مباشرةً من وحدتها الحقيقيّة (نفس الرمز الذي كان main
 # يستورده) لإزالة F401 من main بعد نقل هذه الدالّة.
-from api.data_lineage import LineageAssembler
+from api.data_lineage import EntityLineage, LineageAssembler
+from api.farm_scope import history_visible
 from api.platform_runtime import get_current_user, get_pool, tenant_connection
 
 router = APIRouter()
@@ -36,6 +37,8 @@ async def entity_lineage(
     async with tenant_connection(user) as conn:
         assembler = LineageAssembler(get_pool(), conn=conn)
         result = await assembler.get_entity_lineage(entity_type, entity_id, limit=limit)
+    if not await history_visible(user, entity_type, entity_id, commands=True):
+        result = EntityLineage(entity_type, entity_id, 0, None, None, [])  # an unknown entity's
     return {
         "entity_type": result.entity_type,
         "entity_id": result.entity_id,
