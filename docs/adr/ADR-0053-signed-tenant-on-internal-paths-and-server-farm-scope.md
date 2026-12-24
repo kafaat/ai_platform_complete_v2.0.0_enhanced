@@ -280,7 +280,9 @@ candidate whose builder was only declared: the two could be one person.
   6. two readers that still show other farms to a manager are closed: `remote-sensing-workspace-bff`
      (`GET /v1/fields/{id}/remote-sensing-workspace`, a field's decisions and outcomes) and the
      dead-letter lists with their requeue routes (`/api/v1/admin/events/dead-letter`,
-     `/api/v1/admin/outbox/dead-letter`).
+     `/api/v1/admin/outbox/dead-letter`). These two are examples, not the whole list: every
+     item under "Not covered, open before the switch goes on" below must be closed or accepted by the
+     owner first. The valve routes and `DELETE` of a schedule can change another farm's data.
 
   A condition of its own, with the switch on or off: **nothing may consume `task` execution requests until
   the consumer takes the field from the decision.** decision-service compares the field of an `equipment`
