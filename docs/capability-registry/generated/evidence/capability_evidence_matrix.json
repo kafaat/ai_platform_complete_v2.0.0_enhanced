@@ -2033,11 +2033,13 @@
         "tests_v9/test_farm_book_settlement_guards_live_pg.py",
         "tests_v9/test_farm_ledger_cost_coverage_live_pg.py",
         "tests_v9/test_farm_ledger_inventory_deduction_live_pg.py",
+        "tests_v9/test_farm_scope_decisions_live_pg.py",
         "tests_v9/test_farm_water_ledger_projection_live_pg.py",
         "tests_v9/test_farmland_commissioning_owner_ids_pg.py",
         "tests_v9/test_feasibility_stored_schedule_live_pg.py",
         "tests_v9/test_ledger_scope_tuple_consistency.py",
         "tests_v9/test_server_farm_scope_live_pg.py",
+        "tests_v9/test_valve_flow_soak_records_live_pg.py",
         "tests_v9/test_weather_replay_http_live_pg.py",
         "tests_v9/test_weather_save_point_in_field_live_pg.py",
         "tests_v9/test_yield_server_features_live_pg.py"
@@ -2395,6 +2397,11 @@
           "signal": "pytest.mark.unit"
         },
         {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_farm_scope_decisions_live_pg.py",
+          "signal": "pytest.mark.integration"
+        },
+        {
           "evidence_type": "unit",
           "path": "tests_v9/test_farm_water_ledger_projection.py",
           "signal": "pytest.mark.unit"
@@ -2468,6 +2475,11 @@
           "evidence_type": "unit",
           "path": "tests_v9/test_sim_golden.py",
           "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "integration",
+          "path": "tests_v9/test_valve_flow_soak_records_live_pg.py",
+          "signal": "pytest.mark.integration"
         },
         {
           "evidence_type": "integration",
@@ -5825,7 +5837,7 @@
         "backend": true,
         "database": true,
         "documentation": true,
-        "events": false,
+        "events": true,
         "integration_tests": true,
         "mobile": false,
         "production": false,
@@ -5856,7 +5868,7 @@
           "type": "documentation"
         },
         {
-          "present": false,
+          "present": true,
           "source": "docs/capability-registry/generated/mapping/capability_mapping.json",
           "type": "events"
         },
@@ -5896,7 +5908,7 @@
           "type": "web"
         }
       ],
-      "evidence_score": 5,
+      "evidence_score": 6,
       "field_validation": {
         "evidence_level": "in_enum",
         "maturity": "in_enum",
@@ -5915,6 +5927,11 @@
       "test_evidence_attribution": [
         {
           "evidence_type": "unit",
+          "path": "services/decision-service/tests/test_automatic_irrigation_source_binding.py",
+          "signal": "pytest.mark.unit"
+        },
+        {
+          "evidence_type": "unit",
           "path": "services/decision-service/tests/test_context_source_binding.py",
           "signal": "filename:test_"
         },
@@ -5931,6 +5948,7 @@
       ],
       "title": "Field water-source binding",
       "unit_test_paths": [
+        "services/decision-service/tests/test_automatic_irrigation_source_binding.py",
         "services/decision-service/tests/test_context_source_binding.py",
         "services/decision-service/tests/test_manual_irrigation_source_binding.py"
       ]
