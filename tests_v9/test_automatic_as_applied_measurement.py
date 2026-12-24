@@ -493,6 +493,10 @@ def test_a_zero_meter_against_measured_flow_is_a_named_conflict():
     conflict = truth.measurement["conflict"]
     assert conflict is not None and conflict["relative_gap_to_meter"] is None
     assert "METER_FLOW_TIME_CONFLICT_METER_WINS" in truth.limitations
+    # The reading is kept, but it proves no zero: the run is held, not booked as 0 mm.
+    assert (truth.status, conflict["resolution"]) == ("blocked", "held")
+    assert truth.blocking_reasons == ["METER_ZERO_WHILE_FLOW_MEASURED"]
+    assert aa.as_applied_truth_to_water_ledger_event(truth)["status"] == "blocked"
 
 
 def test_command_open_intervals_pair_acks_and_skip_the_own_plan():

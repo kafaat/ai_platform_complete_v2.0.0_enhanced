@@ -227,6 +227,12 @@ class World(Live):
             await self.admin.execute(
                 f'DROP OWNED BY "{self.jobs_role}"; DROP ROLE "{self.jobs_role}"'
             )
+            for table in (
+                "irrigation_manual_ledger_reconciliations",
+                "irrigation_manual_executions",
+                "canonical_irrigation_capability_graphs",
+            ):
+                await self._planted(f"DELETE FROM {table} WHERE tenant_id = $1::uuid", self.tenant)
         finally:
             await super().__aexit__(*exc)
 
@@ -426,6 +432,113 @@ class World(Live):
     async def metered(self, first: dt.datetime, last: dt.datetime, m3: float):
         await self.reading("water_meter_total", 1000.0, "m3", first)
         await self.reading("water_meter_total", 1000.0 + m3, "m3", last)
+
+    # ── rows of other owners ──
+    async def second_valve(self) -> str:
+        valve = f"{self.actuator}-b"
+        await self.add_device(valve, "actuator", self.tenant, self.field_id)
+        await self.admin.execute(
+            "UPDATE iot_devices SET status = 'online', last_seen_at = now() WHERE device_id = $1",
+            valve,
+        )
+        return valve
+
+    async def raw_command(
+        self,
+        verb: str,
+        sent: dt.datetime,
+        state: str | None,
+        acked: dt.datetime | None = None,
+        device: str | None = None,
+        *,
+        status: str = "sent",
+        triggered_by: str = "manual",
+    ) -> str:
+        """A command on the wire as actuator-service logs it; ``state`` None is untracked."""
+        command_id = None if state is None else f"raw-{uuid.uuid4().hex}"
+        log_id = await self.admin.fetchval(
+            "INSERT INTO device_commands_log (tenant_id, device_id, command, status, triggered_by,"
+            " command_id, delivery_state, sent_at, queued_at, published_at, ack_deadline)"
+            " VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10,"
+            " $9::timestamptz + interval '2 minutes') RETURNING log_id",
+            self.tenant,
+            device or self.actuator,
+            verb,
+            status,
+            triggered_by,
+            command_id,
+            state and ("queued" if state == "queued" else "published"),
+            sent,
+            state and sent,
+            sent if state and state != "queued" else None,
+        )
+        if state in ("device_acked", "expired"):
+            await self.admin.execute(
+                "UPDATE device_commands_log SET delivery_state = $2::text, device_acked_at = $3,"
+                " expired_at = CASE WHEN $2::text = 'expired' THEN now() END WHERE log_id = $1",
+                log_id,
+                state,
+                acked,
+            )
+        return command_id
+
+    async def _planted(self, sql: str, *args):
+        """A row whose owner's assets are not built here: inserted past the foreign keys."""
+        async with self.admin.transaction():
+            await self.admin.execute("SET LOCAL session_replication_role = replica")
+            await self.admin.execute(sql, *args)
+
+    async def capability(self, flow_lps: float, created: dt.datetime | None = None) -> str:
+        digest = uuid.uuid4().hex * 2
+        await self._planted(
+            "INSERT INTO canonical_irrigation_capability_graphs (capability_id, tenant_id,"
+            " project_id, field_id, season_id, well_id, pump_id, machine_id, controller_id,"
+            " energy_system_id, status, maximum_flow_lps, maximum_daily_depth_mm,"
+            " maximum_safe_depth_mm_event, terminal_pressure_bar, capability_digest, payload,"
+            " created_at) SELECT $1::text, $2::uuid, g, $3, $4, g, g, g, g, g, 'verified', $5, 10,"
+            " 10, 2, $6, '{}', $7 FROM gen_random_uuid() g",
+            f"cap-{digest[:12]}",
+            self.tenant,
+            self.field_id,
+            self.season_id,
+            flow_lps,
+            digest,
+            created or _ago(24 * 60),
+        )
+        return digest
+
+    async def manual(self, started: dt.datetime, stopped: dt.datetime, state: str):
+        """A manual execution as its confirm, verify and reconcile routes leave it."""
+        execution_id, digest = str(uuid.uuid4()), uuid.uuid4().hex * 2
+        await self._planted(
+            "INSERT INTO irrigation_manual_executions (execution_id, tenant_id, field_id, season_id,"
+            " system_id, recommendation_id, recommendation_digest, execution_mode, state,"
+            " target_depth_mm, target_volume_m3, valid_from, valid_until, started_at, stopped_at,"
+            " idempotency_key, created_by) VALUES ($1::uuid, $2::uuid, $3, $4, 's', 'r', $5,"
+            " 'manual_measured', $6, 5, 100, $7, $8, $7, $8, gen_random_uuid()::text, 'person')",
+            execution_id,
+            self.tenant,
+            self.field_id,
+            self.season_id,
+            digest,
+            state,
+            started,
+            stopped,
+        )
+        if state == "reconciled":
+            await self._planted(
+                "INSERT INTO irrigation_manual_ledger_reconciliations (tenant_id, execution_id,"
+                " field_id, season_id, ledger_date, applied_depth_mm, applied_volume_m3,"
+                " as_applied_digest, verification_digest, ledger_event_digest, payload,"
+                " reconciled_by) VALUES ($1::uuid, $2::uuid, $3, $4, $5, 5, 100, $6, $6, $6, '{}',"
+                " 'person')",
+                self.tenant,
+                execution_id,
+                self.field_id,
+                self.season_id,
+                _today(),
+                digest,
+            )
 
     # ── the platform's own scheduled job ──
     async def tick(self) -> dict:
@@ -999,3 +1112,478 @@ async def test_missing_capability_and_commissioning_evidence_is_named(world):
     await world.metered(_ago(62), _ago(38), 90.0)
     item = _one(await world.sweep(), open_req)
     assert item["evidence_not_on_record"] == ["CAPABILITY_GRAPH", "COMMISSIONING_CERTIFICATE"]
+
+
+# ── a run's end, when another CLOSE may have acted ──────────────────────────────────────────
+async def _flow(world, opened: dt.datetime, minutes: int = 20):
+    for step in range(minutes + 1):
+        await world.reading("water_flow_rate", 30.0, "m3/h", opened + step * MIN)
+
+
+_UNCERTAIN = {
+    # state, sent and acked in minutes after the OPEN's ack
+    "sent_before_confirmed_during": ("device_acked", -1, 4),
+    "untracked": (None, 4, None),
+    "untracked_sent_just_before": (None, -1, None),
+    "queued": ("queued", 5, None),
+    "expired": ("expired", 5, None),
+    "published": ("published", 5, None),
+    "published_just_before": ("published", -1, None),
+}
+
+
+@pytest.mark.parametrize("metered", [False, True], ids=["flow_only", "metered"])
+@pytest.mark.parametrize("case", list(_UNCERTAIN))
+async def test_another_close_that_may_have_acted_never_books_flow_times_time(world, case, metered):
+    state, sent, acked = _UNCERTAIN[case]
+    opened = _ago(60)
+    open_req, _ = await world.irrigate(opened)
+    await world.raw_command("close", opened + sent * MIN, state, acked and opened + acked * MIN)
+    await _flow(world, opened)
+    if metered:
+        await world.metered(opened - 2 * MIN, opened + 22 * MIN, 4.0)
+    item = _one(await world.sweep(), open_req)
+    reason = (
+        "ANOTHER_CLOSE_CONFIRMED_DURING_THE_RUN"
+        if state == "device_acked"
+        else "EARLIER_CLOSE_UNCONFIRMED"
+    )
+    assert reason in item["reasons"], item
+    assert [b["m3"] for b in await world.booked(open_req)] == ([4.0] if metered else [])
+
+
+@pytest.mark.parametrize(
+    ("state", "sent", "acked", "status"),
+    [
+        (None, 4, None, "failed"),
+        (None, 4, None, "blocked"),
+        ("device_acked", -2, -1, "published"),
+        ("published", -60, None, "published"),
+        ("published", 19.8, None, "published"),
+    ],
+    ids=["never_sent", "refused", "acted_before", "long_before", "repeated_at_the_end"],
+)
+async def test_a_close_that_cannot_have_shortened_the_run_keeps_flow(
+    world, state, sent, acked, status
+):
+    opened = _ago(60)
+    open_req, _ = await world.irrigate(opened)
+    await world.raw_command(
+        "close", opened + sent * MIN, state, acked and opened + acked * MIN, status=status
+    )
+    await _flow(world, opened)
+    assert _one(await world.sweep(), open_req)["volume_quality"] == "derived_flow_time"
+
+
+async def test_a_close_of_another_valve_does_not_end_the_run(world):
+    valve = await world.second_valve()
+    opened = _ago(100)
+    open_req = await world.act("open", opened)
+    await world.raw_command("close", opened + 5 * MIN, "device_acked", opened + 5 * MIN, valve)
+    await world.metered(opened - 2 * MIN, opened + 7 * MIN, 9.0)
+    item = _one(await world.sweep(), open_req)
+    assert item["reasons"][0] == "NO_DEVICE_CONFIRMED_CLOSE", item
+
+
+@pytest.mark.parametrize(("over_seconds", "booked"), [(20, True), (60, False)])
+async def test_the_valve_s_timer_may_be_overshot_by_five_percent(world, over_seconds, booked):
+    opened = _ago(60)
+    open_req = await world.act("open", opened, duration=600)
+    await world.act("close", opened + 10 * MIN + dt.timedelta(seconds=over_seconds))
+    await _flow(world, opened, 11)
+    item = _one(await world.sweep(), open_req)
+    assert ("CLOSE_AFTER_DEVICE_TIMER" not in item["reasons"]) is booked, item
+    assert bool(await world.booked(open_req)) is booked
+
+
+# ── what the evidence cannot support ────────────────────────────────────────────────────────
+@pytest.mark.parametrize(("m3", "held"), [(66.0, False), (72.0, True), (5000.0, True)])
+async def test_more_water_than_the_hardware_delivers_is_held(world, caplog, m3, held):
+    """50 L/s for 20 minutes is 60 m3; 15 % above that is still booked."""
+    await world.capability(50.0)
+    open_req, _ = await world.irrigate(_ago(60))
+    await world.metered(_ago(62), _ago(38), m3)
+    with caplog.at_level("WARNING"):
+        await world.tick()
+    assert [b["m3"] for b in await world.booked(open_req)] == ([] if held else [m3])
+    assert await world.rows("as_applied_irrigation_observations", open_req) == 2
+    named = [r for r in caplog.records if "VOLUME_EXCEEDS_HARDWARE_FLOW_LIMIT" in r.getMessage()]
+    assert bool(named) is held
+    if held:
+        assert await world.ledger_on(_today()) == 0.0
+        assert await world.next_decision_status() == "volume_untracked"
+
+
+@pytest.mark.parametrize("flow", [None, 0.0], ids=["no_graph", "blocked_graph"])
+async def test_a_missing_hardware_limit_is_named_not_invented(world, flow):
+    if flow is not None:
+        await world.capability(flow)
+    open_req, _ = await world.irrigate(_ago(60))
+    await world.metered(_ago(62), _ago(38), 90.0)
+    item = _one(await world.sweep(), open_req)
+    assert (item["outcome"], item["reasons"]) == (
+        "settled",
+        ["HARDWARE_FLOW_LIMIT_NOT_ON_RECORD"],
+    )
+
+
+async def test_the_capability_is_the_one_on_record_at_authorization(world):
+    digest = await world.capability(50.0, created=_ago(24 * 60))
+    await world.capability(5000.0, created=_ago(-24 * 60))
+    open_req, _ = await world.irrigate(_ago(60))
+    await world.metered(_ago(62), _ago(38), 5000.0)
+    item = _one(await world.sweep(), open_req)
+    assert "VOLUME_EXCEEDS_HARDWARE_FLOW_LIMIT" in item["reasons"], item
+    assert digest == await world.admin.fetchval(
+        "SELECT irrigation_capability_digest FROM as_applied_irrigation_runs"
+        " WHERE execution_plan_id = $1",
+        open_req["plan_id"],
+    )
+
+
+async def test_a_meter_stuck_at_zero_while_flow_runs_is_no_proven_zero(world):
+    opened = _ago(60)
+    open_req, _ = await world.irrigate(opened)
+    await _flow(world, opened)
+    await world.metered(opened - 2 * MIN, opened + 22 * MIN, 0.0)
+    item = _one(await world.sweep(), open_req)
+    assert item["outcome"] == "unsettled", item
+    assert "METER_ZERO_WHILE_FLOW_MEASURED" in item["reasons"], item
+    assert await world.booked(open_req) == []
+    assert await world.next_decision_status() == "volume_untracked"
+
+
+async def test_a_meter_that_disagrees_with_flow_is_booked_and_the_conflict_reported(world, caplog):
+    opened = _ago(60)
+    open_req, _ = await world.irrigate(opened)
+    await _flow(world, opened)  # 10 m3
+    await world.metered(opened - 2 * MIN, opened + 22 * MIN, 20.0)
+    with caplog.at_level("WARNING"):
+        await world.tick()
+    assert [b["m3"] for b in await world.booked(open_req)] == [20.0]
+    assert any("METER_FLOW_TIME_CONFLICT_METER_WINS" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize(("apart", "held"), [(5, True), (60, False)])
+async def test_a_meter_moved_to_another_valve_does_not_book_the_shared_water_twice(
+    world, apart, held
+):
+    valve = await world.second_valve()
+    opened = _ago(150)
+    first, _ = await world.irrigate(opened)
+    second, _ = await world.irrigate(opened + apart * MIN, device=valve)
+    for minute, total in ((-2, 1000.0), (3, 1010.0), (22, 1040.0), (27, 1050.0), (58, 1050.0)):
+        await world.reading("water_meter_total", total, "m3", opened + minute * MIN)
+    await world.reading("water_meter_total", 1080.0, "m3", opened + 82 * MIN)
+    assert _one(await world.sweep(), first)["applied_volume_m3"] == 40.0
+    await world.admin.execute(
+        "UPDATE iot_devices SET metadata = jsonb_build_object('measures_actuator', $2::text)"
+        " WHERE device_id = $1",
+        world.meter,
+        valve,
+    )
+    item = _one(await world.sweep(), second)
+    assert ("METER_SHARED_WITH_OVERLAPPING_VALVE" in item["reasons"]) is held, item
+    assert [b["m3"] for b in await world.booked(second)] == ([] if held else [30.0])
+
+
+@pytest.mark.parametrize("same", [True, False], ids=["one_meter", "two_meters"])
+async def test_one_meter_registered_for_two_valves_books_neither(world, same):
+    valve = await world.second_valve()
+    twin = f"{world.meter}-b"
+    await world.add_device(twin, "water_meter", world.tenant, world.field_id, valve)
+    opened = _ago(60)
+    first, _ = await world.irrigate(opened)
+    second, _ = await world.irrigate(opened + 1 * MIN, device=valve)
+    for minute, total in ((-2, 1000.0), (24, 1090.0)):
+        for device, offset in ((world.meter, 0.0), (twin, 0.0 if same else 7.0)):
+            await world.reading(
+                "water_meter_total", total + offset, "m3", opened + minute * MIN, device
+            )
+    items = await world.sweep()
+    for req in (first, second):
+        assert ("METER_SHARED_WITH_OVERLAPPING_VALVE" in _one(items, req)["reasons"]) is same
+        assert [b["m3"] for b in await world.booked(req)] == ([] if same else [90.0])
+
+
+# ── a person's irrigation of the same field at the same time ────────────────────────────────
+@pytest.mark.parametrize(
+    ("state", "start", "stop", "held"),
+    [
+        ("verified", 5, 25, True),
+        ("reconciled", -10, 5, True),
+        ("confirmed", 5, 25, False),
+        ("reconciled", 21, 40, False),
+        ("reconciled", -30, -1, False),
+    ],
+)
+async def test_a_verified_manual_irrigation_of_the_same_time_holds_the_run(
+    world, state, start, stop, held
+):
+    opened = _ago(60)
+    await world.manual(opened + start * MIN, opened + stop * MIN, state)
+    open_req, _ = await world.irrigate(opened)
+    await world.metered(opened - 2 * MIN, opened + 22 * MIN, 90.0)
+    item = _one(await world.sweep(), open_req)
+    assert ("MANUAL_IRRIGATION_VERIFIED_FOR_SAME_WINDOW" in item["reasons"]) is held, item
+    assert [b["m3"] for b in await world.booked(open_req)] == ([] if held else [90.0])
+
+
+async def test_a_manual_booking_added_after_the_run_is_reported(world, caplog):
+    opened = _ago(60)
+    open_req, _ = await world.irrigate(opened)
+    await world.metered(opened - 2 * MIN, opened + 22 * MIN, 90.0)
+    await world.tick()
+    await world.manual(opened - 40 * MIN, opened - 30 * MIN, "reconciled")
+    assert await world.sweep() == [], "a manual irrigation at another time asks nothing"
+    await world.manual(opened, opened + 10 * MIN, "reconciled")
+    with caplog.at_level("WARNING"):
+        await world.tick()
+    assert any(
+        "MANUAL_IRRIGATION_VERIFIED_FOR_SAME_WINDOW" in r.getMessage()
+        and open_req["plan_id"] in r.getMessage()
+        for r in caplog.records
+    )
+    assert len(await world.booked(open_req)) == 1
+    assert await world.ledger_on(_today()) == pytest.approx(_gross_to_infiltrated(90.0))
+
+
+async def test_unbooked_water_waits_when_a_manual_booking_came_meanwhile(world):
+    set_efficiency = "UPDATE fields SET irrigation_efficiency_pct = $2 WHERE field_id = $1"
+    await world.admin.execute(set_efficiency, world.field_id, None)
+    opened = _ago(60)
+    open_req, _ = await world.irrigate(opened)
+    await world.metered(opened - 2 * MIN, opened + 22 * MIN, 90.0)
+    await world.sweep()
+    assert [b["status"] for b in await world.booked(open_req)] == ["persisted"]
+    await world.manual(opened, opened + 20 * MIN, "reconciled")
+    await world.admin.execute(set_efficiency, world.field_id, 80)
+    item = _one(await world.sweep(), open_req)
+    assert item["outcome"] == "unsettled", item
+    assert "MANUAL_IRRIGATION_VERIFIED_FOR_SAME_WINDOW" in item["reasons"], item
+    assert await world.ledger_on(_today()) == 0.0
+
+
+# ── one pass: what it holds, how long it takes, whom it serves ──────────────────────────────
+async def test_a_hanging_decision_service_blocks_no_other_job_and_costs_two_timeouts(
+    world, monkeypatch
+):
+    from api.scheduler import cluster_singleton
+
+    for minute in (300, 200, 100):
+        await world.irrigate(_ago(minute))
+    await world.irrigate(_ago(100), tenant=world.other)
+    asked: list[object] = []
+
+    async def hang(_reader, writer):
+        asked.append(writer)
+        await asyncio.sleep(120)
+
+    server = await asyncio.start_server(hang, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    monkeypatch.setenv("DECISION_SERVICE_URL", f"http://127.0.0.1:{port}")
+    monkeypatch.setattr(world.rt, "PLAN_STATE_SECONDS", 1.0, raising=False)
+    began = time.monotonic()
+    sweep = asyncio.create_task(world.tick())
+    try:
+        while not asked:
+            await asyncio.sleep(0.02)
+            assert time.monotonic() - began < 10
+        ran = asyncio.Event()
+
+        async def other_job():
+            ran.set()
+
+        job = cluster_singleton(other_job, task_name="another", pool_getter=lambda: world.jobs_pool)
+        await asyncio.wait_for(job(), 0.7)
+        assert ran.is_set()
+        assert world.jobs_pool.get_idle_size() == world.jobs_pool.get_size()
+        await asyncio.wait_for(sweep, 6)
+        assert len(asked) == 2, "the outage was paid for again"
+    finally:
+        sweep.cancel()
+        for writer in asked:
+            writer.close()
+        server.close()
+
+
+async def test_one_unanswered_plan_is_not_an_outage(world, monkeypatch):
+    good, _ = await world.irrigate(_ago(150))
+    await world.metered(_ago(152), _ago(128), 40.0)
+    bad, _ = await world.irrigate(_ago(60))
+    oldest, _ = await world.irrigate(_ago(350))
+    worse, _ = await world.irrigate(_ago(250))
+    real = world.rt._read_plan_state
+
+    async def read(plan_id, *, tenant_id):
+        if plan_id in (bad["plan_id"], worse["plan_id"]):
+            raise world.rt._Unsettleable("PLAN_STATE_UNAVAILABLE:503")
+        return await real(plan_id, tenant_id=tenant_id)
+
+    monkeypatch.setattr(world.rt, "_read_plan_state", read)
+    items = await world.sweep()
+    for req in (bad, worse):
+        assert _one(items, req)["reasons"] == ["PLAN_STATE_UNAVAILABLE:503"]
+    assert _one(items, good)["outcome"] == "settled"
+    assert "AS_APPLIED_TRUTH_NOT_LEDGER_ELIGIBLE" in _one(items, oldest)["reasons"], "was read"
+
+
+async def test_a_pass_that_runs_out_of_time_leaves_the_rest_to_the_next(world, monkeypatch):
+    runs = [(await world.irrigate(_ago(m)))[0] for m in (150, 60)]
+    theirs, _ = await world.irrigate(_ago(60), tenant=world.other)
+    await world.metered(_ago(152), _ago(128), 40.0)
+    await world.reading("water_meter_total", 1040.0, "m3", _ago(62))
+    await world.reading("water_meter_total", 1100.0, "m3", _ago(38))
+    real = world.rt.settle_dispatched_command
+    seen: list[str] = []
+
+    async def slow(user, command, **kw):
+        seen.append(command["command_id"])
+        await asyncio.sleep(0.6)
+        return await real(user, command, **kw)
+
+    monkeypatch.setattr(world.rt, "settle_dispatched_command", slow)
+    monkeypatch.setattr(world.rt, "SETTLEMENT_PASS_SECONDS", 0.5, raising=False)
+    order = sorted([world.tenant, world.other])
+    monkeypatch.setattr(world.rt, "_FIRST_TENANT", order.index(world.tenant), raising=False)
+    first = await world.rt.run_settlement_sweep(world.jobs_pool)
+    assert (first["settled"], first["deferred"], first["tenants_deferred"]) == (1, 1, 1), first
+    assert seen == [runs[1]["command_id"]], "the newest run goes first"
+    await world.rt.run_settlement_sweep(world.jobs_pool)
+    assert seen[1:] == [theirs["command_id"]], "the tenant left out is not the next one served"
+    await world.rt.run_settlement_sweep(world.jobs_pool)
+    assert [len(await world.booked(r)) for r in runs] == [1, 1]
+
+
+async def test_a_run_that_hangs_is_cut_off_and_named(world, monkeypatch):
+    good, _ = await world.irrigate(_ago(150))
+    await world.metered(_ago(152), _ago(128), 40.0)
+    stuck, _ = await world.irrigate(_ago(60))
+    real = world.rt.settle_dispatched_command
+
+    async def hangs(user, command, **kw):
+        if command["command_id"] == stuck["command_id"]:
+            await asyncio.sleep(30)
+        return await real(user, command, **kw)
+
+    monkeypatch.setattr(world.rt, "settle_dispatched_command", hangs)
+    monkeypatch.setattr(world.rt, "SETTLEMENT_RUN_SECONDS", 1.0, raising=False)
+    items = await asyncio.wait_for(world.sweep(), 10)
+    assert _one(items, stuck)["reasons"] == ["SETTLEMENT_ERROR:TimeoutError"]
+    assert _one(items, good)["outcome"] == "settled"
+
+
+async def test_refused_runs_take_turns_and_never_hold_back_a_new_one(world, monkeypatch):
+    monkeypatch.setattr(world.rt, "SETTLEMENT_RUNS_PER_TENANT", 2, raising=False)
+    refused = {
+        await world.raw_command(
+            "open", _ago(m), "device_acked", _ago(m), triggered_by="decision_dispatch"
+        )
+        for m in (31, 32, 33, 34, 35)
+    }
+    seen: list[str] = []
+    for _ in range(3):
+        items = await world.sweep()
+        assert len(items) <= 2, "the pass is not bounded"
+        seen += [i["command_id"] for i in items]
+    assert set(seen) == refused
+    # Older than all of them, and new to the sweep: a late ack.
+    late, _ = await world.irrigate(_ago(150))
+    await world.metered(_ago(152), _ago(128), 40.0)
+    assert _one(await world.sweep(), late)["outcome"] == "settled"
+    seen = [i["command_id"] for _ in range(3) for i in await world.sweep()]
+    assert set(seen) == refused, "a refused run is forgotten"
+
+
+async def test_the_search_for_work_reads_the_command_table_by_index(world):
+    from api.platform_runtime import tenant_connection
+
+    await world.admin.execute(
+        "INSERT INTO device_commands_log (tenant_id, device_id, command, status, triggered_by,"
+        " command_id, delivery_state, queued_at, published_at, ack_deadline, sent_at)"
+        " SELECT $1::uuid, $2::text || CASE n % 40 WHEN 0 THEN '' ELSE '-' || n % 40 END, 'open', 'sent', 'rule',"
+        " $2::text || n, 'published', t, t, t, t"
+        " FROM generate_series(200, 20200) n, LATERAL (SELECT now() - n * interval '1 hour') h(t)",
+        world.tenant,
+        world.actuator,
+    )
+    await world.admin.execute("ANALYZE device_commands_log")
+    async with tenant_connection(world._user()) as conn:
+        plan = await conn.fetch(
+            "EXPLAIN " + world.rt._UNSETTLED_DISPATCHES_SQL,
+            "decision_dispatch",
+            ["open"],
+            _ago(7 * 24 * 60),
+            10,
+            4200.0,
+        )
+    text = "\n".join(r[0] for r in plan)
+    assert "idx_devcmd_device" in text, text
+    assert "Seq Scan on device_commands_log" not in text, text
+
+
+async def test_unbooked_water_has_no_age_limit_and_other_old_runs_do(world):
+    await world.admin.execute(
+        "UPDATE fields SET irrigation_efficiency_pct = NULL WHERE field_id = $1", world.field_id
+    )
+    opened = _ago(10 * 24 * 60)
+    open_req, _ = await world.irrigate(opened)
+    await world.metered(opened - 2 * MIN, opened + 22 * MIN, 90.0)
+    unread, _ = await world.irrigate(opened - 90 * MIN)
+    await world.sweep(now=opened + 60 * MIN)
+    assert [b["status"] for b in await world.booked(open_req)] == ["persisted"]
+    await world.admin.execute(
+        "UPDATE fields SET irrigation_efficiency_pct = 80 WHERE field_id = $1", world.field_id
+    )
+    items = await world.sweep()
+    assert [i["command_id"] for i in items] == [open_req["command_id"]], (items, unread)
+    assert [b["status"] for b in await world.booked(open_req)] == ["reconciled"]
+
+
+async def test_only_dispatched_openings_are_swept(world):
+    await world.raw_command("open", _ago(60), "device_acked", _ago(60), triggered_by="rule")
+    assert await world.sweep() == []
+
+
+async def test_a_failing_tenant_does_not_stop_the_next(world, monkeypatch, caplog):
+    open_req, _ = await world.irrigate(_ago(60))
+    await world.metered(_ago(62), _ago(38), 90.0)
+    real = world.rt.settle_tenant_dispatches
+
+    async def fails(user, *, now=None):
+        if str(user.tenant_id) == world.other:
+            raise ConnectionResetError("this tenant's rows cannot be read")
+        return await real(user, now=now)
+
+    monkeypatch.setattr(world.rt, "settle_tenant_dispatches", fails)
+    order = sorted([world.tenant, world.other])
+    monkeypatch.setattr(world.rt, "_FIRST_TENANT", order.index(world.other), raising=False)
+    with caplog.at_level("WARNING"):
+        counts = await world.rt.run_settlement_sweep(world.jobs_pool)
+    assert (counts["tenants_failed"], counts["settled"]) == (1, 1), counts
+    assert len(await world.booked(open_req)) == 1
+    assert any(world.other in r.getMessage() for r in caplog.records)
+
+
+async def test_one_replica_runs_the_pass_and_a_claimed_period_is_not_run_again(world, monkeypatch):
+    from api import scheduler as sched
+
+    open_req, _ = await world.irrigate(_ago(60))
+    await world.metered(_ago(62), _ago(38), 90.0)
+    key = f"sahool-scheduler:{world.rt.SETTLEMENT_TASK_NAME}"
+    async with world.jobs_pool.acquire() as elsewhere:
+        await elsewhere.execute("SELECT pg_advisory_lock(hashtext($1))", key)
+        await world.tick()
+        assert await world.booked(open_req) == [], "another replica holds this task"
+        await elsewhere.execute("SELECT pg_advisory_unlock(hashtext($1))", key)
+
+    async def claimed_elsewhere(name, seconds):
+        assert (name, seconds) == (world.rt.SETTLEMENT_TASK_NAME, 300.0)
+        return False
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sched, "_claim_period", claimed_elsewhere)
+        await world.tick()
+    assert await world.booked(open_req) == [], "another replica ran this period"
+    await world.tick()
+    assert len(await world.booked(open_req)) == 1
