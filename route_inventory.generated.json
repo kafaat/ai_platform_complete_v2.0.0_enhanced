@@ -1145,6 +1145,78 @@
   },
   {
     "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 377,
+    "method": "POST",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings",
+    "function": "raise_finding"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 393,
+    "method": "GET",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings",
+    "function": "list_findings"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 435,
+    "method": "GET",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}",
+    "function": "read_finding"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_corrective_findings.py",
+    "line": 450,
+    "method": "POST",
+    "path": "/internal/field-tasks/fields/{field_id}/corrective-findings/{finding_id}/actions",
+    "function": "act_on_finding"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 465,
+    "method": "POST",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets",
+    "function": "register_asset"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 478,
+    "method": "GET",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets",
+    "function": "list_assets"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 521,
+    "method": "GET",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets/{asset_id}",
+    "function": "read_asset"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 536,
+    "method": "POST",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets/{asset_id}/revisions",
+    "function": "revise_asset"
+  },
+  {
+    "service": "field-management-service",
+    "file": "services/field-management-service/fm_farm_assets.py",
+    "line": 552,
+    "method": "POST",
+    "path": "/internal/field-tasks/farms/{farm_id}/assets/{asset_id}/as-built",
+    "function": "record_as_built"
+  },
+  {
+    "service": "field-management-service",
     "file": "services/field-management-service/fm_scouting_drafts.py",
     "line": 348,
     "method": "POST",
@@ -1338,7 +1410,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 241,
+    "line": 261,
     "method": "GET",
     "path": "/healthz",
     "function": "healthz"
@@ -1346,7 +1418,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 246,
+    "line": 266,
     "method": "GET",
     "path": "/health",
     "function": "legacy_health"
@@ -1354,7 +1426,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 251,
+    "line": 271,
     "method": "GET",
     "path": "/readyz",
     "function": "readyz"
@@ -1362,7 +1434,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 293,
+    "line": 313,
     "method": "GET",
     "path": "/contract",
     "function": "contract"
@@ -1370,7 +1442,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 317,
+    "line": 337,
     "method": "GET",
     "path": "/",
     "function": "root"
@@ -1378,7 +1450,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 326,
+    "line": 346,
     "method": "GET",
     "path": "/internal/fields/{field_id}",
     "function": "internal_get_field"
@@ -1386,7 +1458,7 @@
   {
     "service": "field-management-service",
     "file": "services/field-management-service/main.py",
-    "line": 358,
+    "line": 378,
     "method": "GET",
     "path": "/internal/fields",
     "function": "internal_list_fields"

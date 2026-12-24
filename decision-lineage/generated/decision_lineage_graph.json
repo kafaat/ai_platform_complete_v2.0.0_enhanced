@@ -9,7 +9,7 @@
       "kind": "lineage_stage",
       "stage": "evidence",
       "order": 1,
-      "evidence_count": 998,
+      "evidence_count": 1006,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -120,6 +120,7 @@
         "migrations/v312_water_quality_sample_ions.sql",
         "migrations/v316_automatic_as_applied_producer.down.sql",
         "migrations/v316_automatic_as_applied_producer.sql",
+        "migrations/v320_corrective_findings_assets_as_built.sql",
         "migrations/v78_decision_record.sql",
         "migrations/v79_outcome_record.sql",
         "migrations/v86_calibration_evidence_trigger.sql",
@@ -134,6 +135,7 @@
         "services/agriai-engine/request_guard.py",
         "services/agriai-engine/tests/test_agriai_engine_static_route_smoke.py",
         "services/agriai-engine/tests/test_agronomic_context_contract.py",
+        "services/ai_agronomist/advisor_metrics.py",
         "services/ai_agronomist/advisor_request.py",
         "services/ai_agronomist/advisory_contract.py",
         "services/ai_agronomist/ai_evidence_runtime.py",
@@ -240,6 +242,10 @@
         "services/edge-inference/models/pest_detector.py",
         "services/edge-inference/sync_service.py",
         "services/edge-inference/tests/test_model_artifact_gate_endpoints.py",
+        "services/field-management-service/fm_as_built.py",
+        "services/field-management-service/fm_corrective_findings.py",
+        "services/field-management-service/fm_farm_assets.py",
+        "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_gateway.py",
         "services/field-management-service/fm_scouting_drafts.py",
         "services/field-management-service/fm_task_authority.py",
@@ -248,6 +254,7 @@
         "services/field-management-service/fm_verification_client.py",
         "services/field-management-service/fm_verification_contracts.py",
         "services/field-management-service/fm_verification_store.py",
+        "services/field-management-service/tests/test_corrective_findings_assets_unit.py",
         "services/field-management-service/tests/test_field_task_routes_unit.py",
         "services/field-management-service/tests/test_scouting_tasks_unit.py",
         "services/gis-workflow-service/bulletin_bundle.py",
@@ -895,6 +902,7 @@
         "services/supervisor-agent/answer_provenance.py",
         "services/supervisor-agent/main.py",
         "services/supervisor-agent/routers/agent.py",
+        "services/supervisor-agent/routers/agriai.py",
         "services/supervisor-agent/server_facts.py",
         "services/supervisor-agent/skills/advisory_skill.py",
         "services/supervisor-agent/skills/crop_model_skill.py",
@@ -1047,7 +1055,7 @@
       "kind": "lineage_stage",
       "stage": "candidate",
       "order": 2,
-      "evidence_count": 653,
+      "evidence_count": 654,
       "owners": [
         "agriai-engine",
         "ai_agronomist",
@@ -1658,6 +1666,7 @@
         "services/soil-service/test_soil_salinity_screening.py",
         "services/soil-service/test_soil_sensor_calibration_live_pg.py",
         "services/supervisor-agent/main.py",
+        "services/supervisor-agent/routers/agriai.py",
         "services/supervisor-agent/skills/advisory_skill.py",
         "services/supervisor-agent/skills/crop_model_skill.py",
         "services/supervisor-agent/skills/remote_sensing_skill.py",
@@ -2007,7 +2016,7 @@
       "kind": "lineage_stage",
       "stage": "review",
       "order": 4,
-      "evidence_count": 515,
+      "evidence_count": 521,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2091,6 +2100,8 @@
         "migrations/v306_scouting_draft_replay_receipts.sql",
         "migrations/v307_r27_owner_write_functions.down.sql",
         "migrations/v307_r27_owner_write_functions.sql",
+        "migrations/v320_corrective_findings_assets_as_built.down.sql",
+        "migrations/v320_corrective_findings_assets_as_built.sql",
         "migrations/v50_soil_lab_tests.sql",
         "migrations/v51_review_round2_fixes.sql",
         "migrations/v53_field_state_projection.sql",
@@ -2176,6 +2187,9 @@
         "services/decision-service/tests/test_wx11_6_registry_activation_boundary.py",
         "services/edge-inference/main.py",
         "services/edge-inference/tests/test_model_artifact_gate_endpoints.py",
+        "services/field-management-service/fm_corrective_findings.py",
+        "services/field-management-service/fm_farm_assets.py",
+        "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_gateway.py",
         "services/field-management-service/fm_scouting_drafts.py",
         "services/field-management-service/fm_task_inspection.py",
@@ -2183,6 +2197,7 @@
         "services/field-management-service/fm_verification_contracts.py",
         "services/field-management-service/fm_verification_store.py",
         "services/field-management-service/main.py",
+        "services/field-management-service/tests/test_corrective_findings_assets_unit.py",
         "services/field-management-service/tests/test_field_task_routes_unit.py",
         "services/field-management-service/tests/test_scouting_tasks_unit.py",
         "services/guardrails-engine/human_in_loop.py",
@@ -2637,7 +2652,7 @@
       "kind": "lineage_stage",
       "stage": "authorization",
       "order": 6,
-      "evidence_count": 334,
+      "evidence_count": 335,
       "owners": [
         "actuator-service",
         "ai_agronomist",
@@ -2963,6 +2978,7 @@
         "services/soil-service/test_soil_sensor_calibration_live_pg.py",
         "services/supervisor-agent/main.py",
         "services/supervisor-agent/mcp_client.py",
+        "services/supervisor-agent/routers/agriai.py",
         "services/supervisor-agent/skills/advisory_skill.py",
         "services/supervisor-agent/skills/crop_model_skill.py",
         "services/supervisor-agent/test_ai_orchestration_forensic.py",
@@ -3266,7 +3282,7 @@
       "kind": "lineage_stage",
       "stage": "learning",
       "order": 10,
-      "evidence_count": 508,
+      "evidence_count": 510,
       "owners": [
         "actuator-service",
         "agriai-engine",
@@ -3349,6 +3365,7 @@
         "services/agriai-engine/replay.py",
         "services/agriai-engine/simulation_capability.py",
         "services/agriai-engine/wofost_adapter.py",
+        "services/ai_agronomist/advisor_metrics.py",
         "services/ai_agronomist/advisor_request.py",
         "services/ai_agronomist/agent_stores.py",
         "services/ai_agronomist/ai_evidence_runtime.py",
@@ -3419,6 +3436,7 @@
         "services/field-management-service/fm_verification_store.py",
         "services/field-management-service/main.py",
         "services/field-management-service/test_fm_task_authority_live_pg.py",
+        "services/field-management-service/tests/test_corrective_findings_assets_unit.py",
         "services/field-management-service/tests/test_field_management_service_contract.py",
         "services/field-management-service/tests/test_scouting_tasks_unit.py",
         "services/indicators-service/observation_drain.py",
@@ -3911,8 +3929,8 @@
         "services/sahool-platform/api/field_season_projection.py",
         "services/sahool-platform/api/food_grain_varieties_verified_v1.json"
       ],
-      "source_evidence_count": 998,
-      "target_evidence_count": 653,
+      "source_evidence_count": 1006,
+      "target_evidence_count": 654,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4023,7 +4041,7 @@
         "services/sahool-platform/api/water_decision_bridge.py",
         "services/sahool-platform/api/weather_advice.py"
       ],
-      "source_evidence_count": 653,
+      "source_evidence_count": 654,
       "target_evidence_count": 246,
       "static_supported": true,
       "runtime_verified": false
@@ -4136,7 +4154,7 @@
         "services/soil-service/routers/p4_workflow.py"
       ],
       "source_evidence_count": 246,
-      "target_evidence_count": 515,
+      "target_evidence_count": 521,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4188,7 +4206,7 @@
         "services/sahool-platform/tests/test_water_decision_bridge.py",
         "shared/test_marketplace_plugin_runtime.py"
       ],
-      "source_evidence_count": 515,
+      "source_evidence_count": 521,
       "target_evidence_count": 59,
       "static_supported": true,
       "runtime_verified": false
@@ -4241,7 +4259,7 @@
         "shared/iot_execution_runtime.py"
       ],
       "source_evidence_count": 59,
-      "target_evidence_count": 334,
+      "target_evidence_count": 335,
       "static_supported": true,
       "runtime_verified": false
     },
@@ -4284,7 +4302,7 @@
         "services/vegetation-analysis-service/routers/outcomes.py",
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
-      "source_evidence_count": 334,
+      "source_evidence_count": 335,
       "target_evidence_count": 54,
       "static_supported": true,
       "runtime_verified": false
@@ -4411,7 +4429,7 @@
         "services/vegetation-analysis-service/test_post_execution_bridge.py"
       ],
       "source_evidence_count": 77,
-      "target_evidence_count": 508,
+      "target_evidence_count": 510,
       "static_supported": true,
       "runtime_verified": false
     }
@@ -4421,5 +4439,5 @@
     "unsupported_relations": []
   },
   "complete_static_chain": true,
-  "content_sha256": "e5fa377f53e4f77241e85f15cab9f701b85d0a70ec3291e3ea0b72598bb84c1b"
+  "content_sha256": "37e80f6d54593e77496e75e3b14749d4b97aae8b63308a929fa1e219f52d9457"
 }

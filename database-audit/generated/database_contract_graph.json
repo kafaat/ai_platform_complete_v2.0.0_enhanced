@@ -305,6 +305,7 @@
       "v317_user_specialty_grants.sql",
       "v318_event_identity_and_trace_threads.sql",
       "v319_activity_lifecycle.sql",
+      "v320_corrective_findings_assets_as_built.sql",
       "v309_weather_registration_per_tenant.sql",
       "v316_automatic_as_applied_producer.sql",
       "v240_converge_first_pass_schema.sql",
@@ -9514,6 +9515,7 @@
       "v317_user_specialty_grants.sql",
       "v318_event_identity_and_trace_threads.sql",
       "v319_activity_lifecycle.sql",
+      "v320_corrective_findings_assets_as_built.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
@@ -9523,6 +9525,7 @@
       "v304_water_ledger_rain_provenance.down.sql",
       "v307_r27_owner_write_functions.down.sql",
       "v310_staging_ownership_sync.down.sql",
+      "v320_corrective_findings_assets_as_built.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -9567,6 +9570,7 @@
       "v310_staging_ownership_sync.down.sql",
       "v316_automatic_as_applied_producer.down.sql",
       "v317_user_specialty_grants.down.sql",
+      "v320_corrective_findings_assets_as_built.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ],
@@ -9882,6 +9886,7 @@
       "v317_user_specialty_grants.sql",
       "v318_event_identity_and_trace_threads.sql",
       "v319_activity_lifecycle.sql",
+      "v320_corrective_findings_assets_as_built.sql",
       "v309_weather_registration_per_tenant.sql",
       "v316_automatic_as_applied_producer.sql",
       "v240_converge_first_pass_schema.sql",
@@ -10016,6 +10021,7 @@
       "v311_imagery_tracking_snapshot.sql",
       "v317_user_specialty_grants.sql",
       "v318_event_identity_and_trace_threads.sql",
+      "v320_corrective_findings_assets_as_built.sql",
       "v309_weather_registration_per_tenant.sql",
       "v240_converge_first_pass_schema.sql",
       "v206_rls_final_hardening.sql",
@@ -10037,26 +10043,27 @@
       "v309_weather_registration_per_tenant.down.sql",
       "v310_staging_ownership_sync.down.sql",
       "v316_automatic_as_applied_producer.down.sql",
+      "v320_corrective_findings_assets_as_built.down.sql",
       "v9_append_only_enforcement.down.sql",
       "v9_rls_tenant_isolation.down.sql"
     ]
   },
   "schema_version": 2,
   "summary": {
-    "manifest_entries": 307,
+    "manifest_entries": 308,
     "manifest_missing_count": 0,
     "policies": 254,
     "policy_declarations": 254,
     "production_certified": false,
-    "rls_enabled": 240,
-    "rls_forced": 223,
+    "rls_enabled": 245,
+    "rls_forced": 228,
     "runtime_verified": false,
-    "sql_files": 349,
+    "sql_files": 351,
     "surviving_policies": 247,
-    "tables": 372,
+    "tables": 377,
     "tenant_column_unknown": 0,
     "tenant_rls_gaps": 139,
-    "tenant_tables": 355,
+    "tenant_tables": 360,
     "unlisted_sql_count": 0
   },
   "surviving_policies": [
@@ -12848,6 +12855,37 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_farm_assets.py"
+      ],
+      "code_writers": [
+        "services/field-management-service/fm_farm_assets.py"
+      ],
+      "created_in": "v320_corrective_findings_assets_as_built.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 303,
+      "policy_count": 0,
+      "policy_declaration_count": 0,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 0,
+      "table": "asset_as_built_versions",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 181,
+          "source": "v320_corrective_findings_assets_as_built.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": false
+    },
+    {
+      "code_readers": [
         "services/sahool-platform/core/tenant_audit.py"
       ],
       "code_writers": [
@@ -13791,6 +13829,68 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_corrective_findings.py"
+      ],
+      "code_writers": [
+        "services/field-management-service/fm_corrective_findings.py"
+      ],
+      "created_in": "v320_corrective_findings_assets_as_built.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 303,
+      "policy_count": 0,
+      "policy_declaration_count": 0,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 0,
+      "table": "corrective_finding_events",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 144,
+          "source": "v320_corrective_findings_assets_as_built.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": false
+    },
+    {
+      "code_readers": [
+        "services/field-management-service/fm_corrective_findings.py"
+      ],
+      "code_writers": [
+        "services/field-management-service/fm_corrective_findings.py"
+      ],
+      "created_in": "v320_corrective_findings_assets_as_built.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 303,
+      "policy_count": 0,
+      "policy_declaration_count": 0,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 0,
+      "table": "corrective_findings",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 110,
+          "source": "v320_corrective_findings_assets_as_built.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": false
+    },
+    {
+      "code_readers": [
         "services/sahool-platform/api/routers/kc_timeseries.py"
       ],
       "code_writers": [
@@ -14465,6 +14565,7 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_farm_assets.py",
         "services/sahool-platform/api/routers/equipment.py",
         "services/sahool-platform/api/routers/operations.py",
         "services/sahool-platform/tests/test_operations_summary_endpoint.py"
@@ -14498,6 +14599,7 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_corrective_findings.py",
         "services/sahool-platform/api/routers/analytics.py",
         "services/sahool-platform/api/routers/equipment.py"
       ],
@@ -14918,6 +15020,7 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_verification_store.py",
         "services/sahool-platform/api/farm_scope.py"
       ],
@@ -14947,6 +15050,69 @@
       "tenant_id_add_declarations": [],
       "tenant_rls_gap": false,
       "write_policy_with_check": true
+    },
+    {
+      "code_readers": [
+        "services/field-management-service/fm_farm_assets.py"
+      ],
+      "code_writers": [
+        "services/field-management-service/fm_farm_assets.py"
+      ],
+      "created_in": "v320_corrective_findings_assets_as_built.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 303,
+      "policy_count": 0,
+      "policy_declaration_count": 0,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 0,
+      "table": "farm_asset_revisions",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 86,
+          "source": "v320_corrective_findings_assets_as_built.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": false
+    },
+    {
+      "code_readers": [
+        "services/field-management-service/fm_corrective_findings.py",
+        "services/field-management-service/fm_farm_assets.py"
+      ],
+      "code_writers": [
+        "services/field-management-service/fm_farm_assets.py"
+      ],
+      "created_in": "v320_corrective_findings_assets_as_built.sql",
+      "has_tenant_id": true,
+      "has_tenant_id_at_creation": true,
+      "has_tenant_id_at_initial_create": true,
+      "manifest_position": 303,
+      "policy_count": 0,
+      "policy_declaration_count": 0,
+      "rls_enabled": true,
+      "rls_forced": true,
+      "surviving_policy_count": 0,
+      "table": "farm_assets",
+      "tenant_column_history": [
+        {
+          "action": "create",
+          "has_tenant_id": true,
+          "in_manifest_projection": true,
+          "line": 48,
+          "source": "v320_corrective_findings_assets_as_built.sql"
+        }
+      ],
+      "tenant_id_add_declarations": [],
+      "tenant_rls_gap": false,
+      "write_policy_with_check": false
     },
     {
       "code_readers": [],
@@ -15499,6 +15665,7 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_farm_scope.py",
         "services/sahool-platform/api/routers/farms.py",
         "services/sahool-platform/api/routers/field_priority_queue.py",
         "services/sahool-platform/api/routers/fields.py",
@@ -16295,6 +16462,8 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_farm_assets.py",
+        "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_gateway.py",
         "services/field-management-service/fm_scouting_tasks.py",
         "services/field-management-service/fm_task_authority.py",
@@ -16894,6 +17063,8 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_corrective_findings.py",
+        "services/field-management-service/fm_farm_assets.py",
         "services/field-management-service/fm_task_inspection.py"
       ],
       "code_writers": [
@@ -17682,6 +17853,7 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_farm_assets.py",
         "services/sahool-platform/api/irrigation_authoritative_reservation.py",
         "services/sahool-platform/api/irrigation_authoritative_resolver.py",
         "services/sahool-platform/api/irrigation_path_query.py",
@@ -17802,6 +17974,7 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_farm_assets.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
       "code_writers": [],
@@ -18111,6 +18284,7 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_farm_assets.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
       "code_writers": [],
@@ -18362,7 +18536,9 @@
       "write_policy_with_check": false
     },
     {
-      "code_readers": [],
+      "code_readers": [
+        "services/field-management-service/fm_farm_assets.py"
+      ],
       "code_writers": [
         "services/sahool-platform/api/irrigation_state_guard.py",
         "services/sahool-platform/tests/test_manual_irrigation_source_boundary.py"
@@ -18707,6 +18883,7 @@
     },
     {
       "code_readers": [
+        "services/field-management-service/fm_farm_assets.py",
         "services/sahool-platform/api/irrigation_source_binding.py",
         "services/sahool-platform/api/persisted_canonical_repositories.py"
       ],
@@ -23319,6 +23496,7 @@
         "services/auth/routers/registration.py",
         "services/auth/routers/session.py",
         "services/auth/routers/users.py",
+        "services/field-management-service/fm_farm_scope.py",
         "services/field-management-service/fm_task_inspection.py",
         "services/field-management-service/fm_verification_store.py",
         "services/sahool-platform/api/routers/break_glass.py",

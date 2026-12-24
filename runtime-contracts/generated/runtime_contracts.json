@@ -737,6 +737,8 @@
         ],
         "metrics": [],
         "routes": [
+          "services/field-management-service/fm_corrective_findings.py",
+          "services/field-management-service/fm_farm_assets.py",
           "services/field-management-service/fm_scouting_drafts.py",
           "services/field-management-service/fm_scouting_tasks.py",
           "services/field-management-service/fm_task_authority.py",

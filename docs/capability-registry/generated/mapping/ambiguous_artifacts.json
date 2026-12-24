@@ -763,6 +763,28 @@
     ]
   },
   {
+    "path": "docs/adr/ADR-0057-corrective-findings-assets-as-built.md",
+    "kind": "other",
+    "candidates": [
+      {
+        "capability_id": "OPS-007",
+        "score": 10,
+        "signals": [
+          "content:Maintenance",
+          "content:maintenance record"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 9,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      }
+    ]
+  },
+  {
     "path": "docs/architecture/GIS_CLOUD_NATIVE_BEST_PRACTICES_PHASE4.md",
     "kind": "other",
     "candidates": [
@@ -2864,6 +2886,37 @@
           "content:rls",
           "content:row level security",
           "content:tenant isolation"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "migrations/v320_corrective_findings_assets_as_built.sql",
+    "kind": "database",
+    "candidates": [
+      {
+        "capability_id": "OPS-007",
+        "score": 15,
+        "signals": [
+          "content:equipment maintenance",
+          "content:Maintenance",
+          "content:maintenance record"
+        ]
+      },
+      {
+        "capability_id": "SEC-001",
+        "score": 12,
+        "signals": [
+          "content:row level security",
+          "content:tenant isolation"
+        ]
+      },
+      {
+        "capability_id": "FM-002",
+        "score": 12,
+        "signals": [
+          "content:farm",
+          "content:farms"
         ]
       }
     ]
@@ -6749,6 +6802,28 @@
         "signals": [
           "content:cog",
           "content:tilejson"
+        ]
+      }
+    ]
+  },
+  {
+    "path": "tests_v9/test_corrective_findings_assets_live_pg.py",
+    "kind": "tests",
+    "candidates": [
+      {
+        "capability_id": "FM-002",
+        "score": 12,
+        "signals": [
+          "content:farm",
+          "content:farms"
+        ]
+      },
+      {
+        "capability_id": "OPS-007",
+        "score": 9,
+        "signals": [
+          "content:equipment maintenance",
+          "content:Maintenance"
         ]
       }
     ]
